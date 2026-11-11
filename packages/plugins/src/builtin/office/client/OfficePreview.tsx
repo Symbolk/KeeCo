@@ -21,12 +21,14 @@ import {
   officeAnnotationSelections,
   officeAnnotationMatches,
   sameOfficeSelections,
-  sameOfficeSelection,
+  sameOfficeSelection
+} from '@keeco/plugins/builtin/office/client/api/office';
+import {
   type OfficeModificationAnnotation,
   type OfficeAnnotationSaveResult,
   type OfficeReviewScope,
   type OfficeSelection
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { officeFailureMessage } from './officeFailureMessage';
 import { OfficeViewActive } from './officeViewState';

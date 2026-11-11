@@ -1,8 +1,10 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { RouteErrorBoundary } from '@keeco/components/basic/errors';
-import { AuthProcessingPage, RequireAnyPermission, useAuth } from '@keeco/shared/auth/core';
+import { AuthProcessingPage } from '@keeco/components/advanced/auth/AuthProcessingPage';
+import { RequireAnyPermission } from '@keeco/components/advanced/auth/RequireAnyPermission';
+import { useAuth } from '@keeco/shared/auth/core';
 import { BrandingProvider } from '@keeco/shared/branding/provider';
-import { useAgentCatalog } from '@keeco/shared/hooks';
+import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { lazy, useEffect } from 'react';
 import {
@@ -16,13 +18,14 @@ import {
 } from 'react-router-dom';
 import { adminRouteChildren } from '../admin/routes';
 import { canonicalAdminPathname } from '../admin/routing';
-import { ManagementCredentialBoundary } from '../shared/auth/ManagementCredentialBoundary';
-import { ManagementSurfaceBoundary, useManagementSurface } from '../shared/auth/productSurface';
+import { ManagementCredentialBoundary } from '@keeco/components/advanced/auth/ManagementCredentialBoundary';
+import { ManagementSurfaceBoundary } from '@keeco/components/advanced/auth/ManagementSurfaceBoundary';
+import { useManagementSurface } from '@keeco/shared/auth/managementSurface';
 import App from './App';
 import { legacyManagementSurfaceHref } from './adminConsoleRedirect';
 import { agentMentionNavigationState } from './agentLaunchNavigation';
-import { useSignedIn } from './guestAccess';
-import { automationTemplateById } from './pages/automationTemplates';
+import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
+import { automationTemplateById } from '@keeco/plugins/builtin/automation/client/automationTemplates';
 import { collaborationPurposePath } from './pages/collaborationPurpose';
 import {
   marketAgentEditorPath,
@@ -36,7 +39,7 @@ import {
   marketSkillsPath,
   marketWorkflowEditorPath,
   marketWorkflowsPath
-} from './pages/marketRoutes';
+} from '../shared/menu/marketRoutes';
 import { SettingsCenter } from './settings/SettingsCenter';
 import { isSettingsManagedPath } from './settings/settingsNavigation';
 import { ResourcesCenter } from './workspace/ResourcesCenter';
@@ -67,11 +70,21 @@ const HighlightsPage = lazy(() => import('./pages/highlights/HighlightsPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
 const FilesPage = lazy(() => import('./pages/FilesPage'));
 const WhiteboardsPage = lazy(() => import('./pages/WhiteboardsPage'));
-const MeetingRecordsPage = lazy(() => import('./pages/MeetingRecordsPage'));
-const ConnectedDataPage = lazy(() => import('./pages/ConnectedDataPage'));
-const PersonalContactsPage = lazy(() => import('./pages/PersonalContactsPage'));
-const CodingAgentPage = lazy(() => import('./pages/CodingAgentPage'));
-const DeviceAuthorizationPage = lazy(() => import('./pages/DeviceAuthorizationPage'));
+const MeetingRecordsPage = lazy(
+  () => import('@keeco/plugins/builtin/meeting/client/MeetingRecordsPage')
+);
+const ConnectedDataPage = lazy(
+  () => import('@keeco/plugins/builtin/data/client/ConnectedDataPage')
+);
+const PersonalContactsPage = lazy(
+  () => import('@keeco/plugins/builtin/directory/client/PersonalContactsPage')
+);
+const CodingAgentPage = lazy(
+  () => import('@keeco/plugins/builtin/external-agents/client/CodingAgentPage')
+);
+const DeviceAuthorizationPage = lazy(
+  () => import('@keeco/plugins/builtin/connections/client/DeviceAuthorizationPage')
+);
 const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage'));
 const DesktopDownloadsPage = lazy(() => import('./pages/DesktopDownloadsPage'));
 const AuthorizationsPage = lazy(() => import('./pages/AuthorizationsPage'));
@@ -79,7 +92,7 @@ const CompanionSettingsPage = lazy(() => import('./settings/CompanionSettings'))
 const ModelSettingsPage = lazy(() => import('./settings/ModelSettingsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
-const MattersPage = lazy(() => import('./pages/MattersPage'));
+const MattersPage = lazy(() => import('@keeco/plugins/builtin/work-management/client/MattersPage'));
 const MatterPage = lazy(() => import('./pages/MatterHistoryPage'));
 const AdminApp = lazy(() => import('../admin/App'));
 const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));

@@ -33,7 +33,8 @@ import {
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronRight, PanelLeft, Plus, Search, X } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { ApiError } from '@keeco/shared/api';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';

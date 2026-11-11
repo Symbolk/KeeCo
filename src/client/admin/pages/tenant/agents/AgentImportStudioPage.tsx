@@ -4,12 +4,16 @@ import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Input, Radio, Space, Typography } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { agentLifecycleApi, createClientIdempotencyKey } from '@keeco/shared/api';
-import { useCreateAgent, useStartAgentConstruction } from '@keeco/shared/hooks';
+import { agentLifecycleApi } from '@keeco/plugins/builtin/authoring/client/api/agentLifecycle';
+import { createClientIdempotencyKey } from '@keeco/shared/api';
+import {
+  useCreateAgent,
+  useStartAgentConstruction
+} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
 import { ProPageContainer } from '@keeco/components/advanced';
-import { buildAgentKey } from '@keeco/features/authoring/agentWorkflow/authoringIdentity';
+import { buildAgentKey } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/authoringIdentity';
 import { agentImportStudioPath, agentLibraryPath, agentStudioPath } from './agentRoutes';
-import { createInitialAgentSpec } from '@keeco/features/authoring/agentWorkflow/model/agentDraftFactory';
+import { createInitialAgentSpec } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/agentDraftFactory';
 import './agentImportStudio.css';
 import { useAdminRouteQuery } from '../../../routing';
 

@@ -1,8 +1,5 @@
-import type {
-  CollaborationRunPlanningProgress,
-  CollaborationRunStepView,
-  CollaborationRunView
-} from '@keeco/shared/api';
+import type { CollaborationRunPlanningProgress } from '@keeco/shared/api/types/collaborationRuntime';
+import type { CollaborationRunStepView, CollaborationRunView } from '@keeco/shared/api';
 
 export interface RunProgressStage {
   key: string;

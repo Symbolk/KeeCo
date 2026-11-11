@@ -27,7 +27,7 @@ import {
   useWebSearchAudit,
   useWebSearchOverview,
   useWebSearchPolicy
-} from '@keeco/shared/hooks';
+} from '@keeco/plugins/builtin/websearch/client/hooks';
 import './ConsolePolicy.css';
 
 type FormValues = {

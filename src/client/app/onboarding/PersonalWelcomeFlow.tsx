@@ -12,10 +12,10 @@ import {
   Check
 } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { SystemScanDialog } from '../../features/connections/SystemScanDialog';
+import { SystemScanDialog } from '@keeco/plugins/builtin/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
 import { resolveScanContent } from '../../shared/scan/scanContent';
-import { ConnectionConfirmation } from '../../features/connections/ConnectionConfirmation';
+import { ConnectionConfirmation } from '@keeco/plugins/builtin/connections/client/ConnectionConfirmation';
 import { ModelSetupWizard } from './ModelConnectionForm';
 import { DefaultModelSetup } from './DefaultModelSetup';
 import { checkModelReadiness } from './modelReadiness';

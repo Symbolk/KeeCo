@@ -4,7 +4,8 @@ import { Dropdown, type MenuProps } from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Link2, Presentation, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { OfficeRibbon } from './OfficeRibbon';
-import { invokeOffice, type OfficeDocument, type OfficeSlide } from '@keeco/shared/api/office';
+import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { type OfficeDocument, type OfficeSlide } from '@keeco/shared/api/types/office';
 
 /** One cache per opened document version, shared by the stage and filmstrip. */
 export function createOfficeSlideRenderer(document?: OfficeDocument) {

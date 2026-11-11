@@ -6,7 +6,7 @@ import {
   type MobileNativeOperation
 } from '@keeco/contracts/mobile-native-bridge';
 import { encodeBase64Text } from '@keeco/contracts/base64';
-import type { ASRStreamEvent } from './asrStream';
+import type { ASRStreamEvent } from '@keeco/shared/api/types/asrStream';
 
 /** Only PCM and selected resource references cross this renderer boundary. */
 export class MobileNativeSpeechClient {

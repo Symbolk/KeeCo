@@ -1,6 +1,6 @@
 import { useAuth } from '@keeco/shared/auth';
 import { UnifiedSearchInput, Select } from '@keeco/components/basic';
-import { NewDocumentButton } from './NewDocumentButton';
+import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -10,8 +10,8 @@ import { apiQuery } from '@keeco/shared/api';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
 import { DocumentNavigationGuard } from '@keeco/plugins/builtin/office/client/DocumentNavigationGuard';
 import { FilePreviewDialog } from './FilePreviewDialog';
-import { useFileOpen } from './FileOpenContext';
-import { downloadFileEntry } from '../../components/advanced/fileExplorer/FileDownloadButton';
+import { useFileOpen } from '../../shared/pluginUI/fileNavigation';
+import { downloadFileEntry } from '@keeco/plugins/builtin/office/client/FileDownloadButton';
 import { FileEntryArtwork, readFileDirectory, type FileEntry, type FileList } from './FileEntries';
 import type { PersonalFilesView } from './useWorkspaceTabs';
 import {

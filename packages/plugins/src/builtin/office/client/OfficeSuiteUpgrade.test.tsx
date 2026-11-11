@@ -13,7 +13,7 @@ import {
   sheetReferenceRange
 } from './officeSheetEditing';
 import { SlideShow as OfficeSlideShow } from '@keeco/components/advanced/SlideShow';
-import { OfficeWordText } from '@keeco/components/advanced/OfficeWordText';
+import { OfficeWordText } from './OfficeWordText';
 import { officeWordPages } from './OfficeWordTools';
 
 afterEach(cleanup);

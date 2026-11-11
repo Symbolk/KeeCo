@@ -1,3 +1,4 @@
+import { speechServices } from '@keeco/plugins/builtin/speech/client/services';
 import {
   StreamingSpeechCapture,
   type SpeechAudioSource,
@@ -146,6 +147,7 @@ export class MeetingTranscriptionController {
           ? { audioCheckpoint: this.handlers.onAudioCheckpoint }
           : {}),
         maxRecordingBytes: meetingRecordingMaxBytes,
+        createSpeechClient: speechServices.createStream,
         asrModelId: this.asrModelId
       }
     );

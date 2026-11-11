@@ -1,0 +1,6 @@
+/* Existing control appearance retained for compatibility. */
+
+:is(button, a):is([aria-pressed='true'], [aria-current='page'], .is-active)
+  .desktop-application-symbol {
+  color: var(--app-primary, var(--ant-color-primary, #6850c7));
+}

@@ -1,7 +1,7 @@
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
-import { listLinkedPersonalTodos } from '@keeco/shared/api/personalTodoLinks';
+import { listLinkedPersonalTodos } from '@keeco/plugins/builtin/personal-todos/client/api/personalTodoLinks';
 import type { SessionGoalCalendarWatch } from '@keeco/contracts';
 
 type Binding = SessionGoalCalendarWatch[number];

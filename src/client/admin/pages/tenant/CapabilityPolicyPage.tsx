@@ -5,9 +5,12 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Button, Form, Grid, Input, Select, Table } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
 import './ConsolePolicy.css';
-import { capabilityCopy, matchesCapability } from '@keeco/shared/capabilities/capabilityCopy';
+import {
+  capabilityCopy,
+  matchesCapability
+} from '../../../app/plugins/capabilities/capabilityCopy';
 import { apiGet, apiCommand, useActiveTenantScope } from '@keeco/shared/api';
-import { type CapabilityItem } from '@keeco/shared/capabilities/CapabilityDirectory';
+import { type CapabilityItem } from '../../../app/plugins/capabilities/CapabilityDirectory';
 
 interface Policy {
   capability: string;

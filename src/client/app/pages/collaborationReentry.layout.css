@@ -1,0 +1,6 @@
+/* Layout rules owned by this view; control appearance stays in shared components. */
+
+.collaboration-reentry-content > button {
+  margin-top: 12px;
+  min-height: 40px;
+}

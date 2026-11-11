@@ -1,6 +1,6 @@
-import { useCallback, useContext, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
-import { hasManagementSurface } from '@keeco/shared/auth/productSurface';
+import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
 import { AppStoreManagementTarget } from './AppStoreManagementTarget';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, ContentState, Modal, Tabs } from '@keeco/components/basic';
@@ -61,7 +61,13 @@ const checkStates = {
   'external-required': '需要外部验证'
 };
 
-export function AppStoreManagement({ queryScope }: { queryScope: string[] }) {
+export function AppStoreManagement({
+  queryScope,
+  onDirtyChange: onNavigationDirtyChange
+}: {
+  queryScope: string[];
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const auth = useContext(AuthContext);
   const account = auth?.user;
   const webAccount =
@@ -79,6 +85,7 @@ export function AppStoreManagement({ queryScope }: { queryScope: string[] }) {
           enterpriseId={enterpriseId}
           enabled={enabled}
           onDirtyChange={onDirtyChange}
+          onNavigationDirtyChange={onNavigationDirtyChange}
         />
       )}
     </AppStoreManagementTarget>
@@ -90,39 +97,82 @@ type ManagementProps = {
   enterpriseId?: string;
   onDirtyChange?: (dirty: boolean) => void;
 };
-function ManagementContent({ queryScope, enabled, enterpriseId, onDirtyChange }: ManagementProps) {
+function ManagementContent({
+  queryScope,
+  enabled,
+  enterpriseId,
+  onDirtyChange,
+  onNavigationDirtyChange
+}: ManagementProps & { onNavigationDirtyChange?: (dirty: boolean) => void }) {
   useInterfaceLanguage();
   const [tab, setTab] = useState('items');
+  const reportDirty = useCallback(
+    (dirty: boolean) => {
+      onDirtyChange?.(dirty);
+      onNavigationDirtyChange?.(dirty);
+    },
+    [onDirtyChange, onNavigationDirtyChange]
+  );
+  useEffect(() => () => onNavigationDirtyChange?.(false), [onNavigationDirtyChange]);
   return (
-    <Tabs
-      activeKey={tab}
-      onChange={setTab}
-      items={[
-        {
-          key: 'items',
-          label: copy('条目与版本'),
-          children: (
-            <ManagedItems
-              queryScope={queryScope}
-              enterpriseId={enterpriseId}
-              enabled={enabled && tab === 'items'}
-            />
-          )
-        },
-        {
-          key: 'publications',
-          label: copy('发布与扫描'),
-          children: (
-            <Publications
-              queryScope={queryScope}
-              enterpriseId={enterpriseId}
-              onDirtyChange={onDirtyChange}
-              enabled={enabled && tab === 'publications'}
-            />
-          )
-        }
-      ]}
-    />
+    <>
+      <section className="app-store-contribution-intro" aria-label={copy('贡献方式')}>
+        <div>
+          <h2>{copy('从真实文件开始贡献')}</h2>
+          <p>
+            {copy(
+              '当前支持上传技能来源。每个技能入口单独填写名称、版本和发布者，保留文件清单与来源关系。'
+            )}
+          </p>
+          <Button type="primary" onClick={() => setTab('publications')} disabled={!enabled}>
+            {copy('上传与扫描')}
+          </Button>
+        </div>
+        <ol aria-label={copy('贡献流程')}>
+          <li>
+            <strong>{copy('上传来源')}</strong>
+            <span>{copy('选择文件并填写入口信息')}</span>
+          </li>
+          <li>
+            <strong>{copy('检查结果')}</strong>
+            <span>{copy('查看扫描项、问题与未执行项')}</span>
+          </li>
+          <li>
+            <strong>{copy('管理版本')}</strong>
+            <span>{copy('检查各组件发布结果与来源')}</span>
+          </li>
+        </ol>
+      </section>
+      <Tabs
+        activeKey={tab}
+        onChange={setTab}
+        items={[
+          {
+            key: 'items',
+            label: copy('条目与版本'),
+            children: (
+              <ManagedItems
+                queryScope={queryScope}
+                enterpriseId={enterpriseId}
+                enabled={enabled && tab === 'items'}
+              />
+            )
+          },
+          {
+            key: 'publications',
+            label: copy('发布与扫描'),
+            children: (
+              <Publications
+                queryScope={queryScope}
+                enterpriseId={enterpriseId}
+                onDirtyChange={reportDirty}
+                enabled={enabled && tab === 'publications'}
+              />
+            )
+          }
+        ]}
+      />
+    </>
   );
 }
 

@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/shells/AppConsoleNavigation.css';
+@import '../../components/advanced/styles/compatibility/AppConsoleNavigation.css';
 /* App console navigation aligned with the admin menu design reference. */
 .app-console-shell.app-site-shell {
   --app-header-height: 60px;

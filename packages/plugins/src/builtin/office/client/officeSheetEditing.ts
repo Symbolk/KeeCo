@@ -1,4 +1,4 @@
-import type { OfficeCommand } from '@keeco/shared/api/office';
+import type { OfficeCommand } from '@keeco/shared/api/types/office';
 import { sheetCellPosition } from './officeSheetWindow';
 
 export function sheetColumnName(column: number): string {

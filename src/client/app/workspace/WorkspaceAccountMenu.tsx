@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { App, Button, NameAvatar, Popover } from '@keeco/components/basic';
 import { SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useAppNotifications } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';

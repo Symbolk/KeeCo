@@ -4,7 +4,7 @@ import { TextInput } from '@keeco/components/basic/TextFields';
 import { Select as AntSelect, Popover, Button as TextButton } from '@keeco/components/basic';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { OfficeElement } from '@keeco/shared/api/office';
+import type { OfficeElement } from '@keeco/shared/api/types/office';
 
 export type OfficeChartDraft = {
   chartType: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';

@@ -23,7 +23,13 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
     useAuth: () => ({
       status: authMock.status,
       user: authMock.status === 'authenticated' ? { name: 'Tester' } : null
-    }),
+    })
+  };
+});
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return {
+    ...actual,
     useAuthChallenge: () => ({
       loginOpen: false,
       requestLogin: authMock.requestLogin,
@@ -41,6 +47,16 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('../session/sessionApi', () => ({ listSessions: vi.fn() }));
 
 vi.mock('@keeco/shared/hooks', () => ({
+  useAgentCatalog: (...args: unknown[]) => sharedMock.useAgentCatalog(...args),
+  useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
+  useStorePlugins: (...args: unknown[]) => sharedMock.useStorePlugins(...args)
+}));
+vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+  useAgentCatalog: (...args: unknown[]) => sharedMock.useAgentCatalog(...args),
+  useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
+  useStorePlugins: (...args: unknown[]) => sharedMock.useStorePlugins(...args)
+}));
+vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', () => ({
   useAgentCatalog: (...args: unknown[]) => sharedMock.useAgentCatalog(...args),
   useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
   useStorePlugins: (...args: unknown[]) => sharedMock.useStorePlugins(...args)

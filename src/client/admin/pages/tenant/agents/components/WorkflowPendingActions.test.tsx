@@ -19,16 +19,33 @@ vi.mock('@keeco/shared/hooks', () => ({
     mutateAsync: vi.fn().mockResolvedValue(undefined)
   })
 }));
-
-vi.mock('@keeco/features/authoring/agentWorkflow/model/workflowRuntimeActions', () => ({
-  createEventSignalEvidence: vi.fn(),
-  createHumanTaskDecisionEvidence: vi.fn().mockImplementation((_task, approved: boolean) =>
-    Promise.resolve({
-      key: `human-decision:${approved ? 'approve' : 'reject'}:${'a'.repeat(24)}`,
-      digest: `sha256:${'a'.repeat(64)}`
-    })
-  )
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+  useDecideRuntimeHumanTask: () => ({
+    isPending: false,
+    mutateAsync: decideHumanTask
+  }),
+  useSignalRuntimeExecution: () => ({
+    isPending: false,
+    mutateAsync: vi.fn().mockResolvedValue(undefined)
+  }),
+  useAnswerRuntimeWorkflowQuestion: () => ({
+    isPending: false,
+    mutateAsync: vi.fn().mockResolvedValue(undefined)
+  })
 }));
+
+vi.mock(
+  '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/workflowRuntimeActions',
+  () => ({
+    createEventSignalEvidence: vi.fn(),
+    createHumanTaskDecisionEvidence: vi.fn().mockImplementation((_task, approved: boolean) =>
+      Promise.resolve({
+        key: `human-decision:${approved ? 'approve' : 'reject'}:${'a'.repeat(24)}`,
+        digest: `sha256:${'a'.repeat(64)}`
+      })
+    )
+  })
+);
 
 afterEach(() => {
   cleanup();

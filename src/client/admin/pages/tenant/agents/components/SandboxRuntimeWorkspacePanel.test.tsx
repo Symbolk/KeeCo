@@ -150,6 +150,68 @@ vi.mock('@keeco/shared/hooks', () => ({
     isPending: false
   })
 }));
+vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+  useLaunchAgent: () => ({
+    mutateAsync: hooks.launchMutate,
+    data: hooks.launchData,
+    error: hooks.launchError,
+    isPending: false,
+    isError: Boolean(hooks.launchError)
+  }),
+  useTriggerAgentExecution: () => ({
+    mutateAsync: hooks.triggerMutate,
+    data: hooks.execution,
+    error: hooks.triggerError,
+    isPending: false,
+    isError: Boolean(hooks.triggerError)
+  }),
+  useAgentExecution: () => ({
+    data: hooks.execution,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionResult: () => ({
+    data: hooks.result,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCancelAgentExecution: () => ({
+    mutateAsync: vi.fn(),
+    error: null,
+    isPending: false
+  })
+}));
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+  useLaunchAgent: () => ({
+    mutateAsync: hooks.launchMutate,
+    data: hooks.launchData,
+    error: hooks.launchError,
+    isPending: false,
+    isError: Boolean(hooks.launchError)
+  }),
+  useTriggerAgentExecution: () => ({
+    mutateAsync: hooks.triggerMutate,
+    data: hooks.execution,
+    error: hooks.triggerError,
+    isPending: false,
+    isError: Boolean(hooks.triggerError)
+  }),
+  useAgentExecution: () => ({
+    data: hooks.execution,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionResult: () => ({
+    data: hooks.result,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCancelAgentExecution: () => ({
+    mutateAsync: vi.fn(),
+    error: null,
+    isPending: false
+  })
+}));
 
 import { SandboxRuntimeWorkspacePanel } from './SandboxRuntimeWorkspacePanel';
 

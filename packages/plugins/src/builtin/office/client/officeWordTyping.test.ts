@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { wordInputDifference, wordTypingChange, type WordTypingIntent } from './officeWordTyping';
 import { stageWordCommands, wordDraftBlock } from './officeWordEditing';
-import type { OfficeCommand } from '@keeco/shared/api/office';
+import type { OfficeCommand } from '@keeco/shared/api/types/office';
 
 it('anchors insertion and deletion in repeated text to the actual caret', () => {
   expect(wordInputDifference('aaaa', 'aaaaa', { start: 2, count: 0 })).toEqual({

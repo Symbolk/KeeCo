@@ -87,11 +87,11 @@ step 05-client-tests npm run test -w @keeco/client -- \
   app/session/SessionAgentDebugConversation.test.tsx \
   app/session/useSessionView.test.tsx \
   app/session/SessionTimeline.test.tsx \
-  features/authoring/agentWorkflow/components/AgentDebugSession.test.tsx \
+  ../../packages/plugins/src/builtin/authoring/client/agentWorkflow/components/AgentDebugSession.test.tsx \
   admin/pages/tenant/agents/AgentWorkbenchPage.test.tsx \
   shared/api/agentLifecycle.test.ts \
-  features/authoring/agentWorkflow/components/ConnectorConfigRow.test.tsx \
-  features/authoring/agentWorkflow/components/PluginConfigSection.test.tsx
+  ../../packages/plugins/src/builtin/authoring/client/agentWorkflow/components/ConnectorConfigRow.test.tsx \
+  ../../packages/plugins/src/builtin/authoring/client/agentWorkflow/components/PluginConfigSection.test.tsx
 # 6. §11 API acceptance (fixture model by default; --real-model for the
 # real-supplier row: one full success chain + one controlled failure/recovery).
 if [[ -n "$real_model" ]]; then

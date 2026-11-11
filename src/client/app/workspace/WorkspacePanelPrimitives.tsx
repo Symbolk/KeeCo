@@ -3,7 +3,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronRight, FileText, type LucideIcon } from 'lucide-react';
-import { useAuthChallenge } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 export function QueryMessage({
   signedIn,
   loading,

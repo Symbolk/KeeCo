@@ -4,9 +4,9 @@ import { ApiError } from '@keeco/shared/api/errors';
 import {
   downloadOfficeAttachment,
   invokeOffice,
-  listOfficeProposals,
-  type OfficeDocument
-} from '@keeco/shared/api/office';
+  listOfficeProposals
+} from '@keeco/plugins/builtin/office/client/api/office';
+import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { useOfficeSession } from './useOfficeSession';
 import type { ReactNode } from 'react';
 import { EditorDraftScope, editorDraftKey } from './editorDraftStorage';
@@ -23,7 +23,7 @@ vi.mock('@keeco/components/basic', async (original) => {
   };
 });
 
-vi.mock('@keeco/shared/api/office', () => ({
+vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({
   invokeOffice: vi.fn(),
   isSourceDocumentFormat: (format?: string) => ['markdown', 'text', 'code'].includes(format ?? ''),
   fetchOfficeCapabilities: vi.fn(async () => ({})),

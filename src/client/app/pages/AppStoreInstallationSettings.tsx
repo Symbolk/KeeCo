@@ -19,7 +19,7 @@ import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 import { AppStorePlanChanges } from './AppStorePlanChanges';
-import { AppStoreFeishuCalendarField } from './AppStoreFeishuCalendarField';
+import { AppStoreFeishuCalendarField } from '@keeco/plugins/builtin/connections/client/AppStoreFeishuCalendarField';
 import {
   appStoreConfigurationLabel,
   readAppStoreConfiguration
@@ -27,7 +27,7 @@ import {
 import {
   AppStoreCredentialReferenceField,
   useAppStoreCredentialPending
-} from './AppStoreCredentialReferenceField';
+} from '@keeco/plugins/builtin/connections/client/AppStoreCredentialReferenceField';
 
 const copy = (value: string) => interfaceCopy(value);
 type Props = {

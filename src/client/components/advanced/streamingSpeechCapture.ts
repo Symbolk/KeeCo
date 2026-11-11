@@ -1,5 +1,5 @@
 import { acquireSpeechAudio, type SpeechAudioSource } from './meetingAudioSource';
-import { ASRStreamClient } from '../../shared/api/asrStream';
+import type { CreateSpeechStream, SpeechStream } from '@keeco/shared/pluginUI/speech';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { audioRecordingMimeType } from './audioRecordingFormat';
@@ -21,6 +21,7 @@ export interface StreamingSpeechCaptureHandlers {
 }
 
 export interface StreamingSpeechCaptureOptions {
+  createSpeechClient: CreateSpeechStream;
   preparedAudio?: SpeechAudioSource;
   /** Meetings keep recording while a transient speech transport reconnects. */
   reconnectSpeech?: boolean;
@@ -89,7 +90,7 @@ export function streamingSpeechCaptureErrorMessage(cause: unknown): string {
  * meetings may additionally retain the original MediaStream as WebM/Opus.
  */
 export class StreamingSpeechCapture {
-  private client: ASRStreamClient | null = null;
+  private client: SpeechStream | null = null;
   private stream: MediaStream | null = null;
   private inputRequest: AbortController | null = null;
   private context: AudioContext | null = null;
@@ -130,7 +131,7 @@ export class StreamingSpeechCapture {
 
   constructor(
     private readonly handlers: StreamingSpeechCaptureHandlers,
-    private readonly options: StreamingSpeechCaptureOptions = {}
+    private readonly options: StreamingSpeechCaptureOptions
   ) {}
 
   async start(): Promise<void> {
@@ -332,8 +333,8 @@ export class StreamingSpeechCapture {
     this.handlers.onError(message);
   }
 
-  private createClient(): ASRStreamClient {
-    const client = new ASRStreamClient((event) => {
+  private createClient(): SpeechStream {
+    const client = this.options.createSpeechClient((event) => {
       if (!this.acceptingEvents || this.client !== client) return;
       if (event.type === 'final' || event.type === 'partial') {
         if (this.startedPerf !== null) {
@@ -364,7 +365,7 @@ export class StreamingSpeechCapture {
     return client;
   }
 
-  private async openClient(client: ASRStreamClient): Promise<void> {
+  private async openClient(client: SpeechStream): Promise<void> {
     // A half-open transport must not strand either start or recovery forever.
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {

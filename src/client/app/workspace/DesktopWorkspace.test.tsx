@@ -40,10 +40,14 @@ const state = vi.hoisted(() => ({
   emptyHistory: false
 }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: state.user }),
-  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+  useAuth: () => ({ status: 'authenticated', user: state.user })
 }));
-vi.mock('../session/projectApi', () => ({
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
+});
+
+vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
   getProjectRecovery: async () => ({
     available: false,
     revision: '',

@@ -4,13 +4,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ManagedConnection, RemoteRepositoryView } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@keeco/shared/api';
-import { RepositoryReviewWorkspace } from './RepositoryReviewWorkspace';
-import { RepositoryPullList } from '../../features/connections/RepositoryPullList';
-import { FileOpenProvider } from './FileOpenContext';
+import { RepositoryReviewWorkspace } from '@keeco/plugins/builtin/projects/client/workspace/RepositoryReviewWorkspace';
+import { RepositoryPullList } from '@keeco/plugins/builtin/projects/client/RepositoryPullList';
+import { FileOpenProvider } from '../../shared/pluginUI/fileNavigation';
 import { repositoryReviewTab, repositoryReviewFromSearch } from './repositoryReviewTab';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
 vi.mock('@keeco/shared/api', () => ({ apiGet: vi.fn(), apiCommand: vi.fn() }));
-vi.mock('./ProjectDiffViewer', () => ({
+vi.mock('../../components/advanced/fileExplorer/ProjectDiffViewer', () => ({
   ProjectDiffViewer: ({ patch, truncated }: { patch: string; truncated: boolean }) => (
     <pre aria-label="审阅差异" data-truncated={truncated}>
       {patch}

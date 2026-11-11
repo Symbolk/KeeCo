@@ -1,0 +1,15 @@
+/* Layout rules owned by this view; control appearance stays in shared components. */
+
+.agent-approval-card footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .agent-approval-card footer button {
+    flex: 1;
+  }
+}

@@ -13,9 +13,14 @@ const speech = vi.hoisted(() => ({
 vi.mock('../../shared/host/useHostFeature', () => ({
   useHostFeature: () => speech.available
 }));
-vi.mock('../../shared/api/asrStream', async (original) => ({
-  ...(await original<typeof import('../../shared/api/asrStream')>()),
-  fetchAsrPreference: speech.preference
+vi.mock('@keeco/shared/pluginUI/speech', () => ({
+  useSpeechServices: () => ({
+    fetchPreference: speech.preference,
+    subscribePreference: (listener: () => void) => {
+      window.addEventListener('keeco:asr-preference-changed', listener);
+      return () => window.removeEventListener('keeco:asr-preference-changed', listener);
+    }
+  })
 }));
 vi.mock('./useStreamingSpeechInput', () => ({
   useStreamingSpeechInput: () => ({

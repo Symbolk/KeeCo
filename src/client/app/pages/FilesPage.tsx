@@ -1,6 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useSearchParams } from 'react-router-dom';
-import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
+import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import { FilesScopeResources, type FilesSection } from '../workspace/WorkspaceAppPanels';
 import { PersonalFilesBrowser } from '../workspace/PersonalFilesBrowser';
 import { FilesWorkbench } from '../workspace/FilesWorkbench';

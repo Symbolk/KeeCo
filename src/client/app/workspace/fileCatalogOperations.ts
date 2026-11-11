@@ -3,10 +3,11 @@ import { createClientCorrelationToken } from '../../shared/api/idempotency';
 import { apiQuery } from '@keeco/shared/api';
 import { apiRequest } from '@keeco/shared/api';
 import type { FileEntry } from './FileEntries';
-import { useFileBrowserNavigation } from './FileOpenContext';
+import { useFileBrowserNavigation } from '../../shared/pluginUI/fileNavigation';
 import type { FileSystemAction } from './FileSystemExplorer';
 
-export const FILE_CATALOG_CHANGED = 'keeco-file-catalog-changed';
+import { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
+export { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
 export function useFileCatalogOperation() {
   const navigation = useFileBrowserNavigation();
   const pending = useRef(new Map<string, { commandId: string; expectedVersion?: string }>());

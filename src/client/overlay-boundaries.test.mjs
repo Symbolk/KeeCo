@@ -1,3 +1,4 @@
+import pluginClientPaths from '../../scripts/lib/plugin-client-roots.cjs';
 import postcss from 'postcss';
 import selectorParser from 'postcss-selector-parser';
 import assert from 'node:assert/strict';
@@ -70,10 +71,9 @@ test('applications delegate all overlay sizing and layout to shared components',
   for (const dir of [
     'app',
     'admin',
-    'features',
     'shared',
     'components',
-    '../../packages/plugins/src/builtin/office/client'
+    ...pluginClientPaths.clientPluginRoots(root)
   ]) {
     for (const file of await walk(path.join(root, dir))) {
       const rel = path.relative(root, file);
@@ -106,13 +106,9 @@ test('applications delegate all overlay sizing and layout to shared components',
 test('host CSS cannot reintroduce fixed overlay geometry through a custom class', async () => {
   const files = (
     await Promise.all(
-      [
-        'app',
-        'admin',
-        'features',
-        'shared',
-        '../../packages/plugins/src/builtin/office/client'
-      ].map((dir) => walk(path.join(root, dir)))
+      ['app', 'admin', 'shared', ...pluginClientPaths.clientPluginRoots(root)].map((dir) =>
+        walk(path.join(root, dir))
+      )
     )
   ).flat();
   const classes = new Set();

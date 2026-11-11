@@ -9,6 +9,10 @@
   flex-direction: column;
   width: 100%;
 }
+.sess-tool-call[data-preparation='true'] .sess-tool-primary {
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-regular);
+}
 .sess-tool-report-links {
   display: inline-flex;
   flex-wrap: wrap;

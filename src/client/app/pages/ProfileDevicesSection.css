@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/ProfileDevicesSection.css';
+@import '../../components/advanced/styles/compatibility/ProfileDevicesSection.css';
 .login-devices {
   --device-accent: #217567;
   --device-soft: color-mix(in srgb, var(--device-accent) 8%, var(--app-surface, white));

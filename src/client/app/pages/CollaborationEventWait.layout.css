@@ -1,0 +1,14 @@
+/* Layout rules owned by this view; control appearance stays in shared components. */
+
+.collaboration-event-wait-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 40px;
+}
+@media (max-width: 600px) {
+  .collaboration-event-wait-actions button {
+    min-height: 44px;
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveModelProviderLogo } from './brandLogos';
+import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 
 describe('resolveModelProviderLogo', () => {
   it('keeps provider logos when only provider candidates are present', () => {

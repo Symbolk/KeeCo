@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/shells/AppWorkspace.css';
+@import '../../components/advanced/styles/compatibility/AppWorkspace.css';
 /* Unified app workspace system.
    Mirrors docs/app desktop comps while exposing Tailwind theme tokens above. */
 .app-site-shell {

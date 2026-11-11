@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationWorkspaceSurface.css';
+@import '../../components/advanced/styles/compatibility/CollaborationWorkspaceSurface.css';
 
 /* All collaboration views reveal the same scene from CollaborationExperience.css. */
 

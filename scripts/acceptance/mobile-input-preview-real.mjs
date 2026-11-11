@@ -58,7 +58,7 @@ import { createRoot } from 'react-dom/client';
 import { ComponentsProvider } from '@keeco/components/basic';
 import { AgentInputComposer } from '@keeco/components/advanced/AgentInputComposer';
 import { SessionAttachmentPreview } from '../app/session/SessionAttachment';
-import { FileOpenProvider } from '../app/workspace/FileOpenContext';
+import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 import { uploadAgentAttachment } from '../shared/api/agentAttachments';
 import { setupI18n } from '../shared/domain/i18n';
 import '@keeco/components/basic/reset.css';

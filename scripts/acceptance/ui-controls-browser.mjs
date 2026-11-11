@@ -48,9 +48,9 @@ import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, Button, ComponentsProvider as ConfigProvider, Input, InputNumber, Select, Space, CopyButton, SaveButton, Modal, Drawer, Form, FormSection, DatePicker, theme } from '@keeco/components/basic';
 import { AgentInputComposer, DesktopDock, ApplicationWindow, ApplicationTitlebar, WindowControls, ChartCanvas } from '@keeco/components/advanced';
-import { SessionPluginComposer } from '@keeco/components/advanced/SessionPluginComposer';
+import { SessionPluginComposer } from './app/plugins/catalog/SessionPluginComposer';
 import { AgentInputRequestCard } from './app/pages/AgentInputRequestCard';
-import { AskHumanHelpCard } from './features/agent/AskHumanHelpCard';
+import { AskHumanHelpCard } from '@keeco/plugins/builtin/sessions/client/AskHumanHelpCard';
 import { ModalForm, DrawerForm } from '@keeco/components/advanced/OverlayForms';
 import '@keeco/components/mobile';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -95,13 +95,13 @@ function DraftQueueReview() {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const sidebarReviewQuery = new QueryClient({defaultOptions:{queries:{retry:false}}});
 import { MemoryRouter } from 'react-router-dom';
-import { AuthProvider } from './shared/auth/AuthContext';
-import { LoginDialog } from './shared/auth/LoginDialog';
+import { AuthProvider } from './components/advanced/auth/AuthProvider';
+import { LoginDialog } from './components/advanced/auth/LoginDialog';
 import { SidebarLink, SidebarIconButton, SidebarSectionButton, SidebarRow } from '@keeco/components/advanced/SidebarNavigation';
 import { MoreHorizontal, Folder, Plus, ChevronDown, Search, PanelLeft, GripVertical, SquarePen } from 'lucide-react';
 import './app/session/session.css';
 import './app/session/projects.css';
-import './shared/auth/LoginPage.css';
+import './components/advanced/auth/LoginPage.css';
 import { setupI18n } from './shared/i18n';
 setupI18n('zh-CN');
 function SidebarLoginReview({dark}) {

@@ -15,7 +15,7 @@ import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useTranslation } from 'react-i18next';
 
 import { i18n } from '@keeco/shared/i18n';
-import { RepositoryComparisonWorkspace } from '../workspace/RepositoryComparisonWorkspace';
+import { RepositoryComparisonWorkspace } from '@keeco/plugins/builtin/projects/client/workspace/RepositoryComparisonWorkspace';
 import {
   WorkspaceResourceView,
   WorkspaceResourceLaunchers
@@ -26,8 +26,8 @@ import {
   repositoryComparisonFromSearch
 } from '../workspace/repositoryComparisonTab';
 import type { RepositoryComparisonReference } from '@keeco/contracts';
-import { ProjectFileUpdates } from '../workspace/ProjectFileUpdates';
-import { RepositoryReviewWorkspace } from '../workspace/RepositoryReviewWorkspace';
+import { ProjectFileUpdates } from '@keeco/plugins/builtin/projects/client/workspace/ProjectFileUpdates';
+import { RepositoryReviewWorkspace } from '@keeco/plugins/builtin/projects/client/workspace/RepositoryReviewWorkspace';
 import { repositoryReviewTab, repositoryReviewFromSearch } from '../workspace/repositoryReviewTab';
 import type { RepositoryReviewReference } from '@keeco/contracts';
 import {
@@ -47,7 +47,7 @@ import {
   MeetingAgendaHandoff,
   useMeetingAgendaProject
 } from '@keeco/plugins/builtin/meeting-agenda/client';
-import { VoiceInputSettings } from '../shells/VoiceInputSettings';
+import { VoiceInputSettings } from '@keeco/plugins/builtin/speech/client/VoiceInputSettings';
 import McpInputRequests from '../genui/McpInputRequests';
 import {
   sessionLaunchContext,
@@ -76,10 +76,14 @@ import {
 } from '../workspace/workspaceDocumentLink';
 import { apiQuery } from '../../shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
-import { FileOpenProvider, fileEntryKey, projectFileTabKey } from '../workspace/FileOpenContext';
-import { ProjectFileEditor } from '../workspace/ProjectFileEditor';
-import { ProjectGitWorkspace } from '../workspace/ProjectGitWorkspace';
-import { ProjectEnvironment } from '../workspace/ProjectEnvironment';
+import {
+  FileOpenProvider,
+  fileEntryKey,
+  projectFileTabKey
+} from '../../shared/pluginUI/fileNavigation';
+import { ProjectFileEditor } from '@keeco/plugins/builtin/projects/client/workspace/ProjectFileEditor';
+import { ProjectGitWorkspace } from '@keeco/plugins/builtin/projects/client/workspace/ProjectGitWorkspace';
+import { ProjectEnvironment } from '@keeco/plugins/builtin/projects/client/workspace/ProjectEnvironment';
 import { useWorkspaceGuards } from '../workspace/useWorkspaceGuards';
 import { FileEditingProvider } from '@keeco/plugins/builtin/office/client/FileEditingState';
 import { filePreviewPresentation } from '../workspace/FilePreviewContent';
@@ -117,12 +121,16 @@ import {
   Users
 } from 'lucide-react';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
-import { getProject } from './projectApi';
-import { ProjectFilesNavigation, ProjectFilesHome } from '../workspace/ProjectFilesNavigation';
-import { ProjectReferencePreview } from '../workspace/ProjectReferencePreview';
-import { projectReferenceKey } from '../workspace/useProjectReferences';
+import { getProject } from '@keeco/plugins/builtin/projects/client/projectApi';
+import {
+  ProjectFilesNavigation,
+  ProjectFilesHome
+} from '@keeco/plugins/builtin/projects/client/workspace/ProjectFilesNavigation';
+import { ProjectReferencePreview } from '@keeco/plugins/builtin/projects/client/workspace/ProjectReferencePreview';
+import { projectReferenceKey } from '@keeco/plugins/builtin/projects/client/workspace/useProjectReferences';
 import { nativeAgentNames } from '../permissions/nativeAgentCatalog';
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';

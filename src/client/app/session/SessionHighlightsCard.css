@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/session/SessionHighlightsCard.css';
+@import './SessionHighlightsCard.layout.css';
 /* Highlights (重点) side card — mirrors the Changes card's floating panel. */
 .sess-hl-card {
   position: absolute;

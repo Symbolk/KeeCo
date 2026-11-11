@@ -4,20 +4,21 @@ import { App as AntApp } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import {
-  ApiError,
-  agentLifecycleApi,
-  selfModelsApi,
-  type AgentPluginView
-} from '@keeco/shared/api';
-import type { AgentSpec, NativeNodeKind, WorkflowSpec } from '@keeco/features/agent/lifecycle';
+import { ApiError, selfModelsApi } from '@keeco/shared/api';
+import { agentLifecycleApi } from '@keeco/plugins/builtin/authoring/client/api/agentLifecycle';
+import { type AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
+import type {
+  AgentSpec,
+  NativeNodeKind,
+  WorkflowSpec
+} from '@keeco/plugins/builtin/agents/client/lifecycle';
 import {
   createCatalogNode,
   createInitialAgentSpec,
   createInitialWorkflowSpec,
   createRunnableWorkflowSpec,
   createRunnableAgentSpec
-} from '@keeco/features/authoring/agentWorkflow/model/agentDraftFactory';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/agentDraftFactory';
 import AgentWorkbenchPage, {
   resolveAgentWorkbenchKind,
   resolveAgentWorkbenchMode
@@ -265,7 +266,740 @@ const membersGovernanceFixture = {
 };
 
 vi.mock('@keeco/shared/hooks', async () => ({
-  useAgentMcpTools: (await import('@keeco/shared/hooks/agentLifecycle')).useAgentMcpTools,
+  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+    .useAgentMcpTools,
+  useAgent: () => projectQueryResult,
+  useWorkflow: () => projectQueryResult,
+  useWorkflowApprovers: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgents: () => ({
+    data: agentsFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useMembersGovernance: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useWorkflows: (options?: { enabled?: boolean }) => {
+    workflowsQueryOptions(options);
+    return {
+      data: workflowsFixture,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    };
+  },
+  useAgentDraft: () => draftQueryResult,
+  useTenantAgentGrants: () => ({
+    data: [],
+    isLoading: false,
+    isSuccess: true,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useWorkflowDraft: () => workflowDraftQueryResult,
+  useAgentEditorDocument: () => editorQueryResult,
+  useWorkflowEditorDocument: () => editorQueryResult,
+  useCreateAgent: () => mutation,
+  useCreateWorkflow: () => mutation,
+  useBindAgentWorkflow: () => mutation,
+  useUnbindAgentWorkflow: () => mutation,
+  useImportAgent: () => mutation,
+  useAgentConstructionRun: () => ({
+    data: undefined,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentEvidence: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentAdmissionStatus: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useSelfModelsAuthoring: () => ({
+    data: selfModelsFixture,
+    isLoading: false,
+    error: null,
+    refetch: selfModelsRefetch
+  }),
+  useAgentPlugins: (options?: { enabled?: boolean }) => {
+    pluginProjectsQueryOptions(options);
+    return {
+      data: pluginProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: pluginProjectsRefetch
+    };
+  },
+  useSelfAgentPlugins: (options?: { enabled?: boolean }) => {
+    pluginProjectsQueryOptions(options);
+    return {
+      data: pluginProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: pluginProjectsRefetch
+    };
+  },
+  useTenantSkills: (options?: { enabled?: boolean }) => {
+    skillProjectsQueryOptions(options);
+    return {
+      data: skillProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: skillProjectsRefetch
+    };
+  },
+  useSelfSkills: () => ({
+    data: skillProjectsFixture,
+    isLoading: false,
+    error: null,
+    refetch: skillProjectsRefetch
+  }),
+  useUpdateAgentDraft: () => mutation,
+  useRenameWorkflow: () => renameWorkflowMutation,
+  useUpdateWorkflowDraft: () => mutation,
+  useUpdateAgentEditorDocument: useUpdateEditorDocumentMock,
+  useUpdateWorkflowEditorDocument: useUpdateEditorDocumentMock,
+  useCreateWorkflowDebugSnapshot: () => mutation,
+  useCompileWorkflowDebugRuntimeRevision: () => mutation,
+  useTriggerWorkflowDebugRuntimeExecution: () => mutation,
+  useCancelRuntimeExecution: () => mutation,
+  useCancelAgentExecution: () => mutation,
+  useRuntimeExecution: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutions: () => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn()
+  }),
+  useAgentExecution: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutionObservation: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionObservation: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutionResult: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionResult: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useStartAgentConstruction: () => mutation,
+  useStartAgentValidation: () => mutation,
+  useRequestAgentAdmission: () => mutation,
+  useAgentReleases: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentRevisions: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCreateAgentRelease: () => mutation
+}));
+vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async () => ({
+  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+    .useAgentMcpTools,
+  useAgent: () => projectQueryResult,
+  useWorkflow: () => projectQueryResult,
+  useWorkflowApprovers: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgents: () => ({
+    data: agentsFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useMembersGovernance: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useWorkflows: (options?: { enabled?: boolean }) => {
+    workflowsQueryOptions(options);
+    return {
+      data: workflowsFixture,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    };
+  },
+  useAgentDraft: () => draftQueryResult,
+  useTenantAgentGrants: () => ({
+    data: [],
+    isLoading: false,
+    isSuccess: true,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useWorkflowDraft: () => workflowDraftQueryResult,
+  useAgentEditorDocument: () => editorQueryResult,
+  useWorkflowEditorDocument: () => editorQueryResult,
+  useCreateAgent: () => mutation,
+  useCreateWorkflow: () => mutation,
+  useBindAgentWorkflow: () => mutation,
+  useUnbindAgentWorkflow: () => mutation,
+  useImportAgent: () => mutation,
+  useAgentConstructionRun: () => ({
+    data: undefined,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentEvidence: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentAdmissionStatus: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useSelfModelsAuthoring: () => ({
+    data: selfModelsFixture,
+    isLoading: false,
+    error: null,
+    refetch: selfModelsRefetch
+  }),
+  useAgentPlugins: (options?: { enabled?: boolean }) => {
+    pluginProjectsQueryOptions(options);
+    return {
+      data: pluginProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: pluginProjectsRefetch
+    };
+  },
+  useSelfAgentPlugins: (options?: { enabled?: boolean }) => {
+    pluginProjectsQueryOptions(options);
+    return {
+      data: pluginProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: pluginProjectsRefetch
+    };
+  },
+  useTenantSkills: (options?: { enabled?: boolean }) => {
+    skillProjectsQueryOptions(options);
+    return {
+      data: skillProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: skillProjectsRefetch
+    };
+  },
+  useSelfSkills: () => ({
+    data: skillProjectsFixture,
+    isLoading: false,
+    error: null,
+    refetch: skillProjectsRefetch
+  }),
+  useUpdateAgentDraft: () => mutation,
+  useRenameWorkflow: () => renameWorkflowMutation,
+  useUpdateWorkflowDraft: () => mutation,
+  useUpdateAgentEditorDocument: useUpdateEditorDocumentMock,
+  useUpdateWorkflowEditorDocument: useUpdateEditorDocumentMock,
+  useCreateWorkflowDebugSnapshot: () => mutation,
+  useCompileWorkflowDebugRuntimeRevision: () => mutation,
+  useTriggerWorkflowDebugRuntimeExecution: () => mutation,
+  useCancelRuntimeExecution: () => mutation,
+  useCancelAgentExecution: () => mutation,
+  useRuntimeExecution: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutions: () => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn()
+  }),
+  useAgentExecution: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutionObservation: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionObservation: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutionResult: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionResult: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useStartAgentConstruction: () => mutation,
+  useStartAgentValidation: () => mutation,
+  useRequestAgentAdmission: () => mutation,
+  useAgentReleases: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentRevisions: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCreateAgentRelease: () => mutation
+}));
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', async () => ({
+  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+    .useAgentMcpTools,
+  useAgent: () => projectQueryResult,
+  useWorkflow: () => projectQueryResult,
+  useWorkflowApprovers: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgents: () => ({
+    data: agentsFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useMembersGovernance: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useWorkflows: (options?: { enabled?: boolean }) => {
+    workflowsQueryOptions(options);
+    return {
+      data: workflowsFixture,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    };
+  },
+  useAgentDraft: () => draftQueryResult,
+  useTenantAgentGrants: () => ({
+    data: [],
+    isLoading: false,
+    isSuccess: true,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useWorkflowDraft: () => workflowDraftQueryResult,
+  useAgentEditorDocument: () => editorQueryResult,
+  useWorkflowEditorDocument: () => editorQueryResult,
+  useCreateAgent: () => mutation,
+  useCreateWorkflow: () => mutation,
+  useBindAgentWorkflow: () => mutation,
+  useUnbindAgentWorkflow: () => mutation,
+  useImportAgent: () => mutation,
+  useAgentConstructionRun: () => ({
+    data: undefined,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentEvidence: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentAdmissionStatus: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useSelfModelsAuthoring: () => ({
+    data: selfModelsFixture,
+    isLoading: false,
+    error: null,
+    refetch: selfModelsRefetch
+  }),
+  useAgentPlugins: (options?: { enabled?: boolean }) => {
+    pluginProjectsQueryOptions(options);
+    return {
+      data: pluginProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: pluginProjectsRefetch
+    };
+  },
+  useSelfAgentPlugins: (options?: { enabled?: boolean }) => {
+    pluginProjectsQueryOptions(options);
+    return {
+      data: pluginProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: pluginProjectsRefetch
+    };
+  },
+  useTenantSkills: (options?: { enabled?: boolean }) => {
+    skillProjectsQueryOptions(options);
+    return {
+      data: skillProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: skillProjectsRefetch
+    };
+  },
+  useSelfSkills: () => ({
+    data: skillProjectsFixture,
+    isLoading: false,
+    error: null,
+    refetch: skillProjectsRefetch
+  }),
+  useUpdateAgentDraft: () => mutation,
+  useRenameWorkflow: () => renameWorkflowMutation,
+  useUpdateWorkflowDraft: () => mutation,
+  useUpdateAgentEditorDocument: useUpdateEditorDocumentMock,
+  useUpdateWorkflowEditorDocument: useUpdateEditorDocumentMock,
+  useCreateWorkflowDebugSnapshot: () => mutation,
+  useCompileWorkflowDebugRuntimeRevision: () => mutation,
+  useTriggerWorkflowDebugRuntimeExecution: () => mutation,
+  useCancelRuntimeExecution: () => mutation,
+  useCancelAgentExecution: () => mutation,
+  useRuntimeExecution: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutions: () => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn()
+  }),
+  useAgentExecution: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutionObservation: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionObservation: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutionResult: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionResult: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useStartAgentConstruction: () => mutation,
+  useStartAgentValidation: () => mutation,
+  useRequestAgentAdmission: () => mutation,
+  useAgentReleases: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentRevisions: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCreateAgentRelease: () => mutation
+}));
+vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', async () => ({
+  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+    .useAgentMcpTools,
+  useAgent: () => projectQueryResult,
+  useWorkflow: () => projectQueryResult,
+  useWorkflowApprovers: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgents: () => ({
+    data: agentsFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useMembersGovernance: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useWorkflows: (options?: { enabled?: boolean }) => {
+    workflowsQueryOptions(options);
+    return {
+      data: workflowsFixture,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    };
+  },
+  useAgentDraft: () => draftQueryResult,
+  useTenantAgentGrants: () => ({
+    data: [],
+    isLoading: false,
+    isSuccess: true,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useWorkflowDraft: () => workflowDraftQueryResult,
+  useAgentEditorDocument: () => editorQueryResult,
+  useWorkflowEditorDocument: () => editorQueryResult,
+  useCreateAgent: () => mutation,
+  useCreateWorkflow: () => mutation,
+  useBindAgentWorkflow: () => mutation,
+  useUnbindAgentWorkflow: () => mutation,
+  useImportAgent: () => mutation,
+  useAgentConstructionRun: () => ({
+    data: undefined,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentEvidence: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentAdmissionStatus: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useSelfModelsAuthoring: () => ({
+    data: selfModelsFixture,
+    isLoading: false,
+    error: null,
+    refetch: selfModelsRefetch
+  }),
+  useAgentPlugins: (options?: { enabled?: boolean }) => {
+    pluginProjectsQueryOptions(options);
+    return {
+      data: pluginProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: pluginProjectsRefetch
+    };
+  },
+  useSelfAgentPlugins: (options?: { enabled?: boolean }) => {
+    pluginProjectsQueryOptions(options);
+    return {
+      data: pluginProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: pluginProjectsRefetch
+    };
+  },
+  useTenantSkills: (options?: { enabled?: boolean }) => {
+    skillProjectsQueryOptions(options);
+    return {
+      data: skillProjectsFixture,
+      isLoading: false,
+      error: null,
+      refetch: skillProjectsRefetch
+    };
+  },
+  useSelfSkills: () => ({
+    data: skillProjectsFixture,
+    isLoading: false,
+    error: null,
+    refetch: skillProjectsRefetch
+  }),
+  useUpdateAgentDraft: () => mutation,
+  useRenameWorkflow: () => renameWorkflowMutation,
+  useUpdateWorkflowDraft: () => mutation,
+  useUpdateAgentEditorDocument: useUpdateEditorDocumentMock,
+  useUpdateWorkflowEditorDocument: useUpdateEditorDocumentMock,
+  useCreateWorkflowDebugSnapshot: () => mutation,
+  useCompileWorkflowDebugRuntimeRevision: () => mutation,
+  useTriggerWorkflowDebugRuntimeExecution: () => mutation,
+  useCancelRuntimeExecution: () => mutation,
+  useCancelAgentExecution: () => mutation,
+  useRuntimeExecution: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutions: () => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn()
+  }),
+  useAgentExecution: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutionObservation: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionObservation: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useRuntimeExecutionResult: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionResult: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useStartAgentConstruction: () => mutation,
+  useStartAgentValidation: () => mutation,
+  useRequestAgentAdmission: () => mutation,
+  useAgentReleases: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentRevisions: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCreateAgentRelease: () => mutation
+}));
+vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', async () => ({
+  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+    .useAgentMcpTools,
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
   useWorkflowApprovers: () => ({
@@ -467,7 +1201,7 @@ vi.mock('@flowgram.ai/form-materials', () => ({
   JsonSchemaEditor: () => <div>FlowGram 数据结构编辑器</div>
 }));
 
-vi.mock('@keeco/features/authoring/agentWorkflow/canvas/WorkflowCanvas', () => ({
+vi.mock('@keeco/plugins/builtin/authoring/client/agentWorkflow/canvas/WorkflowCanvas', () => ({
   WorkflowCanvas: ({
     spec,
     editor,

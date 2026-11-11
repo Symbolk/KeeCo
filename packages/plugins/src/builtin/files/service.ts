@@ -70,9 +70,23 @@ export class PersonalFilesService {
       return result;
     };
     return {
-      list: (actor: Actor, input: Parameters<SqliteFileCatalog['list']>[1]) =>
+      list: (
+        actor: Actor,
+        input: {
+          [K in keyof Parameters<SqliteFileCatalog['list']>[1]]?:
+            Parameters<SqliteFileCatalog['list']>[1][K] | undefined;
+        }
+      ) =>
         call(actor, 'files.list', input, async (catalog) => ({
-          ...(await catalog.list(actor, input)),
+          // Authorize the exact admitted arguments; defaults belong to the
+          // implementation, not a rewritten native dispatch identity.
+          ...(await catalog.list(actor, {
+            query: input.query ?? '',
+            type: input.type ?? 'all',
+            offset: input.offset ?? 0,
+            ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
+            ...(input.view !== undefined ? { view: input.view } : {})
+          })),
           access: { manage: await this.canManage(invocation, actor), commands: true }
         })),
       get: (actor: Actor, input: Parameters<SqliteFileCatalog['get']>[1]) =>

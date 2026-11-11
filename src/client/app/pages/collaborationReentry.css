@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/collaborationReentry.css';
+@import './collaborationReentry.layout.css';
 
 .collaboration-reentry {
   display: grid;

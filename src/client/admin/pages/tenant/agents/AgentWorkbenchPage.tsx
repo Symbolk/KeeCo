@@ -1,10 +1,11 @@
+import SessionAgentDebugConversation from '../../../../app/session/SessionAgentDebugConversation';
 import { useMemo } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   AgentWorkflowAuthoring,
   resolveAgentWorkbenchKind,
   type AgentWorkflowAuthoringNavigation
-} from '@keeco/features/authoring/agentWorkflow';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow';
 import { tenantRoute, useAdminRouteQuery } from '../../../routing';
 import {
   agentImportStudioPath,
@@ -18,7 +19,7 @@ import {
 export {
   resolveAgentWorkbenchKind,
   resolveAgentWorkbenchMode
-} from '@keeco/features/authoring/agentWorkflow';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow';
 
 export function adminAuthoringNavigation(tenantId: string): AgentWorkflowAuthoringNavigation {
   return {
@@ -50,6 +51,7 @@ export default function AgentWorkbenchPage() {
 
   return (
     <AgentWorkflowAuthoring
+      DebugConversation={SessionAgentDebugConversation}
       tenantId={tenantId}
       kind={resolveAgentWorkbenchKind(location.pathname)}
       resourceId={resourceId}

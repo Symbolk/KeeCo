@@ -2,10 +2,10 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
-import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/office';
+import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { wordDraftBlock, wordStructuralDraft } from './officeWordEditing';
-import type { WordTextRange } from '@keeco/components/advanced/OfficeWordText';
+import type { WordTextRange } from './OfficeWordText';
 
 export function validOfficeWordLink(value: string): boolean {
   // eslint-disable-next-line no-control-regex -- Match the native link destination validation.

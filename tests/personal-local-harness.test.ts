@@ -940,6 +940,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
         })
       ).toEqual({ settled: true, outcome: status === 'completed' ? 'succeeded' : 'failed' });
       const result = await store.getRun(run.id);
+      if (status === 'blocked') expect(result?.failure?.code).toBe('task_blocked');
       if (status === 'completed') expect(result?.output).toBe('已核验的最终答复');
       else
         expect(result?.failure?.message).toBe(

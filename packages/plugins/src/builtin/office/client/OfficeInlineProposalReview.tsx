@@ -4,7 +4,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Popover } from '@keeco/components/basic';
 import { Check, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
-import type { OfficeInspectResult } from '@keeco/shared/api/office';
+import type { OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { OfficeProposalChanges } from './OfficeProposalChanges';
 
 export interface OfficeInlineProposal {

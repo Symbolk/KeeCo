@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import type { AgentAttachmentView } from '../../shared/api/types';
 import { FilePreviewDialog } from '../workspace/FilePreviewDialog';
-import { useFileOpen } from '../workspace/FileOpenContext';
+import { useFileOpen } from '../../shared/pluginUI/fileNavigation';
 import type { FileEntry } from '../workspace/FileEntries';
 import { artifactImageType, artifactKind } from '../../shared/domain/artifactPayload';
 

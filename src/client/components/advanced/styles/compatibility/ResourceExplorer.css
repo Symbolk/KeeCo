@@ -1,0 +1,92 @@
+/* Existing control appearance retained for compatibility. */
+
+.resource-sidebar button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  text-align: left;
+}
+.resource-sidebar .keeco-button.ant-btn {
+  justify-content: flex-start;
+  text-align: left;
+}
+.resource-sidebar button svg {
+  flex-shrink: 0;
+}
+.resource-sidebar button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-explorer[data-presentation='catalog'] .resource-sidebar button[aria-current='page'] span {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+  text-decoration-skip-ink: none;
+}
+.resource-sidebar button small {
+  margin-left: auto;
+  color: var(--os-muted, #68789d);
+  font-size: 11px;
+}
+.resource-explorer :is(a):focus-visible {
+  outline: 2px solid var(--os-accent, #654bfb);
+  outline-offset: 2px;
+}
+.resource-explorer.is-compact .resource-sidebar button {
+  min-height: 32px;
+  gap: 6px;
+}
+.resource-explorer.is-compact .resource-sidebar button svg {
+  width: 14px;
+  height: 14px;
+}
+.compact-automation-list > button {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+}
+.compact-automation-list button > span:last-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+@media (max-width: 560px) {
+  .resource-explorer:not(.is-compact) .resource-sidebar-title,
+  .resource-explorer:not(.is-compact) .resource-sidebar button :is(span, small) {
+    display: none;
+  }
+  .resource-explorer:not(.is-compact) .resource-sidebar .keeco-button.ant-btn {
+    justify-content: center;
+  }
+}
+.market-category-grid > button {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 16px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 6px 16px;
+  text-align: left;
+}
+.os-market .compact-market-categories > :is(a) {
+  padding: 9px 4px;
+  border: 0;
+  border-radius: 9px;
+}
+.os-market .compact-market-categories > :is(button, a) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  text-align: center;
+}
+.os-market .compact-market-categories > :is(a):hover {
+  background: var(--os-inner);
+}
+.os-market .compact-market-categories small,
+.os-market .compact-market-categories > :is(a, button) > svg {
+  display: none;
+}

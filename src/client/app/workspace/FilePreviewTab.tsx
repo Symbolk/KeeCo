@@ -2,10 +2,10 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useCallback, useState } from 'react';
 import type { FileEntry } from './FileEntries';
 import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
-import { fileEntryKey } from './FileOpenContext';
-import type { RegisterFileGuard } from './ProjectFileEditor';
+import { fileEntryKey } from '../../shared/pluginUI/fileNavigation';
+import type { RegisterFileGuard } from '@keeco/plugins/builtin/projects/client/workspace/ProjectFileEditor';
 import { FileTabActions } from '@keeco/plugins/builtin/office/client/FileTabActions';
-import { FileDownloadButton } from '../../components/advanced/fileExplorer/FileDownloadButton';
+import { FileDownloadButton } from '@keeco/plugins/builtin/office/client/FileDownloadButton';
 import { Button } from '@keeco/components/basic/Controls';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 

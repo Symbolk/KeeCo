@@ -1,4 +1,4 @@
-import { RequireAnyPermission } from '@keeco/shared/auth/core';
+import { RequireAnyPermission } from '@keeco/components/advanced/auth/RequireAnyPermission';
 import { restoredManagementCapabilities } from '../../shared/menu/restoredCapabilities';
 import { SandboxGovernancePage } from './tenant/SandboxGovernancePage';
 import { PendingCapabilityContent } from './EnterpriseCapabilityPendingPage';

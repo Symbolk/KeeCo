@@ -8,7 +8,7 @@ import '@keeco/components/basic/reset.css';
 import '../admin/styles.css';
 import './styles.css';
 import { setClientApp } from '@keeco/shared/api/runtime';
-import { AuthProvider } from '@keeco/shared/auth/core';
+import { AuthProvider } from '@keeco/components/advanced/auth/AuthProvider';
 import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { setupI18n } from '@keeco/shared/domain/i18n';
 import { initFrontendTelemetry, reportFrontendError } from '@keeco/shared/telemetry';

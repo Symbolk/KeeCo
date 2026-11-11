@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { UIAvailabilityContext } from '@keeco/shared/pluginUI';
+import { UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
 import {
   MeetingUIContext,
   useMeetingComposerContribution

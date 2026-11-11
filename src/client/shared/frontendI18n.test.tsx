@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NodeCatalog } from '../features/authoring/agentWorkflow/components/NodeCatalog';
+import { NodeCatalog } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/components/NodeCatalog';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';

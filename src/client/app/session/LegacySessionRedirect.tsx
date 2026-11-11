@@ -3,7 +3,7 @@ import { sessionLaunchContext } from './sessionLaunchContext';
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { apiGet } from '@keeco/shared/api';
-import { useSignedIn } from '../guestAccess';
+import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 
 export default function LegacySessionRedirect() {
   const location = useLocation();

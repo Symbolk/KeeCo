@@ -5,7 +5,7 @@ import {
   createInitialWorkflowSpec,
   createRunnableAgentSpec,
   createRunnableWorkflowSpec
-} from '../../../src/client/features/authoring/agentWorkflow/model/agentDraftFactory.ts';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/agentDraftFactory';
 
 // Optional argv[2] JSON override (T9 acceptance seeding): the browser
 // acceptance script pins a runnable spec to the model publication it just

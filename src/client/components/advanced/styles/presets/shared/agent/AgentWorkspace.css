@@ -1,5 +1,0 @@
-/* Component-owned appearance for the features/agent/AgentWorkspace.css host. Page CSS contains layout only. */
-
-.theme-dark .agent-workspace-item-active {
-  background: rgba(148, 163, 184, 0.12);
-}

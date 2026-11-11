@@ -1,0 +1,8 @@
+/* Existing control appearance retained for compatibility. */
+
+@media (prefers-reduced-motion: reduce) {
+  .automation-task-row,
+  .automation-suggestion-action {
+    transition: none;
+  }
+}

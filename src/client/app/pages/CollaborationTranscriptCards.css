@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationTranscriptCards.css';
+@import '../../components/advanced/styles/compatibility/CollaborationTranscriptCards.css';
 /* Published replies stay readable; execution detail belongs in the trace rail.
    Files and human decisions retain their own interactive surfaces. */
 .collaboration-experience-active {

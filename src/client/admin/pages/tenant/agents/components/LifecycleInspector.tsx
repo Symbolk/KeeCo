@@ -21,8 +21,11 @@ import {
   useAgentRevisions,
   useRequestAgentAdmission,
   useStartAgentValidation
-} from '@keeco/shared/hooks';
-import type { ConstructionRunStatus, ValidationEvidence } from '@keeco/shared/api';
+} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+import type {
+  ConstructionRunStatus,
+  ValidationEvidence
+} from '@keeco/shared/api/types/agentLifecycle';
 import { formatFullDateTime } from '@keeco/shared/domain';
 
 const { Paragraph, Text } = Typography;

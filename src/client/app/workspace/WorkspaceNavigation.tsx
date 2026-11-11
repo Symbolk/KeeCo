@@ -4,7 +4,8 @@ import { Link, useLocation, type Location } from 'react-router-dom';
 import { PanelLeft, Search } from 'lucide-react';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import logoMark from '../../shared/assets/logo-mark.png';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayout';

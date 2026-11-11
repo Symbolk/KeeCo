@@ -6,6 +6,7 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -114,6 +115,89 @@ describe('personal-local HTTP base', () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
+  it('authorizes the browser on the host origin and still requires its proof', async () => {
+    // Use actual sockets: revocation closes authenticated browser connections.
+    const address = await app.listen({ host: HOST, port: 0 });
+    const request = (options: { method: string; url: string; headers: Record<string, string> }) =>
+      new Promise<{
+        statusCode: number;
+        headers: IncomingHttpHeaders;
+        body: string;
+        json: () => Record<string, string>;
+      }>((resolve, reject) => {
+        const req = httpRequest(
+          new URL(options.url, address),
+          { method: options.method, headers: options.headers, agent: false },
+          (response) => {
+            let body = '';
+            response.setEncoding('utf8');
+            response.on('data', (chunk) => {
+              body += chunk;
+            });
+            response.on('end', () =>
+              resolve({
+                statusCode: response.statusCode!,
+                headers: response.headers,
+                body,
+                json: () => JSON.parse(body)
+              })
+            );
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+    const authorization = await request({
+      method: 'POST',
+      url: '/api/v1/auth/browser/authorize',
+      headers: {
+        host: HOST,
+        origin: ORIGIN,
+        'x-keeco-local-proof': bootstrapProofs.issue('authorize-browser')
+      }
+    });
+    expect(authorization.statusCode).toBe(200);
+    const exchange = await request({
+      method: 'POST',
+      url: '/api/v1/auth/browser/exchange',
+      headers: {
+        host: HOST,
+        origin: ORIGIN,
+        'x-keeco-browser-ticket': authorization.json().ticket!
+      }
+    });
+    expect(exchange.statusCode).toBe(200);
+    const cookie = String(exchange.headers['set-cookie']).split(';')[0]!;
+    const headers = { host: HOST, origin: ORIGIN, cookie };
+    const sessions = (proof?: string) =>
+      request({
+        method: 'GET',
+        url: '/api/v1/sessions',
+        headers: { ...headers, ...(proof ? { 'x-keeco-browser-proof': proof } : {}) }
+      });
+    expect((await sessions()).statusCode).toBe(401);
+    const proof = exchange.json().proof as string;
+    const authorized = await sessions(proof);
+    expect(authorized.statusCode).toBe(200);
+    const revoke = await request({
+      method: 'POST',
+      url: '/api/v1/auth/browser/revoke',
+      headers: {
+        host: HOST,
+        origin: ORIGIN,
+        'x-keeco-local-proof': bootstrapProofs.issue('revoke-browser')
+      }
+    });
+    expect(revoke.statusCode, revoke.body).toBe(204);
+    expect((await sessions(proof)).statusCode).toBe(401);
+    const desktop = await request({
+      method: 'GET',
+      url: '/api/v1/sessions',
+      headers: { host: HOST, cookie: `${COOKIE}=${TOKEN}` }
+    });
+    expect(desktop.statusCode).toBe(200);
+  });
+
   it('replaces unspent browser tickets and denies expired tickets without setting a cookie', async () => {
     const authorize = async () => {
       const result = await app.inject({
@@ -133,8 +217,8 @@ describe('personal-local HTTP base', () => {
         method: 'POST',
         url: '/api/v1/auth/browser/exchange',
         headers: {
-          host: 'keeco-80.localhost',
-          origin: 'http://keeco-80.localhost',
+          host: HOST,
+          origin: ORIGIN,
           'x-keeco-browser-ticket': ticket
         }
       });

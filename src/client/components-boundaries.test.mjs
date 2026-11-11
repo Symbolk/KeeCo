@@ -1,3 +1,4 @@
+import pluginClientPaths from '../../scripts/lib/plugin-client-roots.cjs';
 import controlAudit from '../../scripts/audit/control-overrides.cjs';
 import assert from 'node:assert/strict';
 import { readFile, readdir, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -31,10 +32,9 @@ test('KeeCo component entry points own UI dependencies and styling', async () =>
   for (const tree of [
     'app',
     'admin',
-    'features',
     'shared',
     'components',
-    '../../packages/plugins/src/builtin/office/client'
+    ...pluginClientPaths.clientPluginRoots(root)
   ])
     for (const file of await walk(path.join(root, tree))) {
       if (!/\.(tsx?|css)$/.test(file) || file.includes('.test.')) continue;

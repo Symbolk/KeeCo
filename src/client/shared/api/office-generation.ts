@@ -1,4 +1,4 @@
-import type { DocumentFormat } from './office';
+import type { DocumentFormat } from '@keeco/shared/api/types/office';
 
 export interface OfficeGenerationStep {
   key: string;

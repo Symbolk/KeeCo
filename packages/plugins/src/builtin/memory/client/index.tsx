@@ -1,7 +1,7 @@
 import { memoryManagement } from '../public.js';
 import type { Plugin } from '@keeco/cordis';
 import type { MemoryUIHost } from './host';
-import type { SurfaceProps, UIContribution } from '@keeco/shared/pluginUI';
+import type { SurfaceProps, UIContribution } from '@keeco/shared/pluginUI/index';
 export { scopedMemorySections } from './sections';
 export type { MemoryUIHost } from './host';
 

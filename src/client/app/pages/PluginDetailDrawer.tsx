@@ -2,7 +2,7 @@ import { Alert, Button, Drawer } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { type ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { PluginProductDetail, executionItemToDisplay } from '@keeco/features/plugins';
+import { PluginProductDetail, executionItemToDisplay } from '../plugins/catalog';
 import { ArrowLeft, Check, Plug } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import './CollaborationPluginModal.css';

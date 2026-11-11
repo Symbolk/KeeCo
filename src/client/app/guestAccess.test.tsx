@@ -1,12 +1,15 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GuestAccessEmpty } from './guestAccess';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 
 vi.mock('@keeco/shared/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
+  return { ...actual, useAuth: () => ({ status: 'unauthenticated', user: null }) };
+});
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
   return {
     ...actual,
-    useAuth: () => ({ status: 'unauthenticated', user: null }),
     useAuthChallenge: () => ({
       loginOpen: false,
       requestLogin: vi.fn(),

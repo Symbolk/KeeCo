@@ -24,6 +24,7 @@ import ToolSummaryRow from './tool-presentation/ToolSummaryRow';
 import ToolResult from './tool-presentation/ToolResult';
 import ToolFileLink from './tool-presentation/ToolFileLink';
 import { ToolPluginLink } from './ToolPluginLink';
+import { toolFailureText } from './executionFailure';
 import A2uiSurface from '@keeco/components/advanced/genui/A2uiSurface';
 import './tool-presentation/tool.css';
 
@@ -198,7 +199,8 @@ function ToolCallTree({
   const errorText = summaryOnly
     ? view.error == null
       ? undefined
-      : (view.activity?.result ??
+      : (toolFailureText(view.error) ??
+        view.activity?.result ??
         (view.identity === 'session.office' && record(view.technical)?.error === 'invalid_request'
           ? interfaceCopy('文档调用参数不符合工具要求。')
           : interfaceCopy('工具调用未完成，请检查操作后重试。')))
@@ -227,27 +229,37 @@ function ToolCallTree({
         ? formatCallValue(view.inputPresentation)
         : undefined;
   const exceptional = ['failed', 'waiting', 'unknown', 'cancelled'].includes(view.status);
-  const operationLabel =
-    view.provider && view.label.startsWith(`${view.provider} · `)
+  const preparing = summaryOnly && view.identity === 'agent.capabilities';
+  const operationLabel = preparing
+    ? interfaceCopy('准备执行')
+    : view.provider && view.label.startsWith(`${view.provider} · `)
       ? view.label.slice(view.provider.length + 3)
       : view.label;
   return (
-    <div className="sess-tool-call" data-status={view.status}>
+    <div
+      className="sess-tool-call"
+      data-status={view.status}
+      data-preparation={preparing || undefined}
+    >
       <ToolSummaryRow
         providerLink={
-          view.provider ? (
+          !summaryOnly && view.provider ? (
             <ToolPluginLink name={view.provider} identity={view.identity} />
           ) : undefined
         }
         enterpriseProvided={enterpriseProvided && view.category !== 'model'}
-        label={`${view.label}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}`}
-        title={errorText ?? view.label}
-        category={view.category}
+        label={`${operationLabel}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}`}
+        title={errorText ?? operationLabel}
+        category={preparing ? 'search' : view.category}
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
         status={
-          executionRelation || exceptional || view.status === 'completed' ? statusLabel : undefined
+          preparing && !exceptional && view.status !== 'running'
+            ? undefined
+            : executionRelation || exceptional || view.status === 'completed'
+              ? statusLabel
+              : undefined
         }
         fileLink={
           file ? (
@@ -278,6 +290,12 @@ function ToolCallTree({
       ) : null}
       {expanded ? (
         <div className="sess-tool-content">
+          {summaryOnly && view.provider ? (
+            <p className="sess-notice-item" aria-label={interfaceCopy('工具来源')}>
+              {interfaceCopy('来源：')}
+              <ToolPluginLink name={view.provider} identity={view.identity} />
+            </p>
+          ) : null}
           <p className="sess-notice-item" aria-label={interfaceCopy('调用工具')}>
             {interfaceCopy('工具：')}
             {view.identity || interfaceCopy('未记录工具名称')}

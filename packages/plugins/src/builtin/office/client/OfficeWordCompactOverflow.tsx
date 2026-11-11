@@ -11,7 +11,7 @@ import {
   Pilcrow,
   Printer
 } from 'lucide-react';
-import type { DocxBlock } from '@keeco/shared/api/office';
+import type { DocxBlock } from '@keeco/shared/api/types/office';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 
 type Format = NonNullable<DocxBlock['format']>;

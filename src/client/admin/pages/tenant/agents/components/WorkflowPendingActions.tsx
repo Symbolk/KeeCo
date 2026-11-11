@@ -21,13 +21,13 @@ import {
   useAnswerRuntimeWorkflowQuestion,
   useDecideRuntimeHumanTask,
   useSignalRuntimeExecution
-} from '@keeco/shared/hooks';
+} from '@keeco/plugins/builtin/sessions/client/hooks/executions';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   createEventSignalEvidence,
   createHumanTaskDecisionEvidence
-} from '@keeco/features/authoring/agentWorkflow/model/workflowRuntimeActions';
-import { buildWorkflowNodeRunDisplayLabels } from '@keeco/features/authoring/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/workflowRuntimeActions';
+import { buildWorkflowNodeRunDisplayLabels } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 
 const { Text } = Typography;
 

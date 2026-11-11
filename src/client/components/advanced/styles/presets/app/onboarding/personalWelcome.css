@@ -1,6 +1,0 @@
-/* Component-owned appearance for the app/onboarding/personalWelcome.css host. Page CSS contains layout only. */
-.personal-welcome-footer button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}

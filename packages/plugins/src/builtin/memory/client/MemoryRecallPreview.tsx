@@ -1,4 +1,4 @@
-import { useSurfaceSignal } from '@keeco/shared/pluginUI';
+import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
 import { useState } from 'react';
 import { Button, Input, Modal } from '@keeco/components/basic';
 import type { MemoryScopeView } from '@keeco/contracts';

@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/session/SessionOptimizationCards.css';
+@import './SessionOptimizationCards.layout.css';
 .sess-optimizations {
   display: grid;
   gap: 12px;

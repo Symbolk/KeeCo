@@ -22,9 +22,14 @@ import {
 } from '@keeco/components/basic';
 import { GitCommitHorizontal, Rocket } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
-import { useAgentReleases, useAgentRevisions, useCreateAgentRelease } from '@keeco/shared/hooks';
+import {
+  useAgentReleases,
+  useAgentRevisions,
+  useCreateAgentRelease
+} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { createClientIdempotencyKey, type AgentReleaseChannel } from '@keeco/shared/api';
+import { createClientIdempotencyKey } from '@keeco/shared/api';
+import { type AgentReleaseChannel } from '@keeco/shared/api/types/agentLifecycle';
 
 const { Text } = Typography;
 const { TextArea } = Input;

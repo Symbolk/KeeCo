@@ -1,10 +1,11 @@
+import SessionAgentDebugConversation from '../session/SessionAgentDebugConversation';
 import { useMemo } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   AgentWorkflowAuthoring,
   type AgentWorkflowAuthoringNavigation,
   type WorkbenchKind
-} from '@keeco/features/authoring/agentWorkflow';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow';
 import { useAuth } from '@keeco/shared/auth';
 import {
   marketAgentEditorHref,
@@ -15,7 +16,7 @@ import {
   marketWorkflowCreateHref,
   marketWorkflowEditorHref,
   marketWorkflowsPath
-} from './marketRoutes';
+} from '../../shared/menu/marketRoutes';
 
 export function marketplaceAuthoringNavigation(
   workflowReturnHref = marketWorkflowsPath
@@ -62,6 +63,7 @@ export default function MarketAuthoringPage({ kind }: { kind: WorkbenchKind }) {
 
   return (
     <AgentWorkflowAuthoring
+      DebugConversation={SessionAgentDebugConversation}
       tenantId={user?.tenantId ?? ''}
       kind={kind}
       resourceId={resourceId}

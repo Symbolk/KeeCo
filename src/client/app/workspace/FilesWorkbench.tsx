@@ -14,7 +14,11 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { FileBrowserNavigation, FileOpenProvider, fileEntryKey } from './FileOpenContext';
+import {
+  FileBrowserNavigation,
+  FileOpenProvider,
+  fileEntryKey
+} from '../../shared/pluginUI/fileNavigation';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { apiQuery } from '@keeco/shared/api';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
@@ -31,7 +35,7 @@ import {
   DesktopWindowContext,
   useDesktopWindow
 } from '@keeco/components/advanced/DesktopWindowContext';
-import './WorkspaceFiles.css';
+import '@keeco/plugins/builtin/projects/client/workspace/WorkspaceFiles.css';
 
 /** The Files application and conversation share the same tab host and file surfaces. */
 export function FilesWorkbench({

@@ -1,0 +1,9 @@
+/* Existing control appearance retained for compatibility. */
+
+.session-recommendations > button {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 64px;
+  text-align: left;
+}

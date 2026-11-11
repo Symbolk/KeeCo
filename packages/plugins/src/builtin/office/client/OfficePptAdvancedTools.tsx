@@ -36,7 +36,7 @@ import {
 } from './OfficePptStartMenus';
 import { useState, type ReactNode } from 'react';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
-import type { OfficeElement, OfficeSlide } from '@keeco/shared/api/office';
+import type { OfficeElement, OfficeSlide } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 
 export function insertSlideLayoutIds(packageLayouts: readonly string[] | undefined): string[] {

@@ -1,0 +1,55 @@
+.project-reference-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 12px;
+}
+.project-reference-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.sess-project-materials {
+  margin-top: 24px;
+}
+.sess-project-materials h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  margin: 0 0 8px;
+  font-weight: 500;
+}
+.sess-project-material {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 2px;
+}
+.sess-project-material-title {
+  overflow-wrap: anywhere;
+}
+.sess-project-material small {
+  white-space: nowrap;
+  color: var(--keeco-color-text-muted);
+  margin-left: auto;
+}
+.sess-material-status-warn,
+.sess-project-material .sess-material-status-warn {
+  color: var(--keeco-color-warning);
+}
+.sess-material-status-muted {
+  opacity: 0.7;
+}
+.sess-project-material-option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  cursor: pointer;
+}
+.sess-project-material-option small {
+  color: var(--keeco-color-text-muted);
+}

@@ -1,6 +1,9 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useAuth } from '@keeco/shared/auth';
-import { announceProjectsChanged, assignSessionProject } from './projectApi';
+import {
+  announceProjectsChanged,
+  assignSessionProject
+} from '@keeco/plugins/builtin/projects/client/projectApi';
 import { getSessionDetail } from './sessionApi';
 
 export const SESSION_DRAG_TYPE = 'application/x-keeco-session';

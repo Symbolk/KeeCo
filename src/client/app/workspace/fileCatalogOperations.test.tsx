@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { apiQuery, apiRequest } from '@keeco/shared/api';
 import { useFileCatalogOperation } from './fileCatalogOperations';
 vi.mock('@keeco/shared/api', () => ({ apiQuery: vi.fn(), apiRequest: vi.fn() }));
-vi.mock('./FileOpenContext', () => ({ useFileBrowserNavigation: () => null }));
+vi.mock('../../shared/pluginUI/fileNavigation', () => ({ useFileBrowserNavigation: () => null }));
 beforeEach(() => vi.clearAllMocks());
 it('uses a committed receipt after a lost response without creating a second command', async () => {
   vi.mocked(apiQuery)

@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/session/ReplyFeedback.css';
+@import './ReplyFeedback.layout.css';
 .sess-feedback-rating {
   color: var(--ant-color-text-secondary, #777);
   margin: 8px 0 20px;

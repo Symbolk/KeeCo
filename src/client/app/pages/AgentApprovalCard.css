@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/AgentApprovalCard.css';
+@import './AgentApprovalCard.layout.css';
 /* Authorization is distinct from information collection. */
 .agent-approval-card {
   box-sizing: border-box;

@@ -1925,7 +1925,10 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
               sql: "UPDATE agent_runs SET status = 'failed', failure = ?, updated_at = ? WHERE id = ?",
               params: [
                 json({
-                  code: fallback.failureCode ?? 'bridge_receipt_failed',
+                  code:
+                    !fallback.forceFailure && finalization?.status === 'blocked'
+                      ? 'task_blocked'
+                      : (fallback.failureCode ?? 'bridge_receipt_failed'),
                   message:
                     fallback.failureMessage ??
                     (finalization?.status === 'blocked' ? finalization.summary : undefined) ??

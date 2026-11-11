@@ -2,7 +2,7 @@ import { providerFailure, failureText } from './executionFailure';
 import { callFamily } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { useRemoteSession } from './SessionAccess';
-import { PluginSurface } from '@keeco/shared/pluginUI';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
@@ -135,6 +135,7 @@ interface ItemPayload {
   objective?: string;
   steps?: { text: string; status: string }[];
   text?: string;
+  outputLength?: number;
   reasoning?: string;
   question?: string;
   answeredBy?: { id: string };
@@ -194,16 +195,44 @@ function FailureMessage({
   const text = failureText(payload, enterpriseProvided);
   const code = providerFailure(payload)?.code ?? payload.failure?.code;
   const authenticationFailed = code === 'provider_authentication_failed';
+  const taskBlocked =
+    code === 'task_blocked' ||
+    (code === 'bridge_settled_failed' &&
+      items.some((candidate) => {
+        if (candidate.kind !== 'call' || payloadOf(candidate).runId !== payload.runId) return false;
+        const call = presentCall(candidate.payload);
+        const result = call.output as { status?: string; summary?: string } | null;
+        return (
+          call.identity === 'agent.finish' &&
+          call.status === 'succeeded' &&
+          result?.status === 'blocked' &&
+          typeof result.summary === 'string'
+        );
+      }));
+  const hasSavedReply = items.some(
+    (candidate) =>
+      candidate.kind === 'agent_message' &&
+      payloadOf(candidate).runId === payload.runId &&
+      !!(
+        payloadOf(candidate).text ||
+        payloadOf(candidate).summary ||
+        payloadOf(candidate).outputLength
+      )
+  );
   const title = authenticationFailed
     ? interfaceCopy('模型服务认证失败')
-    : interfaceCopy('这次回复未完成');
+    : taskBlocked
+      ? interfaceCopy(hasSavedReply ? '任务未完成，已有回复已保留' : '任务受阻，尚未完成')
+      : interfaceCopy('这次回复未完成');
   const description = authenticationFailed
     ? enterpriseProvided === true
       ? interfaceCopy('企业模型的服务凭据需要检查，请联系管理员处理。')
       : enterpriseProvided === false
         ? interfaceCopy('请检查这个模型配置的 API Key 是否有效。')
         : interfaceCopy('请检查模型服务凭据；企业提供的模型请联系管理员处理。')
-    : text;
+    : taskBlocked
+      ? interfaceCopy('任务仍有未完成事项，请查看回复中的具体原因。已有内容已保留。')
+      : text;
   const diagnostic = [
     interfaceCopy('错误标识：{{v0}}', {
       v0: code && /^[a-zA-Z0-9_.:-]{1,100}$/.test(code) ? code : interfaceCopy('未记录')

@@ -1,6 +1,7 @@
 import { sessionSseParser } from './sessionSse';
 
-import { loadOfficeRenderPreview, type OfficeDocument } from '../../shared/api/office';
+import { loadOfficeRenderPreview } from '@keeco/plugins/builtin/office/client/api/office';
+import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
 /**
  * 统一 Session — typed client for the unified session API (US10).
@@ -298,20 +299,9 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     resourceId: string,
     versionRef: string,
     operation: 'inspect' | 'render',
-    target?: {
-      slideId?: string;
-      target?:
-        | {
-            sheetId: string;
-            rowStart: number;
-            columnStart: number;
-            rowCount: number;
-            columnCount: number;
-          }
-        | { blockId: string; imageId: string };
-    },
+    target?: import('@keeco/shared/api/office-snapshot').OfficeSnapshotTarget,
     signal?: AbortSignal
-  ): Promise<import('../../shared/api/office').OfficeDocument> {
+  ): Promise<import('@keeco/shared/api/types/office').OfficeDocument> {
     return apiRequest<OfficeDocument>(
       `${BASE}/sessions/${encodeURIComponent(sessionId)}/resource-office-view`,
       {

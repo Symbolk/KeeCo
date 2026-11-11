@@ -7,12 +7,14 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   sameOfficeSelection,
   sameOfficeSelections,
-  officeAnnotationSelections,
+  officeAnnotationSelections
+} from '@keeco/plugins/builtin/office/client/api/office';
+import {
   type OfficeAnnotationSaveResult,
   type OfficeModificationAnnotation,
   type OfficeReviewScope,
   type OfficeSelection
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 
 type Mode = 'list' | 'compose';
 type AnnotationPanel = {

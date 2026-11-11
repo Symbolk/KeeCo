@@ -144,7 +144,7 @@ export {
   ModelInferencePricingFields,
   normalizeInferencePricing
 } from './ModelInferencePricingFields';
-export { OpenSkillImportDrawer } from './OpenSkillImportDrawer';
+
 export {
   ProductSurfaceNavigation,
   getProductSurfaceLabel,
@@ -292,3 +292,24 @@ export { SocialAuthButton, VerificationCodeButton } from './AuthControls';
 
 export { acquireMeetingAudio, type SpeechAudioSource } from './meetingAudioSource';
 export { PageHeader, ListToolbar, ListRow, SettingsSection, SettingsRow } from './PageSkeletons';
+
+export * from './ShellSettings';
+export * from './HostFeatureBoundary';
+export * from './PluginSurface';
+export * from './fileExplorer/ProjectDiffViewer';
+export * from './auth/AccountCredentialSetup';
+export * from './auth/AccountLoginMethods';
+export * from './auth/AccountWorkContexts';
+export * from './auth/AuthChallenge';
+export * from './auth/AuthProcessingPage';
+export * from './auth/AuthProvider';
+export * from './auth/ExternalRedirect';
+export * from './auth/GuestAccess';
+export * from './auth/LoginDialog';
+export * from './auth/LoginPage';
+export * from './auth/LoginTransitionPage';
+export * from './auth/ManagementCredentialBoundary';
+export * from './auth/ManagementSurfaceBoundary';
+export * from './auth/RequireAnyPermission';
+export * from './auth/RequireAuth';
+export * from './auth/RequirePermission';

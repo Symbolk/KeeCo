@@ -26,8 +26,8 @@ import {
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Select } from '@keeco/components/basic';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-import { NewDocumentButton } from './NewDocumentButton';
-import { useSignedIn } from '../guestAccess';
+import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
+import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import type { FileEntry } from './FileEntries';
 
 export const materialSections = [

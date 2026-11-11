@@ -5,12 +5,17 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   asrProviderFields,
-  asrProviderKeys,
+  asrProviderKeys
+} from '@keeco/plugins/builtin/speech/client/api/asrSettings';
+import {
   type AsrProviderKey,
   type AsrSettings,
   type UpdateAsrSettingsRequest
-} from '@keeco/shared/api';
-import { useAsrSettings, useUpdateAsrSettings } from '@keeco/shared/hooks';
+} from '@keeco/shared/api/types/asrSettings';
+import {
+  useAsrSettings,
+  useUpdateAsrSettings
+} from '@keeco/plugins/builtin/speech/client/hooks/settings';
 
 const OPTIONAL_MARK = /(?:（可[选選]）|\(optional\)|（任意）|\(선택\))$/i;
 

@@ -16,7 +16,7 @@ vi.mock('./fileCatalogOperations', () => ({
   FILE_CATALOG_CHANGED: 'files-changed',
   useFileCatalogOperation: () => state.operation
 }));
-vi.mock('./FileOpenContext', () => ({
+vi.mock('../../shared/pluginUI/fileNavigation', () => ({
   useFileOpen: () => state.open,
   useFileBrowserNavigation: () => null,
   fileEntryKey: (file: { id: string }) => file.id

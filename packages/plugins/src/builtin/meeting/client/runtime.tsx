@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
-import { UIAvailabilityContext } from '@keeco/shared/pluginUI';
+import { UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
 import { MeetingUIRegistry, createMeetingUIPlugin } from './registry';
 
 export const MeetingUIContext = createContext<MeetingUIRegistry | null>(null);

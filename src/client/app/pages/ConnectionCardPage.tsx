@@ -10,22 +10,25 @@ import {
 } from '@keeco/contracts';
 import { Alert, Button, NameAvatar, copyTextToClipboard } from '@keeco/components/basic';
 import { useAuth, useCan } from '@keeco/shared/auth';
-import { ConnectionQRCode } from '../../features/connections/ConnectionQRCode';
-import { EnterpriseInviteDialog } from '../../features/connections/EnterpriseInviteDialog';
+import { ConnectionQRCode } from '@keeco/plugins/builtin/connections/client/ConnectionQRCode';
+import { EnterpriseInviteDialog } from '@keeco/plugins/builtin/connections/client/EnterpriseInviteDialog';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   useAccountConnection,
   type AccountConnectionView
 } from '../../shared/hooks/useAccountConnection';
-import { peerCommand, preparePeerConnection } from '../../features/connections/peerConnectionFlow';
-import { SystemScanDialog } from '../../features/connections/SystemScanDialog';
+import {
+  peerCommand,
+  preparePeerConnection
+} from '@keeco/plugins/builtin/connections/client/peerConnectionFlow';
+import { SystemScanDialog } from '@keeco/plugins/builtin/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
-import { AccountWorkContexts } from '../../shared/auth/AccountWorkContexts';
-import { AccountLoginMethods } from '../../shared/auth/AccountLoginMethods';
-import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
+import { AccountWorkContexts } from '@keeco/components/advanced/auth/AccountWorkContexts';
+import { AccountLoginMethods } from '@keeco/components/advanced/auth/AccountLoginMethods';
+import { LocalDeviceAuthorization } from '@keeco/plugins/builtin/connections/client/LocalDeviceAuthorization';
 import './ConnectionCardPage.css';
-import { ConnectionVerification } from '../../features/connections/ConnectionVerification';
+import { ConnectionVerification } from '@keeco/plugins/builtin/connections/client/ConnectionVerification';
 
 export default function ConnectionCardPage() {
   useInterfaceLanguage();

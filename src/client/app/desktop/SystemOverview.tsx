@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { apiGet } from '@keeco/shared/api';
 import { hostSummary, readHostBridge, type HostStatusSnapshot } from '../../shared/host/hostBridge';
 import { useLocalRuntimeStatus } from '../../shared/host/localRuntimeStatus';
-import { useConnections } from '../../shared/host/connectionsStatus';
+import { useConnections } from '@keeco/plugins/builtin/connections/client/host/connectionsStatus';
 import { useSyncStatusView, type SyncStatusIdentity } from '../../shared/host/syncStatus';
 import './SystemOverview.css';
 

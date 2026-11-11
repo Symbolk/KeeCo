@@ -12,9 +12,13 @@ const state = vi.hoisted(() => ({
   login: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ user: state.user, status: 'authenticated', logout: state.logout }),
-  useAuthChallenge: () => ({ requestLogin: state.login })
+  useAuth: () => ({ user: state.user, status: 'authenticated', logout: state.logout })
 }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: state.login }) };
+});
+
 vi.mock('../../shared/api/client', () => ({ apiRequest: vi.fn() }));
 vi.mock('@keeco/shared/hooks', () => ({ useAppNotifications: () => ({ data: { data: [] } }) }));
 vi.mock('../../shared/host/useHostFeature', () => ({ useHostFeature: () => true }));

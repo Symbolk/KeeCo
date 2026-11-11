@@ -1,13 +1,15 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
-import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
+import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { CollaborationRuntimeStatus } from '@keeco/shared/api';
+import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collaborationRuntime';
 import type { EntryContextOption } from '@keeco/shared/api';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
-import { useCollaborationRuntimeStatus, useSelfExecutionModels } from '@keeco/shared/hooks';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
+import { useCollaborationRuntimeStatus } from '@keeco/plugins/builtin/sessions/client/hooks/collaboration';
+import { useSelfExecutionModels } from '@keeco/shared/hooks';
 import {
   AgentInputComposer,
   ATTACHMENT_ONLY_MESSAGE,

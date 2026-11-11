@@ -1,0 +1,6 @@
+/* Existing control appearance retained for compatibility. */
+.personal-welcome-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

@@ -3,7 +3,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { KnowledgeBase, KnowledgeDocument, KnowledgeWorkflowUsage } from '@keeco/shared/api';
+import type {
+  KnowledgeBase,
+  KnowledgeDocument,
+  KnowledgeWorkflowUsage
+} from '@keeco/shared/api/types/knowledge';
 import KnowledgeHubPage from './KnowledgeHubPage';
 
 const sharedMock = vi.hoisted(() => ({
@@ -42,11 +46,32 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useKnowledgeWorkflowUsage: sharedMock.useKnowledgeWorkflowUsage
   };
 });
+vi.mock('@keeco/plugins/builtin/knowledge/client/hooks', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/plugins/builtin/knowledge/client/hooks')>();
+  return {
+    ...actual,
+    useKnowledgeBase: sharedMock.useKnowledgeBase,
+    useKnowledgeBases: sharedMock.useKnowledgeBases,
+    useCreateKnowledgeBase: sharedMock.useCreateKnowledgeBase,
+    useKnowledgeDocuments: sharedMock.useKnowledgeDocuments,
+    useKnowledgeWorkflowUsage: sharedMock.useKnowledgeWorkflowUsage
+  };
+});
 
-vi.mock('../../guestAccess', () => ({
-  GuestAccessEmpty: ({ description }: { description: string }) => <div>{description}</div>,
-  useSignedIn: () => state.signedIn
-}));
+vi.mock('@keeco/components/advanced/auth/GuestAccess', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/components/advanced/auth/GuestAccess')>();
+  return {
+    ...actual,
+    GuestAccessEmpty: ({ description }: { description: string }) => <div>{description}</div>
+  };
+});
+
+vi.mock('@keeco/shared/auth/useSignedIn', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/useSignedIn')>();
+  return { ...actual, useSignedIn: () => state.signedIn };
+});
 
 function baseFixture(overrides: Partial<KnowledgeBase> = {}): KnowledgeBase {
   return {

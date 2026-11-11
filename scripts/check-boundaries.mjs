@@ -158,6 +158,24 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   }
   const aliasConfigs = await readTsconfigAliases(rootDir);
   const allFiles = await walkFiles(rootDir);
+  let retiredClientPaths = {};
+  try {
+    retiredClientPaths =
+      JSON.parse(await readFile(resolve(rootDir, 'scripts/client-ownership.json'), 'utf8'))
+        .retiredPaths ?? {};
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const existingPaths = new Set(allFiles.map((file) => relPath(rootDir, file)));
+  for (const target of new Set(Object.values(retiredClientPaths))) {
+    if (!existingPaths.has(target))
+      push(
+        'scripts/client-ownership.json',
+        0,
+        'client-owner-target',
+        `Canonical implementation is missing: ${target}`
+      );
+  }
   // Explicit browser exports define ownership, not exemptions. Every declared
   // entry is checked even if no current screen imports it; its closure is checked too.
   const browserEntries = [];
@@ -194,6 +212,20 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
 
   for (const file of allFiles) {
     const rel = relPath(rootDir, file);
+    if (Object.hasOwn(retiredClientPaths, rel))
+      push(
+        rel,
+        0,
+        'client-owner-location',
+        `Implementation belongs to ${retiredClientPaths[rel]}; retired paths must not contain implementations or forwarding modules.`
+      );
+    if (/^src\/client\/features\//.test(rel) && !CLIENT_TEST_NOISE.test(rel))
+      push(
+        rel,
+        0,
+        'plugin-client-owner',
+        'Retired features directory: plugin business belongs to its builtin client; platform composition belongs to app.'
+      );
     if (file.endsWith('.go') || /^(?:go\.mod|go\.sum|go\.work)$/.test(file.split('/').pop() ?? ''))
       push(rel, 0, 'go-stack', 'Go is outside the stack');
     if (/^src\/client\//.test(rel) && /(?:^|\/)assistant\.css$/.test(rel))
@@ -448,10 +480,36 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
       if (
+        rel.startsWith('src/client/shared/') &&
+        !CLIENT_TEST_NOISE.test(rel) &&
+        (resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
+        relPath(rootDir, resolved.target).startsWith('src/client/components/')
+      )
+        push(
+          rel,
+          ref.line,
+          'shared-component-dependency',
+          'Shared infrastructure cannot import or re-export UI components; components consume shared contracts and services.'
+        );
+      if (
+        rel.startsWith('src/client/components/') &&
+        !CLIENT_TEST_NOISE.test(rel) &&
+        (((resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
+          (/^src\/client\/(?:app|admin|features)\//.test(relPath(rootDir, resolved.target)) ||
+            browserOwned(resolved.target))) ||
+          (resolved?.type === 'workspace' && resolved.browserTarget))
+      )
+        push(
+          rel,
+          ref.line,
+          'component-business-dependency',
+          'Reusable components cannot depend on application features or plugin browser implementations; inject business views or share neutral primitives.'
+        );
+      if (
         browserOwned(file) &&
         !CLIENT_TEST_NOISE.test(rel) &&
         (resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
-        /^src\/client\/(?:app|admin)\//.test(relPath(rootDir, resolved.target))
+        /^src\/client\/(?:app|admin|features)\//.test(relPath(rootDir, resolved.target))
       )
         push(
           rel,
@@ -464,13 +522,27 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         !CLIENT_TEST_NOISE.test(rel) &&
         (spec?.startsWith('@keeco/features/') ||
           ((resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
-            relPath(rootDir, resolved.target).startsWith('src/client/features/')))
+            /^src\/client\/(?:app|admin|features)\//.test(relPath(rootDir, resolved.target))))
       )
         push(
           rel,
           ref.line,
           'client-shared-feature',
           'Shared frontend infrastructure cannot import feature implementations; keep API and plugin UI contracts in shared owners.'
+        );
+      const browserTarget =
+        resolved?.type === 'workspace' ? resolved.browserTarget : resolved?.target;
+      if (
+        rel.startsWith('src/client/shared/') &&
+        !CLIENT_TEST_NOISE.test(rel) &&
+        browserTarget &&
+        /^packages\/plugins\/src\/builtin\/.*\/client\//.test(relPath(rootDir, browserTarget))
+      )
+        push(
+          rel,
+          ref.line,
+          'shared-plugin-business',
+          'Shared infrastructure cannot import or re-export plugin business; consumers must import the owning plugin directly.'
         );
       if (
         clientChecked &&

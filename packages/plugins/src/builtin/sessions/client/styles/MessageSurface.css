@@ -1,0 +1,18 @@
+/* Plugin-owned appearance for sessions/client/MessageSurface.css host. Page CSS contains layout only. */
+
+:is(.collaboration-experience-active, .agent-chat-page)[class]
+  :is(
+    .agent-input-request-card,
+    .ask-human-help-card,
+    .ask-human-help-collected,
+    .agent-approval-card,
+    .work-component,
+    .message-file-card,
+    .message-file-group,
+    .collaboration-event-wait,
+    .collaboration-wait-trace,
+    .collaboration-execution-feedback
+  )
+  :is(h3, h4, p, label, strong, small, span, table, dl) {
+  font-size: inherit;
+}

@@ -40,12 +40,68 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useCollaborationPluginCatalog: sharedMock.useCollaborationPluginCatalog
   };
 });
+vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/plugins/builtin/agents/client/hooks/catalog')>();
+  return {
+    ...actual,
+    useAccountQuotas: sharedMock.useAccountQuotas,
+    useSubmitFeedback: sharedMock.useSubmitFeedback,
+    useCollaborationRuns: sharedMock.useCollaborationRuns,
+    useAgentCatalog: sharedMock.useAgentCatalog,
+    useSelfSkills: sharedMock.useSelfSkills,
+    useSelfPluginCatalog: sharedMock.useSelfPluginCatalog,
+    useSelfExecutionModels: sharedMock.useSelfExecutionModels,
+    useUserTaskDefaultsQuery: sharedMock.useUserTaskDefaultsQuery,
+    useUpdateUserTaskDefaults: sharedMock.useUpdateUserTaskDefaults,
+    useCollaborationPluginCatalog: sharedMock.useCollaborationPluginCatalog
+  };
+});
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/collaboration', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@keeco/plugins/builtin/sessions/client/hooks/collaboration')
+    >();
+  return {
+    ...actual,
+    useAccountQuotas: sharedMock.useAccountQuotas,
+    useSubmitFeedback: sharedMock.useSubmitFeedback,
+    useCollaborationRuns: sharedMock.useCollaborationRuns,
+    useAgentCatalog: sharedMock.useAgentCatalog,
+    useSelfSkills: sharedMock.useSelfSkills,
+    useSelfPluginCatalog: sharedMock.useSelfPluginCatalog,
+    useSelfExecutionModels: sharedMock.useSelfExecutionModels,
+    useUserTaskDefaultsQuery: sharedMock.useUserTaskDefaultsQuery,
+    useUpdateUserTaskDefaults: sharedMock.useUpdateUserTaskDefaults,
+    useCollaborationPluginCatalog: sharedMock.useCollaborationPluginCatalog
+  };
+});
+vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/plugins/builtin/skills/client/hooks/skills')>();
+  return {
+    ...actual,
+    useAccountQuotas: sharedMock.useAccountQuotas,
+    useSubmitFeedback: sharedMock.useSubmitFeedback,
+    useCollaborationRuns: sharedMock.useCollaborationRuns,
+    useAgentCatalog: sharedMock.useAgentCatalog,
+    useSelfSkills: sharedMock.useSelfSkills,
+    useSelfPluginCatalog: sharedMock.useSelfPluginCatalog,
+    useSelfExecutionModels: sharedMock.useSelfExecutionModels,
+    useUserTaskDefaultsQuery: sharedMock.useUserTaskDefaultsQuery,
+    useUpdateUserTaskDefaults: sharedMock.useUpdateUserTaskDefaults,
+    useCollaborationPluginCatalog: sharedMock.useCollaborationPluginCatalog
+  };
+});
 
 vi.mock('@keeco/shared/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
+  return { ...actual, useAuth: sharedMock.useAuth };
+});
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
   return {
     ...actual,
-    useAuth: sharedMock.useAuth,
     useAuthChallenge: () => ({
       loginOpen: false,
       requestLogin: vi.fn(),
@@ -54,8 +110,8 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
   };
 });
 
-vi.mock('../../shared/auth/AccountLoginMethods', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../shared/auth/AccountLoginMethods')>()),
+vi.mock('@keeco/components/advanced/auth/AccountLoginMethods', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/components/advanced/auth/AccountLoginMethods')>()),
   useAccountLoginMethods: () => ({
     data: { passwordEnabled: true, localDefault: false, external: [] },
     isLoading: false

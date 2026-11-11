@@ -30,7 +30,7 @@ import {
   OfficePreviewDock,
   useOfficePreview
 } from '@keeco/plugins/builtin/office/client/OfficePreview';
-import type { OfficeSelection } from '../../shared/api/office';
+import type { OfficeSelection } from '@keeco/shared/api/types/office';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -49,7 +49,7 @@ const viewport = vi.hoisted(() => ({ compact: false }));
 vi.mock('../../shared/hooks/useCompactViewport', () => ({
   useCompactViewport: () => viewport.compact
 }));
-vi.mock('../../shared/hooks/useExternalAgents', () => ({
+vi.mock('@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents', () => ({
   useExternalAgents: () => ({
     data: externalCatalog,
     loading: false,
@@ -115,10 +115,42 @@ vi.mock('@keeco/shared/api/client', async (original) => ({
   apiCommand: command
 }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ user: { id: 'user' }, status: 'authenticated' }),
-  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+  useAuth: () => ({ user: { id: 'user' }, status: 'authenticated' })
 }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
+});
+
 vi.mock('@keeco/shared/hooks', () => ({
+  useAgentCatalog: () => ({
+    data: [{ id: 'published-agent', name: '已发布智能体' }],
+    isLoading: false
+  }),
+  useSelfExecutionModels: () => ({ data: modelCatalog.current }),
+  useSelfSkills: () => ({
+    data: skills.current,
+    isLoading: false,
+    error: null,
+    refetch: async () => ({ data: skills.current })
+  }),
+  useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
+}));
+vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+  useAgentCatalog: () => ({
+    data: [{ id: 'published-agent', name: '已发布智能体' }],
+    isLoading: false
+  }),
+  useSelfExecutionModels: () => ({ data: modelCatalog.current }),
+  useSelfSkills: () => ({
+    data: skills.current,
+    isLoading: false,
+    error: null,
+    refetch: async () => ({ data: skills.current })
+  }),
+  useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
+}));
+vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', () => ({
   useAgentCatalog: () => ({
     data: [{ id: 'published-agent', name: '已发布智能体' }],
     isLoading: false
@@ -145,7 +177,7 @@ vi.mock('./sessionApi', async (importOriginal) => ({
   changeRunApprovalMode: permissionApi.change
 }));
 const projectFolder = vi.hoisted(() => ({ path: undefined as string | undefined, revision: 0 }));
-vi.mock('./projectApi', () => ({
+vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
   listProjects: async () => ({
     available: true,
     projects: [{ id: 'target-project', name: '目标项目', description: '', lifecycle: 'active' }]
@@ -160,7 +192,9 @@ vi.mock('./projectApi', () => ({
     }
   })
 }));
-vi.mock('../pages/knowledge/KnowledgeSourcePicker', () => ({ KnowledgeSourcePicker: () => null }));
+vi.mock('@keeco/plugins/builtin/knowledge/client/KnowledgeSourcePicker', () => ({
+  KnowledgeSourcePicker: () => null
+}));
 vi.mock('@keeco/shared/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/api')>();
   return {
@@ -202,11 +236,11 @@ vi.mock('@keeco/components/advanced', () => ({
     alert
   }: {
     permission?: string;
-    taskMode?: import('../../components/advanced/TaskModeControl').TaskModeSelection;
+    taskMode?: import('@keeco/components/advanced/TaskModeControl').TaskModeSelection;
     permissionPending?: boolean;
     inputDisabled?: boolean;
     features?: Partial<
-      import('../../components/advanced/AgentInputComposer').AgentInputComposerFeatures
+      import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerFeatures
     >;
     onAttachmentRemove?: (id: string) => void;
     onPermissionChange?: (mode: 'full_access') => void;
@@ -225,8 +259,8 @@ vi.mock('@keeco/components/advanced', () => ({
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     contextControls?: import('react').ReactNode;
-    voiceActions?: readonly import('../../components/advanced/AgentInputComposer').AgentInputComposerVoiceAction[];
-    commands?: readonly import('../../components/advanced/AgentInputComposer').AgentInputComposerCommand[];
+    voiceActions?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerVoiceAction[];
+    commands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
     pluginControl?: { onOpen?: () => void; panel?: import('react').ReactNode; count: number };
     compact?: { disabledReason?: string; pending?: boolean; onExecute(): void };

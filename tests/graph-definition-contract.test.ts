@@ -9,7 +9,7 @@ import {
   normalizeAgentSpec,
   stableCanonicalJSON,
   SpecificationParseError as FrontendError
-} from '../src/client/features/agent/lifecycle/schema.js';
+} from '@keeco/plugins/builtin/agents/client/lifecycle/schema';
 import { parseAgentSpec as shared } from '@keeco/contracts/graph-definition-parser';
 
 const base = () =>

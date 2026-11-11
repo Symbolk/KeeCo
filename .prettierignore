@@ -24,6 +24,8 @@ src/client/shared/ui/resourceDocument/upstream.generated.css
 tests/fixtures/protocols
 # Frozen design history (docs/plans/README.md); not reformatted.
 docs/archive
+# External reference drop (runtime study and MCP compiler material); not deliverable source.
+docs/klein
 # Local agent snapshots/cache, not deliverable source.
 .superpowers/sdd
 .impeccable/hook.cache.json

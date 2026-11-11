@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationPluginModal.css';
+@import '../../components/advanced/styles/compatibility/CollaborationPluginModal.css';
 /* Plugin library, picker and details share the work surfaces' component language. */
 .plugin-combination-modal__title {
   display: flex;

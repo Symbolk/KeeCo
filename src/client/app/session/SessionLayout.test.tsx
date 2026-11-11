@@ -26,14 +26,20 @@ const historyData = vi.hoisted(() => ({
 vi.mock('./useRemoteSessionGroups', () => ({
   useRemoteSessionGroups: () => ({ enabled: true, data: { groups: [] } })
 }));
-vi.mock('./projectApi', () => ({ listProjects: async () => ({ available: false, projects: [] }) }));
+vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+  listProjects: async () => ({ available: false, projects: [] })
+}));
 vi.mock('../../shared/hooks/useCompactViewport', () => ({
   useCompactViewport: () => appearance.compact
 }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } }),
-  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+  useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } })
 }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
+});
+
 vi.mock('./sessionApi', () => ({
   listSessions: async () => {
     historyData.reads++;

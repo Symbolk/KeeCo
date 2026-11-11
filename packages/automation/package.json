@@ -21,12 +21,6 @@
       "browser": "./src/contracts/index.ts",
       "import": "./dist/contracts/index.js"
     },
-    "./client": {
-      "types": "./src/client/index.tsx",
-      "browser": "./src/client/index.tsx",
-      "import": "./src/client/index.tsx"
-    },
-    "./client/*": "./src/client/*",
     "./skills": {
       "types": "./dist/skills.d.ts",
       "import": "./dist/skills.js"
@@ -34,7 +28,6 @@
   },
   "files": [
     "dist",
-    "src/client",
     "skills",
     "README.md",
     "configuration.md",

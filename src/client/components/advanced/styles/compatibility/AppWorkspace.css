@@ -1,0 +1,39 @@
+/* Existing control appearance retained for compatibility. */
+
+:where(.market-filter-button, .profile-side-nav-item) {
+  color: var(--app-text);
+  font-size: 14px;
+  font-weight: 400;
+  border-radius: var(--app-control-radius);
+}
+
+:where(.market-filter-button, .core-module-rail-section button, .profile-side-nav-item) {
+  min-height: 34px;
+}
+
+:where(
+  .market-filter-button:hover,
+  .market-filter-button-active,
+  .core-module-rail-active,
+  .profile-side-nav-item:hover,
+  .profile-side-nav-item-active
+) {
+  color: var(--app-primary) !important;
+  background: var(--app-primary-soft) !important;
+}
+
+.profile-right-rail .profile-quick-grid button {
+  min-height: 58px;
+}
+
+@media (max-width: 760px) {
+  .market-filter-button,
+  .core-module-rail-section button,
+  .profile-side-nav-item,
+  .usage-side-nav-item {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: max-content;
+    white-space: nowrap;
+  }
+}

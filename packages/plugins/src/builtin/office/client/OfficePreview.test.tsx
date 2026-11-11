@@ -1,6 +1,6 @@
 import { App } from '@keeco/components/basic';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
-import type { OfficeSelection } from '@keeco/shared/api/office';
+import type { OfficeSelection } from '@keeco/shared/api/types/office';
 import {
   act,
   cleanup,
@@ -20,9 +20,9 @@ import { EditorDraftScope } from './editorDraftStorage';
 import {
   downloadOfficeAttachment,
   invokeOffice,
-  prepareOfficeAnnotation,
-  type OfficeDocument
-} from '@keeco/shared/api/office';
+  prepareOfficeAnnotation
+} from '@keeco/plugins/builtin/office/client/api/office';
+import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import {
   OfficeConversationReview,
   OfficePreviewDock,
@@ -32,8 +32,8 @@ import {
   useOfficePreview
 } from './OfficePreview';
 
-vi.mock('@keeco/shared/api/office', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@keeco/shared/api/office')>()),
+vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>()),
   invokeOffice: vi.fn(),
   prepareOfficeAnnotation: vi.fn(),
   listOfficeProposals: vi.fn(),
@@ -77,7 +77,7 @@ vi.mock('@keeco/shared/api/agentAttachments', () => ({ downloadAgentAttachment: 
 
 import { SessionTabs } from '../../../../../../src/client/app/session/SessionTabs';
 
-import { listOfficeProposals } from '@keeco/shared/api/office';
+import { listOfficeProposals } from '@keeco/plugins/builtin/office/client/api/office';
 
 const deck: OfficeDocument = {
   documentId: 'deck',

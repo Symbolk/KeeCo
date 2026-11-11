@@ -1,3 +1,4 @@
+import { useSpeechServices } from '@keeco/shared/pluginUI/speech';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useSpeechModelPreferenceKey } from '../../shared/hooks/useSpeechModelPreferenceKey';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,6 +17,7 @@ export function useStreamingSpeechInput({
   onTranscriptChange: (committed: string, interim: string) => void;
 }) {
   useInterfaceLanguage();
+  const speech = useSpeechServices();
   const modelKey = useSpeechModelPreferenceKey();
   const supported = useMemo(streamingSpeechCaptureSupported, []);
   const [status, setStatus] = useState<SpeechInputStatus>(supported ? 'idle' : 'unsupported');
@@ -59,7 +61,7 @@ export function useStreamingSpeechInput({
   }, [emitTranscript]);
 
   const startListening = useCallback(async () => {
-    if (!supported) {
+    if (!supported || !speech) {
       setError(streamingSpeechCaptureUnsupportedMessage());
       setStatus('error');
       return;
@@ -94,7 +96,7 @@ export function useStreamingSpeechInput({
           emitTranscript();
         }
       },
-      { asrModelId }
+      { asrModelId, createSpeechClient: speech.createStream }
     );
     captureRef.current = capture;
     try {
@@ -105,7 +107,7 @@ export function useStreamingSpeechInput({
       if (!desiredListeningRef.current) return;
       fail(cause instanceof Error ? cause.message : interfaceCopy('无法启动流式语音识别'));
     }
-  }, [emitTranscript, fail, supported, modelKey]);
+  }, [emitTranscript, fail, supported, modelKey, speech]);
 
   const toggleListening = useCallback(() => {
     if (desiredListeningRef.current) stopListening();

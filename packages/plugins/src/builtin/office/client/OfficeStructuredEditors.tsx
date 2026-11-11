@@ -6,13 +6,13 @@ import {
   wordParagraphLabel,
   wordSelectionStyle,
   type WordTextRange
-} from '@keeco/components/advanced/OfficeWordText';
+} from './OfficeWordText';
 import {
   applyWordFormatChange,
   wordParagraphStyle,
   type WordFormatChange
-} from '@keeco/components/advanced/OfficeWordStyle';
-import { OfficeWordTable } from '@keeco/components/advanced/OfficeWordTable';
+} from './OfficeWordStyle';
+import { OfficeWordTable } from './OfficeWordTable';
 import {
   Select as AntSelect,
   Button as TextButton,
@@ -69,7 +69,7 @@ import type {
   OfficeCommand,
   OfficeSelection,
   XlsxCellFormat
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
 import {
   OfficeWordSelectionActions,
@@ -77,7 +77,10 @@ import {
   readWordSelection,
   type WordSelectionPart
 } from './OfficeWordSelectionActions';
-import { sameOfficeSelections, officeAnnotationSelections } from '@keeco/shared/api/office';
+import {
+  sameOfficeSelections,
+  officeAnnotationSelections
+} from '@keeco/plugins/builtin/office/client/api/office';
 import {
   OfficeInlineProposalReview,
   type OfficeInlineProposal

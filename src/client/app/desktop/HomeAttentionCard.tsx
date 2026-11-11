@@ -12,7 +12,7 @@ import {
   decideRunApproval,
   respondConnectionRequest
 } from '../session/sessionApi';
-import { SessionConnectionRequiredCard } from '../../features/connections/SessionConnectionRequiredCard';
+import { SessionConnectionRequiredCard } from '@keeco/plugins/builtin/connections/client/SessionConnectionRequiredCard';
 import type { ConnectionInteractionView } from '@keeco/contracts';
 import InteractionDock from '../genui/InteractionDock';
 import type { HomeTodo } from './homeDashboardData';

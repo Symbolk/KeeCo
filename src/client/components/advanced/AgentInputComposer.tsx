@@ -1,3 +1,4 @@
+import type { AgentInputComposerModelSource } from '@keeco/shared/pluginUI/composer';
 import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { MobileComposerMenu, type MobileComposerMenuAction } from './MobileComposerMenu';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -73,18 +74,14 @@ import {
 import { createPortal } from 'react-dom';
 import type {
   AgentAttachmentView,
-  CollaborationRuntimeStatus,
   ModelParameterControl,
-  ModelParameterValue,
-  ModelProtocol,
-  ModelProtocolCapability
+  ModelParameterValue
 } from '../../shared/api';
-import {
-  ASR_PREFERENCE_CHANGED,
-  fetchAsrPreference,
-  type AsrPreferenceMode
-} from '../../shared/api/asrStream';
-import { BrandLogoAvatar, resolveModelProviderLogo } from '../../shared/brandLogos';
+import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collaborationRuntime';
+import { useSpeechServices } from '@keeco/shared/pluginUI/speech';
+import { type AsrPreferenceMode } from '@keeco/shared/api/types/asrStream';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { AgentComposer, AgentComposerInput, AgentComposerToolbar } from './AgentComposer';
@@ -230,24 +227,7 @@ const defaultFeatures: AgentInputComposerFeatures = {
   submit: true
 };
 
-export interface AgentInputComposerModelSource {
-  modelOrigin?: import('@keeco/contracts').ModelOrigin;
-  enterpriseProvided?: boolean;
-  personalDirect?: boolean;
-  unavailableReason?: string;
-  nativeProtocols?: readonly ModelProtocol[];
-  modelCatalogId?: string;
-  modelId: string;
-  displayName?: string;
-  upstreamModelId?: string;
-  modelVendor?: string;
-  providerName?: string;
-  providerId?: string;
-  providerKey?: string;
-  providerKind?: string;
-  baseUrl?: string;
-  protocolCapabilities?: Partial<Record<ModelProtocol, ModelProtocolCapability>>;
-}
+export type { AgentInputComposerModelSource } from '@keeco/shared/pluginUI/composer';
 
 interface AgentInputComposerModelOption {
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
@@ -798,25 +778,27 @@ export function AgentInputComposer({
             ? 'insecure'
             : 'browser'
           : undefined;
+  const speechServices = useSpeechServices();
   const configureStreamVoice =
     voiceMode === 'browser' && streamVoice.supported && asrAvailable ? onVoiceSettings : undefined;
   useEffect(() => {
-    if (!enabled.voice || !asrAvailable) return;
+    if (!enabled.voice || !asrAvailable || !speechServices) return;
     let cancelled = false;
     const refresh = () => {
-      void fetchAsrPreference()
+      void speechServices
+        .fetchPreference()
         .then((preference) => {
           if (!cancelled) setVoiceMode(hasMobileNativeCarrier() ? 'stream' : preference.mode);
         })
         .catch(() => undefined);
     };
     refresh();
-    window.addEventListener(ASR_PREFERENCE_CHANGED, refresh);
+    const unsubscribe = speechServices.subscribePreference(refresh);
     return () => {
       cancelled = true;
-      window.removeEventListener(ASR_PREFERENCE_CHANGED, refresh);
+      unsubscribe();
     };
-  }, [enabled.voice, asrAvailable]);
+  }, [enabled.voice, asrAvailable, speechServices]);
 
   const missingVoiceService = voice.error === '流式语音识别未配置';
   const [voiceErrorOpen, setVoiceErrorOpen] = useState(false);

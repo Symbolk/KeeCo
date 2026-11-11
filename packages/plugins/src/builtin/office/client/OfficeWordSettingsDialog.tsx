@@ -3,7 +3,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { Palette } from 'lucide-react';
 import { Button, Checkbox, InputNumber, Modal, Segmented, Select } from '@keeco/components/basic';
 import { ColorInput } from '@keeco/components/basic/SpecialFields';
-import type { DocxBlock } from '@keeco/shared/api/office';
+import type { DocxBlock } from '@keeco/shared/api/types/office';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import './OfficeWordSettingsDialog.css';
 

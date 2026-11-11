@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { expect, it } from 'vitest';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
-import { UISurfaceProvider } from '@keeco/shared/pluginUI';
+import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 import { createApplicationUI } from '../plugins/runtime';
 
 function Location() {

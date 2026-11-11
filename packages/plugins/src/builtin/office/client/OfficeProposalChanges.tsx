@@ -1,12 +1,12 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
 import {
-  isSourceDocumentFormat,
   type DocxBlock,
   type OfficeInspectResult,
   type OfficeSelection
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 
 type Entry = { label: string; content: string; format?: string };

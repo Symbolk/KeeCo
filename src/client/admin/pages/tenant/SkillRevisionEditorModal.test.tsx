@@ -10,10 +10,21 @@ const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
   save: vi.fn()
 }));
-vi.mock('@keeco/shared/api', () => ({
-  tenantSkillsApi: { getSkillRevision: mocks.revision, readSkillAsset: mocks.read }
-}));
+
+vi.mock('@keeco/plugins/builtin/skills/client/api/endpoints', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/plugins/builtin/skills/client/api/endpoints')>();
+  return {
+    ...actual,
+    tenantSkillsApi: { getSkillRevision: mocks.revision, readSkillAsset: mocks.read }
+  };
+});
+
 vi.mock('@keeco/shared/hooks', () => ({
+  useCreateTenantSkillRevision: () => ({ mutateAsync: mocks.save }),
+  useUploadTenantSkillAsset: () => ({ mutateAsync: mocks.upload })
+}));
+vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', () => ({
   useCreateTenantSkillRevision: () => ({ mutateAsync: mocks.save }),
   useUploadTenantSkillAsset: () => ({ mutateAsync: mocks.upload })
 }));

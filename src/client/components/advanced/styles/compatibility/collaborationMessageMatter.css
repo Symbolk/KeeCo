@@ -1,0 +1,5 @@
+/* Existing control appearance retained for compatibility. */
+
+.collaboration-message-matter-options button {
+  text-align: left;
+}

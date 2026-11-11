@@ -13,7 +13,7 @@ import {
 import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets.ts';
 import { pdfAssetsPlugin } from './pdfAssets.ts';
 import { appearanceTypographyCss } from './shared/appearanceTypographyCss.ts';
-import { WORKFLOW_EDITOR_VITE_DEDUPE } from './features/authoring/agentWorkflow/canvas/viteDedupe.ts';
+import { WORKFLOW_EDITOR_VITE_DEDUPE } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/canvas/viteDedupe';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(import.meta.dirname, '../..');
@@ -132,10 +132,6 @@ export default defineConfig(() => {
         {
           find: '@keeco/components',
           replacement: path.join(import.meta.dirname, 'components/index.ts')
-        },
-        {
-          find: /^@keeco\/features\/(.+)$/,
-          replacement: `${path.join(import.meta.dirname, 'features')}/$1`
         },
         ...sharedAliases,
         { find: /^@keeco\/shared\/(.+)$/, replacement: `${sharedRoot}/$1` },

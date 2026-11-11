@@ -1,0 +1,8 @@
+/* Layout rules owned by this view; control appearance stays in shared components. */
+
+.knowledge-source-references button {
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

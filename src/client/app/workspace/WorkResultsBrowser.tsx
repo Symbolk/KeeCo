@@ -18,7 +18,7 @@ import {
   type SessionResourceDescription
 } from '../session/sessionApi';
 import { FileSystemExplorer } from './FileSystemExplorer';
-import { MaterialPreviewLayout } from './MaterialPreviewLayout';
+import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
 
 export type Result = Pick<
   SessionResourceLink,

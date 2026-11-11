@@ -3,16 +3,16 @@ import {
   tryResolveServiceRouteTarget,
   WorkspaceEmbeddedFrame,
   type ResolvedExperienceSurface
-} from '@keeco/features/agent';
+} from '@keeco/plugins/builtin/sessions/client';
 import type { AvailableAgentGrant, PlatformJsonValue } from '@keeco/shared/api';
 import { createClientCorrelationToken, getActiveTenantScope } from '@keeco/shared/api';
 import {
   useAgentExecution,
   useAgentExecutionResult,
   useCancelAgentExecution,
-  useLaunchAgent,
   useTriggerAgentExecution
-} from '@keeco/shared/hooks';
+} from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+import { useLaunchAgent } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {
   Alert,

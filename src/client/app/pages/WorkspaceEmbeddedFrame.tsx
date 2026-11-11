@@ -3,4 +3,4 @@ export {
   isAuthorizedFrameSrc,
   assertSecureFrameSandbox,
   type WorkspaceEmbeddedFrameProps
-} from '@keeco/features/agent';
+} from '@keeco/plugins/builtin/sessions/client';

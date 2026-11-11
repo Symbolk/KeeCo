@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyDeferredTextToClipboard } from '@keeco/components/basic';
-import type { OfficeDocument } from '@keeco/shared/api/office';
+import type { OfficeDocument } from '@keeco/shared/api/types/office';
 import { prepareSheetClipboard, type SheetCopyProgress } from './officeSheetClipboard';
 
 type CopyState =

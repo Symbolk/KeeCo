@@ -6,9 +6,13 @@ import PersonalCompanionEntry from './PersonalCompanionEntry';
 const read = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api', () => ({ apiGet: read }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { id: 'member', tenantId: 'tenant' } }),
-  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+  useAuth: () => ({ status: 'authenticated', user: { id: 'member', tenantId: 'tenant' } })
 }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
+});
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();

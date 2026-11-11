@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import { ConfigProvider } from 'antd';
 import { createApplicationUI } from './runtime';
-import { PluginSurface, UISurfaceProvider } from '@keeco/shared/pluginUI';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({ apiQuery: api }));
 afterEach(() => {

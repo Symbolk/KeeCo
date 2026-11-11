@@ -1,8 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
-import type { WordImage } from '@keeco/components/advanced/OfficeWordContent';
-import { invokeOffice, type OfficeDocument } from '@keeco/shared/api/office';
+import type { WordImage } from './OfficeWordContent';
+import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
 export type ReadWordImage = (target: {
   blockId: string;

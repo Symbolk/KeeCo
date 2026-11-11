@@ -1,5 +1,5 @@
 import type { Plugin } from '@keeco/cordis';
-import type { SurfaceProps } from '@keeco/shared/pluginUI';
+import type { SurfaceProps } from '@keeco/shared/pluginUI/index';
 export function createModelRoutingUIPlugin(): Plugin.Object {
   return {
     name: 'keeco-model-routing-ui',

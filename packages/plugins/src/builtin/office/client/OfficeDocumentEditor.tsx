@@ -42,9 +42,13 @@ import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
   downloadOfficeAttachment,
   invokeOffice,
+  sameOfficeSelection
+} from '@keeco/plugins/builtin/office/client/api/office';
+import {
   isSourceDocumentFormat,
-  resolveOfficeDocumentFormat,
-  sameOfficeSelection,
+  resolveOfficeDocumentFormat
+} from '@keeco/shared/domain/documentFormat';
+import {
   type DocumentFormat,
   type OfficeElement,
   type OfficeInspectResult,
@@ -53,7 +57,7 @@ import {
   type OfficeProposalSummary,
   type OfficeReviewScope,
   type OfficeSelection
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
 import { wordDraftText, wordStructuralDraft } from './officeWordEditing';
 import './OfficeEditor.css';

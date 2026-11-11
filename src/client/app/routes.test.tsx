@@ -4,7 +4,7 @@ import {
   marketAgentEditorPath,
   marketWorkflowEditorPath,
   marketWorkflowsPath
-} from './pages/marketRoutes';
+} from '../shared/menu/marketRoutes';
 import { router } from './routes';
 import { SettingsCenter } from './settings/SettingsCenter';
 import { resolveManagementRoute } from '../shared/menu/resolve';

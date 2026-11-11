@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/desktop/WorkspaceSearch.css';
+@import '../../components/advanced/styles/compatibility/WorkspaceSearch.css';
 .os-search-panel {
   display: flex;
   flex-direction: column;

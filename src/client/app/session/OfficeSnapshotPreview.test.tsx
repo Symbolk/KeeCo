@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OfficeSnapshotPreview } from './OfficeSnapshotPreview';
 import { readSessionOfficeSnapshot } from './sessionApi';
-import type { OfficeDocument } from '../../shared/api/office';
+import type { OfficeDocument } from '@keeco/shared/api/types/office';
 
 const open = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({

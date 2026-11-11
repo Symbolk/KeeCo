@@ -68,6 +68,41 @@ const item = (
 const reduce = (actions: Parameters<typeof sessionViewReducer>[1][]): SessionViewState =>
   actions.reduce(sessionViewReducer, initialSessionViewState);
 
+it('replaces a finalization preview with its saved answer and hides rejected attempts', () => {
+  const id = 'message:r1:tool:finish';
+  const anchor = 'native-call:r1:tool:finish';
+  const frame = {
+    sessionId: 's1',
+    runId: 'r1',
+    itemId: id,
+    anchorItemId: anchor,
+    attemptId: 'model-attempt',
+    streamEpoch: 'epoch',
+    chunkIndex: 0,
+    contentKind: 'text' as const,
+    delta: '预览正文'
+  };
+  let state = reduce([
+    { type: 'detailLoaded', detail: detail([]), items: [] },
+    { type: 'envelope', envelope: { kind: 'preview', frame } }
+  ]);
+  expect(previewText(state, id)).toBe('预览正文');
+  expect(timelineEntries(state)).toContainEqual({ kind: 'preview', itemId: id });
+  const rejected = sessionViewReducer(state, {
+    type: 'itemsLoaded',
+    items: [item(anchor, 'call', { tool: 'agent.finish', runId: 'r1', status: 'failed' })]
+  });
+  expect(timelineEntries(rejected)).not.toContainEqual({ kind: 'preview', itemId: id });
+  state = sessionViewReducer(state, {
+    type: 'itemsLoaded',
+    items: [item(id, 'agent_message', { runId: 'r1', text: '最终正文' })]
+  });
+  expect(state.previews[id]).toBeUndefined();
+  expect(
+    timelineEntries(state).filter((entry) => entry.kind === 'item' && entry.item.itemId === id)
+  ).toHaveLength(1);
+});
+
 it('deduplicates receipts for identical artifact bytes without moving historical versions after new ones', () => {
   const original = item('legacy', 'artifact_version', {
     resourceId: 'doc',

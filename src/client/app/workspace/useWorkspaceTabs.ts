@@ -6,7 +6,7 @@ import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PreviewFile } from '@keeco/plugins/builtin/office/client/OfficePreview';
 import type { FileEntry } from './FileEntries';
-import { fileEntryKey, projectFileTabKey } from './FileOpenContext';
+import { fileEntryKey, projectFileTabKey } from '../../shared/pluginUI/fileNavigation';
 import type { EditorScopeContinuation } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
 import type { RepositoryReviewReference } from '@keeco/contracts';
 

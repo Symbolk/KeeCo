@@ -1,5 +1,5 @@
 // Hosted push notifications and authorized localhost requests share one root registration.
-if (self.location && self.location.hostname === 'keeco-' + (self.location.port || (self.location.protocol === 'https:' ? '443' : '80')) + '.localhost') {
+if (self.location && ['127.0.0.1', '[::1]', 'localhost'].includes(self.location.hostname)) {
   importScripts('/keeco-local-browser-worker.js');
 }
 self.addEventListener('push', event => {

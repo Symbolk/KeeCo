@@ -16,10 +16,10 @@ import { Modal, Button as TextButton } from '@keeco/components/basic';
 import { Archive, ArrowLeft, FileText, Folder, GitBranch, History, Pencil } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useProjectOpen } from '../workspace/FileOpenContext';
+import { useProjectOpen } from '../../shared/pluginUI/fileNavigation';
 import { useSharedSessionLayout } from './SessionLayout';
-import { ProjectFilesNavigation } from '../workspace/ProjectFilesNavigation';
-import { ProjectReferences } from '../workspace/ProjectReferenceManager';
+import { ProjectFilesNavigation } from '@keeco/plugins/builtin/projects/client/workspace/ProjectFilesNavigation';
+import { ProjectReferences } from '@keeco/plugins/builtin/projects/client/workspace/ProjectReferenceManager';
 import { HighlightsList } from './HighlightsList';
 import {
   announceProjectsChanged,
@@ -32,7 +32,7 @@ import {
   projectHref,
   readProjectFile,
   updateProject
-} from './projectApi';
+} from '@keeco/plugins/builtin/projects/client/projectApi';
 import { useProjectsCatalog } from './ProjectControls';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';

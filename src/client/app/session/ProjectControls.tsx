@@ -27,8 +27,8 @@ import {
   getProjectBranches,
   listProjects,
   type LocalFolderSelection
-} from './projectApi';
-import { ProjectGitBranchDialog } from '../workspace/ProjectGitBranchDialog';
+} from '@keeco/plugins/builtin/projects/client/projectApi';
+import { ProjectGitBranchDialog } from '@keeco/plugins/builtin/projects/client/workspace/ProjectGitBranchDialog';
 import { useSharedSessionLayout } from './SessionLayout';
 import './projects.css';
 

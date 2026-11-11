@@ -4,9 +4,9 @@ import type { AvailableAgentGrant } from '@keeco/shared/api';
 import {
   useAgentReleaseCatalog,
   useUpdateAgentGrant,
-  useUpgradeAgentGrant,
-  useUsers
-} from '@keeco/shared/hooks';
+  useUpgradeAgentGrant
+} from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { useUsers } from '@keeco/shared/hooks';
 import { VISIBILITY_SCOPE_OPTIONS } from './sandboxManifestConstants';
 import { SandboxInstallationConfigurationPanel } from './SandboxInstallationConfigurationPanel';
 

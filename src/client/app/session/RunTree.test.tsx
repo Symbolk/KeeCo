@@ -19,6 +19,59 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('leads with the action and keeps the internal provider in expanded details', () => {
+  render(
+    <RunTree
+      executionRelation
+      item={callItem({
+        tool: 'project.files.list',
+        status: 'succeeded',
+        toolDisplay: { provider: '项目文件与执行环境', operation: '浏览项目文件' }
+      })}
+    />
+  );
+  expect(screen.queryByText('项目文件与执行环境')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /浏览项目文件/ }));
+  expect(screen.getByLabelText('工具来源').textContent).toContain('项目文件与执行环境');
+  expect(screen.getByLabelText('调用工具').textContent).toContain('project.files.list');
+});
+it('presents discovery as preparation while preserving its inspectable tool identity', () => {
+  render(
+    <RunTree
+      executionRelation
+      item={callItem({
+        tool: 'agent.capabilities',
+        status: 'succeeded',
+        toolDisplay: { provider: '会话与任务协作', operation: '发现可用工具' }
+      })}
+    />
+  );
+  expect(screen.queryByText('会话与任务协作')).toBeNull();
+  expect(screen.queryByText('发现可用工具')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /准备执行/ }));
+  expect(screen.getByLabelText('调用工具').textContent).toContain('agent.capabilities');
+});
+it.each([
+  [
+    'application_call_declaration_required',
+    '内部执行授权校验未通过，此操作尚未执行。请复制问题信息供排查。'
+  ],
+  ['project_session_required', '当前会话未关联项目，无法访问项目文件。请先关联已有项目。']
+])('explains %s on the collapsed failed action', (reason, message) => {
+  render(
+    <RunTree
+      executionRelation
+      item={callItem({
+        tool: 'project.files.list',
+        status: 'failed',
+        detail: JSON.stringify({ reason })
+      })}
+    />
+  );
+  expect(screen.getByText(message)).toBeTruthy();
+  expect(screen.queryByText('工具调用未完成，请检查操作后重试。')).toBeNull();
+});
+
 it('shows the pinned skill snapshot with an honest activation stage', () => {
   render(
     <RunTree

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
-import { listLinkedPersonalTodos } from '@keeco/shared/api/personalTodoLinks';
+import { listLinkedPersonalTodos } from '@keeco/plugins/builtin/personal-todos/client/api/personalTodoLinks';
 import { apiCommand } from '@keeco/shared/api';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { todoDate } from '@keeco/contracts';

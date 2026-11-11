@@ -1,4 +1,4 @@
-import { useSurfaceSignal } from '@keeco/shared/pluginUI';
+import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Select } from '@keeco/components/basic';

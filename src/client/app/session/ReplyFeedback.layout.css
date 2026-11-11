@@ -1,0 +1,6 @@
+/* Layout rules owned by this view; control appearance stays in shared components. */
+.sess-feedback-reasons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

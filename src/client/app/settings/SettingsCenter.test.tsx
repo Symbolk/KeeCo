@@ -8,7 +8,7 @@ import { ResourcesCenter } from '../workspace/ResourcesCenter';
 import MemoryPage from '../pages/memory/MemoryPage';
 import { settingsGroups } from './settingsNavigation';
 import { createApplicationUI } from '../plugins/runtime';
-import { UISurfaceProvider } from '@keeco/shared/pluginUI';
+import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 
 const state = vi.hoisted(() => ({
   text: '',
@@ -31,16 +31,20 @@ vi.mock('@keeco/shared/auth', () => ({
           : { kind: 'account', accountId: 'owner', name: 'Web 用户' }
         : null,
     status: state.status
-  }),
-  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+  })
 }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
+});
+
 vi.mock('../../shared/hooks/useAccountConnection', () => ({
   useAccountConnection: state.connection
 }));
 vi.mock('../../shared/api/mobileNativeTransport', () => ({
   hasMobileNativeCarrier: () => state.native
 }));
-vi.mock('../../shared/api/scopedMemory', () => ({
+vi.mock('@keeco/plugins/builtin/memory/client/api/scopedMemory', () => ({
   scopedMemoryApi: {
     scopes: async () => [{ kind: 'personal', id: 'owner', label: '个人记忆', writable: true }],
     read: async () => ({ memory: { text: state.text }, enabled: true, private: true, revision: 1 }),

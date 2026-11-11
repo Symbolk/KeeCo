@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/session/SessionRecommendations.css';
+@import '../../components/advanced/styles/compatibility/SessionRecommendations.css';
 .session-recommendations {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

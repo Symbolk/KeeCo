@@ -5,7 +5,8 @@ import { Button, Popover } from '@keeco/components/basic';
 import { ChevronDown, FileText, Focus, Presentation, Sheet, X } from 'lucide-react';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { isPdfSourceRange } from '@keeco/plugins/builtin/office/client/officeAgentContext';
-import { sameOfficeSelection, type OfficeSelection } from '../../shared/api/office';
+import { sameOfficeSelection } from '@keeco/plugins/builtin/office/client/api/office';
+import { type OfficeSelection } from '@keeco/shared/api/types/office';
 
 const selectionNames: Record<string, string> = {
   get docx() {

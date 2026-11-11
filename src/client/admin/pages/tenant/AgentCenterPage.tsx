@@ -5,8 +5,12 @@ import { type ProColumns } from '@keeco/components/advanced/ProControls';
 import { Code2, GitBranch, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { Agent } from '@keeco/shared/api';
-import { useAgents, useAgentReleaseCatalog, useTenantAgentGrants } from '@keeco/shared/hooks';
+import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
+import { useAgents } from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+import {
+  useAgentReleaseCatalog,
+  useTenantAgentGrants
+} from '@keeco/plugins/builtin/agents/client/hooks/catalog';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, type TableActionItem } from '@keeco/components';
 import { agentImportStudioPath, agentStudioPath } from './agents/agentRoutes';
@@ -20,12 +24,12 @@ import {
   presentAgentInspectionStatus,
   presentCatalogRelease,
   presentCatalogSourceLine
-} from '@keeco/features/authoring/agentWorkflow/model/agentCatalogPresentation';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/agentCatalogPresentation';
 import { formatActivityDateTime } from '@keeco/shared/format';
 import {
   importStudioForAgent,
   isPlatformNativeAgent
-} from '@keeco/features/authoring/agentWorkflow/model/agentStudioAccess';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/agentStudioAccess';
 import './AgentGovernancePages.css';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
 

@@ -1,8 +1,5 @@
-import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/office';
-import {
-  applyWordFormatChange,
-  type WordFormatChange
-} from '@keeco/components/advanced/OfficeWordStyle';
+import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/types/office';
+import { applyWordFormatChange, type WordFormatChange } from './OfficeWordStyle';
 
 const isText = (command: OfficeCommand) =>
   command.type === 'setTextBody' || command.type === 'setTextSegment';

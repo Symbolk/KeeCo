@@ -212,7 +212,7 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
       return;
     }
     const messages = JSON.stringify(body.messages);
-    const answered = messages.includes('确认继续');
+    const answered = messages.includes('回应：确认继续');
     const hasResult = (body.messages ?? []).some(
       (m: { role: string; content?: unknown }) =>
         m.role === 'tool' &&
@@ -227,29 +227,43 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
     const discover = (body.tools ?? []).find(
       (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
     );
+    const continued = (body.messages ?? []).some(
+      (m: { role: string; tool_call_id?: string }) =>
+        m.role === 'tool' && m.tool_call_id === 'fixture-after-answer'
+    );
+    const listFiles = (body.tools ?? []).find(
+      (t: { function: { name: string } }) => t.function.name === 'files_list'
+    );
     const functionCall =
-      tool && !hasResult && !answered
-        ? {
-            name: tool.function.name,
-            arguments: JSON.stringify(
-              operation === 'session.question'
-                ? { question: '是否确认继续？', options: ['确认继续', '暂不继续'] }
-                : {
-                    rendererKey: 'default',
-                    components: [{ component: 'text', text: '真实 Harness 界面' }],
-                    actions: []
-                  }
-            )
-          }
-        : operation !== 'none' && !tool && discover && !hasResult && !answered
-          ? { name: discover.function.name, arguments: JSON.stringify({ names: [operation] }) }
-          : null;
+      answered && operation === 'session.question' && !continued
+        ? listFiles
+          ? { name: listFiles.function.name, arguments: '{}' }
+          : { name: discover.function.name, arguments: JSON.stringify({ names: ['files.list'] }) }
+        : tool && !hasResult && !answered
+          ? {
+              name: tool.function.name,
+              arguments: JSON.stringify(
+                operation === 'session.question'
+                  ? { question: '是否确认继续？', options: ['确认继续', '暂不继续'] }
+                  : {
+                      rendererKey: 'default',
+                      components: [{ component: 'text', text: '真实 Harness 界面' }],
+                      actions: []
+                    }
+              )
+            }
+          : operation !== 'none' && !tool && discover && !hasResult && !answered
+            ? { name: discover.function.name, arguments: JSON.stringify({ names: [operation] }) }
+            : null;
     const delta = functionCall
       ? {
           tool_calls: [
             {
               index: 0,
-              id: `fixture-${hasResult ? 'end' : tool ? 'operation' : 'discovery'}`,
+              id:
+                answered && listFiles && !continued
+                  ? 'fixture-after-answer'
+                  : `fixture-${hasResult ? 'end' : tool ? 'operation' : 'discovery'}`,
               type: 'function',
               function: functionCall
             }
@@ -355,6 +369,10 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
         202
       );
     };
+    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'files', [
+      'files.list',
+      'files.read'
+    ]);
     const questionSession = (await submit('请提问并等待确认')).sessionId;
     await expect
       .poll(
@@ -367,13 +385,8 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
       .questions[0];
     expect(question.question).toBe('是否确认继续？');
     expect(JSON.stringify(seen)).toContain('MEMORY-OWNER-ONLY-7F2');
-    await host.close();
-    host = await startPersonalLocal(config, options);
-    await call(
-      'POST',
-      `/api/v1/sessions/${questionSession}/questions/${question.questionId}/answers`,
-      { answer: '确认继续' }
-    );
+    // The question commits before its source run settles. Closing mid-settlement
+    // cancels the original task and correctly removes continuation authority.
     await expect
       .poll(
         async () => {
@@ -382,6 +395,34 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
         },
         { timeout: 20_000 }
       )
+      .toBe('succeeded');
+    await host.close();
+    host = await startPersonalLocal(config, options);
+    const answerReceipt = await call(
+      'POST',
+      `/api/v1/sessions/${questionSession}/questions/${question.questionId}/answers`,
+      { answer: '确认继续' }
+    );
+    expect(answerReceipt.followUpInputId).toBeTruthy();
+    const readFileReceipt = async () => {
+      const row = (
+        await host!.runtime.context.sqliteDatabase.query(
+          `SELECT c.run_id,c.receipt FROM agent_call_correlations c JOIN agent_runs r ON r.id=c.run_id
+         WHERE r.session_id=? AND c.provider_or_tool='files.list'`,
+          [questionSession]
+        )
+      ).rows[0];
+      return row?.receipt
+        ? { runId: String(row.run_id), ...JSON.parse(String(row.receipt)) }
+        : null;
+    };
+    await expect.poll(readFileReceipt, { timeout: 20_000 }).toBeTruthy();
+    const fileReceipt = await readFileReceipt();
+    expect(fileReceipt, JSON.stringify(fileReceipt)).toMatchObject({ outcome: 'succeeded' });
+    await expect
+      .poll(async () => (await host!.runs!.store.getRun(fileReceipt.runId))?.status, {
+        timeout: 20_000
+      })
       .toBe('succeeded');
     operation = 'session.surface.publish';
     const surfaceSession = (await submit('生成一个结构化界面')).sessionId;

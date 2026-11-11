@@ -25,20 +25,20 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AgentWorkspaceDock, AgentWorkspaceProvider } from '@keeco/features/agent';
+import { AgentWorkspaceDock, AgentWorkspaceProvider } from '@keeco/plugins/builtin/sessions/client';
 import { useBranding } from '@keeco/shared/branding';
 import { isDeckHomePath } from '../pages/agentCollaborationRoute';
-import { isMarketAuthoringPath, isMarketFocusedSurfacePath } from '../pages/marketRoutes';
+import { isMarketAuthoringPath, isMarketFocusedSurfacePath } from '../../shared/menu/marketRoutes';
 import { type LoginCandidate } from '@keeco/shared/api';
 import {
   consoleAccessFromRoles,
   LOGIN_CONTINUE_PATH,
   loginSurfacePath,
   readLoginContexts,
-  useAuth,
-  useAuthChallenge
+  useAuth
 } from '@keeco/shared/auth';
-import { hasManagementSurface } from '../../shared/auth/productSurface';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
+import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
 import PlatformFeedback from '../components/PlatformFeedback';
 import { appSiteConfig, createAppChromeStyle, resolveAppThemePalette } from '../siteConfig';
 import { useAppSitePreferences } from '../sitePreferences';

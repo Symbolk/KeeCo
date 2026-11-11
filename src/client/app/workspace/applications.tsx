@@ -9,7 +9,7 @@ import {
 } from '../../shared/menu/resolve';
 import { menuApplications } from '../../shared/menu/registry';
 import type { ApplicationScope, MenuIconDescriptor } from '../../shared/menu/types';
-import './ApplicationIcon.css';
+import '../../components/advanced/ApplicationIcon.css';
 import { isSettingsManagedPath } from '../settings/settingsNavigation';
 
 export interface DesktopApplication {
@@ -142,40 +142,7 @@ export function applicationForLocation(
     id = 'market';
   return desktopApplications.find((item) => item.id === id)!;
 }
-// Numeric identifiers remain only for legacy widget callers; all symbols come from the catalog.
-const applicationSymbols = [
-  'files',
-  'knowledge',
-  'memory',
-  'agents',
-  'automation',
-  'market',
-  'settings',
-  'session',
-  'conversion'
-] as const;
-
-export function ApplicationIcon({
-  index,
-  className = '',
-  icon
-}: {
-  index: number;
-  className?: string;
-  icon?: LucideIcon;
-  /** @deprecated Application icons use the current surface color. */
-  tone?: string;
-}) {
-  const Icon = icon ?? applicationCatalog[applicationSymbols[index] ?? 'applications'].icon;
-  return (
-    <span
-      aria-hidden="true"
-      className={`desktop-application-artwork desktop-application-symbol ${className}`}
-    >
-      <SharedApplicationGlyph icon={Icon} />
-    </span>
-  );
-}
+export { ApplicationIcon } from '@keeco/components/advanced/ApplicationIcon';
 
 export function ApplicationGlyph({
   application,

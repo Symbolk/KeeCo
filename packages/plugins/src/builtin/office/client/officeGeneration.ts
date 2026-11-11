@@ -1,4 +1,4 @@
-import type { DocumentFormat, OfficeDocument } from '@keeco/shared/api/office';
+import type { DocumentFormat, OfficeDocument } from '@keeco/shared/api/types/office';
 
 export function officeVisibleSlides(document?: OfficeDocument) {
   const generation = document?.generation;

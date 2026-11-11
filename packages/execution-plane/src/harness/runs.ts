@@ -25,6 +25,7 @@ import {
  */
 
 import { confirmCommit } from './commit-confirmation.js';
+import { FinalAnswerPreview } from './final-answer-preview.js';
 import { withNativeToolDispatch } from './tool-dispatch-reference.js';
 import { resumeHostInterruptedModel } from './native-host-recovery.js';
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
@@ -2899,14 +2900,44 @@ function attachDurableDispatch(
       let previewChunkIndex = 0;
       let previewEpoch = attemptId;
       let clearedBlocks = 0;
-      // The assembler owns the full tool arguments. Session previews announce only the tool.
-      const drafts = new Map<number, { id: string; name?: string; announced: boolean }>();
+      // The assembler owns tool arguments; only the final answer's summary is
+      // also projected as provisional text on its eventual message identity.
+      const drafts = new Map<
+        number,
+        {
+          id: string;
+          name?: string;
+          announced: boolean;
+          summary: FinalAnswerPreview;
+          pendingSummary: string;
+          summaryChunkIndex: number;
+        }
+      >();
       // F04.2: exactly one terminal record — duplicate finish chunks and late
       // terminal events never re-bill or overwrite the settled result.
       let finishArrived = false;
       let receiptRecorded = false;
       let receiptAttempted = false;
       let streamThrew = false;
+      const retractFinalAnswerPreviews = () => {
+        for (const draft of drafts.values()) {
+          if (draft.name !== 'agent.finish' || draft.summaryChunkIndex === 0) continue;
+          try {
+            preview?.publish({
+              runId: ownership.runId,
+              itemId: sessionModelMessageItemId(ownership.runId, `tool:${draft.id}`),
+              anchorItemId: `native-call:${ownership.runId}:tool:${draft.id}`,
+              attemptId,
+              streamEpoch: `${previewEpoch}:retracted`,
+              chunkIndex: 0,
+              contentKind: 'text',
+              delta: ''
+            });
+          } catch {
+            /* Preview transport never controls execution. */
+          }
+        }
+      };
       try {
         const stream = await next();
         for await (const chunk of stream) {
@@ -3034,6 +3065,7 @@ function attachDurableDispatch(
           ) {
             // A provider retry retracts failed textual blocks. A fresh epoch
             // also replaces their live preview instead of appending the retry.
+            retractFinalAnswerPreviews();
             drafts.clear();
             previewEpoch = `${attemptId}:retry:${++clearedBlocks}`;
             previewChunkIndex = 0;
@@ -3062,11 +3094,37 @@ function attachDurableDispatch(
             // First-seen id/name win, matching the assembled tool call.
             let draft = drafts.get(chunk.index);
             if (!draft) {
-              draft = { id: chunk.id, announced: false };
+              draft = {
+                id: chunk.id,
+                announced: false,
+                summary: new FinalAnswerPreview(),
+                pendingSummary: '',
+                summaryChunkIndex: 0
+              };
               drafts.set(chunk.index, draft);
             }
             if (draft.id === '') draft.id = chunk.id;
             if (!draft.name && chunk.name) draft.name = chunk.name;
+            draft.pendingSummary += draft.summary.push(chunk.argumentsDelta);
+            if (draft.id && draft.name === 'agent.finish' && draft.pendingSummary) {
+              for (let offset = 0; offset < draft.pendingSummary.length; offset += 8192) {
+                try {
+                  preview.publish({
+                    runId: ownership.runId,
+                    itemId: sessionModelMessageItemId(ownership.runId, `tool:${draft.id}`),
+                    anchorItemId: `native-call:${ownership.runId}:tool:${draft.id}`,
+                    attemptId,
+                    streamEpoch: previewEpoch,
+                    chunkIndex: draft.summaryChunkIndex++,
+                    contentKind: 'text',
+                    delta: draft.pendingSummary.slice(offset, offset + 8192)
+                  });
+                } catch {
+                  /* The committed finalization corrects droppable previews. */
+                }
+              }
+              draft.pendingSummary = '';
+            } else if (draft.name && draft.name !== 'agent.finish') draft.pendingSummary = '';
             if (draft.id && draft.name && !draft.announced) {
               draft.announced = true;
               try {
@@ -3109,6 +3167,7 @@ function attachDurableDispatch(
         }
       } catch (error) {
         streamThrew = true;
+        retractFinalAnswerPreviews();
         if (
           error instanceof LlmDispatchBlockedError &&
           deferModelEntry &&

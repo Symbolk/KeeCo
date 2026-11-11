@@ -22,7 +22,7 @@ import {
   Printer
 } from 'lucide-react';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
-import type { OfficeCommand, XlsxSheet } from '@keeco/shared/api/office';
+import type { OfficeCommand, XlsxSheet } from '@keeco/shared/api/types/office';
 import { sheetColumnName, sheetRange } from './officeSheetEditing';
 import type { OfficeSession } from './useOfficeSession';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';

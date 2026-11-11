@@ -8,7 +8,7 @@ vi.mock('@keeco/shared/api/runtimePlugins', () => ({ runtimePluginsApi: api }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { accountId: 'trusted-account' } })
 }));
-vi.mock('@keeco/shared/auth/ManagementCredentialBoundary', () => ({
+vi.mock('@keeco/components/advanced/auth/ManagementCredentialBoundary', () => ({
   ManagementCredentialBoundary: ({ children }: { children: React.ReactNode }) => children
 }));
 vi.mock('@keeco/shared/interfaceCopy', () => ({

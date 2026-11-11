@@ -541,6 +541,17 @@ export function timelineEntries(
   const placed = new Map<string, number>();
   for (const [itemId, preview] of Object.entries(state.previews)) {
     if (state.items[itemId]) continue;
+    // A rejected finalization is not a delivered answer. A corrected retry has
+    // its own tool/message identity and replaces this provisional attempt.
+    const anchor = preview.anchorItemId
+      ? (state.items[preview.anchorItemId]?.payload as
+          { tool?: string; status?: string } | undefined)
+      : undefined;
+    if (
+      anchor?.tool === 'agent.finish' &&
+      ['failed', 'cancelled', 'canceled', 'rejected'].includes(anchor.status ?? '')
+    )
+      continue;
     if (preview.tool && !toolDraftActive(state, itemId)) continue;
     const anchorIndex = entries.findIndex(
       (entry) => entry.kind === 'item' && entry.item.itemId === preview.anchorItemId

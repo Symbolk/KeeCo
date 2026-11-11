@@ -3,7 +3,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { FileText } from 'lucide-react';
 import type { ProjectMaterialView } from '@keeco/contracts';
-import { listProjectMaterials } from './projectApi';
+import { listProjectMaterials } from '@keeco/plugins/builtin/projects/client/projectApi';
 import { projectMessage } from './ProjectControls';
 
 /** The home previews explicitly added references; it does not label them as generated outcomes. */

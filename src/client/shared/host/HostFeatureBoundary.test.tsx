@@ -1,7 +1,7 @@
 import { render, screen, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '../auth/AuthContext';
-import { HostFeatureBoundary } from './HostFeatureBoundary';
+import { HostFeatureBoundary } from '@keeco/components/advanced/HostFeatureBoundary';
 
 afterEach(cleanup);
 it('does not mount unavailable features and restores the same component when assembly changes', () => {

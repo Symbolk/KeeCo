@@ -1,0 +1,91 @@
+/* Existing control appearance retained for compatibility. */
+
+.collaboration-runtime-process-heading,
+.collaboration-runtime-process footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.collaboration-runtime-process footer button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .collaboration-experience-active .agent-approval-card footer button {
+    min-height: 44px;
+  }
+}
+
+.collaboration-experience-active
+  :is(.agent-input-request-card, .ask-human-help-card)
+  footer
+  button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+}
+.collaboration-experience-active
+  :is(.agent-input-request-card, .ask-human-help-card)
+  footer
+  button:hover:not(:disabled) {
+  text-underline-offset: 3px;
+}
+.collaboration-experience-active :is(.ask-human-help-item-body) {
+  color: var(--coll-muted);
+}
+
+.collaboration-experience-active .collaboration-execution-feedback button {
+  margin-left: 8px;
+}
+
+.collaboration-experience-active .collaboration-execution-feedback.is-incomplete button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin: 4px 0 0 -6px;
+}
+.collaboration-experience-active
+  :is(
+    .collaboration-message-heading strong,
+    .collaboration-author-heading strong,
+    .collaboration-author-heading small,
+    .collaboration-agent-head .collaboration-agent-name,
+    .collaboration-task-process-heading,
+    .collaboration-task-process-heading strong,
+    .collaboration-task-process-state,
+    .collaboration-run-context,
+    .collaboration-process-line,
+    .collaboration-agent-span,
+    .collaboration-event-row:hover,
+    .collaboration-event-icon,
+    .collaboration-event-title,
+    .collaboration-event-kind,
+    .collaboration-event-summary,
+    .collaboration-event-status,
+    .collaboration-event-status.is-success,
+    .collaboration-event-status.is-running,
+    .collaboration-event-status.is-attention,
+    .collaboration-event-status.is-error,
+    .collaboration-call-outcome,
+    .collaboration-call-details h4,
+    .collaboration-call-details dt,
+    .collaboration-call-details a,
+    .collaboration-inline-think,
+    .collaboration-inline-preview,
+    .collaboration-think-label,
+    .collaboration-think-body,
+    .collaboration-process-note,
+    .collaboration-execution-feedback.is-running,
+    .collaboration-execution-feedback.is-incomplete,
+    .collaboration-execution-feedback:not(.is-declined) strong,
+    .collaboration-runtime-process-heading > strong,
+    .collaboration-runtime-process li strong
+  ) {
+  color: var(--coll-muted);
+  font-weight: 400;
+}

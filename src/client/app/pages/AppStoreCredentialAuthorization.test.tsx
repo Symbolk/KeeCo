@@ -2,14 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ConnectionIndexView } from '@keeco/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { AppStoreCredentialReferenceField } from './AppStoreCredentialReferenceField';
+import { AppStoreCredentialReferenceField } from '@keeco/plugins/builtin/connections/client/AppStoreCredentialReferenceField';
 import { appStoreApi } from '@keeco/shared/api/appStore';
 
 const flow = vi.hoisted(() => ({
   complete: undefined as undefined | ((connection: ConnectionIndexView) => Promise<void>),
   close: undefined as undefined | (() => void)
 }));
-vi.mock('./AppStoreExternalAuthorization', () => ({
+vi.mock('@keeco/plugins/builtin/connections/client/AppStoreExternalAuthorization', () => ({
   AppStoreExternalAuthorization: (props: {
     onAuthorized: typeof flow.complete;
     onClose: typeof flow.close;

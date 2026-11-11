@@ -67,6 +67,42 @@ vi.mock('@keeco/shared/hooks', () => ({
   useAgentReleaseCatalog: () => ({ data: [], error: null, isLoading: false }),
   useTenantAgentGrants: () => ({ data: [], error: null, isLoading: false })
 }));
+vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+  useAgents: () => ({
+    data: [
+      {
+        id: 'agent-1',
+        name: 'OpenClaw',
+        description: '',
+        sourceKind: agentState.sourceKind,
+        version: 1
+      }
+    ],
+    error: null,
+    isLoading: false,
+    refetch: vi.fn()
+  }),
+  useAgentReleaseCatalog: () => ({ data: [], error: null, isLoading: false }),
+  useTenantAgentGrants: () => ({ data: [], error: null, isLoading: false })
+}));
+vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', () => ({
+  useAgents: () => ({
+    data: [
+      {
+        id: 'agent-1',
+        name: 'OpenClaw',
+        description: '',
+        sourceKind: agentState.sourceKind,
+        version: 1
+      }
+    ],
+    error: null,
+    isLoading: false,
+    refetch: vi.fn()
+  }),
+  useAgentReleaseCatalog: () => ({ data: [], error: null, isLoading: false }),
+  useTenantAgentGrants: () => ({ data: [], error: null, isLoading: false })
+}));
 
 vi.mock('./agents/components/AgentGrantCreatePanel', () => ({
   AgentGrantCreatePanel: () => <div>首次授权表单</div>

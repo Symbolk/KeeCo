@@ -1,0 +1,135 @@
+import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationOptions,
+  type UseQueryOptions
+} from '@tanstack/react-query';
+import {
+  automationApi,
+  type AutomationEnablementRequest,
+  type AutomationRun,
+  type AutomationTask,
+  type AutomationTaskRequest
+} from './api';
+import { ApiError } from '@keeco/shared/api/errors';
+import { queryKeys } from '@keeco/shared/hooks/queryKeys';
+
+type QueryOptions<T> = Omit<UseQueryOptions<T, ApiError>, 'queryKey' | 'queryFn'>;
+
+export function useAutomationTasks(options?: QueryOptions<AutomationTask[]>) {
+  const lifetime = useSurfaceSignal();
+  return useQuery<AutomationTask[], ApiError>({
+    queryKey: queryKeys.automation.tasks(),
+    queryFn: ({ signal }) =>
+      automationApi.listTasks(undefined, {
+        signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal
+      }),
+    refetchInterval: 5000,
+    ...options
+  });
+}
+
+export function useAutomationTask(id?: string) {
+  const lifetime = useSurfaceSignal();
+  return useQuery<AutomationTask, ApiError>({
+    queryKey: [...queryKeys.automation.tasks(), id ?? 'none'],
+    queryFn: ({ signal }) =>
+      automationApi.getTask(id!, {
+        signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal
+      }),
+    enabled: Boolean(id),
+    retry: false
+  });
+}
+
+export function useAutomationRuns(taskId?: string, options?: QueryOptions<AutomationRun[]>) {
+  const lifetime = useSurfaceSignal();
+  return useQuery<AutomationRun[], ApiError>({
+    queryKey: queryKeys.automation.runs(taskId ?? 'all'),
+    queryFn: ({ signal }) =>
+      automationApi.listRuns(
+        { taskId },
+        { signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal }
+      ),
+    refetchInterval: 5000,
+    ...options
+  });
+}
+
+export function useCreateAutomationTask(
+  options?: UseMutationOptions<AutomationTask, ApiError, AutomationTaskRequest>
+) {
+  const signal = useSurfaceSignal();
+  return useAutomationMutation<AutomationTaskRequest>(
+    (body) => automationApi.createTask(body, { signal }),
+    options
+  );
+}
+
+export function useUpdateAutomationTask(
+  options?: UseMutationOptions<
+    AutomationTask,
+    ApiError,
+    { id: string; body: AutomationTaskRequest }
+  >
+) {
+  const signal = useSurfaceSignal();
+  return useAutomationMutation<{ id: string; body: AutomationTaskRequest }>(
+    ({ id, body }) => automationApi.updateTask(id, body, { signal }),
+    options
+  );
+}
+
+export function useSetAutomationTaskEnabled(
+  options?: UseMutationOptions<AutomationTask, ApiError, AutomationEnablementRequest>
+) {
+  const signal = useSurfaceSignal();
+  return useAutomationMutation<AutomationEnablementRequest>(
+    (request) => automationApi.setTaskEnabled(request, { signal }),
+    options
+  );
+}
+
+type AutomationDeleteRequest = string | { id: string; expectedDefinitionDigest: string };
+export function useDeleteAutomationTask(
+  options?: UseMutationOptions<{ deleted: boolean; id: string }, ApiError, AutomationDeleteRequest>
+) {
+  const signal = useSurfaceSignal();
+  const queryClient = useQueryClient();
+  return useMutation<{ deleted: boolean; id: string }, ApiError, AutomationDeleteRequest>({
+    ...options,
+    mutationFn: (request) =>
+      automationApi.deleteTask(typeof request === 'string' ? request : request.id, {
+        signal,
+        ...(typeof request === 'string'
+          ? {}
+          : { expectedDefinitionDigest: request.expectedDefinitionDigest })
+      }),
+    onSuccess: async (result, variables, context, mutationContext) => {
+      signal?.throwIfAborted();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.automation.all });
+      if (signal?.aborted) return;
+      await options?.onSuccess?.(result, variables, context, mutationContext);
+    }
+  });
+}
+
+function useAutomationMutation<TVariables>(
+  mutationFn: (variables: TVariables) => Promise<AutomationTask>,
+  options?: UseMutationOptions<AutomationTask, ApiError, TVariables>
+) {
+  const signal = useSurfaceSignal();
+  const queryClient = useQueryClient();
+  return useMutation<AutomationTask, ApiError, TVariables>({
+    ...options,
+    mutationFn,
+    onSuccess: async (task, variables, context, mutationContext) => {
+      signal?.throwIfAborted();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.automation.all });
+      if (signal?.aborted) return;
+      await options?.onSuccess?.(task, variables, context, mutationContext);
+    }
+  });
+}

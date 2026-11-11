@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App } from 'antd';
-import type { InstallationConfiguration } from '@keeco/shared/api';
+import type { InstallationConfiguration } from '@keeco/shared/api/types/agentLifecycle';
 
 const desired: InstallationConfiguration = {
   installationId: 'grant-1',
@@ -34,6 +34,18 @@ const hooks = vi.hoisted(() => ({
 }));
 
 vi.mock('@keeco/shared/hooks', () => ({
+  useInstallationConfiguration: () => ({
+    data: desired,
+    isLoading: false,
+    error: null,
+    refetch: hooks.refetch
+  }),
+  useUpdateInstallationConfiguration: () => ({
+    mutateAsync: hooks.update,
+    isPending: false
+  })
+}));
+vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', () => ({
   useInstallationConfiguration: () => ({
     data: desired,
     isLoading: false,

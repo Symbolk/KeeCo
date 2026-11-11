@@ -30,7 +30,7 @@ import type { SessionItemView } from '../session/types';
 import type { ApprovalRequest } from './approvalPresentation';
 import { toolIcon } from '../session/tool-presentation/ToolSummaryRow';
 import type { ConnectionInteractionView, ConnectionInteractionResponse } from '@keeco/contracts';
-import { PluginSurface } from '@keeco/shared/pluginUI';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 
 interface InteractionDockProps {
   presentation?: 'attached' | 'inline';

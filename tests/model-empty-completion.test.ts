@@ -198,6 +198,29 @@ describe('empty completion retry', () => {
     }
   });
 
+  it('lets a host preview tool arguments before confirmation and retracts interrupted previews', async () => {
+    const deltas: ModelStreamDelta[] = [];
+    const fragment = {
+      toolCall: { index: 0, id: 'finish', name: 'agent.finish', arguments: '{"summary":"部分' }
+    };
+    const generate = vi.fn(async (next: ModelGenerateRequest) => {
+      next.onDelta?.(fragment);
+      expect(deltas).toEqual([fragment]);
+      throw new ProviderHttpError('provider_stream_interrupted', 200, 'cut');
+    });
+    await expect(
+      generateWithEmptyCompletionRetry(
+        generate,
+        request({
+          streamToolArguments: true,
+          onDelta: (delta) => deltas.push(delta)
+        })
+      )
+    ).rejects.toMatchObject({ code: 'provider_stream_interrupted' });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(deltas).toEqual([fragment, { reset: true }]);
+  });
+
   it('leaves other failures and cancelled calls alone', async () => {
     const refused = vi.fn(async () => {
       throw new ProviderHttpError('provider_refused', 200, 'refused');

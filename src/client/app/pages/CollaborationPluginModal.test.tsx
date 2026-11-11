@@ -32,6 +32,23 @@ vi.mock('@keeco/shared/hooks', () => ({
     isPending: false
   })
 }));
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/collaboration', () => ({
+  useCollaborationPlugins: () => ({
+    data: hookState.data,
+    error: hookState.error,
+    isLoading: hookState.loading
+  }),
+  useCollaborationPluginCatalog: () => ({
+    data: hookState.catalog,
+    error: null,
+    isLoading: false
+  }),
+  useReviseCollaborationPlugins: () => ({
+    mutateAsync: hookState.revise,
+    error: null,
+    isPending: false
+  })
+}));
 
 import { CollaborationPluginModal } from './CollaborationPluginModal';
 

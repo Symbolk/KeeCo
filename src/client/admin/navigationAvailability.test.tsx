@@ -13,9 +13,14 @@ import { enterpriseCapabilities } from './pages/EnterpriseCapabilityPendingPage'
 const auth = vi.hoisted(() => ({ permissions: [] as string[], loadingTenants: false }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { roles: auth.permissions } }),
-  hasPermission: (roles: string[], permission: string) => roles.includes(permission),
-  ExternalRedirect: () => null
+  hasPermission: (roles: string[], permission: string) => roles.includes(permission)
 }));
+vi.mock('@keeco/components/advanced/auth/ExternalRedirect', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/components/advanced/auth/ExternalRedirect')>();
+  return { ...actual, ExternalRedirect: () => null };
+});
+
 vi.mock('@keeco/shared/hooks', () => ({
   usePlatformUsage: () => ({ error: new Error('暂时无法读取统计'), refetch: vi.fn() }),
   usePlatformServiceMonitor: () => ({ error: new Error('暂时无法读取服务'), refetch: vi.fn() }),
@@ -30,12 +35,26 @@ vi.mock('@keeco/shared/hooks', () => ({
     isPending: false
   })
 }));
-vi.mock('@keeco/shared/auth/core', () => ({
-  RequirePermission: ({ children, perm }: { children: React.ReactNode; perm: string }) =>
-    auth.permissions.includes(perm) ? children : <div>无权访问</div>,
-  RequireAnyPermission: ({ children, perms }: { children: React.ReactNode; perms: string[] }) =>
-    perms.some((perm) => auth.permissions.includes(perm)) ? children : <div>无权访问</div>
-}));
+
+vi.mock('@keeco/components/advanced/auth/RequirePermission', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/components/advanced/auth/RequirePermission')>();
+  return {
+    ...actual,
+    RequirePermission: ({ children, perm }: { children: React.ReactNode; perm: string }) =>
+      auth.permissions.includes(perm) ? children : <div>无权访问</div>
+  };
+});
+
+vi.mock('@keeco/components/advanced/auth/RequireAnyPermission', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/components/advanced/auth/RequireAnyPermission')>();
+  return {
+    ...actual,
+    RequireAnyPermission: ({ children, perms }: { children: React.ReactNode; perms: string[] }) =>
+      perms.some((perm) => auth.permissions.includes(perm)) ? children : <div>无权访问</div>
+  };
+});
 
 describe('management menu availability', () => {
   beforeEach(() => {

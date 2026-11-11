@@ -15,9 +15,13 @@ vi.mock('../../shared/api/mobileNativeTransport', () => ({
   hasMobileNativeCarrier: () => state.native
 }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: state.status, user: state.user }),
-  useAuthChallenge: () => ({ requestLogin: state.login })
+  useAuth: () => ({ status: state.status, user: state.user })
 }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: state.login }) };
+});
+
 vi.mock('./WorkspaceAccountMenu', () => ({
   WorkspaceAccountMenu: () => <button>账户菜单</button>
 }));

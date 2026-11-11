@@ -188,6 +188,92 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
         ? guards
         : null;
     }
+    if (row.actor_type === 'service' && row.actor_id === 'delegation') {
+      const represented = object(ceiling.onBehalfOf);
+      if (
+        principal.source !== 'automation' ||
+        represented?.source !== 'automation' ||
+        represented.userId !== principal.subject.id ||
+        typeof content.questionId !== 'string' ||
+        typeof ceiling.continuationRunId !== 'string' ||
+        ceiling.continuationRunId !== context.continuationRunId ||
+        ceiling.questionResponseMode !== context.questionResponseMode ||
+        row.submission_token !== `answer:${run.sessionId}:${content.questionId}` ||
+        (ceiling.localOwnerAuthentication !== undefined &&
+          !jsonDomainDeepEqual(
+            ceiling.localOwnerAuthentication,
+            principal.localOwnerAuthentication
+          ))
+      )
+        return null;
+      // Answering a question does not grant the answerer's permissions. Prove
+      // the original task's subject and the exact durable answer, and retain
+      // those predicates through the resource commit. Admission may dispatch
+      // before the question owner attaches follow_up_input_id to its receipt.
+      // The service ceiling may omit host authentication; the accepted binding
+      // above and original task below must both carry the identical host proof.
+      const answered = {
+        sql: `SELECT q.answer,q.answered_by_type,q.answered_by_id,r.input,r.binding
+          FROM session_questions q JOIN agent_runs r ON r.id=?
+            AND r.tenant_id=q.tenant_id AND r.session_id=q.session_id
+          WHERE q.tenant_id=? AND q.session_id=? AND q.question_id=?
+            AND q.status='answered' AND q.follow_up_requested=1
+            AND (q.follow_up_input_id IS NULL OR q.follow_up_input_id=?)
+            AND COALESCE(q.response_mode,'continue')=?
+            AND (q.asked_by_run=r.id OR (q.asked_by_run IS NULL AND EXISTS (
+              SELECT 1 FROM session_inputs original WHERE original.tenant_id=q.tenant_id
+                AND original.session_id=q.session_id AND original.input_seq=q.source_input_seq
+                AND json_extract(original.claim,'$.claimedByRun')=r.id)))
+            AND r.status IN ('running','succeeded') AND r.parent_run_id IS NULL
+            AND r.session_stop_epoch=?`,
+        params: [
+          context.continuationRunId,
+          run.tenantId,
+          run.sessionId,
+          content.questionId,
+          String(row.id),
+          context.questionResponseMode ?? 'continue',
+          run.sessionStopEpoch ?? -1
+        ]
+      };
+      const source = (await this.database.query(answered.sql, answered.params)).rows[0];
+      if (!source) return null;
+      try {
+        const sourcePrincipal = JSON.parse(String(source.input)).principal;
+        const sourceBinding = JSON.parse(String(source.binding));
+        if (
+          !jsonDomainDeepEqual(sourcePrincipal, sourceBinding.principal) ||
+          !jsonDomainDeepEqual(sourcePrincipal.subject, principal.subject) ||
+          !jsonDomainDeepEqual(
+            sourcePrincipal.localOwnerAuthentication,
+            principal.localOwnerAuthentication
+          ) ||
+          !jsonDomainDeepEqual(JSON.parse(String(source.answer)), content.answer) ||
+          !jsonDomainDeepEqual(content.answeredBy, {
+            type: source.answered_by_type,
+            id: source.answered_by_id
+          })
+        )
+          return null;
+      } catch {
+        return null;
+      }
+      guards.push({
+        sql: `SELECT 1 FROM (${answered.sql}) WHERE answer=? AND answered_by_type=?
+          AND answered_by_id=? AND input=? AND binding=?`,
+        params: [
+          ...answered.params,
+          String(source.answer),
+          String(source.answered_by_type),
+          String(source.answered_by_id),
+          String(source.input),
+          String(source.binding)
+        ],
+        expectRows: 1,
+        beforeCommit: true
+      });
+      return guards;
+    }
     const fence = object(ceiling.goalContinuation),
       represented = object(ceiling.onBehalfOf);
     if (

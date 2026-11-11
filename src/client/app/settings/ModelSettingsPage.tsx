@@ -7,7 +7,7 @@ import { useSelfExecutionModels } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PersonalModelSettings } from '../pages/PersonalModelSettings';
 import { ModelRoutingSettings } from '../shells/ModelRoutingSettings';
-import { VoiceInputSettings } from '../shells/VoiceInputSettings';
+import { VoiceInputSettings } from '@keeco/plugins/builtin/speech/client/VoiceInputSettings';
 import './ModelSettingsPage.css';
 
 export default function ModelSettingsPage() {

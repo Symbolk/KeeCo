@@ -3,8 +3,8 @@ import { Button } from '@keeco/components/basic';
 import { Link2 } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { wordParagraphLabel } from '@keeco/components/advanced/OfficeWordText';
-import type { DocxBlock, OfficeSelection } from '@keeco/shared/api/office';
+import { wordParagraphLabel } from './OfficeWordText';
+import type { DocxBlock, OfficeSelection } from '@keeco/shared/api/types/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
 import { OfficeViewActive } from './officeViewState';
 

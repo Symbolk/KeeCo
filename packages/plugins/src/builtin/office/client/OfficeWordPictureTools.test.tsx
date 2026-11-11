@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
-import type { DocxBlock, OfficeDocument } from '@keeco/shared/api/office';
+import type { DocxBlock, OfficeDocument } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 
 vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment: vi.fn() }));

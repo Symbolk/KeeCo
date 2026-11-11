@@ -1,8 +1,0 @@
-/* Component-owned appearance for the app/pages/AutomationPage.css host. Page CSS contains layout only. */
-
-@media (prefers-reduced-motion: reduce) {
-  .automation-task-row,
-  .automation-suggestion-action {
-    transition: none;
-  }
-}

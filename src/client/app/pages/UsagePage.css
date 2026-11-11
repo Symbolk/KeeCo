@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/UsagePage.css';
+@import '../../components/advanced/styles/compatibility/UsagePage.css';
 /* App usage center follows the same three-column workspace system. */
 .usage-center-page {
   display: grid;

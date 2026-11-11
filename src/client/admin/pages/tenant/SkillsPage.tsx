@@ -6,9 +6,13 @@ import { Alert, App, Button, Form, Input, Modal, ProductStatus } from '@keeco/co
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { formatActivityDateTime, formatFullDateTime } from '@keeco/shared/format';
-import { useCreateTenantSkill, useTenantSkills } from '@keeco/shared/hooks';
+import {
+  useCreateTenantSkill,
+  useTenantSkills
+} from '@keeco/plugins/builtin/skills/client/hooks/skills';
 import { QueryState, Select } from '@keeco/components/basic';
-import { OpenSkillImportDrawer, ProPageContainer } from '@keeco/components/advanced';
+import { OpenSkillImportDrawer } from '@keeco/plugins/builtin/skills/client/OpenSkillImportDrawer';
+import { ProPageContainer } from '@keeco/components/advanced';
 import SkillDetail from './SkillDrawer';
 import { skillOrigins, skillStates, skillCatalogStatus, skillSourceOwner } from './skillCatalog';
 import './SkillsPage.css';

@@ -2,23 +2,21 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Select } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
-import {
-  invokeOffice,
-  isSourceDocumentFormat,
-  type OfficeDocument
-} from '@keeco/shared/api/office';
+import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
+import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
   FileTextPreview,
   FileVisualPreview
 } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
-import { OfficeWordContent } from '@keeco/components/advanced/OfficeWordContent';
+import { OfficeWordContent } from './OfficeWordContent';
 import { OfficeWordImage } from './OfficeWordImage';
-import type { DocxBlock, XlsxSheet } from '@keeco/shared/api/office';
+import type { DocxBlock, XlsxSheet } from '@keeco/shared/api/types/office';
 import './OfficeReadOnlyPreview.css';
 import { z } from 'zod';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
-import { FileDownloadButton } from '@keeco/components/advanced/fileExplorer/FileDownloadButton';
+import { FileDownloadButton } from './FileDownloadButton';
 import {
   useOfficeViewState,
   useOfficeScrollRestore,

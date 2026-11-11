@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { DocxBlock } from '@keeco/shared/api/office';
+import type { DocxBlock } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { wordStructuralDraft, wordDraftText } from './officeWordEditing';
 import { OfficeToolbarTabs } from './OfficeToolbarChrome';

@@ -13,7 +13,12 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
-import { announceProjectsChanged, getProject, projectHref, updateProject } from './projectApi';
+import {
+  announceProjectsChanged,
+  getProject,
+  projectHref,
+  updateProject
+} from '@keeco/plugins/builtin/projects/client/projectApi';
 import { projectMessage } from './ProjectControls';
 import { useSharedSessionLayout } from './SessionLayout';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';

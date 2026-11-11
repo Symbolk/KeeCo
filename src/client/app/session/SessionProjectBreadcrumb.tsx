@@ -7,7 +7,11 @@ import { Dropdown } from '@keeco/components/basic';
 import { ChevronDown } from 'lucide-react';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectMark } from './ProjectAppearance';
-import { getProject, listProjectSessions, projectHref } from './projectApi';
+import {
+  getProject,
+  listProjectSessions,
+  projectHref
+} from '@keeco/plugins/builtin/projects/client/projectApi';
 import { projectMessage } from './ProjectControls';
 
 export function SessionProjectBreadcrumb({

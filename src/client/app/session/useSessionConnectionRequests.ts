@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConnectionInteractionResponse, ConnectionInteractionView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { RegistryContext, UIAvailabilityContext } from '@keeco/shared/pluginUI';
+import { RegistryContext, UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
 import type { SessionClient } from './SessionAccess';
 
 const emptySnapshot = [] as const;

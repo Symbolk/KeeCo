@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import { checkModelReadiness, startupModelKey, dismissStartupSetup } from './modelReadiness';
 

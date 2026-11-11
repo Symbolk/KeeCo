@@ -10,7 +10,8 @@ import { providerError } from './errors.js';
  * Compatibility entry point. Dispatch once: a timeout or interrupted response
  * does not prove that the supplier stopped or did not bill the request.
  * A new attempt requires an explicit caller action. Tool fragments remain
- * buffered until the provider confirms a complete, valid response.
+ * buffered until the provider confirms a complete, valid response, unless a
+ * host consumer explicitly supports provisional tool argument previews.
  */
 export async function generateWithEmptyCompletionRetry(
   generate: (request: ModelGenerateRequest) => Promise<ModelResponse>,
@@ -23,7 +24,12 @@ export async function generateWithEmptyCompletionRetry(
   let previewed = false;
   const onDelta = request.onDelta
     ? (delta: ModelStreamDelta) => {
-        if (delta.toolCall) toolDeltas.push({ toolCall: delta.toolCall });
+        if (delta.toolCall) {
+          if (request.streamToolArguments) {
+            previewed = true;
+            request.onDelta!({ toolCall: delta.toolCall });
+          } else toolDeltas.push({ toolCall: delta.toolCall });
+        }
         if (delta.text || delta.reasoning) {
           previewed = true;
           request.onDelta!({

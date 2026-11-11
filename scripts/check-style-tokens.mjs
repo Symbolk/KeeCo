@@ -22,6 +22,7 @@
 // counted and printed so they stay reviewable.
 
 import { readFile, readdir, writeFile } from 'node:fs/promises';
+import pluginClientPaths from './lib/plugin-client-roots.cjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,7 +37,6 @@ const scanRoots = [
   'src/client/features',
   'src/client/components'
 ];
-const pluginRoot = 'packages/plugins/src/builtin';
 const excluded = [
   /node_modules/,
   /\.generated\.css$/,
@@ -87,10 +87,8 @@ async function collectFiles(includeExcluded = false) {
   const files = [];
   for (const dir of scanRoots) await walk(dir, files, includeExcluded);
   if (includeExcluded) await walk('src/documentation/src', files, true);
-  const plugins = await readdir(path.join(root, pluginRoot), { withFileTypes: true });
-  for (const plugin of plugins) {
-    if (plugin.isDirectory())
-      await walk(`${pluginRoot}/${plugin.name}/client`, files, includeExcluded);
+  for (const directory of pluginClientPaths.pluginClientRoots(root)) {
+    await walk(directory, files, includeExcluded);
   }
   return files.sort();
 }

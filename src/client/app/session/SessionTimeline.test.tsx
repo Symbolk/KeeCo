@@ -1,5 +1,5 @@
 import { createApplicationUI } from '../plugins/runtime';
-import { UISurfaceProvider } from '@keeco/shared/pluginUI';
+import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 /**
  * 统一 Session — SessionTimeline natural alternation (US10; UX §5).
  *
@@ -89,6 +89,49 @@ function mockQuestionRects(entries: unknown[]) {
 }
 
 describe('SessionTimeline', () => {
+  it.each(['task_blocked', 'bridge_settled_failed'])(
+    'distinguishes a saved blocked answer from an interrupted reply (%s)',
+    (code) => {
+      const summary = '已保留大纲，但文件生成受阻。';
+      render(
+        <SessionTimeline
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+          state={stateWith([
+            item('message:r1:tool:finish', 'agent_message', {
+              runId: 'r1',
+              callId: 'tool:finish',
+              phase: 'final_answer',
+              text: summary
+            }),
+            item('native-call:r1:tool:finish', 'call', {
+              runId: 'r1',
+              callId: 'tool:finish',
+              tool: 'agent.finish',
+              status: 'succeeded',
+              detail: JSON.stringify({
+                output: JSON.stringify({
+                  isError: false,
+                  concludesTurn: true,
+                  value: { status: 'blocked', summary }
+                })
+              })
+            }),
+            item('run:r1', 'notice', {
+              runId: 'r1',
+              lastEventType: 'run.settled',
+              status: 'failed',
+              failure: { code, message: summary }
+            })
+          ])}
+        />
+      );
+      expect(screen.getByText('任务未完成，已有回复已保留')).toBeTruthy();
+      expect(screen.queryByText('这次回复未完成')).toBeNull();
+      expect(screen.queryByText('本次执行未完成，请检查运行记录后重新发送。')).toBeNull();
+      expect(screen.getByText(summary)).toBeTruthy();
+    }
+  );
   it('keeps repeated model traces out of the process through execution and reload', () => {
     const traces = ['cancelled', 'succeeded', 'running'].map((status, index) =>
       item(`model:${index}`, 'call', {

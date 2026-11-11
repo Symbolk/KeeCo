@@ -5,7 +5,7 @@ import {
   stageWordCommands,
   wordDraftBlock
 } from '../../packages/plugins/src/builtin/office/client/officeWordEditing.js';
-import type { DocxBlock, OfficeCommand } from '../../src/client/shared/api/office.js';
+import type { DocxBlock, OfficeCommand } from '../../src/client/shared/api/types/office.js';
 import {
   wordTypingChange,
   type WordTypingIntent

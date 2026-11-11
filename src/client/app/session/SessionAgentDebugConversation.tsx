@@ -2,7 +2,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import {
   AgentDraftConversation,
   type DraftEvidence
-} from '../../features/authoring/agentWorkflow/components/AgentDraftConversation';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/components/AgentDraftConversation';
 import { ContentState } from '@keeco/components/basic';
 import { useSessionConnectionRequests } from './useSessionConnectionRequests';
 import { useSessionApi, useRemoteSession } from './SessionAccess';
@@ -10,15 +10,13 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import McpInputRequests from '../genui/McpInputRequests';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
+import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
-import { useRef, useState, type Dispatch, type SetStateAction, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, History, MessageSquare } from 'lucide-react';
 import type { AgentSessionDebugReference } from '@keeco/contracts';
-import type { AgentSpec } from '../../features/agent/lifecycle/types';
-import type { PluginProviderSelection } from '../../shared/api/agentLifecycle';
 import { apiCommand, apiGet } from '../../shared/api';
 import type { AgentAttachmentView } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth';
@@ -26,7 +24,6 @@ import { queryKeys } from '../../shared/hooks/queryKeys';
 import { useSessionView } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import SessionComposerInput from './SessionComposerInput';
-import type { AgentInputComposerModelSource } from '@keeco/components/index';
 import SessionTimeline from './SessionTimeline';
 import SubmissionRecovery from './SubmissionRecovery';
 import InteractionDock from '../genui/InteractionDock';
@@ -38,30 +35,8 @@ import { pendingApprovals } from '../genui/approvalPresentation';
 
 import './session.css';
 
-export interface SessionAgentDebugConversationProps {
-  agentId?: string;
-  spec: AgentSpec;
-  boundWorkflowId?: string | null;
-  agentProfile: { name: string; avatarUrl?: string };
-  model?: AgentInputComposerModelSource;
-  unavailableReason?: string;
-  onReloadModels?: () => void;
-  draftVersion?: number;
-  allowDraftConversation?: boolean;
-  dirty?: boolean;
-  inputState?: [string, Dispatch<SetStateAction<string>>];
-  /**
-   * Builds the draft's plugin provider selections from live catalogs (the
-   * same picker output publish uses). Required to debug a draft with plugin
-   * bindings; the snapshot endpoint refuses an unresolvable binding rather
-   * than silently dropping it.
-   */
-  resolvePluginSelections?: () => Promise<PluginProviderSelection[]>;
-  onClose?: () => void;
-  /** Admin console shows the real turn evidence beside the shared session. */
-  showEvidence?: boolean;
-  modelRequestsHref?: string;
-}
+export type { SessionAgentDebugConversationProps } from '@keeco/shared/pluginUI/agentDebug';
+import type { SessionAgentDebugConversationProps } from '@keeco/shared/pluginUI/agentDebug';
 
 /** T8 调试历史 view row (GET /api/v1/agents/session-debug-sessions). */
 interface DebugSessionHistoryEntry {

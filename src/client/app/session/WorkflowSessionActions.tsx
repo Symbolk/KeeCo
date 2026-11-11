@@ -2,13 +2,16 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect } from 'react';
-import { useRuntimeExecution, useRuntimeExecutionObservation } from '@keeco/shared/hooks';
-import { WorkflowPendingActions } from '@keeco/features/authoring/agentWorkflow/components/WorkflowPendingActions';
+import {
+  useRuntimeExecution,
+  useRuntimeExecutionObservation
+} from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+import { WorkflowPendingActions } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/components/WorkflowPendingActions';
 import {
   buildWorkflowNodeRunDisplayLabels,
   workflowExecutionStatusPresentation,
   workflowNodeRuntimePresentation
-} from '@keeco/features/authoring/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 import type { SessionViewState } from './sessionReducer';
 
 const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'dead_letter']);

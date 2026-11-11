@@ -1,4 +1,1 @@
-export {
-  PluginDocumentation,
-  resolvePluginDocument
-} from '../../features/plugins/PluginDocumentation';
+export { PluginDocumentation, resolvePluginDocument } from '../plugins/catalog/PluginDocumentation';

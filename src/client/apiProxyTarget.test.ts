@@ -42,13 +42,13 @@ describe('personal-local development entry', () => {
   it('opens the host browser origin from the Vite port while preserving navigation', async () => {
     expect(
       await visit('http://127.0.0.1:4310', 'http://localhost:5173/profile?tab=device#details')
-    ).toBe('http://keeco-4310.localhost:4310/profile?tab=device#details');
+    ).toBe('http://127.0.0.1:4310/profile?tab=device#details');
   });
 
-  it.each(['http://127.0.0.1:4310', 'http://keeco-4310.localhost:4310'])(
+  it.each(['http://127.0.0.1:4310', 'http://[::1]:4310'])(
     'does not redirect pages already served through the host at %s',
     async (origin) => {
-      expect(await visit('http://127.0.0.1:4310', origin + '/profile')).toBe(origin + '/profile');
+      expect(await visit(origin, origin + '/profile')).toBe(origin + '/profile');
     }
   );
 

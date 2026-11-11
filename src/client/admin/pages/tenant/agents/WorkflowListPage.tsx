@@ -13,16 +13,16 @@ import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/Pro
 import { FileUp, Plus } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import type { Workflow, WorkflowAuthorizationMode } from '@keeco/shared/api';
+import type { Workflow, WorkflowAuthorizationMode } from '@keeco/shared/api/types/workflow';
 import { formatActivityDateTime } from '@keeco/shared/format';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
+import { useUsers } from '@keeco/shared/hooks';
 import {
-  useUsers,
   useUpdateWorkflowAuthorizationMode,
   useWorkflowAuthorizationMode,
   useWorkflows
-} from '@keeco/shared/hooks';
-import { WorkflowCreateModal } from '@keeco/features/authoring/agentWorkflow/components/WorkflowCreateModal';
+} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+import { WorkflowCreateModal } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/components/WorkflowCreateModal';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { workflowEditorPath } from './agentRoutes';
 import {
@@ -36,9 +36,9 @@ import {
   workflowUsersById,
   type WorkflowAttentionFilter,
   type WorkflowReleaseFilter
-} from '@keeco/features/authoring/agentWorkflow/model/workflowListPresentation';
+} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/workflowListPresentation';
 import { ExternalWorkflowImportForm } from './workflowImport';
-import '@keeco/features/authoring/agentWorkflow/agentWorkflowAuthoring.css';
+import '@keeco/plugins/builtin/authoring/client/agentWorkflow/agentWorkflowAuthoring.css';
 import { tenantRoute, useAdminRouteQuery } from '../../../routing';
 
 const { Text } = Typography;

@@ -1,11 +1,12 @@
-import { TodoHomeSection } from '../todos/TodoHomeSection';
+import { TodoHomeSection } from './TodoHomeSection';
 import { Button } from '@keeco/components/basic';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { useTranslation } from 'react-i18next';
 import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/builtin/whiteboard/client';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bell, Search, Settings2 } from 'lucide-react';

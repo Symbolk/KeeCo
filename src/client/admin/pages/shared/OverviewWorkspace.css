@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/admin/pages/shared/OverviewWorkspace.css';
+@import '../../../components/advanced/styles/compatibility/OverviewWorkspace.css';
 /* Epic 6.1 workspace pages: overview, risks, tenant governance. */
 .center-overview-page,
 .risk-todo-page,

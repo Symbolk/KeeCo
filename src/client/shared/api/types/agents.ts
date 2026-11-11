@@ -1,5 +1,5 @@
 import type { AssetDisplayMetadata } from '../../assetLocalization';
-import type { AgentReleaseChannel } from '.././agentLifecycle';
+import type { AgentReleaseChannel } from '@keeco/shared/api/types/agentLifecycle';
 import type {
   AgentConfig,
   AgentLaunchContext,

@@ -1,3 +1,4 @@
+import pluginClientPaths from '../../scripts/lib/plugin-client-roots.cjs';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -60,10 +61,9 @@ test('uses Ant Design selects instead of native selects in product source', asyn
   for (const root of [
     'app',
     'admin',
-    'features',
     'shared',
     'components',
-    '../../packages/plugins/src/builtin/office/client'
+    ...pluginClientPaths.clientPluginRoots(frontendRoot)
   ]) {
     for (const file of await listSourceFiles(path.join(frontendRoot, root))) {
       if (file.includes('.test.')) continue;

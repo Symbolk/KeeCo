@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button } from '@keeco/components/basic';
 import { Bold, ChevronDown, Italic, Strikethrough, Underline } from 'lucide-react';
-import type { XlsxCellFormat } from '@keeco/shared/api/office';
+import type { XlsxCellFormat } from '@keeco/shared/api/types/office';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 

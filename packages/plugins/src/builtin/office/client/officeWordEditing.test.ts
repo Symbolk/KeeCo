@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/office';
+import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/types/office';
 import { stageWordCommands, wordDraftBlock, wordStructuralDraft } from './officeWordEditing';
 
 const block: DocxBlock = {

@@ -14,7 +14,7 @@ import {
   ReceiptText
 } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { marketplaceTabFromPath } from '../pages/marketRoutes';
+import { marketplaceTabFromPath } from '../../shared/menu/marketRoutes';
 
 export const settingsGroups = [
   {

@@ -24,10 +24,10 @@ vi.mock('@keeco/shared/auth', () => ({
   }),
   useCan: () => state.invite
 }));
-vi.mock('../../shared/auth/AccountLoginMethods', () => ({
+vi.mock('@keeco/components/advanced/auth/AccountLoginMethods', () => ({
   AccountLoginMethods: () => <div>登录方式</div>
 }));
-vi.mock('../../shared/auth/AccountWorkContexts', () => ({
+vi.mock('@keeco/components/advanced/auth/AccountWorkContexts', () => ({
   AccountWorkContexts: ({ action }: { action?: import('react').ReactNode }) => (
     <section>企业与团队{action}</section>
   )

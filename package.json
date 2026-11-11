@@ -95,7 +95,7 @@
     "postinstall": "node scripts/prepare-terminal-runtime.mjs",
     "check:public-source": "node scripts/check-public-source.mjs",
     "test:scanner:install": "tsx scripts/install-test-scanner.mjs",
-    "frontend:check": "npm run test -w @keeco/client -- shared/api/client.test.ts shared/api/errors.test.ts shared/api/tenantScope.test.ts shared/api/credentialAudience.test.ts shared/api/collaborationChannel.test.ts apiProxyTarget.test.ts"
+    "frontend:check": "npm run test -w @keeco/client -- shared/api/client.test.ts shared/api/errors.test.ts shared/api/tenantScope.test.ts shared/api/credentialAudience.test.ts ../../packages/plugins/src/builtin/sessions/client/api/collaborationChannel.test.ts apiProxyTarget.test.ts"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.3.0",

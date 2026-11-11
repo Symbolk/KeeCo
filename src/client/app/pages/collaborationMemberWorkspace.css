@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/collaborationMemberWorkspace.css';
+@import './collaborationMemberWorkspace.layout.css';
 
 /* 协作成员工作区：与协作成果页同一套视觉语言（中性灰 chips、无框表格、柔和卡片），
    颜色全部走 --app-* 系统主题变量。 */

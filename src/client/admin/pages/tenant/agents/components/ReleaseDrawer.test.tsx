@@ -54,6 +54,25 @@ vi.mock('@keeco/shared/hooks', () => ({
   useAgentRevisions: () => revisionsQuery,
   useCreateAgentRelease: () => createRelease
 }));
+vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', () => ({
+  useAgentReleases: () => ({
+    data: [
+      {
+        id: 'release-1',
+        releaseNotes: '正式发布记录',
+        createdAt: '2026-08-01T09:13:00Z',
+        channel: 'stable',
+        revisionDigest: 'digest',
+        rolloutConstraints: []
+      }
+    ],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentRevisions: () => revisionsQuery,
+  useCreateAgentRelease: () => createRelease
+}));
 
 beforeAll(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

@@ -1,4 +1,4 @@
-import { renderWithApplicationUI } from '../../../shared/test/applicationUI';
+import { renderWithApplicationUI } from '../../test/applicationUI';
 const render = renderWithApplicationUI(['keeco.memory']);
 import { App } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MemoryPage from './MemoryPage';
 
 const api = vi.hoisted(() => ({ scopes: vi.fn(), read: vi.fn(), save: vi.fn() }));
-vi.mock('../../../shared/api/scopedMemory', () => ({ scopedMemoryApi: api }));
+vi.mock('@keeco/plugins/builtin/memory/client/api/scopedMemory', () => ({ scopedMemoryApi: api }));
 const kinds = ['personal', 'global', 'team', 'agent', 'project'] as const;
 function page(section = 'personal', scope = '') {
   return render(

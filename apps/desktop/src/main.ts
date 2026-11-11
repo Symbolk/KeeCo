@@ -1,5 +1,4 @@
 import {
-  localBrowserOrigin,
   localBrowserAccessPage,
   browserAuthorize,
   browserRevoke
@@ -934,7 +933,7 @@ class DesktopHost {
       const { ticket } = (await result.json()) as { ticket?: unknown };
       if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket))
         throw new Error('invalid_ticket');
-      await shell.openExternal(localBrowserOrigin(origin) + localBrowserAccessPage + '#' + ticket);
+      await shell.openExternal(origin + localBrowserAccessPage + '#' + ticket);
     }
   }
 

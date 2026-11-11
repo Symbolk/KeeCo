@@ -7,7 +7,7 @@ import type { SessionItemView } from '../app/session/types';
 import { ApiError } from './api/errors';
 import { changeInterfaceLanguage, setupI18n } from './i18n';
 import { interfaceLocale } from './interfaceLocale';
-import { PluginDocumentation } from '../features/plugins/PluginDocumentation';
+import { PluginDocumentation } from '../app/plugins/catalog/PluginDocumentation';
 const i18n = setupI18n();
 afterEach(async () => {
   cleanup();

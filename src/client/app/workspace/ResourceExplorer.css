@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/workspace/ResourceExplorer.css';
+@import '../../components/advanced/styles/compatibility/ResourceExplorer.css';
 .resource-explorer {
   display: grid;
   grid-template-columns: 216px minmax(0, 1fr);

@@ -6,7 +6,7 @@ import { TemplatesSection } from './TemplatesSection';
 const invokeOffice = vi.hoisted(() => vi.fn());
 const openOfficePreview = vi.hoisted(() => vi.fn(async () => false));
 const uploadAgentAttachment = vi.hoisted(() => vi.fn());
-vi.mock('@keeco/shared/api/office', () => ({ invokeOffice }));
+vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({ invokeOffice }));
 vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment }));
 vi.mock('./OfficePreview', () => ({
   useOfficePreview: () => ({ openOfficePreview })

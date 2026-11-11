@@ -1,7 +1,8 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { PluginSurface, UISurfaceProvider } from '@keeco/shared/pluginUI';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 import { createApplicationUI } from '../../../../../../src/client/app/plugins/runtime';
 
 afterEach(() => cleanup());

@@ -5,7 +5,7 @@ import { Button } from '@keeco/components/basic';
 import { appStoreApi, type AppStoreInstallationDetail } from '@keeco/shared/api/appStore';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
-import { AppStoreSystemCalendarAccess } from './AppStoreSystemCalendarAccess';
+import { AppStoreSystemCalendarAccess } from '@keeco/plugins/builtin/meeting-agenda/client/AppStoreSystemCalendarAccess';
 
 const copy = (value: string) => interfaceCopy(value);
 const sessionCapacity = { maxSkills: 8, allowAgent: true } as const;
@@ -32,6 +32,7 @@ interface Props {
   itemName: string;
   queryScope: string[];
   unavailable?: boolean;
+  compact?: boolean;
 }
 
 /** Only canonical same-origin absolute paths may be handed to the client router. */
@@ -82,7 +83,13 @@ export function AppStoreOpenActions(props: Props) {
     />
   );
 }
-function InstallationOpenAction({ installationId, itemName, queryScope, unavailable }: Props) {
+function InstallationOpenAction({
+  installationId,
+  itemName,
+  queryScope,
+  unavailable,
+  compact
+}: Props) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const live = useRef(true);
@@ -213,7 +220,8 @@ function InstallationOpenAction({ installationId, itemName, queryScope, unavaila
       )}
       {sessionAllowed && (
         <Button
-          type="primary"
+          type={compact ? 'default' : 'primary'}
+          variant={compact ? 'outlined' : undefined}
           disabled={state.isFetching || action.isPending}
           loading={action.isPending && action.variables === 'session'}
           onClick={() => launch('session')}
@@ -223,7 +231,8 @@ function InstallationOpenAction({ installationId, itemName, queryScope, unavaila
       )}
       {openAllowed && (
         <Button
-          type={sessionAllowed ? 'default' : 'primary'}
+          type={compact || sessionAllowed ? 'default' : 'primary'}
+          variant={compact ? 'outlined' : undefined}
           disabled={state.isFetching || action.isPending}
           loading={action.isPending && action.variables === 'open'}
           onClick={() => launch('open')}

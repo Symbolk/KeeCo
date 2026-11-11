@@ -1,3 +1,4 @@
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { assetLocalization, localizedAsset } from '@keeco/contracts';
 import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
 import {
@@ -45,11 +46,7 @@ import {
 } from '@keeco/shared/api';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
 import { useAuth } from '@keeco/shared/auth';
-import {
-  BrandLogoAvatar,
-  resolveModelProviderLogo,
-  type BrandLogoRecord
-} from '@keeco/shared/branding';
+import { resolveModelProviderLogo, type BrandLogoRecord } from '@keeco/shared/branding';
 import {
   DEFAULT_MODEL_PRICE_DISPLAY_UNIT,
   DEFAULT_MODEL_PRICE_INPUT_UNIT,

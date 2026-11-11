@@ -1,11 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Dropdown } from '@keeco/components/basic';
 import { Highlighter, Strikethrough, Subscript, Superscript, ChevronDown } from 'lucide-react';
-import {
-  WORD_HIGHLIGHT_COLORS,
-  type WordFormatChange
-} from '@keeco/components/advanced/OfficeWordStyle';
-import type { DocxBlock } from '@keeco/shared/api/office';
+import { WORD_HIGHLIGHT_COLORS, type WordFormatChange } from './OfficeWordStyle';
+import type { DocxBlock } from '@keeco/shared/api/types/office';
 import type { ReactNode } from 'react';
 
 type Format = NonNullable<DocxBlock['format']>;

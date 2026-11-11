@@ -1,9 +1,8 @@
+import type { CollaborationRunActivityView, CollaborationRunView } from '@keeco/shared/api';
 import type {
-  CollaborationRunActivityView,
   CollaborationRunLifecycleEvent,
-  CollaborationRunPlanningProgress,
-  CollaborationRunView
-} from '@keeco/shared/api';
+  CollaborationRunPlanningProgress
+} from '@keeco/shared/api/types/collaborationRuntime';
 import { pluginLifecyclePresentation } from './pluginLifecyclePresentation';
 
 export type CollaborationRunActivityItemKind = CollaborationRunActivityView['kind'];

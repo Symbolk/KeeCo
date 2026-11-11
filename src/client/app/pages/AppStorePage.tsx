@@ -6,7 +6,7 @@ import { appStoreApi, type AppStoreDetail } from '@keeco/shared/api/appStore';
 import { useAuth } from '@keeco/shared/auth';
 import feishuLogo from '@keeco/shared/assets/logos/communications/feishu.svg';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { PluginSurface } from '@keeco/shared/pluginUI';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -14,7 +14,6 @@ import {
   Bot,
   CalendarDays,
   CheckSquare,
-  ChevronRight,
   Database,
   FileText,
   Folder,
@@ -35,22 +34,31 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import CapabilityAuthorizationPage from '../permissions/CapabilityAuthorizationPage';
 import { AppStoreInstallActions } from './AppStoreInstallActions';
-import { AppStoreAgendaActions } from './AppStoreAgendaActions';
+import { AppStoreAgendaActions } from '@keeco/plugins/builtin/meeting-agenda/client/AppStoreAgendaActions';
+import { AppStoreBrowseFilters, matchesStorePurpose } from './AppStoreBrowseFilters';
+import { AppStoreProductCard } from './AppStoreProductCard';
+import { AppStoreAgentCards } from './AppStoreAgentCards';
+import { useExternalAgents } from '@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents';
 import { AppStoreCatalogSections } from './AppStoreCatalogSections';
 import { AppStoreDetailOverview } from './AppStoreDetailOverview';
-import { AppStoreFeishuPermissions } from './AppStoreFeishuPermissions';
+import { AppStoreFeishuPermissions } from '@keeco/plugins/builtin/connections/client/AppStoreFeishuPermissions';
 import { AppStoreInstallationInformation } from './AppStoreInstallationInformation';
 import { AppStoreUsage } from './AppStoreUsage';
-import { AppStoreManagement } from './AppStoreManagement';
+import { AppStoreManagementView } from './AppStoreManagementView';
 import { AppStoreOpenActions } from './AppStoreOpenActions';
 import {
   installationFilters,
+  installationStatus,
   matchesInstallationFilter,
   storeCategories,
   storeCategory,
   storeHref
 } from './appStoreNavigation';
 import { AppStoreCompositionTags } from './AppStoreCompositionTags';
+import { AppStoreAgentApplications } from './AppStoreAgentApplications';
+import { AppStoreCompositionDetails } from './AppStoreCompositionDetails';
+import { AppStoreNavigation } from './AppStoreNavigationView';
+import { AppStoreVersionFacts } from './AppStoreVersionFacts';
 import { appStoreStatus } from './appStoreStatus';
 import { appStoreBrowseCategory, isProductManagedApplication } from './appStorePresentation';
 import './AppStorePage.css';
@@ -177,6 +185,7 @@ const hostLabels = { desktop: '桌面', web: 'Web', mobile: '手机与平板' };
 const copy = (value: string) => interfaceCopy(value);
 export default function AppStorePage() {
   useInterfaceLanguage();
+  const { user } = useAuth();
   const location = useLocation();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -216,7 +225,15 @@ export default function AppStorePage() {
       </ProPageContainer>
     );
   }
-  return <AppStoreCatalog />;
+  if (params.get('agentProvider') && params.get('manage') !== 'store')
+    return <AppStoreAgentApplications />;
+  return (
+    <AppStoreCatalog
+      key={
+        user?.kind === 'local-owner' ? `local-owner:${user.ownerId}` : `account:${user?.accountId}`
+      }
+    />
+  );
 }
 
 function AppStoreCatalog() {
@@ -245,7 +262,34 @@ function AppStoreCatalog() {
     !installationFilters.some((entry) => entry.value === requestedStatus)
       ? 'all'
       : requestedStatus;
-  const view = status === 'all' || status === 'uninstalled' ? 'browse' : 'installed';
+  const view =
+    params.get('section') === 'installed' || (status !== 'all' && status !== 'uninstalled')
+      ? 'installed'
+      : 'browse';
+  const purpose = params.get('section') === 'agent-apps' ? 'agent' : params.get('purpose');
+  const showHostApps =
+    (category === 'all' || category === 'external-app') && (!purpose || purpose === 'agent');
+  const agentCatalog = useExternalAgents(enabled && showHostApps && !detailId && !managing);
+  const hostApps = (agentCatalog.error ? [] : (agentCatalog.data?.agents ?? [])).filter(
+    (agent) =>
+      (view !== 'installed' || agent.installed) &&
+      (!search ||
+        [agent.name, ...agent.aliases]
+          .join(' ')
+          .toLocaleLowerCase()
+          .includes(search.toLocaleLowerCase())) &&
+      (status === 'all' || status === 'installed'
+        ? true
+        : status === 'uninstalled'
+          ? !agent.installed
+          : status === 'disabled'
+            ? agent.state === 'disabled'
+            : false)
+  );
+  const hostProducts =
+    showHostApps && hostApps.length > 0 ? (
+      <AppStoreAgentCards key={owner} agents={hostApps} catalog={agentCatalog} params={params} />
+    ) : null;
   const [settledSearch, setSettledSearch] = useState(search);
   const listRef = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string, number>());
@@ -324,7 +368,7 @@ function AppStoreCatalog() {
     .filter(({ metadata }) => {
       const entry = metadata.error ? undefined : metadata.data;
       if (!entry) return true;
-      if (isProductManagedApplication(entry) || entry.catalogListed === false) return false;
+      if (entry.catalogListed === false) return false;
       const text = [
         entry.item.name,
         entry.item.summary,
@@ -342,6 +386,7 @@ function AppStoreCatalog() {
     })
     .filter(({ installation }) => matchesInstallationFilter([installation], status));
   const visible = allItems
+    .filter((entry) => matchesStorePurpose(entry, purpose))
     .filter(
       (entry) =>
         (category === 'all' || appStoreBrowseCategory(entry) === category) &&
@@ -359,7 +404,7 @@ function AppStoreCatalog() {
         (order.indexOf(right.version.manifest.capabilities[0]?.systemApp ?? '') + 1 || 100)
       );
     });
-  const listKey = `${category}/${view}/${search}/${status}`;
+  const listKey = `${category}/${view}/${search}/${status}/${params.get('purpose') ?? ''}`;
   const listPending = view === 'browse' ? catalog.isPending : installations.isPending;
   const restoredList = useRef<string | null>(null);
   const scrollContainer = () => {
@@ -415,13 +460,7 @@ function AppStoreCatalog() {
   if (managing)
     return (
       <ProPageContainer className="app-store-page" scrollable>
-        <Button icon={<ArrowLeft size={16} />} onClick={() => change({ manage: null })}>
-          {copy('返回应用商店')}
-        </Button>
-        <header className="app-store-heading">
-          <h1>{copy('应用管理')}</h1>
-        </header>
-        <AppStoreManagement key={owner} queryScope={queryScope} />
+        <AppStoreManagementView key={owner} params={params} queryScope={queryScope} />
       </ProPageContainer>
     );
   return (
@@ -484,7 +523,9 @@ function AppStoreCatalog() {
               onSelectInstallation={(id) => change({ installation: id })}
               onInstalled={showInstallation}
               activeTab={
-                ['overview', 'permissions', 'installations'].includes(params.get('tab') ?? '')
+                ['overview', 'permissions', 'composition', 'installations'].includes(
+                  params.get('tab') ?? ''
+                )
                   ? params.get('tab')!
                   : 'overview'
               }
@@ -509,42 +550,45 @@ function AppStoreCatalog() {
       ) : (
         <>
           <header className="app-store-heading">
-            <h1>{copy('应用商店')}</h1>
+            <div>
+              <h1>{copy('应用商店')}</h1>
+            </div>
           </header>
-          <Tabs
-            className="app-store-categories"
-            activeKey={category}
-            onChange={(value) =>
-              change({
-                category: value,
-                item: null,
-                status: null
-              })
-            }
-            items={[
-              { key: 'all', label: copy('全部') },
-              ...storeCategories.map((entry) => ({ key: entry.key, label: copy(entry.label) }))
-            ]}
+          <AppStoreNavigation
+            params={params}
+            active={view === 'installed' ? 'installed' : 'discover'}
           />
           <div className="app-store-toolbar">
             <UnifiedSearchInput
               value={search}
               maxLength={200}
-              placeholder={copy('搜索应用或能力')}
+              placeholder={copy('搜索应用')}
               onChange={(value) => change({ search: value || null }, true)}
+            />
+            <Select
+              aria-label={copy('应用来源')}
+              value={category}
+              onChange={(value) => change({ category: value, item: null, status: null })}
+              options={[
+                { value: 'all', label: copy('全部来源') },
+                ...storeCategories.map((entry) => ({ value: entry.key, label: copy(entry.label) }))
+              ]}
             />
             {category !== 'builtin-app' && (
               <Select
                 aria-label={copy('安装状态')}
                 value={status}
                 onChange={(value) => change({ status: value })}
-                options={installationFilters.map((entry) => ({
-                  ...entry,
-                  label: copy(entry.label)
-                }))}
+                options={installationFilters
+                  .filter((entry) => view !== 'installed' || entry.value !== 'uninstalled')
+                  .map((entry) => ({
+                    ...entry,
+                    label: copy(entry.label)
+                  }))}
               />
             )}
           </div>
+          {view === 'browse' && <AppStoreBrowseFilters params={params} />}
           {installations.error && (
             <ContentState
               title={copy('安装信息读取失败')}
@@ -575,77 +619,86 @@ function AppStoreCatalog() {
               />
             ) : installations.error && (view === 'installed' || status !== 'all') ? null : view ===
                 'installed' && installedRows.length ? (
-              <div className="app-store-compact-grid">
+              <div className="app-store-product-grid">
                 {installedRows.map(({ installation, metadata }) => {
                   const entry = metadata.error ? undefined : metadata.data;
                   const status = entry ? appStoreStatus(entry, [installation], false, false) : null;
+                  const href = storeHref(params, {
+                    category,
+                    item: installation.itemId,
+                    installation: installation.id
+                  });
                   return (
-                    <div className="app-store-card" key={installation.id}>
-                      <Link
-                        key={installation.id}
-                        data-store-item={installation.id}
-                        className="app-store-row"
-                        to={storeHref(params, {
-                          category,
-                          item: installation.itemId,
-                          installation: installation.id
-                        })}
-                        onClick={() => {
-                          positions.current.set(listKey, scrollContainer()?.scrollTop ?? 0);
-                          lastOpened.current = installation.id;
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === ' ') {
-                            event.preventDefault();
-                            event.currentTarget.click();
-                          }
-                        }}
-                      >
-                        {entry ? (
+                    <AppStoreProductCard
+                      key={installation.id}
+                      name={
+                        entry?.item.name ??
+                        copy(metadata.isPending ? '读取应用信息' : '目录信息无法读取')
+                      }
+                      summary={entry?.version.manifest.presentation?.summary || entry?.item.summary}
+                      icon={
+                        entry ? (
                           <StoreIcon detail={entry} />
                         ) : (
                           <span className="app-store-icon" aria-hidden>
                             <LayoutGrid size={24} />
                           </span>
-                        )}
-                        <span className="app-store-row-copy">
-                          <strong>
-                            {entry?.item.name ??
-                              copy(metadata.isPending ? '读取应用信息' : '目录信息无法读取')}
-                          </strong>
-                          <span>{entry ? entry.item.publisherName : copy('类别与发布者未知')}</span>
-                          {entry && <AppStoreCompositionTags detail={entry} />}
-                        </span>
-                        {status && <span className="app-store-row-status">{copy(status)}</span>}
-                        <ChevronRight size={16} aria-hidden />
-                      </Link>
-                      {entry && (
-                        <AppStoreInstallActions
-                          detail={entry}
-                          installations={[installation]}
-                          queryScope={queryScope}
-                          onInstalled={showInstallation}
-                          compact
-                        />
-                      )}
-                    </div>
+                        )
+                      }
+                      href={href}
+                      itemKey={installation.id}
+                      metadata={entry?.item.publisherName}
+                      tags={entry && <AppStoreCompositionTags detail={entry} />}
+                      status={copy(status ?? installationStatus(installation))}
+                      onOpen={() => {
+                        positions.current.set(listKey, scrollContainer()?.scrollTop ?? 0);
+                        lastOpened.current = installation.id;
+                      }}
+                      actions={
+                        <>
+                          {entry && (
+                            <AppStoreOpenActions
+                              compact
+                              installationId={installation.id}
+                              itemName={entry.item.name}
+                              queryScope={queryScope}
+                              unavailable={!!installations.error || !!metadata.error}
+                            />
+                          )}
+                          <Link className="app-store-card-action-link" to={href}>
+                            {copy('管理')}
+                          </Link>
+                        </>
+                      }
+                    />
                   );
                 })}
+                {hostProducts}
               </div>
-            ) : (view === 'installed' ? !installedRows.length : !visible.length) ? (
+            ) : (view === 'installed' ? !installedRows.length : !visible.length) &&
+              !hostApps.length &&
+              !agentCatalog.loading ? (
               <ContentState
                 title={copy(
-                  search || status !== 'all'
+                  search || status !== 'all' || purpose
                     ? '没有匹配的应用'
                     : view === 'installed'
                       ? '尚无安装记录'
                       : '暂无已发布应用'
                 )}
                 actions={
-                  search || status !== 'all' ? (
+                  search || status !== 'all' || purpose ? (
                     <Button
                       icon={<SearchX size={16} />}
-                      onClick={() => change({ search: null, status: null, publisher: null })}
+                      onClick={() =>
+                        change({
+                          search: null,
+                          status: null,
+                          publisher: null,
+                          purpose: null,
+                          section: null
+                        })
+                      }
                     >
                       {copy('清除筛选')}
                     </Button>
@@ -655,8 +708,7 @@ function AppStoreCatalog() {
             ) : (
               <AppStoreCatalogSections
                 items={visible}
-                discovery={category === 'builtin-app' && !search}
-                renderItem={(entry, cover) => {
+                renderItem={(entry) => {
                   const records = (installations.data ?? []).filter(
                     (record) => record.itemId === entry.item.id
                   );
@@ -668,61 +720,92 @@ function AppStoreCatalog() {
                     installations.isPending,
                     !!installations.error
                   );
-                  const card = (
-                    <Link
+                  const href = storeHref(params, { category, item: entry.item.id });
+                  const active = records.filter(
+                    (record) => record.realizationState !== 'uninstalled'
+                  );
+                  return (
+                    <AppStoreProductCard
                       key={entry.item.id}
-                      data-store-item={entry.item.id}
-                      className={`app-store-row${cover ? ' app-store-featured-card' : ''}`}
-                      to={storeHref(params, { category, item: entry.item.id })}
-                      onClick={() => {
+                      name={entry.item.name}
+                      summary={summary}
+                      icon={<StoreIcon detail={entry} />}
+                      href={href}
+                      itemKey={entry.item.id}
+                      metadata={entry.item.publisherName}
+                      tags={<AppStoreCompositionTags detail={entry} />}
+                      status={
+                        status
+                          ? copy(status)
+                          : entry.installAvailable === false && !active.length
+                            ? copy('当前设备不可用')
+                            : null
+                      }
+                      onOpen={() => {
                         positions.current.set(listKey, scrollContainer()?.scrollTop ?? 0);
                         lastOpened.current = entry.item.id;
                       }}
-                      onKeyDown={(event) => {
-                        if (event.key === ' ') {
-                          event.preventDefault();
-                          event.currentTarget.click();
-                        }
-                      }}
-                    >
-                      {cover ? (
-                        <img
-                          className="app-store-cover"
-                          src={cover.url}
-                          alt={`${entry.item.name}${copy('概念封面')}`}
-                          width={640}
-                          height={360}
-                          decoding="async"
-                          onError={cover.onError}
-                        />
-                      ) : (
-                        <StoreIcon detail={entry} />
-                      )}
-                      <span className="app-store-row-copy">
-                        <strong>{entry.item.name}</strong>
-                        {summary && <span>{summary}</span>}
-                        <AppStoreCompositionTags detail={entry} />
-                      </span>
-                      {status && <span className="app-store-row-status">{copy(status)}</span>}
-                      <ChevronRight size={16} aria-hidden />
-                    </Link>
-                  );
-                  return isProductManagedApplication(entry) ? (
-                    card
-                  ) : (
-                    <div className="app-store-card" key={entry.item.id}>
-                      {card}
-                      <AppStoreInstallActions
-                        detail={entry}
-                        installations={records}
-                        queryScope={queryScope}
-                        onInstalled={showInstallation}
-                        compact
-                        unavailable={installations.isPending || !!installations.error}
-                      />
-                    </div>
+                      actions={
+                        <>
+                          {active.length === 1 && (
+                            <AppStoreOpenActions
+                              compact
+                              installationId={active[0]!.id}
+                              itemName={entry.item.name}
+                              queryScope={queryScope}
+                              unavailable={
+                                installations.isPending ||
+                                !!installations.error ||
+                                catalog.isFetching ||
+                                !!catalog.error
+                              }
+                            />
+                          )}
+                          {!isProductManagedApplication(entry) &&
+                          !active.length &&
+                          entry.installAvailable !== false ? (
+                            <AppStoreInstallActions
+                              detail={entry}
+                              installations={records}
+                              queryScope={queryScope}
+                              onInstalled={showInstallation}
+                              compact
+                              unavailable={
+                                installations.isPending ||
+                                !!installations.error ||
+                                catalog.isFetching ||
+                                !!catalog.error
+                              }
+                            />
+                          ) : (
+                            <Link className="app-store-card-action-link" to={href}>
+                              {copy('详情')}
+                            </Link>
+                          )}
+                        </>
+                      }
+                    />
                   );
                 }}
+              >
+                {hostProducts}
+              </AppStoreCatalogSections>
+            )}
+            {view === 'browse' &&
+              !catalog.data &&
+              (catalog.isPending || catalog.error) &&
+              hostProducts && <div className="app-store-product-grid">{hostProducts}</div>}
+            {showHostApps && agentCatalog.loading && (
+              <ContentState title={copy('正在读取本机应用')} busy />
+            )}
+            {showHostApps && agentCatalog.error && (
+              <ContentState
+                tone="error"
+                title={copy('部分应用暂时无法读取')}
+                description={agentCatalog.error}
+                actions={
+                  <Button onClick={() => void agentCatalog.refresh()}>{copy('重试')}</Button>
+                }
               />
             )}
           </div>
@@ -924,42 +1007,50 @@ function StoreDetail({
             key: 'overview',
             label: copy('功能介绍'),
             children: (
-              <AppStoreDetailOverview
-                key={version.id}
-                manifest={version.manifest}
-                versionLabel={version.label}
-                capabilities={
-                  documentApplication ? null : (
-                    <div className="app-store-capabilities">
-                      {groups.map((domain) => (
-                        <section
-                          key={domain ?? 'external'}
-                          aria-label={copy(
-                            domain ? (domains[domain]?.label ?? domain) : '外部特有'
-                          )}
-                        >
-                          {capabilities
-                            .filter((capability) => capability.systemApp === domain)
-                            .map((capability) => (
-                              <CapabilityRow
-                                key={capability.key}
-                                capability={capability}
-                                appName={item.name}
-                                note={
-                                  presentation?.capabilityNotes?.find(
-                                    (note) => note.capabilityKey === capability.key
-                                  )?.text
-                                }
-                              />
-                            ))}
-                        </section>
-                      ))}
-                      {!capabilities.length && <ContentState title={copy('此版本未声明能力')} />}
-                    </div>
-                  )
-                }
-              />
+              <div className="app-store-detail-layout">
+                <AppStoreDetailOverview
+                  key={version.id}
+                  manifest={version.manifest}
+                  versionLabel={version.label}
+                  capabilities={
+                    documentApplication ? null : (
+                      <div className="app-store-capabilities">
+                        {groups.map((domain) => (
+                          <section
+                            key={domain ?? 'external'}
+                            aria-label={copy(
+                              domain ? (domains[domain]?.label ?? domain) : '外部特有'
+                            )}
+                          >
+                            {capabilities
+                              .filter((capability) => capability.systemApp === domain)
+                              .map((capability) => (
+                                <CapabilityRow
+                                  key={capability.key}
+                                  capability={capability}
+                                  appName={item.name}
+                                  note={
+                                    presentation?.capabilityNotes?.find(
+                                      (note) => note.capabilityKey === capability.key
+                                    )?.text
+                                  }
+                                />
+                              ))}
+                          </section>
+                        ))}
+                        {!capabilities.length && <ContentState title={copy('此版本未声明能力')} />}
+                      </div>
+                    )
+                  }
+                />
+                {activeTab === 'overview' && <AppStoreVersionFacts detail={detail} />}
+              </div>
             )
+          },
+          {
+            key: 'composition',
+            label: copy('组成与依赖'),
+            children: <AppStoreCompositionDetails manifest={version.manifest} />
           },
           {
             key: 'permissions',

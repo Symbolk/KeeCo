@@ -146,7 +146,11 @@ describe('original helper shorthand request options', () => {
 });
 
 describe('api coverage ledger', () => {
-  it.each(['src/client/features/example', 'packages/plugins/src/builtin/office/client'])(
+  it.each([
+    'src/client/features/example',
+    'packages/plugins/src/builtin/example-plugin/client',
+    'packages/plugins/src/builtin/connections/example-provider/client'
+  ])(
     'discovers browser requests in %s while excluding colocated tests',
     async (sourceDirectory) => {
       const root = await ledgerFixture();
@@ -316,6 +320,37 @@ describe('api coverage ledger', () => {
     expect(again.pendingDisposition.some((item) => item.key === 'GET /api/vanished/endpoint')).toBe(
       true
     );
+  });
+
+  it('promotes newly discovered manual endpoints without losing their review history', async () => {
+    const s = await setup();
+    const previous = mergeLedger({ fresh: s.fresh });
+    const entry = entryByKey(previous.entries, 'POST /api/public/v1/login');
+    const manual: ManualEntry = {
+      ...entry,
+      status: 'partial',
+      gaps: ['business-effect-acceptance-required'],
+      origin: 'manual inventory',
+      note: 'The client previously lived outside the discovered source tree.'
+    };
+    previous.entries = previous.entries.filter((item) => item.key !== entry.key);
+    previous.manualEntries = [manual];
+    const merged = mergeLedger({
+      fresh: s.fresh,
+      previous,
+      seeds: { statusPatterns: [], manualEntries: [manual] }
+    });
+    const promoted = entryByKey(merged.entries, entry.key);
+    expect(promoted.status).toBe('partial');
+    expect(promoted.gaps).toContain('business-effect-acceptance-required');
+    expect(promoted.notes).toBe(manual.note);
+    expect(promoted.frontendCallers.length).toBeGreaterThan(0);
+    expect(merged.manualEntries.some((item) => item.key === entry.key)).toBe(false);
+    expect(
+      mergeLedger({ fresh: s.fresh, previous: merged }).entries.find(
+        (item) => item.key === entry.key
+      )?.notes
+    ).toBe(manual.note);
   });
 
   it('recomputes method mismatches when the missing route is implemented', async () => {

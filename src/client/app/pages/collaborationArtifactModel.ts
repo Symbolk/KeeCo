@@ -1,4 +1,4 @@
-import { documentFormatOf, isPreviewableFormat } from '@keeco/features/agent';
+import { documentFormatOf, isPreviewableFormat } from '@keeco/plugins/builtin/sessions/client';
 import { composerAttachmentKind, isImageComposerAttachment } from '@keeco/components/advanced';
 import type {
   CollaborationArtifactApprovalStatus,

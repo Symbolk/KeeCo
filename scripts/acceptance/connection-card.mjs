@@ -54,7 +54,7 @@ import {SystemScanDialog} from '${client}/shared/scan/SystemScanDialog.tsx';
 import {MobileHomeActions} from '${client}/app/desktop/MobileHomeActions.tsx';
 import '${client}/app/workspace/MobileNavigation.css';
 import {AccountConnectionCode} from '${client}/app/pages/AccountConnectionCode.tsx';
-import DeviceAuthorizationPage from '${client}/app/pages/DeviceAuthorizationPage.tsx';
+import DeviceAuthorizationPage from '@keeco/plugins/builtin/connections/client/DeviceAuthorizationPage';
 const view=new URLSearchParams(location.search).get('view');
 function Fixture(){const [mode,setMode]=React.useState('light');setFixtureTheme=setMode;return <ConfigProvider theme={{algorithm:mode==='dark'?theme.darkAlgorithm:theme.defaultAlgorithm}}><AuthContext.Provider value={{...fixtureAuth(),refreshUser:async()=>null,logout:()=>{}}}><MemoryRouter initialEntries={['/profile']}><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{(view==='card'||view==='cloud')?<SettingsCenter><ConnectionCardPage/></SettingsCenter>:<SystemScanDialog open startCamera={false} onClose={()=>{window.__closed=true}}/>}</QueryClientProvider></MemoryRouter></AuthContext.Provider></ConfigProvider>;} createRoot(document.getElementById('root')).render(<Fixture/>);
 `

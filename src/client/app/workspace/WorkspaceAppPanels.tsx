@@ -1,12 +1,12 @@
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useAuth } from '@keeco/shared/auth';
-import { useKnowledgeBases } from '@keeco/shared/hooks';
+import { useKnowledgeBases } from '@keeco/plugins/builtin/knowledge/client/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Clock3, Folder, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Button, UnifiedSearchInput } from '@keeco/components/basic';
-import { MaterialPreviewLayout } from './MaterialPreviewLayout';
-import { KnowledgeBaseDetail } from '../pages/knowledge/KnowledgeBaseDetail';
+import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
+import { KnowledgeBaseDetail } from '@keeco/plugins/builtin/knowledge/client/KnowledgeBaseDetail';
 import { WorkResultsBrowser } from './WorkResultsBrowser';
 import '../desktop/DesktopHome.css';
 import { CompactFilesBrowser } from './CompactFilesBrowser';

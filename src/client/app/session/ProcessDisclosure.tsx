@@ -81,7 +81,8 @@ export default function ProcessDisclosure({
   for (const item of family) {
     if (item.kind !== 'call') continue;
     const call = presentCall(item.payload);
-    if (call.role !== 'call' || call.category === 'model') continue;
+    if (call.role !== 'call' || call.category === 'model' || call.identity === 'agent.capabilities')
+      continue;
     const label =
       (
         {
@@ -93,7 +94,7 @@ export default function ProcessDisclosure({
           memory: '记忆操作',
           question: '提问',
           team: '委派任务',
-          plugin: '准备工具'
+          plugin: '执行操作'
         } as Record<string, string>
       )[call.category] ?? '工具操作';
     categories.set(label, (categories.get(label) ?? 0) + 1);

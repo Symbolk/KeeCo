@@ -77,7 +77,7 @@ vi.mock('./HomeOverview', () => ({
   }
 }));
 vi.mock('./MobileHomeDevices', () => ({ MobileHomeDevices: () => null }));
-vi.mock('../todos/TodoHomeSection', () => ({
+vi.mock('./TodoHomeSection', () => ({
   TodoHomeSection: () => <section aria-label="本机待办" />
 }));
 vi.mock('../session/useSessionView', () => ({
@@ -102,9 +102,13 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({
     status: 'authenticated',
     user: { id: 'user', accountId: 'account', name: '用户' }
-  }),
-  useAuthChallenge: () => ({ requestLogin: mocks.login })
+  })
 }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: mocks.login }) };
+});
+
 vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
   useOfficePreview: () => ({ open: vi.fn() }),
   OfficePreviewProvider: ({ children }: { children: import('react').ReactNode }) => children

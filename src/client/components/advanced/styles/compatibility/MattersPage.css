@@ -1,0 +1,6 @@
+/* Existing control appearance retained for compatibility. */
+.matter-list-link:focus-visible,
+.matters-start-link:focus-visible {
+  outline: 2px solid var(--coll-accent, var(--app-primary));
+  outline-offset: 3px;
+}

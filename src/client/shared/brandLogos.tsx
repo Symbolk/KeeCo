@@ -1,68 +1,66 @@
-import type { CSSProperties } from 'react';
-
-import dingtalkLogoUrl from './assets/logos/communications/dingtalk.svg';
-import discordLogoUrl from './assets/logos/communications/discord.svg';
-import feishuLogoUrl from './assets/logos/communications/feishu.svg';
-import googleMeetLogoUrl from './assets/logos/communications/google-meet.svg';
-import microsoftTeamsLogoUrl from './assets/logos/communications/microsoft-teams.svg';
-import slackLogoUrl from './assets/logos/communications/slack.svg';
-import telegramLogoUrl from './assets/logos/communications/telegram.svg';
-import tencentMeetingLogoUrl from './assets/logos/communications/tencent-meeting.png';
-import wechatLogoUrl from './assets/logos/communications/wechat.svg';
-import wecomLogoUrl from './assets/logos/communications/wecom.svg';
-import zoomLogoUrl from './assets/logos/communications/zoom.svg';
-import claudeCodeLogoUrl from './assets/logos/coding-agents/claude-code.svg';
-import clineLogoUrl from './assets/logos/coding-agents/cline.svg';
-import codingAgentLogoUrl from './assets/logos/coding-agents/coding-agent.svg';
-import codexLogoUrl from './assets/logos/coding-agents/codex.svg';
-import opencodeLogoUrl from './assets/logos/coding-agents/opencode.svg';
-import openclawLogoUrl from './assets/logos/coding-agents/openclaw.svg';
-import traeLogoUrl from './assets/logos/coding-agents/trae.svg';
-import ai21LogoUrl from './assets/logos/llm/ai21.svg';
-import anthropicLogoUrl from './assets/logos/llm/anthropic.svg';
-import awsLogoUrl from './assets/logos/llm/aws.svg';
-import azureAiLogoUrl from './assets/logos/llm/azureai.svg';
-import baichuanLogoUrl from './assets/logos/llm/baichuan.svg';
-import baiduLogoUrl from './assets/logos/llm/baidu.svg';
-import bailianLogoUrl from './assets/logos/llm/bailian.svg';
-import bedrockLogoUrl from './assets/logos/llm/bedrock.svg';
-import chatglmLogoUrl from './assets/logos/llm/chatglm.svg';
-import claudeLogoUrl from './assets/logos/llm/claude.svg';
-import cohereLogoUrl from './assets/logos/llm/cohere.svg';
-import deepseekLogoUrl from './assets/logos/llm/deepseek.svg';
-import doubaoLogoUrl from './assets/logos/llm/doubao.svg';
-import geminiLogoUrl from './assets/logos/llm/gemini.svg';
-import grokLogoUrl from './assets/logos/llm/grok.svg';
-import groqLogoUrl from './assets/logos/llm/groq.svg';
-import huggingFaceLogoUrl from './assets/logos/llm/huggingface.svg';
-import hunyuanLogoUrl from './assets/logos/llm/hunyuan.svg';
-import iflytekLogoUrl from './assets/logos/llm/iflytek.svg';
-import kimiLogoUrl from './assets/logos/llm/kimi.svg';
-import metaLogoUrl from './assets/logos/llm/meta.svg';
-import minimaxLogoUrl from './assets/logos/llm/minimax.svg';
-import mistralLogoUrl from './assets/logos/llm/mistral.svg';
-import modelscopeLogoUrl from './assets/logos/llm/modelscope.svg';
-import moonshotLogoUrl from './assets/logos/llm/moonshot.svg';
-import nvidiaLogoUrl from './assets/logos/llm/nvidia.svg';
-import ollamaLogoUrl from './assets/logos/llm/ollama.svg';
-import openaiLogoUrl from './assets/logos/llm/openai.svg';
-import openrouterLogoUrl from './assets/logos/llm/openrouter.svg';
-import perplexityLogoUrl from './assets/logos/llm/perplexity.svg';
-import qwenLogoUrl from './assets/logos/llm/qwen.svg';
-import replicateLogoUrl from './assets/logos/llm/replicate.svg';
-import siliconflowLogoUrl from './assets/logos/llm/siliconflow.svg';
-import sparkLogoUrl from './assets/logos/llm/spark.svg';
-import stabilityLogoUrl from './assets/logos/llm/stability.svg';
-import stepfunLogoUrl from './assets/logos/llm/stepfun.svg';
-import tencentLogoUrl from './assets/logos/llm/tencent.svg';
-import togetherLogoUrl from './assets/logos/llm/together.svg';
-import volcengineLogoUrl from './assets/logos/llm/volcengine.svg';
-import wenxinLogoUrl from './assets/logos/llm/wenxin.svg';
-import xaiLogoUrl from './assets/logos/llm/xai.svg';
-import yiLogoUrl from './assets/logos/llm/yi.svg';
-import zaiLogoUrl from './assets/logos/llm/zai.svg';
-import zerooneLogoUrl from './assets/logos/llm/zeroone.svg';
-import zhipuLogoUrl from './assets/logos/llm/zhipu.svg';
+import dingtalkLogoUrl from '@keeco/shared/assets/logos/communications/dingtalk.svg';
+import discordLogoUrl from '@keeco/shared/assets/logos/communications/discord.svg';
+import feishuLogoUrl from '@keeco/shared/assets/logos/communications/feishu.svg';
+import googleMeetLogoUrl from '@keeco/shared/assets/logos/communications/google-meet.svg';
+import microsoftTeamsLogoUrl from '@keeco/shared/assets/logos/communications/microsoft-teams.svg';
+import slackLogoUrl from '@keeco/shared/assets/logos/communications/slack.svg';
+import telegramLogoUrl from '@keeco/shared/assets/logos/communications/telegram.svg';
+import tencentMeetingLogoUrl from '@keeco/shared/assets/logos/communications/tencent-meeting.png';
+import wechatLogoUrl from '@keeco/shared/assets/logos/communications/wechat.svg';
+import wecomLogoUrl from '@keeco/shared/assets/logos/communications/wecom.svg';
+import zoomLogoUrl from '@keeco/shared/assets/logos/communications/zoom.svg';
+import claudeCodeLogoUrl from '@keeco/shared/assets/logos/coding-agents/claude-code.svg';
+import clineLogoUrl from '@keeco/shared/assets/logos/coding-agents/cline.svg';
+import codingAgentLogoUrl from '@keeco/shared/assets/logos/coding-agents/coding-agent.svg';
+import codexLogoUrl from '@keeco/shared/assets/logos/coding-agents/codex.svg';
+import opencodeLogoUrl from '@keeco/shared/assets/logos/coding-agents/opencode.svg';
+import openclawLogoUrl from '@keeco/shared/assets/logos/coding-agents/openclaw.svg';
+import traeLogoUrl from '@keeco/shared/assets/logos/coding-agents/trae.svg';
+import ai21LogoUrl from '@keeco/shared/assets/logos/llm/ai21.svg';
+import anthropicLogoUrl from '@keeco/shared/assets/logos/llm/anthropic.svg';
+import awsLogoUrl from '@keeco/shared/assets/logos/llm/aws.svg';
+import azureAiLogoUrl from '@keeco/shared/assets/logos/llm/azureai.svg';
+import baichuanLogoUrl from '@keeco/shared/assets/logos/llm/baichuan.svg';
+import baiduLogoUrl from '@keeco/shared/assets/logos/llm/baidu.svg';
+import bailianLogoUrl from '@keeco/shared/assets/logos/llm/bailian.svg';
+import bedrockLogoUrl from '@keeco/shared/assets/logos/llm/bedrock.svg';
+import chatglmLogoUrl from '@keeco/shared/assets/logos/llm/chatglm.svg';
+import claudeLogoUrl from '@keeco/shared/assets/logos/llm/claude.svg';
+import cohereLogoUrl from '@keeco/shared/assets/logos/llm/cohere.svg';
+import deepseekLogoUrl from '@keeco/shared/assets/logos/llm/deepseek.svg';
+import doubaoLogoUrl from '@keeco/shared/assets/logos/llm/doubao.svg';
+import geminiLogoUrl from '@keeco/shared/assets/logos/llm/gemini.svg';
+import grokLogoUrl from '@keeco/shared/assets/logos/llm/grok.svg';
+import groqLogoUrl from '@keeco/shared/assets/logos/llm/groq.svg';
+import huggingFaceLogoUrl from '@keeco/shared/assets/logos/llm/huggingface.svg';
+import hunyuanLogoUrl from '@keeco/shared/assets/logos/llm/hunyuan.svg';
+import iflytekLogoUrl from '@keeco/shared/assets/logos/llm/iflytek.svg';
+import kimiLogoUrl from '@keeco/shared/assets/logos/llm/kimi.svg';
+import metaLogoUrl from '@keeco/shared/assets/logos/llm/meta.svg';
+import minimaxLogoUrl from '@keeco/shared/assets/logos/llm/minimax.svg';
+import mistralLogoUrl from '@keeco/shared/assets/logos/llm/mistral.svg';
+import modelscopeLogoUrl from '@keeco/shared/assets/logos/llm/modelscope.svg';
+import moonshotLogoUrl from '@keeco/shared/assets/logos/llm/moonshot.svg';
+import nvidiaLogoUrl from '@keeco/shared/assets/logos/llm/nvidia.svg';
+import ollamaLogoUrl from '@keeco/shared/assets/logos/llm/ollama.svg';
+import openaiLogoUrl from '@keeco/shared/assets/logos/llm/openai.svg';
+import openrouterLogoUrl from '@keeco/shared/assets/logos/llm/openrouter.svg';
+import perplexityLogoUrl from '@keeco/shared/assets/logos/llm/perplexity.svg';
+import qwenLogoUrl from '@keeco/shared/assets/logos/llm/qwen.svg';
+import replicateLogoUrl from '@keeco/shared/assets/logos/llm/replicate.svg';
+import siliconflowLogoUrl from '@keeco/shared/assets/logos/llm/siliconflow.svg';
+import sparkLogoUrl from '@keeco/shared/assets/logos/llm/spark.svg';
+import stabilityLogoUrl from '@keeco/shared/assets/logos/llm/stability.svg';
+import stepfunLogoUrl from '@keeco/shared/assets/logos/llm/stepfun.svg';
+import tencentLogoUrl from '@keeco/shared/assets/logos/llm/tencent.svg';
+import togetherLogoUrl from '@keeco/shared/assets/logos/llm/together.svg';
+import volcengineLogoUrl from '@keeco/shared/assets/logos/llm/volcengine.svg';
+import wenxinLogoUrl from '@keeco/shared/assets/logos/llm/wenxin.svg';
+import xaiLogoUrl from '@keeco/shared/assets/logos/llm/xai.svg';
+import yiLogoUrl from '@keeco/shared/assets/logos/llm/yi.svg';
+import zaiLogoUrl from '@keeco/shared/assets/logos/llm/zai.svg';
+import zerooneLogoUrl from '@keeco/shared/assets/logos/llm/zeroone.svg';
+import zhipuLogoUrl from '@keeco/shared/assets/logos/llm/zhipu.svg';
 
 export type BrandLogoCategory = 'communication' | 'codingAgent' | 'llm';
 
@@ -76,16 +74,8 @@ export interface BrandLogoRecord {
   tone: string;
 }
 
-interface BrandLogoAvatarProps {
-  logo?: BrandLogoRecord | null;
-  label?: string;
-  className?: string;
-  imgClassName?: string;
-  fallbackClassName?: string;
-  title?: string;
-}
-
 const lobeIconSource = 'https://unpkg.com/@lobehub/icons-static-svg@1.91.0/icons/';
+
 const iconifySource = 'https://api.iconify.design/';
 
 export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
@@ -730,6 +720,7 @@ export const brandLogoRecords: Record<string, BrandLogoRecord> = {
 export const brandLogoList = Object.values(brandLogoRecords);
 
 const exactLogoAliasIndex = new Map<string, BrandLogoRecord>();
+
 for (const logo of brandLogoList) {
   for (const alias of [logo.key, logo.name, ...logo.aliases]) {
     exactLogoAliasIndex.set(normalizeBrandToken(alias), logo);
@@ -764,35 +755,6 @@ export function brandFallbackInitial(label?: string) {
   const text = label?.trim();
   if (!text) return '?';
   return Array.from(text)[0].toUpperCase();
-}
-
-export function BrandLogoAvatar({
-  logo,
-  label,
-  className = '',
-  imgClassName = '',
-  fallbackClassName = '',
-  title
-}: BrandLogoAvatarProps) {
-  const displayLabel = label || logo?.name || '';
-  const style = logo?.tone
-    ? ({ '--brand-logo-color': logo.tone } as CSSProperties & Record<string, string>)
-    : undefined;
-
-  return (
-    <span
-      className={className}
-      style={style}
-      title={title ?? logo?.name ?? displayLabel}
-      aria-hidden="true"
-    >
-      {logo ? (
-        <img className={imgClassName} src={logo.src} alt="" loading="lazy" />
-      ) : (
-        <span className={fallbackClassName}>{brandFallbackInitial(displayLabel)}</span>
-      )}
-    </span>
-  );
 }
 
 function resolveBrandLogo(

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   admittedRunFromAck,
   CollaborationRuntimeChannel
-} from '../../src/client/shared/api/collaborationRuntime.ts';
+} from '@keeco/plugins/builtin/sessions/client/api/collaborationRuntime';
 
 const input = JSON.parse(readFileSync(0, 'utf8'));
 const run = input.run ?? input;

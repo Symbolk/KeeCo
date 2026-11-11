@@ -1,4 +1,4 @@
-import type { OfficeCommand, OfficeElement } from '@keeco/shared/api/office';
+import type { OfficeCommand, OfficeElement } from '@keeco/shared/api/types/office';
 
 /** Unicode-grapheme-safe, minimal edits retain unmodified native run styles. */
 export function officeTextPatch(before: string, after: string) {

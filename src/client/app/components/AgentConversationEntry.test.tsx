@@ -5,11 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInputComposerProps } from '@keeco/components/advanced';
 import { AgentConversationEntry } from './AgentConversationEntry';
 const mocks = vi.hoisted(() => ({ handoff: vi.fn() }));
-vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated' }),
-  useAuthChallenge: () => ({ requestLogin: vi.fn() })
-}));
+vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ status: 'authenticated' }) }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
+});
+
 vi.mock('@keeco/shared/hooks', () => ({
+  useSelfExecutionModels: () => ({ data: [] }),
+  useCollaborationRuntimeStatus: () => 'connected'
+}));
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/collaboration', () => ({
   useSelfExecutionModels: () => ({ data: [] }),
   useCollaborationRuntimeStatus: () => 'connected'
 }));

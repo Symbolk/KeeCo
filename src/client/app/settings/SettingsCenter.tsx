@@ -15,7 +15,7 @@ import {
   settingsSectionFor,
   translatedSettingsGroups
 } from './settingsNavigation';
-import { isMarketAuthoringPath } from '../pages/marketRoutes';
+import { isMarketAuthoringPath } from '../../shared/menu/marketRoutes';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { MobileSettingsIndex } from '../pages/MobileSettingsIndex';
 

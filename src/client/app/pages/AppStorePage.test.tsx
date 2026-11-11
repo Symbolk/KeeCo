@@ -7,6 +7,18 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStoreApi, type AppStoreDetail } from '../../shared/api/appStore';
 import AppStorePage from './AppStorePage';
+const hostSource = vi.hoisted(() => ({
+  agents: [] as import('@keeco/contracts').ExternalAgentAvailability[]
+}));
+vi.mock('@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents', () => ({
+  useExternalAgents: (enabled: boolean) => ({
+    data: enabled ? { agents: hostSource.agents } : undefined,
+    loading: false,
+    settled: true,
+    error: undefined,
+    refresh: vi.fn()
+  })
+}));
 vi.mock('@keeco/shared/api', async (original) => ({
   ...(await original<object>()),
   apiGet: vi.fn()
@@ -153,6 +165,7 @@ it('opens templates from the built-in documents application and returns to the s
   expect(await screen.findByRole('heading', { name: '文档' })).toBeTruthy();
 });
 beforeEach(() => {
+  hostSource.agents = [];
   vi.mocked(appStoreApi.usage).mockResolvedValue({
     available: true,
     records: [],
@@ -234,85 +247,94 @@ function builtinEntry(domain: string, name: string): AppStoreDetail {
   };
 }
 
-describe('app-store grouped discovery', () => {
+describe('app-store product discovery', () => {
   const entries = [
     builtinEntry('agenda', '日程'),
     builtinEntry('meeting', '会议'),
-    builtinEntry('sessions', '会话与消息'),
     builtinEntry('documents', '文档'),
     builtinEntry('projects', '项目与代码'),
     builtinEntry('future-domain', '新增领域')
   ];
-  it('keeps every real catalog entry once, including an unfamiliar domain without artwork', async () => {
+  it('shows all real products without decorative covers or a hidden source restriction', async () => {
     vi.mocked(appStoreApi.browse).mockResolvedValue(entries);
     mount('/market');
-    await screen.findByRole('heading', { name: '精选应用' });
-    expect(screen.getAllByRole('img', { name: /概念封面$/ })).toHaveLength(2);
     for (const entry of entries)
-      expect(screen.getAllByRole('link', { name: new RegExp(entry.item.name) })).toHaveLength(1);
-    expect(
-      within(screen.getByRole('region', { name: '更多应用' })).getByRole('link', {
-        name: /新增领域/
-      })
-    ).toBeTruthy();
+      expect(await screen.findByRole('link', { name: new RegExp(entry.item.name) })).toBeTruthy();
+    expect(screen.queryAllByRole('img', { name: /概念封面$/ })).toHaveLength(0);
+    expect(appStoreApi.browse).toHaveBeenCalledWith('', undefined, expect.any(AbortSignal), {
+      after: undefined
+    });
   });
-  it('falls back to reachable compact entries when cover images fail', async () => {
+  it('filters by real capabilities and restores the complete catalog', async () => {
     vi.mocked(appStoreApi.browse).mockResolvedValue(entries);
     mount('/market');
-    fireEvent.error(await screen.findByRole('img', { name: '日程概念封面' }));
-    expect(screen.queryByRole('img', { name: '日程概念封面' })).toBeNull();
-    expect(screen.getAllByRole('link', { name: /日程/ })).toHaveLength(1);
-    fireEvent.error(screen.getByRole('img', { name: '会议概念封面' }));
-    expect(screen.queryAllByRole('img', { name: /概念封面$/ })).toHaveLength(0);
-    expect(screen.getAllByRole('link')).toHaveLength(entries.length);
+    await screen.findByRole('link', { name: /日程/ });
+    fireEvent.click(screen.getByRole('link', { name: '内容创作' }));
+    expect(await screen.findByRole('link', { name: /文档/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /日程/ })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: '全部' }));
+    expect(await screen.findByRole('link', { name: /日程/ })).toBeTruthy();
   });
-  it('opens obsolete directory links in grouped discovery and preserves focus after a detail visit', async () => {
+  it('preserves keyboard navigation and focus when returning from a product detail', async () => {
     vi.mocked(appStoreApi.browse).mockResolvedValue(entries);
     vi.mocked(appStoreApi.detail).mockResolvedValue(entries[0]!);
-    mount('/market?layout=all');
-    await screen.findByRole('heading', { name: '精选应用' });
-    expect(screen.queryByRole('button', { name: '全部内置应用' })).toBeNull();
-    expect(screen.getAllByRole('img', { name: /概念封面$/ })).toHaveLength(2);
-    const link = screen.getByRole('link', { name: /日程/ });
-    expect(link.getAttribute('href')).not.toContain('layout=');
+    mount('/market');
+    const link = await screen.findByRole('link', { name: /日程/ });
     fireEvent.keyDown(link, { key: ' ' });
     await screen.findByRole('heading', { name: '日程' });
     fireEvent.click(screen.getByRole('button', { name: '返回' }));
-    await screen.findByRole('heading', { name: '精选应用' });
-    expect(document.activeElement).toBe(screen.getByRole('link', { name: /日程/ }));
-    expect(screen.queryByRole('button', { name: '返回精选' })).toBeNull();
-    expect(screen.getAllByRole('img', { name: /概念封面$/ })).toHaveLength(2);
-  });
-  it.each(['search=日程'])('keeps filtered browsing compact: %s', async (query) => {
-    vi.mocked(appStoreApi.browse).mockResolvedValue(entries);
-    mount(`/market?category=builtin-app&${query}`);
     await screen.findByRole('link', { name: /日程/ });
-    expect(screen.queryAllByRole('img', { name: /概念封面$/ })).toHaveLength(0);
-    expect(screen.queryByRole('heading', { name: '精选应用' })).toBeNull();
-  });
-  it('ignores the retired publisher filter and retains featured covers and groups', async () => {
-    vi.mocked(appStoreApi.browse).mockResolvedValue(entries);
-    mount('/market?category=builtin-app&publisher=not-matching');
-    await screen.findByRole('heading', { name: '精选应用' });
-    expect(screen.getAllByRole('img', { name: /概念封面$/ })).toHaveLength(2);
-    expect(screen.queryByPlaceholderText('搜索发布者')).toBeNull();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      '全部',
-      '内置应用',
-      '系统应用',
-      '外部应用'
-    ]);
-  });
-  it('does not promote an external source into native featured artwork', async () => {
-    vi.mocked(appStoreApi.browse).mockResolvedValue([item]);
-    mount('/market?category=external-app');
-    await screen.findByRole('link', { name: /飞书/ });
-    expect(screen.queryAllByRole('img', { name: /概念封面$/ })).toHaveLength(0);
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: /日程/ }));
   });
 });
+
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+it('shows host applications in the same catalog and limits My applications to detected programs', async () => {
+  hostSource.agents = [
+    {
+      provider: 'codex',
+      name: 'Codex',
+      aliases: [],
+      installed: false,
+      available: false,
+      state: 'not-installed',
+      message: '未安装',
+      installationUrl: 'https://example.test/install',
+      authentication: 'not-checked'
+    }
+  ];
+  vi.mocked(appStoreApi.browse).mockResolvedValue([builtinEntry('documents', '文档')]);
+  mount('/market');
+  expect(await screen.findByRole('article', { name: '文档' })).toBeTruthy();
+  expect(await screen.findByRole('article', { name: 'Codex' })).toBeTruthy();
+  expect(appStoreApi.commit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('link', { name: '我的应用' }));
+  await waitFor(() => expect(screen.queryByRole('article', { name: 'Codex' })).toBeNull());
+});
+it('opens a ready product from its card through the checked installation action', async () => {
+  const document = builtinEntry('documents', '文档');
+  const ready = { ...installation, itemId: document.item.id };
+  vi.mocked(appStoreApi.browse).mockResolvedValue([document]);
+  vi.mocked(appStoreApi.installations).mockResolvedValue([ready]);
+  vi.mocked(appStoreApi.installation).mockResolvedValue({
+    installation: ready,
+    operation: { phase: 'succeeded' },
+    actions: { openAvailable: true },
+    effective: null,
+    candidate: null
+  } as never);
+  vi.mocked(appStoreApi.open).mockResolvedValue({ path: '/files?type=document' } as never);
+  mount('/market');
+  const card = await screen.findByRole('article', { name: '文档' });
+  const open = await within(card).findByRole('button', { name: '打开' });
+  fireEvent.click(open);
+  await waitFor(() => expect(appStoreApi.open).toHaveBeenCalledWith(ready.id));
+  expect(appStoreApi.plan).not.toHaveBeenCalled();
+  expect(appStoreApi.commit).not.toHaveBeenCalled();
 });
 
 describe('actual app-store presentation states', () => {
@@ -373,7 +395,9 @@ describe('actual app-store presentation states', () => {
       const view = mount('/market/os-apps');
       const row = await screen.findByRole('link', { name: /日历/ });
       await waitFor(() =>
-        expect(row.querySelector('.app-store-row-status')?.textContent ?? null).toBe(label)
+        expect(
+          row.closest('article')?.querySelector('.app-store-product-state')?.textContent || null
+        ).toBe(label)
       );
       fireEvent.click(row);
       await screen.findByRole('heading', { name: '日历' });
@@ -420,18 +444,18 @@ describe('actual app-store presentation states', () => {
     expect((screen.getByRole('button', { name: '安装' }) as HTMLButtonElement).disabled).toBe(true);
     expect(appStoreApi.open).not.toHaveBeenCalled();
   });
-  it('keeps the default built-in catalog and its type label separate from OS apps', async () => {
+  it('keeps explicit built-in source filtering separate from OS apps', async () => {
     const builtin = {
       ...item,
       item: { ...item.item, kind: 'system-app', name: '日程' }
     } as AppStoreDetail;
     vi.mocked(appStoreApi.browse).mockResolvedValue([builtin]);
     vi.mocked(appStoreApi.detail).mockResolvedValue(builtin);
-    mount('/market');
+    mount('/market?category=builtin-app');
     const link = await screen.findByRole('link', { name: /日程/ });
-    expect(screen.getByRole('tab', { name: '内置应用' }).getAttribute('aria-selected')).toBe(
-      'true'
-    );
+    expect(
+      screen.getByRole('combobox', { name: '应用来源' }).closest('.ant-select')?.textContent
+    ).toContain('内置应用');
     expect(appStoreApi.browse).toHaveBeenCalledWith('', 'builtin-app', expect.any(AbortSignal), {
       after: undefined
     });
@@ -444,9 +468,9 @@ describe('actual app-store presentation states', () => {
     vi.mocked(appStoreApi.browse).mockResolvedValue([]);
     mount('/market/os-apps');
     expect(await screen.findByText('暂无已发布应用')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '系统应用' }).getAttribute('aria-selected')).toBe(
-      'true'
-    );
+    expect(
+      screen.getByRole('combobox', { name: '应用来源' }).closest('.ant-select')?.textContent
+    ).toContain('系统应用');
     expect(appStoreApi.browse).toHaveBeenCalledWith('', 'os-app', expect.any(AbortSignal), {
       after: undefined
     });
@@ -466,7 +490,10 @@ describe('actual app-store presentation states', () => {
     expect(await screen.findByRole('link', { name: /日程/ })).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: '安装状态' })).toBeNull();
     expect(screen.queryByRole('tab', { name: '已安装' })).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: '系统应用' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '应用来源' }));
+    fireEvent.click(
+      await screen.findByText('系统应用', { selector: '.ant-select-item-option-content' })
+    );
     expect(await screen.findByText('暂无已发布应用')).toBeTruthy();
     expect(screen.queryByRole('link', { name: /日程/ })).toBeNull();
   });
@@ -484,7 +511,10 @@ describe('actual app-store presentation states', () => {
     );
     mount('/market?category=all');
     await screen.findByRole('link', { name: /Agent 0/ });
-    fireEvent.click(screen.getByRole('tab', { name: '外部应用' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '应用来源' }));
+    fireEvent.click(
+      await screen.findByText('外部应用', { selector: '.ant-select-item-option-content' })
+    );
     expect(await screen.findByRole('link', { name: /飞书/ })).toBeTruthy();
   });
   it('retains an installation when its catalog item is absent and revoked detail is unreadable', async () => {
@@ -657,7 +687,9 @@ it('reads version content safely, expands in place, omits media and retains perm
   ).toBeTruthy();
   expect(screen.queryByRole('region', { name: '页面预览' })).toBeNull();
   expect(screen.queryByRole('img', { name: '新建日程' })).toBeNull();
-  expect(screen.queryByText('支持平台')).toBeNull();
+  expect(
+    within(screen.getByRole('complementary', { name: '应用信息' })).getByText('支持平台')
+  ).toBeTruthy();
   const expand = screen.getByRole('button', { name: '展开正文' });
   fireEvent.click(expand);
   expect(screen.getByRole('button', { name: '收起正文' }).getAttribute('aria-expanded')).toBe(
@@ -1026,7 +1058,64 @@ it('displays deduplicated composition tags without turning them into controls', 
   ]);
   mount('/market?category=external-app');
   const row = await screen.findByRole('link', { name: /飞书/ });
-  expect(row.querySelector('.app-store-composition-tags')?.textContent).toBe('智能体技能');
+  expect(row.closest('article')?.querySelector('.app-store-composition-tags')?.textContent).toBe(
+    '智能体技能'
+  );
   expect(screen.queryByRole('tab', { name: '智能体' })).toBeNull();
   expect(screen.queryByRole('button', { name: '组成' })).toBeNull();
+});
+
+it('keeps failed installations visible in the installed destination without a status filter', async () => {
+  vi.mocked(appStoreApi.installations).mockResolvedValue([
+    { ...installation, realizationState: 'failed' }
+  ]);
+  mount('/market?section=installed&category=all');
+  expect(await screen.findByRole('link', { name: /飞书/ })).toBeTruthy();
+  expect(screen.getByRole('link', { name: '我的应用' }).getAttribute('aria-current')).toBe('page');
+  expect(screen.queryByRole('tab', { name: '内置应用' })).toBeNull();
+});
+
+it('retains a search when navigating to installed applications and clears detail state', async () => {
+  mount('/market?category=external-app&search=飞书');
+  const destination = new URL(
+    screen.getByRole('link', { name: '我的应用' }).getAttribute('href')!,
+    'https://example.test'
+  );
+  expect(destination.searchParams.get('search')).toBe('飞书');
+  expect(destination.searchParams.get('section')).toBe('installed');
+  expect(destination.searchParams.get('status')).toBeNull();
+});
+
+it('shows pinned composition references without treating source declarations as authorization', async () => {
+  vi.mocked(appStoreApi.detail).mockResolvedValue({
+    ...item,
+    version: {
+      ...item.version,
+      manifest: {
+        ...item.version.manifest,
+        schemaVersion: 2,
+        composition: {
+          type: 'app-composition-v1',
+          provides: [
+            {
+              key: 'review',
+              kind: 'skill',
+              locator: { kind: 'artifact-path', path: 'skills/review/SKILL.md' }
+            }
+          ],
+          contains: [{ key: 'bundled', itemId: 'dependency-app', versionId: 'pinned-version' }],
+          requires: [],
+          uses: [{ key: 'documents', kind: 'resource', capabilityKey: 'documents.read' }],
+          entrypoints: [{ key: 'review', componentKey: 'review', action: 'use-in-session' }]
+        }
+      }
+    }
+  } as AppStoreDetail);
+  mount('/market?category=external-app&item=store-item&tab=composition');
+  expect(await screen.findByText('skills/review/SKILL.md')).toBeTruthy();
+  expect(screen.getByText('pinned-version')).toBeTruthy();
+  expect(screen.getByText('documents.read')).toBeTruthy();
+  expect(screen.getByText('以下声明不自动安装应用，也不授予账号或资源访问权限。')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '在会话中使用' })).toBeNull();
+  expect(appStoreApi.commit).not.toHaveBeenCalled();
 });

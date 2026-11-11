@@ -108,3 +108,6 @@ export { UnitInputNumber, type UnitInputNumberProps } from './UnitInputNumber';
 export { InlineTabs } from './InlineTabs';
 
 export { DateTimePicker } from './DateTimePicker';
+export { EditableText, NonEditableInline } from './EditableText';
+
+export { BrandLogoAvatar } from './BrandLogoAvatar';

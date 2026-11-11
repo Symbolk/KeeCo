@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/session/SessionCreationCards.css';
+@import './SessionCreationCards.layout.css';
 .sess-creations {
   display: grid;
   gap: 12px;

@@ -41,7 +41,7 @@ try {
     'run',
     'test:client',
     '--',
-    'components/advanced/SessionPluginComposer.test.tsx'
+    'app/plugins/catalog/SessionPluginComposer.test.tsx'
   ]);
   const result = JSON.parse(await readFile(report, 'utf8'));
   console.log(

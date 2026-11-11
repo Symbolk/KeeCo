@@ -108,7 +108,14 @@ vi.mock('@keeco/shared/api', async () => {
   const actual = await vi.importActual<typeof import('@keeco/shared/api')>('@keeco/shared/api');
   return {
     ...actual,
-    apiCommand: vi.fn(async () => ({ sessionId: 'shared-session', agentId: 'project-1' })),
+    apiCommand: vi.fn(async () => ({ sessionId: 'shared-session', agentId: 'project-1' }))
+  };
+});
+vi.mock('@keeco/plugins/builtin/agents/client/api/endpoints', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/plugins/builtin/agents/client/api/endpoints')>();
+  return {
+    ...actual,
     agentCenterApi: {
       ...actual.agentCenterApi,
       launch: vi.fn(() => mockLaunch())
@@ -123,7 +130,13 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
     useAuth: () => ({
       status: 'authenticated',
       user: { name: 'Tester' }
-    }),
+    })
+  };
+});
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return {
+    ...actual,
     useAuthChallenge: () => ({
       loginOpen: false,
       requestLogin: vi.fn(),
@@ -134,6 +147,118 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
 
 vi.mock('@keeco/shared/hooks', async () => {
   const actual = await vi.importActual<typeof import('@keeco/shared/hooks')>('@keeco/shared/hooks');
+  return {
+    ...actual,
+    useSelfAgentGrants: () => ({
+      data: mockInstallations,
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn()
+    }),
+    useLaunchAgent: () => ({
+      mutateAsync: vi.fn(() => mockLaunch()),
+      mutate: vi.fn(
+        (
+          _agentId: string,
+          options?: {
+            onSuccess?: (value: AgentLaunchResult) => void;
+            onError?: (error: unknown) => void;
+          }
+        ) => {
+          void mockLaunch().then(options?.onSuccess, options?.onError);
+        }
+      ),
+      isPending: mockLaunchPending
+    }),
+    useTriggerAgentExecution: () => ({
+      mutateAsync: vi.fn((request: TriggerAgentExecutionRequest) => {
+        triggerRequests.push(request);
+        if (!mockRuntimeExecution) {
+          return Promise.reject(new Error('mock runtime execution is required'));
+        }
+        return Promise.resolve(mockRuntimeExecution);
+      }),
+      data: undefined,
+      error: null,
+      isPending: false
+    }),
+    useAgentExecution: (executionId: string | undefined) => ({
+      data: executionId ? mockRuntimeExecution : undefined,
+      refetch: vi.fn()
+    }),
+    useAgentExecutionResult: (executionId: string | undefined) => ({
+      data: executionId ? mockRuntimeResult : undefined,
+      error: null,
+      isLoading: false,
+      refetch: vi.fn()
+    }),
+    useCancelAgentExecution: () => ({
+      mutateAsync: vi.fn(),
+      error: null,
+      isPending: false
+    })
+  };
+});
+vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async () => {
+  const actual = await vi.importActual<
+    typeof import('@keeco/plugins/builtin/agents/client/hooks/catalog')
+  >('@keeco/plugins/builtin/agents/client/hooks/catalog');
+  return {
+    ...actual,
+    useSelfAgentGrants: () => ({
+      data: mockInstallations,
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn()
+    }),
+    useLaunchAgent: () => ({
+      mutateAsync: vi.fn(() => mockLaunch()),
+      mutate: vi.fn(
+        (
+          _agentId: string,
+          options?: {
+            onSuccess?: (value: AgentLaunchResult) => void;
+            onError?: (error: unknown) => void;
+          }
+        ) => {
+          void mockLaunch().then(options?.onSuccess, options?.onError);
+        }
+      ),
+      isPending: mockLaunchPending
+    }),
+    useTriggerAgentExecution: () => ({
+      mutateAsync: vi.fn((request: TriggerAgentExecutionRequest) => {
+        triggerRequests.push(request);
+        if (!mockRuntimeExecution) {
+          return Promise.reject(new Error('mock runtime execution is required'));
+        }
+        return Promise.resolve(mockRuntimeExecution);
+      }),
+      data: undefined,
+      error: null,
+      isPending: false
+    }),
+    useAgentExecution: (executionId: string | undefined) => ({
+      data: executionId ? mockRuntimeExecution : undefined,
+      refetch: vi.fn()
+    }),
+    useAgentExecutionResult: (executionId: string | undefined) => ({
+      data: executionId ? mockRuntimeResult : undefined,
+      error: null,
+      isLoading: false,
+      refetch: vi.fn()
+    }),
+    useCancelAgentExecution: () => ({
+      mutateAsync: vi.fn(),
+      error: null,
+      isPending: false
+    })
+  };
+});
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', async () => {
+  const actual = await vi.importActual<
+    typeof import('@keeco/plugins/builtin/sessions/client/hooks/executions')
+  >('@keeco/plugins/builtin/sessions/client/hooks/executions');
   return {
     ...actual,
     useSelfAgentGrants: () => ({

@@ -1,4 +1,3 @@
-import { localBrowserOrigin } from '@keeco/contracts/local-browser-access';
 import type { Plugin } from 'vite';
 
 /** The Vite port serves assets; local identity belongs to the trusted host origin. */
@@ -11,14 +10,13 @@ export function localDevelopmentEntryPlugin(hostOrigin: string | null): Plugin {
       handler: () => {
         if (!hostOrigin) return [];
         const host = new URL(hostOrigin).origin;
-        const browser = localBrowserOrigin(host);
         return [
           {
             tag: 'script',
             injectTo: 'head-prepend',
             // Evaluate the visible origin, not Vite's request Host: the gateway
             // rewrites Host when proxying HTML for both desktop and browser views.
-            children: `if (location.origin !== ${JSON.stringify(host)} && location.origin !== ${JSON.stringify(browser)}) location.replace(${JSON.stringify(browser)} + location.pathname + location.search + location.hash);`
+            children: `if (location.origin !== ${JSON.stringify(host)}) location.replace(${JSON.stringify(host)} + location.pathname + location.search + location.hash);`
           }
         ];
       }

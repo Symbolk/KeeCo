@@ -7,12 +7,13 @@ import {
   tryResolveExperienceSurfaces,
   type ExperienceResolution,
   type ExperienceResolutionResult
-} from '@keeco/features/agent';
+} from '@keeco/plugins/builtin/sessions/client';
 import { useTranslation } from 'react-i18next';
-import { useSelfAgentGrants } from '@keeco/shared/hooks';
+import { useSelfAgentGrants } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
 import { ContentState } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
-import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
+import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import FailedView from './states/FailedView';
 import { ArtifactWorkspaceRuntime } from './ArtifactWorkspaceRuntime';
 import { AgentSessionEntry } from './AgentSessionEntry';

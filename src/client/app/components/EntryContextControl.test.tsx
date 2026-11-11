@@ -5,10 +5,18 @@ import type { EntryContextOption } from '@keeco/shared/api';
 import { EntryContextControl } from './EntryContextControl';
 const mocks = vi.hoisted(() => ({ list: vi.fn(), changed: vi.fn() }));
 vi.mock('@keeco/shared/api', () => ({
-  getEntryContextOptions: (...args: unknown[]) => mocks.list(...args),
-  knowledgeBaseCanRetrieve: () => true
+  getEntryContextOptions: (...args: unknown[]) => mocks.list(...args)
 }));
+vi.mock('@keeco/plugins/builtin/knowledge/client/api/knowledge', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/plugins/builtin/knowledge/client/api/knowledge')>();
+  return { ...actual, knowledgeBaseCanRetrieve: () => true };
+});
+
 vi.mock('@keeco/shared/hooks', () => ({
+  useKnowledgeBases: () => ({ data: [], isLoading: false })
+}));
+vi.mock('@keeco/plugins/builtin/knowledge/client/hooks', () => ({
   useKnowledgeBases: () => ({ data: [], isLoading: false })
 }));
 afterEach(cleanup);

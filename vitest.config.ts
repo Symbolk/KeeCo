@@ -2,12 +2,15 @@ import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 export default defineConfig({
   resolve: {
-    // Cross-layer contract tests import pure helpers through the same component
-    // alias used by the Office browser entry; no browser is started here.
+    // Cross-layer contract tests reuse pure browser helpers without starting a browser.
     alias: [
       {
         find: /^@keeco\/components\/(.+)$/,
         replacement: `${fileURLToPath(new URL('./src/client/components/', import.meta.url))}$1`
+      },
+      {
+        find: /^@keeco\/shared\/(.+)$/,
+        replacement: `${fileURLToPath(new URL('./src/client/shared/', import.meta.url))}$1`
       }
     ]
   },

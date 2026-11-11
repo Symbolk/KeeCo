@@ -2,8 +2,12 @@ import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { assetLocalization } from '@keeco/contracts';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { InboxOutlined } from '@ant-design/icons';
-import { ApiError, tenantSkillsApi, type TenantSkillView } from '@keeco/shared/api';
-import { useCreateTenantSkillRevision, useUploadTenantSkillAsset } from '@keeco/shared/hooks';
+import { ApiError, type TenantSkillView } from '@keeco/shared/api';
+import { tenantSkillsApi } from '@keeco/plugins/builtin/skills/client/api/endpoints';
+import {
+  useCreateTenantSkillRevision,
+  useUploadTenantSkillAsset
+} from '@keeco/plugins/builtin/skills/client/hooks/skills';
 import {
   Alert,
   App,

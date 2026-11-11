@@ -34,7 +34,7 @@ import {SystemScanDialog} from '${client}/shared/scan/SystemScanDialog.tsx';
 import {MobileHomeActions} from '${client}/app/desktop/MobileHomeActions.tsx';
 import '${client}/app/workspace/MobileNavigation.css';
 import {AccountConnectionCode} from '${client}/app/pages/AccountConnectionCode.tsx';
-import DeviceAuthorizationPage from '${client}/app/pages/DeviceAuthorizationPage.tsx';
+import DeviceAuthorizationPage from '@keeco/plugins/builtin/connections/client/DeviceAuthorizationPage';
 const view=new URLSearchParams(location.search).get('view');
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{view==='cloud'?<AccountConnectionCode/>:view==='enterprise'?<DeviceAuthorizationPage/>:view==='menu'?<div className="mobile-session-home"><header className="home-mobile-header"><span/><h1 className="home-mobile-header-title">KeeCo</h1><MobileHomeActions/></header></div>:<SystemScanDialog open startCamera={false} onClose={()=>{window.__closed=true}}/>}</QueryClientProvider>);
 `

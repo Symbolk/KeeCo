@@ -4,7 +4,7 @@ import { Button } from '@keeco/components/basic';
 import { memoryCallRecordSchema, type MemoryCallRecord } from '@keeco/contracts';
 import { apiQuery } from '@keeco/shared/api/client';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useSurfaceSignal } from '@keeco/shared/pluginUI';
+import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
 
 /** Mounted only by a recorded memory event. Content is reauthorized each time it opens. */
 export default function MemoryCallRecords({

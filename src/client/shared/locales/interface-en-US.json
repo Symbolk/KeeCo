@@ -8492,5 +8492,15 @@
   "无法查看此项目的会话": "Unable to view this project's conversations",
   "首页应用": "Home applications",
   "仅显示欢迎语": "Welcome only",
-  "应用排列方式": "Application layout"
+  "应用排列方式": "Application layout",
+  "内部执行授权校验未通过，此操作尚未执行。请复制问题信息供排查。": "Internal execution authorization failed. This action did not run. Copy the diagnostic information for troubleshooting.",
+  "当前会话未关联项目，无法访问项目文件。请先关联已有项目。": "This conversation is not linked to a project. Link an existing project to access its files.",
+  "项目文件服务当前不可用，此操作尚未执行。": "The project file service is unavailable. This action did not run.",
+  "当前授权不允许此操作。请检查对应能力及资源的授权设置。": "This action is not authorized. Check the permissions for the capability and resource.",
+  "工具调用参数不符合要求，未能完成此操作。": "The tool arguments are invalid. This action could not be completed.",
+  "任务仍有未完成事项，请查看回复中的具体原因。已有内容已保留。": "Some work remains unfinished. See the reply for the reason. Existing content has been preserved.",
+  "任务未完成，已有回复已保留": "Task incomplete; reply preserved",
+  "任务受阻，尚未完成": "Task blocked and incomplete",
+  "准备执行": "Preparing to work",
+  "工具来源": "Tool source"
 }

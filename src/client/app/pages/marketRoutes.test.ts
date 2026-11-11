@@ -17,7 +17,7 @@ import {
   marketplaceTabFromKey,
   marketplaceTabFromPath,
   marketplaceTabs
-} from './marketRoutes';
+} from '../../shared/menu/marketRoutes';
 
 describe('marketRoutes', () => {
   it('maps catalog tabs to stable market paths', () => {

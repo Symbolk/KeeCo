@@ -1,9 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { ASR_PREFERENCE_CHANGED, fetchAsrPreference } from '@keeco/shared/api/asrStream';
+import {
+  ASR_PREFERENCE_CHANGED,
+  fetchAsrPreference
+} from '@keeco/plugins/builtin/speech/client/api/asrStream';
 import { useSpeechConfiguration } from '../../../../packages/plugins/src/builtin/meeting/client/useSpeechConfiguration';
 
-vi.mock('@keeco/shared/api/asrStream', () => ({
+vi.mock('@keeco/plugins/builtin/speech/client/api/asrStream', () => ({
   ASR_PREFERENCE_CHANGED: 'keeco:asr-preference-changed',
   fetchAsrPreference: vi.fn()
 }));

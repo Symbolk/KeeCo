@@ -188,10 +188,6 @@
       "color": 3,
       "legacy-alias": 3
     },
-    "src/client/app/guestAccess.css": {
-      "color": 1,
-      "legacy-alias": 2
-    },
     "src/client/app/main.tsx": {
       "color": 2
     },
@@ -225,7 +221,7 @@
     "src/client/app/pages/AppUsageCharts.tsx": {
       "color": 18
     },
-    "src/client/app/pages/CodingAgentPage.css": {
+    "packages/plugins/src/builtin/external-agents/client/CodingAgentPage.css": {
       "color": 19,
       "font-size": 4,
       "font-weight": 1,
@@ -333,7 +329,7 @@
     "src/client/app/pages/DesktopDownloadsPage.tsx": {
       "color": 4
     },
-    "src/client/app/pages/DeviceAuthorization.css": {
+    "packages/plugins/src/builtin/connections/client/DeviceAuthorization.css": {
       "color": 15,
       "font-size": 1,
       "font-weight": 1,
@@ -341,7 +337,7 @@
       "shadow": 2,
       "legacy-alias": 20
     },
-    "src/client/app/pages/ExperienceSkillDraft.css": {
+    "packages/plugins/src/builtin/skills/client/ExperienceSkillDraft.css": {
       "color": 1,
       "font-size": 2
     },
@@ -354,7 +350,7 @@
       "important": 1,
       "legacy-alias": 38
     },
-    "src/client/app/pages/LocalPeerConnections.css": {
+    "packages/plugins/src/builtin/connections/client/LocalPeerConnections.css": {
       "color": 3,
       "font-size": 2
     },
@@ -364,7 +360,7 @@
       "important": 3,
       "legacy-alias": 7
     },
-    "src/client/app/pages/MattersPage.css": {
+    "packages/plugins/src/builtin/work-management/client/MattersPage.css": {
       "color": 9,
       "font-size": 3,
       "radius": 2,
@@ -480,7 +476,7 @@
     "src/client/app/pages/highlights/HighlightsPage.css": {
       "color": 3
     },
-    "src/client/app/pages/knowledge/KnowledgeHubPage.css": {
+    "packages/plugins/src/builtin/knowledge/client/KnowledgeHubPage.css": {
       "color": 27,
       "font-size": 1,
       "font-weight": 4,
@@ -527,7 +523,7 @@
       "font-size": 2,
       "radius": 3
     },
-    "src/client/app/session/OfficeSnapshotPreview.css": {
+    "packages/plugins/src/builtin/office/client/OfficeSnapshotPreview.css": {
       "color": 12,
       "shadow": 1,
       "legacy-alias": 8
@@ -684,11 +680,6 @@
       "radius": 1,
       "legacy-alias": 27
     },
-    "src/client/app/shells/VoiceInputSettings.css": {
-      "color": 8,
-      "font-weight": 2,
-      "legacy-alias": 9
-    },
     "src/client/app/ux/UxWindowReview.css": {
       "legacy-alias": 4
     },
@@ -720,42 +711,6 @@
       "shadow": 1,
       "legacy-alias": 8
     },
-    "src/client/app/workspace/ProjectDiffViewer.css": {
-      "color": 4,
-      "legacy-alias": 4
-    },
-    "src/client/app/workspace/ProjectEnvironment.css": {
-      "color": 4,
-      "font-size": 1,
-      "legacy-alias": 4
-    },
-    "src/client/app/workspace/ProjectFileQuickOpen.css": {
-      "color": 3,
-      "legacy-alias": 3
-    },
-    "src/client/app/workspace/ProjectGitConflictView.css": {
-      "color": 5,
-      "legacy-alias": 5
-    },
-    "src/client/app/workspace/ProjectGitOperationPanel.css": {
-      "color": 2,
-      "legacy-alias": 2
-    },
-    "src/client/app/workspace/ProjectRecoveryPanel.css": {
-      "color": 2,
-      "legacy-alias": 2
-    },
-    "src/client/app/workspace/ProjectReferences.css": {
-      "color": 1,
-      "legacy-alias": 1
-    },
-    "src/client/app/workspace/RepositoryIntegrateDialog.css": {
-      "legacy-alias": 3
-    },
-    "src/client/app/workspace/RepositoryReviewWorkspace.css": {
-      "font-size": 1,
-      "legacy-alias": 7
-    },
     "src/client/app/workspace/ResourceExplorer.css": {
       "color": 13,
       "font-size": 12,
@@ -777,13 +732,6 @@
       "color": 2,
       "font-size": 3,
       "radius": 3
-    },
-    "src/client/app/workspace/WorkspaceFiles.css": {
-      "color": 13,
-      "legacy-alias": 13
-    },
-    "src/client/app/workspace/terminal/TerminalPanel.tsx": {
-      "color": 5
     },
     "src/client/components/advanced/AdminMetricCard.css": {
       "color": 4
@@ -871,7 +819,7 @@
       "font-size": 1,
       "radius": 1
     },
-    "src/client/components/advanced/OfficeWordStyle.ts": {
+    "packages/plugins/src/builtin/office/client/OfficeWordStyle.ts": {
       "color": 16
     },
     "src/client/components/advanced/PluginConfigEditor.css": {
@@ -1020,86 +968,86 @@
       "radius": 1,
       "legacy-alias": 6
     },
-    "src/client/components/advanced/styles/presets/admin/styles/dark-mode-safety.css": {
+    "src/client/components/advanced/styles/compatibility/dark-mode-safety.css": {
       "important": 2,
       "legacy-alias": 3
     },
-    "src/client/components/advanced/styles/presets/app/desktop/DesktopHome.css": {
+    "src/client/components/advanced/styles/compatibility/DesktopHome.css": {
       "color": 8,
       "font-size": 1
     },
-    "src/client/components/advanced/styles/presets/app/desktop/WorkspaceSearch.css": {
+    "src/client/components/advanced/styles/compatibility/WorkspaceSearch.css": {
       "color": 1,
       "legacy-alias": 1
     },
-    "src/client/components/advanced/styles/presets/app/pages/CollaborationExperience.css": {
+    "src/client/components/advanced/styles/compatibility/CollaborationExperience.css": {
       "radius": 1
     },
-    "src/client/components/advanced/styles/presets/app/pages/CollaborationPluginModal.css": {
+    "src/client/components/advanced/styles/compatibility/CollaborationPluginModal.css": {
       "legacy-alias": 2
     },
-    "src/client/components/advanced/styles/presets/app/pages/FilesPage.css": {
+    "src/client/components/advanced/styles/compatibility/FilesPage.css": {
       "color": 2,
       "radius": 1,
       "legacy-alias": 2
     },
-    "src/client/components/advanced/styles/presets/app/pages/MattersPage.css": {
+    "src/client/components/advanced/styles/compatibility/MattersPage.css": {
       "legacy-alias": 1
     },
-    "src/client/components/advanced/styles/presets/app/pages/ProfileDevicesSection.css": {
+    "src/client/components/advanced/styles/compatibility/ProfileDevicesSection.css": {
       "color": 1,
       "font-size": 1,
       "legacy-alias": 1
     },
-    "src/client/components/advanced/styles/presets/app/pages/collaborationArtifactWorkspace.css": {
+    "src/client/components/advanced/styles/compatibility/collaborationArtifactWorkspace.css": {
       "legacy-alias": 3
     },
-    "src/client/components/advanced/styles/presets/app/session/session.css": {
+    "src/client/components/advanced/styles/compatibility/session.css": {
       "color": 2,
       "radius": 1,
       "shadow": 1,
       "legacy-alias": 1
     },
-    "src/client/components/advanced/styles/presets/app/shells/AppConsoleNavigation.css": {
+    "src/client/components/advanced/styles/compatibility/AppConsoleNavigation.css": {
       "color": 4,
       "font-weight": 1,
       "shadow": 1,
       "legacy-alias": 13
     },
-    "src/client/components/advanced/styles/presets/app/shells/AppSearch.css": {
+    "src/client/components/advanced/styles/compatibility/AppSearch.css": {
       "color": 1,
       "legacy-alias": 1
     },
-    "src/client/components/advanced/styles/presets/app/shells/AppWorkspace.css": {
+    "src/client/components/advanced/styles/compatibility/AppWorkspace.css": {
       "important": 2,
       "legacy-alias": 4
     },
-    "src/client/components/advanced/styles/presets/app/shells/AppWorkspaceAlignment.css": {
+    "src/client/components/advanced/styles/compatibility/AppWorkspaceAlignment.css": {
       "color": 1,
       "important": 2,
       "legacy-alias": 3
     },
-    "src/client/components/advanced/styles/presets/app/shells/UserTaskDefaultsSettings.css": {
+    "src/client/components/advanced/styles/compatibility/UserTaskDefaultsSettings.css": {
       "color": 2,
       "legacy-alias": 2
     },
-    "src/client/components/advanced/styles/presets/app/workspace/ApplicationIcon.css": {
+    "src/client/components/advanced/styles/compatibility/ApplicationIcon.css": {
       "color": 1,
       "legacy-alias": 1
     },
-    "src/client/components/advanced/styles/presets/app/workspace/FileSystemExplorer.css": {
+    "src/client/components/advanced/styles/compatibility/FileSystemExplorer.css": {
       "color": 1,
       "legacy-alias": 1
     },
-    "src/client/components/advanced/styles/presets/app/workspace/ResourceExplorer.css": {
+    "src/client/components/advanced/styles/compatibility/ResourceExplorer.css": {
       "color": 2,
       "font-size": 1,
       "radius": 1
     },
-    "src/client/components/advanced/styles/presets/app/workspace/WorkspaceAppPanels.css": {
+    "src/client/components/advanced/styles/compatibility/WorkspaceAppPanels.css": {
       "color": 1
     },
-    "src/client/components/advanced/styles/presets/shared/agent/AgentWorkspace.css": {
+    "packages/plugins/src/builtin/sessions/client/styles/AgentWorkspace.css": {
       "color": 1
     },
     "src/client/components/advanced/usageInsightExportBuilders.ts": {
@@ -1201,7 +1149,7 @@
       "shadow": 1,
       "legacy-alias": 22
     },
-    "src/client/features/agent/AgentMessageContent.css": {
+    "packages/plugins/src/builtin/sessions/client/AgentMessageContent.css": {
       "color": 14,
       "font-size": 3,
       "font-weight": 6,
@@ -1209,30 +1157,30 @@
       "shadow": 2,
       "legacy-alias": 14
     },
-    "src/client/features/agent/AgentWorkspace.css": {
+    "packages/plugins/src/builtin/sessions/client/AgentWorkspace.css": {
       "color": 18,
       "radius": 2,
       "shadow": 4,
       "legacy-alias": 4
     },
-    "src/client/features/agent/AskHumanHelpCard.css": {
+    "packages/plugins/src/builtin/sessions/client/AskHumanHelpCard.css": {
       "color": 12,
       "font-weight": 2,
       "legacy-alias": 12
     },
-    "src/client/features/agent/MessageFileCard.css": {
+    "packages/plugins/src/builtin/sessions/client/MessageFileCard.css": {
       "color": 32,
       "font-size": 2,
       "radius": 3,
       "shadow": 1,
       "legacy-alias": 29
     },
-    "src/client/features/agent/MessageFileGroup.css": {
+    "packages/plugins/src/builtin/sessions/client/MessageFileGroup.css": {
       "color": 22,
       "radius": 2,
       "legacy-alias": 21
     },
-    "src/client/features/agent/MessageSurface.css": {
+    "packages/plugins/src/builtin/sessions/client/MessageSurface.css": {
       "legacy-alias": 17
     },
     "packages/plugins/src/builtin/office/client/OfficeDocumentHistory.css": {
@@ -1325,37 +1273,23 @@
     "packages/plugins/src/builtin/office/client/OfficeWordSettingsDialog.tsx": {
       "color": 2
     },
-    "src/client/features/agent/WorkComponent.css": {
+    "packages/plugins/src/builtin/sessions/client/WorkComponent.css": {
       "color": 12,
       "radius": 2
     },
-    "src/client/features/agent/catalogCards.css": {
+    "packages/plugins/src/builtin/sessions/client/catalogCards.css": {
       "color": 17
     },
-    "src/client/features/agent/mermaidDiagram.ts": {
+    "packages/plugins/src/builtin/sessions/client/mermaidDiagram.ts": {
       "color": 6
     },
-    "src/client/features/agent/messageAppearance.ts": {
+    "packages/plugins/src/builtin/sessions/client/messageAppearance.ts": {
       "color": 12
     },
     "src/client/shared/api/mobileNativeTransport.ts": {
       "color": 1
     },
-    "src/client/shared/auth/AccountWorkContexts.css": {
-      "color": 2,
-      "font-size": 1,
-      "legacy-alias": 3
-    },
-    "src/client/shared/auth/LoginPage.css": {
-      "color": 146,
-      "font-size": 4,
-      "font-weight": 4,
-      "radius": 9,
-      "shadow": 4,
-      "important": 2,
-      "legacy-alias": 29
-    },
-    "src/client/features/authoring/agentWorkflow/agentWorkflowAuthoring.css": {
+    "packages/plugins/src/builtin/authoring/client/agentWorkflow/agentWorkflowAuthoring.css": {
       "color": 4,
       "font-size": 53,
       "font-weight": 2,
@@ -1372,21 +1306,87 @@
     "src/client/shared/cacheTokens.ts": {
       "color": 3
     },
-    "src/client/shared/capabilities/capabilities.css": {
+    "packages/plugins/src/builtin/connections/client/ConnectionScanDialog.css": {
+      "legacy-alias": 1
+    },
+    "packages/plugins/src/builtin/connections/client/PluginServiceAccounts.css": {
+      "color": 2
+    },
+    "packages/plugins/src/builtin/projects/client/RepositoryBrowserDialog.css": {
+      "color": 10,
+      "legacy-alias": 10
+    },
+    "src/client/components/advanced/auth/guestAccess.css": {
+      "color": 1,
+      "legacy-alias": 2
+    },
+    "src/client/components/advanced/auth/AccountWorkContexts.css": {
+      "color": 2,
+      "font-size": 1,
+      "legacy-alias": 3
+    },
+    "src/client/components/advanced/auth/LoginPage.css": {
+      "color": 146,
+      "font-size": 4,
+      "font-weight": 4,
+      "radius": 9,
+      "shadow": 4,
+      "important": 2,
+      "legacy-alias": 29
+    },
+    "src/client/components/advanced/fileExplorer/ProjectDiffViewer.css": {
+      "color": 4,
+      "legacy-alias": 4
+    },
+    "packages/plugins/src/builtin/projects/client/workspace/ProjectEnvironment.css": {
+      "color": 4,
+      "font-size": 1,
+      "legacy-alias": 4
+    },
+    "packages/plugins/src/builtin/projects/client/workspace/ProjectFileQuickOpen.css": {
+      "color": 3,
+      "legacy-alias": 3
+    },
+    "packages/plugins/src/builtin/projects/client/workspace/ProjectGitConflictView.css": {
+      "color": 5,
+      "legacy-alias": 5
+    },
+    "packages/plugins/src/builtin/projects/client/workspace/ProjectGitOperationPanel.css": {
+      "color": 2,
+      "legacy-alias": 2
+    },
+    "packages/plugins/src/builtin/projects/client/workspace/ProjectRecoveryPanel.css": {
+      "color": 2,
+      "legacy-alias": 2
+    },
+    "packages/plugins/src/builtin/projects/client/workspace/ProjectReferences.css": {
+      "color": 1,
+      "legacy-alias": 1
+    },
+    "packages/plugins/src/builtin/projects/client/workspace/RepositoryIntegrateDialog.css": {
+      "legacy-alias": 3
+    },
+    "packages/plugins/src/builtin/projects/client/workspace/RepositoryReviewWorkspace.css": {
+      "font-size": 1,
+      "legacy-alias": 7
+    },
+    "packages/plugins/src/builtin/projects/client/workspace/WorkspaceFiles.css": {
+      "color": 13,
+      "legacy-alias": 13
+    },
+    "src/client/app/plugins/capabilities/capabilities.css": {
       "color": 9,
       "font-size": 5,
       "font-weight": 5,
       "radius": 3
     },
-    "src/client/features/connections/ConnectionScanDialog.css": {
-      "legacy-alias": 1
+    "packages/plugins/src/builtin/user-terminal/client/TerminalPanel.tsx": {
+      "color": 5
     },
-    "src/client/features/connections/PluginServiceAccounts.css": {
-      "color": 2
-    },
-    "src/client/features/connections/RepositoryBrowserDialog.css": {
-      "color": 10,
-      "legacy-alias": 10
+    "packages/plugins/src/builtin/speech/client/VoiceInputSettings.css": {
+      "color": 8,
+      "font-weight": 2,
+      "legacy-alias": 9
     }
   }
 }

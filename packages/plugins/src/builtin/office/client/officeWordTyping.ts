@@ -1,6 +1,6 @@
-import type { OfficeCommand } from '@keeco/shared/api/office';
-import type { WordFormatChange } from '@keeco/components/advanced/OfficeWordStyle';
-import type { WordTextRange } from '@keeco/components/advanced/OfficeWordStyle';
+import type { OfficeCommand } from '@keeco/shared/api/types/office';
+import type { WordFormatChange } from './OfficeWordStyle';
+import type { WordTextRange } from './OfficeWordStyle';
 
 export type WordTypingIntent = {
   documentId: string;

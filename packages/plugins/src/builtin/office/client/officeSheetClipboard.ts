@@ -1,4 +1,5 @@
-import { invokeOffice, type OfficeDocument, type XlsxSheet } from '@keeco/shared/api/office';
+import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { type OfficeDocument, type XlsxSheet } from '@keeco/shared/api/types/office';
 import { sheetColumnName, sheetReferenceRange } from './officeSheetEditing';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 

@@ -21,16 +21,15 @@ import {
   useQuery,
   useQueryClient
 } from '@tanstack/react-query';
+import { collaborationResourcesApi } from '@keeco/plugins/builtin/sessions/client/api/collaborationResources';
+import { createClientIdempotencyKey, uploadAgentAttachment } from '@keeco/shared/api';
+import { subscribeCollaborationEvents } from '@keeco/plugins/builtin/sessions/client/api/collaborationChannel';
 import {
-  collaborationResourcesApi,
-  createClientIdempotencyKey,
-  subscribeCollaborationEvents,
-  uploadAgentAttachment,
   type CollaborationResource,
   type ResourceKind,
   type ResourceSource,
   type SaveResourceRequest
-} from '@keeco/shared/api';
+} from '@keeco/shared/api/types/collaborationResources';
 import { CollaborationArtifactWorkspace } from './collaborationArtifactWorkspace';
 import { CollaborationMaterialWorkspace } from './collaborationKnowledgeWorkspaces';
 import {

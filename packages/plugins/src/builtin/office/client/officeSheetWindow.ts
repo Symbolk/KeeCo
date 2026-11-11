@@ -1,4 +1,4 @@
-import type { XlsxSheet } from '@keeco/shared/api/office';
+import type { XlsxSheet } from '@keeco/shared/api/types/office';
 
 export function sheetCellPosition(address: string): { row: number; column: number } | undefined {
   const parts = /^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(address.trim().toUpperCase());

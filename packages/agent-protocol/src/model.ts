@@ -34,6 +34,9 @@ export interface ModelStreamDelta {
 }
 
 export interface ModelGenerateRequest {
+  /** Host-only opt-in for consumers that treat tool deltas as provisional.
+   * Tool execution must still await the confirmed response and receipt. */
+  streamToolArguments?: boolean;
   /** Trusted durable harness owns continuation of a confirmed truncated response. */
   acceptTruncatedOutput?: boolean;
   /** Host-injected attachment reader, resolved under the already authorized principal. */

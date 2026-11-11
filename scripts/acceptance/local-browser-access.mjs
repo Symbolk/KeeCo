@@ -32,7 +32,7 @@ async function launch() {
   hostPage = await desktop.firstWindow({ timeout: 90_000 });
   await hostPage.waitForURL((url) => url.protocol === 'http:', { timeout: 60_000 });
   hostOrigin = new URL(hostPage.url()).origin;
-  origin = hostOrigin.replace('127.0.0.1', 'keeco-' + new URL(hostOrigin).port + '.localhost');
+  origin = hostOrigin;
   const { identity } = await desktopOwner(hostPage, hostOrigin, 'keeco_desktop_acceptance');
   await desktop.evaluate(({ dialog, shell }) => {
     globalThis.browserMenuTest = {};

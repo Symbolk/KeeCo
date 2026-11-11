@@ -1,8 +1,3 @@
-/**
- * Typed endpoint functions — one per backend route (see
- * apps/api route registrations). Grouped by domain so the
- * TanStack Query hooks (H2) read as a flat resource table.
- */
 import {
   apiBaseUrl,
   apiCommand,
@@ -13,22 +8,14 @@ import {
   apiResponse,
   apiUpdate,
   apiUpsert
-} from './client';
-import type { ClientApp } from './clientApp';
-import { ApiError } from './errors';
-import { createClientIdempotencyKey } from './idempotency';
+} from '@keeco/shared/api/client';
+import type { ClientApp } from '@keeco/shared/api/clientApp';
+import { ApiError } from '@keeco/shared/api/errors';
+import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import type {
   AccountContextsResponse,
   AccountQuota,
   ActivateLoginRequest,
-  AgentCatalogView,
-  AgentExecutionObservationView,
-  AgentExecutionResultView,
-  AgentExecutionView,
-  AgentGrant,
-  AgentLaunchResult,
-  AgentReleaseProjection,
-  AnswerWorkflowQuestionRequest,
   APIKeyGovernanceView,
   AppNotificationsResponse,
   AppNotificationReadReceipt,
@@ -37,25 +24,11 @@ import type {
   AuthorizedModel,
   AuthorizedModelAuthoringView,
   AuthorizedModelRevisionView,
-  AvailableAgentGrant,
   BillingCalibration,
   CatalogView,
   ChangePasswordRequest,
   ChangePasswordResponse,
-  CollaborationEventView,
-  CollaborationMatterContextView,
-  CollaborationMessageView,
   CollaborationPluginCatalogView,
-  CollaborationRunActivityHistoryPageView,
-  CollaborationRuntimePluginsView,
-  CollaborationRunView,
-  CollaborationStateView,
-  CollaborationSummaryView,
-  CollaborationThreadView,
-  CollaborationUsageView,
-  CollaborationView,
-  CollaboratorView,
-  CreateAgentGrantRequest,
   CreateCatalogRequest,
   CreateGatewayAPIKeyRequest,
   CreateGatewayAPIKeyResponse,
@@ -65,11 +38,8 @@ import type {
   CreateProviderRequest,
   CreateTenantAPIKeyRequest,
   CreateTenantRequest,
-  CreateTenantSkillRequest,
-  CreateTenantSkillRevisionRequest,
   CreateUserRequest,
   CreateUserResponse,
-  DecideWorkflowHumanTaskRequest,
   DefaultInitialPasswordStatus,
   DingTalkAuthConfigResponse,
   DingTalkCallbackRequest,
@@ -81,7 +51,6 @@ import type {
   EnterpriseAuthProvider,
   EnterpriseAuthSettings,
   ExchangeRate,
-  ExecutionPluginCatalogView,
   ExternalIdentityListResponse,
   FeedbackRecordView,
   FeishuAuthConfigResponse,
@@ -110,11 +79,6 @@ import type {
   LoginHost,
   LoginRequest,
   LoginResponse,
-  MatterEventView,
-  MatterGoalBindingView,
-  MatterMemberView,
-  MatterMemoryView,
-  MatterView,
   MemberDeliveryResponse,
   MembersGovernanceView,
   MeResponse,
@@ -124,7 +88,6 @@ import type {
   NotificationChannelType,
   ObservabilityAlertActionRequest,
   ObservabilitySummary,
-  OpenSkillMarketView,
   OpsActionRequest,
   OpsActionResult,
   OpsCapacitySchedulingPage,
@@ -149,11 +112,6 @@ import type {
   QuotaPolicy,
   QuotaRisk,
   QuotaUsageResetRequest,
-  ResolveUnknownWorkflowEffectRequest,
-  ReviseCollaborationPluginsRequest,
-  ReviseCollaborationPluginsResult,
-  ReviseExecutionPluginsRequest,
-  RevokeTenantSkillRevisionRequest,
   RoleGovernanceView,
   RotateTenantAPIKeyRequest,
   RuntimeModelPreferenceView,
@@ -162,22 +120,14 @@ import type {
   SandboxFleetOperationPlan,
   SandboxFleetPage,
   SandboxRepairPreview,
-  SearchSkillImportsRequest,
   SelfMaasCatalogView,
   SelfMaasProviderView,
   ServiceAccountView,
   SetDefaultInitialPasswordRequest,
-  SignalWorkflowExecutionRequest,
-  SkillAssetMetadataView,
-  SkillImportListingView,
-  SkillImportPreviewView,
-  SkillImportRequest,
-  SkillImportResultView,
   SSOCertificateRotationResult,
   SSOGovernanceView,
   SSOSyncDryRunResult,
   SSOTestResult,
-  StandardPackageSkillView,
   SubmitFeedbackRequest,
   SuspendTenantRequest,
   SyncExchangeRateRequest,
@@ -185,19 +135,11 @@ import type {
   TeamGovernanceNode,
   TeamMembersRequest,
   TeamRequest,
-  TenantAgentAdminView,
   TenantAPIKeyCreatedResponse,
   TenantAPIKeyView,
   TenantDTO,
   TenantGovernanceConfig,
   TenantQuota,
-  TenantSkillRevisionRevocationView,
-  TenantSkillRevisionView,
-  TenantSkillView,
-  TriggerAgentExecutionRequest,
-  TriggerWorkflowExecutionRequest,
-  UnknownWorkflowEffectResolutionCandidate,
-  UpdateAgentGrantRequest,
   UpdateCatalogRequest,
   UpdateEnterpriseAuthSettingsRequest,
   UpdateGatewaySecurityPolicyRequest,
@@ -212,8 +154,6 @@ import type {
   UpdateTenantRequest,
   UpdateUserRolesRequest,
   UpdateUserRolesResponse,
-  UpdateWebSearchPolicyRequest,
-  UpgradeAgentGrantRequest,
   UpsertModelSpecRequest,
   UpsertNotificationChannelRequest,
   UpsertQuotaPolicyRequest,
@@ -226,31 +166,9 @@ import type {
   UsageSummary,
   UserDTO,
   UserSecurityResult,
-  WebSearchACLPolicy,
-  WebSearchOverview,
-  WebSearchTenantPolicy,
-  WorkflowEffectResolutionView,
-  WorkflowExecutionObservationView,
-  WorkflowExecutionResultView,
-  WorkflowExecutionView,
-  WorkflowHumanTaskView,
-  WorkflowWaitSubscriptionView,
   WorkspaceSandboxStatus
-} from './types';
-
-function asQuery(params?: object) {
-  return params as Record<string, string | number | boolean | undefined | null> | undefined;
-}
-
-function asTableQuery<T extends TableQueryParams>(params?: T) {
-  if (!params) return undefined;
-  const { page, pageSize, ...filters } = params;
-  return asQuery({
-    ...filters,
-    limit: pageSize,
-    offset: pageSize && page ? (page - 1) * pageSize : undefined
-  });
-}
+} from '@keeco/shared/api/types';
+import { asQuery, asTableQuery } from '@keeco/shared/api/queryParams';
 
 // ---- Auth ----
 
@@ -379,47 +297,6 @@ export const channelBindingsApi = {
     )
 };
 
-// ---- Agent catalog and grants ----
-
-export const agentCenterApi = {
-  listReleaseCatalog: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AgentReleaseProjection>>('/api/v1/agent-center/releases', {
-      query: asQuery(params)
-    }),
-  listTenantGrants: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AvailableAgentGrant>>('/api/v1/agent-center/grants', {
-      query: { ...asQuery(params), view: 'releases' }
-    }),
-  listSelfGrants: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AvailableAgentGrant>>('/api/self/v1/agent-center/grants', {
-      query: asQuery(params)
-    }),
-  createGrant: (releaseId: string, body: CreateAgentGrantRequest) =>
-    apiCommand<AgentGrant>('/api/v1/agent-center/releases/grants', body, {
-      query: { releaseId: releaseId }
-    }),
-  updateGrant: (grantId: string, body: UpdateAgentGrantRequest) =>
-    apiUpdate<AgentGrant>('/api/v1/agent-center/grants/update', body, {
-      query: { grantId: grantId }
-    }),
-  upgradeGrant: (grantId: string, body: UpgradeAgentGrantRequest) =>
-    apiCommand<AgentGrant>('/api/v1/agent-center/grants/upgrade', body, {
-      query: { grantId: grantId }
-    }),
-  listSelfAgents: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AgentCatalogView>>('/api/self/v1/agent-center/agents', {
-      query: asQuery(params)
-    }),
-  launch: (id: string) =>
-    apiCommand<AgentLaunchResult>('/api/self/v1/agent-center/agents/launch', undefined, {
-      query: { id: id }
-    }),
-  listTenantAgents: (params?: { search?: string }) =>
-    apiQuery<ListResponse<TenantAgentAdminView>>('/api/v1/agent-center/agents', {
-      query: asQuery(params)
-    })
-};
-
 export const feedbackApi = {
   submit: (body: SubmitFeedbackRequest) =>
     apiCommand<FeedbackRecordView>('/api/self/v1/feedback', body)
@@ -489,88 +366,6 @@ export const tenantsApi = {
     ),
   suspend: (id: string, body: SuspendTenantRequest) =>
     apiCommand<{ id: string; status: string }>('/api/center/v1/tenants/suspend', { ...body, id })
-};
-
-export const tenantSkillsApi = {
-  listSkills: () => apiQuery<ListResponse<TenantSkillView>>('/api/v1/skill'),
-  getSkill: (id: string) =>
-    apiQuery<TenantSkillView>('/api/v1/skill/detail', {
-      query: { id }
-    }),
-  updateSkillProfile: (id: string, body: Partial<CreateTenantSkillRequest>) =>
-    apiCommand<TenantSkillView>('/api/v1/skill/profile', body, { query: { id } }),
-  createSkill: (body: CreateTenantSkillRequest) =>
-    apiCommand<TenantSkillView>('/api/v1/skill', body),
-  deleteSkill: (id: string) =>
-    apiRemove<void>('/api/v1/skill/delete', {
-      query: { id }
-    }),
-  listSkillRevisions: (id: string) =>
-    apiQuery<ListResponse<Pick<TenantSkillRevisionView, 'id' | 'revisionNumber'>>>(
-      '/api/v1/skill/revisions',
-      { query: { id } }
-    ),
-  createSkillRevision: (
-    id: string,
-    body: CreateTenantSkillRevisionRequest,
-    enterpriseId?: string
-  ) =>
-    apiCommand<TenantSkillRevisionView>('/api/v1/skill/revisions', body, {
-      query: { id, enterpriseId }
-    }),
-  getSkillRevision: (revisionId: string) =>
-    apiQuery<TenantSkillRevisionView>('/api/v1/skill/revisions/detail', {
-      query: { id: revisionId }
-    }),
-  revokeSkillRevision: (revisionId: string, body: RevokeTenantSkillRevisionRequest) =>
-    apiCommand<TenantSkillRevisionRevocationView>('/api/v1/skill/revisions/revocations', body, {
-      query: { id: revisionId }
-    }),
-  uploadSkillAsset: (
-    content: string | Blob,
-    mediaType: string,
-    options?: { expectedDigest?: string; enterpriseId?: string }
-  ) =>
-    apiRequest<SkillAssetMetadataView>('/api/v1/skill/assets', {
-      rawBody: typeof content === 'string' ? new TextEncoder().encode(content) : content,
-      headers: { 'Content-Type': 'application/octet-stream' },
-      query: { mediaType, ...options }
-    }),
-  readSkillAsset: (digest: string, revisionId?: string, editorScope?: string) =>
-    apiQuery<{ content: string }>('/api/v1/skill/assets/detail', {
-      query: {
-        digest,
-        revisionId,
-        enterpriseId: editorScope,
-        format: editorScope ? 'edit' : 'content'
-      }
-    }).then(({ content }) => content),
-  searchSkillImports: (body: SearchSkillImportsRequest) =>
-    apiCommand<{ data: SkillImportListingView[] }>('/api/v1/skill-imports/search', body),
-  listSkillImportMarkets: () =>
-    apiQuery<{ data: OpenSkillMarketView[] }>('/api/v1/skill-imports/markets'),
-  previewSkillImport: (body: SkillImportRequest) =>
-    apiCommand<SkillImportPreviewView>('/api/v1/skill-imports/preview', body),
-  importSkill: (body: SkillImportRequest) =>
-    apiCommand<SkillImportResultView>('/api/v1/skill-imports', body)
-};
-
-export const selfSkillsApi = {
-  listSkills: () => apiQuery<ListResponse<TenantSkillView>>('/api/self/v1/skill'),
-  listStandardPackageSkills: () =>
-    apiQuery<ListResponse<StandardPackageSkillView>>('/api/v1/skill/standard-packages'),
-  getSkill: (id: string) =>
-    apiQuery<TenantSkillView>('/api/self/v1/skill/detail', {
-      query: { id }
-    }),
-  getSkillRevision: (revisionId: string) =>
-    apiQuery<TenantSkillRevisionView>('/api/self/v1/skill/revisions/detail', {
-      query: { id: revisionId }
-    }),
-  readSkillAsset: (digest: string) =>
-    apiQuery<{ content: string }>('/api/self/v1/skill/assets/detail', {
-      query: { digest, format: 'content' }
-    }).then(({ content }) => content)
 };
 
 // ---- Identity: users (tenant) ----
@@ -911,11 +706,13 @@ export const tagsApi = {
 type GrantResponse = Omit<GrantView, 'status'> & {
   status: 'active' | 'revoked' | GrantView['status'];
 };
+
 // The catalog wire uses active/revoked; shared management views use enabled/disabled.
 const grantView = (grant: GrantResponse): GrantView => ({
   ...grant,
   status: grant.status === 'active' || grant.status === 'enabled' ? 'enabled' : 'disabled'
 });
+
 export const grantsApi = {
   list: async () => {
     const response = await apiQuery<ListResponse<GrantResponse>>('/api/v1/model-grants');
@@ -1087,6 +884,7 @@ export const runtimeModelPreferenceApi = {
 export const sessionPluginCatalogApi = {
   get: () => apiQuery<CollaborationPluginCatalogView>('/api/v1/session-plugins')
 };
+
 export const collaborationPluginCatalogApi = sessionPluginCatalogApi;
 
 // ---- Usage ----
@@ -1266,280 +1064,6 @@ export const sandboxApi = {
   workspaceStatus: () => apiQuery<WorkspaceSandboxStatus>('/api/self/v1/workspace/sandbox')
 };
 
-export const runtimeExecutionsApi = {
-  list: (params?: {
-    runtimeRevisionId?: string;
-    status?: string;
-    limit?: number;
-    cursor?: string;
-  }) =>
-    apiQuery<{ items: WorkflowExecutionView[]; nextCursor: string | null }>(
-      '/api/runtime/v1/executions',
-      {
-        query: asQuery(params)
-      }
-    ),
-  getObservation: (executionId: string) =>
-    apiQuery<WorkflowExecutionObservationView>('/api/runtime/v1/executions/observation', {
-      query: { executionID: executionId }
-    }),
-  get: (executionId: string) =>
-    apiQuery<WorkflowExecutionView>('/api/runtime/v1/executions/detail', {
-      query: { executionID: executionId }
-    }),
-  getResult: (executionId: string) =>
-    apiQuery<WorkflowExecutionResultView>('/api/runtime/v1/executions/result', {
-      query: { executionID: executionId }
-    }),
-  cancel: (executionId: string, expectedVersion: number) =>
-    apiCommand<WorkflowExecutionView>(
-      '/api/runtime/v1/executions/cancel',
-      { expectedVersion },
-      { query: { executionID: executionId } }
-    ),
-  getUnknownEffectResolutionCandidate: (executionId: string, effectId: string) =>
-    apiQuery<UnknownWorkflowEffectResolutionCandidate>(
-      '/api/runtime/v1/executions/effects/resolve',
-      { query: { executionID: executionId, effectID: effectId } }
-    ),
-  resolveUnknownEffect: (executionId: string, body: ResolveUnknownWorkflowEffectRequest) =>
-    apiCommand<WorkflowEffectResolutionView>('/api/runtime/v1/executions/effects/resolve', body, {
-      query: { executionID: executionId }
-    }),
-  signal: (executionId: string, body: SignalWorkflowExecutionRequest) =>
-    apiCommand<WorkflowWaitSubscriptionView>('/api/runtime/v1/executions/signals', body, {
-      query: { executionID: executionId }
-    }),
-  answerQuestion: (executionId: string, body: AnswerWorkflowQuestionRequest) =>
-    apiCommand<WorkflowWaitSubscriptionView>('/api/runtime/v1/executions/question-answer', body, {
-      query: { executionID: executionId }
-    }),
-  decideHumanTask: (humanTaskId: string, body: DecideWorkflowHumanTaskRequest) =>
-    apiCommand<WorkflowHumanTaskView>('/api/runtime/v1/human-tasks/decisions', body, {
-      query: { humanTaskID: humanTaskId }
-    }),
-  trigger: (body: TriggerWorkflowExecutionRequest) =>
-    apiCommand<WorkflowExecutionView>('/api/runtime/v1/executions', body),
-  findDelivery: (runtimeRevisionId: string, deliveryKey: string) =>
-    apiRequest<{ execution: WorkflowExecutionView | null }>('/api/runtime/v1/executions/delivery', {
-      query: { runtimeRevisionId, deliveryKey },
-      recoverRead: true
-    })
-};
-
-export const agentExecutionsApi = {
-  trigger: (body: TriggerAgentExecutionRequest) =>
-    apiCommand<AgentExecutionView>('/api/runtime/v1/agent-executions', body),
-  get: (executionId: string) =>
-    apiQuery<AgentExecutionView>('/api/runtime/v1/agent-executions/detail', {
-      query: { executionID: executionId }
-    }),
-  getObservation: (executionId: string) =>
-    apiQuery<AgentExecutionObservationView>('/api/runtime/v1/agent-executions/observation', {
-      query: { executionID: executionId }
-    }),
-  getPlugins: (executionId: string) =>
-    apiQuery<ExecutionPluginCatalogView>('/api/runtime/v1/agent-executions/plugins', {
-      query: { executionID: executionId }
-    }),
-  revisePlugins: (body: ReviseExecutionPluginsRequest) =>
-    apiCommand<ExecutionPluginCatalogView>(
-      '/api/runtime/v1/agent-executions/plugins/revisions',
-      body
-    ),
-  getResult: (executionId: string) =>
-    apiQuery<AgentExecutionResultView>('/api/runtime/v1/agent-executions/result', {
-      query: { executionID: executionId }
-    }),
-  cancel: (executionId: string, expectedVersion: number) =>
-    apiCommand<AgentExecutionView>(
-      '/api/runtime/v1/agent-executions/cancel',
-      { expectedVersion },
-      { query: { executionID: executionId } }
-    )
-};
-
-export const collaborationRunsApi = {
-  list: (limit = 20, agentId?: string, page?: { afterUpdatedAt?: string; afterId?: string }) =>
-    apiQuery<ListResponse<CollaborationSummaryView>>('/api/self/v1/collaboration-runs', {
-      query: {
-        limit,
-        agentId,
-        afterUpdatedAt: page?.afterUpdatedAt,
-        afterId: page?.afterId
-      }
-    }),
-  delete: (collaborationId: string) =>
-    apiRemove<{ collaborationId: string; status: 'deleted' }>(
-      '/api/self/v1/collaboration-runs/delete',
-      { query: { collaborationId } }
-    ),
-  state: (
-    collaborationId: string,
-    page?: { createdAt: string; runId: string; limit?: number },
-    options?: Pick<RequestInit, 'signal'>
-  ) =>
-    apiQuery<CollaborationStateView>('/api/self/v1/collaboration-state', {
-      signal: options?.signal,
-      query: {
-        collaborationId,
-        beforeCreatedAt: page?.createdAt,
-        beforeRunId: page?.runId,
-        limit: page?.limit
-      }
-    }),
-  run: (collaborationId: string, runId: string) =>
-    apiQuery<CollaborationRunView>('/api/self/v1/collaboration-run', {
-      query: { collaborationId: collaborationId, runId: runId }
-    }),
-  plugins: (collaborationId: string, runId: string) =>
-    apiQuery<CollaborationRuntimePluginsView>('/api/self/v1/collaboration-runs/plugins', {
-      query: { collaborationId, runId }
-    }),
-  revisePlugins: (body: ReviseCollaborationPluginsRequest) =>
-    apiCommand<ReviseCollaborationPluginsResult>(
-      '/api/self/v1/collaboration-runs/plugins/revisions',
-      body
-    ),
-  activities: (
-    collaborationId: string,
-    runId: string,
-    options: { before?: number; beforeActivityId?: string; limit?: number } = {}
-  ) =>
-    apiQuery<CollaborationRunActivityHistoryPageView>('/api/self/v1/collaboration-activities', {
-      query: {
-        collaborationId: collaborationId,
-        runId: runId,
-        before: options.before,
-        beforeActivityId: options.beforeActivityId,
-        limit: options.limit ?? 50
-      }
-    }),
-  usage: (collaborationId: string) =>
-    apiQuery<CollaborationUsageView>('/api/self/v1/collaboration-usage', {
-      query: { collaborationId: collaborationId }
-    })
-};
-
-export const collaborationsApi = {
-  rename: (input: {
-    collaborationId: string;
-    name: string;
-    expectedVersion: number;
-    expectedName?: string;
-  }) =>
-    apiCommand<{ collaboration: CollaborationView; event: CollaborationEventView }>(
-      '/api/self/v1/collaborations/rename',
-      input
-    ),
-  list: (limit = 50) =>
-    apiQuery<ListResponse<CollaborationView>>('/api/self/v1/collaborations', { query: { limit } }),
-  get: (collaborationId: string) =>
-    apiQuery<CollaborationView>('/api/self/v1/collaboration', { query: { collaborationId } }),
-  create: (input: {
-    name: string;
-    kind?: CollaborationView['kind'];
-    purpose?: CollaborationView['purpose'];
-  }) =>
-    apiCommand<{
-      collaboration: CollaborationView;
-      owner: CollaboratorView;
-      mainThread: CollaborationThreadView;
-    }>('/api/self/v1/collaborations', input),
-  collaborators: (collaborationId: string) =>
-    apiQuery<ListResponse<CollaboratorView>>('/api/self/v1/collaborators', {
-      query: { collaborationId }
-    }),
-  addCollaborator: (input: {
-    collaborationId: string;
-    principalType: CollaboratorView['principal']['type'];
-    principalId: string;
-    role: CollaboratorView['role'];
-    scope: CollaboratorView['scope'];
-    scopeId?: string;
-    reason?: string;
-  }) =>
-    apiCommand<{ collaborator: CollaboratorView; event: CollaborationEventView }>(
-      '/api/self/v1/collaborators',
-      input
-    ),
-  joinCollaborator: (input: { collaborationId: string }) =>
-    apiCommand<{ collaborator: CollaboratorView; event: CollaborationEventView }>(
-      '/api/self/v1/collaborators/join',
-      input
-    ),
-  removeCollaborator: (input: {
-    collaborationId: string;
-    principalType: 'human' | 'agent';
-    principalId: string;
-  }) =>
-    apiCommand<{ collaborator: CollaboratorView; event: CollaborationEventView }>(
-      '/api/self/v1/collaborators/remove',
-      input
-    ),
-  threads: (collaborationId: string) =>
-    apiQuery<ListResponse<CollaborationThreadView>>('/api/self/v1/collaboration-threads', {
-      query: { collaborationId }
-    }),
-  messages: (collaborationId: string, threadId: string, afterSequence = 0) =>
-    apiQuery<ListResponse<CollaborationMessageView>>('/api/self/v1/collaboration-messages', {
-      query: { collaborationId, threadId, afterSequence }
-    }),
-  events: (collaborationId: string, afterSequence = 0) =>
-    apiQuery<ListResponse<CollaborationEventView>>('/api/self/v1/collaboration-events', {
-      query: { collaborationId, afterSequence }
-    })
-};
-
-export const mattersApi = {
-  memory: (matterId: string) =>
-    apiQuery<MatterMemoryView>('/api/self/v1/matter-memory', { query: { matterId } }),
-  events: (matterId: string, after = 0) =>
-    apiQuery<ListResponse<MatterEventView>>('/api/self/v1/matter-events', {
-      query: { matterId, after, limit: 100 }
-    }),
-  list: (params: import('./types').MatterListParams | number = 50) =>
-    apiQuery<import('./types').MatterListResponse>('/api/self/v1/matters', {
-      query: typeof params === 'number' ? { limit: params } : { limit: 50, ...params }
-    }),
-  get: (matterId: string) => apiQuery<MatterView>('/api/self/v1/matter', { query: { matterId } }),
-  stats: () => apiQuery<import('./types').MatterStatsView>('/api/self/v1/matter-stats'),
-  documents: (matterId: string) =>
-    apiQuery<import('./types').MatterDocumentsResponse>('/api/self/v1/matter-documents', {
-      query: { matterId }
-    }),
-  members: (matterId: string) =>
-    apiQuery<ListResponse<MatterMemberView>>('/api/self/v1/matter-members', {
-      query: { matterId }
-    }),
-  collaborationContext: (collaborationId: string) =>
-    apiQuery<CollaborationMatterContextView>('/api/self/v1/collaboration-matter-context', {
-      query: { collaborationId }
-    }),
-  facts: (matterId: string, effectiveOnly = false) =>
-    apiQuery<ListResponse<import('./types').MatterFactView>>('/api/self/v1/matter-facts', {
-      query: { matterId, effective: effectiveOnly ? 'true' : 'false' }
-    }),
-  impact: (matterId: string, affectedKeys: string[] = []) =>
-    apiQuery<ListResponse<import('./types').MatterImpactView>>('/api/self/v1/matter-impact', {
-      query: { matterId, affectedKey: affectedKeys }
-    }),
-  reentry: (matterId: string) =>
-    apiQuery<{
-      sections: import('./types').MatterReentrySectionView[];
-      cursor: import('./types').MatterReentryCursorView;
-    }>('/api/self/v1/matter-reentry', { query: { matterId } }),
-  messageAssignments: (collaborationId: string) =>
-    apiQuery<ListResponse<import('./types').MatterMessageAssignmentView>>(
-      '/api/self/v1/matter-message-assignments',
-      { query: { collaborationId } }
-    ),
-  goalBindings: (matterId: string) =>
-    apiQuery<ListResponse<MatterGoalBindingView>>('/api/self/v1/matter-goal-bindings', {
-      query: { matterId }
-    })
-};
-
 // ---- Audit ----
 
 export const auditApi = {
@@ -1551,16 +1075,4 @@ export const auditApi = {
     apiQuery<ListResponse<AuditEntry> & { hasMore: boolean }>('/api/v1/audit', {
       query: asQuery(params)
     })
-};
-
-export const websearchApi = {
-  audit: (offset: number) =>
-    apiQuery<ListResponse<AuditEntry>>('/api/v1/websearch/audit', { query: { offset, limit: 25 } }),
-  getPolicy: () => apiQuery<WebSearchTenantPolicy>('/api/v1/websearch/policy'),
-  updatePolicy: (body: UpdateWebSearchPolicyRequest) =>
-    apiUpsert<WebSearchTenantPolicy>('/api/v1/websearch/policy/upsert', body),
-  getOverview: () => apiQuery<WebSearchOverview>('/api/v1/websearch/overview'),
-  getACL: () => apiQuery<WebSearchACLPolicy>('/api/v1/websearch/acl'),
-  updateACL: (body: WebSearchACLPolicy) =>
-    apiUpsert<WebSearchACLPolicy>('/api/v1/websearch/acl/upsert', body)
 };

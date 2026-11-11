@@ -2,11 +2,11 @@ import type { CatalogItemData } from '@keeco/components/advanced';
 import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import {
   PluginAvatar,
-  PluginContractTag,
   PluginIdentity,
   PluginStatus,
   pluginCategoryName
-} from '@keeco/features/plugins';
+} from '@keeco/components/advanced/PluginVisual';
+import { PluginContractTag } from '../plugins/catalog';
 import {
   pluginAvailabilityLabel,
   pluginConfigurationLabel,

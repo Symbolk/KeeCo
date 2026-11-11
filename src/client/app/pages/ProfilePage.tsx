@@ -62,7 +62,8 @@ import {
   type UsageInsightExportPayload
 } from '@keeco/components/advanced';
 import { ProPageContainer } from '@keeco/components/advanced';
-import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
+import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import PlatformFeedback from '../components/PlatformFeedback';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import {

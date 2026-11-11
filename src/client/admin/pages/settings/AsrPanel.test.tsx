@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AsrSettings } from '@keeco/shared/api';
+import type { AsrSettings } from '@keeco/shared/api/types/asrSettings';
 import { AsrPanel } from './AsrPanel';
 
 const { settings, save, queryState } = vi.hoisted(() => ({
@@ -19,6 +19,16 @@ const { settings, save, queryState } = vi.hoisted(() => ({
 }));
 
 vi.mock('@keeco/shared/hooks', () => ({
+  useAsrSettings: () => ({
+    data: queryState.error && queryState.hideData ? undefined : { ...settings },
+    isLoading: Boolean(queryState.loading),
+    isFetching: false,
+    error: queryState.error,
+    refetch: vi.fn(async () => ({ error: queryState.error }))
+  }),
+  useUpdateAsrSettings: () => ({ mutateAsync: save, isPending: false })
+}));
+vi.mock('@keeco/plugins/builtin/speech/client/hooks/settings', () => ({
   useAsrSettings: () => ({
     data: queryState.error && queryState.hideData ? undefined : { ...settings },
     isLoading: Boolean(queryState.loading),

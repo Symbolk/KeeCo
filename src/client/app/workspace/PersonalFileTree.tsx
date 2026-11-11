@@ -9,9 +9,13 @@ import {
   type ExplorerEntry
 } from '@keeco/components/advanced/fileExplorer/FileNavigator';
 import { readFileDirectory, type FileEntry } from './FileEntries';
-import { useFileBrowserNavigation, useFileOpen, fileEntryKey } from './FileOpenContext';
+import {
+  useFileBrowserNavigation,
+  useFileOpen,
+  fileEntryKey
+} from '../../shared/pluginUI/fileNavigation';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
-import { downloadFileEntry } from '../../components/advanced/fileExplorer/FileDownloadButton';
+import { downloadFileEntry } from '@keeco/plugins/builtin/office/client/FileDownloadButton';
 import type { FileSystemAction } from './FileSystemExplorer';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 import { EditorDraftScope } from '@keeco/plugins/builtin/office/client/editorDraftStorage';

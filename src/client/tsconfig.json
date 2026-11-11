@@ -18,7 +18,6 @@
     "jsx": "react-jsx",
     "paths": {
       "@keeco/shared": ["./shared/index.ts"],
-      "@keeco/features/*": ["./features/*"],
       "@keeco/shared/api": ["./shared/api/index.ts"],
       "@keeco/shared/api/runtime": ["./shared/api/runtime/index.ts"],
       "@keeco/shared/auth": ["./shared/auth/index.ts"],
@@ -29,7 +28,6 @@
       "@keeco/shared/domain/i18n": ["./shared/domain/i18n/index.ts"],
       "@keeco/shared/hooks": ["./shared/hooks/index.ts"],
       "@keeco/shared/sandbox": ["./shared/sandbox/index.ts"],
-      "@keeco/shared/shell": ["./shared/shell/index.ts"],
       "@keeco/shared/telemetry": ["./shared/telemetry/index.ts"],
       "@keeco/shared/theme": ["./shared/theme/index.ts"],
       "@keeco/shared/*": ["./shared/*"],
@@ -43,11 +41,10 @@
     "app",
     "admin",
     "shared",
-    "features",
     "vite.config.ts",
     "vitest.config.ts",
     "apiProxyTarget.ts",
     "components",
-    "../../packages/plugins/src/builtin/office/client"
+    "../../packages/plugins/src/builtin/**/client"
   ]
 }

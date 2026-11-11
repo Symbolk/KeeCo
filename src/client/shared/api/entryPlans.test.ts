@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CollaborationRuntimeChannel, draftEntryPlan, getEntryPlan } from './collaborationRuntime';
+import {
+  CollaborationRuntimeChannel,
+  draftEntryPlan,
+  getEntryPlan
+} from '@keeco/plugins/builtin/sessions/client/api/collaborationRuntime';
 import { parseEntryPlan, type EntryPlan } from './entryPlans';
 
 function draft(): EntryPlan {

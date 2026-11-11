@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/session/projects.css';
+@import '../../components/advanced/styles/compatibility/projects.css';
 .sess-project-nav {
   padding: 8px 0 14px;
 }
@@ -168,48 +168,6 @@
 }
 .sess-project-sessions small {
   white-space: nowrap;
-  color: var(--sess-muted, #737981);
-}
-.sess-project-materials {
-  margin-top: 24px;
-}
-.sess-project-materials h3 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-  margin: 0 0 8px;
-  font-weight: 500;
-}
-.sess-project-material {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 9px 2px;
-}
-.sess-project-material-title {
-  overflow-wrap: anywhere;
-}
-.sess-project-material small {
-  white-space: nowrap;
-  color: var(--sess-muted, #737981);
-  margin-left: auto;
-}
-.sess-material-status-warn {
-  color: var(--keeco-color-warning, #b54708) !important;
-}
-.sess-material-status-muted {
-  opacity: 0.7;
-}
-.sess-project-material-option {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  text-align: left;
-  cursor: pointer;
-}
-.sess-project-material-option small {
   color: var(--sess-muted, #737981);
 }
 .sess-project-assignment {

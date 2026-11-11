@@ -313,7 +313,7 @@ describe('turn grouping', () => {
       });
       const turn = onlyTurn(presentationEntries(state([reply, finish, settlement])));
       expect(turn.answer && idOf(turn.answer)).toBe(reply.itemId);
-      expect(ids(turn.process?.entries)).toEqual(['finish']);
+      expect(ids(turn.process?.entries)).toEqual([]);
       expect(turn.running).toBe(false);
     }
   );

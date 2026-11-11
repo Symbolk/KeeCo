@@ -7,11 +7,11 @@ import type {
   CollaborationRunView,
   ExecutionPluginCatalogItemView
 } from '@keeco/shared/api';
+import { useCollaborationPluginCatalog } from '@keeco/shared/hooks';
 import {
-  useCollaborationPluginCatalog,
   useCollaborationPlugins,
   useReviseCollaborationPlugins
-} from '@keeco/shared/hooks';
+} from '@keeco/plugins/builtin/sessions/client/hooks/collaboration';
 import {
   Alert,
   Select as AntSelect,

@@ -6,7 +6,7 @@ import { ExternalAgentManager } from './ExternalAgentManager';
 const { command } = vi.hoisted(() => ({ command: vi.fn() }));
 vi.mock('../../shared/api', () => ({ apiCommand: command }));
 vi.mock('../../shared/auth', () => ({ useAuth: () => ({ status: 'authenticated' }) }));
-vi.mock('../../shared/hooks/useExternalAgents', () => ({
+vi.mock('@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents', () => ({
   useExternalAgents: () => ({
     data: {
       agents: [

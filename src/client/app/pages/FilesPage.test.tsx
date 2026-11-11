@@ -28,12 +28,33 @@ vi.mock('@keeco/shared/api', async (load) => ({
   ...(await load<typeof import('@keeco/shared/api')>()),
   apiQuery: request
 }));
-vi.mock('../guestAccess', () => ({ useSignedIn: () => true, GuestAccessEmpty: () => null }));
-vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated' }),
-  useAuthChallenge: () => ({ requestLogin: vi.fn() })
-}));
+
+vi.mock('@keeco/shared/auth/useSignedIn', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/useSignedIn')>();
+  return { ...actual, useSignedIn: () => true };
+});
+
+vi.mock('@keeco/components/advanced/auth/GuestAccess', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/components/advanced/auth/GuestAccess')>();
+  return { ...actual, GuestAccessEmpty: () => null };
+});
+
+vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ status: 'authenticated' }) }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
+});
+
 vi.mock('@keeco/shared/hooks', () => ({
+  useKnowledgeBases: () => ({
+    data: [{ id: 'team-base', name: '团队资料库', itemCount: 2 }],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  })
+}));
+vi.mock('@keeco/plugins/builtin/knowledge/client/hooks', () => ({
   useKnowledgeBases: () => ({
     data: [{ id: 'team-base', name: '团队资料库', itemCount: 2 }],
     isLoading: false,

@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/shells/UserTaskDefaultsSettings.css';
+@import '../../components/advanced/styles/compatibility/UserTaskDefaultsSettings.css';
 
 .app-app-sidebar-settings {
   display: inline-flex;

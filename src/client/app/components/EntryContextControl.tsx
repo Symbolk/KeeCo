@@ -3,12 +3,9 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Select, Tag } from '@keeco/components/basic';
 import { BookOpen, Layers } from 'lucide-react';
-import {
-  getEntryContextOptions,
-  knowledgeBaseCanRetrieve,
-  type EntryContextOption
-} from '@keeco/shared/api';
-import { useKnowledgeBases } from '@keeco/shared/hooks';
+import { getEntryContextOptions, type EntryContextOption } from '@keeco/shared/api';
+import { knowledgeBaseCanRetrieve } from '@keeco/plugins/builtin/knowledge/client/api/knowledge';
+import { useKnowledgeBases } from '@keeco/plugins/builtin/knowledge/client/hooks';
 import './EntryModeControl.css';
 
 export function EntryContextControl({

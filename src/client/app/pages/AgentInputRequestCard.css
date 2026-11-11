@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/AgentInputRequestCard.css';
+@import './AgentInputRequestCard.layout.css';
 /* Question row: a pending Workflow Question rendered inline in the
    transcript with the flat process row grammar. */
 .agent-input-request-stack {

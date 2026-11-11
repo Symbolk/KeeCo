@@ -32,7 +32,7 @@ import {
 } from './collaborationRunActivityItems';
 import { CollaborationActivityProgress } from './CollaborationActivityProgress';
 import './CollaborationRunInvocationTrace.css';
-import { OfficeGenerationActivity } from './OfficeGenerationActivity';
+import { OfficeGenerationActivity } from '@keeco/plugins/builtin/office/client/OfficeGenerationActivity';
 import {
   officeGenerationReceipt,
   officeGenerationReference

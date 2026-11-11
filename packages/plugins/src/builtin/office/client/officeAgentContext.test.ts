@@ -5,11 +5,11 @@ import {
   officeAgentGrants,
   visibleOfficeAgentMessage
 } from './officeAgentContext';
+import { sameOfficeSelection } from '@keeco/plugins/builtin/office/client/api/office';
 import {
-  sameOfficeSelection,
   type OfficeModificationAnnotation,
   type OfficeSelection
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 
 describe('office selected-edit contract', () => {
   it('seals only the selected source characters and distinguishes adjacent ranges', () => {

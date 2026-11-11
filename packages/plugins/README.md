@@ -12,15 +12,15 @@
 src/builtin/
   knowledge/          # 工具、Cordis 宿主，engine/ 内为知识库实现
   directory/          # 通讯录服务及工具
-  projects/           # 项目管理与材料、Git 工具
+  projects/           # 项目管理与材料、Git 工具，client/ 仓库操作界面
   project-files/      # 受信工作目录中的文件与命令工具
-  sessions/           # 会话运行工具，service/、intent-router/ 实现
+  sessions/           # 会话运行工具、service/、intent-router/、client/ 消息展示
   session-management/ # 查询、创建、管理会话
   interactions/       # 问答与界面工具，genui/ 实现
-  agents/             # 智能体工具，platform/ 实现
+  agents/             # 智能体工具，platform/ 服务，client/ 生命周期编辑模型
   skills/             # 技能工具，service/ 实现
   workflows/          # 工作流工具，复用 agents/platform 的数据与服务
-  authoring/          # Creator、Optimizer、注册与共创指导
+  authoring/          # Creator、Optimizer、共创指导，client/ 创作与调试界面
   automation/         # 自动化创建工具，scheduler/ 实现
   memory/             # 记忆工具与 Cordis 宿主，engine/ 中立读写契约及引擎
   websearch/          # 网页工具，service/ 网络、策略与配额实现
@@ -29,7 +29,7 @@ src/builtin/
   browser/            # 浏览器插件、service/、playwright/、mcp/
   computer/           # 电脑插件、service/、cua/
   credentials/        # ctx.credentials，加密凭据与存储端口
-  connections/        # ctx.connections，服务与设备供应商、连接实例、受信调用
+  connections/        # ctx.connections，服务、设备、受信调用，client/ 连接授权界面
 src/composition/
   profiles/           # 宿主组合
   agent-tools.ts      # 基础工具组合与各模块 Cordis 子 Fiber
@@ -61,3 +61,11 @@ src/composition/
 ## 外部服务连接
 
 `connections` 与 `credentials` 是基础插件，不向模型暴露原文凭据读取操作，也不计入 146 项业务操作基线。服务插件注册适配器，API、Worker 与个人本地入口复用同一 Cordis 服务；操作许可仍由 `ctx.approval` 与实际任务绑定检查。连接器按新系统实现，统一使用 `connectionId` 和权威 `ownerAccountId`，不保留旧格式兼容。当前范围与接入方式见 [连接插件说明](src/builtin/connections/README.md)。
+
+## 浏览器实现的归属
+
+业务界面及领域 Hooks 位于各模块的 `client`，通过显式 `@keeco/plugins/builtin/<module>/client` 入口提供。自动化浏览器实现也统一在 `builtin/automation/client`；`@keeco/automation` 保留服务端及浏览器安全契约的独立编译身份。
+
+应用平台的插件目录、安装管理、宿主装配位于 `src/client/app/plugins`。具体服务的授权与操作属于具体模块，不因为在应用商店显示就放进平台页面。`shared` 不再转出领域 Hooks 或插件实现；公共组件只消费属性、事件与中立契约。
+
+完整职责、合理的宿主适配例子与自动检查见 [客户端目录职责](../../src/client/README.md)。

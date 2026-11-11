@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/admin/styles/dark-mode-safety.css';
+@import '../../components/advanced/styles/compatibility/dark-mode-safety.css';
 
 /* ============================================================
    Admin dark-mode safety net (compatibility layer)

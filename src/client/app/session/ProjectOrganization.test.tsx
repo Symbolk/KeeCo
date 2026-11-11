@@ -26,7 +26,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
 }));
-vi.mock('./projectApi', () => ({
+vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
   listProjects: api.list,
   listProjectSessions: api.sessions,
   assignSessionProject: api.assign,

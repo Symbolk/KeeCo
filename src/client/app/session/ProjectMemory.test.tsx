@@ -1,11 +1,13 @@
-import { renderWithApplicationUI } from '../../shared/test/applicationUI';
+import { renderWithApplicationUI } from '../test/applicationUI';
 const render = renderWithApplicationUI(['keeco.memory']);
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectMemoryView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 const api = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn() }));
-vi.mock('../../shared/api/projectMemory', () => ({ projectMemoryApi: api }));
+vi.mock('@keeco/plugins/builtin/projects/client/api/projectMemory', () => ({
+  projectMemoryApi: api
+}));
 import { ProjectMemory } from './ProjectMemory';
 async function clickSave() {
   const button = screen.getByRole('button', { name: /保\s*存/ });

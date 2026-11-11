@@ -1,4 +1,4 @@
-import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
+import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -10,7 +10,7 @@ import { useRef, useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import type { AppNotificationView } from '@keeco/shared/api';
 import { useAppNotifications, useMarkAppNotificationRead } from '@keeco/shared/hooks';
-import { useSignedIn } from '../guestAccess';
+import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import './NotificationsPage.css';
 
 function NotificationsPage() {

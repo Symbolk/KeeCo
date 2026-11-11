@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationRunMessages.css';
+@import './CollaborationRunMessages.layout.css';
 .collaboration-run-stream,
 .collaboration-author-message {
   position: relative;

@@ -7,7 +7,7 @@ import { Alert, Button, Modal } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { Building2, Cloud, Link2 } from 'lucide-react';
 import './ProfileConnectionsSection.css';
-import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
+import { LocalDeviceAuthorization } from '@keeco/plugins/builtin/connections/client/LocalDeviceAuthorization';
 import { ConnectedEnterpriseCards } from './ConnectedEnterpriseCards';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { DeviceSessionGrants } from './DeviceSessionGrants';

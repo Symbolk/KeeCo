@@ -233,6 +233,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
       tools: mapped.tools,
       ...(mapped.instructions.length ? { instructions: mapped.instructions } : {}),
       stream: true,
+      streamToolArguments: true,
       ...(invocation ? { invocation } : {})
       // DSH-side generation knobs (temperature/maxTokens/stop/reasoningEffort)
       // are deliberately NOT forwarded: parameters are sealed with the

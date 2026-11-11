@@ -20,7 +20,7 @@ vi.mock('../../shared/api/client', () => ({
   apiGet: vi.fn(async () => ({ connectors: [] })),
   apiCommand: vi.fn()
 }));
-vi.mock('../../features/connections/connectionAttempt', () => ({
+vi.mock('@keeco/plugins/builtin/connections/client/connectionAttempt', () => ({
   listConnections: mocks.list,
   listConnectionProviders: mocks.providers,
   listProviderApps: mocks.apps,

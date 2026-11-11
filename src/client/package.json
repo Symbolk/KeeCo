@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --environment jsdom",
     "test:node": "node --test ./*.test.mjs",
-    "lint": "cd ../.. && eslint --config src/client/eslint.config.js src/client packages/plugins/src/builtin/office/client",
+    "lint": "cd ../.. && eslint --config src/client/eslint.config.js src/client \"packages/plugins/src/builtin/**/client/**/*.{ts,tsx}\"",
     "docs:verify": "node ../documentation/scripts/verify-docs-map.mjs",
     "docs:build": "npm run docs:verify && docusaurus build ../documentation --out-dir ../../dist/documentation"
   },

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setClientApp } from './clientApp';
-import { runtimeExecutionsApi } from './endpoints';
+import { runtimeExecutionsApi } from '@keeco/plugins/builtin/workflows/client/api/endpoints';
 import { markSessionAbsent, markSessionPresent } from './session';
 
 const fetchMock = vi.fn();

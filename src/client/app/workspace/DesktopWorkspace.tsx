@@ -13,7 +13,7 @@ import {
 import { ContentState, PageErrorBoundary } from '@keeco/components/basic';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import { useAuth } from '@keeco/shared/auth';
-import { hasManagementSurface } from '../../shared/auth/productSurface';
+import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
 import { useNativeBackIntentController } from '../../shared/hooks/useNativeBackIntent';
 import { isDesktopHome } from '../desktop/isDesktopHome';
 import { menuAccountKey, rememberLastPage } from '../../shared/menu/preferences';

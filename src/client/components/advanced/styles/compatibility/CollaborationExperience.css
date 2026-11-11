@@ -1,0 +1,46 @@
+/* Existing control appearance retained for compatibility. */
+.collaboration-workspace-rail-heading button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+}
+.collaboration-overview-card > header > strong {
+  font-weight: 600;
+  font-size: 13px;
+}
+.collaboration-overview-card button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-align: left;
+}
+.collaboration-overview-files button {
+  width: 100%;
+  gap: 9px;
+}
+.collaboration-overview-files button > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.collaboration-home-continuation header button {
+  margin-right: 20px;
+}
+.collaboration-overview-card > header > strong {
+  color: var(--coll-ink);
+}
+.collaboration-home-task:focus-visible {
+  outline: 2px solid var(--coll-accent);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+.collaboration-approval-notice button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  white-space: nowrap;
+}

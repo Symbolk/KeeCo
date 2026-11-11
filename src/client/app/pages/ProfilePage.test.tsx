@@ -26,7 +26,13 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
     useAuth: () => ({
       status: 'authenticated',
       user: { name: 'Tester' }
-    }),
+    })
+  };
+});
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return {
+    ...actual,
     useAuthChallenge: () => ({
       loginOpen: false,
       requestLogin: vi.fn(),
@@ -61,6 +67,35 @@ const sharedMock = vi.hoisted(() => ({
 
 vi.mock('@keeco/shared/hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
+  return {
+    ...actual,
+    useSelfProfile: sharedMock.useSelfProfile,
+    useAccountWorkContexts: sharedMock.useAccountWorkContexts,
+    useAccountQuotas: sharedMock.useAccountQuotas,
+    useSelfUsage: sharedMock.useSelfUsage,
+    useAgentCatalog: sharedMock.useAgentCatalog,
+    useLaunchAgent: sharedMock.useLaunchAgent,
+    useAppNotifications: sharedMock.useAppNotifications,
+    useSelfModels: sharedMock.useSelfModels,
+    useSelfExecutionModels: () => ({ data: [], refetch: vi.fn() }),
+    useSelfMaasProviders: sharedMock.useSelfMaasProviders,
+    useSelfMaasModels: sharedMock.useSelfMaasModels,
+    useSelfMaasModelSpecs: sharedMock.useSelfMaasModelSpecs,
+    useCreateSelfMaasProvider: sharedMock.useCreateSelfMaasProvider,
+    useUpdateSelfMaasProvider: sharedMock.useUpdateSelfMaasProvider,
+    useDeleteSelfMaasProvider: sharedMock.useDeleteSelfMaasProvider,
+    useCreateSelfMaasModel: sharedMock.useCreateSelfMaasModel,
+    useUpdateSelfMaasModel: sharedMock.useUpdateSelfMaasModel,
+    useDeleteSelfMaasModel: sharedMock.useDeleteSelfMaasModel,
+    useSubmitFeedback: sharedMock.useSubmitFeedback,
+    useGatewayAPIKeys: sharedMock.useGatewayAPIKeys,
+    useCreateGatewayAPIKey: sharedMock.useCreateGatewayAPIKey,
+    useDeleteGatewayAPIKey: sharedMock.useDeleteGatewayAPIKey
+  };
+});
+vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/plugins/builtin/agents/client/hooks/catalog')>();
   return {
     ...actual,
     useSelfProfile: sharedMock.useSelfProfile,

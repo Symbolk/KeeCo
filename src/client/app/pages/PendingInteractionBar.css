@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/PendingInteractionBar.css';
+@import './PendingInteractionBar.layout.css';
 .agent-pending-interaction-bar {
   display: flex;
   grid-column: 1 / -1;

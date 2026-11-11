@@ -1,8 +1,8 @@
+import { officeAnnotationMatches } from '@keeco/plugins/builtin/office/client/api/office';
 import {
-  officeAnnotationMatches,
   type OfficeModificationAnnotation,
   type OfficeSelection
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 
 /** PDF character/rectangle references grant reading only, regardless of requested intent. */
 export function isPdfSourceRange(selection: OfficeSelection): boolean {

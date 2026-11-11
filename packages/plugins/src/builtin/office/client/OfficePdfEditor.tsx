@@ -21,7 +21,8 @@ import {
   type PdfTextRange
 } from '@keeco/components/advanced/resourceDocument/pdf/pdfTextSelection';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
-import { invokeOffice, type OfficeSelection, type PdfRegion } from '@keeco/shared/api/office';
+import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { type OfficeSelection, type PdfRegion } from '@keeco/shared/api/types/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
 import type { OfficeSession } from './useOfficeSession';
 import { useEditorDraft } from './editorDraftStorage';

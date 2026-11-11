@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationEventWait.css';
+@import './CollaborationEventWait.layout.css';
 .collaboration-event-wait {
   display: flex;
   align-items: flex-start;

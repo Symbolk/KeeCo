@@ -11,11 +11,11 @@ import {
 } from '@keeco/components/basic';
 import { CustomConnectors, useCustomConnectorCatalog } from './CustomConnectors';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { GenericConnectionDialog } from '../../features/connections/GenericConnectionDialog';
+import { GenericConnectionDialog } from '@keeco/plugins/builtin/connections/client/GenericConnectionDialog';
 import {
   ProviderAppSelectionDialog,
   ProviderAuthMethodSelection
-} from '../../features/connections/ProviderAppSelectionDialog';
+} from '@keeco/plugins/builtin/connections/client/ProviderAppSelectionDialog';
 import './ProfileConnectionsPage.css';
 import { ApiError } from '../../shared/api/errors';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
@@ -28,14 +28,14 @@ import {
   migrateLegacyConnection,
   updateConnectionOperations,
   type ProviderCatalogEntry
-} from '../../features/connections/connectionAttempt';
+} from '@keeco/plugins/builtin/connections/client/connectionAttempt';
 
 import {
   connectionOperationChoices,
   connectionScopes,
   connectionScopeTitles,
   isIndexedConnection
-} from '../../features/connections/connectionRows';
+} from '@keeco/plugins/builtin/connections/client/connectionRows';
 
 /** §13 过渡期并入的旧连接行。 */
 type LegacyConnectionRow = Record<string, unknown> & { id?: string };

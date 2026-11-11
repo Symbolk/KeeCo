@@ -14,8 +14,9 @@ vi.mock('./session/SessionCommandCatalog', () => ({
   default: ({ children }: { children: ReactNode }) => <>{children}</>
 }));
 
-vi.mock('@keeco/shared/auth/core', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@keeco/shared/auth/core')>();
+vi.mock('@keeco/components/advanced/auth/AuthChallenge', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/components/advanced/auth/AuthChallenge')>();
   return {
     ...actual,
     AuthChallengeProvider: ({ children }: { children: ReactNode }) => <>{children}</>

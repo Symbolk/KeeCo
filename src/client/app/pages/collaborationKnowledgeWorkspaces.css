@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/collaborationKnowledgeWorkspaces.css';
+@import '../../components/advanced/styles/compatibility/collaborationKnowledgeWorkspaces.css';
 
 /* 资料 / 能力 / 记忆：与成果页同一套工作卡、无框表格；不使用底部操作条。 */
 

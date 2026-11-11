@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  agentCenterApi,
-  ApiError,
-  apiProblemCode,
-  type AgentLaunchResult
-} from '@keeco/shared/api';
+import { agentCenterApi } from '@keeco/plugins/builtin/agents/client/api/endpoints';
+import { ApiError, apiProblemCode, type AgentLaunchResult } from '@keeco/shared/api';
 
 // Shared app client for the installation launch contract. Runtime state
 // and ServiceRoute authority come from AgentExecution -> Sandbox, never from

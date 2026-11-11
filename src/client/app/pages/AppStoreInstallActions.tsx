@@ -19,7 +19,7 @@ import {
   readAppStoreConfiguration,
   type AppStoreConfigurationDraft
 } from './AppStoreConfigurationFields';
-import { useAppStoreCredentialPending } from './AppStoreCredentialReferenceField';
+import { useAppStoreCredentialPending } from '@keeco/plugins/builtin/connections/client/AppStoreCredentialReferenceField';
 
 function configurationDraft(settings: AppStoreSettings = {}): AppStoreConfigurationDraft {
   return Object.fromEntries(
@@ -697,7 +697,8 @@ export function AppStoreInstallActions({
         {needsInstall && (
           <span title={reason ?? undefined}>
             <Button
-              type={compact ? 'text' : 'primary'}
+              type={compact ? 'default' : 'primary'}
+              variant={compact ? 'outlined' : undefined}
               disabled={
                 action.isPending ||
                 (!attempt.current?.sent && (blocked || !supported || !!hostError))

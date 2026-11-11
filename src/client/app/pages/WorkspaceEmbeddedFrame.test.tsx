@@ -7,7 +7,7 @@ import {
   WORKSPACE_EDGE_CSP_IMG_SRC,
   WORKSPACE_EDGE_PERMISSIONS_POLICY,
   WORKSPACE_EMBEDDED_FRAME_POLICY
-} from '@keeco/features/agent';
+} from '@keeco/plugins/builtin/sessions/client';
 import {
   assertSecureFrameSandbox,
   isAuthorizedFrameSrc,

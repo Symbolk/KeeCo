@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationExperience.css';
+@import '../../components/advanced/styles/compatibility/CollaborationExperience.css';
 /* Product adaptation of docs/coll/preview. These selectors only affect the two work pages.
    Collaboration aliases follow the app chrome; they must not override --app-*. */
 /* A vector mask keeps the sculpted light ribbons recolorable at any resolution.

@@ -37,11 +37,21 @@ vi.mock('@keeco/shared/hooks', () => ({
     return mocks.observation;
   }
 }));
-vi.mock('@keeco/features/authoring/agentWorkflow/components/WorkflowPendingActions', () => ({
-  WorkflowPendingActions: ({ readOnly }: { readOnly: boolean }) => (
-    <div>{readOnly ? '只读待办' : '可以回答'}</div>
-  )
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+  useRuntimeExecution: () => mocks.execution,
+  useRuntimeExecutionObservation: (...args: unknown[]) => {
+    mocks.observe(...args);
+    return mocks.observation;
+  }
 }));
+vi.mock(
+  '@keeco/plugins/builtin/authoring/client/agentWorkflow/components/WorkflowPendingActions',
+  () => ({
+    WorkflowPendingActions: ({ readOnly }: { readOnly: boolean }) => (
+      <div>{readOnly ? '只读待办' : '可以回答'}</div>
+    )
+  })
+);
 beforeEach(() => {
   mocks.execution.data = { sessionId: 'session-1', status: 'running' };
   mocks.execution.isError = false;

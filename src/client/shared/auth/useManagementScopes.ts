@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { MANAGEMENT_SESSION_EXPIRED } from '../api/credentialAudience';
 import type { AuthUser } from './AuthContext';
-import { hasManagementSurface } from './productSurface';
+import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
 
 export type ManagementScope = { tenantId: string; userId: string; name: string; roles: string[] };
 

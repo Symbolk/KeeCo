@@ -32,7 +32,7 @@ import {
   highlightTypeLabels,
   notifyHighlightsChanged
 } from './highlightsShared';
-import { listProjects } from './projectApi';
+import { listProjects } from '@keeco/plugins/builtin/projects/client/projectApi';
 import './SessionHighlightsCard.css';
 
 type Scope = { kind: 'personal' } | { kind: 'session' | 'project'; id: string };

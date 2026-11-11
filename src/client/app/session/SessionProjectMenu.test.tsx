@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   create: vi.fn(),
   changed: vi.fn()
 }));
-vi.mock('./projectApi', () => ({
+vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
   listProjects: api.list,
   assignSessionProject: api.assign,
   createProject: api.create,

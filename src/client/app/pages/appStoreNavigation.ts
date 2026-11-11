@@ -44,7 +44,7 @@ export function storeCategory(pathname: string, params: URLSearchParams): AppSto
         pathname.startsWith(`/market/${entry.path}/`) ||
         pathname === `/market/${entry.key}`
     )?.key ??
-    'builtin-app'
+    'all'
   );
 }
 

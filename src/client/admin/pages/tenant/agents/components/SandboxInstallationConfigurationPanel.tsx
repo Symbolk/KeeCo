@@ -21,11 +21,11 @@ import { useEffect, useMemo, useState } from 'react';
 import type {
   InstallationConfigurationBinding,
   InstallationOperatorConfigDeclaration
-} from '@keeco/shared/api';
+} from '@keeco/shared/api/types/agentLifecycle';
 import {
   useInstallationConfiguration,
   useUpdateInstallationConfiguration
-} from '@keeco/shared/hooks';
+} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
 
 const { Text } = Typography;
 

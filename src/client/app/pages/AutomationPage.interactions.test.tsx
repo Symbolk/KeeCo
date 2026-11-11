@@ -1,4 +1,4 @@
-import { renderWithApplicationUI } from '../../shared/test/applicationUI';
+import { renderWithApplicationUI } from '../test/applicationUI';
 const render = renderWithApplicationUI(['keeco.automation']);
 import { selectOption } from '../../shared/test/selectOption';
 import { App as AntdApp } from 'antd';
@@ -6,15 +6,15 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';
-import { AutomationEditorModal } from './AutomationEditorModal';
-import { fromAutomationTaskWire } from './automationTaskModel';
+import { AutomationEditorModal } from '@keeco/plugins/builtin/automation/client/AutomationEditorModal';
+import { fromAutomationTaskWire } from '@keeco/plugins/builtin/automation/client/automationTaskModel';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
   AutomationEnablementRequest,
   AutomationTask,
   AutomationRun,
   AutomationTaskRequest
-} from '@keeco/shared/api';
+} from '@keeco/plugins/builtin/automation/client/api';
 
 // The page reads and writes automation tasks through the platform API. The
 // hook module is mocked with an in-memory tenant so the assertions describe
@@ -32,6 +32,250 @@ const tenant = {
 const refetchTasks = vi.fn();
 
 vi.mock('@keeco/shared/hooks', () => ({
+  useAgentCatalog: () => ({
+    data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
+    isLoading: false
+  }),
+  useSelfModels: () => ({ data: [], isLoading: false }),
+  useAutomationTask: (id?: string) => ({
+    data: tenant.tasks.find((task) => task.id === id),
+    isLoading: false,
+    error: null,
+    refetch: refetchTasks
+  }),
+  useAutomationTasks: () => ({ data: tenant.tasks, isLoading: false, refetch: refetchTasks }),
+  useAutomationRuns: () => ({ data: tenant.runs, isLoading: false }),
+  useAgentExecutionResult: (executionId: string) => ({
+    data: {
+      executionId,
+      payload: '{"answer":"来自实际运行的报告"}',
+      reports: [
+        {
+          artifactId: 'report',
+          title: '真实 HTML',
+          previewUrl: '/api/v1/reports/report/preview',
+          downloadUrl: '/api/v1/reports/report/download'
+        }
+      ]
+    },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCreateAutomationTask: () => ({
+    mutateAsync: async (body: AutomationTaskRequest) => {
+      tenant.created.push(body);
+      return body;
+    }
+  }),
+  useUpdateAutomationTask: () => ({
+    mutateAsync: async (variables: { id: string; body: AutomationTaskRequest }) => {
+      tenant.updated.push(variables);
+      return variables.body;
+    }
+  }),
+  useSetAutomationTaskEnabled: () => ({
+    mutateAsync: async (variables: AutomationEnablementRequest) => {
+      // Record the attempt even when it fails so assertions can describe
+      // exactly what the page sent.
+      tenant.enablement.push(variables);
+      if (tenant.enablementFailure !== undefined) {
+        throw tenant.enablementFailure;
+      }
+      return variables;
+    }
+  }),
+  useDeleteAutomationTask: () => ({
+    mutateAsync: async (id: string) => {
+      tenant.deleted.push(id);
+      return { deleted: true, id };
+    }
+  })
+}));
+vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+  useAgentCatalog: () => ({
+    data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
+    isLoading: false
+  }),
+  useSelfModels: () => ({ data: [], isLoading: false }),
+  useAutomationTask: (id?: string) => ({
+    data: tenant.tasks.find((task) => task.id === id),
+    isLoading: false,
+    error: null,
+    refetch: refetchTasks
+  }),
+  useAutomationTasks: () => ({ data: tenant.tasks, isLoading: false, refetch: refetchTasks }),
+  useAutomationRuns: () => ({ data: tenant.runs, isLoading: false }),
+  useAgentExecutionResult: (executionId: string) => ({
+    data: {
+      executionId,
+      payload: '{"answer":"来自实际运行的报告"}',
+      reports: [
+        {
+          artifactId: 'report',
+          title: '真实 HTML',
+          previewUrl: '/api/v1/reports/report/preview',
+          downloadUrl: '/api/v1/reports/report/download'
+        }
+      ]
+    },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCreateAutomationTask: () => ({
+    mutateAsync: async (body: AutomationTaskRequest) => {
+      tenant.created.push(body);
+      return body;
+    }
+  }),
+  useUpdateAutomationTask: () => ({
+    mutateAsync: async (variables: { id: string; body: AutomationTaskRequest }) => {
+      tenant.updated.push(variables);
+      return variables.body;
+    }
+  }),
+  useSetAutomationTaskEnabled: () => ({
+    mutateAsync: async (variables: AutomationEnablementRequest) => {
+      // Record the attempt even when it fails so assertions can describe
+      // exactly what the page sent.
+      tenant.enablement.push(variables);
+      if (tenant.enablementFailure !== undefined) {
+        throw tenant.enablementFailure;
+      }
+      return variables;
+    }
+  }),
+  useDeleteAutomationTask: () => ({
+    mutateAsync: async (id: string) => {
+      tenant.deleted.push(id);
+      return { deleted: true, id };
+    }
+  })
+}));
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+  useAgentCatalog: () => ({
+    data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
+    isLoading: false
+  }),
+  useSelfModels: () => ({ data: [], isLoading: false }),
+  useAutomationTask: (id?: string) => ({
+    data: tenant.tasks.find((task) => task.id === id),
+    isLoading: false,
+    error: null,
+    refetch: refetchTasks
+  }),
+  useAutomationTasks: () => ({ data: tenant.tasks, isLoading: false, refetch: refetchTasks }),
+  useAutomationRuns: () => ({ data: tenant.runs, isLoading: false }),
+  useAgentExecutionResult: (executionId: string) => ({
+    data: {
+      executionId,
+      payload: '{"answer":"来自实际运行的报告"}',
+      reports: [
+        {
+          artifactId: 'report',
+          title: '真实 HTML',
+          previewUrl: '/api/v1/reports/report/preview',
+          downloadUrl: '/api/v1/reports/report/download'
+        }
+      ]
+    },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCreateAutomationTask: () => ({
+    mutateAsync: async (body: AutomationTaskRequest) => {
+      tenant.created.push(body);
+      return body;
+    }
+  }),
+  useUpdateAutomationTask: () => ({
+    mutateAsync: async (variables: { id: string; body: AutomationTaskRequest }) => {
+      tenant.updated.push(variables);
+      return variables.body;
+    }
+  }),
+  useSetAutomationTaskEnabled: () => ({
+    mutateAsync: async (variables: AutomationEnablementRequest) => {
+      // Record the attempt even when it fails so assertions can describe
+      // exactly what the page sent.
+      tenant.enablement.push(variables);
+      if (tenant.enablementFailure !== undefined) {
+        throw tenant.enablementFailure;
+      }
+      return variables;
+    }
+  }),
+  useDeleteAutomationTask: () => ({
+    mutateAsync: async (id: string) => {
+      tenant.deleted.push(id);
+      return { deleted: true, id };
+    }
+  })
+}));
+vi.mock('@keeco/plugins/builtin/automation/client/hooks', () => ({
+  useAgentCatalog: () => ({
+    data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
+    isLoading: false
+  }),
+  useSelfModels: () => ({ data: [], isLoading: false }),
+  useAutomationTask: (id?: string) => ({
+    data: tenant.tasks.find((task) => task.id === id),
+    isLoading: false,
+    error: null,
+    refetch: refetchTasks
+  }),
+  useAutomationTasks: () => ({ data: tenant.tasks, isLoading: false, refetch: refetchTasks }),
+  useAutomationRuns: () => ({ data: tenant.runs, isLoading: false }),
+  useAgentExecutionResult: (executionId: string) => ({
+    data: {
+      executionId,
+      payload: '{"answer":"来自实际运行的报告"}',
+      reports: [
+        {
+          artifactId: 'report',
+          title: '真实 HTML',
+          previewUrl: '/api/v1/reports/report/preview',
+          downloadUrl: '/api/v1/reports/report/download'
+        }
+      ]
+    },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useCreateAutomationTask: () => ({
+    mutateAsync: async (body: AutomationTaskRequest) => {
+      tenant.created.push(body);
+      return body;
+    }
+  }),
+  useUpdateAutomationTask: () => ({
+    mutateAsync: async (variables: { id: string; body: AutomationTaskRequest }) => {
+      tenant.updated.push(variables);
+      return variables.body;
+    }
+  }),
+  useSetAutomationTaskEnabled: () => ({
+    mutateAsync: async (variables: AutomationEnablementRequest) => {
+      // Record the attempt even when it fails so assertions can describe
+      // exactly what the page sent.
+      tenant.enablement.push(variables);
+      if (tenant.enablementFailure !== undefined) {
+        throw tenant.enablementFailure;
+      }
+      return variables;
+    }
+  }),
+  useDeleteAutomationTask: () => ({
+    mutateAsync: async (id: string) => {
+      tenant.deleted.push(id);
+      return { deleted: true, id };
+    }
+  })
+}));
+vi.mock('@keeco/plugins/builtin/automation/client/api', () => ({
   useAgentCatalog: () => ({
     data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
     isLoading: false

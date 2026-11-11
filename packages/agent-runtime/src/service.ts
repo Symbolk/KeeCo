@@ -58,7 +58,13 @@ import {
   type ApprovalWaiver,
   type ToolApprovalPolicy
 } from './domain/approval.js';
-import { invocationOf, requiresBindingCommitGuard } from './execution/binding.js';
+import {
+  invocationOf,
+  requiresBindingCommitGuard,
+  buildExecutionBinding,
+  executionValueDigest,
+  isBindingIntact
+} from './execution/binding.js';
 import type {
   DispatchRevalidator,
   ExecutionInstructionProvider,
@@ -677,7 +683,7 @@ export class AgentRunService {
         context?.existingBinding && requiresBindingCommitGuard(binding.binding)
           ? await this.store.findAcceptedBinding?.(scope, context.existingBinding)
           : null;
-      const bindingSource =
+      let bindingSource =
         accepted && context?.existingBinding
           ? { runId: accepted.runId, binding: context.existingBinding }
           : context?.existingBinding &&
@@ -692,6 +698,49 @@ export class AgentRunService {
                 context.sessionContext
               )
             : null;
+      // Question continuations reseal provenance from the original user lane
+      // into automation. Their resources still belong to that accepted task;
+      // the newly sealed binding itself has no previous Run row to look up.
+      const continuation = context?.sessionContext?.continuationRunId;
+      const admission = context?.sessionAdmission;
+      if (
+        !bindingSource &&
+        continuation &&
+        admission?.role !== 'child' &&
+        admission &&
+        context?.sessionContext?.questionResponseMode === 'continue' &&
+        context.sessionContext.sessionId === admission.sessionId &&
+        binding.binding &&
+        context.existingBinding &&
+        requiresBindingCommitGuard(binding.binding) &&
+        this.store.findAcceptedBinding &&
+        isBindingIntact(binding.binding) &&
+        principal?.source === 'automation' &&
+        principal.localOwnerAuthentication
+      ) {
+        const original = await this.store.getRun(continuation);
+        if (
+          original?.binding &&
+          isBindingIntact(original.binding) &&
+          original.tenantId === scope.tenantId &&
+          original.workspaceId === scope.workspaceId &&
+          original.sessionId === admission.sessionId &&
+          !original.parentRunId &&
+          ['running', 'succeeded'].includes(original.status) &&
+          original.sessionStopEpoch === admission.stopEpoch &&
+          executionValueDigest({ ...original.binding.principal, source: 'automation' }) ===
+            executionValueDigest(principal) &&
+          buildExecutionBinding({
+            ...original.binding,
+            principal,
+            bindingId: binding.binding.bindingId,
+            createdAt: binding.binding.createdAt
+          }).closureDigest === binding.binding.closureDigest &&
+          (await this.store.findAcceptedBinding(scope, original.binding))?.runId === original.id &&
+          (await this.store.revalidateSessionRun?.(original.id))?.ok
+        )
+          bindingSource = { runId: original.id, binding: original.binding };
+      }
       const submit = () =>
         this.store.submitRun({
           ...(bindingSource ? { bindingSource } : {}),

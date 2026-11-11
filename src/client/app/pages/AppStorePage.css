@@ -569,6 +569,148 @@
   max-width: 100%;
 }
 
+.app-store-page-description {
+  margin: var(--keeco-space-2) 0 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.app-store-navigation {
+  display: flex;
+  gap: var(--keeco-space-8);
+  margin-block: var(--keeco-space-5) var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.app-store-navigation a {
+  padding-block: var(--keeco-space-3);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.app-store-navigation a[aria-current='page'] {
+  color: var(--keeco-color-primary);
+  border-bottom-color: var(--keeco-color-primary);
+}
+.app-store-navigation a:hover {
+  color: var(--keeco-color-primary);
+}
+.app-store-navigation a:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-sm);
+}
+.app-store-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--keeco-width-side);
+  gap: var(--keeco-space-8);
+  align-items: start;
+}
+.app-store-detail-layout > * {
+  min-width: 0;
+}
+.app-store-version-facts {
+  margin-top: var(--keeco-space-4);
+  padding: var(--keeco-space-5);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-lg);
+  overflow-wrap: anywhere;
+}
+.app-store-version-facts h2,
+.app-store-contribution-intro h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.app-store-version-facts dl {
+  display: grid;
+  gap: var(--keeco-space-4);
+  margin-block: var(--keeco-space-5);
+  font-size: var(--keeco-font-label);
+}
+.app-store-version-facts dl > div {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: var(--keeco-space-3);
+}
+.app-store-version-facts dt {
+  color: var(--keeco-color-text-secondary);
+}
+.app-store-version-facts dd {
+  margin: 0;
+}
+.app-store-version-facts p {
+  margin: 0;
+  border-top: 1px solid var(--keeco-color-split);
+  padding-top: var(--keeco-space-4);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-body);
+}
+.app-store-composition-detail {
+  max-width: var(--keeco-width-reading);
+}
+.app-store-composition-detail p {
+  color: var(--keeco-color-text-secondary);
+  line-height: var(--keeco-leading-body);
+}
+.app-store-definition-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.app-store-definition-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+  padding-block: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+  overflow-wrap: anywhere;
+}
+.app-store-definition-list span,
+.app-store-definition-list code {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.app-store-contribution-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--keeco-space-8);
+  padding-block: var(--keeco-space-5) var(--keeco-space-8);
+}
+.app-store-contribution-intro p {
+  margin-block: var(--keeco-space-3) var(--keeco-space-5);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.app-store-contribution-intro ol {
+  margin: 0;
+  padding-left: var(--keeco-space-5);
+}
+.app-store-contribution-intro li {
+  padding: 0 0 var(--keeco-space-4) var(--keeco-space-2);
+  font-size: var(--keeco-font-body);
+}
+.app-store-contribution-intro li span {
+  display: block;
+  margin-top: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+@media (max-width: 767px) {
+  .app-store-navigation {
+    gap: var(--keeco-space-6);
+  }
+  .app-store-detail-layout,
+  .app-store-contribution-intro {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--keeco-space-4);
+  }
+}
+
 .app-store-composition-tags {
   display: flex;
   flex-wrap: wrap;
@@ -594,4 +736,229 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--keeco-space-2);
+}
+
+.app-store-agent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-4);
+  padding: var(--keeco-space-5) var(--keeco-space-3);
+  color: var(--keeco-color-text-body);
+  text-decoration: none;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.app-store-agent-row:hover {
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+}
+.app-store-agent-row:focus-visible,
+.app-store-browse-filters a:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: var(--keeco-space-1);
+}
+.app-store-agent-row img,
+.app-store-agent-heading img {
+  flex-shrink: 0;
+  object-fit: contain;
+}
+.app-store-agent-identity {
+  flex: 1;
+  min-width: 0;
+}
+.app-store-agent-identity > span {
+  display: block;
+  margin-top: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.app-store-agent-state {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  text-align: end;
+}
+.app-store-agent-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-5);
+  padding-block: var(--keeco-space-5);
+}
+.app-store-agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+  margin-left: auto;
+}
+.app-store-agent-steps {
+  padding-left: var(--keeco-space-5);
+}
+.app-store-agent-steps li {
+  padding-bottom: var(--keeco-space-5);
+}
+.app-store-agent-steps p {
+  color: var(--keeco-color-text-secondary);
+  line-height: var(--keeco-leading-body);
+}
+@media (max-width: 767px) {
+  .app-store-agent-row {
+    flex-wrap: wrap;
+  }
+  .app-store-agent-state {
+    width: 100%;
+    text-align: start;
+    padding-left: calc(var(--keeco-space-10) + var(--keeco-space-4));
+  }
+}
+
+.app-store-browse-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin-bottom: var(--keeco-space-5);
+}
+.app-store-browse-filters a {
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-radius: var(--keeco-radius-sm);
+  color: var(--keeco-color-text-secondary);
+}
+.app-store-browse-filters a:hover {
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-fill);
+}
+.app-store-browse-filters a[aria-current='page'] {
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-bg-fill);
+  font-weight: var(--keeco-weight-medium);
+}
+@media (max-width: 767px) {
+  .app-store-browse-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .app-store-browse-filters a {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+
+.app-store-product-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--keeco-space-4);
+}
+.app-store-product-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--keeco-space-5);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.app-store-product-card:hover,
+.app-store-product-card:focus-within {
+  border-color: var(--keeco-color-border);
+  background: var(--keeco-color-bg-layout);
+}
+.app-store-product-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  color: var(--keeco-color-text-body);
+  text-decoration: none;
+}
+.app-store-product-identity > img,
+.app-store-product-identity > .app-store-icon {
+  width: calc(var(--keeco-space-5) * 2);
+  height: calc(var(--keeco-space-5) * 2);
+  flex-basis: calc(var(--keeco-space-5) * 2);
+  flex-shrink: 0;
+  object-fit: contain;
+}
+.app-store-product-identity > span:last-child {
+  min-width: 0;
+}
+.app-store-product-identity strong {
+  display: block;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.app-store-product-metadata {
+  display: block;
+  margin-top: var(--keeco-space-1);
+}
+.app-store-product-metadata,
+.app-store-product-state {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.app-store-product-summary {
+  margin-block: var(--keeco-space-3);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  overflow-wrap: anywhere;
+}
+.app-store-product-footer {
+  margin-top: auto;
+  padding-top: var(--keeco-space-3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+}
+.app-store-product-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
+}
+.app-store-product-actions .app-store-open-actions,
+.app-store-product-actions .app-store-install-actions-compact {
+  margin: 0;
+  padding: 0;
+}
+.app-store-card-action-link {
+  padding: var(--keeco-space-2);
+  color: var(--keeco-color-primary);
+  font-size: var(--keeco-font-label);
+}
+.app-store-product-identity:focus-visible,
+.app-store-card-action-link:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-sm);
+}
+.app-store-agent-overview > h2:not(:first-child) {
+  margin-top: var(--keeco-space-8);
+}
+.app-store-agent-overview > p {
+  max-width: var(--keeco-width-form);
+  line-height: var(--keeco-leading-body);
+}
+.app-store-connection-status {
+  margin-top: var(--keeco-space-6);
+  padding: var(--keeco-space-5);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-lg);
+}
+.app-store-connection-status h3 {
+  margin-top: 0;
+  font-size: var(--keeco-font-section);
+}
+@media (max-width: 1100px) {
+  .app-store-product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .app-store-product-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-store-product-card {
+    padding: var(--keeco-space-4);
+  }
 }

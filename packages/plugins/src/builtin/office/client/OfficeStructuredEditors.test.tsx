@@ -1,24 +1,27 @@
 import { selectOption, selectedOption } from '@keeco/shared/test/selectOption';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
-import { restoreWordRange } from '@keeco/components/advanced/OfficeWordText';
+import { restoreWordRange } from './OfficeWordText';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   invokeOffice,
   fetchOfficeCapabilities,
-  listOfficeProposals,
-  resolveOfficeDocumentFormat,
+  listOfficeProposals
+} from '@keeco/plugins/builtin/office/client/api/office';
+import { resolveOfficeDocumentFormat } from '@keeco/shared/domain/documentFormat';
+import {
   type OfficeDocument,
   type OfficeModificationAnnotation,
   type OfficeSelection
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
-import { wordFontFamily } from '@keeco/components/advanced/OfficeWordText';
+import { wordFontFamily } from './OfficeWordText';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
-vi.mock('@keeco/shared/api/office', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@keeco/shared/api/office')>();
+vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>();
   return {
     ...actual,
     invokeOffice: vi.fn(),

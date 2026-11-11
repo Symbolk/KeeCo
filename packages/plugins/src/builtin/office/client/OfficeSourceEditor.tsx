@@ -2,14 +2,14 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button as TextButton } from '@keeco/components/basic';
 import { ChevronLeft, ChevronRight, Link2, Save, Redo2, Undo2, Code, Eye } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
 import {
-  invokeOffice,
-  isSourceDocumentFormat,
   type OfficeDocument,
   type OfficeInspectResult,
   type OfficeProposalSummary,
   type OfficeSelection
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 import type { CodeEditorFocus } from './OfficeCodeEditor';
 import { OfficeProposalChanges, sourceProposalPatches } from './OfficeProposalChanges';
 import './OfficeSourceEditor.css';

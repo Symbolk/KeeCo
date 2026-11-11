@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
-import { restoreWordRange } from '@keeco/components/advanced/OfficeWordText';
+import { restoreWordRange } from './OfficeWordText';
 import { SessionTabs } from '../../../../../../src/client/app/session/SessionTabs';
-import { invokeOffice } from '@keeco/shared/api/office';
+import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficePreviewDock, OfficePreviewProvider, useOfficePreview } from './OfficePreview';
 
-vi.mock('@keeco/shared/api/office', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@keeco/shared/api/office')>()),
+vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>()),
   invokeOffice: vi.fn(),
   listOfficeProposals: vi.fn(async () => []),
   fetchOfficeCapabilities: vi.fn(async () => ({}))

@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/workspace/WorkspaceAppPanels.css';
+@import '../../components/advanced/styles/compatibility/WorkspaceAppPanels.css';
 .workspace-market-navigation {
   display: flex;
   align-items: center;

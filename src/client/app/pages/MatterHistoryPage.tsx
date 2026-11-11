@@ -9,8 +9,8 @@ import {
   useMatterFacts,
   useMatterMemory,
   useMatterMembers
-} from '@keeco/shared/hooks';
-import './MattersPage.css';
+} from '@keeco/plugins/builtin/work-management/client/hooks';
+import '@keeco/plugins/builtin/work-management/client/MattersPage.css';
 
 /** Old links retain authorized history without reviving the retired workflow. */
 export default function MatterHistoryPage() {

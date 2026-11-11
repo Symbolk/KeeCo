@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionAttachment, SessionAttachmentPreview } from './SessionAttachment';
-import { FileOpenProvider } from '../workspace/FileOpenContext';
+import { FileOpenProvider } from '../../shared/pluginUI/fileNavigation';
 const api = vi.hoisted(() => ({ read: vi.fn(), blob: vi.fn(), download: vi.fn() }));
 vi.mock('../../shared/api/agentAttachments', () => ({
   getAgentAttachment: api.read,

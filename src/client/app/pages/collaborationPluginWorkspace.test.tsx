@@ -61,6 +61,28 @@ vi.mock('@keeco/shared/hooks', () => ({
     error: null
   })
 }));
+vi.mock('@keeco/plugins/builtin/sessions/client/hooks/collaboration', () => ({
+  useSessionPluginCatalog: () => ({
+    data: { items: catalogItems },
+    isLoading: false,
+    error: null
+  }),
+  useCollaborationPluginCatalog: () => ({
+    data: { items: catalogItems },
+    isLoading: false,
+    error: null
+  }),
+  useCollaborationPlugins: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null
+  }),
+  useReviseCollaborationPlugins: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    error: null
+  })
+}));
 
 beforeEach(() => {
   vi.stubGlobal(

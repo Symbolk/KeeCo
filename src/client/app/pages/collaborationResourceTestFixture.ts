@@ -1,4 +1,4 @@
-import type { CollaborationResource } from '@keeco/shared/api';
+import type { CollaborationResource } from '@keeco/shared/api/types/collaborationResources';
 export const savedResource: CollaborationResource = {
   id: 'resource-1',
   collaborationId: 'collab-1',

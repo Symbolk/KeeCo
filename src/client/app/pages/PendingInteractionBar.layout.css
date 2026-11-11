@@ -1,0 +1,10 @@
+/* Layout rules owned by this view; control appearance stays in shared components. */
+
+.agent-pending-interaction-bar > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  min-height: 44px;
+}

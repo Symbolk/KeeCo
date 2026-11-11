@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/shells/AppWorkspaceAlignment.css';
+@import '../../components/advanced/styles/compatibility/AppWorkspaceAlignment.css';
 /* Final app workspace alignment: carry the Market layout rules into core pages. */
 .self-theme .market-page .market-featured-agent-entry {
   display: grid;

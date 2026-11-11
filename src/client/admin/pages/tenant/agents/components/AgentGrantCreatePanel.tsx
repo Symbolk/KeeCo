@@ -4,8 +4,13 @@ import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Select, Space, Typography } from '@keeco/components/basic';
 import { useState } from 'react';
-import type { Agent, AgentVisibilityScope } from '@keeco/shared/api';
-import { useAgentReleaseCatalog, useCreateAgentGrant, useUsers } from '@keeco/shared/hooks';
+import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
+import type { AgentVisibilityScope } from '@keeco/shared/api';
+import {
+  useAgentReleaseCatalog,
+  useCreateAgentGrant
+} from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { useUsers } from '@keeco/shared/hooks';
 import { VISIBILITY_SCOPE_OPTIONS } from './sandboxManifestConstants';
 
 interface GrantValues {

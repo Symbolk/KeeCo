@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Button, Checkbox, InputNumber, Modal, Segmented, Select } from '@keeco/components/basic';
-import type { OfficeInspectResult } from '@keeco/shared/api/office';
+import type { OfficeInspectResult } from '@keeco/shared/api/types/office';
 import './OfficeWordPageSettings.css';
 
 type Layout = OfficeInspectResult['pageLayout'];

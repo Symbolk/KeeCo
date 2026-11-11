@@ -1,4 +1,4 @@
-import type { OfficeCommand } from '@keeco/shared/api/office';
+import type { OfficeCommand } from '@keeco/shared/api/types/office';
 import { officeTextPatch } from './officeTextEdit';
 
 /** The textarea API normalizes CRLF/CR to LF. Keep a scalar-boundary map back

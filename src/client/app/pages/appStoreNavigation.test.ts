@@ -7,7 +7,7 @@ import {
   storeCategory,
   storeHref
 } from './appStoreNavigation';
-import { isMarketFocusedSurfacePath } from './marketRoutes';
+import { isMarketFocusedSurfacePath } from '../../shared/menu/marketRoutes';
 
 describe('unified app-store navigation', () => {
   it('defaults to built-in apps and keeps only the three application categories', () => {

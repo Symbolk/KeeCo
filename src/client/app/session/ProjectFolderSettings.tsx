@@ -11,7 +11,7 @@ import {
   chooseProjectFolder,
   updateProjectFolder,
   type LocalFolderSelection
-} from './projectApi';
+} from '@keeco/plugins/builtin/projects/client/projectApi';
 
 export function ProjectFolderSettings({
   project,

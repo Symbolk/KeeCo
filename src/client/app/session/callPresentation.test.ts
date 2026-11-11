@@ -112,6 +112,8 @@ it('shows an unsent superseded model call without implying a result or pending e
 
 it('leaves plan updates to the plan card and names other agent tools', () => {
   expect(callPresentationRole({ tool: 'agent.plan', status: 'succeeded' })).toBe('internal');
+  expect(callPresentationRole({ tool: 'agent.finish', status: 'succeeded' })).toBe('internal');
+  expect(callPresentationRole({ tool: 'agent.finish', status: 'failed' })).toBe('call');
   expect(presentCall({ tool: 'agent.capabilities', status: 'running' }).label).toBe('查看可用能力');
   expect(presentCall({ tool: 'agent.result', status: 'running' }).label).toBe('读取完整结果');
 });

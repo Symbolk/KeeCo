@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ConnectionInteractionView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
-import { UISurfaceProvider } from '@keeco/shared/pluginUI';
+import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 import { createApplicationUI } from '../plugins/runtime';
 import { createSessionApi } from './sessionApi';
 import { useSessionConnectionRequests } from './useSessionConnectionRequests';

@@ -1,5 +1,4 @@
 import {
-  localBrowserOrigin,
   localBrowserAccessPage,
   browserAuthorize,
   browserRevoke,
@@ -25,7 +24,7 @@ export function registerLocalBrowserAccess(
     bootstrapProofs?: { consume(proof: string, purpose: LocalHostProofPurpose): boolean };
   }
 ) {
-  const browserOrigin = localBrowserOrigin(options.origin);
+  const browserOrigin = options.origin;
   const browserHost = new URL(browserOrigin).host;
   let pending: { ticket: string; expires: number } | null = null;
   const connections = new Set<Socket>();

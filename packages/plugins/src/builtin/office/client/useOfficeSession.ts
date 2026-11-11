@@ -6,14 +6,16 @@ import {
   downloadOfficeAttachment,
   fetchOfficeCapabilities,
   invokeOffice,
-  listOfficeProposals,
-  isSourceDocumentFormat,
+  listOfficeProposals
+} from '@keeco/plugins/builtin/office/client/api/office';
+import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
+import {
   type OfficeCapabilities,
   type OfficeCommand,
   type OfficeDocument,
   type OfficeOperation,
   type OfficeProposalSummary
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 import { useEditorDraft } from './editorDraftStorage';
 import { pptTextCommands } from './officeTextEdit';
 import { officeFailureMessage } from './officeFailureMessage';

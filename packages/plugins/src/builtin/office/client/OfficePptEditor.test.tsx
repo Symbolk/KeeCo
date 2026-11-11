@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
-import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/office';
+import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/types/office';
 import { OfficePptEditor } from './OfficePptEditor';
 import { insertSlideLayoutIds } from './OfficePptAdvancedTools';
 import { OfficeViewActive } from './officeViewState';

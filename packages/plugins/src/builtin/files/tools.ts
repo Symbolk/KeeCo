@@ -27,9 +27,9 @@ export function fileBuiltinTools(
       sideEffect: 'none' as const,
       schema: z.object({
         parentId: z.string().optional(),
-        query: z.string().default(''),
-        type: z.enum(['all', 'document', 'attachment']).default('all'),
-        offset: z.number().int().min(0).default(0)
+        query: z.string().optional(),
+        type: z.enum(['all', 'document', 'attachment']).optional(),
+        offset: z.number().int().min(0).optional()
       })
     },
     {

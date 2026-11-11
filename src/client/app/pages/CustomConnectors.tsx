@@ -5,10 +5,13 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { ApiError } from '../../shared/api/errors';
 import { createClientIdempotencyKey } from '../../shared/api/idempotency';
-import type { ProviderCatalogEntry } from '../../features/connections/connectionAttempt';
+import type { ProviderCatalogEntry } from '@keeco/plugins/builtin/connections/client/connectionAttempt';
 import { StandardPluginManagement } from './StandardPluginManagement';
-import { GenericConnectionDialog } from '../../features/connections/GenericConnectionDialog';
-import { connectionScopes, connectionScopeTitles } from '../../features/connections/connectionRows';
+import { GenericConnectionDialog } from '@keeco/plugins/builtin/connections/client/GenericConnectionDialog';
+import {
+  connectionScopes,
+  connectionScopeTitles
+} from '@keeco/plugins/builtin/connections/client/connectionRows';
 import './CustomConnectors.css';
 
 type Connector = {

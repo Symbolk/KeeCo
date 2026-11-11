@@ -1,0 +1,12 @@
+/* Existing control appearance retained for compatibility. */
+
+.devices-tabs button {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 40px;
+}
+.devices-tabs button span {
+  font-size: 11px;
+  color: var(--app-muted, #64748b);
+}

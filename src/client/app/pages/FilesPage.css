@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/FilesPage.css';
+@import '../../components/advanced/styles/compatibility/FilesPage.css';
 .files-page {
   width: 100%;
   height: 100%;

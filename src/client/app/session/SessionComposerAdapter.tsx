@@ -21,16 +21,16 @@ import { ExternalAgentAccessDialog } from '../permissions/ExternalAgentAccessDia
 import { loadNativeAgentCatalog } from '../permissions/nativeAgentCatalog';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { useModelSetupPrompt } from '../onboarding/useModelSetupPrompt';
-import { VoiceInputSettings } from '../shells/VoiceInputSettings';
-import { useExternalAgents } from '../../shared/hooks/useExternalAgents';
+import { VoiceInputSettings } from '@keeco/plugins/builtin/speech/client/VoiceInputSettings';
+import { useExternalAgents } from '@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents';
 import type { RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
+import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { isPdfSourceRange } from '@keeco/plugins/builtin/office/client/officeAgentContext';
-import { sameOfficeSelection } from '../../shared/api/office';
+import { sameOfficeSelection } from '@keeco/plugins/builtin/office/client/api/office';
 import {
   useOfficePreview,
   OfficeConversationReview
@@ -51,7 +51,7 @@ import type { JSX, ReactNode } from 'react';
 import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
-import { getProject } from './projectApi';
+import { getProject } from '@keeco/plugins/builtin/projects/client/projectApi';
 import {
   captureSessionDraft,
   sessionDraftHasContent,
@@ -67,7 +67,7 @@ import { Crosshair, FileText, Sparkles, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import { useNavigate } from 'react-router-dom';
-import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
+import { KnowledgeSourcePicker } from '@keeco/plugins/builtin/knowledge/client/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
@@ -100,8 +100,10 @@ import {
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveModelParameterProfile } from '@keeco/shared/modelParameters';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
-import { useAgentCatalog, useRuntimeModes, useSelfExecutionModels } from '@keeco/shared/hooks';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
+import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { useRuntimeModes, useSelfExecutionModels } from '@keeco/shared/hooks';
 import { useSessionSkills } from './useSessionSkills';
 import { resolveSessionSkillSelections, installedSkillSelections } from './sessionSkillCatalog';
 import { selectedRuntimeMode } from '@keeco/shared/api';

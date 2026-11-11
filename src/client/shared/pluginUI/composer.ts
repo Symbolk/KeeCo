@@ -1,3 +1,4 @@
+import type { ModelProtocol, ModelProtocolCapability } from '@keeco/shared/api/types';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -19,4 +20,23 @@ export interface SessionComposerContribution {
   onModelChange?: (modelId: string | undefined) => void;
   /** Non-blocking persistence. The contribution owns failure display and recovery. */
   onSubmitBackground?: () => void | Promise<void>;
+}
+
+export interface AgentInputComposerModelSource {
+  modelOrigin?: import('@keeco/contracts').ModelOrigin;
+  enterpriseProvided?: boolean;
+  personalDirect?: boolean;
+  unavailableReason?: string;
+  nativeProtocols?: readonly ModelProtocol[];
+  modelCatalogId?: string;
+  modelId: string;
+  displayName?: string;
+  upstreamModelId?: string;
+  modelVendor?: string;
+  providerName?: string;
+  providerId?: string;
+  providerKey?: string;
+  providerKind?: string;
+  baseUrl?: string;
+  protocolCapabilities?: Partial<Record<ModelProtocol, ModelProtocolCapability>>;
 }

@@ -1,12 +1,13 @@
 import { cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { OfficeWordTable } from '@keeco/components/advanced/OfficeWordTable';
-import { OfficeWordText } from '@keeco/components/advanced/OfficeWordText';
+import { OfficeWordTable } from './OfficeWordTable';
+import { OfficeWordText } from './OfficeWordText';
 import { OfficeWordImage } from './OfficeWordImage';
-import { invokeOffice, type DocxBlock, type OfficeDocument } from '@keeco/shared/api/office';
+import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { type DocxBlock, type OfficeDocument } from '@keeco/shared/api/types/office';
 
-vi.mock('@keeco/shared/api/office', () => ({ invokeOffice: vi.fn() }));
+vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({ invokeOffice: vi.fn() }));
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal(

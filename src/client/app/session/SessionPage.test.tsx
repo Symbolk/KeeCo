@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { writeWorkspaceLayout } from '../workspace/workspaceTabStorage';
-import * as officeApi from '../../shared/api/office';
+import * as officeApi from '@keeco/plugins/builtin/office/client/api/office';
 import * as platformApi from '../../shared/api';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
@@ -74,9 +74,13 @@ vi.mock('../../shared/hooks/useCompactViewport', () => ({
   useCompactViewport: () => mocks.compact
 }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ user: { id: 'owner' }, status: 'authenticated' }),
-  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+  useAuth: () => ({ user: { id: 'owner' }, status: 'authenticated' })
 }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
+});
+
 vi.mock('@keeco/components/advanced/DesktopWindowContext', () => ({
   useDesktopWindow: () => null
 }));

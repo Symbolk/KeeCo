@@ -43,8 +43,8 @@ export default tseslint.config(
       'runtime/mobile-auth-build/**',
       // The client workspace and docs site lint with their own pinned toolchain.
       'src/client/**',
-      // Office browser code uses the client lint command and React toolchain.
-      'packages/plugins/src/builtin/office/client/**',
+      // Plugin browser code uses the client lint command and React toolchain.
+      'packages/plugins/src/builtin/**/client/**',
       'docs/site/**',
       // Restored Docusaurus sources retain their JSX/CommonJS build toolchain.
       'src/documentation/**',
@@ -63,7 +63,10 @@ export default tseslint.config(
       'docs/灵玑/**',
       'docs/reviews/**',
       'docs/sucai/**',
-      'docs/handoffs/**'
+      'docs/handoffs/**',
+      // External project material dropped for reference (runtime study and
+      // MCP compiler sources) — reference artifacts, never product code.
+      'docs/klein/**'
     ]
   },
   js.configs.recommended,

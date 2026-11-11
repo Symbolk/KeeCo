@@ -3,7 +3,7 @@ import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { runtimePluginsApi, type RuntimePluginView } from '@keeco/shared/api/runtimePlugins';
 import { useAuth } from '@keeco/shared/auth';
-import { ManagementCredentialBoundary } from '@keeco/shared/auth/ManagementCredentialBoundary';
+import { ManagementCredentialBoundary } from '@keeco/components/advanced/auth/ManagementCredentialBoundary';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';

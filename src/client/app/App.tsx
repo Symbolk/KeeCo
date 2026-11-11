@@ -1,4 +1,4 @@
-import { useTodoNotificationNavigation } from './todos/useTodoNotificationNavigation';
+import { useTodoNotificationNavigation } from '@keeco/plugins/builtin/personal-todos/client/useTodoNotificationNavigation';
 import {
   readStoredCustomThemeColor,
   customThemePreferenceChanged,
@@ -7,7 +7,7 @@ import {
 import { MeetingRuntimeProvider } from './session/MeetingRuntime';
 import { enUS, zhCN } from '@keeco/components/basic/locales';
 import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
-import { AuthChallengeProvider } from '@keeco/shared/auth/core';
+import { AuthChallengeProvider } from '@keeco/components/advanced/auth/AuthChallenge';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import {
   applyThemeToDocument,

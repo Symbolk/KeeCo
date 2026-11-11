@@ -1,5 +1,5 @@
 import type { CollaborationRunView } from '@keeco/shared/api';
-import { messageContainsAskHumanHelp } from '@keeco/features/agent';
+import { messageContainsAskHumanHelp } from '@keeco/plugins/builtin/sessions/client';
 
 const PLATFORM_NOTICES = new Set([
   '执行计划数据无效，本轮已安全停止',

@@ -5,9 +5,10 @@ import { Link, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { Settings, Plus } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useSharedSessionLayout } from '../session/SessionLayout';
-import { hasManagementSurface } from '../../shared/auth/productSurface';
+import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { workspaceEntriesForHost } from './workspaceNavEntries';
 

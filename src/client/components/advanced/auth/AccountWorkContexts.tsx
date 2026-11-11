@@ -1,0 +1,73 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Building2, Users } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Button } from '@keeco/components/basic/index';
+import { useQuery } from '@tanstack/react-query';
+import { authApi } from '@keeco/shared/api/endpoints';
+import { useAuth } from '@keeco/shared/auth/useCurrentUser';
+
+import '@keeco/components/advanced/auth/AccountWorkContexts.css';
+const stateLabels = { active: '已加入', invited: '待加入', suspended: '已暂停', left: '已退出' };
+
+/** Display only memberships owned by the authenticated account. */
+export function AccountWorkContexts({ action }: { action?: ReactNode } = {}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  const { user } = useAuth();
+  const contexts = useQuery({
+    queryKey: ['auth', 'workContexts', user?.id],
+    queryFn: authApi.workContexts,
+    enabled: Boolean(user),
+    retry: false
+  });
+  return (
+    <section
+      className="settings-detail-section account-work-contexts"
+      aria-label={interfaceCopy('企业与团队')}
+    >
+      <div className="settings-detail-heading">
+        <h2>{interfaceCopy('企业与团队')}</h2>
+        {action}
+      </div>
+      {contexts.isLoading ? (
+        <p className="settings-detail-help" role="status">
+          {interfaceCopy('正在读取企业与团队…')}
+        </p>
+      ) : null}
+      {contexts.isError ? (
+        <p className="settings-detail-help" role="alert">
+          {interfaceCopy('企业与团队读取失败。')}
+          <Button type="text" onClick={() => void contexts.refetch()}>
+            {interfaceCopy('重试')}
+          </Button>
+        </p>
+      ) : null}
+      {!contexts.isError &&
+        contexts.data?.contexts
+          .filter((context) => context.kind === 'organization' || context.kind === 'team')
+          .map((context) => (
+            <div className="account-membership-row" key={context.id}>
+              {context.kind === 'team' ? (
+                <Users size={22} aria-hidden />
+              ) : (
+                <Building2 size={22} aria-hidden />
+              )}
+              <div className="account-membership-name">
+                <strong>{context.name}</strong>
+                {context.teams?.length ? (
+                  <small>{context.teams.map((team) => team.name).join('、')}</small>
+                ) : null}
+              </div>
+              <span className="settings-status">{interfaceCopy(stateLabels[context.state])}</span>
+            </div>
+          ))}
+      {!contexts.isError &&
+      contexts.data &&
+      !contexts.data.contexts.some(
+        (context) => context.kind === 'organization' || context.kind === 'team'
+      ) ? (
+        <p>{interfaceCopy('尚未加入企业或团队。')}</p>
+      ) : null}
+    </section>
+  );
+}

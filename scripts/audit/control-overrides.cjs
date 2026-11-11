@@ -1,3 +1,4 @@
+const { clientPluginRoots } = require('../lib/plugin-client-roots.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
@@ -14,13 +15,14 @@ function walk(dir) {
 }
 /** Resolve import aliases before matching CSS, so TextButton/AntSelect cannot bypass the boundary. */
 function findControlOverrides(root, { includeCatalog = true } = {}) {
-  const files = ['app', 'admin', 'features', 'shared'].flatMap((d) => walk(path.join(root, d)));
-  const officeClient = path.join(root, '../../packages/plugins/src/builtin/office/client');
-  if (fs.existsSync(officeClient)) files.push(...walk(officeClient));
+  const files = ['app', 'admin', 'shared'].flatMap((d) => walk(path.join(root, d)));
+  for (const dir of clientPluginRoots(root)) files.push(...walk(path.join(root, dir)));
   // Compatibility styles moved into the library are not allowed to override
   // the basic controls either; changing a file's owner is not a UI migration.
-  const presets = path.join(root, 'components/advanced/styles/presets');
-  if (fs.existsSync(presets)) files.push(...walk(presets));
+  for (const directory of ['presets', 'compatibility']) {
+    const styles = path.join(root, 'components/advanced/styles', directory);
+    if (fs.existsSync(styles)) files.push(...walk(styles));
+  }
   // Public root classes support host layout only, even when supplied by the provider
   // rather than a JSX className. Appearance still belongs to the shared control.
   const classes = new Set([

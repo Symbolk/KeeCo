@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { FileOpenProvider, fileEntryKey } from './FileOpenContext';
+import { FileOpenProvider, fileEntryKey } from '../../shared/pluginUI/fileNavigation';
 import { filePreviewPresentation } from './FilePreviewContent';
 import { PersonalFilesBrowser } from './PersonalFilesBrowser';
 import type { FileEntry } from './FileEntries';

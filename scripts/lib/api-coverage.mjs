@@ -1,3 +1,4 @@
+import pluginClientPaths from './plugin-client-roots.cjs';
 // Machine-readable frontend API contract ledger: discovery, build, validate.
 //
 // The ledger (docs/migration/api-coverage.json) is regenerated from read-only
@@ -52,7 +53,6 @@ const FRONTEND_TREES = [
   'src/client/shared',
   'src/client/features',
   'src/client/components',
-  'packages/plugins/src/builtin/office/client',
   'src/client/app',
   'src/client/admin'
 ];
@@ -532,7 +532,7 @@ export async function discoverFrontend(root) {
   const callSites = [];
   const literals = [];
   const unresolved = [];
-  for (const tree of FRONTEND_TREES) {
+  for (const tree of [...FRONTEND_TREES, ...pluginClientPaths.pluginClientRoots(root)]) {
     let files;
     try {
       files = await walkFiles(join(root, tree), { skipDirs: ['node_modules', 'dist', 'testdata'] });
@@ -1584,7 +1584,14 @@ export function mergeLedger({
   previous,
   seeds = { statusPatterns: [], manualEntries: [] }
 }) {
-  const previousByKey = new Map((previous?.entries ?? []).map((entry) => [entry.key, entry]));
+  // A relocated client can make a formerly manual endpoint discoverable.
+  // Promote its annotations into the discovered entry instead of retaining
+  // a second manual record with the same identity.
+  const previousByKey = new Map(
+    [...seeds.manualEntries, ...(previous?.entries ?? []), ...(previous?.manualEntries ?? [])].map(
+      (entry) => [entry.key, entry]
+    )
+  );
   const entries = fresh.entries.map((entry) => {
     const old = previousByKey.get(entry.key);
     const seed = seeds.statusPatterns.find((pattern) => pattern.match(entry));
@@ -1620,7 +1627,7 @@ export function mergeLedger({
           (gap) => !/^node registers [A-Z/]+ but frontend uses [A-Z]+$/.test(gap)
         )
       ]);
-      notes = old.notes ?? notes;
+      notes = old.notes ?? old.note ?? notes;
       reviewOverrides = old.reviewOverrides ?? null;
       evidence = [
         ...entry.evidence,
@@ -1668,7 +1675,8 @@ export function mergeLedger({
       evidence,
       reviewOverrides,
       unsupportedDecision: old?.unsupportedDecision ?? null,
-      queryTemplate
+      queryTemplate,
+      ...(old?.origin ? { origin: old.origin, note: old.note } : {})
     };
   });
 
@@ -1683,9 +1691,9 @@ export function mergeLedger({
       reason: 'not discovered anymore; confirm removal or move to manualEntries'
     }));
 
-  let manualEntries = (previous?.manualEntries ?? []).slice();
+  let manualEntries = (previous?.manualEntries ?? []).filter((entry) => !freshKeys.has(entry.key));
   for (const seed of seeds.manualEntries) {
-    if (!manualEntries.some((entry) => entry.key === seed.key))
+    if (!freshKeys.has(seed.key) && !manualEntries.some((entry) => entry.key === seed.key))
       manualEntries = [...manualEntries, seed];
   }
 
@@ -1693,7 +1701,7 @@ export function mergeLedger({
     ledgerVersion: LEDGER_VERSION,
     updatedAt: new Date().toISOString(),
     source: {
-      frontendScan: FRONTEND_TREES,
+      frontendScan: [...FRONTEND_TREES, 'packages/plugins/src/builtin/**/client'],
       nodeScan: NODE_TREE,
       testScan: TEST_TREE,
       legacyBackendSource: {

@@ -6,7 +6,7 @@ import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Select as AntSelect, Popover } from '@keeco/components/basic';
 import { Check, Pipette } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { OfficeCommand, OfficeThemeInfo } from '@keeco/shared/api/office';
+import type { OfficeCommand, OfficeThemeInfo } from '@keeco/shared/api/types/office';
 
 export const OFFICE_THEME_EA_FONTS = ['微软雅黑', '宋体', '黑体', '楷体', '仿宋', '思源黑体'];
 export const OFFICE_THEME_LATIN_FONTS = [

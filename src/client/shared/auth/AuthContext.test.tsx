@@ -7,7 +7,7 @@ import { ApiError } from '../api/errors';
 import { setClientApp } from '../api/clientApp';
 import { clearSessionHint, markSessionAbsent, markSessionPresent } from '../api/session';
 import { queryKeys } from '../hooks/queryKeys';
-import { AuthProvider } from './AuthContext';
+import { AuthProvider } from '@keeco/components/advanced/auth/AuthProvider';
 import { useAuth } from './useCurrentUser';
 
 function AuthStateProbe() {

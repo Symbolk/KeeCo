@@ -1,3 +1,11 @@
+import {
+  createPgSkillHubCredentialWriter,
+  createPgSkillHubCredentialReader
+} from './storage/skill-hub-credentials-pg.js';
+import {
+  createPgChannelBindingUserReader,
+  createPgChannelBindingAuditWriter
+} from './storage/channel-binding-pg.js';
 import { selectApplicationStorage } from '@keeco/config';
 import { desktopDownloadRoot, downloadPublisherPath } from '@keeco/contracts/download-publisher';
 import { InternalTodos } from '@keeco/plugins/builtin/personal-todos';
@@ -574,7 +582,6 @@ import {
   PgSkillStore,
   SkillHubAcquisitionService,
   SkillHubClient,
-  SkillHubError,
   SkillImportService,
   SkillPublicationService,
   SkillService,
@@ -2732,45 +2739,7 @@ async function buildAppCore(
     { client: SkillHubClient; acquisitions: SkillHubAcquisitionService }
   >();
   const skillHubCredentialWriter =
-    pool && secretsBox
-      ? {
-          save: async (tenantId: string, sourceKey: string, apiKey: string) => {
-            await pool!.query(
-              `INSERT INTO skill_hub_source_credentials (tenant_id, source_key, credential_ref)
-                 VALUES ($1, $2, $3)
-               ON CONFLICT (tenant_id, source_key)
-                 DO UPDATE SET credential_ref = EXCLUDED.credential_ref, updated_at = now()`,
-              [tenantId, sourceKey, secretsBox!.encrypt(apiKey)]
-            );
-          },
-          remove: async (tenantId: string, sourceKey: string) => {
-            const result = await pool!.query(
-              'DELETE FROM skill_hub_source_credentials WHERE tenant_id = $1 AND source_key = $2',
-              [tenantId, sourceKey]
-            );
-            return (result.rowCount ?? 0) === 1;
-          },
-          preview: async (tenantId: string, sourceKey: string) => {
-            const row = (
-              await pool!.query<{ credential_ref: string }>(
-                'SELECT credential_ref FROM skill_hub_source_credentials WHERE tenant_id = $1 AND source_key = $2',
-                [tenantId, sourceKey]
-              )
-            ).rows[0];
-            if (!row) return null;
-            let plaintext: string;
-            try {
-              plaintext = secretsBox!.decrypt(row.credential_ref);
-            } catch {
-              return '***';
-            }
-            const runes = [...plaintext];
-            return runes.length <= 4
-              ? '*'.repeat(runes.length)
-              : `${runes.slice(0, 2).join('')}***${runes.slice(-2).join('')}`;
-          }
-        }
-      : null;
+    pool && secretsBox ? createPgSkillHubCredentialWriter(pool, secretsBox) : null;
   const skillHubFor = (
     tenantId: string
   ): { client: SkillHubClient; acquisitions: SkillHubAcquisitionService } | null => {
@@ -2779,24 +2748,7 @@ async function buildAppCore(
     if (cached) return cached;
     const client = new SkillHubClient({
       sources: skillHubSources,
-      credentials: {
-        resolveApiKey: async (sourceKey) => {
-          if (!pool) return null;
-          const row = (
-            await pool.query<{ credential_ref: string }>(
-              'SELECT credential_ref FROM skill_hub_source_credentials WHERE tenant_id = $1 AND source_key = $2',
-              [tenantId, sourceKey]
-            )
-          ).rows[0];
-          if (!row) return null;
-          if (!secretsBox)
-            throw new SkillHubError(
-              'hub_credential_unavailable',
-              'A hub credential exists but the secrets master key is not configured.'
-            );
-          return secretsBox.decrypt(row.credential_ref);
-        }
-      }
+      credentials: createPgSkillHubCredentialReader(pool, secretsBox, tenantId)
     });
     const acquisitions = new SkillHubAcquisitionService(
       client,
@@ -3527,61 +3479,12 @@ async function buildAppCore(
             new RedisNamespace(config.redis.keyPrefix)
           ),
           bindings: new PgExternalIdentityBindingRepository(pool),
-          users: {
-            credentialById: async (tenantId, userId) => {
-              const result = await pool.query(
-                `SELECT id, tenant_id, status FROM identity_users WHERE id = $1 AND tenant_id = $2`,
-                [userId, tenantId]
-              );
-              const row = result.rows[0];
-              return row === undefined
-                ? null
-                : {
-                    userId: String(row['id']),
-                    tenantId: String(row['tenant_id']),
-                    status: String(row['status'])
-                  };
-            }
-          },
-          audit: {
-            record: async (entry) => {
-              // Legacy channel binding audit is best-effort and not
-              // transactional with the bind (service audits around the
-              // repository write), so a direct pool insert is faithful.
-              await pool.query(
-                `INSERT INTO identity_audit_log
-                   (tenant_id, actor_user_id, action, resource_type, resource_id, payload, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, now())`,
-                [
-                  entry.tenantId ?? '',
-                  entry.actorUserId ?? '',
-                  entry.action,
-                  entry.resourceType,
-                  entry.resourceId,
-                  JSON.stringify(entry.payload)
-                ]
-              );
-            }
-          }
+          users: createPgChannelBindingUserReader(pool),
+          audit: createPgChannelBindingAuditWriter(pool)
         })
       : null;
-  const channelBindingUserReader = {
-    credentialById: async (tenantId: string, userId: string) => {
-      if (!pool) return null;
-      const result = await pool.query(
-        `SELECT id, tenant_id, status FROM identity_users WHERE id = $1 AND tenant_id = $2`,
-        [userId, tenantId]
-      );
-      const row = result.rows[0];
-      return row === undefined
-        ? null
-        : {
-            userId: String(row['id']),
-            tenantId: String(row['tenant_id']),
-            status: String(row['status'])
-          };
-    }
-  };
+  const channelBindingUserReader = createPgChannelBindingUserReader(pool);
+
   // Identity resolution for admission (P01 batch 42 + enterprise batch 44):
   // channel-only providers resolve through the durable binding; enterprise
   // providers (feishu/wecom/dingtalk) resolve through the enabled-provider

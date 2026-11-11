@@ -1,7 +1,4 @@
-import {
-  localBrowserOrigin,
-  type LocalHostProofPurpose
-} from '@keeco/contracts/local-browser-access';
+import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SqliteLocalOwnerStore } from '@keeco/identity';
@@ -61,8 +58,6 @@ export function registerLocalHostAuth(
     )
       throw new Error('Local origin aliases must be explicit loopback origins');
   }
-  // Only the reserved hostname for this exact listener is also admissible.
-  if (options.bootstrapProofs) origins.push(new URL(localBrowserOrigin(options.origin)));
   const callbacks = (options.callbackOrigins ?? []).map((item) => ({
     ...item,
     url: new URL(item.origin)

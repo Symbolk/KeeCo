@@ -1,3 +1,5 @@
+import { SpeechServicesContext } from '@keeco/shared/pluginUI/speech';
+import { speechServices } from '@keeco/plugins/builtin/speech/client/services';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { Context, type Fiber, type Plugin } from '@keeco/cordis';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
@@ -8,13 +10,13 @@ import { useAuth } from '@keeco/shared/auth';
 import {
   UISurfaceRegistry,
   UISurfaceProvider,
-  PluginSurface,
   RegistryContext,
   UIAvailabilityContext,
   type SurfaceProps
-} from '@keeco/shared/pluginUI';
+} from '@keeco/shared/pluginUI/index';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { createMemoryUIPlugin } from '@keeco/plugins/builtin/memory/client';
-import { createAutomationUIPlugin } from '@keeco/automation/client';
+import { createAutomationUIPlugin } from '@keeco/plugins/builtin/automation/client';
 import { createModelRoutingUIPlugin } from '@keeco/plugins/builtin/model-routing/client';
 import {
   MeetingUIContext,
@@ -25,7 +27,7 @@ import {
   createOfficeUIPlugin,
   OFFICE_UI_VERSIONS
 } from '@keeco/plugins/builtin/office/client/plugin';
-import { createConnectionsUIPlugin } from './connections';
+import { createConnectionsUIPlugin } from '@keeco/plugins/builtin/connections/client';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
@@ -199,11 +201,13 @@ export function ApplicationUIProvider({
   const existing = useContext(RegistryContext);
   if (existing && !synchronize) return <>{children}</>;
   return (
-    <UISurfaceProvider value={current().registry}>
-      <MeetingUIContext.Provider value={current().meetings}>
-        {synchronize ? <SynchronizedUI>{children}</SynchronizedUI> : children}
-      </MeetingUIContext.Provider>
-    </UISurfaceProvider>
+    <SpeechServicesContext.Provider value={speechServices}>
+      <UISurfaceProvider value={current().registry}>
+        <MeetingUIContext.Provider value={current().meetings}>
+          {synchronize ? <SynchronizedUI>{children}</SynchronizedUI> : children}
+        </MeetingUIContext.Provider>
+      </UISurfaceProvider>
+    </SpeechServicesContext.Provider>
   );
 }
 export function ApplicationSurface(props: SurfaceProps & { slot: string; id: string }) {

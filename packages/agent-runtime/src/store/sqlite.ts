@@ -629,6 +629,26 @@ export class SqliteRunStore implements RunStore {
           ]
         : [];
       const childBudget = input.bindingSource?.childBudget;
+      if (
+        input.bindingSource &&
+        admission &&
+        admission.role !== 'child' &&
+        input.sessionContext?.continuationRunId === input.bindingSource.runId
+      )
+        bindingSourceGuard.push({
+          sql: `SELECT 1 FROM agent_runs WHERE id=? AND tenant_id=? AND workspace_id=?
+          AND session_id=? AND parent_run_id IS NULL AND status IN ('running','succeeded')
+          AND session_stop_epoch=?`,
+          params: [
+            input.bindingSource.runId,
+            input.tenantId,
+            input.workspaceId,
+            admission.sessionId,
+            admission.stopEpoch
+          ],
+          expectRows: 1,
+          beforeCommit: true
+        });
       if (childBudget) {
         bindingSourceGuard.push(...(await this.retainedChildSessionGuards(input)));
         bindingSourceGuard.push({

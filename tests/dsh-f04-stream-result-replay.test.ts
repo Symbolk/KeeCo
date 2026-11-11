@@ -52,12 +52,14 @@ type ClientScript =
 class ScriptedStreamClient implements ModelClient {
   readonly id = 'f04-stream';
   readonly calls: ModelGenerateRequest[] = [];
+  waitBeforeResponse: Promise<void> | undefined;
   script: ClientScript = { kind: 'stream', deltas: [], response: { content: '', toolCalls: [] } };
   constructor(private readonly trace: string[]) {}
   async generate(request: ModelGenerateRequest): Promise<ModelResponse> {
     this.calls.push(request);
     this.trace.push('provider');
     for (const delta of this.script.deltas) request.onDelta?.(delta);
+    if (this.waitBeforeResponse) await this.waitBeforeResponse;
     if (this.script.kind === 'fail') throw new Error(this.script.error);
     if (this.script.kind === 'await-abort') {
       await new Promise<void>((resolve) => {
@@ -78,7 +80,13 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
   const ledger = new MemoryRunLedger({ table });
   const client = new ScriptedStreamClient(ledger.events);
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'f04-owner' });
-  const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
+  const previews: Parameters<import('@keeco/execution-plane').SessionPreviewPort['publish']>[0][] =
+    [];
+  const orchestrator = new AgentRunOrchestrator({
+    bootstrap,
+    ledger,
+    preview: { publish: (frame) => previews.push(frame) }
+  });
   const backends: MemorySessionPersistence[] = [];
   let generation!: HarnessGeneration;
   /** Toggled by the violation cases; inert (false) for every other test. */
@@ -149,6 +157,78 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
       )
       .map((chunk) => (chunk.block as { text: string }).text)
       .join('');
+
+  it('streams only the final answer summary onto the eventual tool-message identity', async () => {
+    const suffix = 'finish-preview';
+    await bridgeRun(suffix);
+    previews.length = 0;
+    const first = '{"status":"blocked","summary":"第一段\\n';
+    const second = '第二段","completedStepIndexes":[0]}';
+    client.script = {
+      kind: 'stream',
+      deltas: [
+        { toolCall: { index: 0, id: 'final-answer', name: 'agent.finish', arguments: first } },
+        { toolCall: { index: 0, arguments: second } }
+      ],
+      response: {
+        content: null,
+        toolCalls: [{ id: 'final-answer', name: 'agent.finish', arguments: first + second }]
+      }
+    };
+    let release!: () => void;
+    client.waitBeforeResponse = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = collect(streamOptions(suffix));
+    try {
+      await until(() => previews.some((frame) => frame.contentKind === 'text'));
+      expect(client.calls.at(-1)?.streamToolArguments).toBe(true);
+      expect(rowOf(suffix, dispatchCallId(streamOptions(suffix)))?.receipt).toBeFalsy();
+    } finally {
+      release();
+      client.waitBeforeResponse = undefined;
+    }
+    const result = await pending;
+    expect(result.error).toBeUndefined();
+    const messages = previews.filter((frame) => frame.contentKind === 'text');
+    expect(messages.length).toBeGreaterThan(1);
+    expect(messages.map((frame) => frame.delta).join('')).toBe('第一段\n第二段');
+    expect(messages[0]).toMatchObject({
+      itemId: `message:run-f04${suffix}:tool:final-answer`,
+      anchorItemId: `native-call:run-f04${suffix}:tool:final-answer`,
+      chunkIndex: 0
+    });
+    expect(messages.at(-1)?.chunkIndex).toBe(messages.length - 1);
+  });
+
+  it('retracts a final answer preview when its model response fails before confirmation', async () => {
+    const suffix = 'finish-interrupted';
+    await bridgeRun(suffix);
+    previews.length = 0;
+    client.script = {
+      kind: 'fail',
+      deltas: [
+        {
+          toolCall: {
+            index: 0,
+            id: 'incomplete',
+            name: 'agent.finish',
+            arguments: '{"summary":"未确认的正文'
+          }
+        }
+      ],
+      error: 'fixture interruption'
+    };
+    const result = await collect(streamOptions(suffix));
+    expect(result.error).toBeDefined();
+    const messages = previews.filter((frame) => frame.contentKind === 'text');
+    expect(messages[0]?.delta).toBe('未确认的正文');
+    expect(messages.at(-1)).toMatchObject({ delta: '', chunkIndex: 0 });
+    expect(messages.at(-1)?.streamEpoch).not.toBe(messages[0]?.streamEpoch);
+    expect(ledger.correlationsOf(`run-f04${suffix}`).some((call) => call.kind === 'tool')).toBe(
+      false
+    );
+  });
 
   beforeAll(async () => {
     generation = await bootstrap.mount({

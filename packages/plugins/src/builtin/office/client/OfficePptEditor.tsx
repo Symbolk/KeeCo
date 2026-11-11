@@ -37,7 +37,9 @@ import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
   sameOfficeSelection,
-  sameOfficeSelectionLocation,
+  sameOfficeSelectionLocation
+} from '@keeco/plugins/builtin/office/client/api/office';
+import {
   type OfficeCommand,
   type OfficeElement,
   type OfficeModificationAnnotation,
@@ -46,7 +48,7 @@ import {
   type OfficeSelection,
   type OfficeSlide,
   type OfficeThemeInfo
-} from '@keeco/shared/api/office';
+} from '@keeco/shared/api/types/office';
 import { OfficeChartComposer } from './OfficeChartComposer';
 import { OfficePptTextBoxTools } from './OfficePptInsertMenus';
 import { OfficePptFontTools } from './OfficePptFontTools';

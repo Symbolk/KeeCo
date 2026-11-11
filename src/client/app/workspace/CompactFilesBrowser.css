@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/workspace/CompactFilesBrowser.css';
+@import '../../components/advanced/styles/compatibility/CompactFilesBrowser.css';
 .os-files .compact-files-toolbar {
   gap: 6px;
   box-sizing: border-box;

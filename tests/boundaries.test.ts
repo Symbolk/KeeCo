@@ -37,6 +37,60 @@ async function rendered(root: string): Promise<string[]> {
 }
 
 describe('shared browser exports and host configuration', () => {
+  it.each([
+    "import { Control } from '../components/Control';",
+    "export { Control } from '../components/Control';",
+    "import type { ControlProps } from '../components/Control';"
+  ])('keeps shared infrastructure independent of components: %s', async (source) => {
+    const root = await fixture('shared-component-owner', {
+      'src/client/shared/view.ts': source,
+      'src/client/components/Control.ts':
+        'export const Control = () => null; export type ControlProps = {};'
+    });
+    expect(
+      (await rendered(root)).some((line) => line.includes('shared-component-dependency'))
+    ).toBe(true);
+  });
+  it('rejects recreating retired implementations or forwarding modules', async () => {
+    const root = await fixture('retired-client-owner', {
+      'scripts/client-ownership.json': JSON.stringify({
+        retiredPaths: {
+          'src/client/app/Office.ts': 'packages/plugins/src/builtin/office/client/Office.ts'
+        }
+      }),
+      'src/client/app/Office.ts': 'export const Office = () => null;',
+      'packages/plugins/src/builtin/office/client/Office.ts': 'export const Office = () => null;'
+    });
+    expect((await rendered(root)).some((line) => line.includes('client-owner-location'))).toBe(
+      true
+    );
+  });
+  it.each([
+    "import type { Model } from '../../../packages/plugins/src/builtin/example/client/model';",
+    "export { Model } from '../../../packages/plugins/src/builtin/example/client/model';"
+  ])('keeps shared infrastructure independent of plugin business: %s', async (source) => {
+    const root = await fixture('shared-plugin-owner', {
+      'src/client/shared/model.ts': source,
+      'packages/plugins/src/builtin/example/client/model.ts': 'export class Model {}'
+    });
+    expect((await rendered(root)).some((line) => line.includes('shared-plugin-business'))).toBe(
+      true
+    );
+  });
+  it.each(['agent', 'authoring', 'connections', 'office'])(
+    'keeps migrated %s implementations with their plugin owner',
+    async (domain) => {
+      const root = await fixture('plugin-client-owner', {
+        [`src/client/features/${domain}/View.ts`]: 'export const View = () => null;',
+        'src/client/app/plugins/catalog/Catalog.ts': 'export const Catalog = () => null;'
+      });
+      const violations = (await rendered(root)).filter((line) =>
+        line.includes('plugin-client-owner')
+      );
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain(`features/${domain}/View.ts`);
+    }
+  );
   it('checks standalone feature modules as browser production roots', async () => {
     const root = await fixture('feature-browser-root', {
       'src/client/features/example/unsafe.ts': "import 'node:fs';",
@@ -79,6 +133,40 @@ describe('shared browser exports and host configuration', () => {
       'src/client/app/View.ts': 'export const View = () => null;'
     });
     expect((await rendered(root)).some((line) => line.includes('plugin-browser-page'))).toBe(true);
+  });
+  it.each([
+    "import { View } from '../../features/plugins/View';",
+    "export { View } from '../../features/plugins/View';",
+    "import type { View } from '../../features/plugins/View';"
+  ])('keeps reusable components independent of application features: %s', async (source) => {
+    const root = await fixture('component-feature', {
+      'src/client/components/advanced/Reader.ts': source,
+      'src/client/features/plugins/View.ts': 'export type View = string;'
+    });
+    expect(
+      (await rendered(root)).some((line) => line.includes('component-business-dependency'))
+    ).toBe(true);
+  });
+  it('requires each recorded canonical owner to exist', async () => {
+    const root = await fixture('missing-client-owner', {
+      'scripts/client-ownership.json': JSON.stringify({
+        retiredPaths: {
+          'src/client/app/Office.ts': 'packages/plugins/src/builtin/office/client/Office.ts'
+        }
+      })
+    });
+    expect((await rendered(root)).some((line) => line.includes('client-owner-target'))).toBe(true);
+  });
+  it('keeps general rendering primitives independent of plugin browser entries', async () => {
+    const root = await fixture('component-plugin', {
+      'packages/plugin/package.json': browserManifest('@keeco/plugin'),
+      'packages/plugin/src/client/index.ts': 'export const highlight = () => null;',
+      'src/client/components/advanced/Reader.ts':
+        "import { highlight } from '@keeco/plugin/client';"
+    });
+    expect(
+      (await rendered(root)).some((line) => line.includes('component-business-dependency'))
+    ).toBe(true);
   });
   it('checks explicit browser exports while leaving backend entry points closed', async () => {
     const root = await fixture('browser-exports', {

@@ -122,19 +122,21 @@ try {
       }
     }
   };
-  const spec = await page.evaluate(async () => {
-    const { createRunnableAgentSpec } =
-      await import('/features/authoring/agentWorkflow/model/agentDraftFactory.ts');
-    return createRunnableAgentSpec({
-      key: 'native-i18n',
-      name: 'native-i18n',
-      goal: 'Help with authorized work',
-      sandbox: false,
-      modelId: 'pending-model',
-      modelCatalogId: 'pending-catalog',
-      modelRevisionDigest: `sha256:${'a'.repeat(64)}`
-    });
-  });
+  const spec = await page.evaluate(
+    async (factoryPath) => {
+      const { createRunnableAgentSpec } = await import(factoryPath);
+      return createRunnableAgentSpec({
+        key: 'native-i18n',
+        name: 'native-i18n',
+        goal: 'Help with authorized work',
+        sandbox: false,
+        modelId: 'pending-model',
+        modelCatalogId: 'pending-catalog',
+        modelRevisionDigest: `sha256:${'a'.repeat(64)}`
+      });
+    },
+    `/@fs/${resolve('packages/plugins/src/builtin/authoring/client/agentWorkflow/model/agentDraftFactory.ts')}`
+  );
   spec.conversation = conversation;
   const agent = await api('POST', '/api/v1/agents', {
     name: 'native-i18n',

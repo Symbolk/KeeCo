@@ -29,10 +29,6 @@ export default defineConfig({
         find: '@keeco/components',
         replacement: path.join(import.meta.dirname, 'components/index.ts')
       },
-      {
-        find: /^@keeco\/features\/(.+)$/,
-        replacement: `${path.join(import.meta.dirname, 'features')}/$1`
-      },
       ...sharedAliases,
       { find: /^@keeco\/shared\/(.+)$/, replacement: `${sharedRoot}/$1` },
       { find: '@keeco/shared', replacement: path.join(sharedRoot, 'index.ts') }
@@ -62,8 +58,8 @@ export default defineConfig({
     ],
     include: [
       'apiProxyTarget.test.ts',
-      '{app,admin,features,shared,components}/**/*.test.{ts,tsx}',
-      '../../packages/plugins/src/builtin/office/client/**/*.test.{ts,tsx}'
+      '{app,admin,shared,components}/**/*.test.{ts,tsx}',
+      '../../packages/plugins/src/builtin/**/client/**/*.test.{ts,tsx}'
     ],
     exclude: ['node_modules/**', '**/*.browser.test.ts']
   }

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SessionProjectBreadcrumb } from './SessionProjectBreadcrumb';
 
 const api = vi.hoisted(() => ({ sessions: vi.fn() }));
-vi.mock('./projectApi', () => ({
+vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
   getProject: async () => ({ project: { name: '产品发布' } }),
   listProjectSessions: api.sessions,
   projectHref: (id: string) => '/session?project=' + id

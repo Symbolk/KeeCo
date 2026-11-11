@@ -28,7 +28,8 @@ import type {
   ModelSource,
   ModelSpecView
 } from '../../shared/api';
-import { BrandLogoAvatar, resolveModelProviderLogo } from '../../shared/brandLogos';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { MEDIA_INFERENCE_INTERFACES } from '../../shared/domain/protocolRouteGraph';
 import { formatTokenWindow } from '../../shared/format';
 import {

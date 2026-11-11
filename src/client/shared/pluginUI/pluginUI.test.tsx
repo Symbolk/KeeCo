@@ -1,13 +1,13 @@
 import { Context } from '@keeco/cordis';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import {
-  PluginSurface,
   UISurfaceProvider,
   UISurfaceRegistry,
   useSurfaceSignal,
   type UIContribution
-} from './index';
+} from '@keeco/shared/pluginUI/index';
 const disposers: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   cleanup();

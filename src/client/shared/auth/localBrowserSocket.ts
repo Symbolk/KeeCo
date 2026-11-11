@@ -1,16 +1,18 @@
 import {
   browserGrantCache,
   browserGrantKey,
-  browserProofProtocol,
-  localBrowserOrigin
+  browserProofProtocol
 } from '@keeco/contracts/local-browser-access';
 
 let originProof = '';
 
 export async function loadLocalBrowserGrant() {
   if (!['https:', 'http:'].includes(window.location.protocol)) return;
-  const origin = window.location.origin;
-  if (localBrowserOrigin(origin) !== origin || !('caches' in window)) return;
+  if (
+    !['127.0.0.1', '[::1]', 'localhost'].includes(window.location.hostname) ||
+    !('caches' in window)
+  )
+    return;
   const read = async () => {
     const cache = await caches.open(browserGrantCache);
     originProof = (await (await cache.match(browserGrantKey))?.text()) ?? '';

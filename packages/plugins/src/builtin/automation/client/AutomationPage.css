@@ -1,0 +1,528 @@
+@import '@keeco/components/advanced/styles/compatibility/AutomationPage.css';
+
+.automation-page {
+  --automation-ink: var(--keeco-color-text-body);
+  --automation-muted: var(--keeco-color-text-secondary);
+  --automation-line: color-mix(in srgb, var(--keeco-color-border) 76%, transparent);
+  --automation-soft-line: color-mix(in srgb, var(--keeco-color-border) 48%, transparent);
+  --automation-panel: var(--keeco-color-bg-container);
+  --automation-soft: color-mix(
+    in srgb,
+    var(--keeco-color-bg-container) 92%,
+    var(--keeco-color-text-tertiary)
+  );
+  --automation-accent: var(--keeco-color-primary);
+  min-height: 100%;
+  color: var(--automation-ink);
+  background: var(--keeco-color-bg-layout);
+}
+
+.automation-shell {
+  width: min(100%, calc(1080px + 2 * max(var(--keeco-space-6), 20px)));
+  margin: 0 auto;
+  padding: clamp(32px, 5vh, 56px) max(var(--keeco-space-6), 20px) 56px;
+}
+
+.automation-page-header,
+.automation-header-actions,
+.automation-filter-row,
+.automation-task-open,
+.automation-task-title-row,
+.automation-task-schedule,
+.automation-task-meta,
+.automation-task-actions,
+.automation-suggestion-heading,
+.automation-suggestion-copy > span,
+.automation-suggestion-action,
+.automation-runs-heading,
+.automation-run-row,
+.automation-field-label,
+.automation-frequency-editor,
+.automation-enabled-setting {
+  display: flex;
+  align-items: center;
+}
+
+.automation-suggestion-row {
+  display: flex;
+  align-items: center;
+}
+
+.automation-page-header {
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.automation-header-actions {
+  flex: 0 0 auto;
+  gap: 7px;
+}
+
+.automation-create-option {
+  display: grid;
+  min-height: 48px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+}
+
+.automation-create-option-icon {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--keeco-radius-lg);
+}
+
+.automation-create-option-icon.is-conversation {
+  color: var(--keeco-color-primary);
+  background: color-mix(in srgb, var(--keeco-color-primary) 11%, transparent);
+}
+
+.automation-create-option-icon.is-manual {
+  color: var(--keeco-color-text-secondary);
+  background: color-mix(in srgb, var(--keeco-color-border) 34%, transparent);
+}
+
+.automation-create-option strong {
+  color: var(--keeco-color-text-body);
+  font-size: 13px;
+  font-weight: var(--keeco-weight-strong);
+}
+
+.automation-create-option-badge {
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--keeco-color-primary);
+  background: color-mix(in srgb, var(--keeco-color-primary) 9%, transparent);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
+  line-height: 1.5;
+}
+
+.automation-filter-row {
+  justify-content: space-between;
+  gap: 18px;
+  margin: 16px 0 12px;
+}
+
+.automation-task-list {
+  border-top: 1px solid var(--automation-soft-line);
+}
+
+.automation-task-open {
+  min-width: 0;
+  flex: 1;
+  gap: 13px;
+  align-self: stretch;
+  padding: 15px 4px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.automation-task-open:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--automation-accent) 58%, transparent);
+  outline-offset: -2px;
+}
+
+.automation-task-status-icon {
+  position: relative;
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--automation-line);
+  border-radius: 50%;
+  color: var(--automation-muted);
+  background: var(--automation-panel);
+}
+
+.automation-task-status-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--automation-panel);
+  border-radius: 50%;
+  background: var(--keeco-color-success);
+}
+
+.is-paused .automation-task-status-dot {
+  background: var(--keeco-color-text-tertiary);
+}
+
+.automation-task-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.automation-task-title-row {
+  min-width: 0;
+  gap: 8px;
+}
+
+.automation-task-title-row strong {
+  overflow: hidden;
+  color: var(--automation-ink);
+  font-size: 14px;
+  font-weight: var(--keeco-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.automation-task-schedule {
+  gap: 5px;
+  color: var(--automation-muted);
+  font-size: 12px;
+}
+
+.automation-task-description {
+  overflow: hidden;
+  max-width: 570px;
+  color: color-mix(in srgb, var(--automation-muted) 88%, transparent);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.automation-task-meta {
+  max-width: 220px;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  color: var(--automation-muted);
+  font-size: var(--keeco-font-caption);
+}
+
+.automation-task-meta span {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+}
+
+.automation-task-meta span:last-child {
+  overflow: hidden;
+  max-width: 132px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.automation-task-actions {
+  flex: 0 0 auto;
+  gap: 1px;
+  padding-right: 2px;
+}
+
+.automation-empty-state {
+  display: flex;
+  min-height: 112px;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border-top: 1px solid var(--automation-soft-line);
+  border-bottom: 1px solid var(--automation-soft-line);
+  text-align: left;
+}
+
+.automation-empty-icon {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--keeco-radius-lg);
+  color: var(--automation-muted);
+  background: var(--automation-soft);
+}
+
+.automation-empty-state > div {
+  display: grid;
+  gap: 3px;
+}
+
+.automation-empty-state strong {
+  color: var(--automation-ink);
+  font-size: 13px;
+}
+
+.automation-suggestions {
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid var(--automation-soft-line);
+}
+
+.automation-suggestion-heading,
+.automation-runs-heading {
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 10px;
+}
+
+.automation-suggestion-list {
+  display: grid;
+}
+
+.automation-suggestion-row {
+  min-height: 73px;
+  gap: 13px;
+  text-align: left;
+  transition:
+    padding 160ms ease,
+    background-color 160ms ease;
+}
+
+.automation-suggestion-icon {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--keeco-radius-lg);
+}
+
+.automation-suggestion-icon-blue {
+  color: var(--keeco-color-info);
+  background: color-mix(in srgb, var(--keeco-color-info) 10%, transparent);
+}
+
+.automation-suggestion-icon-violet {
+  color: var(--keeco-color-primary);
+  background: color-mix(in srgb, var(--keeco-color-primary) 10%, transparent);
+}
+
+.automation-suggestion-icon-green {
+  color: var(--keeco-color-success);
+  background: color-mix(in srgb, var(--keeco-color-success) 10%, transparent);
+}
+
+.automation-suggestion-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.automation-suggestion-copy > span {
+  gap: 8px;
+}
+
+.automation-suggestion-copy strong {
+  color: var(--automation-ink);
+  font-size: 13px;
+}
+
+.automation-suggestion-action {
+  flex: 0 0 auto;
+  gap: 5px;
+  color: var(--automation-muted);
+  font-size: 12px;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.automation-suggestion-row:hover .automation-suggestion-action,
+.automation-suggestion-row:focus-visible .automation-suggestion-action {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.automation-runs {
+  margin-top: 16px;
+}
+
+.automation-runs-heading {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--automation-soft-line);
+}
+
+.automation-runs-empty {
+  display: grid;
+  min-height: 350px;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+}
+
+.automation-run-list {
+  display: grid;
+}
+
+.automation-run-row {
+  min-height: 72px;
+  gap: 12px;
+  border-bottom: 1px solid var(--automation-soft-line);
+}
+
+.automation-run-icon {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--automation-muted);
+  background: var(--automation-soft);
+}
+
+.automation-run-row > div {
+  display: grid;
+  min-width: 180px;
+  margin-right: auto;
+  gap: 3px;
+}
+
+.automation-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.automation-field-label {
+  gap: 5px;
+}
+
+.automation-model-only-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -4px 0 18px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--keeco-color-primary) 25%, transparent);
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-text-secondary);
+  background: color-mix(in srgb, var(--keeco-color-primary) 6%, transparent);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.automation-model-only-notice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.automation-form-error {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--keeco-color-error) 22%, transparent);
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-error);
+  background: color-mix(in srgb, var(--keeco-color-error) 7%, transparent);
+  font-size: 13px;
+}
+
+.automation-frequency-editor {
+  min-height: 38px;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: -7px 0 19px;
+}
+
+.automation-enabled-setting {
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 4px;
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.automation-enabled-setting > div {
+  display: grid;
+  gap: 2px;
+}
+
+.automation-enabled-setting strong {
+  font-size: 13px;
+}
+
+.theme-dark .automation-task-status-dot {
+  border-color: var(--keeco-color-bg-container);
+}
+
+@media (max-width: 840px) {
+  .automation-task-meta {
+    display: none;
+  }
+
+  .automation-editor-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .automation-shell {
+    padding: 24px 16px 48px;
+  }
+
+  .automation-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+    margin-bottom: 20px;
+  }
+
+  .automation-header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .automation-filter-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .automation-task-open {
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .automation-task-actions {
+    width: 100%;
+    justify-content: flex-end;
+    margin-top: -10px;
+    padding: 0 4px 8px;
+  }
+
+  .automation-suggestion-heading,
+  .automation-runs-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .automation-suggestion-action {
+    display: none;
+  }
+}
+
+.automation-task-list {
+  gap: 0;
+}
+.automation-visible-count {
+  display: block;
+  margin: 12px 0;
+  font-size: 12px;
+}
+.automation-task-list[data-layout='grid'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 16px;
+  border-top: 0;
+}

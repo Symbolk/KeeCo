@@ -1,4 +1,4 @@
-import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
+import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { useCallback, useContext, useEffect, useRef, type RefObject } from 'react';
 import {
   UNSAFE_DataRouterContext,

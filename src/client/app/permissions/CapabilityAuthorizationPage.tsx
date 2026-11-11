@@ -11,9 +11,9 @@ import {
   CapabilityStatus,
   CapabilityEmpty,
   type CapabilityItem
-} from '@keeco/shared/capabilities/CapabilityDirectory';
+} from '../plugins/capabilities/CapabilityDirectory';
 import './permissions.css';
-import { capabilityCopy } from '@keeco/shared/capabilities/capabilityCopy';
+import { capabilityCopy } from '../plugins/capabilities/capabilityCopy';
 
 interface Context {
   id: string;

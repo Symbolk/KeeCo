@@ -1,8 +1,9 @@
-import { withHostFeature } from '@keeco/shared/host/HostFeatureBoundary';
+import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { readPersonalCompanionRoute } from './personalCompanionApi';
 
 /** Resolve an old bookmark without creating a resident session. */

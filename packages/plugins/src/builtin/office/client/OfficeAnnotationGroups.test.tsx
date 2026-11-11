@@ -3,7 +3,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { OfficeDocumentEditor } from './OfficeDocumentEditor';
 import { OfficePreviewProvider, OfficePreviewSurface, useOfficePreview } from './OfficePreview';
-import type { OfficeModificationAnnotation, OfficeSelection } from '@keeco/shared/api/office';
+import type { OfficeModificationAnnotation, OfficeSelection } from '@keeco/shared/api/types/office';
 
 let editor: ComponentProps<typeof OfficeDocumentEditor>;
 vi.mock('./OfficeDocumentEditor', () => ({

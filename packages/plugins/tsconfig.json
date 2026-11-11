@@ -162,11 +162,6 @@
     "src/builtin/authoring/skill-creator/**",
     "src/builtin/credentials/service/**",
     "src/builtin/connections/service/**",
-    "src/builtin/meeting/client",
-    "src/builtin/meeting-agenda/client",
-    "src/builtin/whiteboard/client",
-    "src/builtin/memory/client",
-    "src/builtin/model-routing/client",
-    "src/builtin/office/client"
+    "src/builtin/**/client"
   ]
 }

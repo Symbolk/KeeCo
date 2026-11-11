@@ -186,6 +186,9 @@ export function callPresentationRole(value: unknown): 'call' | 'skill-context' |
     receipt?.adoption === 'execution_binding' ||
     // The plan card itself shows every plan update; the header shows the title.
     payload?.tool === 'agent.plan' ||
+    // The final reply and task outcome represent this internal acknowledgement.
+    // A failed finalization remains visible for diagnosis and recovery.
+    (payload?.tool === 'agent.finish' && payload?.status === 'succeeded') ||
     payload?.tool === 'session.title'
   )
     return 'internal';

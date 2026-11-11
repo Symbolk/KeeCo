@@ -282,6 +282,756 @@
       "types": "./src/builtin/office/client/officeSheetMenus.ts",
       "browser": "./src/builtin/office/client/officeSheetMenus.ts",
       "import": "./src/builtin/office/client/officeSheetMenus.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/model/agentCatalogPresentation": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/model/agentCatalogPresentation.ts",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/model/agentCatalogPresentation.ts",
+      "import": "./src/builtin/authoring/client/agentWorkflow/model/agentCatalogPresentation.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/model/agentStudioAccess": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/model/agentStudioAccess.ts",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/model/agentStudioAccess.ts",
+      "import": "./src/builtin/authoring/client/agentWorkflow/model/agentStudioAccess.ts"
+    },
+    "./builtin/connections/client/EnterpriseInviteDialog": {
+      "types": "./src/builtin/connections/client/EnterpriseInviteDialog.tsx",
+      "browser": "./src/builtin/connections/client/EnterpriseInviteDialog.tsx",
+      "import": "./src/builtin/connections/client/EnterpriseInviteDialog.tsx"
+    },
+    "./builtin/authoring/client/agentWorkflow/authoringIdentity": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/authoringIdentity.ts",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/authoringIdentity.ts",
+      "import": "./src/builtin/authoring/client/agentWorkflow/authoringIdentity.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/model/agentDraftFactory": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/model/agentDraftFactory.ts",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/model/agentDraftFactory.ts",
+      "import": "./src/builtin/authoring/client/agentWorkflow/model/agentDraftFactory.ts"
+    },
+    "./builtin/sessions/client/workflowActivityPresentation": {
+      "types": "./src/builtin/sessions/client/workflowActivityPresentation.ts",
+      "browser": "./src/builtin/sessions/client/workflowActivityPresentation.ts",
+      "import": "./src/builtin/sessions/client/workflowActivityPresentation.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/model/workflowExecutionPresentation": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/model/workflowExecutionPresentation.ts",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/model/workflowExecutionPresentation.ts",
+      "import": "./src/builtin/authoring/client/agentWorkflow/model/workflowExecutionPresentation.ts"
+    },
+    "./builtin/agents/client/lifecycle": {
+      "types": "./src/builtin/agents/client/lifecycle/index.ts",
+      "browser": "./src/builtin/agents/client/lifecycle/index.ts",
+      "import": "./src/builtin/agents/client/lifecycle/index.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/canvas/WorkflowCanvas": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/canvas/WorkflowCanvas.tsx",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/canvas/WorkflowCanvas.tsx",
+      "import": "./src/builtin/authoring/client/agentWorkflow/canvas/WorkflowCanvas.tsx"
+    },
+    "./builtin/authoring/client/agentWorkflow": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/index.ts",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/index.ts",
+      "import": "./src/builtin/authoring/client/agentWorkflow/index.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/components/WorkflowCreateModal": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/components/WorkflowCreateModal.tsx",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/components/WorkflowCreateModal.tsx",
+      "import": "./src/builtin/authoring/client/agentWorkflow/components/WorkflowCreateModal.tsx"
+    },
+    "./builtin/authoring/client/agentWorkflow/model/workflowListPresentation": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/model/workflowListPresentation.ts",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/model/workflowListPresentation.ts",
+      "import": "./src/builtin/authoring/client/agentWorkflow/model/workflowListPresentation.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/agentWorkflowAuthoring.css": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/agentWorkflowAuthoring.css",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/agentWorkflowAuthoring.css",
+      "import": "./src/builtin/authoring/client/agentWorkflow/agentWorkflowAuthoring.css"
+    },
+    "./builtin/authoring/client/agentWorkflow/components/NodeCatalog": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/components/NodeCatalog.tsx",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/components/NodeCatalog.tsx",
+      "import": "./src/builtin/authoring/client/agentWorkflow/components/NodeCatalog.tsx"
+    },
+    "./builtin/sessions/client": {
+      "types": "./src/builtin/sessions/client/index.ts",
+      "browser": "./src/builtin/sessions/client/index.ts",
+      "import": "./src/builtin/sessions/client/index.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/model/workflowRuntimeActions": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/model/workflowRuntimeActions.ts",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/model/workflowRuntimeActions.ts",
+      "import": "./src/builtin/authoring/client/agentWorkflow/model/workflowRuntimeActions.ts"
+    },
+    "./builtin/connections/client/SessionConnectionRequiredCard": {
+      "types": "./src/builtin/connections/client/SessionConnectionRequiredCard.tsx",
+      "browser": "./src/builtin/connections/client/SessionConnectionRequiredCard.tsx",
+      "import": "./src/builtin/connections/client/SessionConnectionRequiredCard.tsx"
+    },
+    "./builtin/connections/client/SystemScanDialog": {
+      "types": "./src/builtin/connections/client/SystemScanDialog.tsx",
+      "browser": "./src/builtin/connections/client/SystemScanDialog.tsx",
+      "import": "./src/builtin/connections/client/SystemScanDialog.tsx"
+    },
+    "./builtin/connections/client/ConnectionConfirmation": {
+      "types": "./src/builtin/connections/client/ConnectionConfirmation.tsx",
+      "browser": "./src/builtin/connections/client/ConnectionConfirmation.tsx",
+      "import": "./src/builtin/connections/client/ConnectionConfirmation.tsx"
+    },
+    "./builtin/connections/client/ConnectionQRCode": {
+      "types": "./src/builtin/connections/client/ConnectionQRCode.tsx",
+      "browser": "./src/builtin/connections/client/ConnectionQRCode.tsx",
+      "import": "./src/builtin/connections/client/ConnectionQRCode.tsx"
+    },
+    "./builtin/connections/client/ConnectionScanDialog.css": {
+      "types": "./src/builtin/connections/client/ConnectionScanDialog.css",
+      "browser": "./src/builtin/connections/client/ConnectionScanDialog.css",
+      "import": "./src/builtin/connections/client/ConnectionScanDialog.css"
+    },
+    "./builtin/connections/client/connectionAttempt": {
+      "types": "./src/builtin/connections/client/connectionAttempt.ts",
+      "browser": "./src/builtin/connections/client/connectionAttempt.ts",
+      "import": "./src/builtin/connections/client/connectionAttempt.ts"
+    },
+    "./builtin/connections/client/GenericConnectionDialog": {
+      "types": "./src/builtin/connections/client/GenericConnectionDialog.tsx",
+      "browser": "./src/builtin/connections/client/GenericConnectionDialog.tsx",
+      "import": "./src/builtin/connections/client/GenericConnectionDialog.tsx"
+    },
+    "./builtin/connections/client/peerConnectionFlow": {
+      "types": "./src/builtin/connections/client/peerConnectionFlow.ts",
+      "browser": "./src/builtin/connections/client/peerConnectionFlow.ts",
+      "import": "./src/builtin/connections/client/peerConnectionFlow.ts"
+    },
+    "./builtin/connections/client/LocalDeviceAuthorization": {
+      "types": "./src/builtin/connections/client/LocalDeviceAuthorization.tsx",
+      "browser": "./src/builtin/connections/client/LocalDeviceAuthorization.tsx",
+      "import": "./src/builtin/connections/client/LocalDeviceAuthorization.tsx"
+    },
+    "./builtin/connections/client/ConnectionVerification": {
+      "types": "./src/builtin/connections/client/ConnectionVerification.tsx",
+      "browser": "./src/builtin/connections/client/ConnectionVerification.tsx",
+      "import": "./src/builtin/connections/client/ConnectionVerification.tsx"
+    },
+    "./builtin/connections/client/connectionRows": {
+      "types": "./src/builtin/connections/client/connectionRows.ts",
+      "browser": "./src/builtin/connections/client/connectionRows.ts",
+      "import": "./src/builtin/connections/client/connectionRows.ts"
+    },
+    "./builtin/connections/client/ProviderAppSelectionDialog": {
+      "types": "./src/builtin/connections/client/ProviderAppSelectionDialog.tsx",
+      "browser": "./src/builtin/connections/client/ProviderAppSelectionDialog.tsx",
+      "import": "./src/builtin/connections/client/ProviderAppSelectionDialog.tsx"
+    },
+    "./builtin/connections/client/LocalPeerConnections": {
+      "types": "./src/builtin/connections/client/LocalPeerConnections.tsx",
+      "browser": "./src/builtin/connections/client/LocalPeerConnections.tsx",
+      "import": "./src/builtin/connections/client/LocalPeerConnections.tsx"
+    },
+    "./builtin/sessions/client/messageRole": {
+      "types": "./src/builtin/sessions/client/messageRole.ts",
+      "browser": "./src/builtin/sessions/client/messageRole.ts",
+      "import": "./src/builtin/sessions/client/messageRole.ts"
+    },
+    "./builtin/connections/client": {
+      "types": "./src/builtin/connections/client/index.tsx",
+      "browser": "./src/builtin/connections/client/index.tsx",
+      "import": "./src/builtin/connections/client/index.tsx"
+    },
+    "./builtin/connections/client/DeviceAuthorizationPage": {
+      "types": "./src/builtin/connections/client/DeviceAuthorizationPage.tsx",
+      "browser": "./src/builtin/connections/client/DeviceAuthorizationPage.tsx",
+      "import": "./src/builtin/connections/client/DeviceAuthorizationPage.tsx"
+    },
+    "./builtin/authoring/client/agentWorkflow/components/AgentDraftConversation": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/components/AgentDraftConversation.tsx",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/components/AgentDraftConversation.tsx",
+      "import": "./src/builtin/authoring/client/agentWorkflow/components/AgentDraftConversation.tsx"
+    },
+    "./builtin/sessions/client/remarkLineBreakTags": {
+      "types": "./src/builtin/sessions/client/remarkLineBreakTags.ts",
+      "browser": "./src/builtin/sessions/client/remarkLineBreakTags.ts",
+      "import": "./src/builtin/sessions/client/remarkLineBreakTags.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/components/WorkflowPendingActions": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/components/WorkflowPendingActions.tsx",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/components/WorkflowPendingActions.tsx",
+      "import": "./src/builtin/authoring/client/agentWorkflow/components/WorkflowPendingActions.tsx"
+    },
+    "./builtin/projects/client/RepositoryBrowserDialog": {
+      "types": "./src/builtin/projects/client/RepositoryBrowserDialog.tsx",
+      "browser": "./src/builtin/projects/client/RepositoryBrowserDialog.tsx",
+      "import": "./src/builtin/projects/client/RepositoryBrowserDialog.tsx"
+    },
+    "./builtin/projects/client/RepositoryPullList": {
+      "types": "./src/builtin/projects/client/RepositoryPullList.tsx",
+      "browser": "./src/builtin/projects/client/RepositoryPullList.tsx",
+      "import": "./src/builtin/projects/client/RepositoryPullList.tsx"
+    },
+    "./builtin/connections/client/ConnectServiceForm": {
+      "types": "./src/builtin/connections/client/ConnectServiceForm.tsx",
+      "browser": "./src/builtin/connections/client/ConnectServiceForm.tsx",
+      "import": "./src/builtin/connections/client/ConnectServiceForm.tsx"
+    },
+    "./builtin/projects/client/RepositoryAuthorization": {
+      "types": "./src/builtin/projects/client/RepositoryAuthorization.tsx",
+      "browser": "./src/builtin/projects/client/RepositoryAuthorization.tsx",
+      "import": "./src/builtin/projects/client/RepositoryAuthorization.tsx"
+    },
+    "./builtin/connections/client/authorization-window": {
+      "types": "./src/builtin/connections/client/authorization-window.ts",
+      "browser": "./src/builtin/connections/client/authorization-window.ts",
+      "import": "./src/builtin/connections/client/authorization-window.ts"
+    },
+    "./builtin/data/client/DataSettings": {
+      "types": "./src/builtin/data/client/DataSettings.tsx",
+      "browser": "./src/builtin/data/client/DataSettings.tsx",
+      "import": "./src/builtin/data/client/DataSettings.tsx"
+    },
+    "./builtin/authoring/client/agentWorkflow/components/ConversationalConfigPanel": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/components/ConversationalConfigPanel.tsx",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/components/ConversationalConfigPanel.tsx",
+      "import": "./src/builtin/authoring/client/agentWorkflow/components/ConversationalConfigPanel.tsx"
+    },
+    "./builtin/authoring/client/agentWorkflow/canvas/viteDedupe": {
+      "types": "./src/builtin/authoring/client/agentWorkflow/canvas/viteDedupe.ts",
+      "browser": "./src/builtin/authoring/client/agentWorkflow/canvas/viteDedupe.ts",
+      "import": "./src/builtin/authoring/client/agentWorkflow/canvas/viteDedupe.ts"
+    },
+    "./builtin/agents/client/lifecycle/schema": {
+      "types": "./src/builtin/agents/client/lifecycle/schema.ts",
+      "browser": "./src/builtin/agents/client/lifecycle/schema.ts",
+      "import": "./src/builtin/agents/client/lifecycle/schema.ts"
+    },
+    "./builtin/projects/client": {
+      "types": "./src/builtin/projects/client/index.ts",
+      "browser": "./src/builtin/projects/client/index.ts",
+      "import": "./src/builtin/projects/client/index.ts"
+    },
+    "./builtin/data/client": {
+      "types": "./src/builtin/data/client/index.ts",
+      "browser": "./src/builtin/data/client/index.ts",
+      "import": "./src/builtin/data/client/index.ts"
+    },
+    "./builtin/agents/client": {
+      "types": "./src/builtin/agents/client/index.ts",
+      "browser": "./src/builtin/agents/client/index.ts",
+      "import": "./src/builtin/agents/client/index.ts"
+    },
+    "./builtin/connections/client/PeerConnectDialog": {
+      "types": "./src/builtin/connections/client/PeerConnectDialog.tsx",
+      "browser": "./src/builtin/connections/client/PeerConnectDialog.tsx",
+      "import": "./src/builtin/connections/client/PeerConnectDialog.tsx"
+    },
+    "./builtin/authoring/client/hooks/agentLifecycle": {
+      "types": "./src/builtin/authoring/client/hooks/agentLifecycle.ts",
+      "browser": "./src/builtin/authoring/client/hooks/agentLifecycle.ts",
+      "import": "./src/builtin/authoring/client/hooks/agentLifecycle.ts"
+    },
+    "./builtin/personal-todos/client/useTodoNotificationNavigation": {
+      "types": "./src/builtin/personal-todos/client/useTodoNotificationNavigation.ts",
+      "browser": "./src/builtin/personal-todos/client/useTodoNotificationNavigation.ts",
+      "import": "./src/builtin/personal-todos/client/useTodoNotificationNavigation.ts"
+    },
+    "./builtin/personal-todos/client/HomeTodos": {
+      "types": "./src/builtin/personal-todos/client/HomeTodos.tsx",
+      "browser": "./src/builtin/personal-todos/client/HomeTodos.tsx",
+      "import": "./src/builtin/personal-todos/client/HomeTodos.tsx"
+    },
+    "./builtin/knowledge/client/KnowledgeHubPage": {
+      "types": "./src/builtin/knowledge/client/KnowledgeHubPage.tsx",
+      "browser": "./src/builtin/knowledge/client/KnowledgeHubPage.tsx",
+      "import": "./src/builtin/knowledge/client/KnowledgeHubPage.tsx"
+    },
+    "./builtin/office/client/OfficeSnapshotContent": {
+      "types": "./src/builtin/office/client/OfficeSnapshotContent.tsx",
+      "browser": "./src/builtin/office/client/OfficeSnapshotContent.tsx",
+      "import": "./src/builtin/office/client/OfficeSnapshotContent.tsx"
+    },
+    "./builtin/office/client/OfficeSnapshotPreview.css": {
+      "types": "./src/builtin/office/client/OfficeSnapshotPreview.css",
+      "browser": "./src/builtin/office/client/OfficeSnapshotPreview.css",
+      "import": "./src/builtin/office/client/OfficeSnapshotPreview.css"
+    },
+    "./builtin/knowledge/client/KnowledgeSourcePicker": {
+      "types": "./src/builtin/knowledge/client/KnowledgeSourcePicker.tsx",
+      "browser": "./src/builtin/knowledge/client/KnowledgeSourcePicker.tsx",
+      "import": "./src/builtin/knowledge/client/KnowledgeSourcePicker.tsx"
+    },
+    "./builtin/knowledge/client/KnowledgeBaseDetail": {
+      "types": "./src/builtin/knowledge/client/KnowledgeBaseDetail.tsx",
+      "browser": "./src/builtin/knowledge/client/KnowledgeBaseDetail.tsx",
+      "import": "./src/builtin/knowledge/client/KnowledgeBaseDetail.tsx"
+    },
+    "./builtin/personal-todos/client": {
+      "types": "./src/builtin/personal-todos/client/index.ts",
+      "browser": "./src/builtin/personal-todos/client/index.ts",
+      "import": "./src/builtin/personal-todos/client/index.ts"
+    },
+    "./builtin/knowledge/client": {
+      "types": "./src/builtin/knowledge/client/index.ts",
+      "browser": "./src/builtin/knowledge/client/index.ts",
+      "import": "./src/builtin/knowledge/client/index.ts"
+    },
+    "./builtin/workflows/client": {
+      "types": "./src/builtin/workflows/client/index.ts",
+      "browser": "./src/builtin/workflows/client/index.ts",
+      "import": "./src/builtin/workflows/client/index.ts"
+    },
+    "./builtin/skills/client": {
+      "types": "./src/builtin/skills/client/index.ts",
+      "browser": "./src/builtin/skills/client/index.ts",
+      "import": "./src/builtin/skills/client/index.ts"
+    },
+    "./builtin/knowledge/client/hooks": {
+      "types": "./src/builtin/knowledge/client/hooks.ts",
+      "browser": "./src/builtin/knowledge/client/hooks.ts",
+      "import": "./src/builtin/knowledge/client/hooks.ts"
+    },
+    "./builtin/skills/client/hooks/skillHub": {
+      "types": "./src/builtin/skills/client/hooks/skillHub.ts",
+      "browser": "./src/builtin/skills/client/hooks/skillHub.ts",
+      "import": "./src/builtin/skills/client/hooks/skillHub.ts"
+    },
+    "./builtin/knowledge/client/KnowledgeBrowser": {
+      "types": "./src/builtin/knowledge/client/KnowledgeBrowser.tsx",
+      "browser": "./src/builtin/knowledge/client/KnowledgeBrowser.tsx",
+      "import": "./src/builtin/knowledge/client/KnowledgeBrowser.tsx"
+    },
+    "./builtin/knowledge/client/host": {
+      "types": "./src/builtin/knowledge/client/host.ts",
+      "browser": "./src/builtin/knowledge/client/host.ts",
+      "import": "./src/builtin/knowledge/client/host.ts"
+    },
+    "./builtin/sessions/client/AskHumanHelpCard": {
+      "types": "./src/builtin/sessions/client/AskHumanHelpCard.tsx",
+      "browser": "./src/builtin/sessions/client/AskHumanHelpCard.tsx",
+      "import": "./src/builtin/sessions/client/AskHumanHelpCard.tsx"
+    },
+    "./builtin/skills/client/SkillProfileEditor": {
+      "types": "./src/builtin/skills/client/SkillProfileEditor.tsx",
+      "browser": "./src/builtin/skills/client/SkillProfileEditor.tsx",
+      "import": "./src/builtin/skills/client/SkillProfileEditor.tsx"
+    },
+    "./builtin/projects/client/projectApi": {
+      "types": "./src/builtin/projects/client/projectApi.ts",
+      "browser": "./src/builtin/projects/client/projectApi.ts",
+      "import": "./src/builtin/projects/client/projectApi.ts"
+    },
+    "./builtin/automation/client/AutomationEditorModal": {
+      "types": "./src/builtin/automation/client/AutomationEditorModal.tsx",
+      "browser": "./src/builtin/automation/client/AutomationEditorModal.tsx",
+      "import": "./src/builtin/automation/client/AutomationEditorModal.tsx"
+    },
+    "./builtin/automation/client/automationTaskModel": {
+      "types": "./src/builtin/automation/client/automationTaskModel.ts",
+      "browser": "./src/builtin/automation/client/automationTaskModel.ts",
+      "import": "./src/builtin/automation/client/automationTaskModel.ts"
+    },
+    "./builtin/automation/client/automationTemplates": {
+      "types": "./src/builtin/automation/client/automationTemplates.ts",
+      "browser": "./src/builtin/automation/client/automationTemplates.ts",
+      "import": "./src/builtin/automation/client/automationTemplates.ts"
+    },
+    "./builtin/office/client/OfficeGenerationActivity": {
+      "types": "./src/builtin/office/client/OfficeGenerationActivity.tsx",
+      "browser": "./src/builtin/office/client/OfficeGenerationActivity.tsx",
+      "import": "./src/builtin/office/client/OfficeGenerationActivity.tsx"
+    },
+    "./builtin/work-management/client/MattersPage.css": {
+      "types": "./src/builtin/work-management/client/MattersPage.css",
+      "browser": "./src/builtin/work-management/client/MattersPage.css",
+      "import": "./src/builtin/work-management/client/MattersPage.css"
+    },
+    "./builtin/external-agents/client/hooks/useExternalAgents": {
+      "types": "./src/builtin/external-agents/client/hooks/useExternalAgents.ts",
+      "browser": "./src/builtin/external-agents/client/hooks/useExternalAgents.ts",
+      "import": "./src/builtin/external-agents/client/hooks/useExternalAgents.ts"
+    },
+    "./builtin/meeting/client/MeetingRecordsPage": {
+      "types": "./src/builtin/meeting/client/MeetingRecordsPage.tsx",
+      "browser": "./src/builtin/meeting/client/MeetingRecordsPage.tsx",
+      "import": "./src/builtin/meeting/client/MeetingRecordsPage.tsx"
+    },
+    "./builtin/data/client/ConnectedDataPage": {
+      "types": "./src/builtin/data/client/ConnectedDataPage.tsx",
+      "browser": "./src/builtin/data/client/ConnectedDataPage.tsx",
+      "import": "./src/builtin/data/client/ConnectedDataPage.tsx"
+    },
+    "./builtin/directory/client/PersonalContactsPage": {
+      "types": "./src/builtin/directory/client/PersonalContactsPage.tsx",
+      "browser": "./src/builtin/directory/client/PersonalContactsPage.tsx",
+      "import": "./src/builtin/directory/client/PersonalContactsPage.tsx"
+    },
+    "./builtin/external-agents/client/CodingAgentPage": {
+      "types": "./src/builtin/external-agents/client/CodingAgentPage.tsx",
+      "browser": "./src/builtin/external-agents/client/CodingAgentPage.tsx",
+      "import": "./src/builtin/external-agents/client/CodingAgentPage.tsx"
+    },
+    "./builtin/work-management/client/MattersPage": {
+      "types": "./src/builtin/work-management/client/MattersPage.tsx",
+      "browser": "./src/builtin/work-management/client/MattersPage.tsx",
+      "import": "./src/builtin/work-management/client/MattersPage.tsx"
+    },
+    "./builtin/external-agents/client/CodingAgentPage.css": {
+      "types": "./src/builtin/external-agents/client/CodingAgentPage.css",
+      "browser": "./src/builtin/external-agents/client/CodingAgentPage.css",
+      "import": "./src/builtin/external-agents/client/CodingAgentPage.css"
+    },
+    "./builtin/automation/client/api": {
+      "types": "./src/builtin/automation/client/api.ts",
+      "browser": "./src/builtin/automation/client/api.ts",
+      "import": "./src/builtin/automation/client/api.ts"
+    },
+    "./builtin/automation/client/hooks": {
+      "types": "./src/builtin/automation/client/hooks.ts",
+      "browser": "./src/builtin/automation/client/hooks.ts",
+      "import": "./src/builtin/automation/client/hooks.ts"
+    },
+    "./builtin/speech/client/hooks/settings": {
+      "types": "./src/builtin/speech/client/hooks/settings.ts",
+      "browser": "./src/builtin/speech/client/hooks/settings.ts",
+      "import": "./src/builtin/speech/client/hooks/settings.ts"
+    },
+    "./builtin/agents/client/hooks/catalog": {
+      "types": "./src/builtin/agents/client/hooks/catalog.ts",
+      "browser": "./src/builtin/agents/client/hooks/catalog.ts",
+      "import": "./src/builtin/agents/client/hooks/catalog.ts"
+    },
+    "./builtin/skills/client/hooks/skills": {
+      "types": "./src/builtin/skills/client/hooks/skills.ts",
+      "browser": "./src/builtin/skills/client/hooks/skills.ts",
+      "import": "./src/builtin/skills/client/hooks/skills.ts"
+    },
+    "./builtin/skills/client/OpenSkillImportDrawer": {
+      "types": "./src/builtin/skills/client/OpenSkillImportDrawer.tsx",
+      "browser": "./src/builtin/skills/client/OpenSkillImportDrawer.tsx",
+      "import": "./src/builtin/skills/client/OpenSkillImportDrawer.tsx"
+    },
+    "./builtin/websearch/client/hooks": {
+      "types": "./src/builtin/websearch/client/hooks.ts",
+      "browser": "./src/builtin/websearch/client/hooks.ts",
+      "import": "./src/builtin/websearch/client/hooks.ts"
+    },
+    "./builtin/sessions/client/hooks/executions": {
+      "types": "./src/builtin/sessions/client/hooks/executions.ts",
+      "browser": "./src/builtin/sessions/client/hooks/executions.ts",
+      "import": "./src/builtin/sessions/client/hooks/executions.ts"
+    },
+    "./builtin/sessions/client/hooks/collaboration": {
+      "types": "./src/builtin/sessions/client/hooks/collaboration.ts",
+      "browser": "./src/builtin/sessions/client/hooks/collaboration.ts",
+      "import": "./src/builtin/sessions/client/hooks/collaboration.ts"
+    },
+    "./builtin/work-management/client/hooks": {
+      "types": "./src/builtin/work-management/client/hooks.ts",
+      "browser": "./src/builtin/work-management/client/hooks.ts",
+      "import": "./src/builtin/work-management/client/hooks.ts"
+    },
+    "./builtin/connections/client/PluginServiceAccounts": {
+      "types": "./src/builtin/connections/client/PluginServiceAccounts.tsx",
+      "browser": "./src/builtin/connections/client/PluginServiceAccounts.tsx",
+      "import": "./src/builtin/connections/client/PluginServiceAccounts.tsx"
+    },
+    "./builtin/automation/client": {
+      "types": "./src/builtin/automation/client/index.tsx",
+      "browser": "./src/builtin/automation/client/index.tsx",
+      "import": "./src/builtin/automation/client/index.tsx"
+    },
+    "./builtin/directory/client": {
+      "types": "./src/builtin/directory/client/index.ts",
+      "browser": "./src/builtin/directory/client/index.ts",
+      "import": "./src/builtin/directory/client/index.ts"
+    },
+    "./builtin/external-agents/client": {
+      "types": "./src/builtin/external-agents/client/index.ts",
+      "browser": "./src/builtin/external-agents/client/index.ts",
+      "import": "./src/builtin/external-agents/client/index.ts"
+    },
+    "./builtin/work-management/client": {
+      "types": "./src/builtin/work-management/client/index.ts",
+      "browser": "./src/builtin/work-management/client/index.ts",
+      "import": "./src/builtin/work-management/client/index.ts"
+    },
+    "./builtin/websearch/client": {
+      "types": "./src/builtin/websearch/client/index.ts",
+      "browser": "./src/builtin/websearch/client/index.ts",
+      "import": "./src/builtin/websearch/client/index.ts"
+    },
+    "./builtin/conversion/client": {
+      "types": "./src/builtin/conversion/client/index.ts",
+      "browser": "./src/builtin/conversion/client/index.ts",
+      "import": "./src/builtin/conversion/client/index.ts"
+    },
+    "./builtin/speech/client": {
+      "types": "./src/builtin/speech/client/index.ts",
+      "browser": "./src/builtin/speech/client/index.ts",
+      "import": "./src/builtin/speech/client/index.ts"
+    },
+    "./builtin/connections/client/AppStoreCredentialReferenceField": {
+      "types": "./src/builtin/connections/client/AppStoreCredentialReferenceField.tsx",
+      "browser": "./src/builtin/connections/client/AppStoreCredentialReferenceField.tsx",
+      "import": "./src/builtin/connections/client/AppStoreCredentialReferenceField.tsx"
+    },
+    "./builtin/connections/client/AppStoreExternalAuthorization": {
+      "types": "./src/builtin/connections/client/AppStoreExternalAuthorization.tsx",
+      "browser": "./src/builtin/connections/client/AppStoreExternalAuthorization.tsx",
+      "import": "./src/builtin/connections/client/AppStoreExternalAuthorization.tsx"
+    },
+    "./builtin/connections/client/AppStoreFeishuCalendarField": {
+      "types": "./src/builtin/connections/client/AppStoreFeishuCalendarField.tsx",
+      "browser": "./src/builtin/connections/client/AppStoreFeishuCalendarField.tsx",
+      "import": "./src/builtin/connections/client/AppStoreFeishuCalendarField.tsx"
+    },
+    "./builtin/meeting-agenda/client/AppStoreSystemCalendarAccess": {
+      "types": "./src/builtin/meeting-agenda/client/AppStoreSystemCalendarAccess.tsx",
+      "browser": "./src/builtin/meeting-agenda/client/AppStoreSystemCalendarAccess.tsx",
+      "import": "./src/builtin/meeting-agenda/client/AppStoreSystemCalendarAccess.tsx"
+    },
+    "./builtin/meeting-agenda/client/AppStoreAgendaActions": {
+      "types": "./src/builtin/meeting-agenda/client/AppStoreAgendaActions.tsx",
+      "browser": "./src/builtin/meeting-agenda/client/AppStoreAgendaActions.tsx",
+      "import": "./src/builtin/meeting-agenda/client/AppStoreAgendaActions.tsx"
+    },
+    "./builtin/connections/client/AppStoreFeishuPermissions": {
+      "types": "./src/builtin/connections/client/AppStoreFeishuPermissions.tsx",
+      "browser": "./src/builtin/connections/client/AppStoreFeishuPermissions.tsx",
+      "import": "./src/builtin/connections/client/AppStoreFeishuPermissions.tsx"
+    },
+    "./builtin/office/client/NewDocumentButton": {
+      "types": "./src/builtin/office/client/NewDocumentButton.tsx",
+      "browser": "./src/builtin/office/client/NewDocumentButton.tsx",
+      "import": "./src/builtin/office/client/NewDocumentButton.tsx"
+    },
+    "./builtin/speech/client/api/asrSettings": {
+      "types": "./src/builtin/speech/client/api/asrSettings.ts",
+      "browser": "./src/builtin/speech/client/api/asrSettings.ts",
+      "import": "./src/builtin/speech/client/api/asrSettings.ts"
+    },
+    "./builtin/authoring/client/api/agentLifecycle": {
+      "types": "./src/builtin/authoring/client/api/agentLifecycle.ts",
+      "browser": "./src/builtin/authoring/client/api/agentLifecycle.ts",
+      "import": "./src/builtin/authoring/client/api/agentLifecycle.ts"
+    },
+    "./builtin/knowledge/client/api/knowledge": {
+      "types": "./src/builtin/knowledge/client/api/knowledge.ts",
+      "browser": "./src/builtin/knowledge/client/api/knowledge.ts",
+      "import": "./src/builtin/knowledge/client/api/knowledge.ts"
+    },
+    "./builtin/sessions/client/api/collaborationRuntime": {
+      "types": "./src/builtin/sessions/client/api/collaborationRuntime.ts",
+      "browser": "./src/builtin/sessions/client/api/collaborationRuntime.ts",
+      "import": "./src/builtin/sessions/client/api/collaborationRuntime.ts"
+    },
+    "./builtin/sessions/client/api/collaborationChannel": {
+      "types": "./src/builtin/sessions/client/api/collaborationChannel.ts",
+      "browser": "./src/builtin/sessions/client/api/collaborationChannel.ts",
+      "import": "./src/builtin/sessions/client/api/collaborationChannel.ts"
+    },
+    "./builtin/sessions/client/api/collaborationResources": {
+      "types": "./src/builtin/sessions/client/api/collaborationResources.ts",
+      "browser": "./src/builtin/sessions/client/api/collaborationResources.ts",
+      "import": "./src/builtin/sessions/client/api/collaborationResources.ts"
+    },
+    "./builtin/office/client/api/office": {
+      "types": "./src/builtin/office/client/api/office.ts",
+      "browser": "./src/builtin/office/client/api/office.ts",
+      "import": "./src/builtin/office/client/api/office.ts"
+    },
+    "./builtin/memory/client/api/scopedMemory": {
+      "types": "./src/builtin/memory/client/api/scopedMemory.ts",
+      "browser": "./src/builtin/memory/client/api/scopedMemory.ts",
+      "import": "./src/builtin/memory/client/api/scopedMemory.ts"
+    },
+    "./builtin/personal-todos/client/api/personalTodoLinks": {
+      "types": "./src/builtin/personal-todos/client/api/personalTodoLinks.ts",
+      "browser": "./src/builtin/personal-todos/client/api/personalTodoLinks.ts",
+      "import": "./src/builtin/personal-todos/client/api/personalTodoLinks.ts"
+    },
+    "./builtin/projects/client/api/projectMemory": {
+      "types": "./src/builtin/projects/client/api/projectMemory.ts",
+      "browser": "./src/builtin/projects/client/api/projectMemory.ts",
+      "import": "./src/builtin/projects/client/api/projectMemory.ts"
+    },
+    "./builtin/speech/client/api/asrStream": {
+      "types": "./src/builtin/speech/client/api/asrStream.ts",
+      "browser": "./src/builtin/speech/client/api/asrStream.ts",
+      "import": "./src/builtin/speech/client/api/asrStream.ts"
+    },
+    "./builtin/workflows/client/api/workflow": {
+      "types": "./src/builtin/workflows/client/api/workflow.ts",
+      "browser": "./src/builtin/workflows/client/api/workflow.ts",
+      "import": "./src/builtin/workflows/client/api/workflow.ts"
+    },
+    "./builtin/workflows/client/api/workflowInstallations": {
+      "types": "./src/builtin/workflows/client/api/workflowInstallations.ts",
+      "browser": "./src/builtin/workflows/client/api/workflowInstallations.ts",
+      "import": "./src/builtin/workflows/client/api/workflowInstallations.ts"
+    },
+    "./builtin/conversion/client/api/conversion": {
+      "types": "./src/builtin/conversion/client/api/conversion.ts",
+      "browser": "./src/builtin/conversion/client/api/conversion.ts",
+      "import": "./src/builtin/conversion/client/api/conversion.ts"
+    },
+    "./builtin/directory/client/api/personalContacts": {
+      "types": "./src/builtin/directory/client/api/personalContacts.ts",
+      "browser": "./src/builtin/directory/client/api/personalContacts.ts",
+      "import": "./src/builtin/directory/client/api/personalContacts.ts"
+    },
+    "./builtin/sessions/client/api/collaborationGoalProgress": {
+      "types": "./src/builtin/sessions/client/api/collaborationGoalProgress.ts",
+      "browser": "./src/builtin/sessions/client/api/collaborationGoalProgress.ts",
+      "import": "./src/builtin/sessions/client/api/collaborationGoalProgress.ts"
+    },
+    "./builtin/sessions/client/api/collaborationPreparation": {
+      "types": "./src/builtin/sessions/client/api/collaborationPreparation.ts",
+      "browser": "./src/builtin/sessions/client/api/collaborationPreparation.ts",
+      "import": "./src/builtin/sessions/client/api/collaborationPreparation.ts"
+    },
+    "./builtin/skills/client/api/skillHub": {
+      "types": "./src/builtin/skills/client/api/skillHub.ts",
+      "browser": "./src/builtin/skills/client/api/skillHub.ts",
+      "import": "./src/builtin/skills/client/api/skillHub.ts"
+    },
+    "./builtin/office/client/FileDownloadButton": {
+      "types": "./src/builtin/office/client/FileDownloadButton.tsx",
+      "browser": "./src/builtin/office/client/FileDownloadButton.tsx",
+      "import": "./src/builtin/office/client/FileDownloadButton.tsx"
+    },
+    "./builtin/speech/client/services": {
+      "types": "./src/builtin/speech/client/services.ts",
+      "browser": "./src/builtin/speech/client/services.ts",
+      "import": "./src/builtin/speech/client/services.ts"
+    },
+    "./builtin/connections/client/host/connectionsStatus": {
+      "types": "./src/builtin/connections/client/host/connectionsStatus.ts",
+      "browser": "./src/builtin/connections/client/host/connectionsStatus.ts",
+      "import": "./src/builtin/connections/client/host/connectionsStatus.ts"
+    },
+    "./builtin/projects/client/workspace/ProjectGitBranchDialog": {
+      "types": "./src/builtin/projects/client/workspace/ProjectGitBranchDialog.tsx",
+      "browser": "./src/builtin/projects/client/workspace/ProjectGitBranchDialog.tsx",
+      "import": "./src/builtin/projects/client/workspace/ProjectGitBranchDialog.tsx"
+    },
+    "./builtin/projects/client/workspace/ProjectFilesNavigation": {
+      "types": "./src/builtin/projects/client/workspace/ProjectFilesNavigation.tsx",
+      "browser": "./src/builtin/projects/client/workspace/ProjectFilesNavigation.tsx",
+      "import": "./src/builtin/projects/client/workspace/ProjectFilesNavigation.tsx"
+    },
+    "./builtin/projects/client/workspace/ProjectReferenceManager": {
+      "types": "./src/builtin/projects/client/workspace/ProjectReferenceManager.tsx",
+      "browser": "./src/builtin/projects/client/workspace/ProjectReferenceManager.tsx",
+      "import": "./src/builtin/projects/client/workspace/ProjectReferenceManager.tsx"
+    },
+    "./builtin/projects/client/workspace/RepositoryComparisonWorkspace": {
+      "types": "./src/builtin/projects/client/workspace/RepositoryComparisonWorkspace.tsx",
+      "browser": "./src/builtin/projects/client/workspace/RepositoryComparisonWorkspace.tsx",
+      "import": "./src/builtin/projects/client/workspace/RepositoryComparisonWorkspace.tsx"
+    },
+    "./builtin/projects/client/workspace/ProjectFileUpdates": {
+      "types": "./src/builtin/projects/client/workspace/ProjectFileUpdates.tsx",
+      "browser": "./src/builtin/projects/client/workspace/ProjectFileUpdates.tsx",
+      "import": "./src/builtin/projects/client/workspace/ProjectFileUpdates.tsx"
+    },
+    "./builtin/projects/client/workspace/RepositoryReviewWorkspace": {
+      "types": "./src/builtin/projects/client/workspace/RepositoryReviewWorkspace.tsx",
+      "browser": "./src/builtin/projects/client/workspace/RepositoryReviewWorkspace.tsx",
+      "import": "./src/builtin/projects/client/workspace/RepositoryReviewWorkspace.tsx"
+    },
+    "./builtin/projects/client/workspace/ProjectFileEditor": {
+      "types": "./src/builtin/projects/client/workspace/ProjectFileEditor.tsx",
+      "browser": "./src/builtin/projects/client/workspace/ProjectFileEditor.tsx",
+      "import": "./src/builtin/projects/client/workspace/ProjectFileEditor.tsx"
+    },
+    "./builtin/projects/client/workspace/ProjectGitWorkspace": {
+      "types": "./src/builtin/projects/client/workspace/ProjectGitWorkspace.tsx",
+      "browser": "./src/builtin/projects/client/workspace/ProjectGitWorkspace.tsx",
+      "import": "./src/builtin/projects/client/workspace/ProjectGitWorkspace.tsx"
+    },
+    "./builtin/projects/client/workspace/ProjectEnvironment": {
+      "types": "./src/builtin/projects/client/workspace/ProjectEnvironment.tsx",
+      "browser": "./src/builtin/projects/client/workspace/ProjectEnvironment.tsx",
+      "import": "./src/builtin/projects/client/workspace/ProjectEnvironment.tsx"
+    },
+    "./builtin/projects/client/workspace/ProjectReferencePreview": {
+      "types": "./src/builtin/projects/client/workspace/ProjectReferencePreview.tsx",
+      "browser": "./src/builtin/projects/client/workspace/ProjectReferencePreview.tsx",
+      "import": "./src/builtin/projects/client/workspace/ProjectReferencePreview.tsx"
+    },
+    "./builtin/projects/client/workspace/useProjectReferences": {
+      "types": "./src/builtin/projects/client/workspace/useProjectReferences.ts",
+      "browser": "./src/builtin/projects/client/workspace/useProjectReferences.ts",
+      "import": "./src/builtin/projects/client/workspace/useProjectReferences.ts"
+    },
+    "./builtin/projects/client/workspace/WorkspaceFiles.css": {
+      "types": "./src/builtin/projects/client/workspace/WorkspaceFiles.css",
+      "browser": "./src/builtin/projects/client/workspace/WorkspaceFiles.css",
+      "import": "./src/builtin/projects/client/workspace/WorkspaceFiles.css"
+    },
+    "./builtin/projects/client/workspace/RepositoryIntegrateDialog": {
+      "types": "./src/builtin/projects/client/workspace/RepositoryIntegrateDialog.tsx",
+      "browser": "./src/builtin/projects/client/workspace/RepositoryIntegrateDialog.tsx",
+      "import": "./src/builtin/projects/client/workspace/RepositoryIntegrateDialog.tsx"
+    },
+    "./builtin/projects/client/workspace/repositoryReviewKey": {
+      "types": "./src/builtin/projects/client/workspace/repositoryReviewKey.ts",
+      "browser": "./src/builtin/projects/client/workspace/repositoryReviewKey.ts",
+      "import": "./src/builtin/projects/client/workspace/repositoryReviewKey.ts"
+    },
+    "./builtin/user-terminal/client/TerminalLauncher": {
+      "types": "./src/builtin/user-terminal/client/TerminalLauncher.tsx",
+      "browser": "./src/builtin/user-terminal/client/TerminalLauncher.tsx",
+      "import": "./src/builtin/user-terminal/client/TerminalLauncher.tsx"
+    },
+    "./builtin/user-terminal/client/TerminalPanel": {
+      "types": "./src/builtin/user-terminal/client/TerminalPanel.tsx",
+      "browser": "./src/builtin/user-terminal/client/TerminalPanel.tsx",
+      "import": "./src/builtin/user-terminal/client/TerminalPanel.tsx"
+    },
+    "./builtin/user-terminal/client/terminalApi": {
+      "types": "./src/builtin/user-terminal/client/terminalApi.ts",
+      "browser": "./src/builtin/user-terminal/client/terminalApi.ts",
+      "import": "./src/builtin/user-terminal/client/terminalApi.ts"
+    },
+    "./builtin/skills/client/api/endpoints": {
+      "types": "./src/builtin/skills/client/api/endpoints.ts",
+      "browser": "./src/builtin/skills/client/api/endpoints.ts",
+      "import": "./src/builtin/skills/client/api/endpoints.ts"
+    },
+    "./builtin/sessions/client/api/endpoints": {
+      "types": "./src/builtin/sessions/client/api/endpoints.ts",
+      "browser": "./src/builtin/sessions/client/api/endpoints.ts",
+      "import": "./src/builtin/sessions/client/api/endpoints.ts"
+    },
+    "./builtin/work-management/client/api/endpoints": {
+      "types": "./src/builtin/work-management/client/api/endpoints.ts",
+      "browser": "./src/builtin/work-management/client/api/endpoints.ts",
+      "import": "./src/builtin/work-management/client/api/endpoints.ts"
+    },
+    "./builtin/agents/client/api/endpoints": {
+      "types": "./src/builtin/agents/client/api/endpoints.ts",
+      "browser": "./src/builtin/agents/client/api/endpoints.ts",
+      "import": "./src/builtin/agents/client/api/endpoints.ts"
+    },
+    "./builtin/workflows/client/api/endpoints": {
+      "types": "./src/builtin/workflows/client/api/endpoints.ts",
+      "browser": "./src/builtin/workflows/client/api/endpoints.ts",
+      "import": "./src/builtin/workflows/client/api/endpoints.ts"
+    },
+    "./builtin/websearch/client/api/endpoints": {
+      "types": "./src/builtin/websearch/client/api/endpoints.ts",
+      "browser": "./src/builtin/websearch/client/api/endpoints.ts",
+      "import": "./src/builtin/websearch/client/api/endpoints.ts"
+    },
+    "./builtin/user-terminal/client": {
+      "types": "./src/builtin/user-terminal/client/index.ts",
+      "browser": "./src/builtin/user-terminal/client/index.ts",
+      "import": "./src/builtin/user-terminal/client/index.ts"
+    },
+    "./builtin/speech/client/VoiceInputSettings": {
+      "types": "./src/builtin/speech/client/VoiceInputSettings.tsx",
+      "browser": "./src/builtin/speech/client/VoiceInputSettings.tsx",
+      "import": "./src/builtin/speech/client/VoiceInputSettings.tsx"
     }
   },
   "files": [
@@ -305,7 +1055,25 @@
     "src/builtin/meeting-agenda/occurrences.ts",
     "src/builtin/memory/client",
     "src/builtin/model-routing/client",
-    "src/builtin/office/client"
+    "src/builtin/office/client",
+    "src/builtin/agents/client",
+    "src/builtin/sessions/client",
+    "src/builtin/connections/client",
+    "src/builtin/projects/client",
+    "src/builtin/authoring/client",
+    "src/builtin/data/client",
+    "src/builtin/personal-todos/client",
+    "src/builtin/knowledge/client",
+    "src/builtin/workflows/client",
+    "src/builtin/skills/client",
+    "src/builtin/directory/client",
+    "src/builtin/external-agents/client",
+    "src/builtin/work-management/client",
+    "src/builtin/websearch/client",
+    "src/builtin/speech/client",
+    "src/builtin/conversion/client",
+    "src/builtin/automation/client",
+    "src/builtin/user-terminal/client"
   ],
   "dependencies": {
     "@keeco/app-store": "0.1.0",

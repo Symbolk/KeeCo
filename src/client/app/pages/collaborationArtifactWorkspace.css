@@ -1,4 +1,4 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/collaborationArtifactWorkspace.css';
+@import '../../components/advanced/styles/compatibility/collaborationArtifactWorkspace.css';
 
 .artifact-section-empty,
 .artifact-table-empty {

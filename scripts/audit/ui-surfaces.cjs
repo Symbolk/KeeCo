@@ -1,3 +1,4 @@
+const { clientPluginRoots } = require('../lib/plugin-client-roots.cjs');
 /** Read-only source inventory. No application effects, network or database access.
  * Routes are evaluated with inert React/router/component imports; UI is never mounted.
  * Counts describe registrations and source sites, not browser acceptance results.
@@ -13,14 +14,7 @@ const walk = (d) =>
   fs
     .readdirSync(d, { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-const files = [
-  'app',
-  'admin',
-  'features',
-  'shared',
-  'components',
-  '../../packages/plugins/src/builtin/office/client'
-]
+const files = ['app', 'admin', 'features', 'shared', 'components', ...clientPluginRoots(client)]
   .flatMap((d) => walk(path.join(client, d)))
   .filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !/\.(test|spec)\./.test(f));
 const pluginExports = JSON.parse(
@@ -56,7 +50,7 @@ const allowed = new Set([
   'shared/applications/catalog.ts',
   'shared/menu/registry.ts',
   'shared/menu/restoredCapabilities.ts',
-  'app/pages/marketRoutes.ts'
+  'shared/menu/marketRoutes.ts'
 ]);
 const cache = new Map();
 function stub(file) {

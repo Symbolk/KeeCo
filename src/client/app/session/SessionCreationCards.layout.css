@@ -1,0 +1,10 @@
+/* Layout rules owned by this view; control appearance stays in shared components. */
+
+.sess-creation-actions button,
+.sess-creation-use {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+}

@@ -1,5 +1,6 @@
 import { agendaProviderLabels, type AgendaProvider } from '@keeco/contracts';
-import { BrandLogoAvatar, resolveCommunicationLogo } from '@keeco/shared/brandLogos';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
 
 export function AgendaProviderLabel({ providers }: { providers: AgendaProvider[] }) {
   const unique = [...new Set(providers)];

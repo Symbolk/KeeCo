@@ -1,0 +1,151 @@
+@import './styles/MessageSurface.css';
+/* Shared reading scale for collaboration and embedded agent conversations.
+   Editor panels keep their own compact controls. */
+:is(.collaboration-experience-active, .agent-chat-page)[class] {
+  --message-body-size: var(--keeco-font-content, 15px);
+}
+
+:is(.collaboration-experience-active, .agent-chat-page)[class]
+  :is(
+    .agent-chat-bubble,
+    .agent-message-content,
+    .collaboration-call-evidence,
+    .collaboration-event-wait,
+    .collaboration-wait-trace,
+    .collaboration-execution-feedback,
+    .agent-input-request-card,
+    .ask-human-help-card,
+    .ask-human-help-collected,
+    .agent-approval-card,
+    .work-component,
+    .message-file-group,
+    .message-file-card
+  ) {
+  font-size: var(--message-body-size);
+}
+
+:is(.collaboration-experience-active, .agent-chat-page)[class]
+  :is(.message-file-attachment, .message-file-group) {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+:is(.collaboration-experience-active, .agent-chat-page)[class] .work-component {
+  color: var(--app-text);
+  background: var(--app-surface);
+  border-color: var(--app-border);
+  --ant-color-text-secondary: var(--app-text-secondary, var(--app-muted));
+  --ant-color-border-secondary: var(--app-border);
+  --ant-color-border: var(--app-border);
+  --ant-color-primary: var(--app-primary);
+  --ant-color-primary-bg: var(--app-primary-soft, var(--app-surface));
+}
+
+.collaboration-experience-active[class] .collaboration-execution-feedback.is-running {
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--coll-muted);
+}
+
+/* Generation is an inline process here, not the editor's generation card. */
+.agent-invocation-trace .office-generation {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--app-text);
+  font-size: var(--message-body-size, 16px);
+  --color-text-secondary: var(--app-text-secondary, var(--app-muted));
+  --color-border: var(--app-border);
+  --generation-accent: var(--app-primary);
+}
+.agent-invocation-trace .office-generation > header {
+  padding: 8px 0;
+  flex-wrap: wrap;
+}
+
+.agent-invocation-trace .office-generation-pages summary {
+  flex-wrap: wrap;
+}
+.agent-invocation-trace .office-generation small {
+  font-size: inherit;
+  white-space: normal;
+}
+.agent-invocation-trace .office-generation-purpose,
+.agent-invocation-trace .office-generation-status {
+  margin: 4px 0 8px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.agent-invocation-trace .office-generation-retry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-inline-start: -8px;
+}
+.collaboration-operation-records > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.collaboration-operation-records > summary > svg {
+  flex: none;
+}
+.collaboration-operation-records[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+.agent-chat-page[class] .agent-work-process {
+  width: 100%;
+  font-size: var(--message-body-size);
+}
+.agent-chat-page[class] .agent-work-process :is(strong, small, p, span) {
+  font-size: inherit;
+}
+.collaboration-experience-active[class] .collaboration-wait-trace details {
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+}
+.collaboration-experience-active[class] .agent-approval-card {
+  background: var(--app-surface);
+  border-color: var(--app-border);
+}
+
+/* Keep disclosure arrows quiet until their own row is hovered or focused.
+   Opacity preserves alignment, including while a disclosure is open. */
+:is(.collaboration-experience-active, .agent-chat-page)[class]
+  summary
+  > svg:is(
+    .lucide-chevron-right,
+    .collaboration-inline-chevron,
+    .collaboration-event-chevron,
+    .collaboration-answer-process-chevron,
+    .collaboration-task-process-chevron,
+    .office-generation-chevron
+  ),
+.agent-chat-page[class] summary .agent-work-summary-chevron {
+  opacity: 0;
+}
+
+:is(.collaboration-experience-active, .agent-chat-page)[class]
+  summary:is(:hover, :focus-visible, :focus-within)
+  > svg:is(
+    .lucide-chevron-right,
+    .collaboration-inline-chevron,
+    .collaboration-event-chevron,
+    .collaboration-answer-process-chevron,
+    .collaboration-task-process-chevron,
+    .office-generation-chevron
+  ),
+.agent-chat-page[class]
+  summary:is(:hover, :focus-visible, :focus-within)
+  .agent-work-summary-chevron {
+  opacity: 1;
+}

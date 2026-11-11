@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { newEntityId } from '@keeco/ids';
 
 export async function auditAppearancePages({ page, choose, origin, evidence, report }) {
@@ -144,72 +145,75 @@ export async function auditAppearancePages({ page, choose, origin, evidence, rep
 async function mountConversationSample(page) {
   // Render the production content components inside the isolated desktop's session theme.
   // No model call or persisted conversation is involved in this visual fixture.
-  await page.evaluate(async () => {
-    const contentSource = await (await fetch('/features/agent/AgentMessageContent.tsx')).text();
-    const mainSource = await (await fetch('/app/main.tsx')).text();
-    const reactPath = contentSource.match(/from "([^"\n]*\/react\.js[^"\n]*)"/)[1];
-    const domPath = mainSource.match(/from "([^"\n]*\/react-dom_client\.js[^"\n]*)"/)[1];
-    const [
-      { default: React },
-      { default: ReactDOM },
-      { AgentMessageContent },
-      { ResourceDocument },
-      { ComponentsProvider, theme }
-    ] = await Promise.all([
-      import(reactPath),
-      import(domPath),
-      import('/features/agent/AgentMessageContent.tsx'),
-      import('/components/advanced/resourceDocument/ResourceDocument.tsx'),
-      import('/components/basic/index.ts'),
-      import('/features/agent/MessageSurface.css')
-    ]);
-    const host = globalThis.document.createElement('div');
-    host.id = 'appearance-conversation-sample';
-    host.style.cssText =
-      'position:fixed;inset:20px 30px 20px 100px;z-index:1000;overflow:auto;padding:24px;background:var(--app-surface);color:var(--app-text);';
-    globalThis.document.querySelector('.self-theme').append(host);
-    const root = ReactDOM.createRoot(host);
-    const markdown =
-      '## 会话内容检查\n\n普通正文与 **重点文字** 会跟随设置。\n\n[查看详情](https://example.com/help)\n\n- 第一项\n- 第二项\n\n| 字段 | 说明 |\n|---|---|\n| 状态 | 已完成 |\n\n```json\n{"enabled": true}\n```';
-    const style = globalThis.getComputedStyle(globalThis.document.documentElement);
-    const token = {
-      fontSize: parseFloat(style.getPropertyValue('--keeco-font-size')),
-      fontFamily: style.getPropertyValue('--keeco-font-family'),
-      colorPrimary: style.getPropertyValue('--keeco-color-primary')
-    };
-    root.render(
-      React.createElement(
-        ComponentsProvider,
-        {
-          theme: {
-            token,
-            algorithm: globalThis.document.documentElement.classList.contains('theme-dark')
-              ? theme.darkAlgorithm
-              : theme.defaultAlgorithm
-          }
-        },
+  await page.evaluate(
+    async (pluginClient) => {
+      const contentSource = await (await fetch(`${pluginClient}/AgentMessageContent.tsx`)).text();
+      const mainSource = await (await fetch('/app/main.tsx')).text();
+      const reactPath = contentSource.match(/from "([^"\n]*\/react\.js[^"\n]*)"/)[1];
+      const domPath = mainSource.match(/from "([^"\n]*\/react-dom_client\.js[^"\n]*)"/)[1];
+      const [
+        { default: React },
+        { default: ReactDOM },
+        { AgentMessageContent },
+        { ResourceDocument },
+        { ComponentsProvider, theme }
+      ] = await Promise.all([
+        import(reactPath),
+        import(domPath),
+        import(`${pluginClient}/AgentMessageContent.tsx`),
+        import('/components/advanced/resourceDocument/ResourceDocument.tsx'),
+        import('/components/basic/index.ts'),
+        import(`${pluginClient}/MessageSurface.css`)
+      ]);
+      const host = globalThis.document.createElement('div');
+      host.id = 'appearance-conversation-sample';
+      host.style.cssText =
+        'position:fixed;inset:20px 30px 20px 100px;z-index:1000;overflow:auto;padding:24px;background:var(--app-surface);color:var(--app-text);';
+      globalThis.document.querySelector('.self-theme').append(host);
+      const root = ReactDOM.createRoot(host);
+      const markdown =
+        '## 会话内容检查\n\n普通正文与 **重点文字** 会跟随设置。\n\n[查看详情](https://example.com/help)\n\n- 第一项\n- 第二项\n\n| 字段 | 说明 |\n|---|---|\n| 状态 | 已完成 |\n\n```json\n{"enabled": true}\n```';
+      const style = globalThis.getComputedStyle(globalThis.document.documentElement);
+      const token = {
+        fontSize: parseFloat(style.getPropertyValue('--keeco-font-size')),
+        fontFamily: style.getPropertyValue('--keeco-font-family'),
+        colorPrimary: style.getPropertyValue('--keeco-color-primary')
+      };
+      root.render(
         React.createElement(
-          'div',
-          { className: 'agent-chat-page' },
+          ComponentsProvider,
+          {
+            theme: {
+              token,
+              algorithm: globalThis.document.documentElement.classList.contains('theme-dark')
+                ? theme.darkAlgorithm
+                : theme.defaultAlgorithm
+            }
+          },
           React.createElement(
             'div',
-            { className: 'sess-message-bubble' },
-            React.createElement(AgentMessageContent, {
-              content: markdown + '\n\n```mermaid\nflowchart LR\nA[整理资料] --> B[完成任务]\n```'
+            { className: 'agent-chat-page' },
+            React.createElement(
+              'div',
+              { className: 'sess-message-bubble' },
+              React.createElement(AgentMessageContent, {
+                content: markdown + '\n\n```mermaid\nflowchart LR\nA[整理资料] --> B[完成任务]\n```'
+              })
+            ),
+            React.createElement(ResourceDocument, {
+              markdown:
+                '### 工具说明\n\n资源正文也会跟随设置。\n\n[帮助链接](https://example.com/help)'
             })
-          ),
-          React.createElement(ResourceDocument, {
-            markdown:
-              '### 工具说明\n\n资源正文也会跟随设置。\n\n[帮助链接](https://example.com/help)'
-          })
+          )
         )
-      )
-    );
-    globalThis.__cleanupAppearanceSample = () => {
-      root.unmount();
-      host.remove();
-    };
-  });
+      );
+      globalThis.__cleanupAppearanceSample = () => {
+        root.unmount();
+        host.remove();
+      };
+    },
+    `/@fs/${fileURLToPath(new URL('../../packages/plugins/src/builtin/sessions/client', import.meta.url))}`
+  );
   await page
     .locator('#appearance-conversation-sample .agent-message-diagram-preview svg')
     .waitFor({ timeout: 30000 });

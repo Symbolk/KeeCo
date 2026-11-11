@@ -9,7 +9,8 @@ import { LocalPerformanceSettings } from './LocalPerformanceSettings';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { DecisionSettings } from './DecisionSettings';
 import { AgentFullAccessConfirmation } from '@keeco/components/advanced/AgentFullAccessConfirmation';
-import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import { AppearanceSettings } from '@keeco/components/advanced';
 import { Button, Select } from '@keeco/components/basic';
@@ -30,7 +31,7 @@ import {
 } from '../pages/userTaskDefaults';
 import { useAppSitePreferences } from '../sitePreferences';
 import './UserTaskDefaultsSettings.css';
-import { VoiceInputSettings } from './VoiceInputSettings';
+import { VoiceInputSettings } from '@keeco/plugins/builtin/speech/client/VoiceInputSettings';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';

@@ -5,7 +5,7 @@ import { Building2, Bot, Cpu, ExternalLink, LineChart, ReceiptText, RefreshCw } 
 import { Alert, Button, UnifiedSearchInput } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
-import { CapabilityEmpty, CapabilityStatus } from '@keeco/shared/capabilities/CapabilityDirectory';
+import { CapabilityEmpty, CapabilityStatus } from '../plugins/capabilities/CapabilityDirectory';
 import type { AccountConnectionView } from '../../shared/hooks/useAccountConnection';
 import type { Catalog } from './ConnectedResources';
 import './ConnectedEnterpriseCards.css';

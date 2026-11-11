@@ -1,10 +1,8 @@
 import { readNativeBridgeCarrier } from '@keeco/contracts/mobile-native-bridge';
-import { ContentState } from '@keeco/components/basic/ContentState';
-import { interfaceCopy } from '../interfaceCopy';
 import { readHostBridge } from '../host/hostBridge';
 import { useLoginDevicePresence } from './useLoginDevicePresence';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { authApi } from '../api/endpoints';
 import { ApiError } from '../api/errors';
 import {
@@ -110,7 +108,7 @@ function isTemporaryAuthFailure(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 0 || error.status >= 500);
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function useAuthSession() {
   const qc = useQueryClient();
   // The session token lives in an HttpOnly cookie the SPA cannot read, so we
   // can't peek at localStorage to decide whether to bootstrap. Instead probe
@@ -275,14 +273,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user, status, login, activateLogin, completeExternalLogin, refreshUser, logout]
   );
 
-  if (localBrowser && status === 'unauthenticated')
-    return (
-      <ContentState
-        layout="fill"
-        title={interfaceCopy('浏览器尚未获得本机访问权限')}
-        description={interfaceCopy('在 KeeCo 桌面应用的 KeeCo 菜单中选择“授权并在浏览器打开”。')}
-      />
-    );
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return { value, localAccessRequired: localBrowser && status === 'unauthenticated' };
 }

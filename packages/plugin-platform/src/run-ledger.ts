@@ -1808,7 +1808,10 @@ export class PgRunLedgerPort implements RunLedgerPort {
           ? [
               runId,
               JSON.stringify({
-                code: fallback.failureCode ?? 'bridge_receipt_failed',
+                code:
+                  !fallback.forceFailure && finalization?.status === 'blocked'
+                    ? 'task_blocked'
+                    : (fallback.failureCode ?? 'bridge_receipt_failed'),
                 message:
                   fallback.failureMessage ??
                   (finalization?.status === 'blocked' ? finalization.summary : undefined) ??

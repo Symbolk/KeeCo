@@ -20,7 +20,7 @@ import { HomeRunningAgents, HomeRunningAgentScope } from './HomeRunningAgents';
 import { useSessionAttention } from './useSessionAttention';
 import { useHomeRefresh } from './useHomeRefresh';
 import { HomeAttentionCard } from './HomeAttentionCard';
-import { HomeTodos, useHomeTodos } from './HomeTodos';
+import { HomeTodos, useHomeTodos } from '@keeco/plugins/builtin/personal-todos/client/HomeTodos';
 import {
   HomeCalendar,
   eventOnDate,

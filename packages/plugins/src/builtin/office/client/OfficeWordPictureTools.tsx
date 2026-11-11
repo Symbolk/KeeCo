@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button as TextButton, FilePicker } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { ImagePlus, Link2, Trash2, X } from 'lucide-react';
-import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/office';
+import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/types/office';
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import type { OfficeSession } from './useOfficeSession';

@@ -5,7 +5,8 @@ import { CatalogItem, CatalogLayout } from '@keeco/components/advanced/CatalogIt
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
-import { invokeOffice, type OfficeDocument } from '@keeco/shared/api/office';
+import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { useOfficePreview } from './OfficePreview';
 import './TemplatesSection.css';
 

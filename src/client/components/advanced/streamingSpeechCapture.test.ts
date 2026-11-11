@@ -10,27 +10,42 @@ const asr = vi.hoisted(() => ({
   }>
 }));
 
-vi.mock('../../shared/api/asrStream', () => ({
-  ASRStreamClient: class ASRStreamClientMock {
-    open = vi.fn().mockResolvedValue(undefined);
-    sendAudio = vi.fn();
-    close = vi.fn();
-    stop = vi.fn(() => {
-      this.emit({ type: 'final', text: '最终文本' });
-      this.emit({ type: 'ended' });
-    });
+class SpeechStreamMock {
+  open = vi.fn().mockResolvedValue(undefined);
+  sendAudio = vi.fn();
+  close = vi.fn();
+  stop = vi.fn(() => {
+    this.emit({ type: 'final', text: '最终文本' });
+    this.emit({ type: 'ended' });
+  });
 
-    constructor(private readonly listener: (event: unknown) => void) {
-      asr.instances.push(this);
-    }
-
-    emit(event: unknown) {
-      this.listener(event);
-    }
+  constructor(private readonly listener: (event: unknown) => void) {
+    asr.instances.push(this);
   }
-}));
 
-import { StreamingSpeechCapture, streamingSpeechCaptureSupported } from './streamingSpeechCapture';
+  emit(event: unknown) {
+    this.listener(event);
+  }
+}
+
+import {
+  StreamingSpeechCapture as Capture,
+  streamingSpeechCaptureSupported,
+  type StreamingSpeechCaptureHandlers,
+  type StreamingSpeechCaptureOptions
+} from './streamingSpeechCapture';
+
+class StreamingSpeechCapture extends Capture {
+  constructor(
+    handlers: StreamingSpeechCaptureHandlers,
+    options: Omit<StreamingSpeechCaptureOptions, 'createSpeechClient'> = {}
+  ) {
+    super(handlers, {
+      ...options,
+      createSpeechClient: (listener) => new SpeechStreamMock(listener as (event: unknown) => void)
+    });
+  }
+}
 
 class GraphNode {
   connects: unknown[] = [];

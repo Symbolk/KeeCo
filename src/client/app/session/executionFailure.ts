@@ -1,6 +1,37 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 type FailurePayload = { failure?: { message?: string; code?: string } | null };
 
+/** Only known diagnostic codes become product copy; arbitrary provider errors may contain secrets. */
+export function toolFailureText(error: unknown): string | undefined {
+  const message =
+    typeof error === 'string'
+      ? error
+      : error &&
+          typeof error === 'object' &&
+          'message' in error &&
+          typeof error.message === 'string'
+        ? error.message
+        : '';
+  const code = message.split(':', 1)[0]?.trim();
+  switch (code) {
+    case 'application_call_declaration_required':
+    case 'application_dependency_declaration_required':
+    case 'application_execution_subject_unavailable':
+      return interfaceCopy('内部执行授权校验未通过，此操作尚未执行。请复制问题信息供排查。');
+    case 'project_session_required':
+      return interfaceCopy('当前会话未关联项目，无法访问项目文件。请先关联已有项目。');
+    case 'project_file_tools_unavailable':
+    case 'data_project_files_unavailable':
+      return interfaceCopy('项目文件服务当前不可用，此操作尚未执行。');
+    case 'capability_permission_denied':
+      return interfaceCopy('当前授权不允许此操作。请检查对应能力及资源的授权设置。');
+    case 'invalid_request':
+      return interfaceCopy('工具调用参数不符合要求，未能完成此操作。');
+    default:
+      return undefined;
+  }
+}
+
 // Native runs settle with the provider's message only, so codes alone miss them.
 const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string }[] = [
   {
@@ -225,6 +256,8 @@ export function providerFailure(payload: FailurePayload) {
 }
 
 export function failureText(payload: FailurePayload, enterpriseProvided?: boolean): string {
+  if (payload.failure?.code === 'task_blocked')
+    return interfaceCopy('任务仍有未完成事项，请查看回复中的具体原因。已有内容已保留。');
   const known = providerFailure(payload);
   if (known?.code === 'provider_authentication_failed' && enterpriseProvided !== undefined)
     return enterpriseProvided

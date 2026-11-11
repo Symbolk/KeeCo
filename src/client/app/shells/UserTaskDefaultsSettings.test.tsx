@@ -15,9 +15,13 @@ import {
 
 const { persist } = vi.hoisted(() => ({ persist: vi.fn() }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { id: 'settings-fixture' }, logout: vi.fn() }),
-  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+  useAuth: () => ({ status: 'authenticated', user: { id: 'settings-fixture' }, logout: vi.fn() })
 }));
+vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
+  return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
+});
+
 vi.mock('../../shared/auth/useCurrentUser', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'settings-fixture' }, logout: vi.fn() })
 }));

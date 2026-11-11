@@ -5,7 +5,7 @@ import {
   type AppStoreSettings
 } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { AppStoreCredentialReferenceField } from './AppStoreCredentialReferenceField';
+import { AppStoreCredentialReferenceField } from '@keeco/plugins/builtin/connections/client/AppStoreCredentialReferenceField';
 import { appStoreConfigurationLabel } from './appStoreLabels';
 export { appStoreConfigurationLabel } from './appStoreLabels';
 

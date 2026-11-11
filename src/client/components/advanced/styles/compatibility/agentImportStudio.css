@@ -1,0 +1,17 @@
+/* Existing control appearance retained for compatibility. */
+
+.agent-plugin-picker-list button {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+
+.agent-plugin-picker-list button span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}

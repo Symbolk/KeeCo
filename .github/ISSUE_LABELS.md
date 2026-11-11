@@ -59,7 +59,8 @@ do not maintain two authoritative priority values.
 ## Enforcement boundary
 
 GitHub forms validate required answers in the web intake flow. Blank web intake
-is disabled. API/CLI creation can bypass the forms, and editing labels can still
+is disabled for ordinary reporters; GitHub still offers maintainers a blank-issue
+entry. API/CLI creation can also bypass the forms, and editing labels can still
 violate the classification rules. Maintainers must apply the same rules to those
 paths. There is no automated label-cardinality or dropdown-to-label workflow in
 this configuration, and issue creation is not blocked by such a workflow.

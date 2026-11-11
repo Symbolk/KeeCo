@@ -1,4 +1,4 @@
 export {
   PluginDocumentation,
   resolvePluginDocument
-} from '../../shared/pluginPresentation/PluginDocumentation';
+} from '../../features/plugins/PluginDocumentation';

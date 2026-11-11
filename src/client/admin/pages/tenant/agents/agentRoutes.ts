@@ -1,5 +1,5 @@
 import { tenantRoute } from '../../../routing';
-import type { AgentImportStudioKind } from '@keeco/shared/authoring/agentWorkflow';
+import type { AgentImportStudioKind } from '@keeco/features/authoring/agentWorkflow';
 
 export function agentStudioPath(
   tenantId: string,
@@ -12,7 +12,7 @@ export function agentStudioPath(
   });
 }
 
-export type { AgentImportStudioKind } from '@keeco/shared/authoring/agentWorkflow';
+export type { AgentImportStudioKind } from '@keeco/features/authoring/agentWorkflow';
 
 export function agentImportStudioPath(
   tenantId: string,

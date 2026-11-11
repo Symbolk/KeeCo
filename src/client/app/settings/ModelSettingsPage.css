@@ -1,0 +1,62 @@
+.model-settings-page {
+  min-width: 0;
+}
+
+.model-settings-page .personal-model-default-row {
+  padding-block: var(--keeco-space-4);
+  border-bottom: 0;
+}
+
+.model-settings-page .personal-model-source-actions {
+  margin-top: 0;
+  margin-bottom: var(--keeco-space-6);
+}
+
+.model-settings-page .personal-model-source-group {
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+
+.model-settings-page .personal-model-source-group > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  min-height: 44px;
+  padding-block: var(--keeco-space-3);
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.model-settings-page .personal-model-source-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.model-settings-page .personal-model-source-group > summary::before {
+  content: '';
+  width: var(--keeco-space-2);
+  height: var(--keeco-space-2);
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.model-settings-page .personal-model-source-group[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.model-settings-page .personal-model-source-group > summary > span:last-child {
+  margin-inline-start: auto;
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.model-settings-page .personal-model-source-group > summary:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+
+.model-settings-page .personal-model-service-row {
+  padding-block: var(--keeco-space-3);
+}

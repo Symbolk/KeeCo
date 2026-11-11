@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button, Flex } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
+import type { ResolvedExperienceSurface } from '@keeco/features/agent';
 import { createClientCorrelationToken, type AgentExecutionView } from '@keeco/shared/api';
 import {
   useAgentExecution,

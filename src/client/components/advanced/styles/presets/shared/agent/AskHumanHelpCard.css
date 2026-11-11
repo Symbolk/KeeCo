@@ -1,4 +1,4 @@
-/* Component-owned appearance for the shared/agent/AskHumanHelpCard.css host. Page CSS contains layout only. */
+/* Component-owned appearance for the features/agent/AskHumanHelpCard.css host. Page CSS contains layout only. */
 .ask-human-help-card > footer button {
   display: inline-flex;
   min-height: 36px;

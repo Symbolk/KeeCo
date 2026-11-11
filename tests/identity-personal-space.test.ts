@@ -1,3 +1,6 @@
+import { PgAdminDirectory } from '../apps/api/src/storage/admin-directory-store-pg.js';
+import { PgOrganizationTeams } from '../apps/api/src/storage/organization-team-store-pg.js';
+import { PgMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -155,8 +158,9 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 async function makeApp(pool: Pool, actor: { tenantId: string; userId: string }) {
   const app = Fastify({ logger: false });
   registerAdminRoutes(app, {
-    pool,
-    identity: null,
+    directory: new PgAdminDirectory(pool),
+    teams: new PgOrganizationTeams(pool),
+    monthly: new PgMonthlyQuotaAdmin(pool),
     authorize: async () => true,
     resolveActor: () => actor
   });

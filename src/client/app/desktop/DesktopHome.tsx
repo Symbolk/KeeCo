@@ -16,8 +16,11 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
-import { OfficePreviewProvider, useOfficePreview } from '../../shared/agent/OfficePreview';
-import { readOpenOfficeDocument } from '../../shared/agent/openOfficeDocument';
+import {
+  OfficePreviewProvider,
+  useOfficePreview
+} from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { readOpenOfficeDocument } from '@keeco/plugins/builtin/office/client/openOfficeDocument';
 import { useMeetingComposerContribution } from '@keeco/plugins/builtin/meeting/client';
 import SessionComposerAdapter, {
   type SessionComposerSurface

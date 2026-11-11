@@ -1,6 +1,6 @@
 import { MemberAccountId } from './MemberAccountId';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
-import { EnterpriseInviteDialog } from '../../../shared/connections/EnterpriseInviteDialog';
+import { EnterpriseInviteDialog } from '../../../features/connections/EnterpriseInviteDialog';
 import {
   App,
   Button,

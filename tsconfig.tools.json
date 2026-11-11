@@ -3,7 +3,9 @@
   "compilerOptions": {
     "noEmit": true,
     "paths": {
-      "@keeco/shared/*": ["./src/client/shared/*"]
+      "@keeco/shared/*": ["./src/client/shared/*"],
+      "@keeco/components/*": ["./src/client/components/*"],
+      "@keeco/features/*": ["./src/client/features/*"]
     }
   },
   "exclude": ["scripts/public-projection/overrides"],

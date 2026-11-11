@@ -73,6 +73,28 @@ it('offers device and connection entry points without an account or logout actio
   expect(state.logout).not.toHaveBeenCalled();
   expect(state.login).not.toHaveBeenCalled();
 });
+it('opens both management entries for the server-authorized local owner without cloud login', async () => {
+  state.user = {
+    ...state.user!,
+    productSurface: 'application',
+    managementAvailable: true,
+    roles: ['system_admin']
+  };
+  vi.mocked(apiRequest).mockResolvedValue({
+    scopes: [
+      { tenantId: 'local-scope', userId: 'internal-user', roles: ['tenant_admin'] },
+      { tenantId: '', userId: 'internal-user', roles: ['system_admin'] }
+    ]
+  });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
+  expect((await screen.findByRole('menuitem', { name: '控制台' })).getAttribute('href')).toBe(
+    '/console'
+  );
+  expect(screen.getByRole('menuitem', { name: '平台管理' }).getAttribute('href')).toBe('/platform');
+  expect(screen.queryByText('登录 KeeCo')).toBeNull();
+  expect(screen.queryByText('退出登录')).toBeNull();
+});
 it('supports keyboard traversal and restores focus on Escape', async () => {
   show();
   const trigger = screen.getByRole('button', { name: '应用菜单' });

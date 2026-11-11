@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { AgentConversationLayout, AgentInputComposer } from '@keeco/components/advanced';
-import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
+import type { ResolvedExperienceSurface } from '@keeco/features/agent';
 import {
   createClientCorrelationToken,
   type ExecutionPluginCatalogView,

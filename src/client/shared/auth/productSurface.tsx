@@ -25,10 +25,18 @@ function isMobileBrowser() {
 /** Presentation boundary only. Resource permissions and server authorization
  * remain mandatory. Neither roles nor persisted menu preferences select it. */
 export function hasManagementSurface(
-  user: { productSurface?: 'application' | 'web' } | null | undefined,
+  user:
+    | { kind?: string; productSurface?: 'application' | 'web'; managementAvailable?: boolean }
+    | null
+    | undefined,
   nativeHost = readHostBridge() !== null || readNativeBridgeCarrier(globalThis) !== null
 ): boolean {
-  return !nativeHost && user?.productSurface === 'web' && !isMobileBrowser();
+  return (
+    !nativeHost &&
+    !isMobileBrowser() &&
+    (user?.productSurface === 'web' ||
+      (user?.kind === 'local-owner' && user.managementAvailable === true))
+  );
 }
 
 export function useManagementSurface(): boolean {

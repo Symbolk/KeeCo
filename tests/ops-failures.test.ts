@@ -1,3 +1,6 @@
+import { PgOpsStore } from '../apps/api/src/storage/ops-store-pg.js';
+import { registerServiceMonitorRoutes } from '../apps/api/src/ops-service-monitor.js';
+import { PgDatabaseMonitor } from '../apps/api/src/storage/database-monitor-pg.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +15,12 @@ function setup(query: ReturnType<typeof vi.fn>, authorized = true, authenticated
   const app = Fastify();
   apps.push(app);
   registerOpsRoutes(app, {
-    pool: { query } as unknown as Pool,
+    store: new PgOpsStore({ query } as unknown as Pool),
+    authorize: async () => authorized,
+    resolveActor: () => (authenticated ? { tenantId: '', userId: 'test-operator' } : null)
+  });
+  registerServiceMonitorRoutes(app, {
+    database: new PgDatabaseMonitor({ query } as unknown as Pool),
     authorize: async () => authorized,
     resolveActor: () => (authenticated ? { tenantId: '', userId: 'test-operator' } : null)
   });

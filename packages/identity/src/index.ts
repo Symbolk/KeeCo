@@ -11,7 +11,11 @@ export {
 export {
   ManagementSessionService,
   ManagementSessionError,
-  type ManagementScope
+  type ManagementScope,
+  type ManagementPrincipal,
+  type ManagementSessionStore,
+  type ManagementAuthority,
+  type VerifiedManagementScope
 } from './management-sessions.js';
 export {
   PERMISSION_OPERATIONS,
@@ -552,3 +556,14 @@ export {
 export * from './authorization-audit.js';
 export * from './authorization-evidence.js';
 export * from './governance-evidence.js';
+
+export {
+  createPgManagementSessions,
+  PgManagementSessionStore,
+  AccountManagementAuthority
+} from './management-sessions-pg.js';
+export { SqliteHostManagementSessionStore } from './management-sessions-sqlite.js';
+export {
+  LocalOwnerManagementAuthority,
+  type LocalManagementAuthentication
+} from './management-authority-local.js';

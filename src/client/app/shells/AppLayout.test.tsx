@@ -681,7 +681,7 @@ describe('AppLayout', () => {
     expect(screen.queryByRole('complementary', { name: '设置导航' })).toBeNull();
     expect(within(page).queryByRole('navigation', { name: '设置分类' })).toBeNull();
     const panel = page;
-    expect(within(panel).getByRole('combobox', { name: '默认模型' })).toBeTruthy();
+    expect(within(panel).queryByRole('combobox', { name: '默认模型' })).toBeNull();
     const choose = async (name: string, label: string) => {
       fireEvent.mouseDown(within(panel).getByRole('combobox', { name }));
       fireEvent.click(
@@ -702,13 +702,13 @@ describe('AppLayout', () => {
     expect(persist).not.toHaveBeenCalled();
   });
 
-  it('keeps appearance, conversation and voice controls together on the general settings page', async () => {
+  it('keeps appearance and conversation preferences in general settings', async () => {
     renderAt('/settings');
     const page = await screen.findByRole('main', { name: '设置' });
     expect(within(page).getByRole('combobox', { name: '界面语言' })).toBeTruthy();
     expect(within(page).getByRole('combobox', { name: '消息追加方式' })).toBeTruthy();
-    expect(within(page).getByRole('combobox', { name: '默认模型' })).toBeTruthy();
-    expect(within(page).getByRole('region', { name: '语音输入' })).toBeTruthy();
+    expect(within(page).queryByRole('combobox', { name: '默认模型' })).toBeNull();
+    expect(within(page).queryByRole('region', { name: '语音输入' })).toBeNull();
   });
   it.each(['/settings?section=overview', '/settings?section=home', '/settings?section=invalid'])(
     'falls back to general for unknown settings route %s',

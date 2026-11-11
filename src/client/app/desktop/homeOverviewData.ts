@@ -1,5 +1,5 @@
 import type { SessionItemView, SessionSummary } from '../session/types';
-import { isOlderArtifactVersion } from '../session/artifactPayload';
+import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
 
 export interface HomeResult {
   session: SessionSummary;

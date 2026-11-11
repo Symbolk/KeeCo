@@ -1,3 +1,10 @@
+import { PgAdminDirectory } from '../apps/api/src/storage/admin-directory-store-pg.js';
+import { PgOrganizationTeams } from '../apps/api/src/storage/organization-team-store-pg.js';
+import { PgMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store-pg.js';
+import { PgEnterpriseAuthStore } from '../apps/api/src/storage/enterprise-auth-store-pg.js';
+import { registerAdminAuditRoutes } from '../apps/api/src/admin-audit.js';
+import { PgAdminAuditStore } from '../apps/api/src/storage/admin-audit-store-pg.js';
+import { PgLoginHostStore } from '../apps/api/src/storage/login-host-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -60,9 +67,19 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
             userId: request.headers['x-test-role'] === 'member' ? 'member' : actor.id
           }
   };
-  registerAdminRoutes(app, options);
-  registerLoginHostRoutes(app, options);
-  registerEnterpriseAuthRoutes(app, options);
+  registerAdminRoutes(app, {
+    ...options,
+    directory: new PgAdminDirectory(pool),
+    teams: new PgOrganizationTeams(pool),
+    monthly: new PgMonthlyQuotaAdmin(pool)
+  });
+  registerAdminAuditRoutes(app, { ...options, store: new PgAdminAuditStore(pool) });
+  registerLoginHostRoutes(app, { ...options, store: new PgLoginHostStore(pool) });
+  registerEnterpriseAuthRoutes(app, {
+    ...options,
+    enterpriseAuth: new PgEnterpriseAuthStore(pool),
+    loginHosts: new PgLoginHostStore(pool)
+  });
   cleanup.push(() => app.close());
   await app.ready();
   return app;

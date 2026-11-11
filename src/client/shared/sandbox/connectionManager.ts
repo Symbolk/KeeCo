@@ -3,7 +3,7 @@ import {
   tryResolveServiceRouteStreamTarget,
   type ExperienceResolutionErrorCode,
   type ResolvedExperienceSurface
-} from '../agent/experience';
+} from './experience';
 
 export type ConnectivityState =
   'online' | 'offline' | 'connecting' | 'connected' | 'backoff' | 'circuit_open';

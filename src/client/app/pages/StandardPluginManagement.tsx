@@ -11,8 +11,8 @@ import { queryKeys } from '../../shared/hooks/queryKeys';
 import {
   standardPluginActionFailure,
   standardPluginFailure
-} from '../../shared/pluginPresentation/standardFailure';
-import { pluginStatusLabels } from '../../shared/pluginPresentation/statusLabels';
+} from '../../features/plugins/standardFailure';
+import { pluginStatusLabels } from '../../features/plugins/statusLabels';
 import './StandardPluginManagement.css';
 
 type Component = {

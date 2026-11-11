@@ -1,3 +1,5 @@
+import {PgEnterpriseAuthStore} from '../apps/api/src/storage/enterprise-auth-store-pg.js';
+import { PgLoginHostStore } from '../apps/api/src/storage/login-host-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -61,8 +63,8 @@ describe.skipIf(!existsSync(configFile))('platform login host management', () =>
         subject.userId === manager.userId && permission === 'tenant.manage',
       resolveActor: () => actor
     };
-    registerLoginHostRoutes(app, options);
-    registerEnterpriseAuthRoutes(app, { ...options, authorize: async () => true });
+    registerLoginHostRoutes(app, {...options,store: new PgLoginHostStore(pool)});
+    registerEnterpriseAuthRoutes(app, { ...options, enterpriseAuth:new PgEnterpriseAuthStore(pool),loginHosts:new PgLoginHostStore(pool),authorize: async () => true });
     cleanup.push(() => app.close());
     await app.ready();
   });

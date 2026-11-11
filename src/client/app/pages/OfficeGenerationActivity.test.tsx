@@ -7,7 +7,7 @@ import type { CollaborationRunInvocationItem } from './collaborationRunActivityI
 vi.mock('@keeco/shared/api/office', () => ({ invokeOffice: vi.fn() }));
 
 const { open, focus } = vi.hoisted(() => ({ open: vi.fn(), focus: vi.fn() }));
-vi.mock('@keeco/shared/agent', () => ({
+vi.mock('@keeco/plugins/builtin/office/client', () => ({
   useOfficePreview: () => ({ openOfficePreview: open, focusOfficeSelection: focus })
 }));
 const currentReceipt = (version: number) => ({

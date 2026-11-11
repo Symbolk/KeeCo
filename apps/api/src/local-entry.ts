@@ -1,5 +1,17 @@
+import { ensureApplicationLoginHost } from './management-bootstrap.js';
+import { tagsRegistration } from '@keeco/plugins';
+import { selectApplicationStorage } from '@keeco/config';
+import { registerManagementApplication } from './management-application.js';
+import { managementStorage } from './storage/management-storage.js';
 import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
 import { LocalBootstrapProofs } from './local-host-auth.js';
+import {
+  ManagementSessionService,
+  SqliteHostManagementSessionStore,
+  LocalOwnerManagementAuthority
+} from '@keeco/identity';
+import { managementRequestContext } from './management-credentials.js';
+import { hostManagementAuthentication } from './host-management-authentication.js';
 import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/builtin/personal-todos';
 import { configurationDeprecations } from '@keeco/config';
 import {
@@ -1495,6 +1507,8 @@ export async function startPersonalLocal(
   config: AppConfig,
   options: PersonalLocalOptions = {}
 ): Promise<PersonalLocalRuntime> {
+  if (selectApplicationStorage(config).engine !== 'sqlite')
+    throw new Error('Trusted host requires its configured SQLite storage adapter');
   assertPersonalLocalConfig(config);
   const layout = resolvePersonalDataRoot(config.personal!.dataRoot!);
   await ensurePersonalDataLayout(layout);
@@ -1606,7 +1620,7 @@ export async function startPersonalLocal(
             writeOutput: documentModelOutputWriter(sessionAttachments),
             governance: {
               ...(await localModelGovernance(database)),
-              usageMeter: null,
+
               goalBudget: createGoalModelBudgetResolver({
                 runs: {
                   getRun: async (id) => runtime.context.personalLocalRuns?.store.getRun(id) ?? null
@@ -2661,6 +2675,98 @@ export async function startPersonalLocal(
   });
   for (const warning of configurationDeprecations(config)) app.log.warn(warning);
   registerCordisAdmission(app, () => runtime.healthIssues());
+  const managementStores = await managementStorage({ engine: 'sqlite', database });
+  await ensureApplicationLoginHost(managementStores.loginHosts, config.identity.localOrigin!);
+  const managementAuthority = new LocalOwnerManagementAuthority(
+    () => owners.current(),
+    async () =>
+      (await managementStores.tenants.list({ status: 'active' })).map((tenant) => ({
+        id: String(tenant.id),
+        name: String(tenant.name)
+      }))
+  );
+  if (options.hostProfile !== 'mobile') {
+    const management = new ManagementSessionService(
+      await SqliteHostManagementSessionStore.open(database),
+      managementAuthority
+    );
+
+    await runtime.composition.mount(
+      tagsRegistration({
+        ...managementStores.tags,
+        permission: {
+          authorize: async ({ permission }) => {
+            const scope = managementRequestContext.getStore()?.scope;
+            return scope && (await management.permits(scope, permission)) ? 'allow' : 'deny';
+          }
+        }
+      })
+    );
+    registerManagementApplication(app, {
+      ops: managementStores.ops,
+      usage: {
+        store: managementStores.usage,
+        resolveActor: (request) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          const actor = scope ?? request.localActor;
+          return actor ? { id: actor.userId, tenantId: actor.tenantId } : null;
+        },
+        authorize: async (actor, permission) => {
+          if (permission === 'usage.view_self') {
+            const owner = await owners.current();
+            return owner?.userId === actor.id && owner.tenantId === actor.tenantId;
+          }
+          const scope = managementRequestContext.getStore()?.scope;
+          return (
+            !!scope &&
+            scope.userId === actor.id &&
+            scope.tenantId === actor.tenantId &&
+            management.permits(scope, permission)
+          );
+        },
+        authorizePlatform: async (userId) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          return (
+            !!scope &&
+            scope.userId === userId &&
+            scope.tenantId === '' &&
+            management.permits(scope, 'tenant.manage')
+          );
+        }
+      },
+      databaseMonitor: managementStores.databaseMonitor,
+      audit: managementStores.audit,
+      enterpriseAuth: managementStores.enterpriseAuth,
+      teams: managementStores.teams,
+      directory: managementStores.directory,
+      monthly: managementStores.monthly,
+      branding: managementStores.branding,
+      loginHosts: { store: managementStores.loginHosts, secrets: () => secrets.box() },
+      tags: {
+        service: runtime.context.tags.tags,
+        resolveActor: (request) => request.localActor ?? null
+      },
+      credentials: {
+        ...hostManagementAuthentication(owners, config.identity.cookieName, (scope) =>
+          managementAuthority.permits(scope, 'workspace.access')
+        ),
+        service: management,
+        cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
+      },
+      tenants: {
+        store: managementStores.tenants,
+        resolveActor: () => managementRequestContext.getStore()?.scope ?? null,
+        authorize: async (_actor, permission) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          return !!scope && management.permits(scope, permission);
+        },
+        authorizePlatform: async (_actor, permission) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          return !!scope && scope.tenantId === '' && management.permits(scope, permission);
+        }
+      }
+    });
+  }
   // 2026-10-30 设计 §4.1/§6：本机所有者主体 + 新连接面 + /auth/local-host。
   // 仅解析受信宿主的所有者事实；不创建客户端账号。
   await runtime.composition.mount({
@@ -2760,6 +2866,7 @@ export async function startPersonalLocal(
     }
   });
   registerLocalProductRoutes(app, {
+    brandingAvailable: options.hostProfile !== 'mobile',
     monitor: runtime.monitor,
     cookieName: config.identity.cookieName,
     asrAvailable: secrets !== null,
@@ -3687,7 +3794,7 @@ export async function startPersonalLocal(
         goals: runtime.context.personalLocalSessions.store
       }),
       ...(await localModelGovernance(database)),
-      usageMeter: null,
+
       store: catalog,
       policy: new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]),
       credentials: new ProviderCredentialResolver(await secrets.box()),
@@ -5716,7 +5823,7 @@ export async function startPersonalLocal(
     if (localAgents && secrets) {
       const authoringGovernance = {
         ...(await localModelGovernance(database)),
-        usageMeter: null,
+
         goalBudget: createGoalModelBudgetResolver({
           runs: {
             getRun: async (id) => runtime.context.personalLocalRuns?.store.getRun(id) ?? null
@@ -6847,7 +6954,7 @@ export async function startPersonalLocal(
         writeOutput: documentModelOutputWriter(sessionAttachments),
         governance: {
           ...(await localModelGovernance(database)),
-          usageMeter: null,
+
           goalBudget: createGoalModelBudgetResolver({
             runs: {
               getRun: async (id) => runtime.context.personalLocalRuns?.store.getRun(id) ?? null
@@ -7901,8 +8008,7 @@ export async function startPersonalLocal(
               store: catalog,
               policy: new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]),
               credentials: new ProviderCredentialResolver(await secrets.box()),
-              ...titleGovernance,
-              usageMeter: null
+              ...titleGovernance
             });
             const response = await withSessionTitleDispatchRefusal(() =>
               call({
@@ -8418,6 +8524,8 @@ export async function startPersonalLocal(
       ...(unified?.kind === 'local-owner' ? unified : {}),
       scope: { tenantId: actor.tenantId, userId: actor.userId },
       productSurface: 'application' as const,
+      managementAvailable: options.hostProfile !== 'mobile',
+      roles: options.hostProfile === 'mobile' ? [] : ['system_admin'],
       unavailableFeatures: LOCAL_UNAVAILABLE_FEATURES.filter(
         (feature) =>
           (feature !== 'asr' || !secrets) &&
@@ -8530,6 +8638,19 @@ export async function startPersonalLocal(
     });
     registerModelCatalogRoutes(app, {
       service: modelService,
+      graphs: managementStores.modelGraphs,
+      validateGrantSubject: async (actor, scope, subjectId) => {
+        if (scope === 'tenant') return subjectId === actor.tenantId;
+        if (scope !== 'user') return false;
+        return (
+          (
+            await database.query(
+              "SELECT 1 FROM identity_users WHERE id=? AND tenant_id=? AND status='active'",
+              [subjectId, actor.tenantId]
+            )
+          ).rows.length > 0
+        );
+      },
       sourceAuthor: modelSourceAuthority.author,
       checkModel: async (actor, identifier, signal) => {
         const principal = { tenantId: actor.tenantId, userId: actor.userId! };
@@ -8546,8 +8667,7 @@ export async function startPersonalLocal(
           store: catalog,
           policy: new PersonalLocalModelAccessPolicy(catalog, async (who) => [who]),
           credentials: new ProviderCredentialResolver(await secrets.box()),
-          ...(await localModelGovernance(database)),
-          usageMeter: null
+          ...(await localModelGovernance(database))
         });
         await invoke({
           ...principal,
@@ -8567,10 +8687,18 @@ export async function startPersonalLocal(
         defaultView: (actor) => connectedModels.defaultView(actor, modelService, catalog),
         saveDefault: (actor, identifier) => connectedModels.saveDefault(actor, identifier, catalog)
       },
-      resolveActor: (request) => {
+      resolveActor: async (request) => {
         const actor = request.localActor;
-        if (!actor) throw new Error('Model catalog requires a local account');
-        return { tenantId: actor.tenantId, userId: actor.userId, admin: false };
+        if (!actor) throw new Error('Model catalog requires a local owner');
+        const scope = managementRequestContext.getStore()?.scope;
+        const permission = request.routeOptions.url?.startsWith('/api/v1/model-grants')
+          ? 'model.grant'
+          : 'model.manage';
+        return {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          admin: !!scope && (await managementAuthority.permits(scope, permission))
+        };
       }
     });
   } else {

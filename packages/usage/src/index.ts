@@ -73,3 +73,12 @@ export type {
   NonModelUsageTotals,
   NonModelWriteResult
 } from './nonmodel.js';
+
+export { MonthlyBudgetEngine } from './monthly-budget-engine.js';
+export type { BudgetStorage, BudgetOperation, BudgetRow } from './monthly-budget-storage.js';
+
+export { receiptAmount, resolveReceiptAttribution, validateReservedReceipt } from './receipt.js';
+
+export type { MonthlyReconciliationStore, ReconciliationClaim } from './reconciliation.js';
+
+export { PgBudgetStorage } from './monthly-budget-storage-pg.js';

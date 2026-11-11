@@ -211,6 +211,7 @@ export const officeScopeBundle = {
  * lives in ../personal-local.ts.
  */
 export const personalLocalProfile = [
+  { id: 'keeco-tags', name: '@keeco/tags' },
   { id: 'keeco-data-chat', name: '@keeco/plugins/builtin/data' },
   { id: 'keeco-personal-contacts', name: '@keeco/plugins/builtin/directory' },
   { id: 'keeco-automation', name: '@keeco/automation' },

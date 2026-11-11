@@ -12,7 +12,7 @@ import {
 } from 'node:os';
 import { promisify } from 'node:util';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool, QueryResultRow } from 'pg';
+import type { DatabaseMonitor } from './storage/database-monitor.js';
 
 /** Real-time service catalog and metric sampling for the operations console.
  * Every value comes from a live source (os/process/SQL/Docker); unavailable
@@ -150,17 +150,6 @@ const API_METRICS: MetricDefinition[] = [
   { key: 'uptime', title: '进程运行时长', unit: 'duration', group: 'more' }
 ];
 
-const POSTGRES_METRICS: MetricDefinition[] = [
-  { key: 'conns', title: '连接数', unit: 'count', group: 'main' },
-  { key: 'active', title: '活跃连接数', unit: 'count', group: 'main' },
-  { key: 'txn', title: '事务速率', unit: 'qps', group: 'main' },
-  { key: 'cachehit', title: '缓存命中率', unit: '%', group: 'more' },
-  { key: 'rollback', title: '回滚事务', unit: 'qps', group: 'more' },
-  { key: 'rowio', title: '读写吞吐（行/秒）', unit: 'qps', group: 'more' },
-  { key: 'dbsize', title: '数据库大小', unit: 'MB', group: 'more' },
-  { key: 'locks', title: '锁数量', unit: 'count', group: 'more' }
-];
-
 const CONTAINER_METRICS: MetricDefinition[] = [
   { key: 'cpu', title: 'CPU 使用率', unit: '%', group: 'main' },
   { key: 'mem', title: '内存使用', unit: 'MB', group: 'main' },
@@ -229,10 +218,10 @@ async function runDocker(args: string[]): Promise<string> {
 }
 
 export interface ServiceMonitorOptions {
-  pool: Pool;
+  database: DatabaseMonitor;
 }
 
-export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
+export function createServiceMonitorStore({ database }: ServiceMonitorOptions) {
   const isLinux = process.platform === 'linux';
   const series = new Map<string, Map<string, Series>>();
   const collection = new Map<string, ServiceCollectionState>();
@@ -242,6 +231,7 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
   let since: number | null = null;
   let lastSampleAt: number | null = null;
   let started = false;
+  let timer: ReturnType<typeof setInterval> | undefined;
   let firstRound: Promise<void> | null = null;
 
   // Deltas for rate metrics
@@ -250,14 +240,6 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
   let prevCtx: { count: number; at: number } | null = null;
   let prevIntr: { count: number; at: number } | null = null;
   let prevProcCpu: { usage: number; at: number } | null = null;
-  let prevPg: {
-    commits: number;
-    rollbacks: number;
-    hits: number;
-    reads: number;
-    rowops: number;
-    at: number;
-  } | null = null;
   const procStartedAt = Date.now() - process.uptime() * 1000;
 
   const append = (serviceId: string, key: string, at: number, value: number) => {
@@ -448,80 +430,6 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
     return values;
   };
 
-  // Bounded by a local 5s statement timeout: a loaded shared database must
-  // fail fast instead of stalling the sampling loop.
-  // Scoped to the platform's own database (current_database()); bounded by a
-  // local statement timeout so a loaded shared instance cannot stall the loop.
-  const POSTGRES_STATS_SQL = `
-    WITH bound AS (SELECT set_config('statement_timeout', '15000', true) AS ok)
-    SELECT
-      (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database()) AS backends,
-      (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database() AND state = 'active') AS active,
-      (SELECT setting::int FROM pg_settings WHERE name = 'max_connections') AS max_connections,
-      coalesce(sum(xact_commit), 0)::bigint AS commits,
-      coalesce(sum(xact_rollback), 0)::bigint AS rollbacks,
-      coalesce(sum(blks_hit), 0)::bigint AS hits,
-      coalesce(sum(blks_read), 0)::bigint AS reads,
-      coalesce(sum(tup_fetched + tup_inserted + tup_updated + tup_deleted), 0)::bigint AS rowops,
-      coalesce(sum(deadlocks), 0)::bigint AS deadlocks,
-      pg_database_size(current_database())::bigint AS dbsize,
-      (SELECT count(*)::int FROM pg_locks
-        WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS locks,
-      (SELECT ok FROM bound) AS bound
-    FROM pg_stat_database, bound
-    WHERE datname = current_database()`;
-
-  interface PostgresStats extends QueryResultRow {
-    backends: number;
-    active: number;
-    max_connections: number;
-    commits: string;
-    rollbacks: string;
-    hits: string;
-    reads: string;
-    rowops: string;
-    dbsize: string;
-    locks: number;
-    bound?: string;
-  }
-
-  const readPostgres = async (): Promise<Record<string, number>> => {
-    const row = (await pool.query<PostgresStats>(POSTGRES_STATS_SQL)).rows[0];
-    if (!row) throw new Error('empty statistics');
-    const values: Record<string, number> = {
-      conns: row.backends,
-      active: row.active,
-      dbsize: Number(row.dbsize) / 1048576,
-      locks: row.locks
-    };
-    if (row.max_connections > 0) values['connratio'] = (row.backends / row.max_connections) * 100;
-    const now = Date.now();
-    if (prevPg) {
-      const seconds = (now - prevPg.at) / 1000;
-      const rate = (current: number, previous: number) =>
-        seconds > 0 && current >= previous ? (current - previous) / seconds : null;
-      const txn = rate(Number(row.commits), prevPg.commits);
-      if (txn !== null) values['txn'] = txn;
-      const rollback = rate(Number(row.rollbacks), prevPg.rollbacks);
-      if (rollback !== null) values['rollback'] = rollback;
-      const hits = Number(row.hits);
-      const reads = Number(row.reads);
-      const totalDelta = hits + reads - prevPg.hits - prevPg.reads;
-      if (totalDelta > 0) values['cachehit'] = ((hits - prevPg.hits) / totalDelta) * 100;
-      const rowio = rate(Number(row.rowops), prevPg.rowops);
-      if (rowio !== null) values['rowio'] = rowio;
-    }
-    prevPg = {
-      commits: Number(row.commits),
-      rollbacks: Number(row.rollbacks),
-      hits: Number(row.hits),
-      reads: Number(row.reads),
-      rowops: Number(row.rowops),
-      at: now
-    };
-    return values;
-  };
-
   const listDockerContainers = async (): Promise<DockerContainerRow[]> => {
     const output = await runDocker(['ps', '-a', '--format', '{{json .}}']);
     return output
@@ -607,13 +515,9 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
     let dbOk = true;
     let dbReason: string | null = null;
     try {
-      const database = await pool.query<QueryResultRow>(
-        "SELECT current_setting('server_version') AS version, pg_postmaster_start_time() AS started_at"
-      );
-      dbVersion = String(database.rows[0]?.['version'] ?? '') || null;
-      dbStartedAt = database.rows[0]?.['started_at']
-        ? new Date(String(database.rows[0]['started_at'])).toISOString()
-        : null;
+      const metadata = await database.metadata();
+      dbVersion = metadata.version;
+      dbStartedAt = metadata.startedAt;
     } catch (cause) {
       dbOk = false;
       dbReason = cause instanceof Error ? cause.message : '数据库连接失败';
@@ -657,13 +561,13 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
         return labels['com.docker.compose.service'] === composeService;
       });
 
-    // PostgreSQL: the configured database, enriched with its container when visible
-    const pgContainer = findContainer('postgres') ?? findContainer('keeco-postgres');
+    // The application database, enriched with its container when visible
+    const pgContainer = database.containerServices.map(findContainer).find(Boolean);
     const pgInspection = pgContainer ? inspections.get(pgContainer.ID) : undefined;
     services.push({
-      id: 'postgres',
-      name: 'postgres',
-      type: 'postgres',
+      id: database.id,
+      name: database.id,
+      type: database.id,
       status: dbOk ? 'ok' : 'error',
       ...(dbOk ? {} : { statusReason: dbReason ?? '数据库连接失败' }),
       meta: dbOk
@@ -686,7 +590,7 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
               startedAt: dbStartedAt
             }
         : { kind: 'unknown' },
-      metrics: POSTGRES_METRICS
+      metrics: database.metrics
     });
 
     // Remaining compose containers become their own services (redis, edge, ...)
@@ -694,7 +598,7 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
       const labels = parseLabels(row.Labels);
       const composeService = labels['com.docker.compose.service'] ?? '';
       const id = composeService || row.ID;
-      if (id === 'postgres' || id === 'keeco-postgres' || id === 'api') continue;
+      if (database.containerServices.includes(id) || id === 'api') continue;
       const inspection = inspections.get(row.ID);
       services.push({
         id: `container:${id}`,
@@ -750,13 +654,13 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
       mark('api', 'error', cause instanceof Error ? cause.message : '进程指标采集失败');
     }
     try {
-      const values = await readPostgres();
+      const values = await database.sample();
       for (const [key, value] of Object.entries(values)) {
-        if (Number.isFinite(value)) append('postgres', key, at, value);
+        if (Number.isFinite(value)) append(database.id, key, at, value);
       }
-      mark('postgres', 'ok');
+      mark(database.id, 'ok');
     } catch (cause) {
-      mark('postgres', 'error', cause instanceof Error ? cause.message : '数据库指标采集失败');
+      mark(database.id, 'error', cause instanceof Error ? cause.message : '数据库指标采集失败');
     }
     const containerServices = services.filter((service) => service.id.startsWith('container:'));
     if (containerServices.length > 0) {
@@ -790,7 +694,7 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
   const ensureSampling = () => {
     if (started) return;
     started = true;
-    const timer = setInterval(() => {
+    timer = setInterval(() => {
       void sampleOnce().catch(() => undefined);
     }, SAMPLE_INTERVAL_MS);
     timer.unref?.();
@@ -836,7 +740,7 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
     services.map((service): OpsService => {
       const state = statusOf(service.id);
       // The database service catalog state (connection failure) wins over sampling state.
-      if (service.id === 'postgres' && service.status === 'error') return service;
+      if (service.id === database.id && service.status === 'error') return service;
       return {
         ...service,
         status: state.status,
@@ -846,6 +750,9 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
 
   return {
     ensureSampling,
+    close() {
+      if (timer) clearInterval(timer);
+    },
     async services(): Promise<OpsService[]> {
       ensureSampling();
       await firstRound;
@@ -881,7 +788,7 @@ export function createServiceMonitorStore({ pool }: ServiceMonitorOptions) {
 export type ServiceMonitorStore = ReturnType<typeof createServiceMonitorStore>;
 
 export interface ServiceMonitorRouteOptions {
-  pool: Pool;
+  database: DatabaseMonitor;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
@@ -890,7 +797,8 @@ export function registerServiceMonitorRoutes(
   app: FastifyInstance,
   options: ServiceMonitorRouteOptions
 ): ServiceMonitorStore {
-  const store = createServiceMonitorStore({ pool: options.pool });
+  const store = createServiceMonitorStore({ database: options.database });
+  app.addHook('onClose', async () => store.close());
   const requirePermission = async (
     request: FastifyRequest,
     reply: FastifyReply,
@@ -914,10 +822,7 @@ export function registerServiceMonitorRoutes(
 
   app.get('/api/center/v1/ops/service-monitor', async (request, reply) => {
     if (!(await requirePermission(request, reply, 'tenant.manage'))) return reply;
-    const databaseReachable = await options.pool
-      .query('SELECT 1')
-      .then(() => true)
-      .catch(() => false);
+    const databaseReachable = await options.database.reachable();
     const services = await store.services();
     return reply.code(databaseReachable ? 200 : 503).send({
       scope: 'platform',

@@ -2,11 +2,11 @@ import type { FastifyInstance } from 'fastify';
 
 /** Legacy tenant routes. Missing providers are unavailable, not empty state. */
 
-import type { Pool } from 'pg';
+import type { DatabaseMonitor } from './storage/database-monitor.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 export interface MirrorRouteOptions {
-  pool: Pool;
+  database: DatabaseMonitor;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
 
@@ -14,7 +14,7 @@ export function registerTenantMirrorRoutes(
   app: FastifyInstance,
   options: MirrorRouteOptions
 ): void {
-  const { pool, resolveActor } = options;
+  const { database, resolveActor } = options;
 
   const requireActor = async (
     request: FastifyRequest,
@@ -82,10 +82,7 @@ export function registerTenantMirrorRoutes(
   app.get('/api/v1/ops/service-monitor', async (request, reply) => {
     await requireActor(request, reply);
     if (reply.sent) return reply;
-    const dbOk = await pool
-      .query('SELECT 1')
-      .then(() => true)
-      .catch(() => false);
+    const dbOk = await database.reachable();
     return reply.code(dbOk ? 200 : 503).send({
       scope: 'tenant',
       generatedAt: new Date().toISOString(),

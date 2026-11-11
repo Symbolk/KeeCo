@@ -1,0 +1,855 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { TemplatesSection } from './TemplatesSection';
+
+const invokeOffice = vi.hoisted(() => vi.fn());
+const openOfficePreview = vi.hoisted(() => vi.fn(async () => false));
+const uploadAgentAttachment = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/shared/api/office', () => ({ invokeOffice }));
+vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment }));
+vi.mock('./OfficePreview', () => ({
+  useOfficePreview: () => ({ openOfficePreview })
+}));
+
+const theme = {
+  templateId: 'theme-briefing',
+  revisionId: 'theme-briefing-rev',
+  name: '商务汇报',
+  format: 'pptx',
+  kind: 'theme',
+  origin: 'personal',
+  manifestStatus: 'confirmed',
+  revisionNumber: 3,
+  manifest: {
+    pages: [
+      {
+        order: 1,
+        purpose: null,
+        layout: 'cover',
+        titleElementId: 'title-1',
+        capacity: [{ elementId: 'title-1', maxLines: 1, cjkPerLine: 18 }]
+      }
+    ],
+    layouts: [
+      { name: 'cover' },
+      { name: 'picture', note: '圆角 裁切 左 8% 上 6% 右 8% 下 6%' },
+      { name: 'end' }
+    ],
+    styles: [{ name: '图表', note: '样式 10' }],
+    tableStyles: [{ styleId: 'ThemeTable', name: 'ThemeTable', note: '全框线 表头填充 隔行填色' }]
+  }
+};
+
+function Opened() {
+  const id = new URLSearchParams(useLocation().search).get('documentId');
+  return <p>{id ? `已打开${id}` : ''}</p>;
+}
+
+function TemplateLocation() {
+  return <output aria-label="当前位置">{useLocation().search}</output>;
+}
+
+it('retains the application and filters when opening a template and restores keyboard focus on return', async () => {
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [theme] };
+    return { result: { pages: [] } };
+  });
+  render(
+    <MemoryRouter initialEntries={['/market?section=templates&item=documents&search=文档']}>
+      <TemplatesSection />
+      <TemplateLocation />
+    </MemoryRouter>
+  );
+  const row = await screen.findByRole('link', { name: '查看商务汇报 PPT' });
+  fireEvent.keyDown(row, { key: 'Enter' });
+  expect(await screen.findByRole('heading', { name: '商务汇报' })).toBeTruthy();
+  let params = new URLSearchParams(screen.getByLabelText('当前位置').textContent!);
+  expect(params.get('section')).toBe('templates');
+  expect(params.get('item')).toBe('documents');
+  expect(params.get('search')).toBe('文档');
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  params = new URLSearchParams(screen.getByLabelText('当前位置').textContent!);
+  expect(params.has('id')).toBe(false);
+  expect(params.get('section')).toBe('templates');
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: '查看商务汇报 PPT' }));
+});
+
+it('retries a failed directory read without leaving the template route', async () => {
+  invokeOffice
+    .mockRejectedValueOnce(new Error('读取失败'))
+    .mockResolvedValue({ templates: [theme] });
+  render(
+    <MemoryRouter>
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByRole('link', { name: '查看商务汇报 PPT' })).toBeTruthy();
+  expect(invokeOffice).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the authoritative built-in source in both the list and detail', async () => {
+  invokeOffice.mockResolvedValue({ templates: [{ ...theme, origin: 'builtin' }] });
+  render(
+    <MemoryRouter>
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  const row = await screen.findByRole('link', { name: '查看商务汇报 PPT' });
+  expect(row.textContent).toContain('内置');
+  expect(row.textContent).not.toContain('个人');
+  fireEvent.click(row);
+  expect(await screen.findByText('PPT · 主题 · 内置')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull();
+});
+
+it('allows confirmation of every page in a template longer than twelve pages', async () => {
+  const pending = {
+    ...theme,
+    kind: 'template',
+    manifestStatus: 'pending',
+    manifest: {
+      pages: Array.from({ length: 13 }, (_, index) => ({ order: index + 1, purpose: null }))
+    }
+  };
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [pending] };
+    if (operation === 'confirmtemplate')
+      return { templates: [{ ...pending, manifestStatus: 'confirmed' }] };
+    return { result: { pages: [] } };
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates?id=theme-briefing']}>
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  const inputs = await screen.findAllByRole('textbox');
+  expect(inputs).toHaveLength(13);
+  for (const input of inputs) fireEvent.change(input, { target: { value: '正文' } });
+  fireEvent.click(screen.getByRole('button', { name: '确认用途' }));
+  expect(await screen.findByText('已确认用途')).toBeTruthy();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'confirmtemplate',
+    {
+      revisionId: theme.revisionId,
+      purposes: Array.from({ length: 13 }, (_, index) => ({ order: index + 1, purpose: '正文' }))
+    },
+    expect.any(String)
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  invokeOffice.mockReset();
+  uploadAgentAttachment.mockReset();
+  openOfficePreview.mockReset();
+  openOfficePreview.mockResolvedValue(false);
+});
+
+it('opens a template from the row and creates a document', async () => {
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [theme] };
+    if (operation === 'previewtemplate')
+      return {
+        result: {
+          revisionNumber: 3,
+          pages: [{ order: 1, svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' }]
+        }
+      };
+    if (operation === 'create') return { documentId: 'doc-1', version: 1, digest: 'abc' };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+        <Route path="/session" element={<Opened />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const row = await screen.findByRole('link', { name: '查看商务汇报 PPT' });
+  fireEvent.keyDown(row, { key: 'Enter' });
+  expect(await screen.findByRole('heading', { name: '商务汇报' })).toBeTruthy();
+  const preview = await screen.findByRole('img', { name: '第 1 页' });
+  expect(screen.getByText('封面')).toBeTruthy();
+  const create = screen.getByRole('button', { name: '用此模板新建' });
+  expect(create.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '用此模板新建' }));
+  expect(await screen.findByText('已打开doc-1')).toBeTruthy();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'create',
+    {
+      title: '商务汇报',
+      format: 'pptx',
+      template: { templateId: 'theme-briefing', revisionId: 'theme-briefing-rev' }
+    },
+    expect.any(String)
+  );
+  expect(openOfficePreview).toHaveBeenCalledWith({ documentId: 'doc-1', name: '商务汇报' });
+});
+
+it('draws each layout of a theme that has no content pages', async () => {
+  const bare = {
+    ...theme,
+    templateId: 'theme-bare',
+    pages: undefined,
+    manifest: { pages: [], layouts: [] },
+    variants: [
+      { id: 'default', name: '商务汇报' },
+      { id: 'business', name: '简约商务' }
+    ]
+  };
+  invokeOffice.mockImplementation(async (operation: string, body: { variant?: string }) => {
+    if (operation === 'listtemplates') return { templates: [bare] };
+    if (operation === 'previewtemplate')
+      return {
+        result: {
+          pages: [
+            {
+              order: 1,
+              layout: 'cover',
+              svg: `<svg xmlns="http://www.w3.org/2000/svg">${body.variant ?? 'default'}</svg>`
+            },
+            { order: 2, layout: 'end', svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' }
+          ]
+        }
+      };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates?id=theme-bare']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('img', { name: '第 1 页' })).toBeTruthy();
+  expect(screen.getByText('封面')).toBeTruthy();
+  expect(screen.getByText('结束')).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: '简约商务' }));
+  await waitFor(() => {
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'previewtemplate',
+      {
+        variant: 'business',
+        template: { templateId: 'theme-bare', revisionId: 'theme-briefing-rev' }
+      },
+      undefined,
+      expect.any(AbortSignal)
+    );
+  });
+});
+
+it('creates a shipped theme in the chosen color', async () => {
+  const colored = {
+    ...theme,
+    templateId: 'theme-briefing-color',
+    key: 'builtin.office.theme.briefing.pptx',
+    variants: [
+      { id: 'default', name: '商务汇报' },
+      { id: 'business', name: '简约商务' }
+    ],
+    scenes: ['周报', '季度回顾']
+  };
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [colored] };
+    if (operation === 'previewtemplate') return { result: { revisionNumber: 3, pages: [] } };
+    if (operation === 'create') return { documentId: 'doc-color', version: 1, digest: 'abc' };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates?id=theme-briefing-color']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+        <Route path="/session" element={<Opened />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('heading', { name: '配色' })).toBeTruthy();
+  expect((screen.getByRole('radio', { name: '商务汇报' }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole('heading', { name: '适用' })).toBeTruthy();
+  expect(screen.getByText('季度回顾')).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: '简约商务' }));
+  fireEvent.click(screen.getByRole('button', { name: '用此模板新建' }));
+  expect(await screen.findByText('已打开doc-color')).toBeTruthy();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'create',
+    {
+      title: '商务汇报',
+      format: 'pptx',
+      variant: 'business',
+      template: { templateId: 'theme-briefing-color', revisionId: 'theme-briefing-rev' }
+    },
+    expect.any(String)
+  );
+});
+
+it('confirms page purposes from the template detail', async () => {
+  const pending = {
+    templateId: 'draft-1',
+    revisionId: 'draft-rev',
+    name: '草稿',
+    format: 'pptx',
+    kind: 'template',
+    origin: 'personal',
+    manifestStatus: 'pending',
+    manifest: {
+      pages: [
+        { order: 1, purpose: null },
+        { order: 2, purpose: null }
+      ]
+    }
+  };
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [pending] };
+    if (operation === 'previewtemplate')
+      return {
+        revisionNumber: 1,
+        pages: [{ order: 1, svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' }]
+      };
+    if (operation === 'confirmtemplate') {
+      return {
+        templates: [
+          {
+            ...pending,
+            revisionId: 'draft-rev-2',
+            manifestStatus: 'confirmed',
+            manifest: {
+              pages: [
+                { order: 1, purpose: '封面' },
+                { order: 2, purpose: '目录' }
+              ]
+            }
+          }
+        ]
+      };
+    }
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('link', { name: '查看草稿 PPT' }));
+  const inputs = await screen.findAllByRole('textbox');
+  const figure = inputs[0]?.closest('figure');
+  expect(figure?.querySelector('img')).toBeTruthy();
+  expect(inputs[1]?.closest('figure')).toBeTruthy();
+  const confirm = screen.getByRole('button', { name: '确认用途' });
+  expect(
+    (figure?.compareDocumentPosition(confirm) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  fireEvent.change(inputs[0], { target: { value: '封面' } });
+  fireEvent.change(inputs[1], { target: { value: '目录' } });
+  fireEvent.click(screen.getByRole('button', { name: '确认用途' }));
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'confirmtemplate',
+    {
+      revisionId: 'draft-rev',
+      purposes: [
+        { order: 1, purpose: '封面' },
+        { order: 2, purpose: '目录' }
+      ]
+    },
+    expect.any(String)
+  );
+  expect(await screen.findByText('已确认用途')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '确认用途' })).toBeNull();
+});
+
+it('shows the Excel fill area and Word styles on the template detail', async () => {
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') {
+      return {
+        templates: [
+          {
+            templateId: 'sheet-1',
+            revisionId: 'sheet-rev',
+            name: '汇总',
+            format: 'xlsx',
+            kind: 'template',
+            origin: 'personal',
+            manifestStatus: 'confirmed',
+            revisionNumber: 2,
+            manifest: {
+              styles: [
+                { name: '数字', note: '#,##0.00' },
+                { name: 'Header', note: '填充' },
+                { name: '图表', note: '样式 10' }
+              ],
+              definedNames: [{ name: '输入', refersTo: '汇总!$B$2:$C$3' }],
+              sheets: [
+                {
+                  formulaCells: ['D2', 'D3'],
+                  tables: [{ name: '汇总表', ref: 'A1:D4' }],
+                  numberFormats: [
+                    { cell: 'B2', format: '#,##0.00' },
+                    { cell: 'C2', format: '#,##0.00' }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            templateId: 'doc-1',
+            revisionId: 'doc-rev',
+            name: '公文',
+            format: 'docx',
+            kind: 'template',
+            origin: 'personal',
+            manifestStatus: 'confirmed',
+            manifest: {
+              styles: [
+                { styleId: 'Title', name: 'Title', note: '28 磅' },
+                { name: 'heading 1' },
+                { styleId: 'Quote', name: 'Quote', note: '斜体 左边线' }
+              ],
+              tableStyles: [{ styleId: 'ThemeTable', name: 'ThemeTable', note: '全框线 表头填充' }],
+              sections: [
+                { note: '封面 上 63.5 毫米 右 31.8 毫米 下 25.4 毫米 左 31.8 毫米 1 栏' },
+                { note: '正文 上 25.4 毫米 右 31.8 毫米 下 25.4 毫米 左 31.8 毫米 1 栏' }
+              ],
+              headers: [
+                { kind: 'header', type: 'default', text: '发文机关', align: 'center', rule: true },
+                { kind: 'footer', type: 'first', text: '' }
+              ],
+              cover: [
+                { style: 'Title', text: '通知' },
+                { style: 'Subtitle', text: '' }
+              ],
+              numbering: [
+                {
+                  numId: '1',
+                  levels: [
+                    { level: 0, format: 'chineseCounting', text: '%1、' },
+                    { level: 1, format: 'decimal', text: '%1.' }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      };
+    }
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('link', { name: '查看汇总 Excel' }));
+  expect(await screen.findByRole('heading', { name: '命名区域' })).toBeTruthy();
+  expect(screen.getByText('输入 汇总!$B$2:$C$3')).toBeTruthy();
+  expect(screen.getByText('汇总表 A1:D4')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '公式' })).toBeTruthy();
+  expect(screen.getByText('D2 D3')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '数字格式' })).toBeTruthy();
+  expect(screen.getByText('#,##0.00 B2 C2')).toBeTruthy();
+  expect(screen.getByText('数字 #,##0.00')).toBeTruthy();
+  expect(screen.getByText('表头 填充')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  fireEvent.click(await screen.findByRole('link', { name: '查看公文 Word' }));
+  expect(await screen.findByRole('heading', { name: '样式' })).toBeTruthy();
+  expect(screen.getByText('标题 28 磅')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '页面' })).toBeTruthy();
+  expect(
+    screen.getByText('封面 上 63.5 毫米 右 31.8 毫米 下 25.4 毫米 左 31.8 毫米 1 栏')
+  ).toBeTruthy();
+  expect(screen.getByText('一级标题')).toBeTruthy();
+  expect(screen.getByText('表格 全框线 表头填充')).toBeTruthy();
+  expect(screen.getByText('引用 斜体 左边线')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '页眉页脚' })).toBeTruthy();
+  expect(screen.getByText('页眉 发文机关 居中 下边线')).toBeTruthy();
+  expect(screen.getByText('首页页脚')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '封面' })).toBeTruthy();
+  expect(screen.getByText('通知')).toBeTruthy();
+  expect(screen.getByText('副标题')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '编号' })).toBeTruthy();
+  expect(screen.getByText('一、 1.')).toBeTruthy();
+});
+
+it('groups the catalog by format', async () => {
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates')
+      return {
+        templates: [
+          {
+            ...theme,
+            templateId: 'word-1',
+            format: 'docx',
+            manifest: { pages: [], styles: [] }
+          },
+          theme
+        ]
+      };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const ppt = await screen.findByRole('heading', { name: 'PPT' });
+  const word = screen.getByRole('heading', { name: 'Word' });
+  expect(ppt.compareDocumentPosition(word) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    ppt.compareDocumentPosition(screen.getByRole('link', { name: '查看商务汇报 PPT' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(
+    word.compareDocumentPosition(screen.getByRole('link', { name: '查看商务汇报 Word' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+});
+
+it('shows an empty catalog and a missing catalog as different states', async () => {
+  invokeOffice.mockResolvedValueOnce({ templates: [] });
+  const { unmount } = render(
+    <MemoryRouter>
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  expect(await screen.findByText('没有模板')).toBeTruthy();
+  unmount();
+  invokeOffice.mockRejectedValueOnce(new Error('Office 插件未启用'));
+  render(
+    <MemoryRouter>
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  expect((await screen.findByRole('alert')).textContent).toContain('Office 插件未启用');
+});
+
+it('uploads a personal template and opens it', async () => {
+  uploadAgentAttachment.mockResolvedValue({ id: 'att-1' });
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [] };
+    if (operation === 'savetemplate') {
+      return {
+        templates: [
+          {
+            templateId: 'saved-1',
+            revisionId: 'saved-rev',
+            name: '通知',
+            format: 'docx',
+            kind: 'template',
+            origin: 'personal',
+            manifestStatus: 'pending',
+            manifest: { pages: [{ order: 1, purpose: null }] }
+          }
+        ]
+      };
+    }
+    if (operation === 'previewtemplate') return { pages: [] };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(await screen.findByText('没有模板')).toBeTruthy();
+  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [new File(['x'], 'notes.txt')] } });
+  expect(await screen.findByText('只接受 PPT、Word 或 Excel 文件')).toBeTruthy();
+  const file = new File(['pk'], '通知.docx');
+  fireEvent.change(input, { target: { files: [file] } });
+  expect(await screen.findByRole('heading', { name: '通知' })).toBeTruthy();
+  expect(uploadAgentAttachment).toHaveBeenCalledWith(file);
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'savetemplate',
+    { name: '通知', format: 'docx', kind: 'template', attachmentId: 'att-1' },
+    expect.any(String)
+  );
+});
+
+it('revokes a personal template and returns to the list', async () => {
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates')
+      return {
+        templates: [
+          {
+            templateId: 'saved-1',
+            revisionId: 'rev-1',
+            key: 'saved.weekly',
+            name: '我的周报',
+            format: 'pptx',
+            kind: 'template',
+            origin: 'personal',
+            manifestStatus: 'confirmed',
+            manifest: { pages: [] }
+          }
+        ]
+      };
+    if (operation === 'previewtemplate') return { result: { pages: [] } };
+    if (operation === 'revoketemplate') return { templates: [] };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.keyDown(await screen.findByRole('link', { name: '查看我的周报 PPT' }), {
+    key: 'Enter'
+  });
+  fireEvent.click(await screen.findByRole('button', { name: '撤销' }));
+  expect(invokeOffice.mock.calls.some(([operation]) => operation === 'revoketemplate')).toBe(false);
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '撤销' }));
+  expect(await screen.findByText('已撤销，不能再新建。已建文档仍在。')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: '我的周报' })).toBeNull();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'revoketemplate',
+    { revisionId: 'rev-1' },
+    expect.any(String)
+  );
+});
+
+it('treats another format of the same shipped theme as the current default', async () => {
+  let saved: string | null = 'ppt-briefing';
+  const deck = {
+    ...theme,
+    templateId: 'ppt-briefing',
+    key: 'builtin.office.theme.briefing.pptx'
+  };
+  const word = {
+    ...theme,
+    templateId: 'word-briefing',
+    format: 'docx' as const,
+    key: 'builtin.office.theme.briefing.docx'
+  };
+  invokeOffice.mockImplementation(async (operation: string, body?: { themeId?: string }) => {
+    if (operation === 'listtemplates') return { templates: [deck, word] };
+    if (operation === 'getdefaults') return { themeId: saved };
+    if (operation === 'previewtemplate') return { result: { pages: [] } };
+    if (operation === 'setdefaults') {
+      saved = body?.themeId ? body.themeId : null;
+      return { themeId: saved };
+    }
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.keyDown(await screen.findByRole('link', { name: '查看商务汇报 Word' }), {
+    key: 'Enter'
+  });
+  expect(await screen.findByText('当前默认')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '取消默认' }));
+  expect(await screen.findByRole('button', { name: '设为默认' })).toBeTruthy();
+  expect(screen.queryByText('当前默认')).toBeNull();
+  expect(invokeOffice).toHaveBeenCalledWith('setdefaults', { themeId: '' }, expect.any(String));
+  fireEvent.click(screen.getByRole('button', { name: '设为默认' }));
+  expect(await screen.findByText('当前默认')).toBeTruthy();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'setdefaults',
+    { themeId: 'word-briefing' },
+    expect.any(String)
+  );
+});
+
+it('saves a brand kit and sets it as the default', async () => {
+  const kit = {
+    brandId: 'brand-1',
+    key: 'north',
+    name: '北窗',
+    origin: 'personal',
+    manifestStatus: 'confirmed',
+    colors: { accent: '#396fc5' }
+  };
+  invokeOffice.mockImplementation(
+    async (operation: string, body?: { brandId?: string; name?: string }) => {
+      if (operation === 'listtemplates') return { templates: [theme] };
+      if (operation === 'listbrands') return { brands: [kit] };
+      if (operation === 'getdefaults') return { brandId: 'brand-1' };
+      if (operation === 'savebrand') {
+        return {
+          brands: [
+            {
+              brandId: 'brand-2',
+              key: body?.name,
+              name: body?.name,
+              origin: 'personal',
+              manifestStatus: 'pending',
+              colors: { accent: '#8c3a2f' },
+              fonts: {
+                majorLatin: 'Source Han Sans SC',
+                majorEa: 'Source Han Sans SC',
+                minorLatin: 'Source Han Sans SC',
+                minorEa: 'Source Han Sans SC'
+              },
+              logoDigest: 'logo-1'
+            }
+          ]
+        };
+      }
+      if (operation === 'setdefaults') return { brandId: body?.brandId ?? null };
+      throw new Error(operation);
+    }
+  );
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '品牌' }));
+  expect(await screen.findByText('北窗')).toBeTruthy();
+  expect(screen.getByText('#396fc5')).toBeTruthy();
+  expect(screen.getByText('当前默认')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '新建品牌' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '名称' }), { target: { value: '星河' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '强调色' }), {
+    target: { value: '8C3A2F' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '字体' }), {
+    target: { value: 'Source Han Sans SC' }
+  });
+  const logoInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(logoInput, {
+    target: { files: [new File(['gif'], 'mark.gif', { type: 'image/gif' })] }
+  });
+  expect(await screen.findByText('标志只接受 PNG 或 JPEG')).toBeTruthy();
+  uploadAgentAttachment.mockResolvedValue({ id: 'att-logo' });
+  fireEvent.change(logoInput, {
+    target: {
+      files: [new File([new Uint8Array([137, 80, 78, 71])], 'mark.png', { type: 'image/png' })]
+    }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  const saved = await screen.findByText('星河');
+  expect(saved.closest('li')?.textContent).toContain('Source Han Sans SC');
+  expect(saved.closest('li')?.textContent).toContain('标志');
+  expect(uploadAgentAttachment).toHaveBeenCalledTimes(1);
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'savebrand',
+    {
+      key: expect.stringMatching(/^brand-[0-9a-f]+$/),
+      name: '星河',
+      colors: { accent: '#8c3a2f' },
+      fonts: {
+        majorLatin: 'Source Han Sans SC',
+        majorEa: 'Source Han Sans SC',
+        minorLatin: 'Source Han Sans SC',
+        minorEa: 'Source Han Sans SC'
+      },
+      attachmentId: 'att-logo'
+    },
+    expect.any(String)
+  );
+  fireEvent.click(screen.getByRole('button', { name: '设为默认' }));
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'setdefaults',
+    { brandId: 'brand-2' },
+    expect.any(String)
+  );
+  expect(await screen.findByText('当前默认')).toBeTruthy();
+  expect(screen.getAllByText('当前默认')).toHaveLength(1);
+});
+
+it('keeps purpose drafts with their own template revision across navigation', async () => {
+  const pending = { ...theme, kind: 'template', manifestStatus: 'pending' };
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates')
+      return {
+        templates: [
+          pending,
+          { ...pending, templateId: 'other', revisionId: 'other-rev', name: '另一份' }
+        ]
+      };
+    return { result: { pages: [] } };
+  });
+  render(
+    <MemoryRouter>
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('link', { name: '查看商务汇报 PPT' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '经营回顾' } });
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  fireEvent.click(screen.getByRole('link', { name: '查看另一份 PPT' }));
+  expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
+  expect(screen.getByRole('button', { name: '确认用途' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  fireEvent.click(screen.getByRole('link', { name: '查看商务汇报 PPT' }));
+  expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('经营回顾');
+});
+
+it('keeps the draft when the confirmation response does not contain a confirmed template', async () => {
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates')
+      return { templates: [{ ...theme, manifestStatus: 'pending' }] };
+    return { result: { pages: [] } };
+  });
+  render(
+    <MemoryRouter initialEntries={['/?id=theme-briefing']}>
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '封面' } });
+  fireEvent.click(screen.getByRole('button', { name: '确认用途' }));
+  expect(await screen.findByText('未能确认模板，请重试')).toBeTruthy();
+  expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('封面');
+  expect(screen.queryByText('已确认用途')).toBeNull();
+});
+
+it('offers retry on brand load failure and prevents creation until the directory is loaded', async () => {
+  let fail = true;
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [] };
+    if (operation === 'listbrands') {
+      if (fail) throw new Error('品牌读取失败');
+      return { brands: [] };
+    }
+    return { brandId: null };
+  });
+  render(
+    <MemoryRouter>
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '品牌' }));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.queryByText('暂无品牌')).toBeNull();
+  expect(screen.getByRole('button', { name: '新建品牌' }).hasAttribute('disabled')).toBe(true);
+  fail = false;
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByText('暂无品牌')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '新建品牌' }).hasAttribute('disabled')).toBe(false);
+});
+
+it('retries preview failures without creating a document', async () => {
+  let attempt = 0;
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [theme] };
+    if (++attempt === 1) throw new Error('preview unavailable');
+    return { result: { pages: [{ order: 1, svg: '<svg />' }] } };
+  });
+  render(
+    <MemoryRouter initialEntries={['/?id=theme-briefing']}>
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '重试预览' }));
+  expect(await screen.findByRole('img', { name: '第 1 页' })).toBeTruthy();
+  expect(invokeOffice.mock.calls.some(([operation]) => operation === 'create')).toBe(false);
+});

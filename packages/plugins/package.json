@@ -157,6 +157,131 @@
     "./builtin/personal-todos/remote": {
       "types": "./dist/builtin/personal-todos/remote.d.ts",
       "default": "./dist/builtin/personal-todos/remote.js"
+    },
+    "./builtin/office/client": {
+      "types": "./src/builtin/office/client/index.ts",
+      "browser": "./src/builtin/office/client/index.ts",
+      "import": "./src/builtin/office/client/index.ts"
+    },
+    "./builtin/office/client/OfficePreview": {
+      "types": "./src/builtin/office/client/OfficePreview.tsx",
+      "browser": "./src/builtin/office/client/OfficePreview.tsx",
+      "import": "./src/builtin/office/client/OfficePreview.tsx"
+    },
+    "./builtin/office/client/openOfficeDocument": {
+      "types": "./src/builtin/office/client/openOfficeDocument.ts",
+      "browser": "./src/builtin/office/client/openOfficeDocument.ts",
+      "import": "./src/builtin/office/client/openOfficeDocument.ts"
+    },
+    "./builtin/office/client/officeGeneration": {
+      "types": "./src/builtin/office/client/officeGeneration.ts",
+      "browser": "./src/builtin/office/client/officeGeneration.ts",
+      "import": "./src/builtin/office/client/officeGeneration.ts"
+    },
+    "./builtin/office/client/OfficeGenerationProgress": {
+      "types": "./src/builtin/office/client/OfficeGenerationProgress.tsx",
+      "browser": "./src/builtin/office/client/OfficeGenerationProgress.tsx",
+      "import": "./src/builtin/office/client/OfficeGenerationProgress.tsx"
+    },
+    "./builtin/office/client/plugin": {
+      "types": "./src/builtin/office/client/plugin.tsx",
+      "browser": "./src/builtin/office/client/plugin.tsx",
+      "import": "./src/builtin/office/client/plugin.tsx"
+    },
+    "./builtin/office/client/FileTabActions": {
+      "types": "./src/builtin/office/client/FileTabActions.tsx",
+      "browser": "./src/builtin/office/client/FileTabActions.tsx",
+      "import": "./src/builtin/office/client/FileTabActions.tsx"
+    },
+    "./builtin/office/client/OfficeWordImage": {
+      "types": "./src/builtin/office/client/OfficeWordImage.tsx",
+      "browser": "./src/builtin/office/client/OfficeWordImage.tsx",
+      "import": "./src/builtin/office/client/OfficeWordImage.tsx"
+    },
+    "./builtin/office/client/OfficeWordTools": {
+      "types": "./src/builtin/office/client/OfficeWordTools.tsx",
+      "browser": "./src/builtin/office/client/OfficeWordTools.tsx",
+      "import": "./src/builtin/office/client/OfficeWordTools.tsx"
+    },
+    "./builtin/office/client/officeSheetWindow": {
+      "types": "./src/builtin/office/client/officeSheetWindow.ts",
+      "browser": "./src/builtin/office/client/officeSheetWindow.ts",
+      "import": "./src/builtin/office/client/officeSheetWindow.ts"
+    },
+    "./builtin/office/client/officeSheetEditing": {
+      "types": "./src/builtin/office/client/officeSheetEditing.ts",
+      "browser": "./src/builtin/office/client/officeSheetEditing.ts",
+      "import": "./src/builtin/office/client/officeSheetEditing.ts"
+    },
+    "./builtin/office/client/OfficeDocumentEditor": {
+      "types": "./src/builtin/office/client/OfficeDocumentEditor.tsx",
+      "browser": "./src/builtin/office/client/OfficeDocumentEditor.tsx",
+      "import": "./src/builtin/office/client/OfficeDocumentEditor.tsx"
+    },
+    "./builtin/office/client/officeAgentContext": {
+      "types": "./src/builtin/office/client/officeAgentContext.ts",
+      "browser": "./src/builtin/office/client/officeAgentContext.ts",
+      "import": "./src/builtin/office/client/officeAgentContext.ts"
+    },
+    "./builtin/office/client/DocumentNavigationGuard": {
+      "types": "./src/builtin/office/client/DocumentNavigationGuard.tsx",
+      "browser": "./src/builtin/office/client/DocumentNavigationGuard.tsx",
+      "import": "./src/builtin/office/client/DocumentNavigationGuard.tsx"
+    },
+    "./builtin/office/client/openOfficeFromNavigation": {
+      "types": "./src/builtin/office/client/openOfficeFromNavigation.tsx",
+      "browser": "./src/builtin/office/client/openOfficeFromNavigation.tsx",
+      "import": "./src/builtin/office/client/openOfficeFromNavigation.tsx"
+    },
+    "./builtin/office/client/FileEditingState": {
+      "types": "./src/builtin/office/client/FileEditingState.tsx",
+      "browser": "./src/builtin/office/client/FileEditingState.tsx",
+      "import": "./src/builtin/office/client/FileEditingState.tsx"
+    },
+    "./builtin/office/client/OfficeReadOnlyPreview": {
+      "types": "./src/builtin/office/client/OfficeReadOnlyPreview.tsx",
+      "browser": "./src/builtin/office/client/OfficeReadOnlyPreview.tsx",
+      "import": "./src/builtin/office/client/OfficeReadOnlyPreview.tsx"
+    },
+    "./builtin/office/client/editorDraftStorage": {
+      "types": "./src/builtin/office/client/editorDraftStorage.tsx",
+      "browser": "./src/builtin/office/client/editorDraftStorage.tsx",
+      "import": "./src/builtin/office/client/editorDraftStorage.tsx"
+    },
+    "./builtin/office/client/OfficeCodeEditor": {
+      "types": "./src/builtin/office/client/OfficeCodeEditor.tsx",
+      "browser": "./src/builtin/office/client/OfficeCodeEditor.tsx",
+      "import": "./src/builtin/office/client/OfficeCodeEditor.tsx"
+    },
+    "./builtin/office/client/OfficeSourceEditor.css": {
+      "types": "./src/builtin/office/client/OfficeSourceEditor.css",
+      "browser": "./src/builtin/office/client/OfficeSourceEditor.css",
+      "import": "./src/builtin/office/client/OfficeSourceEditor.css"
+    },
+    "./builtin/office/client/officeViewState": {
+      "types": "./src/builtin/office/client/officeViewState.ts",
+      "browser": "./src/builtin/office/client/officeViewState.ts",
+      "import": "./src/builtin/office/client/officeViewState.ts"
+    },
+    "./builtin/office/client/OfficeWordPageSettings": {
+      "types": "./src/builtin/office/client/OfficeWordPageSettings.tsx",
+      "browser": "./src/builtin/office/client/OfficeWordPageSettings.tsx",
+      "import": "./src/builtin/office/client/OfficeWordPageSettings.tsx"
+    },
+    "./builtin/office/client/OfficeToolbarChrome": {
+      "types": "./src/builtin/office/client/OfficeToolbarChrome.tsx",
+      "browser": "./src/builtin/office/client/OfficeToolbarChrome.tsx",
+      "import": "./src/builtin/office/client/OfficeToolbarChrome.tsx"
+    },
+    "./builtin/office/client/OfficeWordSettingsDialog": {
+      "types": "./src/builtin/office/client/OfficeWordSettingsDialog.tsx",
+      "browser": "./src/builtin/office/client/OfficeWordSettingsDialog.tsx",
+      "import": "./src/builtin/office/client/OfficeWordSettingsDialog.tsx"
+    },
+    "./builtin/office/client/officeSheetMenus": {
+      "types": "./src/builtin/office/client/officeSheetMenus.ts",
+      "browser": "./src/builtin/office/client/officeSheetMenus.ts",
+      "import": "./src/builtin/office/client/officeSheetMenus.ts"
     }
   },
   "files": [
@@ -179,7 +304,8 @@
     "src/builtin/coding/configuration.md",
     "src/builtin/meeting-agenda/occurrences.ts",
     "src/builtin/memory/client",
-    "src/builtin/model-routing/client"
+    "src/builtin/model-routing/client",
+    "src/builtin/office/client"
   ],
   "dependencies": {
     "@keeco/app-store": "0.1.0",

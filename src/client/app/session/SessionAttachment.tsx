@@ -8,7 +8,7 @@ import type { AgentAttachmentView } from '../../shared/api/types';
 import { FilePreviewDialog } from '../workspace/FilePreviewDialog';
 import { useFileOpen } from '../workspace/FileOpenContext';
 import type { FileEntry } from '../workspace/FileEntries';
-import { artifactImageType, artifactKind } from './artifactPayload';
+import { artifactImageType, artifactKind } from '../../shared/domain/artifactPayload';
 
 const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
 

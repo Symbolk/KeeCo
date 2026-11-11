@@ -156,6 +156,8 @@ describe('AuthProvider', () => {
       ownerId: 'owner-from-host',
       deviceId: 'device-from-host',
       deviceName: '我的电脑',
+      managementAvailable: true,
+      roles: ['system_admin' as const],
       accountLinks: []
     };
     const bootstrap = vi.spyOn(authApi, 'localHost').mockResolvedValue(view);
@@ -185,7 +187,8 @@ describe('AuthProvider', () => {
       kind: 'local-owner',
       ownerId: view.ownerId,
       id: 'internal-user',
-      roles: []
+      roles: ['system_admin'],
+      managementAvailable: true
     });
     expect(user).not.toHaveProperty('accountId');
     expect(user.name).toBe('');

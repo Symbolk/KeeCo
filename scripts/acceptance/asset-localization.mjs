@@ -124,7 +124,7 @@ try {
   };
   const spec = await page.evaluate(async () => {
     const { createRunnableAgentSpec } =
-      await import('/shared/authoring/agentWorkflow/model/agentDraftFactory.ts');
+      await import('/features/authoring/agentWorkflow/model/agentDraftFactory.ts');
     return createRunnableAgentSpec({
       key: 'native-i18n',
       name: 'native-i18n',

@@ -25,8 +25,8 @@ import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyP
 import { ChevronLeft } from 'lucide-react';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
 import { useWorkspaceGuards } from './useWorkspaceGuards';
-import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
-import { FileEditingProvider } from '../../shared/agent/FileEditingState';
+import { DocumentNavigationGuard } from '@keeco/plugins/builtin/office/client/DocumentNavigationGuard';
+import { FileEditingProvider } from '@keeco/plugins/builtin/office/client/FileEditingState';
 import {
   DesktopWindowContext,
   useDesktopWindow

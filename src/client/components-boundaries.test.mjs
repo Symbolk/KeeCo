@@ -28,7 +28,14 @@ test('KeeCo component entry points own UI dependencies and styling', async () =>
       ).matchAll(/\.(agent-home-[\w-]+)/g)
     ].map((match) => match[1])
   );
-  for (const tree of ['app', 'admin', 'shared', 'components'])
+  for (const tree of [
+    'app',
+    'admin',
+    'features',
+    'shared',
+    'components',
+    '../../packages/plugins/src/builtin/office/client'
+  ])
     for (const file of await walk(path.join(root, tree))) {
       if (!/\.(tsx?|css)$/.test(file) || file.includes('.test.')) continue;
       const source = await readFile(file, 'utf8'),
@@ -204,7 +211,9 @@ test('host control appearance cannot bypass the component library through aliase
 test('appearance audit follows nested positive selectors without treating exclusions as controls', async () => {
   const fixture = await mkdtemp(path.join(tmpdir(), 'keeco-control-selectors-'));
   try {
-    await Promise.all(['app', 'admin', 'shared'].map((dir) => mkdir(path.join(fixture, dir))));
+    await Promise.all(
+      ['app', 'admin', 'features', 'shared'].map((dir) => mkdir(path.join(fixture, dir)))
+    );
     await writeFile(
       path.join(fixture, 'app', 'Example.tsx'),
       `

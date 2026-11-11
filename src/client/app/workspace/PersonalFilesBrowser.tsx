@@ -8,10 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiQuery } from '@keeco/shared/api';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
-import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
+import { DocumentNavigationGuard } from '@keeco/plugins/builtin/office/client/DocumentNavigationGuard';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { useFileOpen } from './FileOpenContext';
-import { downloadFileEntry } from './FileDownloadButton';
+import { downloadFileEntry } from '../../components/advanced/fileExplorer/FileDownloadButton';
 import { FileEntryArtwork, readFileDirectory, type FileEntry, type FileList } from './FileEntries';
 import type { PersonalFilesView } from './useWorkspaceTabs';
 import {

@@ -145,7 +145,7 @@ async function mountConversationSample(page) {
   // Render the production content components inside the isolated desktop's session theme.
   // No model call or persisted conversation is involved in this visual fixture.
   await page.evaluate(async () => {
-    const contentSource = await (await fetch('/shared/agent/AgentMessageContent.tsx')).text();
+    const contentSource = await (await fetch('/features/agent/AgentMessageContent.tsx')).text();
     const mainSource = await (await fetch('/app/main.tsx')).text();
     const reactPath = contentSource.match(/from "([^"\n]*\/react\.js[^"\n]*)"/)[1];
     const domPath = mainSource.match(/from "([^"\n]*\/react-dom_client\.js[^"\n]*)"/)[1];
@@ -158,10 +158,10 @@ async function mountConversationSample(page) {
     ] = await Promise.all([
       import(reactPath),
       import(domPath),
-      import('/shared/agent/AgentMessageContent.tsx'),
+      import('/features/agent/AgentMessageContent.tsx'),
       import('/components/advanced/resourceDocument/ResourceDocument.tsx'),
       import('/components/basic/index.ts'),
-      import('/shared/agent/MessageSurface.css')
+      import('/features/agent/MessageSurface.css')
     ]);
     const host = globalThis.document.createElement('div');
     host.id = 'appearance-conversation-sample';

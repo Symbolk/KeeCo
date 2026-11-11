@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
+import type { AdminAuditStore } from './storage/admin-audit-store.js';
 import { z } from 'zod';
 
 const querySchema = z.object({
@@ -42,7 +42,7 @@ function inviteExpiry(value: string | null): string | undefined {
 export function registerAdminAuditRoutes(
   app: FastifyInstance,
   options: {
-    pool: Pool;
+    store: AdminAuditStore;
     resolveActor: (request: FastifyRequest) => Actor | null;
     authorize: (actor: Actor, permission: string) => Promise<boolean>;
     authorizePlatform?: (actor: Actor, permission: string) => Promise<boolean>;
@@ -68,67 +68,13 @@ export function registerAdminAuditRoutes(
           .send({ error: { code: 'audit_query_invalid', message: '审计查询条件无效' } });
       const query = parsed.data;
       try {
-        const result = await options.pool.query<{
-          id: string;
-          tenant_id: string;
-          tenant_name: string | null;
-          actor_id: string | null;
-          actor_email: string | null;
-          action: string;
-          resource_type: string;
-          resource_id: string;
-          created_at: Date;
-          invite_expires_at: string | null;
-        }>(
-          `SELECT a.id::text, a.tenant_id, NULLIF(btrim(t.name), '') AS tenant_name,
-             coalesce(a.actor_subject_id, a.actor_user_id) AS actor_id,
-             NULLIF(btrim(actor.email), '') AS actor_email,
-             a.action, a.resource_type, a.resource_id, a.created_at,
-             CASE
-               WHEN a.action = 'enterprise_code.issue' THEN a.payload->>'expiresAt'
-             END AS invite_expires_at
-           FROM identity_audit_log a
-           LEFT JOIN identity_tenants t ON t.id = a.tenant_id
-           LEFT JOIN LATERAL (
-             SELECT u.email
-             FROM identity_users u
-             WHERE u.tenant_id = a.tenant_id
-               AND (
-                 u.id = a.actor_user_id
-                 OR (a.actor_kind = 'user' AND u.id = a.actor_subject_id)
-                 OR (
-                   a.actor_kind = 'account'
-                   AND EXISTS (
-                     SELECT 1 FROM identity_account_memberships m
-                     WHERE m.user_id = u.id
-                       AND m.account_id = a.actor_subject_id
-                       AND m.tenant_id = a.tenant_id
-                       AND m.status = 'linked'
-                   )
-                 )
-               )
-             ORDER BY u.id
-             LIMIT 1
-           ) actor ON true
-           WHERE ($1::text IS NULL OR a.tenant_id = $1)
-             AND ($2::text IS NULL OR a.id::text = $2)
-             AND ($3::text IS NULL OR a.action = $3)
-             AND ($4::text IS NULL OR a.resource_type = $4)
-             AND ($5::text IS NULL OR a.resource_id = $5)
-           ORDER BY a.created_at DESC, a.id DESC
-           LIMIT $6 OFFSET $7`,
-          [
-            scope === 'tenant' ? actor.tenantId : (query.tenantId ?? null),
-            query.id ?? null,
-            query.action ?? null,
-            query.resourceType ?? null,
-            query.resourceId ?? null,
-            query.limit + 1,
-            query.offset
-          ]
-        );
+        const rows = await options.store.list({
+          ...query,
+          tenantId: scope === 'tenant' ? actor.tenantId : (query.tenantId ?? null),
+          limit: query.limit + 1
+        });
         return {
-          data: result.rows.slice(0, query.limit).map((row) => ({
+          data: rows.slice(0, query.limit).map((row) => ({
             id: row.id,
             tenantId: row.tenant_id,
             tenantName: displayTenantName(row.tenant_name),
@@ -143,7 +89,7 @@ export function registerAdminAuditRoutes(
                 : undefined,
             createdAt: row.created_at.toISOString()
           })),
-          hasMore: result.rows.length > query.limit,
+          hasMore: rows.length > query.limit,
           source: 'identity-authorization'
         };
       } catch (error) {

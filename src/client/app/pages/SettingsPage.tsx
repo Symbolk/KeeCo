@@ -31,7 +31,7 @@ export function migratedSettingsHref(search: string): string | undefined {
     case 'external-agents':
       return '/market/agents?tab=local';
     case 'models':
-      return '/market/models';
+      return '/settings/models';
     case 'plugins':
       return '/market/plugins';
     case 'skills':
@@ -45,7 +45,7 @@ export function migratedSettingsHref(search: string): string | undefined {
     case 'account':
       return '/profile';
     case 'model-access':
-      return '/profile/model-access';
+      return '/settings/models';
     case 'api-keys':
       return '/profile/api-keys';
     case 'notifications':

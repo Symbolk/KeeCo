@@ -4,7 +4,7 @@ import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bot, ChevronRight, FileText, ListChecks, MessageSquare, Users } from 'lucide-react';
 import type { CollaborationRunView } from '@keeco/shared/api';
-import { AgentMessageContent } from '@keeco/shared/agent';
+import { AgentMessageContent } from '@keeco/features/agent';
 import {
   collaborationMessageTimeline,
   type CollaborationInteractionItem

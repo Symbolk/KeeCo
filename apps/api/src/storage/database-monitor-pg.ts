@@ -1,0 +1,117 @@
+import type { Pool, QueryResultRow } from 'pg';
+import type { MetricDefinition } from '../ops-service-monitor.js';
+import type { DatabaseMonitor } from './database-monitor.js';
+
+const POSTGRES_METRICS: MetricDefinition[] = [
+  { key: 'conns', title: '连接数', unit: 'count', group: 'main' },
+  { key: 'active', title: '活跃连接数', unit: 'count', group: 'main' },
+  { key: 'txn', title: '事务速率', unit: 'qps', group: 'main' },
+  { key: 'cachehit', title: '缓存命中率', unit: '%', group: 'more' },
+  { key: 'rollback', title: '回滚事务', unit: 'qps', group: 'more' },
+  { key: 'rowio', title: '读写吞吐（行/秒）', unit: 'qps', group: 'more' },
+  { key: 'dbsize', title: '数据库大小', unit: 'MB', group: 'more' },
+  { key: 'locks', title: '锁数量', unit: 'count', group: 'more' }
+];
+
+// Scoped to the platform's own database (current_database()); bounded by a
+// local statement timeout so a loaded shared instance cannot stall the loop.
+const POSTGRES_STATS_SQL = `
+    WITH bound AS (SELECT set_config('statement_timeout', '15000', true) AS ok)
+    SELECT
+      (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database()) AS backends,
+      (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database() AND state = 'active') AS active,
+      (SELECT setting::int FROM pg_settings WHERE name = 'max_connections') AS max_connections,
+      coalesce(sum(xact_commit), 0)::bigint AS commits,
+      coalesce(sum(xact_rollback), 0)::bigint AS rollbacks,
+      coalesce(sum(blks_hit), 0)::bigint AS hits,
+      coalesce(sum(blks_read), 0)::bigint AS reads,
+      coalesce(sum(tup_fetched + tup_inserted + tup_updated + tup_deleted), 0)::bigint AS rowops,
+      coalesce(sum(deadlocks), 0)::bigint AS deadlocks,
+      pg_database_size(current_database())::bigint AS dbsize,
+      (SELECT count(*)::int FROM pg_locks
+        WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS locks,
+      (SELECT ok FROM bound) AS bound
+    FROM pg_stat_database, bound
+    WHERE datname = current_database()`;
+
+interface PostgresStats extends QueryResultRow {
+  backends: number;
+  active: number;
+  max_connections: number;
+  commits: string;
+  rollbacks: string;
+  hits: string;
+  reads: string;
+  rowops: string;
+  dbsize: string;
+  locks: number;
+  bound?: string;
+}
+
+export class PgDatabaseMonitor implements DatabaseMonitor {
+  readonly id = 'postgres';
+  readonly containerServices = ['postgres', 'keeco-postgres'];
+  readonly metrics = POSTGRES_METRICS;
+  private previous: {
+    commits: number;
+    rollbacks: number;
+    hits: number;
+    reads: number;
+    rowops: number;
+    at: number;
+  } | null = null;
+  constructor(private readonly pool: Pool) {}
+  async metadata() {
+    const row = (
+      await this.pool.query(
+        "SELECT current_setting('server_version') AS version, pg_postmaster_start_time() AS started_at"
+      )
+    ).rows[0];
+    return {
+      version: row?.version ? String(row.version) : null,
+      startedAt: row?.started_at ? new Date(row.started_at).toISOString() : null
+    };
+  }
+  async reachable() {
+    return this.pool.query('SELECT 1').then(
+      () => true,
+      () => false
+    );
+  }
+  async sample(): Promise<Record<string, number>> {
+    const row = (await this.pool.query<PostgresStats>(POSTGRES_STATS_SQL)).rows[0];
+    if (!row) throw new Error('empty statistics');
+    const values: Record<string, number> = {
+      conns: row.backends,
+      active: row.active,
+      dbsize: Number(row.dbsize) / 1048576,
+      locks: row.locks
+    };
+    if (row.max_connections > 0) values['connratio'] = (row.backends / row.max_connections) * 100;
+    const now = Date.now();
+    if (this.previous) {
+      const seconds = (now - this.previous.at) / 1000;
+      const rate = (current: number, previous: number) =>
+        seconds > 0 && current >= previous ? (current - previous) / seconds : null;
+      const txn = rate(Number(row.commits), this.previous.commits);
+      if (txn !== null) values['txn'] = txn;
+      const rollback = rate(Number(row.rollbacks), this.previous.rollbacks);
+      if (rollback !== null) values['rollback'] = rollback;
+      const hits = Number(row.hits);
+      const reads = Number(row.reads);
+      const totalDelta = hits + reads - this.previous.hits - this.previous.reads;
+      if (totalDelta > 0) values['cachehit'] = ((hits - this.previous.hits) / totalDelta) * 100;
+      const rowio = rate(Number(row.rowops), this.previous.rowops);
+      if (rowio !== null) values['rowio'] = rowio;
+    }
+    this.previous = {
+      commits: Number(row.commits),
+      rollbacks: Number(row.rollbacks),
+      hits: Number(row.hits),
+      reads: Number(row.reads),
+      rowops: Number(row.rowops),
+      at: now
+    };
+    return values;
+  }
+}

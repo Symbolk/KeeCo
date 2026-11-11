@@ -4,7 +4,7 @@ import { MonthlyBudgetError, type MonthlyBudgetService } from './monthly-budget.
 import type { UsageStore } from './port.js';
 import type { UsageEventInput } from './types.js';
 import type {
-  PgMonthlyReconciliation,
+  MonthlyReconciliationStore,
   ReconciliationContext,
   RecoveryReceipt
 } from './reconciliation.js';
@@ -59,9 +59,12 @@ export class UsageMeter implements UsageRecorder {
   constructor(
     private readonly store: UsageStore,
     private readonly pricing: UsagePricingResolver | null = null,
-    private readonly monthly: MonthlyBudgetService | null = null,
+    private readonly monthly: Pick<
+      MonthlyBudgetService,
+      'isManaged' | 'reserve' | 'pricingForReceipt'
+    > | null = null,
     private readonly now: () => Date = () => new Date(),
-    readonly reconciliation: PgMonthlyReconciliation | null = null
+    readonly reconciliation: MonthlyReconciliationStore | null = null
   ) {}
 
   /** Personal-provider traffic is metered but never priced or platform-billed. */

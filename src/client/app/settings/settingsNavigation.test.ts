@@ -55,3 +55,16 @@ it('keeps the account and account resource destinations for Web', () => {
   expect(destinations).toContain('/profile/token');
   expect(destinations).toContain('/profile/billing');
 });
+
+it('exposes a dedicated model destination on Web, desktop and native hosts', () => {
+  for (const options of [{}, { local: true }, { native: true, local: true }]) {
+    expect(
+      translatedSettingsGroups(options)
+        .flatMap((group) => group.items)
+        .some((item) => item.href === '/settings/models')
+    ).toBe(true);
+  }
+  expect(isSettingsManagedPath('/settings/models')).toBe(true);
+  expect(settingsSectionFor('/settings/models')).toBe('models');
+  expect(settingsSectionFor('/profile/model-access')).toBe('models');
+});

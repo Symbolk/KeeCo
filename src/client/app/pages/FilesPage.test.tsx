@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import FilesPage from './FilesPage';
 
-vi.mock('../../shared/agent/OfficePreview', () => ({
+vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
   OfficePreviewSurface: ({
     documentId,
     attachmentId,

@@ -1,0 +1,391 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Dropdown, type MenuProps } from '@keeco/components/basic';
+import { ArrowDown, ArrowUp, Link2, Presentation, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { OfficeRibbon } from './OfficeRibbon';
+import { invokeOffice, type OfficeDocument, type OfficeSlide } from '@keeco/shared/api/office';
+
+/** One cache per opened document version, shared by the stage and filmstrip. */
+export function createOfficeSlideRenderer(document?: OfficeDocument) {
+  const pages = new Map<string, Promise<string>>();
+  return (slideId: string): Promise<string> => {
+    if (!document) return Promise.reject(new Error('文档尚未打开'));
+    const cached = pages.get(slideId);
+    if (cached) return cached;
+    const request = invokeOffice('render', { documentId: document.documentId, slideId })
+      .then(async (received) => {
+        const view =
+          received.version < document.version
+            ? await invokeOffice('render', { documentId: document.documentId, slideId })
+            : received;
+        if (view.documentId !== document.documentId || view.version < document.version)
+          throw new Error('本页暂未载入，请重试。');
+        if (!view.result?.svg) throw new Error('暂时无法显示此页');
+        if (view.version > document.version)
+          window.dispatchEvent(
+            new CustomEvent('office-document-updated', {
+              detail: { documentId: document.documentId, version: view.version }
+            })
+          );
+        return view.result.svg;
+      })
+      .catch((error: unknown) => {
+        pages.delete(slideId);
+        throw error;
+      });
+    pages.set(slideId, request);
+    return request;
+  };
+}
+
+export interface SlidePageActions {
+  disabled: boolean;
+  onReference?: (indexes: number[]) => void;
+  onInsertAfter?: (index: number) => void;
+  onMoveUp?: (index: number) => void;
+  onMoveDown?: (index: number) => void;
+  onDelete?: (index: number) => void;
+}
+
+export function OfficeSlideThumbnails({
+  slides,
+  selected,
+  activeSvg,
+  renderSlide,
+  onSelect,
+  actions,
+  hidden = false
+}: {
+  slides: OfficeSlide[];
+  selected: number;
+  activeSvg: string;
+  renderSlide: (slideId: string) => Promise<string>;
+  onSelect: (index: number) => void;
+  actions?: SlidePageActions;
+  hidden?: boolean;
+}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  const strip = useRef<HTMLElement>(null);
+  const [mode, setMode] = useState('幻灯片');
+  const [menu, setMenu] = useState<number>();
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    slides[selected] ? [slides[selected].slideId] : []
+  );
+  const selectionAnchor = useRef(slides[selected]?.slideId ?? '');
+  useEffect(() => {
+    const available = new Set(slides.map((slide) => slide.slideId));
+    setSelectedIds((current) => {
+      const kept = current.filter((id) => available.has(id));
+      if (kept.length === current.length) return current;
+      return kept.length ? kept : slides[selected] ? [slides[selected].slideId] : [];
+    });
+  }, [slides, selected]);
+  useEffect(() => {
+    const activeId = slides[selected]?.slideId;
+    selectionAnchor.current = activeId ?? '';
+    setSelectedIds((current) =>
+      current.length === 1 && current[0] === activeId ? current : activeId ? [activeId] : []
+    );
+  }, [selected, slides[selected]?.slideId]);
+  const selectedIndexes = slides.flatMap((slide, index) =>
+    selectedIds.includes(slide.slideId) ? [index] : []
+  );
+  const choose = (index: number, event?: MouseEvent<HTMLButtonElement>) => {
+    const id = slides[index]?.slideId;
+    if (!id) return;
+    if (event?.shiftKey && selectionAnchor.current) {
+      const anchorIndex = slides.findIndex((slide) => slide.slideId === selectionAnchor.current);
+      if (anchorIndex >= 0) {
+        setSelectedIds(
+          slides
+            .slice(Math.min(anchorIndex, index), Math.max(anchorIndex, index) + 1)
+            .map((slide) => slide.slideId)
+        );
+        return;
+      }
+    }
+    if (event?.metaKey || event?.ctrlKey) {
+      setSelectedIds((current) =>
+        current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id]
+      );
+      selectionAnchor.current = id;
+      return;
+    }
+    setSelectedIds([id]);
+    selectionAnchor.current = id;
+    onSelect(index);
+  };
+  useEffect(() => {
+    if (menu === undefined) return;
+    const close = () => setMenu(undefined);
+    window.addEventListener('click', close);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('resize', close);
+    };
+  }, [menu]);
+  useEffect(() => {
+    const root = strip.current;
+    if (!root) return;
+    const reveal = () => {
+      root
+        .querySelector<HTMLButtonElement>('[aria-current="page"]')
+        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [selected]);
+  const menuFor = (index: number): MenuProps => {
+    const clickedId = slides[index]?.slideId;
+    const referenceIndexes =
+      clickedId && selectedIds.includes(clickedId) ? selectedIndexes : [index];
+    return {
+      onClick: ({ key, domEvent }) => {
+        domEvent.stopPropagation();
+        setMenu(undefined);
+        if (key === 'reference' && referenceIndexes.length > 0 && referenceIndexes.length <= 16)
+          actions?.onReference?.(referenceIndexes);
+        if (key === 'insert') actions?.onInsertAfter?.(index);
+        if (key === 'up') actions?.onMoveUp?.(index);
+        if (key === 'down') actions?.onMoveDown?.(index);
+        if (key === 'delete') actions?.onDelete?.(index);
+      },
+      items: [
+        {
+          key: 'reference',
+          icon: <Link2 size={13} aria-hidden />,
+          label:
+            referenceIndexes.length > 1
+              ? interfaceCopy('引用选中的 {{v0}} 页', { v0: referenceIndexes.length })
+              : interfaceCopy('引用本页到对话'),
+          disabled: !actions?.onReference || referenceIndexes.length > 16
+        },
+        { type: 'divider' },
+        {
+          key: 'insert',
+          icon: <Presentation size={13} aria-hidden />,
+          label: interfaceCopy('在此页后插入新页')
+        },
+        {
+          key: 'up',
+          icon: <ArrowUp size={13} aria-hidden />,
+          label: interfaceCopy('上移一页'),
+          disabled: index === 0
+        },
+        {
+          key: 'down',
+          icon: <ArrowDown size={13} aria-hidden />,
+          label: interfaceCopy('下移一页'),
+          disabled: index === slides.length - 1
+        },
+        { type: 'divider' },
+        {
+          key: 'delete',
+          icon: <Trash2 size={13} aria-hidden />,
+          label: interfaceCopy('删除本页'),
+          danger: true,
+          disabled: slides.length <= 1
+        }
+      ]
+    };
+  };
+  return (
+    <nav
+      className={`office-slide-filmstrip${mode === '大纲' ? ' is-outline' : ''}`}
+      aria-label={interfaceCopy('幻灯片缩略图')}
+      hidden={hidden}
+      ref={strip}
+    >
+      <div className="office-slide-navigation office-context-actions office-hover-actions">
+        <OfficeRibbon
+          tabs={['幻灯片', '大纲']}
+          value={mode}
+          onChange={setMode}
+          label={interfaceCopy('幻灯片导航方式')}
+        />
+        {actions?.onReference ? (
+          <ControlButton
+            htmlType="button"
+            className="office-slide-reference-action"
+            disabled={
+              actions.disabled || selectedIndexes.length === 0 || selectedIndexes.length > 16
+            }
+            title={selectedIndexes.length > 16 ? interfaceCopy('一次最多引用 16 页') : undefined}
+            onClick={() => actions.onReference?.(selectedIndexes)}
+          >
+            <Link2 size={13} aria-hidden />
+            {interfaceCopy('引用')}
+            {selectedIndexes.length > 1
+              ? interfaceCopy(' {{v0}} 页', { v0: selectedIndexes.length })
+              : interfaceCopy('本页')}
+          </ControlButton>
+        ) : null}
+      </div>
+      <ol className="office-slide-thumbnails">
+        {slides.map((slide, index) => (
+          <li key={slide.slideId}>
+            <Dropdown
+              trigger={['contextMenu']}
+              open={menu === index}
+              onOpenChange={(open) => setMenu(open ? index : undefined)}
+              disabled={actions?.disabled}
+              classNames={{ root: 'office-float-dropdown' }}
+              menu={menuFor(index)}
+            >
+              {/* antd attaches the context-menu trigger to this host element;
+                  the thumbnail button itself stays a plain select control. */}
+              <span className="office-slide-thumbnail-item">
+                <SlideThumbnail
+                  slide={slide}
+                  outline={mode === '大纲'}
+                  index={index}
+                  selected={index === selected}
+                  selectedForReference={selectedIds.includes(slide.slideId)}
+                  activeSvg={index === selected ? activeSvg : ''}
+                  strip={strip}
+                  renderSlide={renderSlide}
+                  onSelect={(event) => choose(index, event)}
+                  onNavigate={(key) => {
+                    const next =
+                      key === 'Home'
+                        ? 0
+                        : key === 'End'
+                          ? slides.length - 1
+                          : key === 'ArrowLeft' || key === 'ArrowUp'
+                            ? Math.max(0, index - 1)
+                            : key === 'ArrowRight' || key === 'ArrowDown'
+                              ? Math.min(slides.length - 1, index + 1)
+                              : undefined;
+                    if (next === undefined) return false;
+                    choose(next);
+                    const buttons = strip.current?.querySelectorAll<HTMLButtonElement>('ol button');
+                    buttons?.[next]?.focus({ preventScroll: true });
+                    return true;
+                  }}
+                />
+              </span>
+            </Dropdown>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+function SlideThumbnail({
+  slide,
+  outline,
+  index,
+  selected,
+  selectedForReference,
+  activeSvg,
+  strip,
+  renderSlide,
+  onSelect,
+  onNavigate
+}: {
+  slide: OfficeSlide;
+  outline?: boolean;
+  index: number;
+  selected: boolean;
+  selectedForReference: boolean;
+  activeSvg: string;
+  strip: RefObject<HTMLElement | null>;
+  renderSlide: (slideId: string) => Promise<string>;
+  onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+  onNavigate: (key: string) => boolean;
+}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  const button = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [svg, setSvg] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!button.current) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { root: strip.current, rootMargin: '0px 144px' }
+    );
+    observer.observe(button.current);
+    return () => observer.disconnect();
+  }, [strip]);
+  useEffect(() => {
+    if (!visible && !selected) return;
+    let active = true;
+    setFailed(false);
+    void renderSlide(slide.slideId)
+      .then((next) => {
+        if (active) setSvg(next);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [visible, selected, slide.slideId, renderSlide]);
+  const preview = activeSvg || svg;
+  const title = slide.elements.find((element) => element.text)?.text || '幻灯片';
+  return (
+    <ControlButton
+      ref={button}
+      htmlType="button"
+      className="office-slide-thumbnail"
+      aria-label={interfaceCopy('第 {{v0}} 页：{{v1}}', { v0: index + 1, v1: title })}
+      aria-current={selected ? 'page' : undefined}
+      aria-pressed={selectedForReference}
+      tabIndex={selected ? 0 : -1}
+      title={interfaceCopy('{{v0}}. {{v1}}（Shift 连选，Ctrl/Cmd 增减选，右键操作）', {
+        v0: index + 1,
+        v1: title
+      })}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (onNavigate(event.key)) event.preventDefault();
+      }}
+    >
+      <span className="office-slide-thumbnail-image" hidden={outline}>
+        {preview ? (
+          <img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview)}`} />
+        ) : (
+          <span className="office-slide-thumbnail-placeholder" aria-hidden>
+            <Presentation size={18} />
+            {failed ? <small>{interfaceCopy('暂不可预览')}</small> : null}
+          </span>
+        )}
+      </span>
+      {outline ? (
+        <span className="office-slide-outline-copy">
+          <strong>
+            {index + 1}. {title}
+          </strong>
+          <small>
+            {slide.elements
+              .filter((item) => item.text && item.text !== title)
+              .slice(0, 3)
+              .map((item) => item.text)
+              .join(' · ')}
+          </small>
+        </span>
+      ) : null}
+      <span className="office-slide-thumbnail-number" aria-hidden hidden={outline}>
+        {index + 1}
+      </span>
+    </ControlButton>
+  );
+}

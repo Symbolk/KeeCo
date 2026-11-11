@@ -1,3 +1,4 @@
+import { PgDatabaseMonitor } from '../apps/api/src/storage/database-monitor-pg.js';
 import Fastify from 'fastify';
 import type { Pool } from 'pg';
 import { expect, it, vi } from 'vitest';
@@ -32,7 +33,10 @@ it.each(paths)(
     };
     const app = Fastify();
     try {
-      registerTenantMirrorRoutes(app, options);
+      registerTenantMirrorRoutes(app, {
+        ...options,
+        database: new PgDatabaseMonitor(options.pool)
+      });
       registerResidualRoutes(app, options);
       const response = await app.inject(url);
       expect(response.statusCode).toBe(501);

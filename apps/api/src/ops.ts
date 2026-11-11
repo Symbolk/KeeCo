@@ -1,13 +1,12 @@
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool, QueryResultRow } from 'pg';
-import { registerServiceMonitorRoutes } from './ops-service-monitor.js';
+import { OpsStoreUnavailable, type OpsStore } from './storage/ops-store.js';
 
 /** Legacy operations projections. Only persisted ledger/audit facts are returned.
  * Recording an action does not dispatch it or prove execution. */
 
 export interface OpsRouteOptions {
-  pool: Pool;
+  store: OpsStore;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
@@ -15,8 +14,6 @@ export interface OpsRouteOptions {
 function pageBase(scope: string, generatedAt: string): Record<string, unknown> {
   return { scope, generatedAt, metrics: [] };
 }
-
-class OpsStoreUnavailable extends Error {}
 
 function withStoreErrors(
   handler: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
@@ -37,7 +34,7 @@ function withStoreErrors(
 }
 
 export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions): void {
-  const { pool, authorize, resolveActor } = options;
+  const { store, authorize, resolveActor } = options;
 
   const requirePermission = async (
     request: FastifyRequest,
@@ -58,46 +55,24 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
     return actor;
   };
 
-  const query = async (sql: string, values: unknown[] = []) => {
-    try {
-      return await pool.query<QueryResultRow>(sql, values);
-    } catch {
-      throw new OpsStoreUnavailable();
-    }
-  };
-
-  const auditTrail = async (): Promise<unknown[]> => {
-    const rows = await query(`SELECT * FROM ops_audit_trail ORDER BY created_at DESC LIMIT 50`);
-    return rows.rows.map((row) => ({
-      id: row['id'],
-      action: row['action'],
-      resourceId: row['resource_id'],
-      actorId: row['actor_id'],
-      note: row['note'],
-      createdAt: new Date(String(row['created_at'])).toISOString()
-    }));
-  };
-
   // ---- instances runtime: projection from the run ledger ----
   app.get(
     '/api/center/v1/ops/instances-runtime',
     withStoreErrors(async (request, reply) => {
       const actor = await requirePermission(request, 'workspace.access', reply);
       if (!actor) return reply;
-      const runs = await query(
-        `SELECT id, status, created_at, updated_at FROM agent_runs ORDER BY updated_at DESC LIMIT 20`
-      );
+      const runs = await store.runs();
       const page = {
         ...pageBase('platform', new Date().toISOString()),
-        runtimeTabs: [{ key: 'runs', label: 'Runs', count: runs.rows.length }],
-        instances: runs.rows.map((row) => ({
+        runtimeTabs: [{ key: 'runs', label: 'Runs', count: runs.length }],
+        instances: runs.map((row) => ({
           id: row['id'],
           status: row['status'],
           startedAt: new Date(String(row['created_at'])).toISOString(),
           updatedAt: new Date(String(row['updated_at'])).toISOString()
         })),
         events: [],
-        auditTrail: await auditTrail()
+        auditTrail: await store.auditTrail()
       };
       return reply.send(page);
     })
@@ -118,9 +93,6 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
   app.get('/api/center/v1/ops/capacity-scheduling', unavailable);
   app.get('/api/center/v1/ops/observability-alerts', unavailable);
   app.get('/api/center/v1/ops/runtime-events', unavailable);
-
-  // ---- service monitor: live host / process / database / container state ----
-  registerServiceMonitorRoutes(app, { pool, authorize, resolveActor });
 
   // ---- action recording (capacity + runtime events) ----
   const recordAction = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -149,13 +121,13 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
     }
     const id = newEntityId();
     const resourceId = String(body['resourceId'] ?? '').trim();
-    const inserted = await query(
-      `INSERT INTO ops_audit_trail (id, action, resource_id, actor_id, note, created_at)
-       VALUES ($1, $2, $3, $4, $5, now())
-       RETURNING id`,
-      [id, action, resourceId, actor.userId, String(body['reason'] ?? '')]
-    );
-    if (inserted.rows.length !== 1 || inserted.rows[0]?.id !== id) throw new OpsStoreUnavailable();
+    await store.recordAction({
+      id,
+      action,
+      resourceId,
+      actorId: actor.userId,
+      note: String(body['reason'] ?? '')
+    });
     return reply.send({
       status: 'recorded',
       action,

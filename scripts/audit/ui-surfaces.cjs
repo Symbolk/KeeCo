@@ -13,17 +13,34 @@ const walk = (d) =>
   fs
     .readdirSync(d, { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-const files = ['app', 'admin', 'shared', 'components']
+const files = [
+  'app',
+  'admin',
+  'features',
+  'shared',
+  'components',
+  '../../packages/plugins/src/builtin/office/client'
+]
   .flatMap((d) => walk(path.join(client, d)))
   .filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !/\.(test|spec)\./.test(f));
+const pluginExports = JSON.parse(
+  fs.readFileSync(path.join(root, 'packages/plugins/package.json'), 'utf8')
+).exports;
 const resolve = (from, spec) => {
-  const base = spec.startsWith('.')
-    ? path.resolve(path.dirname(from), spec)
-    : spec.startsWith('@keeco/components')
-      ? path.join(client, 'components', spec.slice('@keeco/components'.length))
-      : spec.startsWith('@keeco/shared')
-        ? path.join(client, 'shared', spec.slice('@keeco/shared'.length))
-        : null;
+  const browserExport = spec.startsWith('@keeco/plugins/')
+    ? pluginExports['.' + spec.slice('@keeco/plugins'.length)]?.browser
+    : undefined;
+  const base = browserExport
+    ? path.resolve(root, 'packages/plugins', browserExport)
+    : spec.startsWith('.')
+      ? path.resolve(path.dirname(from), spec)
+      : spec.startsWith('@keeco/components')
+        ? path.join(client, 'components', spec.slice('@keeco/components'.length))
+        : spec.startsWith('@keeco/features/')
+          ? path.join(client, 'features', spec.slice('@keeco/features/'.length))
+          : spec.startsWith('@keeco/shared')
+            ? path.join(client, 'shared', spec.slice('@keeco/shared'.length))
+            : null;
   return (
     base &&
     [base, ...['.ts', '.tsx', '.js', '/index.ts', '/index.tsx'].map((s) => base + s)].find(

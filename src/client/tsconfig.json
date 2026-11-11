@@ -18,8 +18,7 @@
     "jsx": "react-jsx",
     "paths": {
       "@keeco/shared": ["./shared/index.ts"],
-      "@keeco/shared/agent": ["./shared/agent/index.ts"],
-      "@keeco/shared/agent-lifecycle": ["./shared/agentLifecycle/index.ts"],
+      "@keeco/features/*": ["./features/*"],
       "@keeco/shared/api": ["./shared/api/index.ts"],
       "@keeco/shared/api/runtime": ["./shared/api/runtime/index.ts"],
       "@keeco/shared/auth": ["./shared/auth/index.ts"],
@@ -44,9 +43,11 @@
     "app",
     "admin",
     "shared",
+    "features",
     "vite.config.ts",
     "vitest.config.ts",
     "apiProxyTarget.ts",
-    "components"
+    "components",
+    "../../packages/plugins/src/builtin/office/client"
   ]
 }

@@ -4,12 +4,12 @@ import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/serv
 import {
   stageWordCommands,
   wordDraftBlock
-} from '../../src/client/shared/agent/officeWordEditing.js';
+} from '../../packages/plugins/src/builtin/office/client/officeWordEditing.js';
 import type { DocxBlock, OfficeCommand } from '../../src/client/shared/api/office.js';
 import {
   wordTypingChange,
   type WordTypingIntent
-} from '../../src/client/shared/agent/officeWordTyping.js';
+} from '../../packages/plugins/src/builtin/office/client/officeWordTyping.js';
 
 const engine = new DocxFormatEngine();
 const source = zipFromParts({

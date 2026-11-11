@@ -10,22 +10,22 @@ import {
 } from '@keeco/contracts';
 import { Alert, Button, NameAvatar, copyTextToClipboard } from '@keeco/components/basic';
 import { useAuth, useCan } from '@keeco/shared/auth';
-import { ConnectionQRCode } from '../../shared/connections/ConnectionQRCode';
-import { EnterpriseInviteDialog } from '../../shared/connections/EnterpriseInviteDialog';
+import { ConnectionQRCode } from '../../features/connections/ConnectionQRCode';
+import { EnterpriseInviteDialog } from '../../features/connections/EnterpriseInviteDialog';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   useAccountConnection,
   type AccountConnectionView
 } from '../../shared/hooks/useAccountConnection';
-import { peerCommand, preparePeerConnection } from '../../shared/connections/peerConnectionFlow';
-import { SystemScanDialog } from '../../shared/scan/SystemScanDialog';
+import { peerCommand, preparePeerConnection } from '../../features/connections/peerConnectionFlow';
+import { SystemScanDialog } from '../../features/connections/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
 import { AccountWorkContexts } from '../../shared/auth/AccountWorkContexts';
 import { AccountLoginMethods } from '../../shared/auth/AccountLoginMethods';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
 import './ConnectionCardPage.css';
-import { ConnectionVerification } from '../../shared/connections/ConnectionVerification';
+import { ConnectionVerification } from '../../features/connections/ConnectionVerification';
 
 export default function ConnectionCardPage() {
   useInterfaceLanguage();

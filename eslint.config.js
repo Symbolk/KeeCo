@@ -43,6 +43,8 @@ export default tseslint.config(
       'runtime/mobile-auth-build/**',
       // The client workspace and docs site lint with their own pinned toolchain.
       'src/client/**',
+      // Office browser code uses the client lint command and React toolchain.
+      'packages/plugins/src/builtin/office/client/**',
       'docs/site/**',
       // Restored Docusaurus sources retain their JSX/CommonJS build toolchain.
       'src/documentation/**',

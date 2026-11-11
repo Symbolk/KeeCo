@@ -1,5 +1,3 @@
-import { authSubjectId } from '@keeco/shared/auth/subject';
-import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { changeInterfaceLanguage } from '@keeco/shared/i18n';
@@ -7,20 +5,17 @@ import {
   AppearanceRow,
   appearanceSelectProps
 } from '@keeco/components/advanced/AppearanceSettings';
-import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { LocalPerformanceSettings } from './LocalPerformanceSettings';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { DecisionSettings } from './DecisionSettings';
-import { ModelRoutingSettings } from './ModelRoutingSettings';
 import { AgentFullAccessConfirmation } from '@keeco/components/advanced/AgentFullAccessConfirmation';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
-import { useSelfExecutionModels } from '@keeco/shared/hooks';
-import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { AppearanceSettings } from '@keeco/components/advanced';
 import { Button, Select } from '@keeco/components/basic';
 import { Settings } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { HomeLayoutSettings } from '../settings/HomeLayoutSettings';
@@ -156,14 +151,6 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
   const [preferenceSaveError, setPreferenceSaveError] = useState(false);
   const [confirmFullAccess, setConfirmFullAccess] = useState(false);
   const [defaults, updateDefaults] = useUserTaskDefaults();
-  const defaultModel = useUserDefaultModel();
-  const [modelSetupOpen, setModelSetupOpen] = useState(false);
-  const models = useSelfExecutionModels({
-    enabled: signedIn,
-    includePersonalProviders: true,
-    selectedModelId: defaultModel.data?.effectiveModelId ?? undefined,
-    scopeKey: authSubjectId(user)
-  });
   const currentLanguage = languageOptions.some((option) => option.value === i18n.language)
     ? (i18n.language as LanguageCode)
     : 'zh-CN';
@@ -189,31 +176,26 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
     setPreferenceSaveError(!updateDefaults(patch));
   }
 
-  const modelOptions = useMemo(
-    () => [
-      { value: 'auto', label: interfaceCopy('自动选择') },
-      ...(models.data ?? []).map((model) => ({
-        value: model.modelCatalogId || model.modelId,
-        label: `${model.displayName || model.modelId} · ${model.providerName || interfaceCopy('模型服务')}`,
-        modelOrigin: model.modelOrigin,
-        enterpriseProvided: model.enterpriseProvided,
-        searchLabel: model.displayName || model.modelId,
-        disabled: Boolean(model.unavailableReason)
-      }))
-    ],
-    [models.data, interfaceLanguage]
-  );
-  const displayedModelOptions = modelOptions.map((option) => ({
-    ...option,
-    label:
-      'modelOrigin' in option ? (
-        <ModelLabel model={option}>{option.label}</ModelLabel>
-      ) : (
-        option.label
-      )
-  }));
   const [languageError, setLanguageError] = useState(false);
-  const modelValue = defaultModel.data?.defaultModelId ?? 'auto';
+
+  const appearanceProps = {
+    currentLanguage,
+    onLanguageChange: (value: LanguageCode) => {
+      setLanguageError(false);
+      void changeInterfaceLanguage(value).catch(() => setLanguageError(true));
+    },
+    themeMode,
+    resolvedThemeMode,
+    themePackageId,
+    customThemeColor,
+    onThemeModeChange: setThemeMode,
+    onThemePackageChange: setThemePackageId,
+    onCustomThemeColorChange: setCustomThemeColor,
+    fontId,
+    onFontIdChange: setFontId,
+    fontSize,
+    onFontSizeChange: setFontSize
+  };
 
   return (
     <main className="app-settings-page" aria-label={t('settings.common.root')}>
@@ -223,181 +205,118 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
             <h1>{t('settings.common.root')}</h1>
           </header>
         )}
-        {languageError ? <p role="alert">{t('errors.language_save_failed')}</p> : null}
-        {(show('general') || show('appearance') || show('preferences')) && (
-          <AppearanceSettings
-            themeModeDisplay="cards"
-            sections={
-              section === 'appearance'
-                ? ['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']
-                : section === 'preferences'
-                  ? []
-                  : ['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']
-            }
-            currentLanguage={currentLanguage}
-            onLanguageChange={(value) => {
-              setLanguageError(false);
-              void changeInterfaceLanguage(value).catch(() => setLanguageError(true));
-            }}
-            themeMode={themeMode}
-            resolvedThemeMode={resolvedThemeMode}
-            themePackageId={themePackageId}
-            customThemeColor={customThemeColor}
-            onThemeModeChange={setThemeMode}
-            onThemePackageChange={setThemePackageId}
-            onCustomThemeColorChange={setCustomThemeColor}
-            fontId={fontId}
-            onFontIdChange={setFontId}
-            fontSize={fontSize}
-            onFontSizeChange={setFontSize}
-          >
-            {(show('general') || section === 'appearance') && <HomeLayoutSettings />}
-            {show('general') && (
-              <AppearanceRow title={t('settings.general.messageAppendMode')}>
-                <Select
-                  aria-label={t('settings.general.messageAppendMode')}
-                  value={appendMode}
-                  onChange={setAppendMode}
-                  options={[
-                    { value: 'queue', label: t('settings.general.queue') },
-                    { value: 'immediate', label: t('settings.general.immediate') }
-                  ]}
-                  {...appearanceSelectProps}
-                />
-              </AppearanceRow>
-            )}
+        {(show('general') || show('appearance')) && (
+          <>
+            <SettingsSection title={interfaceCopy('外观')} className="general-settings-card">
+              <AppearanceSettings
+                {...appearanceProps}
+                sections={['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']}
+                themeModeDisplay="cards"
+              >
+                {(show('general') || section === 'appearance') && <HomeLayoutSettings />}
+              </AppearanceSettings>
+              {languageError ? <p role="alert">{t('errors.language_save_failed')}</p> : null}
+            </SettingsSection>
+          </>
+        )}
+        {(show('general') || show('preferences')) && (
+          <SettingsSection title={interfaceCopy('会话')} className="general-settings-card">
+            <div className="keeco-appearance">
+              {show('general') && (
+                <AppearanceRow title={t('settings.general.messageAppendMode')}>
+                  <Select
+                    aria-label={t('settings.general.messageAppendMode')}
+                    value={appendMode}
+                    onChange={setAppendMode}
+                    options={[
+                      { value: 'queue', label: t('settings.general.queue') },
+                      { value: 'immediate', label: t('settings.general.immediate') }
+                    ]}
+                    {...appearanceSelectProps}
+                  />
+                </AppearanceRow>
+              )}
 
-            {show('preferences') && (
-              <>
-                <h2 className="app-settings-subheading">{interfaceCopy('会话')}</h2>
-                <AppearanceRow
-                  id="settings-task-preferences"
-                  title={interfaceCopy('默认模型')}
-                  description={interfaceCopy('用于新任务')}
-                >
-                  <div className="general-settings-model-control">
+              {show('preferences') && (
+                <>
+                  <AppearanceRow
+                    id="settings-task-preferences"
+                    title={interfaceCopy('执行权限')}
+                    description={interfaceCopy('新任务默认权限。{{v0}}。', {
+                      v0: interfaceCopy(
+                        permissionOptions.find((option) => option.value === defaults.permission)
+                          ?.hint ?? ''
+                      )
+                    })}
+                  >
                     <Select
-                      aria-label={interfaceCopy('默认模型')}
-                      value={modelValue}
-                      options={
-                        modelOptions.some((option) => option.value === modelValue)
-                          ? displayedModelOptions
-                          : [
-                              {
-                                value: modelValue,
-                                label: (
-                                  <ModelLabel
-                                    model={{ modelOrigin: defaultModel.data?.modelOrigin }}
-                                  >
-                                    {defaultModel.data?.displayName ?? modelValue}
-                                  </ModelLabel>
-                                )
-                              },
-                              ...displayedModelOptions
-                            ]
-                      }
-                      loading={
-                        models.isLoading || defaultModel.isLoading || defaultModel.save.isPending
-                      }
-                      disabled={!defaultModel.data || defaultModel.save.isPending}
-                      onOpenChange={(open) => {
-                        if (open)
-                          models.providers.forEach((provider) =>
-                            models.loadProviderModels(provider.id)
-                          );
+                      aria-label={interfaceCopy('执行权限')}
+                      value={defaults.permission}
+                      options={permissionOptions.map((option) => ({
+                        ...option,
+                        label: interfaceCopy(option.label),
+                        hint: interfaceCopy(option.hint)
+                      }))}
+                      onChange={(permission: CollaborationPermissionMode) => {
+                        if (permission === 'full_access') setConfirmFullAccess(true);
+                        else persist({ permission });
                       }}
-                      popupMatchSelectWidth
                       {...appearanceSelectProps}
-                      onChange={(modelId) => defaultModel.save.mutate(modelId)}
                     />
-                    <Button type="text" onClick={() => setModelSetupOpen(true)}>
-                      {interfaceCopy('连接或配置模型')}
-                    </Button>
-                  </div>
-                </AppearanceRow>
-                {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
-                {(defaultModel.errorMessage || defaultModel.save.isError) && (
-                  <p role="alert">
-                    {defaultModel.save.isError
-                      ? interfaceCopy('默认模型保存失败，请重试。')
-                      : defaultModel.errorMessage}
-                  </p>
-                )}
-                <ModelRoutingSettings
-                  key={authSubjectId(user)}
-                  subjectId={authSubjectId(user)}
-                  models={modelOptions}
-                />
-                <AppearanceRow
-                  title={interfaceCopy('执行权限')}
-                  description={interfaceCopy('新任务默认权限。{{v0}}。', {
-                    v0: interfaceCopy(
-                      permissionOptions.find((option) => option.value === defaults.permission)
-                        ?.hint ?? ''
-                    )
-                  })}
-                >
-                  <Select
-                    aria-label={interfaceCopy('执行权限')}
-                    value={defaults.permission}
-                    options={permissionOptions.map((option) => ({
-                      ...option,
-                      label: interfaceCopy(option.label),
-                      hint: interfaceCopy(option.hint)
-                    }))}
-                    onChange={(permission: CollaborationPermissionMode) => {
-                      if (permission === 'full_access') setConfirmFullAccess(true);
-                      else persist({ permission });
-                    }}
-                    {...appearanceSelectProps}
-                  />
-                </AppearanceRow>
-                <AppearanceRow
-                  title={interfaceCopy('推理强度')}
-                  description={interfaceCopy('用于新任务，需模型支持')}
-                >
-                  <Select
-                    aria-label={interfaceCopy('推理强度')}
-                    value={defaults.thinking}
-                    options={thinkingOptions.map((value) => ({
-                      value,
-                      label: collaborationThinkingLabels[value]
-                    }))}
-                    onChange={(thinking: CollaborationThinkingMode) => persist({ thinking })}
-                    {...appearanceSelectProps}
-                  />
-                </AppearanceRow>
-                <AppearanceRow
-                  title={interfaceCopy('速度')}
-                  description={interfaceCopy('用于新任务，需模型支持')}
-                >
-                  <Select
-                    aria-label={interfaceCopy('速度')}
-                    value={defaults.speed}
-                    options={speedOptions.map((option) => ({
-                      ...option,
-                      label: interfaceCopy(option.label)
-                    }))}
-                    onChange={(speed: CollaborationSpeedMode) => persist({ speed })}
-                    {...appearanceSelectProps}
-                  />
-                </AppearanceRow>
-                {preferenceSaveError && (
-                  <p role="alert">
-                    {interfaceCopy('偏好尚未保存，当前仅临时生效。请检查本机存储后重新选择。')}
-                  </p>
-                )}
-                {!nativeMobile && <DecisionSettings />}
-              </>
-            )}
-          </AppearanceSettings>
+                  </AppearanceRow>
+                  <AppearanceRow
+                    title={interfaceCopy('推理强度')}
+                    description={interfaceCopy('用于新任务，需模型支持')}
+                  >
+                    <Select
+                      aria-label={interfaceCopy('推理强度')}
+                      value={defaults.thinking}
+                      options={thinkingOptions.map((value) => ({
+                        value,
+                        label: collaborationThinkingLabels[value]
+                      }))}
+                      onChange={(thinking: CollaborationThinkingMode) => persist({ thinking })}
+                      {...appearanceSelectProps}
+                    />
+                  </AppearanceRow>
+                  <AppearanceRow
+                    title={interfaceCopy('速度')}
+                    description={interfaceCopy('用于新任务，需模型支持')}
+                  >
+                    <Select
+                      aria-label={interfaceCopy('速度')}
+                      value={defaults.speed}
+                      options={speedOptions.map((option) => ({
+                        ...option,
+                        label: interfaceCopy(option.label)
+                      }))}
+                      onChange={(speed: CollaborationSpeedMode) => persist({ speed })}
+                      {...appearanceSelectProps}
+                    />
+                  </AppearanceRow>
+                  {preferenceSaveError && (
+                    <p role="alert">
+                      {interfaceCopy('偏好尚未保存，当前仅临时生效。请检查本机存储后重新选择。')}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          </SettingsSection>
+        )}
+        {show('preferences') && !nativeMobile && (
+          <SettingsSection title={interfaceCopy('决策')} className="general-settings-card">
+            <div className="keeco-appearance">
+              <DecisionSettings />
+            </div>
+          </SettingsSection>
         )}
         {!nativeMobile && (
           <>
-            {show('voice') && (
+            {section === 'voice' && (
               <section
                 id="settings-voice"
-                className="app-settings-section"
+                className="app-settings-section general-settings-card"
                 aria-label={interfaceCopy('语音输入')}
               >
                 {signedIn ? (
@@ -413,7 +332,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
             {show('performance') && signedIn && localPerformanceAvailable && (
               <section
                 id="settings-performance"
-                className="app-settings-section"
+                className="app-settings-section general-settings-card"
                 aria-label={interfaceCopy('性能与存储')}
               >
                 <h2 className="app-settings-subheading">{interfaceCopy('性能与存储')}</h2>

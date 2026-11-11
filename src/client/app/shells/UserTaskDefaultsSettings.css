@@ -456,3 +456,43 @@
 .general-settings-version .desktop-update-details {
   margin: 0;
 }
+
+/* Each card owns one category; controls retain the shared row layout. */
+.app-settings-page .app-settings-page-body > .general-settings-card {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+  margin: 0 0 var(--keeco-space-6);
+  padding: var(--keeco-space-5);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
+}
+
+.app-settings-page .general-settings-card > h2 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.app-settings-page .general-settings-card .keeco-appearance-row-panel {
+  padding-block: var(--keeco-space-4);
+}
+
+.app-settings-page .general-settings-card .keeco-appearance-row-panel:first-child {
+  padding-top: 0;
+}
+
+.app-settings-page .general-settings-card .keeco-appearance-row-panel:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+@media (max-width: 767px) {
+  .app-settings-page .app-settings-page-body > .general-settings-card {
+    padding: var(--keeco-space-4);
+    margin-bottom: var(--keeco-space-4);
+  }
+}

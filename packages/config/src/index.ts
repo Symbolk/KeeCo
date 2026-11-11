@@ -129,6 +129,8 @@ export const knowledgeConfigSchema = z
   });
 
 export const configSchema = z.strictObject({
+  /** One business storage engine for the complete application. */
+  storage: z.strictObject({ engine: z.enum(['sqlite', 'postgresql']) }).optional(),
   /** Operator-owned fixed scanner installation. Missing configuration is explicitly unavailable. */
   appStoreScanner: z
     .strictObject({
@@ -1345,3 +1347,8 @@ export function apiOrigin(config: AppConfig): string {
   const hostname = config.server.host === '0.0.0.0' ? '127.0.0.1' : config.server.host;
   return `http://${hostname === '::1' ? '[::1]' : hostname}:${config.server.port}`;
 }
+
+export {
+  selectApplicationStorage,
+  type ApplicationStorageConfiguration
+} from './application-storage.js';

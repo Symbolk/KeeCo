@@ -20,7 +20,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   })
 }));
 
-vi.mock('@keeco/shared/authoring/agentWorkflow/model/workflowRuntimeActions', () => ({
+vi.mock('@keeco/features/authoring/agentWorkflow/model/workflowRuntimeActions', () => ({
   createEventSignalEvidence: vi.fn(),
   createHumanTaskDecisionEvidence: vi.fn().mockImplementation((_task, approved: boolean) =>
     Promise.resolve({

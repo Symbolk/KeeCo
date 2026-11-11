@@ -1,6 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Typography } from '@keeco/components/basic';
-import type { ResolvedExperienceSurface, UnifiedWorkspaceRuntimeState } from '@keeco/shared/agent';
+import type {
+  ResolvedExperienceSurface,
+  UnifiedWorkspaceRuntimeState
+} from '@keeco/features/agent';
 import { ContentState } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { WorkspaceAuthorizedStream } from './WorkspaceAuthorizedStream';

@@ -92,7 +92,7 @@ try {
     `
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter} from 'react-router-dom';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';import {setupI18n} from '${client}/shared/i18n.ts';
-import {ConnectServiceForm} from '${client}/shared/connections/ConnectServiceForm.tsx';import {RepositoryBrowserDialog} from '${client}/shared/connections/RepositoryBrowserDialog.tsx';
+import {ConnectServiceForm} from '${client}/features/connections/ConnectServiceForm.tsx';import {RepositoryBrowserDialog} from '${client}/features/connections/RepositoryBrowserDialog.tsx';
 await setupI18n('zh-CN');
 function App(){const [connected,setConnected]=useState(false);return connected?<RepositoryBrowserDialog open onClose={()=>setConnected(false)}/>:<main style={{maxWidth:560,margin:'24px auto',padding:16}}><ConnectServiceForm initialProvider={new URLSearchParams(location.search).get('provider')} onConnected={connection=>{window.__connection=connection;setConnected(true)}}/></main>}
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter><App/></MemoryRouter></QueryClientProvider>);`

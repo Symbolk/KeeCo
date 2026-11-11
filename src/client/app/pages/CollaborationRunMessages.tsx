@@ -18,7 +18,7 @@ import {
   messageContainsAskHumanHelp,
   parseAskHumanHelpReply,
   stripSuggestions
-} from '@keeco/shared/agent';
+} from '@keeco/features/agent';
 import { ComposerTaggedContent, extractComposerTaggedPrompt } from '@keeco/components/advanced';
 import type { ComposerMessageReference } from './agentComposerContext';
 import {

@@ -64,7 +64,7 @@ describe('global typography', () => {
     for (const file of [
       '/repo/node_modules/vendor/style.css',
       '/repo/src/client/shared/resourceDocument/upstream.generated.css',
-      '/repo/src/client/shared/agent/PdfTextLayer.css'
+      '/repo/src/client/components/advanced/resourceDocument/pdf/PdfTextLayer.css'
     ]) {
       expect(await compile(css, file)).toBe(css);
     }

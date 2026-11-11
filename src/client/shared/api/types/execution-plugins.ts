@@ -1,3 +1,4 @@
+import type { PluginCatalogDisplay } from '@keeco/contracts';
 import type { AssetDisplayMetadata } from '../../assetLocalization';
 
 export interface PluginLifecycleActivityView {
@@ -59,7 +60,7 @@ export interface ExecutionPluginCatalogItemView extends Omit<
   };
   enterpriseProvided?: boolean;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
-  cordisDocument?: import('../../pluginPresentation/display').PluginDisplayDocument;
+  cordisDocument?: PluginDisplayDocument;
   composition?: {
     entryId: string;
     name: string;
@@ -162,3 +163,7 @@ export interface ReviseCollaborationPluginsResult {
   runId: string;
   group: CollaborationPluginGroupView;
 }
+
+export type PluginDisplayDocument = PluginCatalogDisplay & {
+  lifecycle?: ExecutionPluginCatalogItemView['lifecycle'];
+};

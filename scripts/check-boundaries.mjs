@@ -22,7 +22,7 @@
 //                         vendor SDK. Applies to every package today because no
 //                         package tier metadata exists yet — see TIER NOTE below
 //                         before weakening it for future protocol/storage adapters.
-//   client-browser        src/client browser production code (app/admin/shared)
+//   client-browser        src/client browser production code (app/admin/features/shared)
 //                         must only reach browser-safe code: the closure
 //                         reachable from production files may not import Node
 //                         builtins, Cordis, the database, or backend workspace
@@ -34,6 +34,9 @@
 //                         is allowed (it is the browser-safe public contract
 //                         package; its own closure is verified above), as are
 //                         the vendored frontend plugin packages.
+//   client-shared-feature shared frontend infrastructure must not import feature
+//                         implementations, including types; put transport and
+//                         plugin UI contracts in their neutral shared owners.
 //   legacy-backend-dep    no old Go backend / old RPC client dependencies
 //                         (@tlaic/* outside the client's @keeco/shared alias,
 //                         tlaic-*, grpc, connectrpc, cordis-runtime)
@@ -126,6 +129,7 @@ const CLIENT_BROWSER_PREFIXES = [
   'src/client/app/',
   'src/client/admin/',
   'src/client/shared/',
+  'src/client/features/',
   'src/client/components/'
 ];
 const CLIENT_TEST_NOISE =
@@ -443,6 +447,31 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
 
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
+      if (
+        browserOwned(file) &&
+        !CLIENT_TEST_NOISE.test(rel) &&
+        (resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
+        /^src\/client\/(?:app|admin)\//.test(relPath(rootDir, resolved.target))
+      )
+        push(
+          rel,
+          ref.line,
+          'plugin-browser-page',
+          'Plugin browser implementations cannot import application pages; use shared contracts and reusable components.'
+        );
+      if (
+        rel.startsWith('src/client/shared/') &&
+        !CLIENT_TEST_NOISE.test(rel) &&
+        (spec?.startsWith('@keeco/features/') ||
+          ((resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
+            relPath(rootDir, resolved.target).startsWith('src/client/features/')))
+      )
+        push(
+          rel,
+          ref.line,
+          'client-shared-feature',
+          'Shared frontend infrastructure cannot import feature implementations; keep API and plugin UI contracts in shared owners.'
+        );
       if (
         clientChecked &&
         /^(?:uuid(?:\/|$)|uuidv[1-8](?:\/|$)|@lukeed\/uuid(?:\/|$))/.test(spec ?? '')

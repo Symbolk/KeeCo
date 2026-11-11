@@ -1,6 +1,12 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { FileEditingTab, useDirtyFileTabs } from '../../shared/agent/FileEditingState';
-import { OfficeViewActive, OfficeViewRestoreFocus } from '../../shared/agent/officeViewState';
+import {
+  FileEditingTab,
+  useDirtyFileTabs
+} from '@keeco/plugins/builtin/office/client/FileEditingState';
+import {
+  OfficeViewActive,
+  OfficeViewRestoreFocus
+} from '@keeco/plugins/builtin/office/client/officeViewState';
 import { useTabReorder } from './useTabReorder';
 import { tabCloseMenu, tabCloseTargets, type TabCloseAction } from './workspaceTabActions';
 import {
@@ -34,7 +40,7 @@ import {
   Users,
   PanelRightClose
 } from 'lucide-react';
-import type { OfficePreviewResize } from '../../shared/agent/OfficePreview';
+import type { OfficePreviewResize } from '@keeco/plugins/builtin/office/client/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
 import { WorkspaceNewTabButton } from './WorkspaceNewTabButton';

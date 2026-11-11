@@ -3,9 +3,9 @@ import { ConversationContentButton } from '@keeco/components/advanced/Conversati
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { FileText, FileDiff, X } from 'lucide-react';
-import { useOfficePreview } from '../../shared/agent/OfficePreview';
+import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
 import { ArtifactCard } from './ArtifactCard';
-import { isOlderArtifactVersion } from './artifactPayload';
+import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
 import type { SessionItemView } from './types';
 
 export function SessionChangesCard({

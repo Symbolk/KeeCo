@@ -17,7 +17,7 @@ export default tseslint.config(
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
-    ignores: ['components/basic/QRCode.tsx'],
+    ignores: ['**/components/basic/QRCode.tsx'],
     rules: {
       'no-restricted-imports': [
         'error',

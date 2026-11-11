@@ -1,7 +1,7 @@
 import { useSessionApi } from './SessionAccess';
 import { useCallback, useEffect, useRef } from 'react';
-import type { PreviewFile } from '../../shared/agent/OfficePreview';
-import { artifactKind } from './artifactPayload';
+import type { PreviewFile } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { artifactKind } from '../../shared/domain/artifactPayload';
 
 export type OpenSessionArtifact = (
   resourceId: string,

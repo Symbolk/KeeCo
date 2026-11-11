@@ -29,9 +29,12 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
-import { isPdfSourceRange } from '../../shared/agent/officeAgentContext';
+import { isPdfSourceRange } from '@keeco/plugins/builtin/office/client/officeAgentContext';
 import { sameOfficeSelection } from '../../shared/api/office';
-import { useOfficePreview, OfficeConversationReview } from '../../shared/agent/OfficePreview';
+import {
+  useOfficePreview,
+  OfficeConversationReview
+} from '@keeco/plugins/builtin/office/client/OfficePreview';
 import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
 /**
  * 统一 Session — adapter for the existing AgentInputComposer.

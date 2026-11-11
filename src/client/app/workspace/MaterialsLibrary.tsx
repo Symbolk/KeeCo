@@ -1,6 +1,6 @@
 import type { MemoryScopeView } from '@keeco/contracts';
 import { KnowledgeBaseDetail } from '../pages/knowledge/KnowledgeBaseDetail';
-import { FileTextPreview } from './FileVisualPreview';
+import { FileTextPreview } from '../../components/advanced/resourceDocument/FileVisualPreview';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -16,7 +16,7 @@ import { knowledgeApi, type KnowledgeScope } from '../../shared/api/knowledge';
 import { listPersonalHighlights } from '../../shared/api/highlights';
 import { scopedMemoryApi } from '../../shared/api/scopedMemory';
 import { ArtifactIcon } from '../session/ArtifactPreview';
-import { artifactKind } from '../session/artifactPayload';
+import { artifactKind } from '../../shared/domain/artifactPayload';
 import { highlightSourcePath } from '../session/HighlightsList';
 import { FileEntryArtwork, type FileList } from './FileEntries';
 import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';

@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
-import { RepositoryBrowserDialog } from '../../shared/connections/RepositoryBrowserDialog';
+import { RepositoryBrowserDialog } from '../../features/connections/RepositoryBrowserDialog';
 import { ProjectGitOperationPanel } from './ProjectGitOperationPanel';
 import { ProjectGitBranchDialog } from './ProjectGitBranchDialog';
 import { ProjectGitCommitDialog } from './ProjectGitCommitDialog';
@@ -17,7 +17,7 @@ import {
   Terminal
 } from 'lucide-react';
 import { ApiError } from '@keeco/shared/api';
-import { FileTabActions } from '../../shared/agent/FileTabActions';
+import { FileTabActions } from '@keeco/plugins/builtin/office/client/FileTabActions';
 import {
   getProjectWorkspace,
   getProjectGitIndex,

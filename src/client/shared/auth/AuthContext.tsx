@@ -26,6 +26,7 @@ export interface AuthUser {
   deviceId?: string;
   deviceName?: string;
   productSurface?: 'application' | 'web';
+  managementAvailable?: boolean;
   unavailableFeatures?: string[];
   accountId?: string;
   id: string;
@@ -64,12 +65,13 @@ function mapMe(me: MeResponse): AuthUser {
       deviceId: me.deviceId,
       deviceName: me.deviceName,
       productSurface: me.productSurface,
+      managementAvailable: me.managementAvailable,
       unavailableFeatures: me.unavailableFeatures,
       id: me.scope.userId,
       tenantId: me.scope.tenantId,
       name: '',
       email: '',
-      roles: []
+      roles: me.roles ?? []
     };
   }
   return {

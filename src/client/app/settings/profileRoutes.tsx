@@ -6,9 +6,7 @@ const ProfilePage = lazy(() => import('../pages/ProfilePage'));
 
 function ModelAccessRedirect() {
   const location = useLocation();
-  const params = new URLSearchParams(location.search);
-  params.set('tab', 'connected');
-  return <Navigate to={`/market/models?${params}`} state={location.state} replace />;
+  return <Navigate to={`/settings/models${location.search}`} state={location.state} replace />;
 }
 
 export const profileRoutes: RouteObject[] = [

@@ -10,7 +10,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as OfficePreview from '../../shared/agent/OfficePreview';
+import * as OfficePreview from '@keeco/plugins/builtin/office/client/OfficePreview';
 import RunTree, { CallActivity } from './RunTree';
 import type { SessionItemView } from './types';
 

@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { prepareProjectDraftMove } from './projectFileDraftMove';
-import { editorDraftKey } from '../../shared/agent/editorDraftStorage';
+import { editorDraftKey } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
 
 afterEach(() => localStorage.clear());
 function draft(path: string) {

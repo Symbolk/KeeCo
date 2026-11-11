@@ -44,14 +44,15 @@ function renderSettings(ui: ReactNode) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-it('omits settings without native transport while keeping appearance and model settings', () => {
+it('keeps native general preferences separate from model settings', () => {
   vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
   renderSettings(
     <MemoryRouter initialEntries={['/settings']}>
       <UserTaskDefaultsSettingsPage />
     </MemoryRouter>
   );
-  expect(screen.getByRole('combobox', { name: '默认模型' })).toBeTruthy();
+  expect(screen.queryByRole('combobox', { name: '默认模型' })).toBeNull();
+  expect(screen.getByRole('combobox', { name: '界面语言' })).toBeTruthy();
   expect(screen.queryByRole('region', { name: '语音输入' })).toBeNull();
   expect(screen.queryByRole('region', { name: '性能与存储' })).toBeNull();
   expect(screen.queryByText('正在读取决策设置…')).toBeNull();
@@ -86,7 +87,7 @@ it('shows one settings page without category navigation in the unified shell', (
   );
   expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
   expect(screen.getByRole('combobox', { name: '执行权限' })).toBeTruthy();
-  expect(screen.getByRole('region', { name: '语音输入' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '语音输入' })).toBeNull();
   expect(screen.getByRole('region', { name: '性能与存储' })).toBeTruthy();
   expect(screen.queryByRole('region', { name: '账号与安全' })).toBeNull();
   expect(screen.getAllByRole('region', { name: '关于 KeeCo' }).length).toBeGreaterThan(0);

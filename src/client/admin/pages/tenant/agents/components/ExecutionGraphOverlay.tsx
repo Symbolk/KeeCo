@@ -11,7 +11,7 @@ import {
   workflowFailurePresentation,
   workflowObservationLinkageLabel,
   workflowNodeRuntimePresentation
-} from '@keeco/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/features/authoring/agentWorkflow/model/workflowExecutionPresentation';
 
 const { Text } = Typography;
 

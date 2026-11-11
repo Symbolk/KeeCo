@@ -1,6 +1,6 @@
 import { apiRequest, apiCommand } from './client';
 import { ApiError } from './errors';
-import type { WorkflowSpec } from '@keeco/shared/agent-lifecycle';
+import type { WorkflowSpec } from '@keeco/contracts/graph-definition';
 
 export type WorkflowInstallation = (
   { ownerId: string; accountId?: never } | { accountId: string; ownerId?: never }

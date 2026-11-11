@@ -1,3 +1,4 @@
+import {PgUsageStatisticsStore} from '../apps/api/src/storage/usage-statistics-store-pg.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -59,7 +60,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       app.addHook('onRequest', async (req: FastifyRequest) => {
         Object.assign(req, { sessionPrincipal: { user: { id: user, tenantId: tenant } } });
       });
-      registerUsageStatisticsRoutes(app, pool, async () => allowed);
+      registerUsageStatisticsRoutes(app, {store:new PgUsageStatisticsStore(pool),resolveActor:request=>request.sessionPrincipal?.user??null,authorize:async()=>allowed,authorizePlatform:async()=>false});
     });
     afterAll(async () => {
       await app?.close();

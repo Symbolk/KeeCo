@@ -37,11 +37,49 @@ async function rendered(root: string): Promise<string[]> {
 }
 
 describe('shared browser exports and host configuration', () => {
+  it('checks standalone feature modules as browser production roots', async () => {
+    const root = await fixture('feature-browser-root', {
+      'src/client/features/example/unsafe.ts': "import 'node:fs';",
+      'src/client/features/example/unsafe-id.ts': 'export const id = crypto.randomUUID();'
+    });
+    const violations = await rendered(root);
+    expect(violations.some((line) => line.includes('client-browser'))).toBe(true);
+    expect(violations.some((line) => line.includes('client-uuid'))).toBe(true);
+  });
+
+  it.each([
+    "import type { View } from '../../features/example/view';",
+    "export type { View } from '@keeco/features/example/view';"
+  ])('keeps shared contracts independent of features: %s', async (source) => {
+    const root = await fixture('shared-feature-contract', {
+      'src/client/tsconfig.json': JSON.stringify({
+        compilerOptions: { paths: { '@keeco/features/*': ['./features/*'] } }
+      }),
+      'src/client/features/example/view.ts': 'export interface View { title: string }',
+      'src/client/shared/api/contracts.ts': source,
+      'src/client/shared/api/contracts.test.ts': source
+    });
+    const violations = (await rendered(root)).filter((line) =>
+      line.includes('client-shared-feature')
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain('shared/api/contracts.ts');
+  });
+
   const browserManifest = (name: string, entry = './src/client/index.ts') =>
     JSON.stringify({
       name,
       exports: { './client': { browser: entry, import: entry } }
     });
+  it('keeps browser plugin implementations independent of application pages', async () => {
+    const root = await fixture('plugin-browser-page', {
+      'packages/plugin/package.json': browserManifest('@keeco/plugin'),
+      'packages/plugin/src/client/index.ts':
+        "export { View } from '../../../../src/client/app/View';",
+      'src/client/app/View.ts': 'export const View = () => null;'
+    });
+    expect((await rendered(root)).some((line) => line.includes('plugin-browser-page'))).toBe(true);
+  });
   it('checks explicit browser exports while leaving backend entry points closed', async () => {
     const root = await fixture('browser-exports', {
       'packages/plugin/package.json': browserManifest('@keeco/plugin'),

@@ -76,6 +76,7 @@ const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage')
 const DesktopDownloadsPage = lazy(() => import('./pages/DesktopDownloadsPage'));
 const AuthorizationsPage = lazy(() => import('./pages/AuthorizationsPage'));
 const CompanionSettingsPage = lazy(() => import('./settings/CompanionSettings'));
+const ModelSettingsPage = lazy(() => import('./settings/ModelSettingsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const MattersPage = lazy(() => import('./pages/MattersPage'));
@@ -211,6 +212,7 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/notifications', element: <NotificationsPage /> },
   { path: '/authorizations', element: <AuthorizationsPage /> },
   { path: '/settings', element: <SettingsPage /> },
+  { path: '/settings/models', element: <ModelSettingsPage /> },
   { path: '/settings/companion', element: <CompanionSettingsPage /> }
 ];
 

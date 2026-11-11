@@ -11,10 +11,10 @@ import {
 import { readFileDirectory, type FileEntry } from './FileEntries';
 import { useFileBrowserNavigation, useFileOpen, fileEntryKey } from './FileOpenContext';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
-import { downloadFileEntry } from './FileDownloadButton';
+import { downloadFileEntry } from '../../components/advanced/fileExplorer/FileDownloadButton';
 import type { FileSystemAction } from './FileSystemExplorer';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
-import { EditorDraftScope } from '../../shared/agent/editorDraftStorage';
+import { EditorDraftScope } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
 
 type Entry = ExplorerEntry & { file: FileEntry };
 const treeEntry = (file: FileEntry): Entry => ({

@@ -1,4 +1,4 @@
-import type { AgentSpec } from '../agentLifecycle';
+import type { AgentSpec } from '@keeco/contracts/graph-definition';
 import type { AssetDisplayMetadata } from '../assetLocalization';
 import { apiCommand, apiGet, apiQuery, apiRemove, apiUpdate, apiUpsert } from './client';
 

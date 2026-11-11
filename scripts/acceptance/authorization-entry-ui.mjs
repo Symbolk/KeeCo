@@ -42,7 +42,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {MemoryRouter} from 'react-router-dom';
 import {TencentConnectionDialog} from '${resolve('packages/plugins/src/builtin/connections/tencent-meeting/client/dialog.tsx')}';
 import {CaldavConnectionDialog} from '${resolve('packages/plugins/src/builtin/connections/tencent-meeting/client/caldav-connection.tsx')}';
-import {ConnectServiceForm} from '${client}/shared/connections/ConnectServiceForm.tsx';
+import {ConnectServiceForm} from '${client}/features/connections/ConnectServiceForm.tsx';
 import {LocalDeviceAuthorization} from '${client}/app/pages/LocalDeviceAuthorization.tsx';
 import DeviceAuthorizationPage from '${client}/app/pages/DeviceAuthorizationPage.tsx';
 const active=()=>{}, done=async()=>{window.__completed=(window.__completed||0)+1}, close=()=>{window.__closed=true};

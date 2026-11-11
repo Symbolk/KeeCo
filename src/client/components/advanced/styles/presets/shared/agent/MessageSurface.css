@@ -1,4 +1,4 @@
-/* Component-owned appearance for the shared/agent/MessageSurface.css host. Page CSS contains layout only. */
+/* Component-owned appearance for the features/agent/MessageSurface.css host. Page CSS contains layout only. */
 
 :is(.collaboration-experience-active, .agent-chat-page)[class]
   :is(

@@ -135,13 +135,22 @@ export class PgMonthlyReconciliation {
   }
 }
 
+export type MonthlyReconciliationStore = Pick<
+  PgMonthlyReconciliation,
+  'markDispatched' | 'observeResponse' | 'saveReceipt' | 'claim' | 'finish' | 'list'
+>;
+export type ReconciliationClaim = Awaited<ReturnType<PgMonthlyReconciliation['claim']>>[number];
+
 export class MonthlyQuotaReconciler {
   private timer: ReturnType<typeof setInterval> | undefined;
   private inFlight: Promise<void> | undefined;
   private closed = false;
   constructor(
-    private readonly store: PgMonthlyReconciliation,
-    private readonly monthly: MonthlyBudgetService,
+    private readonly store: MonthlyReconciliationStore,
+    private readonly monthly: Pick<
+      MonthlyBudgetService,
+      'recoverStoredReceipt' | 'releaseUndispatched'
+    >,
     private readonly meter: UsageMeter,
     private readonly lookup?: UsageLookup,
     private readonly onError?: (message: string) => void

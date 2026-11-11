@@ -1,0 +1,67 @@
+/* Component-owned appearance for the features/office/OfficeEditor.css host. Page CSS contains layout only. */
+.office-edit-toolbar summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.office-edit-toolbar input:not([class*='ant-'])[type='number'] {
+  width: 48px;
+}
+.office-edit-toolbar input:not([class*='ant-'])[type='color'] {
+  width: 23px;
+  height: 24px;
+}
+.office-edit-toolbar select {
+  max-width: 118px;
+}
+.office-theme-discovery input:not([class*='ant-'])[type='search'] {
+  width: 100%;
+  min-height: 34px;
+}
+.office-color-custom input:not([class*='ant-'])[type='color'] {
+  width: 30px;
+  height: 22px;
+}
+.office-insert-table > div label {
+  width: 100%;
+  justify-content: flex-start;
+  white-space: nowrap;
+}
+.office-insert-table input:not([class*='ant-']) {
+  min-height: 28px;
+}
+.office-chart-composer input:not([class*='ant-']),
+.office-chart-composer select {
+  width: 100%;
+  min-height: 32px;
+}
+.office-formula-bar input:not([class*='ant-']) {
+  min-width: 0;
+  flex: 1;
+}
+.office-formula-bar form input:not([class*='ant-']) {
+  width: 100%;
+}
+.office-grid-table td :is(input, textarea):not([class*='ant-']) {
+  display: block;
+  box-sizing: border-box;
+  width: 112px;
+  min-height: 27px;
+}
+.office-grid-table td input:not([class*='ant-']) {
+  height: 27px;
+}
+.office-grid-table td textarea:not([class*='ant-']) {
+  height: auto;
+}
+
+.office-theme-authoring input:not([class*='ant-'])[type='color'] {
+  width: 26px;
+  height: 22px;
+}
+
+/* Toggle state belongs to the editor controls, without replacing Ant disabled/focus states. */

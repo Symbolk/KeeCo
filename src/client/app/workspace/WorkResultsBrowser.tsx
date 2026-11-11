@@ -7,7 +7,11 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { apiGet } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ArtifactIcon, ArtifactPreview } from '../session/ArtifactPreview';
-import { artifactKind, formatByteSize, isOlderArtifactVersion } from '../session/artifactPayload';
+import {
+  artifactKind,
+  formatByteSize,
+  isOlderArtifactVersion
+} from '../../shared/domain/artifactPayload';
 import {
   describeSessionResource,
   listSessions,

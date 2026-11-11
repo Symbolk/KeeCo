@@ -57,7 +57,14 @@ async function listSourceFiles(directory) {
 
 test('uses Ant Design selects instead of native selects in product source', async () => {
   const offenders = [];
-  for (const root of ['app', 'admin', 'shared', 'components']) {
+  for (const root of [
+    'app',
+    'admin',
+    'features',
+    'shared',
+    'components',
+    '../../packages/plugins/src/builtin/office/client'
+  ]) {
     for (const file of await listSourceFiles(path.join(frontendRoot, root))) {
       if (file.includes('.test.')) continue;
       if (/<select(?:\s|>)/.test(await readFile(file, 'utf8'))) {

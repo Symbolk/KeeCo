@@ -173,13 +173,24 @@ export function localModelStoreAuthority(
   }
   return {
     async author(request, who) {
+      const management = managementRequestContext.getStore()?.scope;
       if (
         (request.query as { enterpriseId?: unknown }).enterpriseId !== undefined ||
-        who.managementScope === 'platform'
+        (who.managementScope === 'platform' &&
+          (!who.admin ||
+            !management ||
+            management.userId !== who.userId ||
+            (management.tenantId !== '' && management.tenantId !== who.tenantId)))
       )
         forbidden();
       const principal = agentAuthoringPrincipal(request);
-      if (!principal || principal.kind !== 'local-owner') forbidden();
+      if (
+        !principal ||
+        principal.kind !== 'local-owner' ||
+        principal.scope.userId !== who.userId ||
+        principal.scope.tenantId !== who.tenantId
+      )
+        forbidden();
       const owner = { kind: 'local-owner' as const, id: principal.ownerId };
       if (!(await current(principal, owner))) forbidden();
       return { owner, author: owner, scope: principal.scope };

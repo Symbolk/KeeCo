@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Alert, App, Button, Select, Switch } from '@keeco/components/basic';
-import { DocumentNavigationGuard } from '@keeco/shared/agent/DocumentNavigationGuard';
+import { DocumentNavigationGuard } from '@keeco/plugins/builtin/office/client/DocumentNavigationGuard';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import {
   AppearanceRow,

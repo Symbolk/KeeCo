@@ -4,8 +4,8 @@ import type { FileEntry } from './FileEntries';
 import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
 import { fileEntryKey } from './FileOpenContext';
 import type { RegisterFileGuard } from './ProjectFileEditor';
-import { FileTabActions } from '../../shared/agent/FileTabActions';
-import { FileDownloadButton } from './FileDownloadButton';
+import { FileTabActions } from '@keeco/plugins/builtin/office/client/FileTabActions';
+import { FileDownloadButton } from '../../components/advanced/fileExplorer/FileDownloadButton';
 import { Button } from '@keeco/components/basic/Controls';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 

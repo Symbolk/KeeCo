@@ -8,23 +8,9 @@ const sharedAliases = [
   ['auth/core', 'auth/core/index.ts'],
   ['branding/provider', 'branding/provider/index.ts'],
   ['domain/i18n', 'domain/i18n/index.ts'],
-  ...[
-    'agent',
-    'agent-lifecycle',
-    'api',
-    'auth',
-    'branding',
-    'pluginPresentation',
-    'domain',
-    'hooks',
-    'sandbox',
-    'shell',
-    'telemetry',
-    'theme'
-  ].map((subpath) => [
-    subpath,
-    subpath === 'agent-lifecycle' ? 'agentLifecycle/index.ts' : `${subpath}/index.ts`
-  ])
+  ...['api', 'auth', 'branding', 'domain', 'hooks', 'sandbox', 'shell', 'telemetry', 'theme'].map(
+    (subpath) => [subpath, `${subpath}/index.ts`]
+  )
 ].map(([subpath, entry]) => ({
   find: new RegExp(`^@keeco/shared/${subpath}$`),
   replacement: path.join(sharedRoot, entry)
@@ -44,8 +30,8 @@ export default defineConfig({
         replacement: path.join(import.meta.dirname, 'components/index.ts')
       },
       {
-        find: '@keeco/shared/authoring',
-        replacement: path.join(sharedRoot, 'authoring')
+        find: /^@keeco\/features\/(.+)$/,
+        replacement: `${path.join(import.meta.dirname, 'features')}/$1`
       },
       ...sharedAliases,
       { find: /^@keeco\/shared\/(.+)$/, replacement: `${sharedRoot}/$1` },
@@ -74,7 +60,11 @@ export default defineConfig({
       'shared/test/i18n-setup.ts',
       'shared/test/cleanup-setup.ts'
     ],
-    include: ['apiProxyTarget.test.ts', '{app,admin,shared,components}/**/*.test.{ts,tsx}'],
+    include: [
+      'apiProxyTarget.test.ts',
+      '{app,admin,features,shared,components}/**/*.test.{ts,tsx}',
+      '../../packages/plugins/src/builtin/office/client/**/*.test.{ts,tsx}'
+    ],
     exclude: ['node_modules/**', '**/*.browser.test.ts']
   }
 });

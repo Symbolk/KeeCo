@@ -8,7 +8,7 @@ import type {
   WorkflowLimits,
   WorkflowMetadata,
   WorkflowSpec
-} from '../agentLifecycle';
+} from '@keeco/contracts/graph-definition';
 import type {
   AuthorizationGroup,
   PluginProviderSelection,

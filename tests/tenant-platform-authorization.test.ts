@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import type { Pool } from 'pg';
+import type { TenantStore } from '../apps/api/src/storage/tenant-store.js';
 import { describe, expect, it, vi } from 'vitest';
 import { registerTenantRoutes } from '../apps/api/src/tenants.js';
 
@@ -11,7 +11,7 @@ describe('platform enterprise authority', () => {
       const query = vi.fn();
       const authorizePlatform = vi.fn(async () => false);
       registerTenantRoutes(app, {
-        pool: { query } as unknown as Pool,
+        store: { list: query } as unknown as TenantStore,
         resolveActor: () => ({ tenantId, userId: 'member' }),
         authorize: async () => true,
         authorizePlatform
@@ -33,19 +33,17 @@ describe('platform enterprise authority', () => {
     const app = Fastify();
     const authorizePlatform = vi.fn(async () => true);
     registerTenantRoutes(app, {
-      pool: {
-        query: async () => ({
-          rows: [
-            {
-              id: 'enterprise',
-              name: 'Enterprise',
-              member_count: '3',
-              created_at: new Date(),
-              updated_at: new Date()
-            }
-          ]
-        })
-      } as unknown as Pool,
+      store: {
+        list: async () => [
+          {
+            id: 'enterprise',
+            name: 'Enterprise',
+            member_count: '3',
+            created_at: new Date(),
+            updated_at: new Date()
+          }
+        ]
+      } as unknown as TenantStore,
       resolveActor: () => ({ tenantId: '', userId: 'platform-member' }),
       authorize: async () => false,
       authorizePlatform

@@ -29,7 +29,7 @@ import {
   OfficePreviewProvider,
   OfficePreviewDock,
   useOfficePreview
-} from '../../shared/agent/OfficePreview';
+} from '@keeco/plugins/builtin/office/client/OfficePreview';
 import type { OfficeSelection } from '../../shared/api/office';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -67,7 +67,7 @@ const documentSelection: OfficeSelection = {
   label: '第一段',
   blockId: 'p1'
 };
-vi.mock('../../shared/agent/OfficeDocumentEditor', () => ({
+vi.mock('@keeco/plugins/builtin/office/client/OfficeDocumentEditor', () => ({
   officeProposalSummary: () => '修改第一段',
   OfficeDocumentEditor: ({
     onSelection,

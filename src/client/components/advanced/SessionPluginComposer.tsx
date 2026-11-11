@@ -18,7 +18,7 @@ import { ArrowDown, ArrowUp, Check, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { apiCommand } from '../../shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
-import { PluginDocumentation } from '../../shared/pluginPresentation/PluginDocumentation';
+import { PluginDocumentation } from '../../features/plugins/PluginDocumentation';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { PluginConfigEditor } from './PluginConfigEditor';
 import './sessionPluginComposer.css';

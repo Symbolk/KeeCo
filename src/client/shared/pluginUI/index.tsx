@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { Button } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import type { SessionConnectionRequiredCardProps } from '../connections/SessionConnectionRequiredCard';
+import type { SessionConnectionRequiredCardProps } from './connections';
 
 /** Host facts only; surface presence never conveys resource authority. */
 export interface SurfaceProps {

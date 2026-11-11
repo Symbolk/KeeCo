@@ -290,7 +290,9 @@ export class LocalMaintenanceSweep {
     const newest = this.snapshots[0] ?? null;
     return {
       diskScope: 'same-disk',
-      lastRecoveryPointAt: newest?.at ?? null,
+      // Filesystems can report fractional milliseconds; the public contract
+      // uses integer epoch milliseconds, as do JavaScript Date values.
+      lastRecoveryPointAt: newest ? Math.floor(newest.at) : null,
       recoveryPoints: this.snapshots.length,
       intervalMs: this.intervalMs,
       // Next eligible check, based on the real recovery point's time. Once
@@ -299,7 +301,7 @@ export class LocalMaintenanceSweep {
       nextSweepAt: !this.started
         ? null
         : newest
-          ? Math.max(newest.at + this.intervalMs, this.nextCheckAt, this.now())
+          ? Math.floor(Math.max(newest.at + this.intervalMs, this.nextCheckAt, this.now()))
           : this.now() + TICK_MS,
       staleAfterMs: this.staleAfterMs,
       retention: {

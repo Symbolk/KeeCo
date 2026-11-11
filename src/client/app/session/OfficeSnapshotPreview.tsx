@@ -7,12 +7,12 @@ import { wordFontFamily, wordTextStyle } from '@keeco/components/advanced/Office
 import { wordParagraphStyle } from '@keeco/components/advanced/OfficeWordStyle';
 import { OfficeWordTable } from '@keeco/components/advanced/OfficeWordTable';
 import { OfficeWordContent, type WordImage } from '@keeco/components/advanced/OfficeWordContent';
-import { OfficeWordImage } from '../../shared/agent/OfficeWordImage';
+import { OfficeWordImage } from '@keeco/plugins/builtin/office/client/OfficeWordImage';
 import type { DocxBlock, OfficeDocument, XlsxSheet } from '../../shared/api/office';
-import { useOfficePreview } from '../../shared/agent/OfficePreview';
-import { officeWordPages } from '../../shared/agent/OfficeWordTools';
-import { sheetCellPosition } from '../../shared/agent/officeSheetWindow';
-import { sheetColumnName } from '../../shared/agent/officeSheetEditing';
+import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { officeWordPages } from '@keeco/plugins/builtin/office/client/OfficeWordTools';
+import { sheetCellPosition } from '@keeco/plugins/builtin/office/client/officeSheetWindow';
+import { sheetColumnName } from '@keeco/plugins/builtin/office/client/officeSheetEditing';
 import type { SessionResourceDescription } from './sessionApi';
 import './OfficeSnapshotPreview.css';
 

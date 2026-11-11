@@ -1,7 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
-import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import type {
+  LoginHostStore,
+  LoginHostTransaction,
+  LoginHostRow
+} from './storage/login-host-store.js';
+type QueryResultRow = Record<string, unknown>;
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
 
@@ -14,8 +19,8 @@ import { SecretsBox } from '@keeco/secrets';
  */
 
 export interface LoginHostRouteOptions {
-  pool: Pool;
-  secrets: SecretsBox;
+  store: LoginHostStore;
+  secrets: SecretsBox | (() => Promise<SecretsBox>);
   authorizePlatform: (
     actor: { tenantId: string; userId: string },
     permission: string
@@ -46,24 +51,26 @@ interface HostWriteResult {
 }
 
 async function writeHost(
-  pool: Pool,
+  store: LoginHostStore,
   reply: FastifyReply,
-  write: (client: PoolClient) => Promise<HostWriteResult>
+  write: (client: LoginHostTransaction) => Promise<HostWriteResult>
 ): Promise<FastifyReply> {
-  const client = await pool.connect();
+  class Rejected extends Error {
+    constructor(readonly result: HostWriteResult) {
+      super('host_write_rejected');
+    }
+  }
   try {
-    await client.query('BEGIN');
-    // Serialize default selection, including the first insert into an empty table.
-    // Ordinary configuration reads can continue throughout the transaction.
-    await client.query('LOCK TABLE platform_login_hosts IN SHARE ROW EXCLUSIVE MODE');
-    const result = await write(client);
-    await client.query(result.status < 400 ? 'COMMIT' : 'ROLLBACK');
+    const result = await store.within(async (tx) => {
+      const response = await write(tx);
+      if (response.status >= 400) throw new Rejected(response);
+      return response;
+    });
     return reply.code(result.status).send(result.payload);
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (error instanceof Rejected)
+      return reply.code(error.result.status).send(error.result.payload);
     throw error;
-  } finally {
-    client.release();
   }
 }
 
@@ -141,16 +148,15 @@ export function registerLoginHostRoutes(
   app: FastifyInstance,
   options: LoginHostRouteOptions
 ): void {
-  const { pool, secrets: box } = options;
+  const { store } = options;
+  const box = () =>
+    typeof options.secrets === 'function' ? options.secrets() : Promise.resolve(options.secrets);
 
   // ---- host CRUD ----
   app.get('/api/center/v1/settings/login-hosts', async (request, reply) => {
     const actor = await requireLoginHostManager(options, request, reply);
     if (!actor) return reply;
-    const rows = await pool.query<QueryResultRow>(
-      `SELECT * FROM platform_login_hosts ORDER BY is_default DESC, hostname`
-    );
-    return reply.send({ items: rows.rows.map(hostWire) });
+    return reply.send({ items: (await store.list()).map(hostWire) });
   });
 
   app.get('/api/center/v1/settings/login-hosts/detail', async (request, reply) => {
@@ -162,9 +168,7 @@ export function registerLoginHostRoutes(
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'hostId is required.' } });
     }
-    const row = (
-      await pool.query<QueryResultRow>(`SELECT * FROM platform_login_hosts WHERE id = $1`, [hostId])
-    ).rows[0];
+    const row = await store.get(hostId);
     if (!row) {
       return reply
         .code(404)
@@ -189,12 +193,9 @@ export function registerLoginHostRoutes(
     }
     const smtpPassword = typeof body['smtpPassword'] === 'string' ? body['smtpPassword'] : '';
     const id = newEntityId();
-    return writeHost(pool, reply, async (client) => {
-      const existing = await client.query(
-        'SELECT id FROM platform_login_hosts WHERE hostname = $1',
-        [hostname]
-      );
-      if (existing.rowCount) {
+    return writeHost(store, reply, async (client) => {
+      const existing = await client.findHostname(hostname);
+      if (existing) {
         return {
           status: 409,
           payload: {
@@ -202,45 +203,32 @@ export function registerLoginHostRoutes(
           }
         };
       }
-      const isDefault =
-        body['isDefault'] === true ||
-        !(await client.query('SELECT 1 FROM platform_login_hosts WHERE is_default')).rowCount;
+      const isDefault = body['isDefault'] === true || !(await client.hasDefault());
       if (isDefault) {
-        await client.query(
-          `UPDATE platform_login_hosts SET is_default = false, updated_at = now() WHERE is_default`
-        );
+        await client.clearDefaults();
       }
-      const inserted = (
-        await client.query<QueryResultRow>(
-          `INSERT INTO platform_login_hosts
-         (id, hostname, display_name, is_default, password_enabled, email_otp_enabled,
-          feishu_enabled, dingtalk_enabled, wecom_enabled,
-          smtp_host, smtp_port, smtp_username, smtp_password_sealed,
-          smtp_from_address, smtp_from_name, smtp_use_tls)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-       RETURNING *`,
-          [
-            id,
-            hostname,
-            displayName,
-            isDefault,
-            body['passwordEnabled'] !== false,
-            body['emailOtpEnabled'] === true,
-            body['feishuEnabled'] === true,
-            body['dingtalkEnabled'] === true,
-            body['wecomEnabled'] === true,
-            String(body['smtpHost'] ?? ''),
-            Number(body['smtpPort'] ?? 587) || 587,
-            String(body['smtpUsername'] ?? ''),
-            smtpPassword !== ''
-              ? box.encrypt(smtpPassword, new TextEncoder().encode(SMTP_AAD))
-              : null,
-            String(body['smtpFromAddress'] ?? ''),
-            String(body['smtpFromName'] ?? ''),
-            body['smtpUseTls'] !== false
-          ]
-        )
-      ).rows[0]!;
+      const inserted = await client.insert(
+        hostValues([
+          id,
+          hostname,
+          displayName,
+          isDefault,
+          body['passwordEnabled'] !== false,
+          body['emailOtpEnabled'] === true,
+          body['feishuEnabled'] === true,
+          body['dingtalkEnabled'] === true,
+          body['wecomEnabled'] === true,
+          String(body['smtpHost'] ?? ''),
+          Number(body['smtpPort'] ?? 587) || 587,
+          String(body['smtpUsername'] ?? ''),
+          smtpPassword !== ''
+            ? (await box()).encrypt(smtpPassword, new TextEncoder().encode(SMTP_AAD))
+            : null,
+          String(body['smtpFromAddress'] ?? ''),
+          String(body['smtpFromName'] ?? ''),
+          body['smtpUseTls'] !== false
+        ])
+      );
       return { status: 201, payload: hostWire(inserted) };
     });
   });
@@ -261,12 +249,8 @@ export function registerLoginHostRoutes(
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'A display name is required.' } });
     }
-    return writeHost(pool, reply, async (client) => {
-      const existing = (
-        await client.query<QueryResultRow>(`SELECT * FROM platform_login_hosts WHERE id = $1`, [
-          hostId
-        ])
-      ).rows[0];
+    return writeHost(store, reply, async (client) => {
+      const existing = await client.get(hostId);
       if (!existing) {
         return {
           status: 404,
@@ -298,63 +282,48 @@ export function registerLoginHostRoutes(
       }
       const isDefault = body['isDefault'] === true || existing['is_default'];
       if (isDefault && !existing['is_default']) {
-        await client.query(
-          `UPDATE platform_login_hosts SET is_default = false, updated_at = now() WHERE is_default`
-        );
+        await client.clearDefaults();
       }
       const smtpPassword = typeof body['smtpPassword'] === 'string' ? body['smtpPassword'] : '';
-      const updated = (
-        await client.query<QueryResultRow>(
-          `UPDATE platform_login_hosts SET
-         display_name = $2, is_default = $3,
-         password_enabled = $4, email_otp_enabled = $5,
-         feishu_enabled = $6, dingtalk_enabled = $7, wecom_enabled = $8,
-         smtp_host = $9, smtp_port = $10, smtp_username = $11,
-         smtp_password_sealed = COALESCE($12, smtp_password_sealed),
-         smtp_from_address = $13, smtp_from_name = $14, smtp_use_tls = $15,
-         updated_at = now()
-       WHERE id = $1 RETURNING *`,
-          [
-            hostId,
-            typeof displayName === 'string' ? displayName.trim() : existing['display_name'],
-            isDefault,
-            body['passwordEnabled'] !== undefined
-              ? body['passwordEnabled'] === true
-              : existing['password_enabled'],
-            body['emailOtpEnabled'] !== undefined
-              ? body['emailOtpEnabled'] === true
-              : existing['email_otp_enabled'],
-            body['feishuEnabled'] !== undefined
-              ? body['feishuEnabled'] === true
-              : existing['feishu_enabled'],
-            body['dingtalkEnabled'] !== undefined
-              ? body['dingtalkEnabled'] === true
-              : existing['dingtalk_enabled'],
-            body['wecomEnabled'] !== undefined
-              ? body['wecomEnabled'] === true
-              : existing['wecom_enabled'],
-            body['smtpHost'] !== undefined ? String(body['smtpHost']) : existing['smtp_host'],
-            body['smtpPort'] !== undefined
-              ? Number(body['smtpPort'])
-              : Number(existing['smtp_port']),
-            body['smtpUsername'] !== undefined
-              ? String(body['smtpUsername'])
-              : existing['smtp_username'],
-            smtpPassword !== ''
-              ? box.encrypt(smtpPassword, new TextEncoder().encode(SMTP_AAD))
-              : null,
-            body['smtpFromAddress'] !== undefined
-              ? String(body['smtpFromAddress'])
-              : existing['smtp_from_address'],
-            body['smtpFromName'] !== undefined
-              ? String(body['smtpFromName'])
-              : existing['smtp_from_name'],
-            body['smtpUseTls'] !== undefined
-              ? body['smtpUseTls'] === true
-              : existing['smtp_use_tls']
-          ]
-        )
-      ).rows[0]!;
+      const values = [
+        hostId,
+        typeof displayName === 'string' ? displayName.trim() : existing['display_name'],
+        isDefault,
+        body['passwordEnabled'] !== undefined
+          ? body['passwordEnabled'] === true
+          : existing['password_enabled'],
+        body['emailOtpEnabled'] !== undefined
+          ? body['emailOtpEnabled'] === true
+          : existing['email_otp_enabled'],
+        body['feishuEnabled'] !== undefined
+          ? body['feishuEnabled'] === true
+          : existing['feishu_enabled'],
+        body['dingtalkEnabled'] !== undefined
+          ? body['dingtalkEnabled'] === true
+          : existing['dingtalk_enabled'],
+        body['wecomEnabled'] !== undefined
+          ? body['wecomEnabled'] === true
+          : existing['wecom_enabled'],
+        body['smtpHost'] !== undefined ? String(body['smtpHost']) : existing['smtp_host'],
+        body['smtpPort'] !== undefined ? Number(body['smtpPort']) : Number(existing['smtp_port']),
+        body['smtpUsername'] !== undefined
+          ? String(body['smtpUsername'])
+          : existing['smtp_username'],
+        smtpPassword !== ''
+          ? (await box()).encrypt(smtpPassword, new TextEncoder().encode(SMTP_AAD))
+          : null,
+        body['smtpFromAddress'] !== undefined
+          ? String(body['smtpFromAddress'])
+          : existing['smtp_from_address'],
+        body['smtpFromName'] !== undefined
+          ? String(body['smtpFromName'])
+          : existing['smtp_from_name'],
+        body['smtpUseTls'] !== undefined ? body['smtpUseTls'] === true : existing['smtp_use_tls']
+      ];
+      const updated = await client.update(hostId, {
+        ...hostValues([values[0], existing.hostname, ...values.slice(1)]),
+        smtp_password_sealed: values[11] ?? existing.smtp_password_sealed
+      });
       return { status: 200, payload: hostWire(updated) };
     });
   });
@@ -371,12 +340,7 @@ export function registerLoginHostRoutes(
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'hostId and provider are required.' } });
     }
-    const row = (
-      await pool.query<QueryResultRow>(
-        `SELECT * FROM platform_oauth_settings WHERE host_id = $1 AND provider = $2`,
-        [hostId, provider]
-      )
-    ).rows[0];
+    const row = await store.getOAuth(hostId, provider);
     return reply.send(loginHostOAuthWire(row, hostId, provider));
   });
 
@@ -391,11 +355,7 @@ export function registerLoginHostRoutes(
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'hostId and provider are required.' } });
     }
-    const host = (
-      await pool.query<QueryResultRow>(`SELECT id FROM platform_login_hosts WHERE id = $1`, [
-        hostId
-      ])
-    ).rows[0];
+    const host = await store.get(hostId);
     if (!host) {
       return reply
         .code(404)
@@ -404,57 +364,53 @@ export function registerLoginHostRoutes(
     const body = (request.body ?? {}) as Record<string, unknown>;
     const str = (key: string): string | null =>
       typeof body[key] === 'string' ? (body[key] as string) : null;
-    const seal = (value: string | null): string | null =>
+    const seal = async (value: string | null): Promise<string | null> =>
       value !== null && value !== ''
-        ? box.encrypt(value, new TextEncoder().encode('platform-oauth-secret'))
+        ? (await box()).encrypt(value, new TextEncoder().encode('platform-oauth-secret'))
         : null;
-    await pool.query(
-      `INSERT INTO platform_oauth_settings
-         (host_id, provider, enabled, client_id, client_secret_sealed,
-          event_verification_token_sealed, event_encrypt_key_sealed,
-          messaging_enabled, redirect_uri, scope, auth_url, token_url, user_info_url, extra_config, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,now())
-       ON CONFLICT (host_id, provider) DO UPDATE SET
-         enabled = EXCLUDED.enabled,
-         client_id = COALESCE(NULLIF(EXCLUDED.client_id, ''), platform_oauth_settings.client_id),
-         client_secret_sealed = COALESCE(EXCLUDED.client_secret_sealed, platform_oauth_settings.client_secret_sealed),
-         event_verification_token_sealed = COALESCE(EXCLUDED.event_verification_token_sealed, platform_oauth_settings.event_verification_token_sealed),
-         event_encrypt_key_sealed = COALESCE(EXCLUDED.event_encrypt_key_sealed, platform_oauth_settings.event_encrypt_key_sealed),
-         messaging_enabled = EXCLUDED.messaging_enabled,
-         redirect_uri = COALESCE(NULLIF(EXCLUDED.redirect_uri, ''), platform_oauth_settings.redirect_uri),
-         scope = COALESCE(NULLIF(EXCLUDED.scope, ''), platform_oauth_settings.scope),
-         auth_url = COALESCE(NULLIF(EXCLUDED.auth_url, ''), platform_oauth_settings.auth_url),
-         token_url = COALESCE(NULLIF(EXCLUDED.token_url, ''), platform_oauth_settings.token_url),
-         user_info_url = COALESCE(NULLIF(EXCLUDED.user_info_url, ''), platform_oauth_settings.user_info_url),
-         extra_config = COALESCE(EXCLUDED.extra_config, platform_oauth_settings.extra_config),
-         updated_at = now()`,
-      [
-        hostId,
-        provider,
-        body['enabled'] === true,
-        str('clientId') ?? '',
-        seal(str('clientSecret')),
-        seal(str('eventVerificationToken')),
-        seal(str('eventEncryptKey')),
-        body['messagingEnabled'] === true,
-        str('redirectUri') ?? '',
-        str('scope') ?? '',
-        str('authUrl') ?? '',
-        str('tokenUrl') ?? '',
-        str('userInfoUrl') ?? '',
-        body['extraConfig'] !== null &&
-        typeof body['extraConfig'] === 'object' &&
-        !Array.isArray(body['extraConfig'])
-          ? JSON.stringify(body['extraConfig'])
-          : '{}'
-      ]
-    );
-    const row = (
-      await pool.query<QueryResultRow>(
-        `SELECT * FROM platform_oauth_settings WHERE host_id = $1 AND provider = $2`,
-        [hostId, provider]
-      )
-    ).rows[0]!;
+    await store.putOAuth([
+      hostId,
+      provider,
+      body['enabled'] === true,
+      str('clientId') ?? '',
+      await seal(str('clientSecret')),
+      await seal(str('eventVerificationToken')),
+      await seal(str('eventEncryptKey')),
+      body['messagingEnabled'] === true,
+      str('redirectUri') ?? '',
+      str('scope') ?? '',
+      str('authUrl') ?? '',
+      str('tokenUrl') ?? '',
+      str('userInfoUrl') ?? '',
+      body['extraConfig'] !== null &&
+      typeof body['extraConfig'] === 'object' &&
+      !Array.isArray(body['extraConfig'])
+        ? JSON.stringify(body['extraConfig'])
+        : '{}'
+    ]);
+    const row = await store.getOAuth(hostId, provider);
     return reply.send(loginHostOAuthWire(row, hostId, provider));
   });
+}
+
+const HOST_FIELDS = [
+  'id',
+  'hostname',
+  'display_name',
+  'is_default',
+  'password_enabled',
+  'email_otp_enabled',
+  'feishu_enabled',
+  'dingtalk_enabled',
+  'wecom_enabled',
+  'smtp_host',
+  'smtp_port',
+  'smtp_username',
+  'smtp_password_sealed',
+  'smtp_from_address',
+  'smtp_from_name',
+  'smtp_use_tls'
+] as const;
+function hostValues(values: unknown[]): LoginHostRow {
+  return Object.fromEntries(HOST_FIELDS.map((key, index) => [key, values[index]])) as LoginHostRow;
 }

@@ -1,7 +1,10 @@
 import { Blob as NodeBlob } from 'node:buffer';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { FileVisualPreview, parseDelimitedText } from './FileVisualPreview';
+import {
+  FileVisualPreview,
+  parseDelimitedText
+} from '../../components/advanced/resourceDocument/FileVisualPreview';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { FilePreviewContent } from './FilePreviewContent';
 const pdfEngine = vi.hoisted(() => ({ getDocument: vi.fn(), destroy: vi.fn() }));
@@ -11,7 +14,7 @@ vi.mock('pdfjs-dist', () => ({
   GlobalWorkerOptions: { workerSrc: '' }
 }));
 const officeRender = vi.hoisted(() => vi.fn());
-vi.mock('../../shared/agent/OfficePreview', () => ({
+vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
   OfficePreviewSurface: (props: Record<string, unknown>) => {
     officeRender(props);
     return <div>Office</div>;

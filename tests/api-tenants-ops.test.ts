@@ -1,3 +1,7 @@
+import { PgOpsStore } from '../apps/api/src/storage/ops-store-pg.js';
+import { registerServiceMonitorRoutes } from '../apps/api/src/ops-service-monitor.js';
+import { PgDatabaseMonitor } from '../apps/api/src/storage/database-monitor-pg.js';
+import { PgTenantStore } from '../apps/api/src/storage/tenant-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -36,8 +40,9 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
     authorizePlatform: async () => true,
     resolveActor: () => ({ tenantId: '', userId: 'usr-tenants-ops-test' })
   };
-  registerTenantRoutes(app, options);
-  registerOpsRoutes(app, options);
+  registerTenantRoutes(app, { ...options, store: new PgTenantStore(pool) });
+  registerOpsRoutes(app, { ...options, store: new PgOpsStore(pool) });
+  registerServiceMonitorRoutes(app, { ...options, database: new PgDatabaseMonitor(pool) });
   cleanup.push(() => app.close());
   await app.ready();
   return app;

@@ -1,3 +1,4 @@
+import type { LoginEventReader, LoginEventFilter } from './storage/login-event-reader.js';
 import type { Pool } from 'pg';
 import type { FastifyRequest } from 'fastify';
 import { newEntityId } from '@keeco/ids';
@@ -60,7 +61,7 @@ export function loginEventWriter(pool: Pool): LoginEventWriter {
 
 export class LoginEventQueryError extends Error {}
 export async function listLoginEvents(
-  pool: Pool,
+  store: LoginEventReader,
   tenantId: string,
   query: Record<string, unknown>
 ) {
@@ -72,12 +73,7 @@ export async function listLoginEvents(
   };
   const page = integer('page', 1, 1000000),
     pageSize = integer('pageSize', 20, 200);
-  const params: unknown[] = [tenantId];
-  const where = ['tenant_id=$1'];
-  const add = (expression: string, value: unknown) => {
-    params.push(value);
-    where.push(expression.replace('?', `$${params.length}`));
-  };
+  const filters: Record<string, string> = {};
   for (const [key, column, allowed] of [
     ['method', 'method', ['password', 'feishu', 'email_otp', 'wecom', 'dingtalk', 'unknown']],
     ['result', 'outcome', ['success', 'failure', 'limited']],
@@ -85,27 +81,24 @@ export async function listLoginEvents(
   ] as const)
     if (query[key] !== undefined) {
       if (!allowed.includes(query[key] as never)) throw new LoginEventQueryError('筛选参数无效');
-      add(`${column}=?`, query[key]);
+      filters[column] = String(query[key]);
     }
   if (query.userId !== undefined) {
     if (typeof query.userId !== 'string' || !query.userId.length || query.userId.length > 200)
       throw new LoginEventQueryError('成员标识无效');
-    add('user_id=?', query.userId);
+    filters.user_id = query.userId;
   }
   if (query['search'] !== undefined) {
     if (typeof query['search'] !== 'string' || query['search'].length > 320)
       throw new LoginEventQueryError('搜索参数无效');
-    add('position(lower(?) in lower(email)) > 0', query['search'].trim());
+    filters.search = query['search'].trim();
   }
-  for (const [key, op] of [
-    ['from', '>='],
-    ['to', '<=']
-  ])
+  for (const key of ['from', 'to'])
     if (query[key!] !== undefined) {
       const value = query[key!];
       if (typeof value !== 'string' || !Number.isFinite(Date.parse(value)))
         throw new LoginEventQueryError('登录时间无效');
-      add(`created_at ${op} ?::timestamptz`, value);
+      filters[key!] = new Date(value).toISOString();
     }
   if (
     query['from'] &&
@@ -122,15 +115,15 @@ export async function listLoginEvents(
   };
   const sort =
     typeof query['sort'] === 'string' ? (columns[query['sort']] ?? 'created_at') : 'created_at';
-  // One SQL statement keeps count and page at the same database snapshot.
-  const result = await pool.query(
-    `WITH filtered AS MATERIALIZED (SELECT * FROM login_events WHERE ${where.join(' AND ')}),
-     page AS (SELECT * FROM filtered ORDER BY ${sort} ${order},id ${order} LIMIT $${params.length + 1} OFFSET $${params.length + 2})
-     SELECT (SELECT count(*)::int FROM filtered) AS total,coalesce((SELECT jsonb_agg(page) FROM page),'[]'::jsonb) AS data`,
-    [...params, pageSize, (page - 1) * pageSize]
-  );
+  const result = await store.loginEvents(tenantId, {
+    ...filters,
+    sort,
+    order,
+    page,
+    pageSize
+  } as LoginEventFilter);
   return {
-    data: result.rows[0].data.map((row: Record<string, unknown>) => {
+    data: result.data.map((row: Record<string, unknown>) => {
       const device = describeLoginDevice(String(row['user_agent'] ?? ''));
       return {
         id: row['id'],
@@ -152,6 +145,6 @@ export async function listLoginEvents(
         occurredAt: new Date(String(row['created_at'])).toISOString()
       };
     }),
-    pagination: { current: page, pageSize, total: result.rows[0].total }
+    pagination: { current: page, pageSize, total: result.total }
   };
 }

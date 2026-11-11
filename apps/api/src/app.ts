@@ -1,3 +1,4 @@
+import { selectApplicationStorage } from '@keeco/config';
 import { desktopDownloadRoot, downloadPublisherPath } from '@keeco/contracts/download-publisher';
 import { InternalTodos } from '@keeco/plugins/builtin/personal-todos';
 import { webTodoRuntime } from '@keeco/execution-plane';
@@ -101,7 +102,7 @@ import {
 } from '@keeco/execution-plane';
 import { CompanionSettingsService, createCompanionWebPush, createH2hPlugin } from '@keeco/h2h';
 import {
-  ManagementSessionService,
+  createPgManagementSessions,
   PgAuthorizationAuditStore,
   enterpriseContextsOfAccount,
   readResourceIdentity,
@@ -317,8 +318,7 @@ import { loginEventWriter } from './login-events.js';
 import {
   cloudOperationProfile,
   managementCookieName,
-  managementRequestContext,
-  registerManagementCredentials
+  managementRequestContext
 } from './management-credentials.js';
 import { mountPgMeetingAgenda } from './meeting-agenda-pg.js';
 import { createMeetingTaskPort } from './meeting-task.js';
@@ -653,13 +653,7 @@ import {
   PgAutomationStore,
   createSessionAutomationTools
 } from '@keeco/automation';
-import {
-  BrandingService,
-  PgBrandingAuditWriter,
-  PgBrandingHostResolver,
-  PgBrandingStore,
-  PgBrandingTransactor
-} from '@keeco/branding';
+
 import {
   PgConversionAuditWriter,
   PgConversionStore,
@@ -729,13 +723,7 @@ import {
   PgA2AProtocolStore,
   createA2AHttpHandler
 } from '@keeco/protocol-a2a';
-import {
-  PgTagStore,
-  PgTagUsageReader,
-  PgTagsAuditWriter,
-  PgTagsTransactor,
-  type TagsService
-} from '@keeco/tags';
+
 import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
 import type { FastifyRequest } from 'fastify';
 import { platform as skillHubHostPlatform } from 'node:os';
@@ -744,7 +732,6 @@ import { SessionA2AProjection } from './a2a-session.js';
 import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from './a2a.js';
 import { registerAccountContextRoutes } from './account-contexts.js';
 import { registerAccountQuotaRoutes } from './account-quotas.js';
-import { registerAdminRoutes } from './admin-surfaces.js';
 import { registerAgentAttachmentRoutes } from './agent-attachments.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
@@ -766,7 +753,6 @@ import {
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerAuthRoutes } from './auth.js';
 import { registerAutomationRoutes } from './automations.js';
-import { registerBrandingRoutes } from './branding.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
 import { unavailableBundledChannels } from './bundled-plugin-readiness.js';
 import { registerConversionRoutes } from './conversion.js';
@@ -781,7 +767,6 @@ import { registerDelegationViewRoutes } from './delegation-view.js';
 import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
 import { registerDocumentation } from './documentation.js';
 import { registerEnterpriseAccess } from './enterprise-access.js';
-import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import { enterpriseToolCapabilities } from './enterprise-resource-provenance.js';
 import {
@@ -807,8 +792,6 @@ import {
 } from './identity-authorization.js';
 import { registerImportRoutes } from './imports.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
-import { registerLoginHostRoutes } from './login-hosts.js';
-import { registerLongtailRoutes } from './longtail.js';
 import { registerMatterHistoryRoutes } from './matter-history.js';
 import { createMcpPluginExecutor, createMcpPluginExecutorResolver } from './mcp-invoker.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
@@ -825,7 +808,6 @@ import {
   type OfficeExecutorBinding
 } from './office-invoker.js';
 import { registerOfficeTemplateRoutes } from './office-template-routes.js';
-import { registerOpsRoutes } from './ops.js';
 import { registerPluginCompositionPublicationRoutes } from './plugin-composition-publications.js';
 import {
   createPluginTarget,
@@ -860,15 +842,13 @@ import { registerSkillRoutes } from './skill.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
 import { registerStandardPluginRoutes } from './standard-plugin-import.js';
 import { StandardSkillOwner } from './standard-skill-owner.js';
-import { registerTagsRoutes } from './tags.js';
 import { registerTeamSpaceRoutes } from './team-spaces.js';
 import { registerTelemetryRoutes } from './telemetry.js';
-import { registerTenantMirrorRoutes } from './tenant-mirrors.js';
-import { registerTenantRoutes } from './tenants.js';
+import { registerManagementApplication } from './management-application.js';
+import { managementStorage } from './storage/management-storage.js';
 import { registerTraceRoutes } from './traces.js';
 import { trustedApiCodesFor } from './trusted-api-code.js';
 import { acceptsHtml, isServicePath } from './ui.js';
-import { registerUsageStatisticsRoutes } from './usage-statistics.js';
 import { registerWebSearchAudit } from './websearch-audit.js';
 import { registerWebSearchRoutes } from './websearch.js';
 import { pgWorkflowHost } from './workflow-host-pg.js';
@@ -1033,6 +1013,10 @@ type BuildAppOptions = {
 };
 
 export async function buildApp(config: AppConfig, options: BuildAppOptions = {}) {
+  if (config.database || config.personal || config.storage) {
+    if (selectApplicationStorage(config).engine !== 'postgresql')
+      throw new Error('This composition requires the PostgreSQL adapter');
+  }
   const startupCleanup = new ApiStartupCleanup();
   try {
     return await buildAppCore(config, options, startupCleanup);
@@ -6075,14 +6059,98 @@ async function buildAppCore(
         }
       )
     : null;
+  const managementStores = pool ? await managementStorage({ engine: 'postgresql', pool }) : null;
   const managementSessionService =
-    pool && roleDirectory ? new ManagementSessionService(pool, roleDirectory) : null;
-  if (pool && identity && accountIdentity && managementSessionService) {
-    registerManagementCredentials(app, {
-      accounts: accountIdentity,
-      identity,
-      service: managementSessionService,
-      cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
+    pool && roleDirectory ? createPgManagementSessions(pool, roleDirectory) : null;
+  if (pool && identity && accountIdentity && managementSessionService && managementStores) {
+    await composition.mount(
+      tagsRegistration({
+        ...managementStores.tags,
+        permission: {
+          authorize: async ({ tenantId, userId, permission }) =>
+            (await hasTenantPermission({ id: userId, tenantId }, permission)) ? 'allow' : 'deny'
+        }
+      })
+    );
+    registerManagementApplication(app, {
+      ops: managementStores.ops,
+      usage: {
+        store: managementStores.usage,
+        resolveActor: (request) => request.sessionPrincipal?.user ?? null,
+        authorize: hasTenantPermission,
+        authorizePlatform: async (userId) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          return (
+            !!scope &&
+            scope.tenantId === '' &&
+            scope.userId === userId &&
+            !!resourceAuthorization &&
+            (
+              await resourceAuthorization.authorize({
+                subjectId: userId,
+                scope: { kind: 'platform' },
+                permission: 'tenant.manage'
+              })
+            ).allowed
+          );
+        }
+      },
+      databaseMonitor: managementStores.databaseMonitor,
+      audit: managementStores.audit,
+      enterpriseAuth: managementStores.enterpriseAuth,
+      teams: managementStores.teams,
+      directory: managementStores.directory,
+      monthly: managementStores.monthly,
+      branding: managementStores.branding,
+      ...(secretsBox
+        ? { loginHosts: { store: managementStores.loginHosts, secrets: secretsBox } }
+        : {}),
+      tags: {
+        service: runtime.context.tags.tags,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      },
+      credentials: {
+        resolvePrincipal: async (request) => {
+          const token = readSessionToken(request.headers.cookie, config.identity.cookieName);
+          return token ? accountIdentity.resolve(token) : null;
+        },
+        applyScope: async (request, scope) => {
+          const user = await identity.userById(scope.userId);
+          if (!user || user.status !== 'active' || user.tenantId !== scope.tenantId) return false;
+          if (request.sessionPrincipal)
+            request.sessionPrincipal = { ...request.sessionPrincipal, user };
+          return true;
+        },
+        service: managementSessionService,
+        cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
+      },
+      tenants: {
+        store: managementStores.tenants,
+        authorize: async (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        authorizePlatform: async (actor, permission) =>
+          Boolean(
+            resourceAuthorization &&
+            (
+              await resourceAuthorization.authorize({
+                subjectId: actor.userId,
+                scope: { kind: 'platform' },
+                permission
+              })
+            ).allowed
+          ),
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      }
     });
   }
   app.addHook('preHandler', async (request, reply) => {
@@ -8678,28 +8746,6 @@ async function buildAppCore(
     // Tenant management — the center surface for tenant lifecycle,
     // governance configuration, and per-tenant quotas.
     if (pool) {
-      registerTenantRoutes(app, {
-        pool,
-        authorize: async (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-        authorizePlatform: async (actor, permission) =>
-          Boolean(
-            resourceAuthorization &&
-            (
-              await resourceAuthorization.authorize({
-                subjectId: actor.userId,
-                scope: { kind: 'platform' },
-                permission
-              })
-            ).allowed
-          ),
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
       // Self-service MaaS gateway: session-authenticated API key management,
       // model listing, and inference proxying through the dispatch client.
       registerSelfGatewayRoutes(app, {
@@ -8781,31 +8827,6 @@ async function buildAppCore(
       // Operations console: honest runtime projections from the ledger,
       // capacity envelope, and monitor diagnostics.
       if (pool) {
-        registerOpsRoutes(app, {
-          pool,
-          authorize: async (actor, permission) => {
-            if (permission === 'tenant.manage') {
-              const verified = managementRequestContext.getStore()?.scope;
-              if (!verified || verified.tenantId !== '' || verified.userId !== actor.userId)
-                return false;
-            }
-            return resourceAuthorization
-              ? (
-                  await resourceAuthorization.authorize({
-                    subjectId: actor.userId,
-                    scope: { kind: 'platform' },
-                    permission
-                  })
-                ).allowed
-              : false;
-          },
-          resolveActor: (request) => {
-            const principal = request.sessionPrincipal;
-            return principal
-              ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-              : null;
-          }
-        });
         // Runtime execution surfaces: agent executions and workflow executions.
         if (pool) {
           const runtimeSessionStore = new AgentRuntimeSessionStore(pool);
@@ -8961,55 +8982,6 @@ async function buildAppCore(
                   : null;
               }
             });
-            // Long-tail: grants, protocol route graph, org import.
-            if (pool) {
-              registerLongtailRoutes(app, {
-                pool,
-                resolveActor: (request) => {
-                  const principal = request.sessionPrincipal;
-                  return principal
-                    ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-                    : null;
-                }
-              });
-            }
-            // Tenant-surface mirrors of center endpoints.
-            if (pool) {
-              registerTenantMirrorRoutes(app, {
-                pool,
-                resolveActor: (request) => {
-                  const principal = request.sessionPrincipal;
-                  return principal
-                    ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-                    : null;
-                }
-              });
-            }
-            // Admin surfaces: users, teams, quota, billing, audit, login events.
-            if (pool) {
-              registerAdminRoutes(app, {
-                pool,
-                identity,
-                authorizePlatform: async (actor, permission) =>
-                  resourceAuthorization
-                    ? (
-                        await resourceAuthorization.authorize({
-                          subjectId: actor.userId,
-                          scope: { kind: 'platform' },
-                          permission
-                        })
-                      ).allowed
-                    : false,
-                authorize: async (actor, permission) =>
-                  hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-                resolveActor: (request) => {
-                  const principal = request.sessionPrincipal;
-                  return principal
-                    ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-                    : null;
-                }
-              });
-            }
             // Enterprise codes (D8 ToB entry): issue/revoke/list for
             // organization admins, public resolve, authenticated redeem.
             if (pool) {
@@ -9168,7 +9140,7 @@ async function buildAppCore(
         });
       registerModelCatalogRoutes(app, {
         service: modelCatalog,
-        ...(pool ? { graphPool: pool } : {}),
+        ...(managementStores ? { graphs: managementStores.modelGraphs } : {}),
         ...(modelSourceAuthority ? { sourceAuthor: modelSourceAuthority.author } : {}),
         ...(sessionModelCall
           ? {
@@ -9443,35 +9415,7 @@ async function buildAppCore(
     }
     // Browser RUM ingress (public by contract, bounded and non-identifying).
     registerTelemetryRoutes(app, { monitor });
-    // P21a production wiring — the four legacy tag endpoints on the
-    // official-Cordis tags plugin. The plugin owns lifecycle (close then
-    // drain on dispose); the composition root contributes only the PG ports.
-    // Permission judgments go through the same fail-closed tenant authority
-    // as branding (list needs workspace.access, mutations
-    // platform.catalog.manage); usage counts read real models rows and
-    // disclose the agents source as unavailable until agent_catalog exists.
-    let tags: TagsService | null = null;
-    if (pool) {
-      await composition.mount(
-        tagsRegistration({
-          store: new PgTagStore(pool),
-          audit: new PgTagsAuditWriter(pool),
-          transactor: new PgTagsTransactor(pool),
-          permission: {
-            authorize: async (query) =>
-              (await hasTenantPermission(
-                { id: query.userId, tenantId: query.tenantId },
-                query.permission
-              ))
-                ? 'allow'
-                : 'deny'
-          },
-          usage: new PgTagUsageReader(pool)
-        })
-      );
-      tags = runtime.context.tags.tags;
-    }
-    // P21b production wiring — WebSearch on the official-Cordis plugin. The
+    // P21a production wiring — the four legacy tag endpoints on the    // P21b production wiring — WebSearch on the official-Cordis plugin. The
     // composition root contributes only ports: the PG policy store/audit, the
     // sealed provider-credential codec, the durable non-model usage metering
     // (P09 outbox) and the platform QuotaGuard as the rate authority.
@@ -9525,49 +9469,6 @@ async function buildAppCore(
         })
       );
       conversion = runtime.context.conversion.conversion;
-    }
-    if (pool) {
-      registerBrandingRoutes(app, {
-        service: new BrandingService({
-          store: new PgBrandingStore(pool),
-          hostResolver: new PgBrandingHostResolver(pool),
-          audit: new PgBrandingAuditWriter(pool),
-          transactor: new PgBrandingTransactor(pool),
-          permission: {
-            authorize: async ({ tenantId, userId, permission }) => {
-              if (tenantId !== '' || !resourceAuthorization) return 'deny';
-              const decision = await resourceAuthorization.authorize({
-                subjectId: userId,
-                scope: { kind: 'platform' },
-                permission
-              });
-              return decision.allowed ? 'allow' : 'deny';
-            }
-          }
-        }),
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? {
-                tenantId: principal.user.tenantId,
-                userId: principal.user.id,
-                ipAddress: request.ip,
-                userAgent: request.headers['user-agent'] ?? ''
-              }
-            : null;
-        }
-      });
-    }
-    if (tags) {
-      registerTagsRoutes(app, {
-        service: tags,
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
     }
     if (websearch && pool) {
       registerWebSearchAudit(app, pool, hasTenantPermission);
@@ -9994,49 +9895,6 @@ async function buildAppCore(
         }
       });
     }
-    // Enterprise authentication settings — unified /api/v1 convention; client
-    // secrets sealed through the platform SecretsBox (previews only). The
-    // test/sync/certificate operations answer honest unavailability until
-    // provider adapters are composed.
-    if (pool && secretsBox) {
-      const authorizeLoginHostManager = async (
-        actor: { userId: string },
-        permission: string
-      ): Promise<boolean> =>
-        resourceAuthorization
-          ? (
-              await resourceAuthorization.authorize({
-                subjectId: actor.userId,
-                scope: { kind: 'platform' },
-                permission
-              })
-            ).allowed
-          : false;
-      registerLoginHostRoutes(app, {
-        pool,
-        secrets: secretsBox,
-        authorizePlatform: authorizeLoginHostManager,
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
-      registerEnterpriseAuthRoutes(app, {
-        authorizePlatform: authorizeLoginHostManager,
-        pool,
-        secrets: secretsBox,
-        authorize: async (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
-    }
     // Legacy agent-center reads expose only executable installed pins.
     if (humanDecisions && apiRouteRun) {
       registerHumanDecisionRoutes(app, {
@@ -10149,23 +10007,6 @@ async function buildAppCore(
           : null
     });
     if (pool) {
-      registerUsageStatisticsRoutes(app, pool, hasTenantPermission, async (userId) => {
-        const verified = managementRequestContext.getStore()?.scope;
-        if (
-          !verified ||
-          verified.tenantId !== '' ||
-          verified.userId !== userId ||
-          !resourceAuthorization
-        )
-          return false;
-        return (
-          await resourceAuthorization.authorize({
-            subjectId: userId,
-            scope: { kind: 'platform' },
-            permission: 'tenant.manage'
-          })
-        ).allowed;
-      });
       registerTraceRoutes(app, {
         pool,
         store: traceObjectStore,

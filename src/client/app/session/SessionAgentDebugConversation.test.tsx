@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { ReactElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRunnableAgentSpec } from '../../shared/authoring/agentWorkflow/model/agentDraftFactory';
+import { createRunnableAgentSpec } from '../../features/authoring/agentWorkflow/model/agentDraftFactory';
 import SessionAgentDebugConversation from './SessionAgentDebugConversation';
 import { initialSessionViewState } from './sessionReducer';
 const mocks = vi.hoisted(() => ({

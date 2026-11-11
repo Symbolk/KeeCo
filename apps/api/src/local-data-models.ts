@@ -1,3 +1,4 @@
+import { localUsageMeter, configureLocalUsageLookup } from './local-usage.js';
 import { newEntityId } from '@keeco/ids';
 import {
   compileModelParameters,
@@ -10,6 +11,7 @@ import { QuotaGuard, SqliteBudgetReservations, type RateWindow } from '@keeco/qu
 import { createGovernedNativeModelCall } from '@keeco/execution-plane';
 import {
   PersonalLocalModelAccessPolicy,
+  createProviderUsageLookup,
   type ModelCatalogStore,
   type TraceSink,
   type ProviderCredentialResolver
@@ -100,7 +102,7 @@ export async function localModelGovernance(db: SqliteDatabase) {
       );
     }
   };
-  return { quotaGuard, traceSink };
+  return { quotaGuard, traceSink, usageMeter: await localUsageMeter(db) };
 }
 
 export async function localDataGateway(
@@ -108,11 +110,11 @@ export async function localDataGateway(
   store: ModelCatalogStore,
   credentials: ProviderCredentialResolver
 ) {
+  configureLocalUsageLookup(db, createProviderUsageLookup(store, credentials));
   return createGovernedNativeModelCall({
     store,
     credentials,
     policy: new PersonalLocalModelAccessPolicy(store, async (principal) => [principal]),
-    ...(await localModelGovernance(db)),
-    usageMeter: null
+    ...(await localModelGovernance(db))
   });
 }

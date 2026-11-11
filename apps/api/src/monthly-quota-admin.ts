@@ -1,19 +1,10 @@
+import { updateTenantQuota, tenantQuotaView as tenantView } from './tenant-quota-service.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import type { MonthlyQuotaAdminStore } from './storage/monthly-quota-admin-store.js';
+import type { BudgetRow as QueryResultRow } from '@keeco/usage';
 import { newEntityId } from '@keeco/ids';
-import { tenantCostGovernance } from './cost-governance.js';
-import {
-  billingPeriod,
-  decimalToPicos,
-  formatPicos,
-  MonthlyBudgetError,
-  MonthlyBudgetService,
-  resolveBudgetAccount,
-  accountBudgetPolicy,
-  accountBudgetRows,
-  PgMonthlyReconciliation
-} from '@keeco/usage';
-import type { AdminRouteOptions } from './admin-surfaces.js';
+import { billingPeriod, decimalToPicos, formatPicos, MonthlyBudgetError } from '@keeco/usage';
+import type { ManagementAuthorization } from './storage/management-authorization.js';
 
 type Actor = { tenantId: string; userId: string };
 const fail = () => {
@@ -70,156 +61,64 @@ const policyView = (r: QueryResultRow) => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at
 });
-const tenantView = (r: QueryResultRow) => ({
-  id: r.tenant_id,
-  tenantId: r.tenant_id,
-  maxUsers: r.max_users,
-  maxInstances: r.max_instances,
-  maxRunningInstances: r.max_running_instances,
-  billingCycleDay: r.billing_cycle_day,
-  monthlyTokenLimit: safe(r.monthly_token_limit),
-  monthlyCostLimitCents: cents(r.monthly_cost_limit),
-  memberMonthlyTokenLimit: safe(r.member_monthly_token_limit),
-  memberMonthlyCostLimitCents: cents(r.member_monthly_cost_limit),
-  createdAt: r.created_at,
-  updatedAt: r.updated_at
-});
-async function transaction<T>(pool: Pool, actor: Actor, work: (client: PoolClient) => Promise<T>) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('monthly-budget'),hashtext($1))", [
-      actor.tenantId
-    ]);
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-async function audit(
-  client: PoolClient,
+async function audit<Tx>(
+  store: MonthlyQuotaAdminStore<Tx>,
+  client: Tx,
   actor: Actor,
   action: string,
   resource: string,
   payload: unknown
 ) {
-  await client.query(
-    `INSERT INTO identity_audit_log(id,tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at)
-    VALUES ($1,$2,$3,$4,'monthly_quota',$5,$6,now())`,
-    [newEntityId(), actor.tenantId, actor.userId, action, resource, JSON.stringify(payload)]
-  );
+  await store.execute(client, 'audit', [
+    newEntityId(),
+    actor.tenantId,
+    actor.userId,
+    action,
+    resource,
+    JSON.stringify(payload)
+  ]);
 }
-async function subject(client: PoolClient, actor: Actor, body: Record<string, unknown>) {
+async function subject<Tx>(
+  store: MonthlyQuotaAdminStore<Tx>,
+  client: Tx,
+  actor: Actor,
+  body: Record<string, unknown>
+) {
   const type = body.subjectType;
   const id = type === 'tenant' && !body.subjectId ? actor.tenantId : String(body.subjectId ?? '');
   if (type === 'user' || type === 'account') {
-    const member = (
-      await client.query(
-        `SELECT m.user_id FROM identity_account_memberships m JOIN identity_users u
-       ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
-       WHERE m.tenant_id=$1 AND m.status='linked' AND
-       (($2='user' AND m.user_id=$3) OR ($2='account' AND m.account_id=$3))`,
-        [actor.tenantId, type, id]
-      )
-    ).rows[0];
+    const member = (await store.execute(client, 'memberSubject', [actor.tenantId, type, id]))
+      .rows[0];
     if (!member) throw new MonthlyBudgetError('quota_subject_unavailable', 404);
-    const binding = await resolveBudgetAccount(client, actor.tenantId, member.user_id);
+    const binding = await store.budget.attribution(client, actor.tenantId, member.user_id);
     return { type: 'account', id: binding.accountId };
   }
-  const query =
-    type === 'tenant'
-      ? 'SELECT id FROM identity_tenants WHERE id=$1 AND id=$2'
-      : type === 'user'
-        ? "SELECT id FROM identity_users WHERE id=$1 AND tenant_id=$2 AND status='active'"
-        : type === 'team'
-          ? "SELECT id FROM teams WHERE id=$1 AND tenant_id=$2 AND NOT deleted AND status='active'"
-          : null;
-  if (!query || !(await client.query(query, [id, actor.tenantId])).rowCount)
+  if (
+    (type !== 'tenant' && type !== 'team') ||
+    !(await store.subjectExists(client, actor.tenantId, type, id))
+  )
     throw new MonthlyBudgetError('quota_subject_unavailable', 404);
   return { type, id };
 }
 
-const quota = async (client: Pool | PoolClient, tenantId: string) => {
-  const row = (await client.query('SELECT * FROM tenant_quotas WHERE tenant_id=$1', [tenantId]))
-    .rows[0];
+const quota = async <Tx>(
+  store: MonthlyQuotaAdminStore<Tx>,
+  client: Tx | null,
+  tenantId: string
+) => {
+  const row = (await store.execute(client, 'tenantQuota', [tenantId])).rows[0];
   if (!row) throw new MonthlyBudgetError('billing_policy_unavailable', 503);
   return row;
 };
-/** Both management surfaces update the same ledger under the dispatch lock. */
-export async function updateTenantMonthlyQuota(
-  pool: Pool,
-  actor: Actor,
-  body: Record<string, unknown>,
-  platformConfirmation?: { reason: string; acknowledged: true }
-) {
-  return transaction(pool, actor, async (client) => {
-    const columns: Record<string, string> = {
-      maxUsers: 'max_users',
-      maxInstances: 'max_instances',
-      maxRunningInstances: 'max_running_instances',
-      billingCycleDay: 'billing_cycle_day',
-      monthlyTokenLimit: 'monthly_token_limit',
-      monthlyCostLimitCents: 'monthly_cost_limit_cents',
-      memberMonthlyTokenLimit: 'member_monthly_token_limit',
-      memberMonthlyCostLimitCents: 'member_monthly_cost_limit_cents'
-    };
-    const assignments: string[] = [];
-    const values: (number | string)[] = [actor.tenantId];
-    for (const [field, column] of Object.entries(columns)) {
-      if (body[field] === undefined) continue;
-      const n = integer(body[field]);
-      if (field === 'billingCycleDay' && (n < 1 || n > 31)) return fail();
-      if (['maxUsers', 'maxInstances', 'maxRunningInstances'].includes(field) && n > 2147483647)
-        return fail();
-      values.push(n);
-      assignments.push(`${column}=$${values.length}`);
-    }
-    if (!assignments.length) return fail();
-    if (platformConfirmation) {
-      const available = await client.query(
-        "SELECT id FROM identity_tenants WHERE id=$1 AND kind='organization' FOR KEY SHARE",
-        [actor.tenantId]
-      );
-      if (!available.rowCount) throw new MonthlyBudgetError('quota_subject_unavailable', 404);
-      await client.query('INSERT INTO tenant_quotas(tenant_id) VALUES($1) ON CONFLICT DO NOTHING', [
-        actor.tenantId
-      ]);
-    }
-    const previous = await quota(client, actor.tenantId);
-    await client.query(
-      `UPDATE tenant_quotas SET ${assignments.join(',')},updated_at=now() WHERE tenant_id=$1`,
-      values
-    );
-    const updated = await quota(client, actor.tenantId);
-    await new MonthlyBudgetService(pool).refreshCurrentLimitsInTransaction(client, actor.tenantId, {
-      tenant: body.monthlyTokenLimit !== undefined || body.monthlyCostLimitCents !== undefined,
-      members:
-        body.memberMonthlyTokenLimit !== undefined || body.memberMonthlyCostLimitCents !== undefined
-    });
-
-    const after = tenantView(updated);
-    await audit(
-      client,
-      actor,
-      'quota.tenant.update',
-      actor.tenantId,
-      platformConfirmation
-        ? { before: tenantView(previous), after, ...platformConfirmation }
-        : after
-    );
-    return updated;
-  });
-}
+export { updateTenantMonthlyQuota } from './storage/tenant-quota-store-pg.js';
 
 /** Monthly administration shares the dispatch lock and ledger. Request-rate
  * policies are a separate concern and are never written by these endpoints. */
-export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRouteOptions): void {
-  const pool = options.pool;
+export function registerMonthlyQuotaAdmin<Tx>(
+  app: FastifyInstance,
+  options: ManagementAuthorization & { monthly: MonthlyQuotaAdminStore<Tx> }
+): void {
+  const store = options.monthly;
   const route =
     (permission: string, work: (actor: Actor, request: FastifyRequest) => Promise<unknown>) =>
     async (request: FastifyRequest, reply: FastifyReply) => {
@@ -240,34 +139,21 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
     route('quota.manage', async (actor, request) => {
       const after = (request.query as { after?: unknown }).after;
       if (after !== undefined && (typeof after !== 'string' || after.length > 128)) return fail();
-      return new PgMonthlyReconciliation(pool).list(
-        actor.tenantId,
-        typeof after === 'string' ? after : null
-      );
+      return store.reconciliation.list(actor.tenantId, typeof after === 'string' ? after : null);
     })
   );
   app.post(
     '/api/v1/quota/reconciliation/:id/retry',
     route('quota.manage', async (actor, request) =>
-      transaction(pool, actor, async (client) => {
+      store.transaction(actor.tenantId, async (client) => {
         const { id } = request.params as { id: string };
-        const previous = (
-          await client.query(
-            'SELECT reconciliation_error FROM monthly_quota_reservations WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
-            [actor.tenantId, id]
-          )
-        ).rows[0];
+        const previous = (await store.execute(client, 'reconciliationError', [actor.tenantId, id]))
+          .rows[0];
         if (!previous) throw new MonthlyBudgetError('billing_reservation_missing', 404);
-        const result = await client.query(
-          `UPDATE monthly_quota_reservations SET reconciliation_state='pending',reconciliation_attempts=0,
-         reconciliation_next_at=now(),reconciliation_error=NULL,reconciliation_lease=NULL,reconciliation_lease_until=NULL
-         WHERE tenant_id=$1 AND id=$2 AND reconciliation_state='manual' AND state IN ('reserved','uncertain')
-         AND (reconciliation_lease_until IS NULL OR reconciliation_lease_until<now()) RETURNING id`,
-          [actor.tenantId, id]
-        );
+        const result = await store.execute(client, 'retryReconciliation', [actor.tenantId, id]);
         if (!result.rowCount)
           throw new MonthlyBudgetError('billing_reconciliation_not_retryable', 409);
-        await audit(client, actor, 'monthly_quota.reconciliation.retry', id, {
+        await audit(store, client, actor, 'monthly_quota.reconciliation.retry', id, {
           previousError: previous.reconciliation_error
         });
         return { id, status: 'pending' };
@@ -276,26 +162,30 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
   );
   app.get(
     '/api/v1/quota',
-    route('workspace.access', async (actor) => tenantView(await quota(pool, actor.tenantId)))
+    route('workspace.access', async (actor) => tenantView(await quota(store, null, actor.tenantId)))
   );
   app.post(
     '/api/v1/quota/update',
     route('quota.manage', async (actor, request) =>
       tenantView(
-        await updateTenantMonthlyQuota(pool, actor, (request.body ?? {}) as Record<string, unknown>)
+        await updateTenantQuota(
+          store.editor,
+          actor,
+          (request.body ?? {}) as Record<string, unknown>
+        )
       )
     )
   );
   app.post(
     '/api/v1/quota/policies/upsert',
     route('quota.manage', async (actor, request) =>
-      transaction(pool, actor, async (client) => {
+      store.transaction(actor.tenantId, async (client) => {
         const body = (request.body ?? {}) as Record<string, unknown>;
-        const target = await subject(client, actor, body);
+        const target = await subject(store, client, actor, body);
         let previous;
         if (target.type === 'account') {
           try {
-            previous = await accountBudgetPolicy(client, actor.tenantId, target.id);
+            previous = await store.budget.accountPolicy(client, actor.tenantId, target.id);
           } catch (error) {
             // An explicit complete replacement resolves ambiguous old policies;
             // partial edits must not silently discard their unspecified values.
@@ -309,10 +199,7 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
           }
         } else
           previous = (
-            await client.query(
-              'SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type=$2 AND subject_id=$3',
-              [actor.tenantId, target.type, target.id]
-            )
+            await store.execute(client, 'policy', [actor.tenantId, target.type, target.id])
           ).rows[0];
         const policy = {
           tokenLimit:
@@ -346,52 +233,40 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
         )
           return fail();
         const row = (
-          await client.query(
-            `INSERT INTO monthly_quota_policies(id,tenant_id,subject_type,subject_id,token_limit,cost_limit,warning_thresholds,overage_policy,
-      temporary_allowance_tokens,temporary_allowance_cost,status,updated_by,created_at,updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),now()) ON CONFLICT (tenant_id,subject_type,subject_id) DO UPDATE SET
-      token_limit=EXCLUDED.token_limit,cost_limit=EXCLUDED.cost_limit,warning_thresholds=EXCLUDED.warning_thresholds,overage_policy=EXCLUDED.overage_policy,
-      temporary_allowance_tokens=EXCLUDED.temporary_allowance_tokens,temporary_allowance_cost=EXCLUDED.temporary_allowance_cost,status=EXCLUDED.status,
-      updated_by=EXCLUDED.updated_by,updated_at=now() RETURNING *`,
-            [
-              (previous?.subject_type === target.type ? previous?.id : null) ?? newEntityId(),
-              actor.tenantId,
-              target.type,
-              target.id,
-              policy.tokenLimit,
-              policy.cost,
-              policy.thresholds,
-              policy.overage,
-              policy.temporaryTokens,
-              policy.temporaryCost,
-              policy.status,
-              actor.userId
-            ]
-          )
-        ).rows[0];
-        const month = billingPeriod(
-          new Date(),
-          (await quota(client, actor.tenantId)).billing_cycle_day
-        ).key;
-        await client.query(
-          `INSERT INTO monthly_quotas(id,tenant_id,subject_type,subject_id,month,token_limit,cost_limit,used_tokens,used_cost,created_at,updated_at)
-          VALUES ($7,$1,$2,$3,$4,$5,$6,0,0,now(),now()) ON CONFLICT (tenant_id,subject_type,subject_id,month)
-          DO UPDATE SET token_limit=EXCLUDED.token_limit,cost_limit=EXCLUDED.cost_limit,updated_at=now()`,
-          [
+          await store.execute(client, 'upsertPolicy', [
+            (previous?.subject_type === target.type ? previous?.id : null) ?? newEntityId(),
             actor.tenantId,
             target.type,
             target.id,
-            month,
-            BigInt(policy.tokenLimit) > 0n
-              ? (BigInt(policy.tokenLimit) + BigInt(policy.temporaryTokens)).toString()
-              : '0',
-            decimalToPicos(policy.cost) > 0n
-              ? formatPicos(decimalToPicos(policy.cost) + decimalToPicos(policy.temporaryCost))
-              : '0',
-            newEntityId()
-          ]
-        );
-        await audit(client, actor, 'quota.policy.upsert', row.id, policyView(row));
+            policy.tokenLimit,
+            policy.cost,
+            policy.thresholds,
+            policy.overage,
+            policy.temporaryTokens,
+            policy.temporaryCost,
+            policy.status,
+            actor.userId
+          ])
+        ).rows[0];
+        const month = billingPeriod(
+          new Date(),
+          (await quota(store, client, actor.tenantId)).billing_cycle_day
+        ).key;
+        await store.execute(client, 'savePeriodLimits', [
+          actor.tenantId,
+          target.type,
+          target.id,
+          month,
+          BigInt(policy.tokenLimit) > 0n
+            ? (BigInt(policy.tokenLimit) + BigInt(policy.temporaryTokens)).toString()
+            : '0',
+          decimalToPicos(policy.cost) > 0n
+            ? formatPicos(decimalToPicos(policy.cost) + decimalToPicos(policy.temporaryCost))
+            : '0',
+          newEntityId()
+        ]);
+        if (!row) throw new MonthlyBudgetError('quota_policy_unavailable', 503);
+        await audit(store, client, actor, 'quota.policy.upsert', row.id, policyView(row));
         return policyView(row);
       })
     )
@@ -399,12 +274,12 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
   app.post(
     '/api/v1/quota/actions',
     route('quota.manage', async (actor, request) =>
-      transaction(pool, actor, async (client) => {
+      store.transaction(actor.tenantId, async (client) => {
         const body = (request.body ?? {}) as Record<string, unknown>;
-        const target = await subject(client, actor, body);
+        const target = await subject(store, client, actor, body);
         if (typeof body.action !== 'string' || !body.action.trim() || body.action.length > 128)
           return fail();
-        await audit(client, actor, 'quota.action', target.id, {
+        await audit(store, client, actor, 'quota.action', target.id, {
           subjectType: target.type,
           action: body.action,
           detail: body.detail ?? {}
@@ -416,24 +291,22 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
   app.post(
     '/api/v1/quota/usage/reset',
     route('quota.manage', async (actor, request) =>
-      transaction(pool, actor, async (client) => {
+      store.transaction(actor.tenantId, async (client) => {
         const body = (request.body ?? {}) as Record<string, unknown>;
-        const target = await subject(client, actor, body);
+        const target = await subject(store, client, actor, body);
         if (body.acknowledged !== true || typeof body.reason !== 'string' || !body.reason.trim())
           return fail();
         const month =
           body.month ??
-          billingPeriod(new Date(), (await quota(client, actor.tenantId)).billing_cycle_day).key;
+          billingPeriod(new Date(), (await quota(store, client, actor.tenantId)).billing_cycle_day)
+            .key;
         if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail();
         const before = (
-          await client.query(
-            'SELECT * FROM monthly_quotas WHERE tenant_id=$1 AND subject_type=$2 AND subject_id=$3 AND month=$4 FOR UPDATE',
-            [actor.tenantId, target.type, target.id, month]
-          )
+          await store.execute(client, 'period', [actor.tenantId, target.type, target.id, month])
         ).rows[0];
         if (
           target.type === 'account' &&
-          (await accountBudgetRows(client, actor.tenantId, target.id, month)).some(
+          (await store.budget.accountRows(client, actor.tenantId, target.id, month)).some(
             (row) => row.subject_type === 'user'
           )
         )
@@ -441,11 +314,11 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
         if (!before) throw new MonthlyBudgetError('quota_not_found', 404);
         if (BigInt(before.reserved_tokens) || decimalToPicos(before.reserved_cost))
           throw new MonthlyBudgetError('quota_has_pending_usage', 409);
-        await client.query(
-          'UPDATE monthly_quotas SET used_tokens=0,used_cost=0,updated_at=now() WHERE id=$1',
-          [before.id]
-        );
-        await audit(client, actor, 'quota.usage.reset', before.id, { before, reason: body.reason });
+        await store.execute(client, 'resetPeriod', [before.id]);
+        await audit(store, client, actor, 'quota.usage.reset', before.id, {
+          before,
+          reason: body.reason
+        });
         return {
           tenantId: actor.tenantId,
           subjectType: target.type,
@@ -464,22 +337,9 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
     route('usage.view_all', async (actor, request) => {
       const month =
         (request.query as { month?: string }).month ??
-        billingPeriod(new Date(), (await quota(pool, actor.tenantId)).billing_cycle_day).key;
+        billingPeriod(new Date(), (await quota(store, null, actor.tenantId)).billing_cycle_day).key;
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail();
-      const rows = (
-        await pool.query(
-          `SELECT q.*,COALESCE(p.overage_policy,'block') overage_policy,COALESCE(p.warning_thresholds,ARRAY[80,90,100]) warning_thresholds,
-      COALESCE(ac.display_name,u.display_name,t.name,it.name,q.subject_id) subject_label FROM monthly_quotas_effective q
-      LEFT JOIN LATERAL (SELECT p.* FROM monthly_quota_policies p WHERE p.tenant_id=q.tenant_id AND
-        ((p.subject_type=q.subject_type AND p.subject_id=q.subject_id) OR (q.subject_type='account' AND p.subject_type='user'
-          AND EXISTS (SELECT 1 FROM billing_account_subjects bs WHERE bs.tenant_id=p.tenant_id AND bs.user_id=p.subject_id AND bs.account_id=q.subject_id)))
-        ORDER BY (p.subject_type=q.subject_type) DESC,p.id LIMIT 1) p ON p.status='active'
-      LEFT JOIN identity_account_credentials ac ON q.subject_type='account' AND ac.account_id=q.subject_id
-      LEFT JOIN identity_users u ON q.subject_type='user' AND u.id=q.subject_id LEFT JOIN teams t ON q.subject_type='team' AND t.id=q.subject_id
-      LEFT JOIN identity_tenants it ON q.subject_type='tenant' AND it.id=q.subject_id WHERE q.tenant_id=$1 AND q.month=$2`,
-          [actor.tenantId, month]
-        )
-      ).rows;
+      const rows = (await store.execute(null, 'riskRows', [actor.tenantId, month])).rows;
       const percent = (used: bigint, limit: bigint) =>
         limit > 0n ? Number((used * 100n) / limit) : 0;
       return {
@@ -518,7 +378,7 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
   app.get(
     '/api/v1/billing/cost-governance',
     route('usage.view_all', (actor, request) =>
-      tenantCostGovernance(pool, actor.tenantId, request.query as Record<string, unknown>)
+      store.costGovernance(actor.tenantId, request.query as Record<string, unknown>)
     )
   );
   app.get(
@@ -538,20 +398,7 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
         return fail();
       // Read count and rows in one snapshot. A saved page beyond the last
       // record resolves to the last available page, even after deletions.
-      const { rows } = await pool.query(
-        `WITH meta AS (
-           SELECT count(*)::bigint AS total FROM billing_currency_rates
-         ), bounds AS (
-           SELECT total, least($2::bigint, greatest(1,(total+$1::bigint-1)/$1)) AS current FROM meta
-         )
-         SELECT bounds.total,bounds.current,r.base_currency,r.quote_currency,
-                to_char(r.rate_date,'YYYY-MM-DD') AS rate_date,r.rate,r.source
-         FROM bounds LEFT JOIN LATERAL (
-           SELECT base_currency,quote_currency,rate_date,rate,source FROM billing_currency_rates
-           ORDER BY rate_date DESC,base_currency,quote_currency LIMIT $1 OFFSET ((bounds.current-1)*$1)
-         ) r ON true ORDER BY r.rate_date DESC,r.base_currency,r.quote_currency`,
-        [limit, page]
-      );
+      const { rows } = await store.execute(null, 'ratesPage', [limit, page]);
       return {
         data: rows
           .filter((r) => r.base_currency !== null)
@@ -566,9 +413,9 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
         ...(query.page !== undefined
           ? {
               pagination: {
-                current: Number(rows[0].current),
+                current: Number(rows[0]!.current),
                 pageSize: limit,
-                total: Number(rows[0].total)
+                total: Number(rows[0]!.total)
               }
             }
           : {})

@@ -1,3 +1,4 @@
+import { PgModelGraphStore } from '../apps/api/src/storage/model-graph-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -41,7 +42,11 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         new TenantScopeModelAccessPolicy(store)
       );
       let actor = { tenantId: tenant, userId: user, admin: true };
-      registerModelCatalogRoutes(app, { graphPool: pool, service, resolveActor: () => actor });
+      registerModelCatalogRoutes(app, {
+        graphs: new PgModelGraphStore(pool),
+        service,
+        resolveActor: () => actor
+      });
       const create = async (scope: 'platform' | 'own', name: string) => {
         const provider = await service.createProvider(
           { ...actor, managementScope: scope },

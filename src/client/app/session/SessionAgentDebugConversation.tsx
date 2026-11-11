@@ -2,7 +2,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import {
   AgentDraftConversation,
   type DraftEvidence
-} from '../../shared/authoring/agentWorkflow/components/AgentDraftConversation';
+} from '../../features/authoring/agentWorkflow/components/AgentDraftConversation';
 import { ContentState } from '@keeco/components/basic';
 import { useSessionConnectionRequests } from './useSessionConnectionRequests';
 import { useSessionApi, useRemoteSession } from './SessionAccess';
@@ -17,7 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, History, MessageSquare } from 'lucide-react';
 import type { AgentSessionDebugReference } from '@keeco/contracts';
-import type { AgentSpec } from '../../shared/agentLifecycle/types';
+import type { AgentSpec } from '../../features/agent/lifecycle/types';
 import type { PluginProviderSelection } from '../../shared/api/agentLifecycle';
 import { apiCommand, apiGet } from '../../shared/api';
 import type { AgentAttachmentView } from '../../shared/api/types';

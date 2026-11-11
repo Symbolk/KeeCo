@@ -1,10 +1,11 @@
-import { loadConfig, configPath } from '@keeco/config';
+import { loadConfig, configPath, selectApplicationStorage } from '@keeco/config';
 import { startPluginHost } from './process-supervisor.js';
 import { assertRuntimeIdentityStorage } from './runtime-identity.js';
 
 async function main() {
   const args = process.argv.slice(2);
   const config = await loadConfig(configPath(args));
+  selectApplicationStorage(config);
   assertRuntimeIdentityStorage(config.database);
   const host = await startPluginHost({
     entry: new URL('./plugin-host.js', import.meta.url),

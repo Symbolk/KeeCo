@@ -20,14 +20,14 @@ import { FileJson, UploadCloud } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ImportWorkflowResult, WorkflowImportSource } from '@keeco/shared/api';
-import type { WorkflowSpec } from '@keeco/shared/agent-lifecycle';
+import type { WorkflowSpec } from '@keeco/features/agent/lifecycle';
 import { useImportWorkflow } from '@keeco/shared/hooks';
 import { workflowEditorPath } from './agentRoutes';
 import {
   buildWorkflowKey,
   validAuthoringKey
-} from '@keeco/shared/authoring/agentWorkflow/authoringIdentity';
-import { createInitialWorkflowSpec } from '@keeco/shared/authoring/agentWorkflow/model/agentDraftFactory';
+} from '@keeco/features/authoring/agentWorkflow/authoringIdentity';
+import { createInitialWorkflowSpec } from '@keeco/features/authoring/agentWorkflow/model/agentDraftFactory';
 import './createAgentPage.css';
 
 const { Paragraph, Text } = Typography;

@@ -1,8 +1,11 @@
 import { useCallback } from 'react';
-import { OfficePreviewSurface } from '../../shared/agent/OfficePreview';
-import { OfficeReadOnlyPreview } from '../../shared/agent/OfficeReadOnlyPreview';
+import { OfficePreviewSurface } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { OfficeReadOnlyPreview } from '@keeco/plugins/builtin/office/client/OfficeReadOnlyPreview';
 import { readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
-import { FileVisualPreview, filePreviewKind } from './FileVisualPreview';
+import {
+  FileVisualPreview,
+  filePreviewKind
+} from '../../components/advanced/resourceDocument/FileVisualPreview';
 import type { FileEntry } from './FileEntries';
 
 export function filePreviewPresentation(entry: FileEntry) {

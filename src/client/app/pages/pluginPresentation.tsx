@@ -6,7 +6,7 @@ import {
   PluginIdentity,
   PluginStatus,
   pluginCategoryName
-} from '@keeco/shared/pluginPresentation';
+} from '@keeco/features/plugins';
 import {
   pluginAvailabilityLabel,
   pluginConfigurationLabel,

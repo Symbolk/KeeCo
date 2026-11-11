@@ -166,6 +166,7 @@
     "src/builtin/meeting-agenda/client",
     "src/builtin/whiteboard/client",
     "src/builtin/memory/client",
-    "src/builtin/model-routing/client"
+    "src/builtin/model-routing/client",
+    "src/builtin/office/client"
   ]
 }

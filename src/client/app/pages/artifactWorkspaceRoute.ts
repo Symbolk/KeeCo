@@ -1,4 +1,7 @@
-import { tryResolveServiceRouteTarget, type ResolvedExperienceSurface } from '@keeco/shared/agent';
+import {
+  tryResolveServiceRouteTarget,
+  type ResolvedExperienceSurface
+} from '@keeco/features/agent';
 import { getActiveTenantScope, type PlatformJsonValue } from '@keeco/shared/api';
 
 export type ArtifactWorkspaceResolution =

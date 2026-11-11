@@ -1,6 +1,6 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { remarkLineBreakTags } from '@keeco/shared/agent/remarkLineBreakTags';
+import { remarkLineBreakTags } from '@keeco/features/agent/remarkLineBreakTags';
 import SessionCodeBlock from './SessionCodeBlock';
 import { agentVisibleText } from '../pages/agentVisibleText';
 

@@ -13,7 +13,6 @@ import {
   presentCall,
   record
 } from './callPresentation';
-import { ExecutionUsage } from './ExecutionRelation';
 import { QuestionResultSequence } from './QuestionResultSequence';
 
 /** Keep every step in order, including failures. Folding never reparents a step. */
@@ -78,9 +77,6 @@ export default function ProcessDisclosure({
     );
   });
   const parallel = delegationGroups(family);
-  const relation =
-    branches.length > 0 ||
-    family.some((item) => item.kind === 'call' && presentCall(item.payload).category === 'model');
   const categories = new Map<string, number>();
   for (const item of family) {
     if (item.kind !== 'call') continue;
@@ -120,7 +116,7 @@ export default function ProcessDisclosure({
         ? interfaceCopy('已同步部分记录')
         : undefined;
   const label = [
-    interfaceCopy(relation ? '执行关系' : '处理过程'),
+    interfaceCopy('处理过程'),
     branches.length
       ? interfaceCopy('{{v0}} / {{v1}} 子任务返回', { v0: returned.length, v1: branches.length })
       : summary,
@@ -172,7 +168,6 @@ export default function ProcessDisclosure({
             );
           }}
         />
-        {process && open && relation && <ExecutionUsage items={family} />}
       </div>
     </section>
   );

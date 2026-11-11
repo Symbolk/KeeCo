@@ -132,7 +132,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query'; import {M
 import {PeerConnectDialog} from '${client}/app/pages/PeerConnectDialog.tsx';
 import DesktopDownloadsPage from '${client}/app/pages/DesktopDownloadsPage.tsx';
 import {AccountConnectionCode} from '${client}/app/pages/AccountConnectionCode.tsx';
-import {EnterpriseInviteDialog} from '${client}/shared/connections/EnterpriseInviteDialog.tsx';
+import {EnterpriseInviteDialog} from '${client}/features/connections/EnterpriseInviteDialog.tsx';
 import PlatformFeedback from '${client}/app/components/PlatformFeedback.tsx';
 import {setupI18n} from '${client}/shared/i18n.ts'; import '@keeco/components/basic/reset.css';
 await setupI18n('zh-CN');

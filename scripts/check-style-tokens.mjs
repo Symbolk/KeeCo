@@ -33,6 +33,7 @@ const scanRoots = [
   'src/client/app',
   'src/client/admin',
   'src/client/shared',
+  'src/client/features',
   'src/client/components'
 ];
 const pluginRoot = 'packages/plugins/src/builtin';

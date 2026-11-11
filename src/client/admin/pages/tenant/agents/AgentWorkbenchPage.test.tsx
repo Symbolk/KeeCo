@@ -10,14 +10,14 @@ import {
   selfModelsApi,
   type AgentPluginView
 } from '@keeco/shared/api';
-import type { AgentSpec, NativeNodeKind, WorkflowSpec } from '@keeco/shared/agent-lifecycle';
+import type { AgentSpec, NativeNodeKind, WorkflowSpec } from '@keeco/features/agent/lifecycle';
 import {
   createCatalogNode,
   createInitialAgentSpec,
   createInitialWorkflowSpec,
   createRunnableWorkflowSpec,
   createRunnableAgentSpec
-} from '@keeco/shared/authoring/agentWorkflow/model/agentDraftFactory';
+} from '@keeco/features/authoring/agentWorkflow/model/agentDraftFactory';
 import AgentWorkbenchPage, {
   resolveAgentWorkbenchKind,
   resolveAgentWorkbenchMode
@@ -467,7 +467,7 @@ vi.mock('@flowgram.ai/form-materials', () => ({
   JsonSchemaEditor: () => <div>FlowGram 数据结构编辑器</div>
 }));
 
-vi.mock('@keeco/shared/authoring/agentWorkflow/canvas/WorkflowCanvas', () => ({
+vi.mock('@keeco/features/authoring/agentWorkflow/canvas/WorkflowCanvas', () => ({
   WorkflowCanvas: ({
     spec,
     editor,

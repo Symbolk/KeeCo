@@ -14,7 +14,9 @@ function walk(dir) {
 }
 /** Resolve import aliases before matching CSS, so TextButton/AntSelect cannot bypass the boundary. */
 function findControlOverrides(root, { includeCatalog = true } = {}) {
-  const files = ['app', 'admin', 'shared'].flatMap((d) => walk(path.join(root, d)));
+  const files = ['app', 'admin', 'features', 'shared'].flatMap((d) => walk(path.join(root, d)));
+  const officeClient = path.join(root, '../../packages/plugins/src/builtin/office/client');
+  if (fs.existsSync(officeClient)) files.push(...walk(officeClient));
   // Compatibility styles moved into the library are not allowed to override
   // the basic controls either; changing a file's owner is not a UI migration.
   const presets = path.join(root, 'components/advanced/styles/presets');

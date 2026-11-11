@@ -4,7 +4,7 @@ import {
   AgentWorkflowAuthoring,
   resolveAgentWorkbenchKind,
   type AgentWorkflowAuthoringNavigation
-} from '@keeco/shared/authoring/agentWorkflow';
+} from '@keeco/features/authoring/agentWorkflow';
 import { tenantRoute, useAdminRouteQuery } from '../../../routing';
 import {
   agentImportStudioPath,
@@ -18,7 +18,7 @@ import {
 export {
   resolveAgentWorkbenchKind,
   resolveAgentWorkbenchMode
-} from '@keeco/shared/authoring/agentWorkflow';
+} from '@keeco/features/authoring/agentWorkflow';
 
 export function adminAuthoringNavigation(tenantId: string): AgentWorkflowAuthoringNavigation {
   return {

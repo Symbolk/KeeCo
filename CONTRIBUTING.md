@@ -36,6 +36,8 @@ Use the default SQLite desktop host when developing shared product behavior. The
 
 Run `npm run dev web` to open the local SQLite application in the default browser. Desktop and browser development use the same trusted host, local owner and data root. The host opens the browser on the port-specific browser origin. Vite and the backend use the same service configuration. To test a PostgreSQL deployment, explicitly pass `npm run dev web -- --config config/web.local.yaml`. A separately launched Vite instance reads `config/web.local.yaml` when present, falling back to `config/local.yaml` and then `config/example.yaml`.
 
+Use `npm run dev both` to open the desktop window and authorize the browser together. Local use does not require a cloud account. Opening the Vite port directly redirects to the host's browser origin, preserving the page path; if that browser has not been authorized, use the desktop KeeCo menu's browser authorization action. Keep using the host-opened address so local sessions, attachments and WebSockets share the same origin.
+
 For a fresh PostgreSQL development database, build the CLI with `npm run build:server` and apply migrations with `npm run db:migrate -- --config config/web.local.yaml`. Start the browser development stack with `npm run dev web -- --config config/web.local.yaml`. To run just the compiled backend, use `npm start -- --config config/web.local.yaml`. Restart Vite after changing the selected YAML configuration.
 
 Direct browser requests, login and WebSockets use the selected Web API. Desktop browser requests continue through the desktop host's gateway. Verify both identity modes independently, and perform login acceptance against isolated test storage and cookies.
@@ -49,3 +51,9 @@ Direct browser requests, login and WebSockets use the selected Web API. Desktop 
 - Follow [SECURITY.md](SECURITY.md) for vulnerabilities. Do not post secrets or private data in issues or pull requests.
 
 Repository licensing is still pending; see [README.md](README.md#licensing). No contributor licensing agreement or relicensing permission is implied by these instructions.
+
+## Application storage boundary
+
+Select one business database for each application instance. `storage.engine` may explicitly name `sqlite` or `postgresql`; existing configurations infer the engine from `personal.dataRoot` or `database`. Configuring both stores, or selecting an engine without its matching location, is rejected before startup. Storage selection does not grant an identity or permission.
+
+Management pages, HTTP contracts, validation and authorization must remain shared. Inject storage ports into services and routes; keep engine-specific queries and transactions in adapters that borrow the application's database handle. Do not add local-only management pages or copy business handlers into a second backend. The shared management composition covers credentials, tenant and member administration, teams, quota policies, usage and billing reports, audit, tags, branding, login hosts, enterprise authentication settings, and operations monitoring. Model protocol graphs also use a common storage port. The monthly budget engine, receipt validation, durable outbox and reconciliation rules are shared; each engine commits receipts and quota settlement atomically. SQLite uses exact decimal arithmetic rather than floating-point SQL sums. A trusted local owner remains a local identity, with optional cloud connections; enabling management never fabricates a cloud account. Host-specific integrations are injected capabilities. Unassembled executors and external services report their actual availability through the shared contract.

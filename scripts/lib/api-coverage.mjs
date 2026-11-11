@@ -48,7 +48,14 @@ export const LEDGER_STATUSES = [
 export const LEDGER_PROTOCOLS = ['http', 'ws', 'sse', 'beacon'];
 const MANUAL_STATUSES = new Set(['partial', 'accepted', 'explicitly-unsupported']);
 
-const FRONTEND_TREES = ['src/client/shared', 'src/client/app', 'src/client/admin'];
+const FRONTEND_TREES = [
+  'src/client/shared',
+  'src/client/features',
+  'src/client/components',
+  'packages/plugins/src/builtin/office/client',
+  'src/client/app',
+  'src/client/admin'
+];
 const NODE_TREE = 'apps/api/src';
 const TEST_TREE = 'tests';
 const CLIENT_TEST_NOISE =

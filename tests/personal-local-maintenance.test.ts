@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { localMaintenanceStatusSchema } from '@keeco/contracts';
 import {
   LocalMaintenanceSweep,
   type LocalMaintenanceBackupPort
@@ -77,6 +78,32 @@ async function snapshotNames(dir: string): Promise<string[]> {
 }
 
 describe('data: personal local maintenance sweep (S23)', () => {
+  it('projects fractional filesystem timestamps as integer milliseconds for the runtime API', async () => {
+    const dir = await newBackupsDir();
+    const clock = 1_790_000_000_000;
+    const { port, harness } = fakeBackups(() => clock);
+    const sweep = new LocalMaintenanceSweep({
+      database: {
+        async verifiedBackup(path) {
+          const result = await port.verifiedBackup(path);
+          await utimes(path, clock / 1000 + 0.0005, clock / 1000 + 0.0005);
+          return result;
+        }
+      },
+      backupsDir: dir,
+      now: () => clock
+    });
+    try {
+      await sweep.start();
+      await sweep.sweepNow();
+      expect((await stat(harness.calls[0]!)).mtimeMs % 1).not.toBe(0);
+      expect(localMaintenanceStatusSchema.safeParse(sweep.facts()).success).toBe(true);
+      expect(sweep.facts().lastRecoveryPointAt).toBe(clock);
+    } finally {
+      await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   it('skips unchanged copies, defers on battery, but never beyond the maximum recovery age', async () => {
     const dir = await newBackupsDir();
     let clock = Date.now(),
@@ -172,7 +199,7 @@ describe('data: personal local maintenance sweep (S23)', () => {
       expect(facts.lastRecoveryPointAt).not.toBeNull();
       // The fact is the snapshot's own mtime, never "the sweep ran at ...".
       const file = await stat(join(dir, first!));
-      expect(facts.lastRecoveryPointAt).toBe(file.mtimeMs);
+      expect(facts.lastRecoveryPointAt).toBe(Math.floor(file.mtimeMs));
       expect(facts.lastError).toBeNull();
       expect(sweep.capability()).toEqual({ state: 'available' });
     } finally {

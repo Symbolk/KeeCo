@@ -25,7 +25,7 @@ src/builtin/
   memory/             # 记忆工具与 Cordis 宿主，engine/ 中立读写契约及引擎
   websearch/          # 网页工具，service/ 网络、策略与配额实现
   research/           # 研究及报告工具
-  office/             # Office 工具、service/、kernel/ 与计算线程
+  office/             # Office 工具、client/ 界面、service/、kernel/ 与计算线程
   browser/            # 浏览器插件、service/、playwright/、mcp/
   computer/           # 电脑插件、service/、cua/
   credentials/        # ctx.credentials，加密凭据与存储端口

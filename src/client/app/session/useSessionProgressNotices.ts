@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
-import type { PreviewFile } from '../../shared/agent/OfficePreview';
+import type { PreviewFile } from '@keeco/plugins/builtin/office/client/OfficePreview';
 import { creationStateLabels } from './SessionCreationCards';
 import { optimizationStateLabels } from './SessionOptimizationCards';
 

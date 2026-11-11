@@ -1,5 +1,5 @@
 import type { CollaborationRunView } from '@keeco/shared/api';
-import { parseAskHumanHelpSchema } from '@keeco/shared/agent';
+import { parseAskHumanHelpSchema } from '@keeco/features/agent';
 import { isCollaborationWorkArtifact } from './collaborationArtifactView';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 

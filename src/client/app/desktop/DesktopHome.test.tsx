@@ -105,7 +105,7 @@ vi.mock('@keeco/shared/auth', () => ({
   }),
   useAuthChallenge: () => ({ requestLogin: mocks.login })
 }));
-vi.mock('../../shared/agent/OfficePreview', () => ({
+vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
   useOfficePreview: () => ({ open: vi.fn() }),
   OfficePreviewProvider: ({ children }: { children: import('react').ReactNode }) => children
 }));

@@ -1,4 +1,4 @@
-/* Component-owned appearance for the shared/agent/WorkComponent.css host. Page CSS contains layout only. */
+/* Component-owned appearance for the features/agent/WorkComponent.css host. Page CSS contains layout only. */
 .work-component-chart > button {
   display: grid;
   grid-template-columns: minmax(60px, 1fr) minmax(60px, 3fr) minmax(50px, auto);

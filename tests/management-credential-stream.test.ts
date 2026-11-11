@@ -1,11 +1,7 @@
 import Fastify from 'fastify';
 import { get } from 'node:http';
 import { afterEach, expect, it, vi } from 'vitest';
-import type {
-  AccountIdentityService,
-  IdentityService,
-  ManagementSessionService
-} from '@keeco/identity';
+import type { ManagementSessionService } from '@keeco/identity';
 import {
   registerManagementCredentials,
   cloudOperationProfile
@@ -27,10 +23,15 @@ async function streamWorld(ttl: number) {
     expiresAt: new Date(Date.now() + ttl).toISOString()
   };
   registerManagementCredentials(app, {
-    accounts: {
-      resolve: vi.fn(async () => ({ authentication: {} }))
-    } as unknown as AccountIdentityService,
-    identity: {} as IdentityService,
+    resolvePrincipal: async () => ({
+      authentication: {
+        kind: 'account-session' as const,
+        accountId: 'account',
+        sessionId: 'session'
+      },
+      session: { expiresAt: scope.expiresAt }
+    }),
+    applyScope: async () => true,
     service: {
       resolve: vi.fn(async () => (live ? scope : null))
     } as unknown as ManagementSessionService,

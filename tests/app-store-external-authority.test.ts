@@ -1,7 +1,7 @@
 import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { ManagementSessionService, PgRoleDirectoryStore } from '@keeco/identity';
+import { createPgManagementSessions, PgRoleDirectoryStore } from '@keeco/identity';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
@@ -109,10 +109,7 @@ it('checks exact current management references and holds asynchronous enterprise
         authentication: { kind: 'account-session'; accountId: string; sessionId: string };
         managementReference: string;
       };
-    const management = new ManagementSessionService(
-      world.pool,
-      new PgRoleDirectoryStore(world.pool)
-    );
+    const management = createPgManagementSessions(world.pool, new PgRoleDirectoryStore(world.pool));
     expect(
       await management.resolveReference(proof.managementReference, proof.authentication)
     ).toMatchObject({ tenantId, userId: creator.userId });

@@ -7,7 +7,9 @@ const office = vi.hoisted(() => ({
   officeFile: { name: '旅行计划.pptx', documentId: 'deck' },
   openOfficePreview: vi.fn()
 }));
-vi.mock('../../shared/agent/OfficePreview', () => ({ useOfficePreview: () => office }));
+vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
+  useOfficePreview: () => office
+}));
 vi.mock('./ArtifactCard', () => ({
   ArtifactCard: ({
     item,

@@ -14,7 +14,7 @@ export function createConnectionsUIPlugin(): Plugin.Object {
         contractVersion: 1,
         load: async () => {
           const { SessionConnectionRequiredCard } =
-            await import('@keeco/shared/connections/SessionConnectionRequiredCard');
+            await import('@keeco/features/connections/SessionConnectionRequiredCard');
           return ({ connection }: SurfaceProps) =>
             connection ? <SessionConnectionRequiredCard {...connection} /> : null;
         }

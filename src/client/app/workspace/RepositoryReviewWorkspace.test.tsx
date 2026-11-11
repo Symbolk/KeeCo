@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ManagedConnection, RemoteRepositoryView } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@keeco/shared/api';
 import { RepositoryReviewWorkspace } from './RepositoryReviewWorkspace';
-import { RepositoryPullList } from '../../shared/connections/RepositoryPullList';
+import { RepositoryPullList } from '../../features/connections/RepositoryPullList';
 import { FileOpenProvider } from './FileOpenContext';
 import { repositoryReviewTab, repositoryReviewFromSearch } from './repositoryReviewTab';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';

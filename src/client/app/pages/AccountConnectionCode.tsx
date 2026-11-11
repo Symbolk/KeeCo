@@ -1,11 +1,11 @@
 import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { ConnectionQRCode } from '../../shared/connections/ConnectionQRCode';
+import { ConnectionQRCode } from '../../features/connections/ConnectionQRCode';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import '../../shared/connections/ConnectionScanDialog.css';
+import '../../features/connections/ConnectionScanDialog.css';
 
 type Issued = {
   authorizationCode: string;

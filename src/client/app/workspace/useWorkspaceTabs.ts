@@ -4,10 +4,10 @@ import type { WorkspaceResourceTab } from './workspaceResourceRegistry';
 import type { PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PreviewFile } from '../../shared/agent/OfficePreview';
+import type { PreviewFile } from '@keeco/plugins/builtin/office/client/OfficePreview';
 import type { FileEntry } from './FileEntries';
 import { fileEntryKey, projectFileTabKey } from './FileOpenContext';
-import type { EditorScopeContinuation } from '../../shared/agent/editorDraftStorage';
+import type { EditorScopeContinuation } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
 import type { RepositoryReviewReference } from '@keeco/contracts';
 
 export type SessionTool = 'changes' | 'goals' | 'participants' | 'fork' | 'browser' | 'computer';

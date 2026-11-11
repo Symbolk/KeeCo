@@ -50,7 +50,7 @@ import {
   copyProjectFileToProject,
   removeProjectFileNode
 } from '../session/projectApi';
-import { useEditorDraft } from '../../shared/agent/editorDraftStorage';
+import { useEditorDraft } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
 import { prepareProjectDraftMove } from './projectFileDraftMove';
 import { useProjectOpen } from './FileOpenContext';
 import { ProjectFileQuickOpen } from './ProjectFileQuickOpen';

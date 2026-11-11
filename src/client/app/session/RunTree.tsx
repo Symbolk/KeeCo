@@ -1,4 +1,4 @@
-import { ModelEvidence, BranchEvidence } from './ExecutionRelation';
+import { BranchEvidence } from './ExecutionRelation';
 import { ApprovalResult } from '../genui/ApprovalResult';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -37,10 +37,17 @@ interface RunTreeProps {
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }
 
-export default function RunTree(props: RunTreeProps): JSX.Element {
+export default function RunTree(props: RunTreeProps): JSX.Element | null {
   const payload = record(props.item.payload);
-  if (props.executionRelation && presentCall(payload).category === 'model')
-    return <ModelEvidence item={props.item} items={props.descendants ?? []} />;
+  const view = presentCall(payload);
+  // Recorded model calls are trace data, not steps to display. Keep unresolved
+  // failures visible; normal replies and progress have their own presentation.
+  if (
+    props.executionRelation &&
+    view.category === 'model' &&
+    !['failed', 'unknown'].includes(view.status)
+  )
+    return null;
   if (props.executionRelation && typeof payload?.delegationId === 'string') {
     const descendants = props.descendants ?? [];
     return (

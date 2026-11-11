@@ -2,7 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { DocumentCollaborationState } from '@keeco/contracts';
 import { useEffect } from 'react';
-import { OfficePreviewProvider, useOfficePreview } from '../../shared/agent/OfficePreview';
+import {
+  OfficePreviewProvider,
+  useOfficePreview
+} from '@keeco/plugins/builtin/office/client/OfficePreview';
 import {
   DocumentCollaborationSync,
   useDocumentCollaborationSync

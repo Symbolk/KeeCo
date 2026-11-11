@@ -14,7 +14,7 @@ import {
   AskHumanHelpCollectedCard,
   collectedHumanInputResult,
   parseAskHumanHelpReply
-} from '@keeco/shared/agent';
+} from '@keeco/features/agent';
 import { AgentApprovalCard } from './AgentApprovalCard';
 import { AgentInputRequestCard } from './AgentInputRequestCard';
 import { CollaborationMessageTime } from './CollaborationMessageTime';

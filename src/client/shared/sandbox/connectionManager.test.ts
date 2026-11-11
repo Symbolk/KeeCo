@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ResolvedExperienceSurface } from '../agent/experience';
+import type { ResolvedExperienceSurface } from './experience';
 import { ConnectionManager, type AuthorizedStreamSocket } from './connectionManager';
 
 export type FakeStreamSocket = AuthorizedStreamSocket & {

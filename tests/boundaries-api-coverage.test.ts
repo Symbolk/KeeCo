@@ -146,6 +146,27 @@ describe('original helper shorthand request options', () => {
 });
 
 describe('api coverage ledger', () => {
+  it.each(['src/client/features/example', 'packages/plugins/src/builtin/office/client'])(
+    'discovers browser requests in %s while excluding colocated tests',
+    async (sourceDirectory) => {
+      const root = await ledgerFixture();
+      const directory = join(root, sourceDirectory);
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, 'requests.ts'), "apiQuery('/api/v1/feature-documents');\n");
+      await writeFile(join(directory, 'requests.test.ts'), "apiQuery('/api/v1/test-only');\n");
+      const frontend = await discoverFrontend(root);
+      expect(frontend.callSites).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            file: `${sourceDirectory}/requests.ts`,
+            method: 'GET'
+          })
+        ])
+      );
+      expect(frontend.callSites.some((site) => site.file.endsWith('requests.test.ts'))).toBe(false);
+    }
+  );
+
   it('discovers frontend contracts, node routes and test-evidence locators', async () => {
     const s = await setup();
     const login = entryByKey(s.fresh.entries, 'POST /api/public/v1/login');

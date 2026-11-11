@@ -22,7 +22,7 @@ import {
   useWorkflowAuthorizationMode,
   useWorkflows
 } from '@keeco/shared/hooks';
-import { WorkflowCreateModal } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
+import { WorkflowCreateModal } from '@keeco/features/authoring/agentWorkflow/components/WorkflowCreateModal';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { workflowEditorPath } from './agentRoutes';
 import {
@@ -36,9 +36,9 @@ import {
   workflowUsersById,
   type WorkflowAttentionFilter,
   type WorkflowReleaseFilter
-} from '@keeco/shared/authoring/agentWorkflow/model/workflowListPresentation';
+} from '@keeco/features/authoring/agentWorkflow/model/workflowListPresentation';
 import { ExternalWorkflowImportForm } from './workflowImport';
-import '@keeco/shared/authoring/agentWorkflow/agentWorkflowAuthoring.css';
+import '@keeco/features/authoring/agentWorkflow/agentWorkflowAuthoring.css';
 import { tenantRoute, useAdminRouteQuery } from '../../../routing';
 
 const { Text } = Typography;

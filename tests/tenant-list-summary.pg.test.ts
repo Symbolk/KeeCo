@@ -1,3 +1,4 @@
+import { PgTenantStore } from '../apps/api/src/storage/tenant-store-pg.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Fastify from 'fastify';
@@ -57,7 +58,7 @@ describePg('enterprise list projection (isolated PostgreSQL)', () => {
     let auditAllowed = true;
     const app = Fastify();
     registerTenantRoutes(app, {
-      pool,
+      store: new PgTenantStore(pool),
       resolveActor: () => ({ tenantId: '', userId: 'operator' }),
       authorize: async () => false,
       authorizePlatform: async (_, permission) => permission === 'tenant.manage' || auditAllowed

@@ -1,7 +1,0 @@
-/* Component-owned appearance for the shared/agent/OfficeSourceEditor.css host. Page CSS contains layout only. */
-.office-source-actions button,
-.office-source-pagination button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}

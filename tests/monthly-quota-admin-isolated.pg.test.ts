@@ -1,3 +1,4 @@
+import {PgMonthlyQuotaAdmin} from '../apps/api/src/storage/monthly-quota-admin-store-pg.js';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -52,8 +53,7 @@ run('monthly quota administration on an isolated real ledger', () => {
       );
       let manage = false;
       registerMonthlyQuotaAdmin(app, {
-        pool,
-        identity: null,
+        monthly:new PgMonthlyQuotaAdmin(pool),
         resolveActor: () => ({ tenantId: tenant, userId: user }),
         authorize: async (_actor, permission) => permission === 'workspace.access' || manage
       });

@@ -9,6 +9,7 @@ import {
   Monitor,
   PanelsTopLeft,
   Settings2,
+  Server,
   ChartNoAxesCombined,
   ReceiptText
 } from 'lucide-react';
@@ -20,6 +21,7 @@ export const settingsGroups = [
     label: '基础设置',
     items: [
       { id: 'general', label: '常规', href: '/settings', Icon: Settings2 },
+      { id: 'models', label: '模型', href: '/settings/models', Icon: Server },
       { id: 'companion', label: '常驻会话', href: '/settings/companion', Icon: Bot },
       { id: 'notifications', label: '通知', href: '/notifications', Icon: Bell }
     ]
@@ -45,16 +47,12 @@ export const settingsGroups = [
 ] as const;
 
 export function isSettingsManagedPath(path: string): boolean {
-  if (
-    /^\/(market|memory|knowledge)(\/|$)/.test(path) ||
-    path === '/profile/model-access' ||
-    path === '/authorizations'
-  )
-    return false;
+  if (/^\/(market|memory|knowledge)(\/|$)/.test(path) || path === '/authorizations') return false;
   return /^\/(settings|notifications|profile)(\/|$)/.test(path);
 }
 
 export function settingsSectionFor(path: string, search = '', hash = ''): string {
+  if (path === '/settings/models' || path === '/profile/model-access') return 'models';
   if (path === '/settings/companion') return 'companion';
   if (path === '/settings') {
     if (hash === '#settings-about') return 'about';
@@ -87,7 +85,8 @@ export function translatedSettingsGroups(options?: {
         .filter((item) => !(local && ['account', 'api-keys', 'token', 'billing'].includes(item.id)))
         .filter(
           (item) =>
-            !options?.native || ['general', 'devices', 'connections', 'about'].includes(item.id)
+            !options?.native ||
+            ['general', 'models', 'devices', 'connections', 'about'].includes(item.id)
         )
         .map((item) => ({ ...item, label: interfaceCopy(item.label) }))
     }))

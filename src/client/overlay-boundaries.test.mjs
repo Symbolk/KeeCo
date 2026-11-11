@@ -67,7 +67,14 @@ async function walk(dir) {
 }
 test('applications delegate all overlay sizing and layout to shared components', async () => {
   const violations = [];
-  for (const dir of ['app', 'admin', 'shared', 'components']) {
+  for (const dir of [
+    'app',
+    'admin',
+    'features',
+    'shared',
+    'components',
+    '../../packages/plugins/src/builtin/office/client'
+  ]) {
     for (const file of await walk(path.join(root, dir))) {
       const rel = path.relative(root, file);
       if (!file.endsWith('.tsx') || file.includes('.test.') || owners.has(rel)) continue;
@@ -98,7 +105,15 @@ test('applications delegate all overlay sizing and layout to shared components',
 
 test('host CSS cannot reintroduce fixed overlay geometry through a custom class', async () => {
   const files = (
-    await Promise.all(['app', 'admin', 'shared'].map((dir) => walk(path.join(root, dir))))
+    await Promise.all(
+      [
+        'app',
+        'admin',
+        'features',
+        'shared',
+        '../../packages/plugins/src/builtin/office/client'
+      ].map((dir) => walk(path.join(root, dir)))
+    )
   ).flat();
   const classes = new Set();
   for (const file of files.filter((f) => f.endsWith('.tsx') && !f.includes('.test.'))) {

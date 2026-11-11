@@ -54,7 +54,10 @@ function ScopedQueries({ children, tenantId }: { children: ReactNode; tenantId: 
 export function ManagementCredentialBoundary(props: BoundaryProps) {
   const auth = useContext(AuthContext);
   return (
-    <ManagementRequest key={JSON.stringify([auth?.user?.accountId, props.scope])} {...props} />
+    <ManagementRequest
+      key={JSON.stringify([auth?.user?.ownerId ?? auth?.user?.accountId, props.scope])}
+      {...props}
+    />
   );
 }
 
@@ -164,7 +167,15 @@ function ManagementEntry({
       live = false;
       window.removeEventListener(MANAGEMENT_SESSION_EXPIRED, load);
     };
-  }, [auth?.user?.accountId, allowed, foreground, retry, requestedTenant, verifiedTenant]);
+  }, [
+    auth?.user?.ownerId,
+    auth?.user?.accountId,
+    allowed,
+    foreground,
+    retry,
+    requestedTenant,
+    verifiedTenant
+  ]);
   const active = status?.active;
   useLayoutEffect(() => {
     verifiedTenant.current = active?.tenantId;

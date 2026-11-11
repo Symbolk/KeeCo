@@ -26,8 +26,8 @@ import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   createEventSignalEvidence,
   createHumanTaskDecisionEvidence
-} from '@keeco/shared/authoring/agentWorkflow/model/workflowRuntimeActions';
-import { buildWorkflowNodeRunDisplayLabels } from '@keeco/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/features/authoring/agentWorkflow/model/workflowRuntimeActions';
+import { buildWorkflowNodeRunDisplayLabels } from '@keeco/features/authoring/agentWorkflow/model/workflowExecutionPresentation';
 
 const { Text } = Typography;
 

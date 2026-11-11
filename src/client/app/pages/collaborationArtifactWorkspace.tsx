@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { downloadAgentAttachment, mattersApi } from '@keeco/shared/api';
 import type { CollaborationMatterContextItem } from '@keeco/shared/api';
-import { useOfficePreview } from '@keeco/shared/agent';
+import { useOfficePreview } from '@keeco/plugins/builtin/office/client';
 import { downloadArtifactContent, isOfficeDocumentArtifact } from './collaborationArtifactModel';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import type { VisibleCollaborator } from './collaborationSideRail';

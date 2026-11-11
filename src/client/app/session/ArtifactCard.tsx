@@ -15,7 +15,11 @@ import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import { Dropdown } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { OpenSessionArtifact } from './useOpenSessionArtifact';
-import { artifactImageType, artifactKind, artifactTypeLabel } from './artifactPayload';
+import {
+  artifactImageType,
+  artifactKind,
+  artifactTypeLabel
+} from '../../shared/domain/artifactPayload';
 import { ArtifactIcon, useResourceDescription, useResourceObjectUrl } from './ArtifactPreview';
 import type { SessionItemView } from './types';
 

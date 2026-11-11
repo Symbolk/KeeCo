@@ -5,7 +5,7 @@ import { Alert, Button, Input, Modal, copyTextToClipboard } from '@keeco/compone
 import { Copy, ExternalLink } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { ConnectionBrowserButton } from '../../shared/connections/ConnectionBrowserButton';
+import { ConnectionBrowserButton } from '../../features/connections/ConnectionBrowserButton';
 import './DeviceAuthorization.css';
 
 type Pending = { userCode: string; expiresAt: string; verificationUrl: string };

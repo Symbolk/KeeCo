@@ -2,17 +2,9 @@ import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIc
 import { apiQuery } from '@keeco/shared/api';
 import { ApplicationIcon } from './applications';
 
-export type FileEntry = {
-  id: string;
-  name: string;
-  kind: 'folder' | 'document' | 'attachment';
-  mediaType: string;
-  sizeBytes?: number;
-  version: number | null;
-  updatedAt?: string;
-  preview?: string;
-  parentId?: string | null;
-};
+import type { FileEntry } from '@keeco/shared/api/types/files';
+export type { FileEntry } from '@keeco/shared/api/types/files';
+
 export type FileList = {
   directoriesReady: boolean;
   access?: { manage: boolean; commands?: boolean };

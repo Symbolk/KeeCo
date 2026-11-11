@@ -1,8 +1,8 @@
-import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
-import { useOfficePreview } from '../../shared/agent/OfficePreview';
-import { OfficePreviewDock } from '../../shared/agent/OfficePreview';
+import { DocumentNavigationGuard } from '@keeco/plugins/builtin/office/client/DocumentNavigationGuard';
+import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { OfficePreviewDock } from '@keeco/plugins/builtin/office/client/OfficePreview';
 import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
-import type { OfficePreviewResize } from '../../shared/agent/OfficePreview';
+import type { OfficePreviewResize } from '@keeco/plugins/builtin/office/client/OfficePreview';
 
 export function SessionDocumentPane({
   resize,
@@ -15,7 +15,7 @@ export function SessionDocumentPane({
   editable: boolean;
   actionsContainer?: HTMLElement | null;
   canLeaveWorkspace?: () => boolean | Promise<boolean>;
-  files?: import('../../shared/agent/OfficePreview').PreviewFile[];
+  files?: import('@keeco/plugins/builtin/office/client/OfficePreview').PreviewFile[];
 }) {
   const office = useOfficePreview();
   const sync = useDocumentCollaborationSync();

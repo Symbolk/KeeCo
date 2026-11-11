@@ -6,7 +6,7 @@ import type { CollaborationReferenceItem } from './collaborationSideItems';
 import { CollaborationArtifactExplorer } from './collaborationArtifactExplorer';
 import { downloadAgentAttachment } from '@keeco/shared/api';
 import { invokeOffice } from '../../shared/api/office';
-import { OfficePreviewDock, OfficePreviewProvider } from '@keeco/shared/agent';
+import { OfficePreviewDock, OfficePreviewProvider } from '@keeco/plugins/builtin/office/client';
 import type { CollaborationArtifact } from './collaborationArtifactView';
 import { resourceArtifact } from './collaborationResourceModel';
 import { savedResource } from './collaborationResourceTestFixture';

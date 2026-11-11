@@ -1,0 +1,93 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button } from '@keeco/components/basic';
+import { Bold, ChevronDown, Italic, Strikethrough, Underline } from 'lucide-react';
+import type { XlsxCellFormat } from '@keeco/shared/api/office';
+import { OfficePendingCommand } from './OfficeToolbarChrome';
+import { OfficeToolbarPopover } from './OfficeToolbarPopover';
+
+export function OfficeSheetFontTools({
+  format,
+  disabled,
+  onChange
+}: {
+  format: XlsxCellFormat;
+  disabled: boolean;
+  onChange: (change: XlsxCellFormat) => void;
+}) {
+  useInterfaceLanguage();
+  return (
+    <span className="office-sheet-split-command">
+      <Button
+        type="text"
+        size="small"
+        aria-label={interfaceCopy('单元格加粗')}
+        title={interfaceCopy('加粗')}
+        aria-pressed={Boolean(format.bold)}
+        disabled={disabled}
+        onClick={() => onChange({ bold: !format.bold })}
+      >
+        <Bold size={14} aria-hidden />
+      </Button>
+      <OfficeToolbarPopover
+        placement="bottomLeft"
+        trigger={(open) => (
+          <Button
+            type="text"
+            size="small"
+            className="office-sheet-split-arrow"
+            aria-label={interfaceCopy('更多单元格字体格式')}
+            title={interfaceCopy('更多字体格式')}
+            aria-expanded={open}
+          >
+            <ChevronDown size={10} aria-hidden />
+          </Button>
+        )}
+      >
+        <div
+          className="office-sheet-font-options"
+          role="group"
+          aria-label={interfaceCopy('单元格字体格式')}
+        >
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('字体选项：加粗')}
+            title={interfaceCopy('加粗')}
+            aria-pressed={Boolean(format.bold)}
+            disabled={disabled}
+            onClick={() => onChange({ bold: !format.bold })}
+          >
+            <Bold size={14} aria-hidden />
+          </Button>
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('单元格斜体')}
+            title={interfaceCopy('倾斜')}
+            aria-pressed={Boolean(format.italic)}
+            disabled={disabled}
+            onClick={() => onChange({ italic: !format.italic })}
+          >
+            <Italic size={14} aria-hidden />
+          </Button>
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('单元格下划线')}
+            title={interfaceCopy('下划线')}
+            aria-pressed={Boolean(format.underline)}
+            disabled={disabled}
+            onClick={() => onChange({ underline: !format.underline })}
+          >
+            <Underline size={14} aria-hidden />
+          </Button>
+          <OfficePendingCommand
+            label={interfaceCopy('单元格删除线')}
+            icon={Strikethrough}
+            compact
+          />
+        </div>
+      </OfficeToolbarPopover>
+    </span>
+  );
+}

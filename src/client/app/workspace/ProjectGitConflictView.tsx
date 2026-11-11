@@ -5,7 +5,7 @@ import { Checkbox, Tabs } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import CodeEditor from '@keeco/components/advanced/CodeEditor';
 import { Check, FilePenLine, RefreshCw } from 'lucide-react';
-import { officeCodeLanguage } from '../../shared/agent/OfficeCodeEditor';
+import { officeCodeLanguage } from '@keeco/plugins/builtin/office/client/OfficeCodeEditor';
 import { getProjectGitConflict, resolveProjectGitConflict } from '../session/projectApi';
 import { useProjectOpen } from './FileOpenContext';
 import './ProjectGitConflictView.css';

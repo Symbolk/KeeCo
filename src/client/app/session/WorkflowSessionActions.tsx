@@ -3,12 +3,12 @@ import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect } from 'react';
 import { useRuntimeExecution, useRuntimeExecutionObservation } from '@keeco/shared/hooks';
-import { WorkflowPendingActions } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowPendingActions';
+import { WorkflowPendingActions } from '@keeco/features/authoring/agentWorkflow/components/WorkflowPendingActions';
 import {
   buildWorkflowNodeRunDisplayLabels,
   workflowExecutionStatusPresentation,
   workflowNodeRuntimePresentation
-} from '@keeco/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/features/authoring/agentWorkflow/model/workflowExecutionPresentation';
 import type { SessionViewState } from './sessionReducer';
 
 const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'dead_letter']);

@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { appStoreApi } from '@keeco/shared/api/appStore';
-import { beginConnectionAttempt } from '../../shared/connections/connectionAttempt';
-vi.mock('../../shared/connections/connectionAttempt', async (original) => ({
+import { beginConnectionAttempt } from '../../features/connections/connectionAttempt';
+vi.mock('../../features/connections/connectionAttempt', async (original) => ({
   ...(await original<object>()),
   beginConnectionAttempt: vi.fn()
 }));

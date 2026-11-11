@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
+import type { ResolvedExperienceSurface } from '@keeco/features/agent';
 
 import { WorkspaceAuthorizedStream } from './WorkspaceAuthorizedStream';
 

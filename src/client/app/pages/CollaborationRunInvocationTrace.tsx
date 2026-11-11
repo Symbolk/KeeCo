@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import type { CollaborationRunActivityView, CollaborationRunView } from '@keeco/shared/api';
-import { useOfficePreview } from '@keeco/shared/agent';
+import { useOfficePreview } from '@keeco/plugins/builtin/office/client';
 import {
   buildCollaborationProcessStream,
   collectKnownArtifacts,
@@ -36,7 +36,7 @@ import { OfficeGenerationActivity } from './OfficeGenerationActivity';
 import {
   officeGenerationReceipt,
   officeGenerationReference
-} from '@keeco/shared/agent/officeGeneration';
+} from '@keeco/plugins/builtin/office/client/officeGeneration';
 
 type GenerationActivity = {
   documentId: string;

@@ -2,10 +2,9 @@ import { enterpriseAuthoringOperation, workflowManagementOperation } from '@keec
 export { agentManagementOperation } from '@keeco/contracts';
 import {
   ManagementSessionError,
-  type AccountIdentityService,
-  type IdentityService,
   type ManagementScope,
   type ManagementSessionService,
+  type ManagementPrincipal,
   type OperationProfile
 } from '@keeco/identity';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -71,20 +70,16 @@ export function managementCookieName(request: FastifyRequest, accountCookie: str
 }
 
 /** No endpoint accepts a caller's role or productSurface as authentication. */
-export function registerManagementCredentials(
+export function registerManagementCredentials<A>(
   app: FastifyInstance,
   options: {
-    accounts: AccountIdentityService;
-    identity: IdentityService;
-    service: ManagementSessionService;
+    resolvePrincipal: (request: FastifyRequest) => Promise<ManagementPrincipal<A> | null>;
+    applyScope: (request: FastifyRequest, scope: ManagementScope) => Promise<boolean>;
+    service: ManagementSessionService<A>;
     cookie: { name: string; secure: boolean };
   }
 ) {
-  const { accounts, identity, service, cookie } = options;
-  const principal = async (request: FastifyRequest) => {
-    const token = readSessionToken(request.headers.cookie, cookie.name);
-    return token ? accounts.resolve(token) : null;
-  };
+  const { service, cookie, resolvePrincipal: principal } = options;
   app.addHook('onRequest', (request, reply, done) => {
     const context: { scope: ManagementScope | null } = { scope: null };
     managementRequestContext.run(context, () => {
@@ -99,6 +94,7 @@ export function registerManagementCredentials(
         if (
           request.headers['x-keeco-credential-audience'] === 'management' &&
           (managementOperation(path) ||
+            path.startsWith('/api/v1/system/') ||
             ((/^\/api\/v1\/app-store(?:\/|$)/.test(path) ||
               enterpriseAuthoringOperation(path) ||
               skillManagementOperation(path, request.method) ||
@@ -221,9 +217,8 @@ export function registerManagementCredentials(
   });
   app.addHook('preHandler', async (request, reply) => {
     const scope = managementRequestContext.getStore()?.scope;
-    if (!scope || !request.sessionPrincipal) return;
-    const user = await identity.userById(scope.userId);
-    if (!user || user.status !== 'active' || user.tenantId !== scope.tenantId)
+    if (!scope) return;
+    if (!(await options.applyScope(request, scope)))
       return reply
         .code(403)
         .send({ error: { code: 'management_denied', message: '管理授权已失效。' } });
@@ -242,7 +237,6 @@ export function registerManagementCredentials(
       return reply
         .code(403)
         .send({ error: { code: 'management_scope_mismatch', message: '管理范围不匹配。' } });
-    request.sessionPrincipal = { ...request.sessionPrincipal, user };
   });
 
   const endpoint = '/api/v1/auth/management-session';

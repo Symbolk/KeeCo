@@ -7,9 +7,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentLifecycleApi, createClientIdempotencyKey } from '@keeco/shared/api';
 import { useCreateAgent, useStartAgentConstruction } from '@keeco/shared/hooks';
 import { ProPageContainer } from '@keeco/components/advanced';
-import { buildAgentKey } from '@keeco/shared/authoring/agentWorkflow/authoringIdentity';
+import { buildAgentKey } from '@keeco/features/authoring/agentWorkflow/authoringIdentity';
 import { agentImportStudioPath, agentLibraryPath, agentStudioPath } from './agentRoutes';
-import { createInitialAgentSpec } from '@keeco/shared/authoring/agentWorkflow/model/agentDraftFactory';
+import { createInitialAgentSpec } from '@keeco/features/authoring/agentWorkflow/model/agentDraftFactory';
 import './agentImportStudio.css';
 import { useAdminRouteQuery } from '../../../routing';
 

@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   office: {} as { officeDocumentId?: string; officeFile?: { documentId: string } },
   saveNow: vi.fn(async () => {})
 }));
-vi.mock('../../shared/agent/OfficePreview', () => ({
+vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
   useOfficePreview: () => state.office,
   OfficePreviewDock: () => null
 }));

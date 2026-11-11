@@ -1,3 +1,4 @@
+import { PgAdminAuditStore } from '../apps/api/src/storage/admin-audit-store-pg.js';
 import Fastify from 'fastify';
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
@@ -9,7 +10,7 @@ function fixture({ actor = true, tenant = false, platform = false } = {}) {
   const authorize = vi.fn().mockResolvedValue(tenant);
   const authorizePlatform = vi.fn().mockResolvedValue(platform);
   registerAdminAuditRoutes(app, {
-    pool: { query } as unknown as Pool,
+    store: new PgAdminAuditStore({ query } as unknown as Pool),
     resolveActor: () => (actor ? { tenantId: 'tenant-a', userId: 'user-a' } : null),
     authorize,
     authorizePlatform
@@ -128,7 +129,7 @@ it.skipIf(!databaseConfig)(
           );
       }
       registerAdminAuditRoutes(app, {
-        pool,
+        store: new PgAdminAuditStore(pool),
         resolveActor: () => ({ tenantId: 'tenant-a', userId: 'actor' }),
         authorize: async () => true,
         authorizePlatform: async () => true

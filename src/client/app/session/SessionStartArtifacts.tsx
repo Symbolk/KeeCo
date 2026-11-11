@@ -10,7 +10,11 @@ import {
   FileType,
   ArrowUpRight
 } from 'lucide-react';
-import { artifactKind, artifactTypeLabel, isOlderArtifactVersion } from './artifactPayload';
+import {
+  artifactKind,
+  artifactTypeLabel,
+  isOlderArtifactVersion
+} from '../../shared/domain/artifactPayload';
 import type { SessionResourceDescription } from './sessionApi';
 import type { SessionItemView } from './types';
 

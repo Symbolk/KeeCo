@@ -6,7 +6,7 @@ import type {
   AgentExecutionView,
   ExecutionPluginCatalogView
 } from '@keeco/shared/api';
-import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
+import type { ResolvedExperienceSurface } from '@keeco/features/agent';
 
 const succeededExecution: AgentExecutionView = {
   id: 'execution-1',

@@ -1,6 +1,6 @@
 import { Modal } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { GenericConnectionDialog } from '../../shared/connections/GenericConnectionDialog';
+import { GenericConnectionDialog } from '../../features/connections/GenericConnectionDialog';
 import type { ConnectionIndexView } from '@keeco/contracts';
 
 // Installation binds an identity; business scopes require their own explicit grant.

@@ -1,7 +1,7 @@
 import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import { z, type ZodType } from 'zod';
-import type { Pool } from 'pg';
+import type { ModelGraphStore } from './storage/model-graph-store.js';
 import { KNOWN_PROTOCOLS, LANGUAGE_PROTOCOLS, CHAT_COMPAT_PROTOCOLS } from '@keeco/model-adapters';
 import type {
   CatalogActor,
@@ -67,7 +67,7 @@ const graphBody = z
 
 export interface ModelCatalogRouteOptions {
   service: ModelCatalogService;
-  graphPool?: Pool;
+  graphs?: ModelGraphStore;
   sourceAuthor?: (
     request: FastifyRequest,
     actor: CatalogActor
@@ -603,8 +603,8 @@ export function registerModelCatalogRoutes(
 
   // ---- /api/v1/models (tenant admin, platform catalog) ----
 
-  if (options.graphPool) {
-    const pool = options.graphPool;
+  if (options.graphs) {
+    const graphs = options.graphs;
     const readGraph =
       (self: boolean): RouteHandlerMethod =>
       async (request, reply) => {
@@ -616,12 +616,7 @@ export function registerModelCatalogRoutes(
           const model = self
             ? await service.getAvailableModel(who, id)
             : await service.getModel({ ...who, managementScope: 'platform' }, id);
-          const row = (
-            await pool.query(
-              'SELECT protocol_route_graph AS graph FROM models WHERE id = $1 AND tenant_id = $2 AND NOT deleted',
-              [model.id, model.tenantId]
-            )
-          ).rows[0];
+          const row = await graphs.get(model.tenantId, model.id);
           if (!row) throw new CatalogError('modelhub_not_found', 404, 'Model not found');
           return row.graph ?? { modelId: model.id, protocols: [], edges: [] };
         });
@@ -638,11 +633,8 @@ export function registerModelCatalogRoutes(
       if (graph.modelId !== id) return invalidBody(request, reply);
       return handle(request, reply, async () => {
         const model = await service.getModel({ ...who, managementScope: 'platform' }, id);
-        const result = await pool.query(
-          'UPDATE models SET protocol_route_graph = $3::jsonb WHERE id = $1 AND tenant_id = $2 AND owner_user_id IS NULL AND NOT deleted',
-          [model.id, who.tenantId, JSON.stringify(graph)]
-        );
-        if (!result.rowCount) throw new CatalogError('modelhub_not_found', 404, 'Model not found');
+        if (!(await graphs.set(who.tenantId, model.id, graph)))
+          throw new CatalogError('modelhub_not_found', 404, 'Model not found');
         return graph;
       });
     });

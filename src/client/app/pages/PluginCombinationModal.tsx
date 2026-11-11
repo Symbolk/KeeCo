@@ -20,7 +20,7 @@ import type {
 import { useSessionPluginCatalog } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { PluginContractFilter, pluginContractSearchText } from '@keeco/shared/pluginPresentation';
+import { PluginContractFilter, pluginContractSearchText } from '@keeco/features/plugins';
 import {
   Ban,
   Check,

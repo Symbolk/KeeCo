@@ -43,7 +43,7 @@ const addressLabel = (value: string) => {
     return '地址无效';
   }
 };
-export function PersonalModelSettings() {
+export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'default' | 'services' }) {
   const { user } = useAuth();
   const available = useSelfExecutionModels({
     scopeKey: authSubjectId(user),
@@ -97,7 +97,7 @@ export function PersonalModelSettings() {
   };
   return (
     <div className="personal-model-settings">
-      {defaults.isError && (
+      {view !== 'services' && defaults.isError && (
         <Alert
           type="error"
           title={interfaceCopy('默认模型读取失败')}
@@ -222,99 +222,106 @@ export function PersonalModelSettings() {
         </>
       ) : (
         <>
-          <div className="personal-model-default-row">
-            <div>
-              <span>{interfaceCopy('会话默认模型')}</span>
-              <strong>
-                {defaults.isError
-                  ? interfaceCopy('读取失败')
-                  : defaults.isPending
-                    ? interfaceCopy('正在读取')
-                    : defaults.data?.displayName || interfaceCopy('尚未选择')}
-                {(defaults.data?.effectiveModelId ||
-                  (defaults.data?.defaultModelId && defaults.data.defaultModelId !== 'auto')) &&
-                !defaults.data?.available
-                  ? ` · ${interfaceCopy('暂不可用')}`
-                  : ''}
-              </strong>
-              {defaults.data?.available && (
-                <span>{interfaceCopy(modelSourceLabel(defaults.data.modelAccessSource))}</span>
-              )}
+          {view !== 'services' && (
+            <div className="personal-model-default-row">
+              <div>
+                <span>{interfaceCopy('会话默认模型')}</span>
+                <strong>
+                  {defaults.isError
+                    ? interfaceCopy('读取失败')
+                    : defaults.isPending
+                      ? interfaceCopy('正在读取')
+                      : defaults.data?.displayName || interfaceCopy('尚未选择')}
+                  {(defaults.data?.effectiveModelId ||
+                    (defaults.data?.defaultModelId && defaults.data.defaultModelId !== 'auto')) &&
+                  !defaults.data?.available
+                    ? ` · ${interfaceCopy('暂不可用')}`
+                    : ''}
+                </strong>
+                {defaults.data?.available && (
+                  <span>{interfaceCopy(modelSourceLabel(defaults.data.modelAccessSource))}</span>
+                )}
+              </div>
+              <Button type="text" onClick={openDefault}>
+                {interfaceCopy('更换')}
+              </Button>
             </div>
-            <Button type="text" onClick={openDefault}>
-              {interfaceCopy('更换')}
-            </Button>
-          </div>
-          <div className="personal-model-toolbar personal-model-source-actions">
-            {(services.length > 0 || (available.data?.length ?? 0) > 0) && (
-              <UnifiedSearchInput
-                type="search"
-                aria-label={interfaceCopy('搜索模型或服务')}
-                placeholder={interfaceCopy('搜索模型或服务')}
-                value={search}
-                onChange={(event) => setSearch(event)}
-                allowClear
-              />
-            )}
-            <Button type="primary" icon={<Plus size={16} />} onClick={() => setAdding({})}>
-              {interfaceCopy('连接服务')}
-            </Button>
-          </div>
-          <AuthorizedModelSources
-            models={available.data ?? []}
-            pending={available.isPending}
-            failed={available.isError}
-            search={search}
-            retry={() => void available.refetch()}
-            choose={(model) =>
-              setChoosing({
-                modelId: model.modelId.startsWith('connected/')
-                  ? model.modelId
-                  : model.modelCatalogId || model.id || model.modelId
-              })
-            }
-          />
-          <div className="personal-model-toolbar">
-            <h2>{interfaceCopy('自行连接')}</h2>
-          </div>
-          {providers.isError ? (
-            <Alert
-              type="error"
-              title={interfaceCopy('模型服务读取失败')}
-              action={
-                <Button type="text" onClick={() => void providers.refetch()}>
-                  {interfaceCopy('重试')}
+          )}
+          {view !== 'default' && (
+            <>
+              <div className="personal-model-toolbar personal-model-source-actions">
+                {(services.length > 0 || (available.data?.length ?? 0) > 0) && (
+                  <UnifiedSearchInput
+                    type="search"
+                    aria-label={interfaceCopy('搜索模型或服务')}
+                    placeholder={interfaceCopy('搜索模型或服务')}
+                    value={search}
+                    onChange={(event) => setSearch(event)}
+                    allowClear
+                  />
+                )}
+                <Button type="primary" icon={<Plus size={16} />} onClick={() => setAdding({})}>
+                  {interfaceCopy('连接服务')}
                 </Button>
-              }
-            />
-          ) : providers.isPending ? (
-            <Spin />
-          ) : (
-            <ul className="personal-model-list">
-              {filteredServices.map((service) => (
-                <li key={service.id}>
-                  <Button
-                    className="personal-model-service-row"
-                    onClick={() => setSelectedId(service.id)}
-                  >
-                    <Server size={21} aria-hidden />
-                    <span className="personal-model-row-copy">
-                      <strong>{service.name}</strong>
-                      <span>{addressLabel(service.baseUrl)}</span>
-                    </span>
-                    <span className="personal-model-status">
-                      {interfaceCopy(serviceState(service))}
-                    </span>
-                    <ChevronRight size={16} aria-hidden />
-                  </Button>
-                </li>
-              ))}
-              {!filteredServices.length && (
-                <li className="personal-model-no-models">
-                  {interfaceCopy(services.length ? '没有匹配的服务' : '尚未连接服务')}
-                </li>
+              </div>
+              <AuthorizedModelSources
+                compact={view === 'services'}
+                models={available.data ?? []}
+                pending={available.isPending}
+                failed={available.isError}
+                search={search}
+                retry={() => void available.refetch()}
+                choose={(model) =>
+                  setChoosing({
+                    modelId: model.modelId.startsWith('connected/')
+                      ? model.modelId
+                      : model.modelCatalogId || model.id || model.modelId
+                  })
+                }
+              />
+              <div className="personal-model-toolbar">
+                <h2>{interfaceCopy('自行连接')}</h2>
+              </div>
+              {providers.isError ? (
+                <Alert
+                  type="error"
+                  title={interfaceCopy('模型服务读取失败')}
+                  action={
+                    <Button type="text" onClick={() => void providers.refetch()}>
+                      {interfaceCopy('重试')}
+                    </Button>
+                  }
+                />
+              ) : providers.isPending ? (
+                <Spin />
+              ) : (
+                <ul className="personal-model-list">
+                  {filteredServices.map((service) => (
+                    <li key={service.id}>
+                      <Button
+                        className="personal-model-service-row"
+                        onClick={() => setSelectedId(service.id)}
+                      >
+                        <Server size={21} aria-hidden />
+                        <span className="personal-model-row-copy">
+                          <strong>{service.name}</strong>
+                          <span>{addressLabel(service.baseUrl)}</span>
+                        </span>
+                        <span className="personal-model-status">
+                          {interfaceCopy(serviceState(service))}
+                        </span>
+                        <ChevronRight size={16} aria-hidden />
+                      </Button>
+                    </li>
+                  ))}
+                  {!filteredServices.length && (
+                    <li className="personal-model-no-models">
+                      {interfaceCopy(services.length ? '没有匹配的服务' : '尚未连接服务')}
+                    </li>
+                  )}
+                </ul>
               )}
-            </ul>
+            </>
           )}
         </>
       )}
@@ -362,6 +369,7 @@ const modelSourceLabel = (source?: import('@keeco/contracts').ModelAccessSource)
         : '来源未确认';
 
 function AuthorizedModelSources({
+  compact = false,
   models,
   pending,
   failed,
@@ -369,6 +377,7 @@ function AuthorizedModelSources({
   retry,
   choose
 }: {
+  compact?: boolean;
   models: AuthorizedModel[];
   pending: boolean;
   failed: boolean;
@@ -401,24 +410,14 @@ function AuthorizedModelSources({
             value?.toLowerCase().includes(search.trim().toLowerCase())
           )
         );
-        return (
-          <section
-            key={source}
-            aria-label={interfaceCopy(
-              source === 'unknown'
-                ? '来源未确认'
-                : modelSourceLabel(source as import('@keeco/contracts').ModelAccessSource)
-            )}
-          >
-            <div className="personal-model-toolbar">
-              <h2>
-                {interfaceCopy(
-                  source === 'unknown'
-                    ? '来源未确认'
-                    : modelSourceLabel(source as import('@keeco/contracts').ModelAccessSource)
-                )}
-              </h2>
-            </div>
+        if (compact && !pending && !failed && !owned.length) return null;
+        const title = interfaceCopy(
+          source === 'unknown'
+            ? '来源未确认'
+            : modelSourceLabel(source as import('@keeco/contracts').ModelAccessSource)
+        );
+        const content = (
+          <>
             {pending ? (
               <Spin />
             ) : (
@@ -441,6 +440,26 @@ function AuthorizedModelSources({
                 )}
               </ul>
             )}
+          </>
+        );
+        return compact ? (
+          <details
+            key={`${source}:${search.trim()}`}
+            className="personal-model-source-group"
+            open={search.trim() ? true : undefined}
+          >
+            <summary>
+              <span>{title}</span>
+              <span>{owned.length}</span>
+            </summary>
+            {content}
+          </details>
+        ) : (
+          <section key={source} aria-label={title}>
+            <div className="personal-model-toolbar">
+              <h2>{title}</h2>
+            </div>
+            {content}
           </section>
         );
       })}

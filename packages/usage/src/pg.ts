@@ -1,10 +1,11 @@
+import { receiptAmount, resolveReceiptAttribution, validateReservedReceipt } from './receipt.js';
 import type { Pool } from 'pg';
 import { PgNonModelUsageLedger } from './nonmodel-pg.js';
 import type { UsageStore } from './port.js';
 import { summarize } from './memory.js';
 import type { UsageEventInput, UsageEventRecord, UsageRange, UsageTotals } from './types.js';
-import { decimalToPicos, formatPicos } from './money.js';
-import { MonthlyBudgetService, MonthlyBudgetError } from './monthly-budget.js';
+import { formatPicos } from './money.js';
+import { MonthlyBudgetService } from './monthly-budget.js';
 import { PgMonthlyReconciliation } from './reconciliation.js';
 
 interface Row {
@@ -95,12 +96,7 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
   }
 
   async record(input: UsageEventInput): Promise<{ outcome: 'recorded' | 'duplicate' }> {
-    const amount =
-      input.costDecimal != null
-        ? decimalToPicos(input.costDecimal)
-        : input.costMicros != null
-          ? input.costMicros * 1_000_000n
-          : null;
+    const amount = receiptAmount(input);
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -122,13 +118,13 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
         )
       ).rows[0];
       const accountId = reservation?.account_id ?? subject?.account_id ?? null;
-      let fundingKind =
+      const initialFundingKind =
         reservation?.funding_kind ??
         (subject ? (subject.kind === 'personal' ? 'account' : 'enterprise') : null);
-      let fundingOwnerId =
+      const initialFundingOwnerId =
         reservation?.funding_owner_id ??
         (subject ? (subject.kind === 'personal' ? subject.account_id : input.tenantId) : null);
-      const billingMode = reservation ? 'platform' : (input.billingMode ?? 'legacy');
+      let directProviderBelongsToSubject = false;
       if (input.billingMode === 'provider-direct') {
         const provider = (
           await client.query(
@@ -138,18 +134,20 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
             [input.providerId ?? null, input.tenantId]
           )
         ).rows[0];
-        if (reservation || amount !== null || !provider || provider.account_id !== accountId)
-          throw new MonthlyBudgetError('billing_source_conflict', 409);
-        fundingKind = 'account';
-        fundingOwnerId = accountId;
+        directProviderBelongsToSubject = !!provider && provider.account_id === accountId;
       }
-      if (
-        (input.accountId != null && input.accountId !== accountId) ||
-        (input.fundingSource != null &&
-          (input.fundingSource.kind !== fundingKind ||
-            input.fundingSource.ownerId !== fundingOwnerId))
-      )
-        throw new MonthlyBudgetError('billing_receipt_identity_conflict', 409);
+      const attribution = resolveReceiptAttribution(input, {
+        reserved: !!reservation,
+        accountId,
+        fundingSource:
+          initialFundingKind && initialFundingOwnerId
+            ? { kind: initialFundingKind, ownerId: initialFundingOwnerId }
+            : null,
+        directProviderBelongsToSubject
+      });
+      const fundingKind = attribution.fundingSource?.kind ?? null;
+      const fundingOwnerId = attribution.fundingSource?.ownerId ?? null;
+      const billingMode = attribution.billingMode;
       if (reservation) {
         const previous = (
           await client.query<Row>(
@@ -158,24 +156,8 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
           )
         ).rows[0];
         if (previous) {
-          const sameIdentity =
-            previous.subject_user_id === (input.subjectUserId ?? null) &&
-            previous.model_catalog_id === (input.modelCatalogId ?? null) &&
-            previous.model_id === input.modelId &&
-            previous.route_id === (input.routeId ?? null) &&
-            previous.provider_id === (input.providerId ?? null) &&
-            previous.protocol === input.protocol;
-          if (!sameIdentity) throw new MonthlyBudgetError('billing_receipt_identity_conflict', 409);
+          validateReservedReceipt(input, toRecord(previous));
           if (previous.cost_decimal !== null) {
-            if (
-              amount !== null &&
-              (decimalToPicos(previous.cost_decimal) !== amount ||
-                previous.currency !== input.currency ||
-                previous.total_tokens !== input.usage.totalTokens ||
-                previous.prompt_tokens !== input.usage.promptTokens ||
-                previous.completion_tokens !== input.usage.completionTokens)
-            )
-              throw new MonthlyBudgetError('billing_receipt_conflict', 409);
             await this.monthlyBudget.settleReceiptInTransaction(client, {
               tenantId: input.tenantId,
               requestId: input.requestId,

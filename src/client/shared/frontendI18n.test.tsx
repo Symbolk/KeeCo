@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NodeCatalog } from './authoring/agentWorkflow/components/NodeCatalog';
+import { NodeCatalog } from '../features/authoring/agentWorkflow/components/NodeCatalog';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
@@ -8,10 +8,13 @@ import en from './locales/interface-en-US.json';
 import zh from './locales/interface-zh-CN.json';
 import { AgentInputComposer } from '../components/advanced/AgentInputComposer';
 import { ComposerCommandCatalog } from '../components/advanced/ComposerCommandCatalog';
-import { OfficeWordPageSettings } from './agent/OfficeWordPageSettings';
-import { OfficeToolbarTabs } from './agent/OfficeToolbarChrome';
-import { OfficeWordSettingsDialog } from './agent/OfficeWordSettingsDialog';
-import { officeSheetFormulaItems, officeSheetInsertItems } from './agent/officeSheetMenus';
+import { OfficeWordPageSettings } from '@keeco/plugins/builtin/office/client/OfficeWordPageSettings';
+import { OfficeToolbarTabs } from '@keeco/plugins/builtin/office/client/OfficeToolbarChrome';
+import { OfficeWordSettingsDialog } from '@keeco/plugins/builtin/office/client/OfficeWordSettingsDialog';
+import {
+  officeSheetFormulaItems,
+  officeSheetInsertItems
+} from '@keeco/plugins/builtin/office/client/officeSheetMenus';
 import { workspaceTabLabel } from '../app/workspace/workspaceTabLabel';
 import type { SessionTab } from '../app/workspace/useWorkspaceTabs';
 import { applicationCatalog } from './applications/catalog';

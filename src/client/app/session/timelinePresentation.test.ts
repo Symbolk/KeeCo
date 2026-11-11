@@ -634,7 +634,7 @@ describe('turn grouping', () => {
     expect(turn.process).toMatchObject({ duration: '12 秒' });
     expect(ids(turn.process?.entries)).toEqual(['reply', 'tool']);
   });
-  it('retains both model attempts and the intervening tool with their public message', () => {
+  it('hides completed model calls while preserving messages, tools and unresolved failures', () => {
     const turn = onlyTurn(
       presentationEntries(
         state([
@@ -656,7 +656,7 @@ describe('turn grouping', () => {
         ])
       )
     );
-    expect(ids(turn.process?.entries)).toEqual(['model', 'reply', 'tool', 'orphan']);
+    expect(ids(turn.process?.entries)).toEqual(['reply', 'tool', 'orphan']);
     expect(turn.answer).toBeUndefined();
     expect(ids(turn.notices)).toEqual(['run:r1']);
   });

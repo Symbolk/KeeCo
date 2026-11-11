@@ -706,7 +706,7 @@
       "shadow": 2,
       "legacy-alias": 13
     },
-    "src/client/app/workspace/FileVisualPreview.css": {
+    "src/client/components/advanced/resourceDocument/FileVisualPreview.css": {
       "color": 5,
       "legacy-alias": 3
     },
@@ -1201,7 +1201,7 @@
       "shadow": 1,
       "legacy-alias": 22
     },
-    "src/client/shared/agent/AgentMessageContent.css": {
+    "src/client/features/agent/AgentMessageContent.css": {
       "color": 14,
       "font-size": 3,
       "font-weight": 6,
@@ -1209,37 +1209,37 @@
       "shadow": 2,
       "legacy-alias": 14
     },
-    "src/client/shared/agent/AgentWorkspace.css": {
+    "src/client/features/agent/AgentWorkspace.css": {
       "color": 18,
       "radius": 2,
       "shadow": 4,
       "legacy-alias": 4
     },
-    "src/client/shared/agent/AskHumanHelpCard.css": {
+    "src/client/features/agent/AskHumanHelpCard.css": {
       "color": 12,
       "font-weight": 2,
       "legacy-alias": 12
     },
-    "src/client/shared/agent/MessageFileCard.css": {
+    "src/client/features/agent/MessageFileCard.css": {
       "color": 32,
       "font-size": 2,
       "radius": 3,
       "shadow": 1,
       "legacy-alias": 29
     },
-    "src/client/shared/agent/MessageFileGroup.css": {
+    "src/client/features/agent/MessageFileGroup.css": {
       "color": 22,
       "radius": 2,
       "legacy-alias": 21
     },
-    "src/client/shared/agent/MessageSurface.css": {
+    "src/client/features/agent/MessageSurface.css": {
       "legacy-alias": 17
     },
-    "src/client/shared/agent/OfficeDocumentHistory.css": {
+    "packages/plugins/src/builtin/office/client/OfficeDocumentHistory.css": {
       "color": 4,
       "legacy-alias": 4
     },
-    "src/client/shared/agent/OfficeEditor.css": {
+    "packages/plugins/src/builtin/office/client/OfficeEditor.css": {
       "color": 183,
       "font-size": 33,
       "font-weight": 5,
@@ -1247,20 +1247,20 @@
       "shadow": 14,
       "legacy-alias": 112
     },
-    "src/client/shared/agent/OfficeGenerationProgress.css": {
+    "packages/plugins/src/builtin/office/client/OfficeGenerationProgress.css": {
       "color": 20,
       "font-size": 3,
       "radius": 2,
       "important": 1,
       "legacy-alias": 1
     },
-    "src/client/shared/agent/OfficePptEditor.tsx": {
+    "packages/plugins/src/builtin/office/client/OfficePptEditor.tsx": {
       "color": 4
     },
-    "src/client/shared/agent/OfficePptRibbonPanels.tsx": {
+    "packages/plugins/src/builtin/office/client/OfficePptRibbonPanels.tsx": {
       "color": 32
     },
-    "src/client/shared/agent/OfficePreview.css": {
+    "packages/plugins/src/builtin/office/client/OfficePreview.css": {
       "color": 67,
       "font-size": 10,
       "font-weight": 1,
@@ -1268,19 +1268,19 @@
       "shadow": 3,
       "legacy-alias": 57
     },
-    "src/client/shared/agent/OfficeSourceEditor.css": {
+    "packages/plugins/src/builtin/office/client/OfficeSourceEditor.css": {
       "color": 20,
       "font-size": 1,
       "shadow": 2,
       "legacy-alias": 15
     },
-    "src/client/shared/agent/OfficeStructuredEditors.tsx": {
+    "packages/plugins/src/builtin/office/client/OfficeStructuredEditors.tsx": {
       "color": 5
     },
-    "src/client/shared/agent/OfficeStylePickers.tsx": {
+    "packages/plugins/src/builtin/office/client/OfficeStylePickers.tsx": {
       "color": 17
     },
-    "src/client/shared/agent/OfficeSuite.css": {
+    "packages/plugins/src/builtin/office/client/OfficeSuite.css": {
       "color": 51,
       "font-size": 4,
       "radius": 2,
@@ -1288,54 +1288,54 @@
       "important": 1,
       "legacy-alias": 44
     },
-    "src/client/shared/agent/OfficeToolbarChrome.css": {
+    "packages/plugins/src/builtin/office/client/OfficeToolbarChrome.css": {
       "color": 30,
       "font-size": 7,
       "radius": 3,
       "shadow": 1,
       "legacy-alias": 19
     },
-    "src/client/shared/agent/OfficeWordChrome.css": {
+    "packages/plugins/src/builtin/office/client/OfficeWordChrome.css": {
       "color": 19,
       "font-size": 2,
       "radius": 2,
       "shadow": 1,
       "legacy-alias": 19
     },
-    "src/client/shared/agent/OfficeWordColorTools.tsx": {
+    "packages/plugins/src/builtin/office/client/OfficeWordColorTools.tsx": {
       "color": 3
     },
-    "src/client/shared/agent/OfficeWordInsertMenu.css": {
+    "packages/plugins/src/builtin/office/client/OfficeWordInsertMenu.css": {
       "color": 1,
       "legacy-alias": 1
     },
-    "src/client/shared/agent/OfficeWordPageSettings.css": {
+    "packages/plugins/src/builtin/office/client/OfficeWordPageSettings.css": {
       "color": 4,
       "legacy-alias": 4
     },
-    "src/client/shared/agent/OfficeWordPageSettings.tsx": {
+    "packages/plugins/src/builtin/office/client/OfficeWordPageSettings.tsx": {
       "color": 2
     },
-    "src/client/shared/agent/OfficeWordSettingsDialog.css": {
+    "packages/plugins/src/builtin/office/client/OfficeWordSettingsDialog.css": {
       "color": 4,
       "font-size": 1,
       "radius": 2,
       "legacy-alias": 4
     },
-    "src/client/shared/agent/OfficeWordSettingsDialog.tsx": {
+    "packages/plugins/src/builtin/office/client/OfficeWordSettingsDialog.tsx": {
       "color": 2
     },
-    "src/client/shared/agent/WorkComponent.css": {
+    "src/client/features/agent/WorkComponent.css": {
       "color": 12,
       "radius": 2
     },
-    "src/client/shared/agent/catalogCards.css": {
+    "src/client/features/agent/catalogCards.css": {
       "color": 17
     },
-    "src/client/shared/agent/mermaidDiagram.ts": {
+    "src/client/features/agent/mermaidDiagram.ts": {
       "color": 6
     },
-    "src/client/shared/agent/messageAppearance.ts": {
+    "src/client/features/agent/messageAppearance.ts": {
       "color": 12
     },
     "src/client/shared/api/mobileNativeTransport.ts": {
@@ -1355,7 +1355,7 @@
       "important": 2,
       "legacy-alias": 29
     },
-    "src/client/shared/authoring/agentWorkflow/agentWorkflowAuthoring.css": {
+    "src/client/features/authoring/agentWorkflow/agentWorkflowAuthoring.css": {
       "color": 4,
       "font-size": 53,
       "font-weight": 2,
@@ -1378,13 +1378,13 @@
       "font-weight": 5,
       "radius": 3
     },
-    "src/client/shared/connections/ConnectionScanDialog.css": {
+    "src/client/features/connections/ConnectionScanDialog.css": {
       "legacy-alias": 1
     },
-    "src/client/shared/connections/PluginServiceAccounts.css": {
+    "src/client/features/connections/PluginServiceAccounts.css": {
       "color": 2
     },
-    "src/client/shared/connections/RepositoryBrowserDialog.css": {
+    "src/client/features/connections/RepositoryBrowserDialog.css": {
       "color": 10,
       "legacy-alias": 10
     }

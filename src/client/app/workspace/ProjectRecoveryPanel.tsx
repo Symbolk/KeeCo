@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEditorDraft } from '../../shared/agent/editorDraftStorage';
+import { useEditorDraft } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ProjectRecoveryReview,

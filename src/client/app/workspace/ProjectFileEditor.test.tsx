@@ -19,7 +19,7 @@ vi.mock('@keeco/components/advanced/fileExplorer/FileContentDiff', () => ({
     </section>
   )
 }));
-vi.mock('../../shared/agent/OfficeCodeEditor', () => ({
+vi.mock('@keeco/plugins/builtin/office/client/OfficeCodeEditor', () => ({
   OfficeCodeEditor: ({
     value,
     onChange,
@@ -222,7 +222,7 @@ it('refreshes an agent-written file, but keeps concurrent typing and its baselin
 
 it('preserves a durable draft when a confirmed reload fails', async () => {
   const { EditorDraftScope, editorDraftKey } =
-    await import('../../shared/agent/editorDraftStorage');
+    await import('@keeco/plugins/builtin/office/client/editorDraftStorage');
   localStorage.clear();
   const actions = document.createElement('div');
   document.body.append(actions);
@@ -302,7 +302,7 @@ it('preserves a conflicting draft and guards closing until the user decides to d
 
 it('recovers failed-save content after remount, keeps the old baseline and blocks conflicting overwrite', async () => {
   const { EditorDraftScope, editorDraftKey } =
-    await import('../../shared/agent/editorDraftStorage');
+    await import('@keeco/plugins/builtin/office/client/editorDraftStorage');
   localStorage.clear();
   const view = () => (
     <App>

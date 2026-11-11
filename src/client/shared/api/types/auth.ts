@@ -241,6 +241,8 @@ export interface LocalOwnerMeResponse {
   scope: { tenantId: string; userId: string };
   accountLinks: readonly import('@keeco/contracts').AccountLinkView[];
   productSurface: 'application';
+  managementAvailable?: boolean;
+  roles?: RoleCode[];
   unavailableFeatures: string[];
 }
 

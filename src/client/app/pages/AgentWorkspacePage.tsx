@@ -7,7 +7,7 @@ import {
   tryResolveExperienceSurfaces,
   type ExperienceResolution,
   type ExperienceResolutionResult
-} from '@keeco/shared/agent';
+} from '@keeco/features/agent';
 import { useTranslation } from 'react-i18next';
 import { useSelfAgentGrants } from '@keeco/shared/hooks';
 import { ContentState } from '@keeco/components/basic';

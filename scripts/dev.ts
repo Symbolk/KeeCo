@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import { configPath, loadConfig } from '@keeco/config';
+import { configPath, loadConfig, selectApplicationStorage } from '@keeco/config';
 import { DevelopmentBuildGate } from './dev-build-gate.js';
 import { developmentAssetChange } from './dev-asset-change.js';
 import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-desktop-runtime.js';
@@ -27,7 +27,8 @@ if (positionals.length > 1 || !['desktop', 'web', 'both'].includes(mode))
 const browserRequested = mode === 'web' || mode === 'both';
 const filename = configPath(values.config === undefined ? [] : ['--config', values.config]);
 const config = await loadConfig(filename);
-const desktopLocal = !!config.personal?.dataRoot;
+const storage = selectApplicationStorage(config);
+const desktopLocal = storage.engine === 'sqlite';
 if (!desktopLocal && (!values.config || mode === 'desktop' || mode === 'both'))
   throw new Error(
     'Local development requires a personal SQLite data root. To use PostgreSQL, select its Web configuration explicitly with npm run dev web -- --config <file>.'

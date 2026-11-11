@@ -37,7 +37,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     return mocks.observation;
   }
 }));
-vi.mock('@keeco/shared/authoring/agentWorkflow/components/WorkflowPendingActions', () => ({
+vi.mock('@keeco/features/authoring/agentWorkflow/components/WorkflowPendingActions', () => ({
   WorkflowPendingActions: ({ readOnly }: { readOnly: boolean }) => (
     <div>{readOnly ? '只读待办' : '可以回答'}</div>
   )

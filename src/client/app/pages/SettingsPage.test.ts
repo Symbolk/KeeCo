@@ -5,8 +5,8 @@ describe('migratedSettingsHref', () => {
   it.each([
     ['?section=authorizations', '/authorizations'],
     ['?section=external-agents', '/market/agents?tab=local'],
-    ['?section=models', '/market/models'],
-    ['?section=model-access', '/profile/model-access'],
+    ['?section=models', '/settings/models'],
+    ['?section=model-access', '/settings/models'],
     ['?section=api-keys', '/profile/api-keys'],
     ['?section=notifications', '/notifications'],
     ['?section=memory', '/memory']

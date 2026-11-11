@@ -1,5 +1,5 @@
 import { Socket } from 'node:net';
-import { loadConfig, configPath } from '@keeco/config';
+import { loadConfig, configPath, selectApplicationStorage } from '@keeco/config';
 import { buildApp } from './app.js';
 import { assertRuntimeIdentityStorage } from './runtime-identity.js';
 import {
@@ -19,6 +19,7 @@ async function main() {
   heartbeat.unref();
   const args = process.argv.slice(2);
   const config = await loadConfig(configPath(args));
+  selectApplicationStorage(config);
   assertRuntimeIdentityStorage(config.database);
   assertTrialEntrypoint(config, 'api');
   await assertPersistentMountLimits(config.persistentMountLimits);

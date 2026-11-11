@@ -1,3 +1,4 @@
+import { PgDatabaseMonitor } from '../apps/api/src/storage/database-monitor-pg.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -34,7 +35,7 @@ describePg('tenant mirrors + observability surfaces (PostgreSQL)', () => {
 
     const app: FastifyInstance = Fastify({ logger: false });
     registerTenantMirrorRoutes(app, {
-      pool,
+      database: new PgDatabaseMonitor(pool),
       resolveActor: () => ({ tenantId: 'local', userId: 'usr-mirror-test' })
     });
     registerResidualRoutes(app, {

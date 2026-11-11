@@ -12,9 +12,13 @@ import {
   FileTextPreview,
   FileVisualPreview,
   filePreviewKind
-} from '../workspace/FileVisualPreview';
+} from '../../components/advanced/resourceDocument/FileVisualPreview';
 import { OfficeSnapshotPreview } from './OfficeSnapshotPreview';
-import { artifactImageType, artifactKind, type ArtifactKind } from './artifactPayload';
+import {
+  artifactImageType,
+  artifactKind,
+  type ArtifactKind
+} from '../../shared/domain/artifactPayload';
 import type { SessionResourceDescription } from './sessionApi';
 
 export function useResourceDescription(

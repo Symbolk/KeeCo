@@ -11,6 +11,17 @@ afterEach(() => {
 });
 
 describe('product surface boundary', () => {
+  it('allows the verified local administrator in a browser but not a native host', () => {
+    const local = {
+      kind: 'local-owner' as const,
+      productSurface: 'application' as const,
+      managementAvailable: true
+    };
+    expect(hasManagementSurface(local, false)).toBe(true);
+    expect(hasManagementSurface(local, true)).toBe(false);
+    expect(hasManagementSurface({ ...local, managementAvailable: false }, false)).toBe(false);
+    expect(hasManagementSurface({ ...local, kind: 'account' }, false)).toBe(false);
+  });
   it('opens shared login without mounting management and lets a cancelled login retry', () => {
     const value = { status: 'unauthenticated', user: null } as AuthContextValue;
     render(

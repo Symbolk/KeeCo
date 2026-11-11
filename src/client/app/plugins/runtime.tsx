@@ -21,7 +21,10 @@ import {
   MeetingUIRegistry,
   bundledMeetingUIPlugin
 } from '@keeco/plugins/builtin/meeting/client';
-import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from './office';
+import {
+  createOfficeUIPlugin,
+  OFFICE_UI_VERSIONS
+} from '@keeco/plugins/builtin/office/client/plugin';
 import { createConnectionsUIPlugin } from './connections';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';

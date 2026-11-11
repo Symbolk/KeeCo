@@ -323,7 +323,7 @@ export interface PdfRegion {
 }
 
 export interface OfficeDocument {
-  generation?: import('../agent/officeGeneration').OfficeGeneration;
+  generation?: import('./office-generation').OfficeGeneration;
   nextPageIndex?: number;
   documentId: string;
   version: number;

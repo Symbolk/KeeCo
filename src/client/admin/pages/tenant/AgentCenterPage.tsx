@@ -20,12 +20,12 @@ import {
   presentAgentInspectionStatus,
   presentCatalogRelease,
   presentCatalogSourceLine
-} from '@keeco/shared/authoring/agentWorkflow/model/agentCatalogPresentation';
+} from '@keeco/features/authoring/agentWorkflow/model/agentCatalogPresentation';
 import { formatActivityDateTime } from '@keeco/shared/format';
 import {
   importStudioForAgent,
   isPlatformNativeAgent
-} from '@keeco/shared/authoring/agentWorkflow/model/agentStudioAccess';
+} from '@keeco/features/authoring/agentWorkflow/model/agentStudioAccess';
 import './AgentGovernancePages.css';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
 

@@ -19,7 +19,7 @@ vi.mock('./sessionApi', () => ({
   readSessionResourceText: vi.fn(),
   readSessionOfficeSnapshot: vi.fn()
 }));
-vi.mock('../../shared/agent/OfficePreview', () => ({
+vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
   useOfficePreview: () => ({
     officeWorkspaceAvailable: officeWorkspace.available,
     openOfficePreview: officeWorkspace.open

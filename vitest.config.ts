@@ -1,5 +1,16 @@
 import { defineConfig } from 'vitest/config';
+import { fileURLToPath } from 'node:url';
 export default defineConfig({
+  resolve: {
+    // Cross-layer contract tests import pure helpers through the same component
+    // alias used by the Office browser entry; no browser is started here.
+    alias: [
+      {
+        find: /^@keeco\/components\/(.+)$/,
+        replacement: `${fileURLToPath(new URL('./src/client/components/', import.meta.url))}$1`
+      }
+    ]
+  },
   test: {
     include: ['tests/**/*.test.ts'],
     setupFiles: ['tests/helpers/office-node-platform.ts'],

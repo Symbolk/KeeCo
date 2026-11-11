@@ -1,7 +1,7 @@
 import type { PeerConnectionView } from '@keeco/contracts';
 import { Button, ProductStatus } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { ConnectionVerification } from '../../shared/connections/ConnectionVerification';
+import { ConnectionVerification } from '../../features/connections/ConnectionVerification';
 
 export function PeerConnectionStatus({
   pair

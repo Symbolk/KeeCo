@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ConversationalConfigPanel } from './authoring/agentWorkflow/components/ConversationalConfigPanel';
-import { createInitialAgentSpec } from './authoring/agentWorkflow/model/agentDraftFactory';
+import { ConversationalConfigPanel } from '../features/authoring/agentWorkflow/components/ConversationalConfigPanel';
+import { createInitialAgentSpec } from '../features/authoring/agentWorkflow/model/agentDraftFactory';
 import { AssetLocalizationEditor } from '../components/advanced/AssetLocalizationEditor';
-import type { AgentSpec } from './agentLifecycle';
+import type { AgentSpec } from '../features/agent/lifecycle';
 
 afterEach(cleanup);
 const dictionary = {

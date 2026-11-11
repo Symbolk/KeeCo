@@ -5,11 +5,15 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import YAML from 'yaml';
-import { allowHttpDevelopmentSessionCookies, resolveApiProxyTarget } from './apiProxyTarget.ts';
+import {
+  allowHttpDevelopmentSessionCookies,
+  localDevelopmentEntryPlugin,
+  resolveApiProxyTarget
+} from './apiProxyTarget.ts';
 import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets.ts';
 import { pdfAssetsPlugin } from './pdfAssets.ts';
 import { appearanceTypographyCss } from './shared/appearanceTypographyCss.ts';
-import { WORKFLOW_EDITOR_VITE_DEDUPE } from './shared/authoring/agentWorkflow/canvas/viteDedupe.ts';
+import { WORKFLOW_EDITOR_VITE_DEDUPE } from './features/authoring/agentWorkflow/canvas/viteDedupe.ts';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(import.meta.dirname, '../..');
@@ -19,23 +23,9 @@ const sharedAliases = [
   ['auth/core', 'auth/core/index.ts'],
   ['branding/provider', 'branding/provider/index.ts'],
   ['domain/i18n', 'domain/i18n/index.ts'],
-  ...[
-    'agent',
-    'agent-lifecycle',
-    'api',
-    'auth',
-    'branding',
-    'pluginPresentation',
-    'domain',
-    'hooks',
-    'sandbox',
-    'shell',
-    'telemetry',
-    'theme'
-  ].map((subpath) => [
-    subpath,
-    subpath === 'agent-lifecycle' ? 'agentLifecycle/index.ts' : `${subpath}/index.ts`
-  ])
+  ...['api', 'auth', 'branding', 'domain', 'hooks', 'sandbox', 'shell', 'telemetry', 'theme'].map(
+    (subpath) => [subpath, `${subpath}/index.ts`]
+  )
 ].map(([subpath, entry]) => ({
   find: new RegExp(`^@keeco/shared/${subpath}$`),
   replacement: path.join(sharedRoot, entry)
@@ -54,6 +44,8 @@ export default defineConfig(() => {
   let settings: {
     server?: { host?: string; port?: number };
     dev?: { ui?: { upstream?: string } };
+    personal?: { dataRoot?: string };
+    identity?: { localOrigin?: string };
   } = {};
   let clientPort = 5173;
   try {
@@ -96,6 +88,11 @@ export default defineConfig(() => {
     envDir: false as const,
     css: { postcss: { plugins: [appearanceTypographyCss()] } },
     plugins: [
+      localDevelopmentEntryPlugin(
+        settings.personal?.dataRoot
+          ? (settings.identity?.localOrigin ?? `http://${host}:${port}`)
+          : null
+      ),
       react(),
       tailwindcss(),
       pdfAssetsPlugin(),
@@ -137,8 +134,8 @@ export default defineConfig(() => {
           replacement: path.join(import.meta.dirname, 'components/index.ts')
         },
         {
-          find: '@keeco/shared/authoring',
-          replacement: path.join(sharedRoot, 'authoring')
+          find: /^@keeco\/features\/(.+)$/,
+          replacement: `${path.join(import.meta.dirname, 'features')}/$1`
         },
         ...sharedAliases,
         { find: /^@keeco\/shared\/(.+)$/, replacement: `${sharedRoot}/$1` },

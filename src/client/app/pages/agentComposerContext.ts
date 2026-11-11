@@ -4,7 +4,7 @@ import type {
   CollaborationRunView
 } from '@keeco/shared/api';
 import type { AgentInputComposerMessageReference } from '@keeco/components/advanced';
-import { toModelMessageRole } from '@keeco/shared/agent/messageRole';
+import { toModelMessageRole } from '@keeco/features/agent/messageRole';
 
 export type ComposerParticipantKind = 'agent';
 

@@ -1,7 +1,5 @@
 export * from './domain';
 export * from './sandbox';
-export * from './agent/AgentWorkspaceContext';
-export * from './agentLifecycle';
 export * from './agentProfile';
 export * from './format';
 export * from './cacheTokens';
@@ -24,4 +22,3 @@ export * from './branding';
 export { default as logoMarkUrl } from './assets/logo-mark.png';
 export { default as brandLogoUrl } from './assets/keeco-logo.png';
 export { default as brandLogoLightUrl } from './assets/keeco-logo-dark.png';
-export * from './authoring';

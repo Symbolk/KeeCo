@@ -89,6 +89,68 @@ function mockQuestionRects(entries: unknown[]) {
 }
 
 describe('SessionTimeline', () => {
+  it('keeps repeated model traces out of the process through execution and reload', () => {
+    const traces = ['cancelled', 'succeeded', 'running'].map((status, index) =>
+      item(`model:${index}`, 'call', {
+        runId: 'r1',
+        callId: `m${index}`,
+        tool: 'model.generate',
+        kind: 'model',
+        status,
+        modelName: 'DeepSeek-Flash-1017',
+        receipt: { usage: { promptTokens: 1000, completionTokens: 100 } }
+      })
+    );
+    const items = [
+      traces[0]!,
+      traces[1]!,
+      item('read', 'call', {
+        runId: 'r1',
+        tool: 'files.read',
+        sourceModelCallId: 'm1',
+        status: 'succeeded'
+      }),
+      traces[2]!
+    ];
+    const active = stateWith(items, {
+      session: { ...detail.session, mainRunId: 'r1' },
+      liveRun: { id: 'r1' }
+    });
+    const before = JSON.stringify(active);
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={active} />);
+    const assertProcess = () => {
+      const process = screen.getByRole('region', { name: '处理过程' });
+      expect(within(process).getByRole('button', { name: /处理过程/ })).toBeTruthy();
+      expect(process.querySelector('[data-process-item-id="read"]')).toBeTruthy();
+      expect(process.textContent).not.toMatch(/主模型|子任务模型|执行关系|已返回用量|tokens/);
+      for (const trace of traces)
+        expect(process.querySelector(`[data-process-item-id="${trace.itemId}"]`)).toBeNull();
+    };
+    assertProcess();
+    expect(JSON.stringify(active)).toBe(before);
+    const settled = stateWith([
+      ...items.slice(0, -1),
+      item('model:2', 'call', { ...(traces[2]!.payload as object), status: 'succeeded' }),
+      item('reply', 'agent_message', { runId: 'r1', text: '已读完资料。' }),
+      item('run:r1', 'notice', {
+        runId: 'r1',
+        status: 'succeeded',
+        lastEventType: 'run.settled',
+        modelMessageProjection: true
+      })
+    ]);
+    view.rerender(<SessionTimeline {...props} state={settled} />);
+    assertProcess();
+    expect(screen.getByText('已读完资料。')).toBeTruthy();
+    view.unmount();
+    render(<SessionTimeline {...props} state={JSON.parse(JSON.stringify(settled))} />);
+    fireEvent.click(screen.getByRole('button', { name: /处理过程/ }));
+    assertProcess();
+    expect(Object.keys(settled.items)).toEqual(
+      expect.arrayContaining(traces.map((row) => row.itemId))
+    );
+  });
   it('keeps answer receipts before resumed work through streaming, settlement, folding and reload', async () => {
     const base = [
       item('ask', 'call', {

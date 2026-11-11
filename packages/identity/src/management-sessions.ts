@@ -1,13 +1,9 @@
-import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { newSessionToken, verifyPasswordDetailed } from './password.js';
 import { hashSessionToken } from './store.js';
-import { readAuthenticatedAccount, type AccountAuthentication } from './account-authentication.js';
-import { readResourceIdentity } from './resource-identity.js';
 import { permissionOperationClass } from './operation-policy.js';
 import { LoginThrottle } from './throttle.js';
-import type { RoleDirectoryStore } from './role-directory.js';
-import type { AccountPrincipal } from './account-identity.js';
+import type { AccountAuthentication } from './account-authentication.js';
 
 export interface ManagementScope {
   userId: string;
@@ -25,162 +21,132 @@ export class ManagementSessionError extends Error {
     this.statusCode = code === 'management_login_locked' ? 429 : 403;
   }
 }
+export interface ManagementPrincipal<A> {
+  authentication: A;
+  session: { expiresAt: string };
+}
+export interface ManagementSessionRecord {
+  id: string;
+  userId: string;
+  tenantId: string;
+  expiresAt: string;
+}
+export type VerifiedManagementScope = ManagementScope & {
+  expiresAt: string;
+  credentialReference: string;
+};
 
-/** Management proof supplements one live account login; it never replaces it.
- * Every read rechecks membership and directory grants, including device blocks. */
-export class ManagementSessionService {
+/** Storage rechecks the live source and credential version inside the write transaction.
+ * Issuance/revocation and their audit records must commit together. */
+export interface ManagementSessionStore<A> {
+  credential(source: A): Promise<{ version: string; passwordHash: string | null } | null>;
+  create(input: {
+    id: string;
+    source: A;
+    scope: ManagementScope;
+    tokenHash: string;
+    credentialVersion: string;
+    expiresAt: string;
+  }): Promise<void>;
+  find(
+    selector: { tokenHash: string } | { reference: string },
+    source: A
+  ): Promise<ManagementSessionRecord | null>;
+  revoke(tokenHash: string, source: A): Promise<void>;
+}
+/** Authentication policy supplies facts; database choice never grants a role. */
+export interface ManagementAuthority<A> {
+  subjectKey(source: A): string;
+  scopes(source: A): Promise<(ManagementScope & { permissions: readonly string[] })[]>;
+  permits(scope: ManagementScope, permission: string): Promise<boolean>;
+}
+
+/** One credential lifecycle for account and trusted-host authentication. */
+export class ManagementSessionService<A = AccountAuthentication> {
   private readonly throttle = new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 });
   constructor(
-    private readonly pool: Pool,
-    private readonly directory: RoleDirectoryStore
+    private readonly store: ManagementSessionStore<A>,
+    private readonly authority: ManagementAuthority<A>
   ) {}
 
-  async scopes(principal: Pick<AccountPrincipal, 'authentication'>): Promise<ManagementScope[]> {
-    const identity = await readResourceIdentity(this.pool, { account: principal.authentication });
-    const scopes: ManagementScope[] = [];
-    for (const member of identity?.members ?? []) {
-      if (member.kind === 'personal') continue;
-      const { permissions, roles } = await this.directory.effectiveAccess(
-        member.tenant_id,
-        member.id
-      );
-      if (permissions.some((code) => permissionOperationClass(code) === 'management'))
-        scopes.push({ userId: member.id, tenantId: member.tenant_id, name: member.name, roles });
-    }
-    return scopes;
+  async scopes(principal: { authentication: A }): Promise<ManagementScope[]> {
+    if (!(await this.store.credential(principal.authentication))) return [];
+    return (await this.authority.scopes(principal.authentication))
+      .filter((item) =>
+        item.permissions.some((code) => permissionOperationClass(code) === 'management')
+      )
+      .map(({ permissions: _permissions, ...scope }) => scope);
   }
-
-  async issue(principal: AccountPrincipal, tenantId: string, password?: string) {
+  async issue(principal: ManagementPrincipal<A>, tenantId: string, password?: string) {
     const source = principal.authentication;
-    if (password !== undefined && this.throttle.status(source.accountId).locked)
+    const key = this.authority.subjectKey(source);
+    if (password !== undefined && this.throttle.status(key).locked)
       throw new ManagementSessionError('management_login_locked');
     const scope = (await this.scopes(principal)).find((item) => item.tenantId === tenantId);
-    if (!scope) throw new ManagementSessionError('management_denied');
-    const credential = (
-      await this.pool.query<{ password_hash: string; version: string }>(
-        'SELECT password_hash,version::text FROM identity_account_credentials WHERE account_id=$1',
-        [source.accountId]
-      )
-    ).rows[0];
-    if (!credential) throw new ManagementSessionError('management_denied');
-    // Ordinary Web entry derives a separate audience credential from the live
-    // account session. A supplied legacy step-up proof must still be valid.
+    const credential = await this.store.credential(source);
+    if (!scope || !credential) throw new ManagementSessionError('management_denied');
     if (
       password !== undefined &&
-      !(await verifyPasswordDetailed(password, credential.password_hash))
+      (!credential.passwordHash ||
+        !(await verifyPasswordDetailed(password, credential.passwordHash)))
     ) {
-      this.throttle.recordFailure(source.accountId);
+      this.throttle.recordFailure(key);
       throw new ManagementSessionError('management_reauthentication_failed');
     }
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      if (!(await readAuthenticatedAccount(client, source, true)))
-        throw new ManagementSessionError('management_denied');
-      const version = await client.query(
-        'SELECT 1 FROM identity_account_credentials WHERE account_id=$1 AND version=$2',
-        [source.accountId, credential.version]
-      );
-      if (!version.rowCount) throw new ManagementSessionError('management_denied');
-      const token = `mgs_${newSessionToken()}`;
-      const id = newEntityId();
-      const expiresAt = new Date(
-        Math.min(Date.now() + 15 * 60_000, Date.parse(principal.session.expiresAt))
-      ).toISOString();
-      await client.query(
-        'INSERT INTO identity_management_sessions(id,account_id,source_session_id,user_id,tenant_id,token_hash,expires_at,credential_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-        [
-          id,
-          source.accountId,
-          source.sessionId,
-          scope.userId,
-          scope.tenantId,
-          hashSessionToken(token),
-          expiresAt,
-          credential.version
-        ]
-      );
-      await client.query(
-        `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES($1,$2,'account',$3,'account.management_session.issue','management_session',$4,'{}',now())`,
-        [scope.tenantId, scope.userId, source.accountId, id]
-      );
-      await client.query('COMMIT');
-      this.throttle.reset(source.accountId);
-      return { token, expiresAt, scope };
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    const deadline = Math.min(Date.now() + 15 * 60_000, Date.parse(principal.session.expiresAt));
+    if (!Number.isFinite(deadline) || deadline <= Date.now())
+      throw new ManagementSessionError('management_denied');
+    const token = `mgs_${newSessionToken()}`;
+    const expiresAt = new Date(deadline).toISOString();
+    await this.store.create({
+      id: newEntityId(),
+      source,
+      scope,
+      tokenHash: hashSessionToken(token),
+      credentialVersion: credential.version,
+      expiresAt
+    });
+    this.throttle.reset(key);
+    return { token, expiresAt, scope };
   }
-
   async resolve(
     token: string,
-    principal: AccountPrincipal
-  ): Promise<(ManagementScope & { expiresAt: string; credentialReference: string }) | null> {
+    principal: ManagementPrincipal<A>
+  ): Promise<VerifiedManagementScope | null> {
     if (!token.startsWith('mgs_')) return null;
-    const row = (
-      await this.pool.query<{ id: string; user_id: string; tenant_id: string; expires_at: string }>(
-        `SELECT s.id,s.user_id,s.tenant_id,s.expires_at::text FROM identity_management_sessions s JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version WHERE s.token_hash=$1 AND s.account_id=$2 AND s.source_session_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now()`,
-        [
-          hashSessionToken(token),
-          principal.authentication.accountId,
-          principal.authentication.sessionId
-        ]
-      )
-    ).rows[0];
-    if (!row) return null;
-    const scope =
-      (await this.scopes(principal)).find(
-        (item) => item.userId === row.user_id && item.tenantId === row.tenant_id
-      ) ?? null;
+    const scope = await this.resolveStored(
+      { tokenHash: hashSessionToken(token) },
+      principal.authentication
+    );
     if (!scope) await this.revoke(token, principal);
-    return scope
-      ? { ...scope, expiresAt: new Date(row.expires_at).toISOString(), credentialReference: row.id }
-      : null;
+    return scope;
   }
-
-  /** Server-internal durable reference; callers still prove the EXACT live source account session. */
   async resolveReference(
     reference: string,
-    authentication: AccountAuthentication
-  ): Promise<(ManagementScope & { expiresAt: string; credentialReference: string }) | null> {
-    if (!(await readAuthenticatedAccount(this.pool, authentication))) return null;
-    const row = (
-      await this.pool.query<{ id: string; user_id: string; tenant_id: string; expires_at: string }>(
-        'SELECT s.id,s.user_id,s.tenant_id,s.expires_at::text FROM identity_management_sessions s JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version WHERE s.id=$1 AND s.account_id=$2 AND s.source_session_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now()',
-        [reference, authentication.accountId, authentication.sessionId]
-      )
-    ).rows[0];
-    if (!row) return null;
-    const scope = (await this.scopes({ authentication })).find(
-      (item) => item.userId === row.user_id && item.tenantId === row.tenant_id
-    );
-    return scope
-      ? { ...scope, expiresAt: new Date(row.expires_at).toISOString(), credentialReference: row.id }
-      : null;
+    authentication: A
+  ): Promise<VerifiedManagementScope | null> {
+    return this.resolveStored({ reference }, authentication);
   }
-
-  async permits(scope: ManagementScope, permission: string): Promise<boolean> {
-    return (
-      await this.directory.effectiveAccess(scope.tenantId, scope.userId)
-    ).permissions.includes(permission);
-  }
-
-  async revoke(token: string, principal: AccountPrincipal): Promise<void> {
-    await this.pool.query(
-      `WITH revoked AS (
-      UPDATE identity_management_sessions SET revoked_at=now()
-      WHERE token_hash=$1 AND account_id=$2 AND source_session_id=$3 AND revoked_at IS NULL
-      RETURNING id,tenant_id,user_id,account_id
-    ) INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
-      SELECT tenant_id,user_id,'account',account_id,'account.management_session.revoke','management_session',id,'{}',now() FROM revoked`,
-      [
-        hashSessionToken(token),
-        principal.authentication.accountId,
-        principal.authentication.sessionId
-      ]
+  private async resolveStored(
+    selector: { tokenHash: string } | { reference: string },
+    source: A
+  ): Promise<VerifiedManagementScope | null> {
+    const row = await this.store.find(selector, source);
+    if (
+      !row ||
+      !Number.isFinite(Date.parse(row.expiresAt)) ||
+      Date.parse(row.expiresAt) <= Date.now()
+    )
+      return null;
+    const scope = (await this.scopes({ authentication: source })).find(
+      (item) => item.userId === row.userId && item.tenantId === row.tenantId
     );
+    return scope ? { ...scope, expiresAt: row.expiresAt, credentialReference: row.id } : null;
+  }
+  permits(scope: ManagementScope, permission: string): Promise<boolean> {
+    return this.authority.permits(scope, permission);
+  }
+  revoke(token: string, principal: ManagementPrincipal<A>): Promise<void> {
+    return this.store.revoke(hashSessionToken(token), principal.authentication);
   }
 }

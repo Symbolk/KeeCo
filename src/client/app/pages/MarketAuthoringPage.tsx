@@ -4,7 +4,7 @@ import {
   AgentWorkflowAuthoring,
   type AgentWorkflowAuthoringNavigation,
   type WorkbenchKind
-} from '@keeco/shared/authoring/agentWorkflow';
+} from '@keeco/features/authoring/agentWorkflow';
 import { useAuth } from '@keeco/shared/auth';
 import {
   marketAgentEditorHref,

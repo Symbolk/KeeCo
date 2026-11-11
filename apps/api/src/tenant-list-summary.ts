@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { decimalToPicos } from '@keeco/usage';
+import { tenantSummary } from './tenant-summary-projection.js';
 import { CNY_COST, ORIGINAL_COST, USAGE_FROM } from './usage-statistics.js';
 
 /** List projection only: usage ledger, running execution ledger, identity audit.
@@ -59,26 +59,30 @@ export async function readTenantListSummaries(pool: Pool, ids: string[], include
     const row = usage.rows.find((row) => row.tenant_id === id);
     const runCounts = runs.rows.find((item) => item.tenant_id === id);
     const audit = audits?.rows.find((row) => row.tenant_id === id);
-    summaries.set(id, {
-      activeMembers: row?.active_members ?? 0,
-      runningInstances: runCounts?.running ?? 0,
-      queuedInstances: runCounts?.pending ?? 0,
-      monthlyTokens: row?.missing_usage ? null : (row?.tokens ?? 0),
-      monthlyCostCents: row?.unknown_cost
-        ? null
-        : Number((decimalToPicos(row?.cost ?? '0') + 5_000_000_000n) / 10_000_000_000n),
-      latestActivity: audit
-        ? {
-            id: audit.id,
-            tenantId: id,
-            actorId: audit.actor_id ?? undefined,
-            action: audit.action,
-            resourceType: audit.resource_type,
-            resourceId: audit.resource_id,
-            createdAt: audit.created_at.toISOString()
-          }
-        : null
-    });
+    summaries.set(
+      id,
+      tenantSummary(
+        id,
+        {
+          activeMembers: row?.active_members ?? 0,
+          tokens: row?.tokens ?? 0,
+          cost: row?.cost ?? '0',
+          unknownCost: !!row?.unknown_cost,
+          missingUsage: !!row?.missing_usage
+        },
+        { running: runCounts?.running ?? 0, pending: runCounts?.pending ?? 0 },
+        audit
+          ? {
+              id: audit.id,
+              actorId: audit.actor_id,
+              action: audit.action,
+              resourceType: audit.resource_type,
+              resourceId: audit.resource_id,
+              createdAt: audit.created_at
+            }
+          : null
+      )
+    );
   }
   return summaries;
 }

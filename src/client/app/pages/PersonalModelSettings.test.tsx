@@ -170,3 +170,40 @@ it('retains known default and granted models when personal services fail to load
     })
   ).toBeTruthy();
 });
+
+it('keeps the default model view focused on choosing a model', () => {
+  state.providers.data = [service];
+  render(
+    <App>
+      <PersonalModelSettings view="default" />
+    </App>
+  );
+  expect(screen.getByText('会话默认模型')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '更换' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '连接服务' })).toBeNull();
+  expect(screen.queryByText('我的服务')).toBeNull();
+});
+
+it('collapses authorized models in services and opens matches while searching', () => {
+  state.available.data = [
+    {
+      modelId: 'enterprise-model',
+      displayName: 'Example Model',
+      modelAccessSource: 'enterprise',
+      providerName: 'Example'
+    }
+  ];
+  const { container } = render(
+    <App>
+      <PersonalModelSettings view="services" />
+    </App>
+  );
+  expect(screen.queryByText('会话默认模型')).toBeNull();
+  expect(screen.queryByText('账号授权')).toBeNull();
+  expect(container.querySelector('details')?.open).toBe(false);
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索模型或服务' }), {
+    target: { value: 'Example' }
+  });
+  expect(container.querySelector('details')?.open).toBe(true);
+  expect(screen.getByRole('button', { name: /Example Model/ })).toBeTruthy();
+});

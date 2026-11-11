@@ -3,7 +3,7 @@ import {
   tryResolveServiceRouteTarget,
   WorkspaceEmbeddedFrame,
   type ResolvedExperienceSurface
-} from '@keeco/shared/agent';
+} from '@keeco/features/agent';
 import type { AvailableAgentGrant, PlatformJsonValue } from '@keeco/shared/api';
 import { createClientCorrelationToken, getActiveTenantScope } from '@keeco/shared/api';
 import {

@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
-import type { EditorScopeContinuation } from '../../shared/agent/editorDraftStorage';
+import type { EditorScopeContinuation } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
 import { writeWorkspaceLayout } from './workspaceTabStorage';
 const file = (key: string): SessionTab => ({
   key,

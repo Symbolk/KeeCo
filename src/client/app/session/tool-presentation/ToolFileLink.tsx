@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Modal, Tooltip } from '@keeco/components/basic';
-import { useOfficePreview } from '../../../shared/agent/OfficePreview';
+import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
 import type { CallFile } from '../callFilePresentation';
 
 export default function ToolFileLink({

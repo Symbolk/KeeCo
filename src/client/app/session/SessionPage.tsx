@@ -65,8 +65,11 @@ import { readContinuationSummary } from './sessionContinuation';
 import { useSessionOptimizations } from './useSessionOptimizations';
 import { SessionOptimizationCards } from './SessionOptimizationCards';
 import { PersonalCompanionPanel } from './PersonalCompanionPanel';
-import { OfficePreviewProvider, useOfficePreview } from '../../shared/agent/OfficePreview';
-import { OpenOfficeFromNavigation } from '../../shared/agent/openOfficeFromNavigation';
+import {
+  OfficePreviewProvider,
+  useOfficePreview
+} from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { OpenOfficeFromNavigation } from '@keeco/plugins/builtin/office/client/openOfficeFromNavigation';
 import {
   consumeWorkspaceDocumentLink,
   consumedWorkspaceDocumentLink
@@ -78,7 +81,7 @@ import { ProjectFileEditor } from '../workspace/ProjectFileEditor';
 import { ProjectGitWorkspace } from '../workspace/ProjectGitWorkspace';
 import { ProjectEnvironment } from '../workspace/ProjectEnvironment';
 import { useWorkspaceGuards } from '../workspace/useWorkspaceGuards';
-import { FileEditingProvider } from '../../shared/agent/FileEditingState';
+import { FileEditingProvider } from '@keeco/plugins/builtin/office/client/FileEditingState';
 import { filePreviewPresentation } from '../workspace/FilePreviewContent';
 import { FilePreviewTab } from '../workspace/FilePreviewTab';
 import { OpenDocumentDialog } from '../workspace/OpenDocumentDialog';

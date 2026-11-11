@@ -1,9 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
 
 /** Legacy grant and org import endpoints, plus protocol verification status. */
 export interface LongtailRouteOptions {
-  pool: Pool;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
 

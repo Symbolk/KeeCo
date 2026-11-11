@@ -10,7 +10,7 @@ import {
   type ExternalAgentProvider,
   type SessionActivity
 } from '@keeco/contracts';
-import { resourceVersionLabel } from './artifactPayload';
+import { resourceVersionLabel } from '../../shared/domain/artifactPayload';
 import type { SessionItemView } from './types';
 /** Derive a user-facing call view from durable facts without changing their identities. */
 export type CallStatus =

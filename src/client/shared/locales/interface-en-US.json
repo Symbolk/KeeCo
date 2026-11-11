@@ -8489,5 +8489,8 @@
   "其他项目": "Other projects",
   "正在读取项目…": "Loading projects…",
   "项目暂不可用，请重试。": "Project unavailable. Please retry.",
-  "无法查看此项目的会话": "Unable to view this project's conversations"
+  "无法查看此项目的会话": "Unable to view this project's conversations",
+  "首页应用": "Home applications",
+  "仅显示欢迎语": "Welcome only",
+  "应用排列方式": "Application layout"
 }

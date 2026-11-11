@@ -12,60 +12,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-desktop.os-desktop-guest::before {
   content: none;
 }
-.os-recent-sessions {
-  margin-top: 24px;
-  padding: 0 12px;
-  color: var(--os-muted);
-}
-.os-recent-sessions h2 {
-  margin: 0 10px 8px;
-  color: inherit;
-  font-size: 12px;
-  font-weight: 500;
-}
-.os-recent-sessions ul {
-  display: grid;
-  gap: 2px;
-  max-height: min(224px, 28dvh);
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.os-recent-sessions li > a {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 42px;
-  padding: 9px 10px;
-  border-radius: 8px;
-  font-size: 13px;
-}
-.os-recent-sessions li > a:hover {
-  background: color-mix(in srgb, var(--os-surface) 65%, transparent);
-  color: var(--os-ink);
-}
-.os-recent-session-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--os-ink);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.os-recent-sessions :is(svg, time) {
-  flex-shrink: 0;
-}
-.os-recent-sessions time {
-  font-size: 12px;
-}
-.os-recent-sessions-error {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 10px;
-  font-size: 12px;
-}
 .app-site-shell.app-site-shell-os-desktop {
   height: 100dvh;
   min-height: 0;
@@ -337,22 +283,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   border-radius: 4px;
   background: var(--keeco-color-bg-fill);
 }
-.os-clock {
-  background: var(--os-surface);
-  padding: 22px;
-}
-.os-clock span {
-  font-size: 13px;
-}
-.os-clock time {
-  display: block;
-  font-size: 43px;
-  font-weight: 500;
-  line-height: 1.2;
-  margin: 6px 0 8px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-}
 .os-files-toolbar {
   display: flex;
   align-items: center;
@@ -482,12 +412,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-session-compose {
   padding: 34px 28px 27px;
 }
-.os-session-compose-heading {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  margin: 6px 0 25px;
-}
 .os-session-compose h1 {
   font-size: clamp(23px, 2.1vw, 32px);
   color: var(--os-ink);
@@ -495,20 +419,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   line-height: 1.55;
   letter-spacing: -0.04em;
   margin: 0;
-}
-.os-caret {
-  color: var(--os-accent);
-}
-.os-orb {
-  display: block;
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  background: var(--keeco-color-bg-fill);
-  box-shadow:
-    0 6px 20px #00000028,
-    0 0 0 10px #fff8;
-  flex-shrink: 0;
 }
 .os-home-composer {
   margin-bottom: 15px;
@@ -617,12 +527,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   max-width: 880px;
   padding: 0 20px;
 }
-.os-mobile .os-clock time {
-  font-size: 35px;
-}
-.os-mobile .os-clock span {
-  font-size: 11px;
-}
 .os-mobile .os-desktop-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
@@ -692,9 +596,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   .os-desktop-shortcuts {
     display: none !important;
   }
-  .os-card.os-clock {
-    min-height: 142px;
-  }
 }
 @media (max-width: 540px) {
   .os-mobile .os-topbar {
@@ -715,10 +616,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   }
   .os-mobile .os-desktop-content {
     padding: 0 12px;
-  }
-  .os-mobile .os-clock time {
-    font-size: 31px;
-    margin-bottom: 0;
   }
   .os-mobile .os-desktop-grid {
     gap: 11px;
@@ -742,17 +639,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   }
   .os-mobile .os-session-compose h1 {
     font-size: 21px;
-  }
-  .os-session-compose-heading {
-    gap: 17px;
-    margin-bottom: 20px;
-  }
-  .os-orb {
-    width: 39px;
-    height: 39px;
-    box-shadow:
-      0 4px 12px #00000028,
-      0 0 0 6px #fff8;
   }
   .os-capabilities {
     gap: 5px;
@@ -840,9 +726,6 @@ html.theme-dark .os-brand small {
 html.theme-dark .os-window .os-card-heading,
 html.theme-dark .os-files-body nav {
   background: var(--os-sidebar);
-}
-html.theme-dark .os-clock {
-  background: var(--os-surface);
 }
 html.theme-dark .os-mobile-navigation {
   background: var(--keeco-color-bg-fill);

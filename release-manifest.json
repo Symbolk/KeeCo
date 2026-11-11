@@ -1,6 +1,6 @@
 {
-  "release": "keeco-816cd42395c6",
-  "sourceDigest": "816cd42395c6cab7d029230cab7c7f7a0cd82895af7aa617d15136c4d6d4bd89",
+  "release": "keeco-01fe2c6cd009",
+  "sourceDigest": "01fe2c6cd0093e32c526da679923a6f1592b3fc8c814b57dc3a5bdc1b6825c4c",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15760,15 +15760,15 @@
     },
     {
       "file": "src/client/app/desktop/DesktopHome.css",
-      "sha256": "3b90d1d61ef171fcd743a69b004d4a7f2412fe370b93fd9dff347ddc7c36bc26"
+      "sha256": "6c49d52e9eb3bcb1a7af6c50290c15c115d575aec2c566ad4a56315308f5f668"
     },
     {
       "file": "src/client/app/desktop/DesktopHome.test.tsx",
-      "sha256": "c78ed4d1690a4e2475749bf290d352af5f529beebcdb42cdee64118d6ad684c9"
+      "sha256": "91448d9e26b519e2c294bd7802f544d7a74ebea057908a20d498eac827cac249"
     },
     {
       "file": "src/client/app/desktop/DesktopHome.tsx",
-      "sha256": "f5ed9d066ca0f11a3b6cbf1369ac01273853d53c8536ff7c1169ba4cdec5bb0d"
+      "sha256": "3ec47fa69fd98ae02e77b73ddf6f6ecd61aadff9b21609204c1905a60d23d272"
     },
     {
       "file": "src/client/app/desktop/DesktopHomePage.tsx",
@@ -15792,7 +15792,7 @@
     },
     {
       "file": "src/client/app/desktop/HomeOverview.css",
-      "sha256": "589f0b88162666ae2c3eeb131940d3945a8f689483f5d8aef790afcd5d976798"
+      "sha256": "bb27d19a4dcabfa155d447708f531a3c9be2e10d6c5d2725c84b5df5f68b8c61"
     },
     {
       "file": "src/client/app/desktop/HomeOverview.test.tsx",
@@ -15813,6 +15813,14 @@
     {
       "file": "src/client/app/desktop/HomeTodos.tsx",
       "sha256": "1cdfaffa4e1b988616acfc733d6da47fee4e6a4d1f7c5c226bef78da237938ab"
+    },
+    {
+      "file": "src/client/app/desktop/HomeWelcome.css",
+      "sha256": "0090fb197a1aec75da76ff22ea600e0796b43565965a7d317469522fed96d2e8"
+    },
+    {
+      "file": "src/client/app/desktop/HomeWelcome.tsx",
+      "sha256": "c444dcb0f42c8ef3664e302184c8bb1a9170a8b5921353c2434c70bc8e99af8f"
     },
     {
       "file": "src/client/app/desktop/MobileDeviceSessions.tsx",
@@ -18975,6 +18983,18 @@
       "sha256": "004e905ba8d2708db1f476c7e30eb619b69145e648d005fbe7f3582179c4445d"
     },
     {
+      "file": "src/client/app/settings/HomeLayoutSettings.css",
+      "sha256": "f2549233969b3ef5f6488811e7eff86e1392c1720b911ae85b9e0367ec710ecf"
+    },
+    {
+      "file": "src/client/app/settings/HomeLayoutSettings.test.tsx",
+      "sha256": "39396ec07e8ffcc1a7c4fe70314fa8f61f524ecb4cde1b4335f08db8c8b6c905"
+    },
+    {
+      "file": "src/client/app/settings/HomeLayoutSettings.tsx",
+      "sha256": "eabc5f43243359a3db71acc75d41faf81fa76c210484e32a8ca10b3fb4253b96"
+    },
+    {
       "file": "src/client/app/settings/SettingsCenter.test.tsx",
       "sha256": "ffea27d8fb877e1e08df16e4eebc0b41758e3ae54d198ea82a99a8446685db10"
     },
@@ -19116,7 +19136,7 @@
     },
     {
       "file": "src/client/app/shells/UserTaskDefaultsSettings.tsx",
-      "sha256": "0fd3a5d7cf5edb5108988247a915489ed9da61cc35764fc0a60be396d6c6602b"
+      "sha256": "653a2ff47ed99a5b3280be3480e00e23ea45324cb59fd262ac52e90fdf8855fe"
     },
     {
       "file": "src/client/app/shells/VoiceInputSettings.css",
@@ -20760,7 +20780,7 @@
     },
     {
       "file": "src/client/components/advanced/styles/presets/app/desktop/DesktopHome.css",
-      "sha256": "48f3b29162f3224e13dbe86a700018697653ccf35fd8f9c136c04b21a851d8ea"
+      "sha256": "4d740a9cfe19c27052d0d9fc5eace0aa8993f3279bbefd21f4deeaccbed914ab"
     },
     {
       "file": "src/client/components/advanced/styles/presets/app/desktop/WorkspaceSearch.css",
@@ -22788,7 +22808,7 @@
     },
     {
       "file": "src/client/shared/applications/catalog.ts",
-      "sha256": "d937fca39b5648ad83912342cd55e638e69e01e97209ad6c143f7843864656d0"
+      "sha256": "7b214e8a8c7bef0b0bb64a3b75024f2c7dc29406cb7717f553e92029d0ed6d31"
     },
     {
       "file": "src/client/shared/assetI18nForm.test.tsx",
@@ -24352,11 +24372,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "384a8d189941efbb25a7fd173ed67f3f312fa19c6afd93f5a1037d9082fc2deb"
+      "sha256": "fbd0606995f85e50ed14ff9ac3c27ea39e101200e6d1d5a3364327c65781a01f"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "183ab66ecec8fbe9e2f56433958414837f12271b224732469bb98cbe340954a2"
+      "sha256": "c5c7d31cd5c0a2067c1f405292921f0d9475604452f7a305082988443e3a858b"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",
@@ -24665,6 +24685,14 @@
     {
       "file": "src/client/shared/shell/index.ts",
       "sha256": "7d1fa3c8ee6fb81f658528ced5fc97b79b091cfc786d2975b85ed2a6b9df5c50"
+    },
+    {
+      "file": "src/client/shared/systemAppearance/homeApplications.test.tsx",
+      "sha256": "f21589d8e0cf6737fef6b2bafbd31794f3f9581b704395ec9542cdc232551e3f"
+    },
+    {
+      "file": "src/client/shared/systemAppearance/homeApplications.ts",
+      "sha256": "5ba9ec8f93466a2ccc4dee73c5f7b365908523becc60cc73e04d1e4a0cca8fb5"
     },
     {
       "file": "src/client/shared/systemAppearance/homeDisplayMode.test.tsx",

@@ -1,8 +1,5 @@
 /* Component-owned appearance for the app/desktop/DesktopHome.css host. Page CSS contains layout only. */
 
-.os-recent-sessions-error button {
-  min-height: 32px;
-}
 .os-desktop :is(a):focus-visible {
   outline: 3px solid var(--os-accent);
   outline-offset: 3px;

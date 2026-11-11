@@ -32,6 +32,22 @@ export interface ApplicationIdentity {
 
 /** One identity for each application across desktop, web navigation and mobile. */
 export const applicationCatalog = {
+  agenda: {
+    get name() {
+      return interfaceCopy('日程');
+    },
+    description: '',
+    icon: CalendarClock,
+    href: '/session/agenda'
+  },
+  todos: {
+    get name() {
+      return interfaceCopy('待办');
+    },
+    description: '',
+    icon: ListTodo,
+    href: '/?homeView=todos'
+  },
   whiteboard: {
     get name() {
       return interfaceCopy('白板');

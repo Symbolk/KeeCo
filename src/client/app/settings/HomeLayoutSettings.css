@@ -1,0 +1,6 @@
+.home-layout-controls {
+  display: grid;
+  gap: var(--keeco-space-2);
+  width: 100%;
+  min-width: 0;
+}

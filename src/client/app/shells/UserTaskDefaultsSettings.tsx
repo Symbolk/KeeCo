@@ -23,7 +23,7 @@ import { Settings } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { useHomeDisplayMode } from '../../shared/systemAppearance/homeDisplayMode';
+import { HomeLayoutSettings } from '../settings/HomeLayoutSettings';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 import {
   collaborationThinkingLabels,
@@ -139,8 +139,6 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
   const signedIn = status === 'authenticated';
   const localPerformanceAvailable = useHostFeature('localPerformance');
   const nativeMobile = hasMobileNativeCarrier();
-  const [homeMode, setHomeMode] = useHomeDisplayMode(authSubjectId(user));
-  const [homeModeError, setHomeModeError] = useState(false);
   const [appendMode, setAppendMode] = useMessageAppendMode(user?.id);
   const {
     themeMode,
@@ -253,28 +251,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
             fontSize={fontSize}
             onFontSizeChange={setFontSize}
           >
-            {(show('general') || section === 'appearance') && (
-              <AppearanceRow title={interfaceCopy('首页布局')}>
-                <Select
-                  aria-label={interfaceCopy('首页布局')}
-                  value={homeMode}
-                  options={[
-                    { value: 'cards', label: interfaceCopy('卡片') },
-                    { value: 'list', label: interfaceCopy('列表') }
-                  ]}
-                  onChange={(value) => {
-                    try {
-                      setHomeMode(value);
-                      setHomeModeError(false);
-                    } catch {
-                      setHomeModeError(true);
-                    }
-                  }}
-                  {...appearanceSelectProps}
-                />
-                {homeModeError && <p role="alert">{interfaceCopy('首页布局保存失败，请重试。')}</p>}
-              </AppearanceRow>
-            )}
+            {(show('general') || section === 'appearance') && <HomeLayoutSettings />}
             {show('general') && (
               <AppearanceRow title={t('settings.general.messageAppendMode')}>
                 <Select

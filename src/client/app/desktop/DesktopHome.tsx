@@ -1,17 +1,14 @@
 import { TodoHomeSection } from '../todos/TodoHomeSection';
 import { Button } from '@keeco/components/basic';
-import { sessionTitle } from '../session/sessionTitle';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { useTranslation } from 'react-i18next';
-import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/builtin/whiteboard/client';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
-import { useQuery } from '@tanstack/react-query';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Bell, ChevronRight, MessageSquare, Search, Settings2 } from 'lucide-react';
+import { Bell, Search, Settings2 } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -29,12 +26,10 @@ import { useSessionView } from '../session/useSessionView';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import { loadSessionDraftAgent, saveSessionDraftAgent } from '../session/sessionDraft';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
-import { listSessions } from '../session/sessionApi';
 import { ApplicationIcon } from '../workspace/applications';
-import { SystemOverview } from './SystemOverview';
 import { WorkspaceSearch } from './WorkspaceSearch';
-import { SessionRecommendations } from '../session/SessionRecommendations';
 import { HomeOverview } from './HomeOverview';
+import { HomeWelcome } from './HomeWelcome';
 import './DesktopHome.css';
 import './HomeOverview.css';
 import { MobileHomeDevices } from './MobileHomeDevices';
@@ -51,30 +46,6 @@ const apps = (
   short: applicationCatalog[id].name,
   to: applicationCatalog[id].href
 }));
-
-function ClockWidget({ now }: { now: Date }) {
-  useInterfaceLanguage();
-  return (
-    <section className="os-card os-clock" aria-label={interfaceCopy('日期与时间')}>
-      <div>
-        <span>
-          {now.toLocaleDateString(interfaceLocale(), {
-            month: 'long',
-            day: 'numeric',
-            weekday: 'short'
-          })}
-        </span>
-        <time dateTime={now.toISOString()}>
-          {now.toLocaleTimeString(interfaceLocale(), {
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false
-          })}
-        </time>
-      </div>
-    </section>
-  );
-}
 
 interface DesktopHomeProps {
   unified?: boolean;
@@ -217,8 +188,6 @@ function DesktopHomeShell({
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
   const navigate = useNavigate();
-  const [now, setNow] = useState(() => new Date());
-  const { preparePrompt } = surface;
   const [searchOpen, setSearchOpen] = useState(false);
   const [homeParams, setHomeParams] = useSearchParams();
   const selectedDevice = homeParams.get('homeDevice') ?? '';
@@ -238,30 +207,8 @@ function DesktopHomeShell({
   const [dockAccountHost, setDockAccountHost] = useState<HTMLElement | null>(null);
   const [dockOverlayHost, setDockOverlayHost] = useState<HTMLElement | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
-  const recentMoreButton = useRef<HTMLButtonElement>(null);
-  const returnToRecent = useRef(false);
   const composerDock = useRef<HTMLDivElement>(null);
   const centered = !background && minimizedApplicationIds.length === 0;
-  const sharedRecent = mobile && unified ? sessionLayout?.recentHistory : undefined;
-  const recent = useQuery({
-    queryKey: ['sessions', user?.tenantId, user?.id, 'desktop-recent'],
-    queryFn: () => listSessions({ limit: unified ? 12 : 5 }),
-    enabled:
-      signedIn &&
-      centered &&
-      !sharedRecent &&
-      (!unified || !overviewAvailable || mobile) &&
-      !selectedDevice &&
-      !searchOpen,
-    retry: false
-  });
-  const recentSessions =
-    (sharedRecent?.sessions ?? recent.data?.sessions)?.slice(
-      0,
-      mobile && unified ? 3 : unified ? 12 : 4
-    ) ?? [];
-  const recentError = sharedRecent?.error ?? (!sharedRecent ? recent.error : undefined);
-  const recentLoading = sharedRecent ? sharedRecent.loading : recent.isPending;
   useEffect(() => {
     if (mobile) {
       setDockHost(null);
@@ -304,10 +251,6 @@ function DesktopHomeShell({
     };
   }, [mobile, composerHidden, centered]);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  useEffect(() => {
     if (unified) return;
     const shortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
@@ -323,11 +266,7 @@ function DesktopHomeShell({
 
   function closeSearch() {
     setSearchOpen(false);
-    const focusRecent = returnToRecent.current;
-    returnToRecent.current = false;
-    requestAnimationFrame(() =>
-      (focusRecent ? recentMoreButton.current : searchButton.current)?.focus()
-    );
+    requestAnimationFrame(() => searchButton.current?.focus());
   }
 
   const account = (
@@ -395,96 +334,9 @@ function DesktopHomeShell({
     </ControlButton>
   );
 
-  const recentContent =
-    signedIn &&
-    centered &&
-    (recentSessions.length > 0 || recentError || !overviewAvailable || (mobile && unified)) ? (
-      <section className="os-recent-sessions" aria-label={interfaceCopy('最近会话')}>
-        <h2>{interfaceCopy('最近会话')}</h2>
-        {recentError && (
-          <p className="os-recent-sessions-error" role="status">
-            {interfaceCopy('暂时无法加载最近会话')}
-            <ControlButton
-              htmlType="button"
-              onClick={() =>
-                sharedRecent ? sessionLayout?.refreshHistory() : void recent.refetch()
-              }
-            >
-              {interfaceCopy('重试')}
-            </ControlButton>
-          </p>
-        )}
-        {recentLoading && !recentError && !recentSessions.length && (
-          <p role="status">{interfaceCopy('正在读取会话…')}</p>
-        )}
-        {!recentLoading && !recentError && !recentSessions.length && (
-          <p>{interfaceCopy('暂无会话')}</p>
-        )}
-        <ul>
-          {recentSessions.map((session) => (
-            <li key={session.id}>
-              <Link to={`/session/${encodeURIComponent(session.id)}`}>
-                <MessageSquare size={16} aria-hidden="true" />
-                <span className="os-recent-session-title">{sessionTitle(session)}</span>
-                {session.updatedAt && (
-                  <time dateTime={session.updatedAt}>
-                    {new Date(session.updatedAt).toLocaleDateString(interfaceLocale(), {
-                      month: 'numeric',
-                      day: 'numeric'
-                    })}
-                  </time>
-                )}
-                <ChevronRight size={14} aria-hidden="true" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-        {mobile && unified && !recentLoading && !recentError && recentSessions.length > 0 && (
-          <ControlButton
-            ref={recentMoreButton}
-            htmlType="button"
-            onClick={() => {
-              returnToRecent.current = true;
-              setSearchOpen(true);
-            }}
-          >
-            {interfaceCopy('查看全部会话')}
-          </ControlButton>
-        )}
-      </section>
-    ) : null;
-
-  const sessionComposeHeading = (
-    <header className="os-session-compose-heading">
-      <ApplicationIcon index={7} className="os-orb" />
-      <div>
-        <h1>
-          {mobile ? (
-            interfaceCopy('今天，想做点什么？')
-          ) : (
-            <>
-              {interfaceCopy('和 KeeCo 一起，')}
-              <br />
-              {interfaceCopy('让想法变成成果')}
-              <span className="os-caret"> |</span>
-            </>
-          )}
-        </h1>
-      </div>
-    </header>
-  );
-
   const sessionComposeCard = (
     <section className="os-card os-session-compose" aria-label={interfaceCopy('向 KeeCo 发消息')}>
-      {!unified && !mobile && sessionComposeHeading}
       {surface.composer}
-      {!unified && (
-        <SessionRecommendations
-          onSelect={preparePrompt}
-          disabled={!signedIn}
-          identityKey={user?.id}
-        />
-      )}
     </section>
   );
 
@@ -537,7 +389,6 @@ function DesktopHomeShell({
               aria-label={interfaceCopy('搜索会话')}
               aria-expanded={searchOpen}
               onClick={() => {
-                returnToRecent.current = false;
                 setSearchOpen(true);
               }}
             >
@@ -558,11 +409,14 @@ function DesktopHomeShell({
             />
           )}
           <div className="mobile-home-overview" hidden={searchOpen || Boolean(selectedDevice)}>
-            {!todoPage && recentContent}
-            {overviewAvailable ? (
-              <HomeOverview compact active={!searchOpen && !selectedDevice} />
+            {todoPage ? (
+              overviewAvailable ? (
+                <HomeOverview compact active={!searchOpen && !selectedDevice} />
+              ) : (
+                <TodoHomeSection active={!searchOpen && !selectedDevice} />
+              )
             ) : (
-              <TodoHomeSection active={!searchOpen && !selectedDevice} />
+              <HomeWelcome />
             )}
           </div>
         </div>
@@ -575,20 +429,19 @@ function DesktopHomeShell({
       </div>
     );
 
-  if (unified)
+  if (unified || todoPage)
     return (
       <>
         {homeMobileHeader}
-        {overviewAvailable ? (
+        {todoPage && overviewAvailable ? (
           <HomeOverview composer={sessionComposeCard} />
         ) : (
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
             <div className="workspace-home-content">
-              <div className="workspace-home-history">
-                {recentContent}
-                <TodoHomeSection active={!background} />
+              {todoPage ? <TodoHomeSection active={!background} /> : <HomeWelcome />}
+              <div className="workspace-home-composer" hidden={todoPage}>
+                {sessionComposeCard}
               </div>
-              <div className="workspace-home-composer">{sessionComposeCard}</div>
             </div>
           </section>
         )}
@@ -616,28 +469,16 @@ function DesktopHomeShell({
             data-brand-asset={branding.assets.logo_dark ? 'custom' : undefined}
           />
         </Link>
-        {!mobile && (
-          <div className="os-desktop-header-widgets" inert={background} aria-hidden={background}>
-            <div className="os-header-runtime">
-              <SystemOverview
-                signedIn={signedIn}
-                identity={{ tenantId: user?.tenantId, userId: user?.id }}
-              />
-              <ClockWidget now={now} />
-            </div>
-          </div>
-        )}
         {dockHost ? createPortal(dockActions, dockHost) : (mobile || !docked) && desktopActions}
         {dockAccountHost && createPortal(dockAccount, dockAccountHost)}
       </header>
       <div className="os-desktop-content">
-        {mobile && sessionComposeHeading}
+        {!background && <HomeWelcome />}
         {signedIn && (
           <div className="os-desktop-grid" inert={background} aria-hidden={background}>
             {!mobile && windowCards}
           </div>
         )}
-        {recentContent}
         <div ref={composerDock} className="os-desktop-compose-dock" hidden={composerHidden}>
           {sessionComposeCard}
         </div>

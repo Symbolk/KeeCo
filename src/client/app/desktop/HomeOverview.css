@@ -65,25 +65,6 @@
 .workspace-home-scroll {
   padding: 0 4px 12px;
 }
-/* Hosts without overview services keep the same viewport and composer layout. */
-.workspace-home-history {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.workspace-home-history .os-recent-sessions {
-  margin-top: 0;
-  padding: 0;
-  color: var(--sess-muted);
-  --os-ink: var(--sess-text);
-  --os-surface: var(--sess-surface);
-}
-.workspace-home-history .os-recent-sessions ul {
-  max-height: none;
-  overflow: visible;
-}
 .workspace-home a {
   text-decoration: none;
 }

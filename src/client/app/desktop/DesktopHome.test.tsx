@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react';
 import type SessionComposerAdapter from '../session/SessionComposerAdapter';
 import type { SessionLayoutContext } from '../session/SessionLayout';
 import DesktopHome from './DesktopHome';
+import { setHomeApplications } from '../../shared/systemAppearance/homeApplications';
 
 // The shell delegates all editing and submission to the real session adapter.
 // Its upload, capability, approval and send contracts are exercised in
@@ -185,74 +186,26 @@ it.each([false, true])(
     expect(adapterProps().projectContext?.projectId).toBeNull();
   }
 );
-it('shows the overview above the same composer without a desktop header', () => {
+it.each([false, true])('defaults to a welcome without app content (compact: %s)', (compact) => {
+  mocks.compact = compact;
   const { container } = setup();
-  expect(screen.getByRole('heading', { name: '首页' })).toBeTruthy();
-  expect(
-    container.querySelector('.workspace-home-composer [aria-label="共享会话输入区"]')
-  ).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: '首页应用' })).toBeNull();
+  expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
+  expect(screen.queryByRole('region', { name: '本机待办' })).toBeNull();
+  expect(mocks.overview).not.toHaveBeenCalled();
+  expect(mocks.recent).not.toHaveBeenCalled();
   expect(container.querySelector('.os-topbar')).toBeNull();
-  expect(mocks.recent).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+  expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
 });
-it('shows three recent conversations including projects before phone tasks without a second request', async () => {
-  mocks.compact = true;
-  mocks.searchClose = true;
-  mocks.sessionLayout = {
-    toggleHistory: vi.fn(),
-    historyOpen: false,
-    refreshHistory: vi.fn(),
-    recentHistory: {
-      loading: false,
-      sessions: [
-        { id: 'companion', title: '考拉', personalCompanion: true },
-        { id: 'project-recent', title: '项目里的最近会话', projectId: 'project' },
-        { id: 'second', title: '第二条会话' },
-        { id: 'third', title: '第三条会话' },
-        { id: 'fourth', title: '第四条会话' }
-      ] as NonNullable<SessionLayoutContext['recentHistory']>['sessions']
-    }
-  };
-  const { container } = setup();
-  const recent = screen.getByRole('region', { name: '最近会话' });
-  expect(within(recent).getAllByRole('link')).toHaveLength(3);
-  expect(within(recent).getByRole('link', { name: '项目里的最近会话' }).getAttribute('href')).toBe(
-    '/session/project-recent'
-  );
-  expect(within(recent).getByRole('link', { name: 'KeeCo' }).getAttribute('href')).toBe(
-    '/session/companion'
-  );
-  expect(within(recent).queryByText('第三条会话')).toBeNull();
-  expect(within(recent).queryByText('第四条会话')).toBeNull();
-  expect(
-    recent.compareDocumentPosition(screen.getByRole('region', { name: '首页任务与日程' })) &
-      Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy();
-  expect(mocks.recent.mock.lastCall![0].enabled).toBe(false);
-  fireEvent.click(within(recent).getByRole('button', { name: '查看全部会话' }));
-  expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
-  await waitFor(() =>
-    expect(document.activeElement).toBe(
-      within(recent).getByRole('button', { name: '查看全部会话' })
-    )
-  );
-  expect(container.querySelectorAll('[aria-label="共享会话输入区"]')).toHaveLength(1);
-});
-it('retries shared recent history without replacing its failure with an empty state', () => {
-  mocks.compact = true;
-  const refreshHistory = vi.fn();
-  mocks.sessionLayout = {
-    toggleHistory: vi.fn(),
-    historyOpen: false,
-    refreshHistory,
-    recentHistory: { sessions: [], loading: false, error: '历史记录读取失败' }
-  };
+it.each([false, true])('opens selected applications from home (compact: %s)', (compact) => {
+  mocks.compact = compact;
+  setHomeApplications(['files', 'knowledge'], 'account');
   setup();
-  const recent = screen.getByRole('region', { name: '最近会话' });
-  expect(within(recent).queryByText('暂无会话')).toBeNull();
-  fireEvent.click(within(recent).getByRole('button', { name: '重试' }));
-  expect(refreshHistory).toHaveBeenCalledOnce();
-  expect(mocks.recent.mock.lastCall![0].enabled).toBe(false);
+  const shortcuts = screen.getByRole('navigation', { name: '首页应用' });
+  expect(within(shortcuts).getAllByRole('link')).toHaveLength(2);
+  fireEvent.click(within(shortcuts).getByRole('link', { name: '知识库' }));
+  expect(screen.getByLabelText('目标地址').textContent).toBe('/knowledge');
 });
 
 it('shows KeeCo with navigation and inline search above the existing composer', () => {
@@ -264,10 +217,8 @@ it('shows KeeCo with navigation and inline search above the existing composer', 
   expect(within(header).getByRole('button', { name: '展开导航' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '搜索会话' })).toBeTruthy();
-  expect(mocks.overview).toHaveBeenCalledWith(
-    expect.objectContaining({ compact: true, active: true })
-  );
-  expect(screen.getByRole('region', { name: '首页任务与日程' })).toBeTruthy();
+  expect(mocks.overview).not.toHaveBeenCalled();
+  expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
   expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: '理清一个想法' })).toBeNull();
 });
@@ -307,14 +258,14 @@ it('keeps the composer mounted while searching and restores search focus', async
   const { container } = setup();
   fireEvent.click(screen.getByRole('button', { name: '搜索会话' }));
   expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(true);
-  expect(mocks.overview.mock.lastCall?.[0].active).toBe(false);
+  expect(container.querySelector('.mobile-home-overview')?.hasAttribute('hidden')).toBe(true);
   expect(container.querySelectorAll('[aria-label="共享会话输入区"]')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '搜索会话' }))
   );
   expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(false);
-  expect(mocks.overview.mock.lastCall?.[0].active).toBe(true);
+  expect(container.querySelector('.mobile-home-overview')?.hasAttribute('hidden')).toBe(false);
 });
 it('keeps the single home composer and its draft across viewport changes', () => {
   mocks.compact = true;
@@ -364,12 +315,13 @@ it.each([false, true])('retains the personal-center entry (dock=%s)', (dock) => 
   fireEvent.click(screen.getByRole('button', { name: '个人中心' }));
   expect(screen.getByLabelText('目标地址').textContent).toBe('/profile');
 });
-it('keeps recent sessions outside the composer on the desktop surface', () => {
-  mocks.recent.mockReturnValue({ data: { sessions: [{ id: 'recent', title: '已有会话' }] } });
-  const { container } = setup(false);
-  expect(container.querySelector('.os-session-compose .os-recent-sessions')).toBeNull();
-  fireEvent.click(screen.getByRole('link', { name: '已有会话' }));
-  expect(screen.getByLabelText('目标地址').textContent).toBe('/session/recent');
+it('shows the same saved shortcuts on the standalone desktop surface', () => {
+  setHomeApplications(['files'], 'account');
+  setup(false);
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '首页应用' })).getByRole('link', { name: '资料' })
+  );
+  expect(screen.getByLabelText('目标地址').textContent).toBe('/files');
 });
 
 it('opens a drawing dialog on home and returns an attachment without navigating or sending', async () => {
@@ -394,17 +346,17 @@ it('opens a drawing dialog on home and returns an attachment without navigating 
 });
 
 it.each([true, false])(
-  'uses the shared conversation start and history without overview services (compact: %s)',
+  'keeps the welcome and composer without overview services (compact: %s)',
   async (compact) => {
     mocks.compact = compact;
     mocks.unavailableFeatures = ['homeOverview', 'personalCompanion'];
     setup();
     expect(screen.queryByRole('heading', { name: '首页' })).toBeNull();
-    expect(screen.getByRole('heading', { name: '最近会话' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
     expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
     expect(mocks.view).toHaveBeenCalledWith(null);
     expect(mocks.companion).not.toHaveBeenCalled();
-    expect(mocks.recent.mock.lastCall![0].enabled).toBe(true);
+    expect(mocks.recent).not.toHaveBeenCalled();
   }
 );
 
@@ -428,3 +380,16 @@ it('does not prompt for local models when browsing a remote home', () => {
   );
   expect(adapterProps().promptForModelSetup).toBe(false);
 });
+
+it.each([true, false])(
+  'preserves direct todo navigation with no shortcuts (unified: %s)',
+  (unified) => {
+    render(
+      <MemoryRouter initialEntries={['/?homeView=todos']}>
+        <DesktopHome unified={unified} />
+      </MemoryRouter>
+    );
+    expect(mocks.overview).toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: '今天，想做点什么？' })).toBeNull();
+  }
+);

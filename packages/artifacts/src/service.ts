@@ -203,11 +203,19 @@ export class ArtifactService {
       const existing = await this.meta.findByIdempotencyKey(input.tenantId, idempotencyKey);
       if (existing) {
         if (existing.status === 'available') return { record: existing, replayed: true };
-        // A retry must never discard a concurrent owner's active upload.
-        throw new ArtifactError(
-          'artifact_invalid',
-          'Upload is in progress or retired; use its receipt or a new idempotency key'
-        );
+        // A retry must never discard a concurrent owner's ACTIVE upload. A
+        // record no pass could still consider live — retired 'failed', or
+        // untouched past the same bound the GC/reconcile passes use — has no
+        // owner; the same durable writer retrying proven-identical content
+        // reclaims it instead of being refused forever.
+        record =
+          (await this.reclaimStalled(existing, input, name, mediaType)) ??
+          (() => {
+            throw new ArtifactError(
+              'artifact_invalid',
+              'Upload is in progress or retired; use its receipt or a new idempotency key'
+            );
+          })();
       } else {
         record = await this.insertFresh(input, name, mediaType, idempotencyKey);
       }
@@ -216,6 +224,84 @@ export class ArtifactService {
     }
 
     return this.write(record, input);
+  }
+
+  /**
+   * Crash-recovery takeover of a blocked idempotent upload. Eligible only when
+   * the SAME writer retries the SAME content (identity fields plus the
+   * expected digest; a null recorded digest is an upload that never reached
+   * verification) against a record that is provably not live: already retired
+   * 'failed', or 'uploading'/'verifying' untouched past the 15-minute bound
+   * shared with collectGarbage/reconcile. The takeover mirrors
+   * resumeMaterial's reclaim (staging discard, admission check, reset to
+   * uploading) on the SAME record identity, so the retry converges on the
+   * original row instead of leaking a new one. Any mismatch keeps the
+   * original refusal.
+   */
+  private async reclaimStalled(
+    existing: ArtifactRecord,
+    input: Parameters<ArtifactService['put']>[0],
+    name: string,
+    mediaType: string
+  ): Promise<ArtifactRecord | null> {
+    const identityMatches =
+      existing.recoveryPolicy !== 'retire-on-interruption' &&
+      existing.createdBy === input.createdBy &&
+      existing.name === name &&
+      existing.mediaType === mediaType &&
+      input.expectedDigest !== undefined &&
+      (existing.digest === null || existing.digest === input.expectedDigest.trim());
+    if (!identityMatches) return null;
+    const before = new Date(this.now().getTime() - 15 * 60_000);
+    const stalled = (record: ArtifactRecord) =>
+      record.status === 'failed' || record.updatedAt < before;
+    if (!stalled(existing)) return null;
+    return this.meta.coordinate(`record:${existing.id}`, async (store) => {
+      const live = await store.findById(existing.id);
+      if (
+        !live ||
+        live.id !== existing.id ||
+        live.status === 'available' ||
+        live.status === 'deleted' ||
+        live.recoveryPolicy === 'retire-on-interruption' ||
+        live.createdBy !== input.createdBy ||
+        live.name !== name ||
+        live.mediaType !== mediaType ||
+        (live.digest !== null &&
+          (input.expectedDigest === undefined || live.digest !== input.expectedDigest.trim())) ||
+        !stalled(live)
+      )
+        return null;
+      await this.blobs.discardStaging(live.id);
+      await store.coordinate('storage-admission', async (locked) => {
+        if (live.status === 'failed')
+          for (const [owner, capacity, slots] of [
+            [undefined, this.limits.maxStoredBytes, this.limits.maxUploads],
+            [
+              { tenantId: live.tenantId, createdBy: live.createdBy },
+              this.limits.maxOwnerStoredBytes,
+              this.limits.maxOwnerUploads
+            ]
+          ] as const) {
+            const usage = await locked.storageUsage(owner);
+            if (
+              usage.uploads >= slots ||
+              usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
+            )
+              throw new ArtifactError(
+                'artifact_invalid',
+                'Artifact storage or upload capacity exceeded'
+              );
+          }
+        await locked.updateStatus(
+          live.tenantId,
+          live.id,
+          { status: 'uploading', failureReason: null, digest: null, sizeBytes: 0, blobKey: null },
+          this.now()
+        );
+      });
+      return live;
+    });
   }
 
   /** Explicit trusted-owner retry of a proven retired publication, never an unknown writer. */

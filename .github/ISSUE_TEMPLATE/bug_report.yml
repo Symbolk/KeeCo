@@ -1,0 +1,72 @@
+name: Bug report / 缺陷
+description: Report reproducible unexpected behavior / 报告可复现的问题
+type: Bug
+labels: ['needs:triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove credentials and personal data from logs. Report vulnerabilities privately through [SECURITY.md](https://github.com/TongmingLAIC/KeeCo/blob/dev/SECURITY.md).
+        请移除凭据和个人数据；安全漏洞请通过上述私密渠道报告。
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area / 影响模块
+      description: Maintainers assign area labels during triage. / 维护者在分诊时设置对应标签。
+      multiple: true
+      options:
+        - Session
+        - Agent runtime
+        - Model gateway
+        - Plugins
+        - Auth
+        - Storage
+        - UI
+        - Tooling
+        - Needs triage / 待确认
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / 运行环境
+      multiple: true
+      options:
+        - Desktop
+        - Web
+        - Mobile
+        - Other or unknown / 其他或待确认
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Version and environment / 版本与环境
+      description: Include the KeeCo version or commit, OS, browser if relevant, and local SQLite or deployed PostgreSQL mode. Do not include connection strings.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Give a minimal sequence; if intermittent, state the frequency and what is known.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result / 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result and impact / 实际结果与影响
+      description: Include any workaround and sanitized evidence. A maintainer will assess priority.
+    validations:
+      required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: Related issues / 关联 Issue
+      description: Link a related Epic or issue if one exists.

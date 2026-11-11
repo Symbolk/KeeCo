@@ -1,0 +1,132 @@
+[
+  {
+    "name": "area:session",
+    "color": "1d76db",
+    "description": "会话、消息、时间线与执行关系；分诊后至少一个 area 标签"
+  },
+  {
+    "name": "area:agent-runtime",
+    "color": "1d76db",
+    "description": "Agent 执行、调度、Cordis 与工具调用；分诊后至少一个 area 标签"
+  },
+  {
+    "name": "area:model-gateway",
+    "color": "1d76db",
+    "description": "模型接入、模型网关、路由与提供商配置；分诊后至少一个 area 标签"
+  },
+  {
+    "name": "area:plugins",
+    "color": "1d76db",
+    "description": "插件、应用商店与外部集成；分诊后至少一个 area 标签"
+  },
+  {
+    "name": "area:auth",
+    "color": "1d76db",
+    "description": "身份、所有权、授权与审计；分诊后至少一个 area 标签"
+  },
+  {
+    "name": "area:storage",
+    "color": "1d76db",
+    "description": "SQLite、PostgreSQL、迁移、附件与恢复；分诊后至少一个 area 标签"
+  },
+  {
+    "name": "area:ui",
+    "color": "1d76db",
+    "description": "共享组件、页面交互、导航与设计系统；分诊后至少一个 area 标签"
+  },
+  {
+    "name": "area:tooling",
+    "color": "1d76db",
+    "description": "构建、测试、CI、开发工具与发布；分诊后至少一个 area 标签"
+  },
+  {
+    "name": "platform:desktop",
+    "color": "5319e7",
+    "description": "个人本地桌面宿主相关；仅在运行环境影响问题时添加"
+  },
+  {
+    "name": "platform:web",
+    "color": "5319e7",
+    "description": "浏览器或 Web 部署相关；仅在运行环境影响问题时添加"
+  },
+  {
+    "name": "platform:mobile",
+    "color": "5319e7",
+    "description": "移动端相关；仅在运行环境影响问题时添加"
+  },
+  {
+    "name": "needs:triage",
+    "color": "fbca04",
+    "description": "等待维护者确认类型、模块与优先级；处理完成后移除"
+  },
+  {
+    "name": "needs:reproduction",
+    "color": "fbca04",
+    "description": "等待可复现步骤或复现验证；处理完成后移除"
+  },
+  {
+    "name": "needs:info",
+    "color": "fbca04",
+    "description": "等待补充必要信息；处理完成后移除"
+  },
+  {
+    "name": "needs:decision",
+    "color": "fbca04",
+    "description": "等待明确的产品或技术决策；处理完成后移除"
+  },
+  {
+    "name": "documentation",
+    "color": "0e8a16",
+    "description": "文档、示例或使用说明改进；按需与 Issue 类型组合"
+  },
+  {
+    "name": "refactor",
+    "color": "0e8a16",
+    "description": "保持对外行为的结构调整或技术债治理；按需与 Issue 类型组合"
+  },
+  {
+    "name": "performance",
+    "color": "0e8a16",
+    "description": "延迟、吞吐、启动时间或资源占用改进；按需与 Issue 类型组合"
+  },
+  {
+    "name": "accessibility",
+    "color": "0e8a16",
+    "description": "键盘、读屏、对比度等无障碍问题；按需与 Issue 类型组合"
+  },
+  {
+    "name": "regression",
+    "color": "0e8a16",
+    "description": "曾经正常工作、后续变更引入的退化；按需与 Issue 类型组合"
+  },
+  {
+    "name": "good first issue",
+    "color": "7057ff",
+    "description": "适合首次贡献；维护者已确认范围清晰、难度适中且有指引"
+  },
+  {
+    "name": "help wanted",
+    "color": "008672",
+    "description": "维护者希望社区协助；说明需要的帮助和验收条件"
+  },
+  {
+    "name": "priority:p0",
+    "color": "b60205",
+    "description": "立即响应：严重故障、持续数据损坏等紧急事件；最多一个 priority 标签，由维护者设置"
+  },
+  {
+    "name": "priority:p1",
+    "color": "d93f0b",
+    "description": "优先处理：核心流程或发布被阻断；最多一个 priority 标签，由维护者设置"
+  },
+  {
+    "name": "priority:p2",
+    "color": "fbca04",
+    "description": "常规计划：按正常优先级安排；最多一个 priority 标签，由维护者设置"
+  },
+  {
+    "name": "priority:p3",
+    "color": "c2e0c6",
+    "description": "低紧迫性：可等待或已有可用替代方案；最多一个 priority 标签，由维护者设置"
+  }
+]

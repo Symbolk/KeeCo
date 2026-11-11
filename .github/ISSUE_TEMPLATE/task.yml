@@ -1,0 +1,52 @@
+name: Task / 任务
+description: Plan a bounded engineering or maintenance activity / 规划工程、文档、调研或维护任务
+type: Task
+labels: ['needs:triage']
+body:
+  - type: markdown
+    attributes:
+      value: Define a concrete deliverable and how to verify it. Do not include credentials or private data. / 明确交付物和验收方式，不要包含凭据或私密数据。
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area / 影响模块
+      description: Maintainers assign area labels during triage. / 维护者在分诊时设置对应标签。
+      multiple: true
+      options:
+        - Session
+        - Agent runtime
+        - Model gateway
+        - Plugins
+        - Auth
+        - Storage
+        - UI
+        - Tooling
+        - Needs triage / 待确认
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal and scope / 目标与范围
+      description: Explain the problem this task addresses and what is excluded.
+    validations:
+      required: true
+  - type: textarea
+    id: deliverable
+    attributes:
+      label: Deliverable / 交付物
+      description: Describe the expected code, documentation, investigation result or maintenance outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Verification / 验收方式
+      description: State how a reviewer can verify completion, including relevant tests or evidence.
+    validations:
+      required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: Dependencies and related issues / 依赖与关联 Issue
+      description: Link a parent Epic and blocking issues if applicable; add native relationships after creation.

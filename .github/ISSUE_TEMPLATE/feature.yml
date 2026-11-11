@@ -1,0 +1,52 @@
+name: Feature / 功能
+description: Propose a user-visible capability or improvement / 提出功能或体验改进
+type: Feature
+labels: ['needs:triage']
+body:
+  - type: markdown
+    attributes:
+      value: Describe the user outcome and a way to verify it. Do not include credentials or private data. / 描述用户目标及验收方式，不要包含凭据或私密数据。
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area / 影响模块
+      description: Maintainers assign area labels during triage. / 维护者在分诊时设置对应标签。
+      multiple: true
+      options:
+        - Session
+        - Agent runtime
+        - Model gateway
+        - Plugins
+        - Auth
+        - Storage
+        - UI
+        - Tooling
+        - Needs triage / 待确认
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: User need / 用户需求
+      description: Who needs this, in which situation, and what currently prevents them from succeeding?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Proposed behavior and scope / 目标行为与范围
+      description: Describe the desired outcome, affected platforms and exclusions.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria / 验收标准
+      description: List observable conditions that establish completion.
+    validations:
+      required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: Alternatives and related issues / 替代方案与关联 Issue
+      description: Link a parent Epic if one exists; maintainers can add the native sub-issue relationship after creation.

@@ -1,0 +1,60 @@
+name: Epic / 目标集合
+description: Coordinate a goal delivered through multiple sub-issues / 组织需要多个子 Issue 完成的目标
+type: Epic
+labels: ['needs:triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        After creation, use GitHub's native sub-issues to attach the work items. Do not create a label for this individual Epic.
+        创建后请使用 GitHub 原生子 Issue 建立父子关系，不为单个 Epic 新建标签。不要包含凭据或私密数据。
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area / 影响模块
+      description: Maintainers assign area labels during triage. / 维护者在分诊时设置对应标签。
+      multiple: true
+      options:
+        - Session
+        - Agent runtime
+        - Model gateway
+        - Plugins
+        - Auth
+        - Storage
+        - UI
+        - Tooling
+        - Needs triage / 待确认
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal and success measures / 总体目标与成功指标
+      description: Explain the outcome and who benefits.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and exclusions / 范围与非目标
+      description: State what is included and excluded, including affected platforms.
+    validations:
+      required: true
+  - type: textarea
+    id: breakdown
+    attributes:
+      label: Work breakdown / 子任务拆分
+      description: List planned work or existing issue links. Add native sub-issue relationships after creation.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Overall acceptance criteria / 整体验收标准
+      description: Specify conditions for closing the Epic beyond merely closing individual tasks.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and open decisions / 依赖与待决策事项

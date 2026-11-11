@@ -2045,6 +2045,22 @@ export async function startPersonalLocal(
     undefined,
     artifactRetainer
   );
+  // Crash residue from an interrupted upload blocks its idempotent key on this
+  // host (no periodic GC tick here). Heal at boot: verifying rows whose bytes
+  // are present publish, the rest retire, and put() reclaims what is provably
+  // stalled for the same writer retrying identical content.
+  void artifacts
+    .reconcile({ limit: 500 })
+    .then(
+      (report) => {
+        if (report.promoted || report.failed)
+          console.warn(
+            `[personal-local] artifact recovery at boot: promoted=${report.promoted} retired=${report.failed}`
+          );
+      },
+      () => undefined
+    )
+    .then(() => artifacts.collectGarbage({ limit: 500 }).catch(() => undefined));
   runtime.context.appStore.attachExternalPublication(
     artifacts,
     config.appStoreScanner ? new ExternalContentScanner(config.appStoreScanner) : undefined,

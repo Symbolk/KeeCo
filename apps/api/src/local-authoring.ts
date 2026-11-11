@@ -162,6 +162,27 @@ export async function openLocalAuthoring(options: {
     await archiveFor(actor);
     return true;
   };
+  // The API host retains the builtin creator/optimizer code under its startup
+  // lock; this host has no such phase, and without a warmup the whole
+  // retention (closure build over the deployment tree, staged install and
+  // module import of every pinned package) runs lazily INSIDE the first
+  // send's delivery — tens of seconds on a personal host. Warm it in the
+  // background once the owner actor exists: the same archiveFor cache the
+  // request path joins, so a send that arrives early waits only for the
+  // remaining warmup, and every later send finds it complete.
+  const warmup = setInterval(() => {
+    void options
+      .actor()
+      .then((actor) => (actor ? archiveFor(actor) : null))
+      .then((pending) => {
+        if (pending) clearInterval(warmup);
+      })
+      .catch(() => {
+        /* retry on the next tick; a failed retain stays a per-send failure too */
+      });
+  }, 2000);
+  warmup.unref();
+  app.addHook('onClose', () => clearInterval(warmup));
   const jobs = await SqliteCreatorStore.open(db);
   const models = new SqliteModelPublicationRevisionStore(db);
   await models.initialize();

@@ -170,15 +170,19 @@ export class FsBlobStore implements ArtifactBlobStore {
     }
     await rename(stagingPath, target);
     // Publication must survive a process/power interruption after metadata
-    // commits, including newly-created digest directories.
-    for (let directory = dirname(target); ; directory = dirname(directory)) {
-      const handle = await open(directory, 'r');
-      try {
-        await handle.sync();
-      } finally {
-        await handle.close();
+    // commits, including newly-created digest directories. Windows cannot
+    // fsync a directory handle (FlushFileBuffers needs write access), so the
+    // rename alone carries durability there — same guard as the object store.
+    if (process.platform !== 'win32') {
+      for (let directory = dirname(target); ; directory = dirname(directory)) {
+        const handle = await open(directory, 'r');
+        try {
+          await handle.sync();
+        } finally {
+          await handle.close();
+        }
+        if (directory === this.root) break;
       }
-      if (directory === this.root) break;
     }
     return blobKey;
   }

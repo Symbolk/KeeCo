@@ -27,8 +27,10 @@ if (positionals.length > 1 || !['desktop', 'web', 'both'].includes(mode))
 const browserRequested = mode === 'web' || mode === 'both';
 const filename = configPath(values.config === undefined ? [] : ['--config', values.config]);
 const config = await loadConfig(filename);
-const storage = selectApplicationStorage(config);
-const desktopLocal = storage.engine === 'sqlite';
+// Profile guidance precedes the unified storage gate: a freshly prepared Web
+// template has neither a database nor a data root yet, and the operator must
+// be told to configure PostgreSQL instead of hitting engine inference.
+const desktopLocal = !!config.personal?.dataRoot;
 if (!desktopLocal && (!values.config || mode === 'desktop' || mode === 'both'))
   throw new Error(
     'Local development requires a personal SQLite data root. To use PostgreSQL, select its Web configuration explicitly with npm run dev web -- --config <file>.'
@@ -37,6 +39,8 @@ if (!desktopLocal && !config.database)
   throw new Error('Configure an independent PostgreSQL database before starting Web development.');
 if (desktopLocal && config.database)
   throw new Error('Local desktop development must not configure a cloud database');
+// Fail fast on engine/location mismatches before any child process starts.
+selectApplicationStorage(config);
 if (
   desktopLocal &&
   realpathSync(filename) !== realpathSync(join(config.personal!.dataRoot!, 'config.yaml'))

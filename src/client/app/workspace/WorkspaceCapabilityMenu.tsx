@@ -60,8 +60,10 @@ export function WorkspaceCapabilityMenu({
       trigger="hover"
       placement="rightTop"
       arrow={false}
-      mouseEnterDelay={0.15}
-      mouseLeaveDelay={0.2}
+      /* Match the collapsed console menu (rc-menu subMenuOpenDelay/closeDelay
+         defaults) so the rail hover menu opens as promptly as console submenus. */
+      mouseEnterDelay={0.1}
+      mouseLeaveDelay={0.1}
       content={
         <div
           ref={menu}

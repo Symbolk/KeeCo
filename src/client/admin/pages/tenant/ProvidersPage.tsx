@@ -599,7 +599,12 @@ export default function ProvidersPage() {
         limitsOptional
         apiKeyLabel={apiKeyLabelForEdit}
         apiKeyPlaceholder={isEditMode ? '留空保持不变' : 'sk-...'}
-        apiKeyExtra={isEditMode ? '仅填写新密钥时替换，不回显已保存密钥。' : undefined}
+        apiKeyExtra={isEditMode ? '仅填写新密钥时替换，不回显已保存密钥。' : '保存后不回显原文。'}
+        suffixFields={
+          editor.mode === 'create' ? (
+            <p className="provider-note">创建后为启用状态；保存配置不代表协议或模型已验证。</p>
+          ) : undefined
+        }
       />
     </Form>
   );

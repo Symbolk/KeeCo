@@ -151,7 +151,13 @@
 }
 .provider-detail-body .tm-form-section + .tm-form-section,
 .provider-inline-detail .tm-form-section + .tm-form-section {
-  margin-block-start: var(--keeco-space-3);
+  margin-block-start: var(--keeco-space-4);
+}
+/* The create-drawer tip note follows the last section in the form; give it the
+   same 16px rhythm (it used to lean on FormHelpText's removed bottom margin). */
+.provider-detail-body .tm-form-section + .provider-note,
+.provider-inline-detail .tm-form-section + .provider-note {
+  margin-block-start: var(--keeco-space-4);
 }
 .provider-footer {
   display: grid;

@@ -125,15 +125,22 @@ export function ProviderConfigFields({
         >
           <Input placeholder={namePlaceholder} />
         </Form.Item>
+        {!editing && !hideProviderKey ? (
+          <FormFull>
+            <FormHelpText>
+              标识使用 2–64 位小写字母、数字、点、下划线或连字符，创建后不可修改。
+            </FormHelpText>
+          </FormFull>
+        ) : null}
       </FormSection>
 
-      {/* 连接地址 / API Key — full-width each */}
+      {/* 连接地址 / API Key — full-width each; helper copy renders as its own
+          grid row so it keeps the same symmetric spacing as other help text. */}
       <FormSection>
         <FormFull>
           <Form.Item
             label={interfaceCopy('连接地址')}
             name="baseUrl"
-            extra={interfaceCopy('包含 API 版本路径；变更后需重新检测。')}
             rules={[
               { required: true, message: '请输入连接地址' },
               {
@@ -149,13 +156,15 @@ export function ProviderConfigFields({
           </Form.Item>
         </FormFull>
         <FormFull>
+          <FormHelpText>{interfaceCopy('包含 API 版本路径；变更后需重新检测。')}</FormHelpText>
+        </FormFull>
+        <FormFull>
           <Form.Item
             label={apiKeyLabel ?? 'API Key'}
             name="apiKey"
             rules={
               requireApiKey ? [{ required: true, whitespace: true, message: '请输入 API Key' }] : []
             }
-            extra={apiKeyExtra}
           >
             <Input.Password
               placeholder={
@@ -165,6 +174,11 @@ export function ProviderConfigFields({
             />
           </Form.Item>
         </FormFull>
+        {apiKeyExtra ? (
+          <FormFull>
+            <FormHelpText>{apiKeyExtra}</FormHelpText>
+          </FormFull>
+        ) : null}
       </FormSection>
 
       {/* RPM | TPM — two columns, with note below */}

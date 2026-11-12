@@ -45,9 +45,10 @@ describe('WorkflowCreateModal', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '名称' }), {
       target: { value: '  报销审批流  ' }
     });
-    fireEvent.change(screen.getByRole('textbox', { name: '描述' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: '目标' }), {
       target: { value: '  校验单据并完成分级审批  ' }
     });
+    fireEvent.click(screen.getByRole('button', { name: '名称与目标的多语言' }));
     fireEvent.change(screen.getByLabelText('显示名称 · English'), {
       target: { value: 'Expense approval' }
     });
@@ -59,7 +60,7 @@ describe('WorkflowCreateModal', () => {
     fireEvent.keyDown(tagInput, { key: 'Enter', code: 'Enter' });
     fireEvent.change(tagInput, { target: { value: 'approval' } });
     fireEvent.keyDown(tagInput, { key: 'Enter', code: 'Enter' });
-    fireEvent.click(screen.getByRole('button', { name: '创建并进入编辑器' }));
+    fireEvent.click(screen.getByRole('button', { name: '创建并编辑' }));
 
     await waitFor(() => expect(createWorkflow.mutateAsync).toHaveBeenCalledTimes(1));
     const request = createWorkflow.mutateAsync.mock.calls[0]?.[0];
@@ -79,5 +80,20 @@ describe('WorkflowCreateModal', () => {
     });
     expect(request.spec.metadata.key).toMatch(/^[a-z0-9][a-z0-9_-]{0,127}$/);
     expect(onCreated).toHaveBeenCalledWith(createdWorkflow);
+  });
+
+  it('keeps translation fields behind the multilingual toggle by default', () => {
+    render(
+      <AntApp>
+        <WorkflowCreateModal open onCancel={vi.fn()} onCreated={vi.fn()} />
+      </AntApp>
+    );
+
+    expect(screen.queryByLabelText('显示名称 · English')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '名称与目标的多语言' }));
+    expect(screen.getByLabelText('显示名称 · English')).not.toBeNull();
+    expect(screen.getByRole('button', { name: '在 KeeCo 中描述需求' }).hasAttribute('disabled')).toBe(
+      true
+    );
   });
 });

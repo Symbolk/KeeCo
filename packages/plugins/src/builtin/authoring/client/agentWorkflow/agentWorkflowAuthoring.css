@@ -570,6 +570,53 @@
   gap: 12px;
 }
 
+/* 新建工作流抽屉（Figma 179:1221）：标题行 + 租户资源行 + 表单 + footer，
+   与供应商新建抽屉（EndpointsPage provider-detail-*）同构；表单项间距由
+   共享 FormSection/tm-form-grid 的 space-4 令牌节奏统一控制。 */
+.workflow-create-drawer {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+
+.workflow-create-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+}
+
+.workflow-create-title {
+  margin: 0;
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-text-heading);
+  overflow-wrap: anywhere;
+}
+
+.workflow-create-scope {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.workflow-create-localization-toggle {
+  justify-self: start;
+}
+
+.workflow-create-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+}
+
+.workflow-create-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+
 .agent-workflow-graph-cell {
   display: grid;
   gap: 6px;

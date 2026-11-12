@@ -1032,6 +1032,10 @@ export function AgentInputComposer({
   }, [modelOptions, suppliedModelProviders, interfaceLanguage]);
   const selectedModelOption = modelOptions.find((option) => option.value === modelId);
   const effectiveModelId = modelId === 'auto' ? (defaultModelId ?? modelId) : modelId;
+  const effectiveModelOption = modelOptions.find((option) => option.value === effectiveModelId);
+  const effectiveModelOrigin =
+    effectiveModelOption?.modelOrigin ?? (modelId === 'auto' ? defaultModelOrigin : undefined);
+  const effectiveModelEnterpriseProvided = effectiveModelOption?.enterpriseProvided;
   const personalModelReference = /^personal\/([^/]+)\/(.+)$/.exec(effectiveModelId);
   const personalProviderId = personalModelReference?.[1];
   const restoredProviderRequests = useRef(new Set<string>());
@@ -2602,18 +2606,16 @@ export function AgentInputComposer({
             aria-expanded={modelMenuOpen}
             title={[selectedModel, primaryParameterSummary].filter(Boolean).join(' · ')}
           >
-            <span className="agent-home-model-config-icon" aria-hidden>
-              {actionLayout === 'single' ? <Monitor size={16} /> : <Sparkles size={16} />}
-            </span>
-            <ModelOriginMark
-              origin={
-                modelOptions.find((option) => option.value === effectiveModelId)?.modelOrigin ??
-                (modelId === 'auto' ? defaultModelOrigin : undefined)
-              }
-              enterpriseProvided={
-                modelOptions.find((option) => option.value === effectiveModelId)?.enterpriseProvided
-              }
-            />
+            {effectiveModelOrigin || effectiveModelEnterpriseProvided === true ? (
+              <ModelOriginMark
+                origin={effectiveModelOrigin}
+                enterpriseProvided={effectiveModelEnterpriseProvided}
+              />
+            ) : (
+              <span className="agent-home-model-config-icon" aria-hidden>
+                {actionLayout === 'single' ? <Monitor size={16} /> : <Sparkles size={16} />}
+              </span>
+            )}
             <span className="agent-home-model-config-name">{selectedModel}</span>
             {primaryParameterSummary ? (
               <span className="agent-home-model-config-thinking">{primaryParameterSummary}</span>

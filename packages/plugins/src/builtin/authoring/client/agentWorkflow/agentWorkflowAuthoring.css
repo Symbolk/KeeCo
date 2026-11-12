@@ -55,7 +55,9 @@
 
 .agent-studio-workspace-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  /* A hidden debug page releases its column instead of leaving the config pane
+     pinned to the left half of an empty workspace (issue #6). */
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
   width: 100%;
   min-width: 0;
@@ -74,8 +76,23 @@
   overflow: hidden;
 }
 
+/* Panes fill their workspace track so inner scroll containers get a real height;
+   without this the flex chain breaks and overflowing content is clipped, not scrolled. */
+.agent-studio-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .agent-studio-pane-config {
   border-right: 1px solid var(--ant-color-border-secondary) !important;
+}
+
+/* Page mode swaps panes by visibility, never side by side: no divider is drawn. */
+.agent-studio-workspace-page .agent-studio-pane-config {
+  border-right: none !important;
 }
 
 .agent-workbench-topbar {
@@ -3660,6 +3677,196 @@
 
 .agent-console-tab-content {
   display: none;
+}
+
+/*
+ * Console panes（issue #6）: header and tabs stay pinned; only the tab content
+ * scrolls. The appearance tab hands scrolling to its own two columns.
+ */
+.agent-conversation-form.is-console {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* No actionbar below; keep the tab content close to the panel foot. */
+  padding-bottom: 0;
+}
+
+.agent-conversation-form.is-console > .agent-console-header,
+.agent-conversation-form.is-console > .agent-console-tabs {
+  flex: none;
+}
+
+.agent-conversation-form.is-console > .agent-conversation-scroll {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Match the app-wide quiet scrollbar: scrollable, but no visible bar. */
+.agent-conversation-scroll,
+.agent-appearance-editor,
+.agent-appearance-preview {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.agent-conversation-scroll::-webkit-scrollbar,
+.agent-appearance-editor::-webkit-scrollbar,
+.agent-appearance-preview::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* 对话外观: left edit column + right preview card, each scrolls on its own. */
+.agent-conversation-form.is-appearance > .agent-conversation-scroll {
+  overflow: hidden;
+}
+
+.agent-conversation-form.is-appearance .agent-conversation-primary {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.agent-appearance-pane:not([hidden]) {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) 384px;
+  gap: var(--keeco-space-8);
+  min-height: 0;
+  min-width: 0;
+}
+
+.agent-appearance-editor {
+  display: grid;
+  align-content: start;
+  gap: var(--keeco-space-4);
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.agent-appearance-editor .ant-form-item,
+.agent-appearance-question .ant-form-item {
+  margin-bottom: 0;
+}
+
+.agent-appearance-editor .ant-form-item-label > label,
+.agent-appearance-inline-label,
+.agent-appearance-question-label {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+
+.agent-appearance-field textarea {
+  min-height: 80px;
+}
+
+.agent-appearance-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+
+.agent-appearance-questions {
+  display: grid;
+  gap: var(--keeco-space-4);
+}
+
+.agent-appearance-question {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+
+.agent-appearance-question-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+}
+
+.agent-appearance-hint {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
+.agent-appearance-preview {
+  display: grid;
+  align-content: start;
+  gap: var(--keeco-space-4);
+  min-height: 0;
+  padding: var(--keeco-space-6);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.agent-appearance-preview-caption {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
+.agent-appearance-preview-name {
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+}
+
+.agent-appearance-preview-greeting {
+  margin: 0;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+
+.agent-appearance-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  max-width: 100%;
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  overflow-wrap: anywhere;
+}
+
+/* Console config pane keeps the identity block's rhythm without the avatar column. */
+.agent-conversation-primary > .agent-studio-identity-copy {
+  margin-bottom: var(--keeco-space-4);
+}
+
+@container agent-config (max-width: 880px) {
+  .agent-conversation-form.is-appearance > .agent-conversation-scroll {
+    overflow-y: auto;
+  }
+
+  .agent-conversation-form.is-appearance .agent-conversation-primary {
+    display: block;
+    flex: none;
+  }
+
+  .agent-appearance-pane:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--keeco-space-4);
+  }
+
+  .agent-appearance-editor,
+  .agent-appearance-preview {
+    overflow: visible;
+  }
 }
 
 .agent-console-side,

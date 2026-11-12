@@ -4,6 +4,7 @@ import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInpu
 import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
 import {
   localizedAsset,
+  localizedAssetField,
   assetLocalization,
   normalizeAssetI18n,
   type AssetLocalization
@@ -12,7 +13,8 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { App, Button, Form, Input, Popover, Select, Upload } from '@keeco/components/basic';
 import { InlineTabs } from '@keeco/components/basic/InlineTabs';
-import { ArrowLeft, ImagePlus, Rocket, Save } from 'lucide-react';
+import { AssetTranslationField } from '@keeco/components/advanced/LocalizedTextInput';
+import { ArrowLeft, ChevronDown, ImagePlus, Rocket, Save } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentSpec } from '@keeco/plugins/builtin/agents/client/lifecycle';
 import type { AuthorizedModelAuthoringView, TenantSkillView } from '@keeco/shared/api';
@@ -27,6 +29,16 @@ import { PluginConfigSection } from './PluginConfigSection';
 import { RuntimeConfigSection } from './RuntimeConfigSection';
 
 const { TextArea } = Input;
+
+/** Conversation copy locales; one at a time is edited through the appearance pane. */
+const appearanceLanguages = [
+  { value: 'zh-CN', label: '简体中文' },
+  { value: 'en', label: 'English' }
+] as const;
+
+function appearanceLanguageLabel(locale: string): string {
+  return appearanceLanguages.find((language) => language.value === locale)?.label ?? locale;
+}
 
 export interface ConversationalConfigPanelProps {
   spec: AgentSpec;
@@ -208,6 +220,13 @@ export function ConversationalConfigPanel({
   const [modelChanging, setModelChanging] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [consoleTab, setConsoleTab] = useState('config');
+  const [editLocale, setEditLocale] = useState<string>('zh-CN');
+  const conversationI18nValue = Form.useWatch('conversationI18n', form) as
+    import('@keeco/contracts').AssetI18n | undefined;
+  const greetingValue = Form.useWatch('greeting', form) as string | undefined;
+  const suggestedQuestionsValue = Form.useWatch('suggestedQuestions', form) as string[] | undefined;
+  /** Locale owning the standard conversation fields; other locales are translations. */
+  const fallbackLocale = conversationI18nValue?.defaultLocale ?? 'zh-CN';
   const consoleMode = presentation === 'console';
   const hidePane = (pane: string) => consoleMode && consoleTab !== pane;
   const saveText = saveLabel ?? (consoleMode ? '保存草稿' : interfaceCopy('保存'));
@@ -297,6 +316,75 @@ export function ConversationalConfigPanel({
     }
   }
 
+  /** Removing a question renumbers the per-locale translation keys behind it. */
+  function removeSuggestedQuestion(remove: (index: number) => void, index: number) {
+    const current = form.getFieldValue('conversationI18n') as
+      import('@keeco/contracts').AssetI18n | undefined;
+    if (current) {
+      const translations = Object.fromEntries(
+        Object.entries(current.translations).map(([locale, messages]) => [
+          locale,
+          Object.fromEntries(
+            Object.entries(messages).flatMap(([key, text]) => {
+              const match = /^suggestedQuestions\.(\d+)$/.exec(key);
+              if (!match) return [[key, text]];
+              const order = Number(match[1]);
+              return order === index
+                ? []
+                : [[`suggestedQuestions.${order > index ? order - 1 : order}`, text]];
+            })
+          )
+        ])
+      );
+      form.setFieldValue('conversationI18n', { ...current, translations });
+    }
+    remove(index);
+  }
+
+  const previewName = localizedAsset(spec.metadata, editLocale).name || agentName;
+  const previewGreeting = localizedAssetField(
+    { greeting: greetingValue, i18n: conversationI18nValue },
+    'greeting',
+    editLocale
+  );
+  const previewQuestions = (suggestedQuestionsValue ?? [])
+    .map((text, index) =>
+      localizedAssetField(
+        { [`suggestedQuestions.${index}`]: text, i18n: conversationI18nValue },
+        `suggestedQuestions.${index}`,
+        editLocale
+      )
+    )
+    .map((text) => text.trim())
+    .filter(Boolean);
+
+  const avatarLibrary = (
+    <div
+      className="agent-studio-avatar-library"
+      role="listbox"
+      aria-label={interfaceCopy('选择头像')}
+    >
+      {DEFAULT_AGENT_AVATARS.map((avatar) => (
+        <ControlButton
+          key={avatar.id}
+          htmlType="button"
+          role="option"
+          aria-selected={avatarUrl === avatar.src}
+          aria-label={avatar.label}
+          title={avatar.label}
+          className={avatarUrl === avatar.src ? 'is-active' : undefined}
+          disabled={disabled}
+          onClick={() => {
+            onAvatarChange({ url: avatar.src, ref: avatar.src });
+            setAvatarPickerOpen(false);
+          }}
+        >
+          <img src={avatar.src} alt="" />
+        </ControlButton>
+      ))}
+    </div>
+  );
+
   async function uploadAvatar(file: File) {
     if (!file.type.startsWith('image/')) {
       void message.warning('请选择图片文件');
@@ -356,7 +444,15 @@ export function ConversationalConfigPanel({
           commit();
         }}
       >
-        <div className="agent-conversation-form">
+        <div
+          className={[
+            'agent-conversation-form',
+            consoleMode ? 'is-console' : null,
+            consoleMode && consoleTab === 'appearance' ? 'is-appearance' : null
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
           {consoleMode ? (
             <header className="agent-console-header">
               <Button type="text" htmlType="button" icon={<ArrowLeft size={16} />} onClick={onBack}>
@@ -417,301 +513,408 @@ export function ConversationalConfigPanel({
               ]}
             />
           ) : null}
-          <div className="agent-conversation-primary">
-            <div className="agent-studio-identity">
-              <div className="agent-studio-identity-avatar" hidden={hidePane('appearance')}>
-                <Upload
-                  accept="image/*"
-                  className="agent-studio-avatar-uploader"
-                  showUploadList={false}
-                  beforeUpload={uploadAvatar}
-                  disabled={disabled}
-                >
-                  <ControlButton
-                    htmlType="button"
-                    className="agent-studio-avatar-current"
-                    aria-label={interfaceCopy('上传自定义头像')}
-                    disabled={disabled}
-                  >
-                    <img src={avatarUrl || DEFAULT_AGENT_AVATARS[0].src} alt="" />
-                    <span className="agent-studio-avatar-upload-overlay">
-                      <ImagePlus size={16} aria-hidden />
-                    </span>
-                  </ControlButton>
-                </Upload>
-                <Popover
-                  trigger="click"
-                  placement="bottomLeft"
-                  open={avatarPickerOpen && !disabled}
-                  onOpenChange={setAvatarPickerOpen}
-                  content={
-                    <div
-                      className="agent-studio-avatar-library"
-                      role="listbox"
-                      aria-label={interfaceCopy('选择头像')}
+          <div className="agent-conversation-scroll">
+            <div className="agent-conversation-primary">
+              {consoleMode ? (
+                <div className="agent-studio-identity-copy" hidden={hidePane('config')}>
+                  <AssetLocalizationFields
+                    placeholderName={localizedAsset(spec.metadata, 'zh-CN').name || agentName}
+                  />
+                </div>
+              ) : (
+                <div className="agent-studio-identity">
+                  <div className="agent-studio-identity-avatar">
+                    <Upload
+                      accept="image/*"
+                      className="agent-studio-avatar-uploader"
+                      showUploadList={false}
+                      beforeUpload={uploadAvatar}
+                      disabled={disabled}
                     >
-                      {DEFAULT_AGENT_AVATARS.map((avatar) => (
-                        <ControlButton
-                          key={avatar.id}
-                          htmlType="button"
-                          role="option"
-                          aria-selected={avatarUrl === avatar.src}
-                          aria-label={avatar.label}
-                          title={avatar.label}
-                          className={avatarUrl === avatar.src ? 'is-active' : undefined}
-                          disabled={disabled}
-                          onClick={() => {
-                            onAvatarChange({ url: avatar.src, ref: avatar.src });
-                            setAvatarPickerOpen(false);
-                          }}
-                        >
-                          <img src={avatar.src} alt="" />
-                        </ControlButton>
-                      ))}
-                    </div>
-                  }
-                >
-                  <Button type="text" disabled={disabled} aria-expanded={avatarPickerOpen}>
-                    {interfaceCopy('选择头像')}
-                  </Button>
-                </Popover>
-              </div>
+                      <ControlButton
+                        htmlType="button"
+                        className="agent-studio-avatar-current"
+                        aria-label={interfaceCopy('上传自定义头像')}
+                        disabled={disabled}
+                      >
+                        <img src={avatarUrl || DEFAULT_AGENT_AVATARS[0].src} alt="" />
+                        <span className="agent-studio-avatar-upload-overlay">
+                          <ImagePlus size={16} aria-hidden />
+                        </span>
+                      </ControlButton>
+                    </Upload>
+                    <Popover
+                      trigger="click"
+                      placement="bottomLeft"
+                      open={avatarPickerOpen && !disabled}
+                      onOpenChange={setAvatarPickerOpen}
+                      content={avatarLibrary}
+                    >
+                      <Button type="text" disabled={disabled} aria-expanded={avatarPickerOpen}>
+                        {interfaceCopy('选择头像')}
+                      </Button>
+                    </Popover>
+                  </div>
 
-              <div className="agent-studio-identity-copy" hidden={hidePane('config')}>
-                <AssetLocalizationFields
-                  placeholderName={localizedAsset(spec.metadata, 'zh-CN').name || agentName}
-                />
-              </div>
-            </div>
-            <div hidden={hidePane('appearance')}>
-              <Form.Item name="greeting" label={interfaceCopy('欢迎语')}>
-                <LocalizedTextInput
-                  field="greeting"
-                  translationPath={['conversationI18n']}
-                  label={interfaceCopy('欢迎语')}
-                  maxLength={4000}
-                  multiline
-                />
-              </Form.Item>
-              <Form.List name="suggestedQuestions">
-                {(fields, { add, remove }) => (
-                  <div>
-                    {fields.map((field) => (
-                      <div key={field.key}>
-                        <Form.Item name={field.name} label={interfaceCopy('推荐问题')}>
-                          <Input aria-label={interfaceCopy('推荐问题')} maxLength={200} />
-                        </Form.Item>
+                  <div className="agent-studio-identity-copy">
+                    <AssetLocalizationFields
+                      placeholderName={localizedAsset(spec.metadata, 'zh-CN').name || agentName}
+                    />
+                  </div>
+                </div>
+              )}
+              {consoleMode ? (
+                <section
+                  className="agent-appearance-pane"
+                  aria-label="对话外观"
+                  hidden={hidePane('appearance')}
+                >
+                  <div className="agent-appearance-editor">
+                    <Form.Item className="agent-appearance-field" label="编辑语言">
+                      <Select
+                        value={editLocale}
+                        onChange={setEditLocale}
+                        disabled={disabled}
+                        suffixIcon={<ChevronDown size={14} />}
+                        options={appearanceLanguages.map((language) => ({
+                          value: language.value,
+                          label:
+                            language.value === fallbackLocale
+                              ? `${language.label} · 回退语言`
+                              : language.label
+                        }))}
+                      />
+                    </Form.Item>
+                    <div className="agent-appearance-avatar-row">
+                      <span className="agent-appearance-inline-label">头像</span>
+                      <Popover
+                        trigger="click"
+                        placement="bottomLeft"
+                        open={avatarPickerOpen && !disabled}
+                        onOpenChange={setAvatarPickerOpen}
+                        content={avatarLibrary}
+                      >
                         <Button
                           type="text"
-                          onClick={() => {
-                            const current = form.getFieldValue('conversationI18n') as
-                              import('@keeco/contracts').AssetI18n | undefined;
-                            if (current) {
-                              const translations = Object.fromEntries(
-                                Object.entries(current.translations).map(([locale, messages]) => [
-                                  locale,
-                                  Object.fromEntries(
-                                    Object.entries(messages).flatMap(([key, text]) => {
-                                      const match = /^suggestedQuestions\.(\d+)$/.exec(key);
-                                      if (!match) return [[key, text]];
-                                      const index = Number(match[1]);
-                                      return index === field.name
-                                        ? []
-                                        : [
-                                            [
-                                              `suggestedQuestions.${index > field.name ? index - 1 : index}`,
-                                              text
-                                            ]
-                                          ];
-                                    })
-                                  )
-                                ])
-                              );
-                              form.setFieldValue('conversationI18n', { ...current, translations });
-                            }
-                            remove(field.name);
-                          }}
+                          variant="outlined"
+                          disabled={disabled}
+                          aria-expanded={avatarPickerOpen}
                         >
-                          {interfaceCopy('移除')}
+                          {interfaceCopy('选择头像')}
                         </Button>
+                      </Popover>
+                      <Upload
+                        accept="image/*"
+                        showUploadList={false}
+                        beforeUpload={uploadAvatar}
+                        disabled={disabled}
+                      >
+                        <Button type="text" disabled={disabled}>
+                          上传图片
+                        </Button>
+                      </Upload>
+                    </div>
+                    {editLocale === fallbackLocale ? (
+                      <Form.Item
+                        className="agent-appearance-field"
+                        name="greeting"
+                        label={interfaceCopy('欢迎语')}
+                      >
+                        <TextArea
+                          aria-label={interfaceCopy('欢迎语')}
+                          autoSize={{ minRows: 2, maxRows: 8 }}
+                          maxLength={4000}
+                        />
+                      </Form.Item>
+                    ) : (
+                      <Form.Item className="agent-appearance-field" label={interfaceCopy('欢迎语')}>
+                        <AssetTranslationField
+                          translationPath={['conversationI18n']}
+                          locale={editLocale}
+                          field="greeting"
+                        >
+                          <TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} />
+                        </AssetTranslationField>
+                      </Form.Item>
+                    )}
+                    <Form.List name="suggestedQuestions">
+                      {(fields, { add, remove }) => (
+                        <div className="agent-appearance-questions">
+                          {fields.map((field) => (
+                            <div key={field.key} className="agent-appearance-question">
+                              <div className="agent-appearance-question-head">
+                                <span className="agent-appearance-question-label">
+                                  {interfaceCopy('推荐问题')} {field.name + 1}
+                                </span>
+                                <Button
+                                  type="text"
+                                  size="small"
+                                  disabled={disabled}
+                                  onClick={() => removeSuggestedQuestion(remove, field.name)}
+                                >
+                                  {interfaceCopy('移除')}
+                                </Button>
+                              </div>
+                              {editLocale === fallbackLocale ? (
+                                <Form.Item name={field.name} noStyle>
+                                  <Input
+                                    aria-label={`${interfaceCopy('推荐问题')} ${field.name + 1}`}
+                                    maxLength={200}
+                                  />
+                                </Form.Item>
+                              ) : (
+                                <AssetTranslationField
+                                  translationPath={['conversationI18n']}
+                                  locale={editLocale}
+                                  field={`suggestedQuestions.${field.name}`}
+                                >
+                                  <Input
+                                    aria-label={`${interfaceCopy('推荐问题')} ${field.name + 1}`}
+                                    maxLength={200}
+                                  />
+                                </AssetTranslationField>
+                              )}
+                            </div>
+                          ))}
+                          <Button
+                            type="text"
+                            className="agent-appearance-add"
+                            disabled={disabled || fields.length >= 8}
+                            onClick={() => add('')}
+                          >
+                            {interfaceCopy('添加推荐问题')}
+                          </Button>
+                          <p className="agent-appearance-hint">最多 8 条 · 每条最多 200 字符</p>
+                        </div>
+                      )}
+                    </Form.List>
+                  </div>
+                  <aside className="agent-appearance-preview" aria-label="对话外观预览">
+                    <p className="agent-appearance-preview-caption">
+                      预览 · {appearanceLanguageLabel(editLocale)}
+                    </p>
+                    <strong className="agent-appearance-preview-name">{previewName}</strong>
+                    {previewGreeting.trim() ? (
+                      <p className="agent-appearance-preview-greeting">{previewGreeting}</p>
+                    ) : null}
+                    {previewQuestions.map((question, index) => (
+                      <div key={index} className="agent-appearance-preview-chip">
+                        {question}
                       </div>
                     ))}
-                    <Button type="text" disabled={fields.length >= 8} onClick={() => add('')}>
-                      {interfaceCopy('添加推荐问题')}
-                    </Button>
-                  </div>
-                )}
-              </Form.List>
-              <Form.Item noStyle shouldUpdate>
-                {() =>
-                  (form.getFieldValue('suggestedQuestions') as string[] | undefined)?.map(
-                    (_, index) => (
-                      <div key={index}>
-                        {(['zh-CN', 'en'] as const).map((locale) => (
-                          <Form.Item
-                            key={locale}
-                            name={[
-                              'conversationI18n',
-                              'translations',
-                              locale,
-                              `suggestedQuestions.${index}`
-                            ]}
-                            label={`${interfaceCopy('推荐问题')} ${index + 1} · ${locale}`}
-                          >
-                            <Input maxLength={200} />
-                          </Form.Item>
+                  </aside>
+                </section>
+              ) : (
+                <div>
+                  <Form.Item name="greeting" label={interfaceCopy('欢迎语')}>
+                    <LocalizedTextInput
+                      field="greeting"
+                      translationPath={['conversationI18n']}
+                      label={interfaceCopy('欢迎语')}
+                      maxLength={4000}
+                      multiline
+                    />
+                  </Form.Item>
+                  <Form.List name="suggestedQuestions">
+                    {(fields, { add, remove }) => (
+                      <div>
+                        {fields.map((field) => (
+                          <div key={field.key}>
+                            <Form.Item name={field.name} label={interfaceCopy('推荐问题')}>
+                              <Input aria-label={interfaceCopy('推荐问题')} maxLength={200} />
+                            </Form.Item>
+                            <Button
+                              type="text"
+                              onClick={() => removeSuggestedQuestion(remove, field.name)}
+                            >
+                              {interfaceCopy('移除')}
+                            </Button>
+                          </div>
                         ))}
+                        <Button type="text" disabled={fields.length >= 8} onClick={() => add('')}>
+                          {interfaceCopy('添加推荐问题')}
+                        </Button>
                       </div>
-                    )
-                  )
-                }
-              </Form.Item>
-            </div>
-            <div hidden={hidePane('config')}>
-              {hideSystemPrompt ? null : (
-                <Form.Item
-                  label={interfaceCopy('系统提示词')}
-                  name="systemPrompt"
-                  className="agent-conversation-prompt"
-                >
-                  <TextArea
-                    autoSize={{ minRows: 5, maxRows: 14 }}
-                    maxLength={8_000}
-                    placeholder={interfaceCopy('定义角色、任务与回答方式')}
-                  />
-                </Form.Item>
+                    )}
+                  </Form.List>
+                  <Form.Item noStyle shouldUpdate>
+                    {() =>
+                      (form.getFieldValue('suggestedQuestions') as string[] | undefined)?.map(
+                        (_, index) => (
+                          <div key={index}>
+                            {(['zh-CN', 'en'] as const).map((locale) => (
+                              <Form.Item
+                                key={locale}
+                                name={[
+                                  'conversationI18n',
+                                  'translations',
+                                  locale,
+                                  `suggestedQuestions.${index}`
+                                ]}
+                                label={`${interfaceCopy('推荐问题')} ${index + 1} · ${locale}`}
+                              >
+                                <Input maxLength={200} />
+                              </Form.Item>
+                            ))}
+                          </div>
+                        )
+                      )
+                    }
+                  </Form.Item>
+                </div>
               )}
+              <div hidden={hidePane('config')}>
+                {hideSystemPrompt ? null : (
+                  <Form.Item
+                    label={interfaceCopy('系统提示词')}
+                    name="systemPrompt"
+                    className="agent-conversation-prompt"
+                  >
+                    <TextArea
+                      autoSize={{ minRows: 5, maxRows: 14 }}
+                      maxLength={8_000}
+                      placeholder={interfaceCopy('定义角色、任务与回答方式')}
+                    />
+                  </Form.Item>
+                )}
 
-              {hideModel ? null : (
-                <Form.Item label={interfaceCopy('默认模型')} name="modelCatalogId">
-                  <Select
-                    allowClear
-                    disabled={disabled || modelChanging}
-                    showSearch={{ optionFilterProp: 'searchLabel' }}
-                    loading={modelsLoading || modelChanging}
-                    placeholder={interfaceCopy('选择用于调试和运行的模型')}
-                    options={models.map((model) => ({
-                      value: model.modelCatalogId,
-                      label: (
-                        <ModelLabel model={model}>{model.displayName || model.modelId}</ModelLabel>
-                      ),
-                      searchLabel: model.displayName || model.modelId,
-                      disabled: !model.modelCatalogId
-                    }))}
-                  />
-                </Form.Item>
-              )}
-              {consoleMode && consoleTab === 'config'
-                ? typeof sideCard === 'function'
-                  ? sideCard(() => setConsoleTab('versions'))
-                  : sideCard
-                : null}
+                {hideModel ? null : (
+                  <Form.Item label={interfaceCopy('默认模型')} name="modelCatalogId">
+                    <Select
+                      allowClear
+                      disabled={disabled || modelChanging}
+                      showSearch={{ optionFilterProp: 'searchLabel' }}
+                      loading={modelsLoading || modelChanging}
+                      placeholder={interfaceCopy('选择用于调试和运行的模型')}
+                      options={models.map((model) => ({
+                        value: model.modelCatalogId,
+                        label: (
+                          <ModelLabel model={model}>
+                            {model.displayName || model.modelId}
+                          </ModelLabel>
+                        ),
+                        searchLabel: model.displayName || model.modelId,
+                        disabled: !model.modelCatalogId
+                      }))}
+                    />
+                  </Form.Item>
+                )}
+                {consoleMode && consoleTab === 'config'
+                  ? typeof sideCard === 'function'
+                    ? sideCard(() => setConsoleTab('versions'))
+                    : sideCard
+                  : null}
+              </div>
             </div>
-          </div>
 
-          {!hidePlugins ? (
+            {!hidePlugins ? (
+              <section
+                className="agent-studio-flat-section"
+                aria-label={interfaceCopy('能力绑定')}
+                hidden={hidePane('permissions')}
+              >
+                {consoleMode ? null : (
+                  <header className="agent-studio-flat-heading">
+                    <strong>{interfaceCopy('能力')}</strong>
+                    <span>{interfaceCopy('按需选择智能体可以使用的资源')}</span>
+                  </header>
+                )}
+                <PluginConfigSection
+                  spec={spec}
+                  tenantId={tenantId}
+                  studioStorageKey={studioStorageKey}
+                  currentAgentId={currentAgentId}
+                  boundWorkflowId={boundWorkflowId}
+                  draftWorkflowId={draftWorkflowId}
+                  onDraftWorkflowChange={onDraftWorkflowChange}
+                  plugins={plugins}
+                  skills={skills}
+                  pluginsLoading={pluginsLoading}
+                  skillsLoading={skillsLoading}
+                  disabled={disabled}
+                  workflowEditorHref={workflowEditorHref}
+                  hideWorkflow={hideWorkflow}
+                  hideHeader
+                  simple
+                  layout={consoleMode ? 'declaration' : 'rows'}
+                  onPluginCatalogRequest={onPluginCatalogRequest}
+                  onChange={onChange}
+                />
+              </section>
+            ) : null}
             <section
               className="agent-studio-flat-section"
-              aria-label={interfaceCopy('能力绑定')}
+              aria-label={interfaceCopy('运行与智能体调用')}
               hidden={hidePane('permissions')}
             >
-              {consoleMode ? null : (
-                <header className="agent-studio-flat-heading">
-                  <strong>{interfaceCopy('能力')}</strong>
-                  <span>{interfaceCopy('按需选择智能体可以使用的资源')}</span>
-                </header>
-              )}
-              <PluginConfigSection
-                spec={spec}
-                tenantId={tenantId}
-                studioStorageKey={studioStorageKey}
-                currentAgentId={currentAgentId}
-                boundWorkflowId={boundWorkflowId}
-                draftWorkflowId={draftWorkflowId}
-                onDraftWorkflowChange={onDraftWorkflowChange}
-                plugins={plugins}
-                skills={skills}
-                pluginsLoading={pluginsLoading}
-                skillsLoading={skillsLoading}
-                disabled={disabled}
-                workflowEditorHref={workflowEditorHref}
-                hideWorkflow={hideWorkflow}
-                hideHeader
-                simple
-                layout={consoleMode ? 'declaration' : 'rows'}
-                onPluginCatalogRequest={onPluginCatalogRequest}
-                onChange={onChange}
-              />
+              {beforeRuntime}
+              <RuntimeConfigSection disabled={disabled} sandboxLocked={sandboxLocked} showA2A>
+                {runtimeRows}
+              </RuntimeConfigSection>
+              {afterRuntime}
+              {consoleMode ? (
+                <>
+                  <p className="agent-console-note">
+                    能力声明不等于资源授权。实际执行仍受发起人权限、应用授权和企业资源策略约束。
+                  </p>
+                  <p className="agent-console-note">
+                    更新版本或配置不能要求移除后重新选择。已开始的运行保留原版本绑定。
+                  </p>
+                </>
+              ) : null}
             </section>
-          ) : null}
-          <section
-            className="agent-studio-flat-section"
-            aria-label={interfaceCopy('运行与智能体调用')}
-            hidden={hidePane('permissions')}
-          >
-            {beforeRuntime}
-            <RuntimeConfigSection disabled={disabled} sandboxLocked={sandboxLocked} showA2A>
-              {runtimeRows}
-            </RuntimeConfigSection>
-            {afterRuntime}
-            {consoleMode ? (
-              <>
-                <p className="agent-console-note">
-                  能力声明不等于资源授权。实际执行仍受发起人权限、应用授权和企业资源策略约束。
-                </p>
-                <p className="agent-console-note">
-                  更新版本或配置不能要求移除后重新选择。已开始的运行保留原版本绑定。
-                </p>
-              </>
-            ) : null}
-          </section>
-          {consoleMode ? <div hidden={hidePane('versions')}>{releasePanel}</div> : null}
-        </div>
-        <footer className="agent-studio-actionbar">
-          <span className="agent-studio-save-state" role="status">
-            {saveLoading
-              ? interfaceCopy('正在保存…')
-              : dirty
-                ? interfaceCopy('未保存')
-                : currentAgentId
-                  ? interfaceCopy('已保存')
-                  : interfaceCopy('新建智能体')}
-          </span>
-          <div className="agent-conversation-header-actions" hidden={consoleMode}>
-            {headerExtra}
-            <Button
-              type="text"
-              htmlType="button"
-              icon={<Rocket size={15} />}
-              variant="outlined"
-              loading={publishLoading}
-              disabled={disabled || saveLoading || modelChanging || publishDisabled}
-              onClick={() =>
-                void form
-                  .validateFields(['name'])
-                  .then(onPublish)
-                  .catch(() => undefined)
-              }
-            >
-              {publishLabel}
-            </Button>
-            <SaveButton
-              variant="solid"
-              htmlType="button"
-              icon={<Save size={15} />}
-              loading={saveLoading}
-              disabled={disabled || saveDisabled || publishLoading || modelChanging}
-              onClick={() =>
-                void form
-                  .validateFields(['name'])
-                  .then(onSave)
-                  .catch(() => undefined)
-              }
-            >
-              {saveText}
-            </SaveButton>
+            {consoleMode ? <div hidden={hidePane('versions')}>{releasePanel}</div> : null}
           </div>
-        </footer>
+        </div>
+        {/* Console keeps save state in the header status line; the actionbar
+            belongs to the studio surface whose only actions live down here. */}
+        {!consoleMode ? (
+          <footer className="agent-studio-actionbar">
+            <span className="agent-studio-save-state" role="status">
+              {saveLoading
+                ? interfaceCopy('正在保存…')
+                : dirty
+                  ? interfaceCopy('未保存')
+                  : currentAgentId
+                    ? interfaceCopy('已保存')
+                    : interfaceCopy('新建智能体')}
+            </span>
+            <div className="agent-conversation-header-actions">
+              {headerExtra}
+              <Button
+                type="text"
+                htmlType="button"
+                icon={<Rocket size={15} />}
+                variant="outlined"
+                loading={publishLoading}
+                disabled={disabled || saveLoading || modelChanging || publishDisabled}
+                onClick={() =>
+                  void form
+                    .validateFields(['name'])
+                    .then(onPublish)
+                    .catch(() => undefined)
+                }
+              >
+                {publishLabel}
+              </Button>
+              <SaveButton
+                variant="solid"
+                htmlType="button"
+                icon={<Save size={15} />}
+                loading={saveLoading}
+                disabled={disabled || saveDisabled || publishLoading || modelChanging}
+                onClick={() =>
+                  void form
+                    .validateFields(['name'])
+                    .then(onSave)
+                    .catch(() => undefined)
+                }
+              >
+                {saveText}
+              </SaveButton>
+            </div>
+          </footer>
+        ) : null}
       </Form>
     </section>
   );

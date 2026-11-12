@@ -4,12 +4,6 @@
   gap: var(--keeco-space-4);
   min-width: 0;
 }
-.session-monitor header {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-3);
-}
 .session-monitor h2 {
   font-size: var(--keeco-font-section);
   margin: 0;
@@ -54,17 +48,40 @@
   color: var(--keeco-color-text-body);
 }
 
+.session-monitor > .keeco-page-header {
+  margin-bottom: 0;
+}
+.session-monitor-stamp {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-variant-numeric: tabular-nums;
+}
 .session-monitor-query {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--keeco-width-side)), 1fr));
-  gap: var(--keeco-space-3) var(--keeco-space-4);
+  gap: var(--keeco-space-4);
 }
-.session-monitor-query-actions {
-  align-self: end;
+.session-monitor-query-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--keeco-space-3) var(--keeco-space-4);
 }
 .session-monitor-query-field {
   min-width: 0;
   margin-bottom: 0;
+  flex: 344 1 224px;
+}
+/* 筛选两行按设计稿比例伸缩（行一 432/344/344，行二 224/432），窄屏换行堆叠。 */
+.session-monitor-query-field-wide {
+  flex-grow: 432;
+}
+.session-monitor-query-field-narrow {
+  flex-grow: 224;
+}
+/* 右对齐动作与 keeco-member-filter-actions 同构（无 name 的 Form.Item）。 */
+.session-monitor-query-actions {
+  margin-bottom: 0;
+  margin-inline-start: auto;
 }
 .session-monitor-authorization-detail {
   max-width: var(--keeco-width-form);

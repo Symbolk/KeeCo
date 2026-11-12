@@ -10,19 +10,21 @@ import {
   Grid,
   Modal,
   Popover,
+  Select,
   Space,
   Tag,
   Typography,
+  UnifiedSearchInput,
   useHighImpactConfirm
 } from '@keeco/components/basic';
-import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { Search } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { type ProColumns } from '@keeco/components/advanced/ProControls';
+import { lazy, Suspense, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   buildModelPriceTiersPayload,
   catalogPriceFormValues,
   DataProTable,
+  ListToolbar,
   ModelCatalogForm,
   modelSpecCatalogDefaults,
   normalizeInferencePricing,
@@ -275,7 +277,6 @@ function ModelsCatalogPage() {
     DEFAULT_MODEL_PRICE_DISPLAY_UNIT
   );
   const [catalogForm] = Form.useForm<CatalogForm>();
-  const queryFormRef = useRef<ProFormInstance<ModelQueryForm> | undefined>(undefined);
 
   const grants = grantsQuery.data ?? [];
   const providers = providersQuery.data ?? [];
@@ -358,14 +359,33 @@ function ModelsCatalogPage() {
     message.success(`已选择平台标准模型 ${spec.baseModelName}`);
   };
 
-  useEffect(() => {
-    queryFormRef.current?.setFieldsValue({
-      keyword: tableState.search ?? '',
-      providerId: selectedProviderFilter,
-      status: modelFilters.status,
-      modelSource: modelFilters.modelSource
-    });
-  }, [selectedProviderFilter, tableState.search, modelFilters.status, modelFilters.modelSource]);
+  // 筛选直接写入 URL（无独立查询按钮）：下拉即时生效，搜索框回车生效。
+  const applyModelQuery = (
+    patch: Partial<Record<'q' | 'provider' | 'status' | 'modelSource', string | undefined>>
+  ) => {
+    const next = new URLSearchParams(searchParams);
+    for (const key of ['q', 'provider', 'status', 'modelSource'] as const) {
+      if (!(key in patch)) continue;
+      const value = patch[key]?.trim();
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    next.delete('page');
+    setSearchParams(next, { replace: true });
+  };
+
+  const resetModelFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    for (const key of ['provider', 'status', 'modelSource', 'q', 'page', 'sort', 'order'])
+      next.delete(key);
+    setSearchParams(next, { replace: true });
+  };
+
+  const filtersActive =
+    Boolean(tableState.search) ||
+    selectedProviderFilter !== 'all' ||
+    modelFilters.status !== 'all' ||
+    modelFilters.modelSource !== 'all';
 
   const openCreateCatalogPage = (draft?: ProviderModelDraft) => {
     const params = new URLSearchParams();
@@ -698,49 +718,6 @@ function ModelsCatalogPage() {
     }
   };
 
-  const handleModelQuery = (values: ModelQueryForm) => {
-    const next = new URLSearchParams(searchParams);
-    for (const [key, value] of Object.entries({
-      status: values.status,
-      modelSource: values.modelSource
-    })) {
-      if (value && value !== 'all') next.set(key, value);
-      else next.delete(key);
-    }
-    const providerID = values.providerId ?? 'all';
-    if (providerID === 'all') {
-      next.delete('provider');
-    } else {
-      next.set('provider', providerID);
-    }
-    const keyword = values.keyword?.trim();
-    if (keyword) {
-      next.set('q', keyword);
-    } else {
-      next.delete('q');
-    }
-    next.delete('page');
-    setSearchParams(next, { replace: true });
-  };
-
-  const resetModelQuery = () => {
-    queryFormRef.current?.setFieldsValue({
-      keyword: undefined,
-      providerId: 'all',
-      status: 'all',
-      modelSource: 'all'
-    });
-    const next = new URLSearchParams(searchParams);
-    next.delete('provider');
-    next.delete('status');
-    next.delete('modelSource');
-    next.delete('q');
-    next.delete('page');
-    next.delete('sort');
-    next.delete('order');
-    setSearchParams(next, { replace: true });
-  };
-
   const stopRowNavigate = (event: MouseEvent) => {
     event.stopPropagation();
   };
@@ -755,18 +732,6 @@ function ModelsCatalogPage() {
   };
 
   const modelColumns: ProColumns<CatalogView>[] = [
-    {
-      title: '关键词',
-      dataIndex: 'keyword',
-      key: 'keyword',
-      hideInTable: true,
-      order: 4,
-      fieldProps: {
-        allowClear: true,
-        prefix: <Search size={15} aria-hidden />,
-        placeholder: '模型名称、调用 ID 或供应商'
-      }
-    },
     {
       title: '模型',
       dataIndex: 'displayName',
@@ -812,16 +777,9 @@ function ModelsCatalogPage() {
       title: '供应商',
       dataIndex: 'providerId',
       key: 'providerId',
-      valueType: 'select',
-      order: 3,
+      search: false,
       ...(isNarrow ? {} : { width: '11%' }),
       responsive: ['md'],
-      fieldProps: {
-        options: providerFilterOptions,
-        showSearch: true,
-        optionFilterProp: 'searchLabel',
-        allowClear: false
-      },
       render: (_dom, record) => (
         <Space size={8} wrap={false} className="admin-table-identity-cell">
           <BrandLogoAvatar
@@ -875,15 +833,9 @@ function ModelsCatalogPage() {
       title: '状态',
       dataIndex: 'status',
       key: 'status',
-      valueType: 'select',
-      order: 2,
+      search: false,
       sorter: true,
       ...(isNarrow ? {} : { width: '8%' }),
-      valueEnum: {
-        all: { text: '全部状态' },
-        enabled: { text: '启用' },
-        disabled: { text: '停用' }
-      },
       render: (_dom, record) => {
         const enabled = record.status === 'enabled';
         return (
@@ -895,20 +847,6 @@ function ModelsCatalogPage() {
             {enabled ? '启用' : '停用'}
           </span>
         );
-      }
-    },
-    {
-      title: '来源',
-      dataIndex: 'modelSource',
-      key: 'modelSource',
-      hideInTable: true,
-      valueType: 'select',
-      order: 1,
-      valueEnum: {
-        all: { text: '全部来源' },
-        open: { text: '开源' },
-        closed: { text: '闭源' },
-        unknown: { text: '未知' }
       }
     },
     {
@@ -1025,14 +963,93 @@ function ModelsCatalogPage() {
       style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}
     >
       {highImpact.node}
+      <div className="tenant-models-toolbar">
+        <ListToolbar
+          className="tenant-models-toolbar-row"
+          actions={
+            <>
+              <Button variant="outlined" onClick={() => void catalogTableQuery.refetch()}>
+                刷新
+              </Button>
+              <Button type="primary" onClick={openCreateCatalogModal}>
+                新增模型
+              </Button>
+            </>
+          }
+        >
+          <UnifiedSearchInput
+            className="tenant-models-search"
+            placeholder="搜索名称、调用标识或供应商"
+            value={tableState.search ?? ''}
+            onSearch={(keyword) => applyModelQuery({ q: keyword })}
+            onChange={(keyword) => {
+              // 搜索框清空即回到全部；输入过程中的草稿不触发请求。
+              if (!keyword && tableState.search) applyModelQuery({ q: undefined });
+            }}
+          />
+          <Select
+            className="tenant-models-filter tenant-models-filter-provider"
+            aria-label="供应商"
+            value={selectedProviderFilter}
+            options={providerFilterOptions}
+            showSearch
+            optionFilterProp="searchLabel"
+            onChange={(value) => applyModelQuery({ provider: value === 'all' ? undefined : value })}
+          />
+          <Select
+            className="tenant-models-filter tenant-models-filter-status"
+            aria-label="状态"
+            value={modelFilters.status}
+            options={[
+              { value: 'all', label: '全部状态' },
+              { value: 'enabled', label: '启用' },
+              { value: 'disabled', label: '停用' }
+            ]}
+            onChange={(value) => applyModelQuery({ status: value === 'all' ? undefined : value })}
+          />
+          <Select
+            className="tenant-models-filter tenant-models-filter-source"
+            aria-label="来源"
+            value={modelFilters.modelSource}
+            options={[
+              { value: 'all', label: '全部来源' },
+              { value: 'open', label: '开源' },
+              { value: 'closed', label: '闭源' },
+              { value: 'unknown', label: '未知' }
+            ]}
+            onChange={(value) =>
+              applyModelQuery({ modelSource: value === 'all' ? undefined : value })
+            }
+          />
+        </ListToolbar>
+        <ListToolbar
+          className="tenant-models-toolbar-row"
+          actions={
+            <span className="model-price-unit-toggle">
+              <Text type="secondary">
+                价格 / {priceDisplayUnit === '1m' ? '百万 Token' : '千 Token'}
+              </Text>
+              <Button
+                type="link"
+                aria-label="价格单位"
+                onClick={() => setPriceDisplayUnit((current) => (current === '1m' ? '1k' : '1m'))}
+              >
+                {priceDisplayUnit === '1m' ? '切换为千 Token' : '切换为百万 Token'}
+              </Button>
+            </span>
+          }
+        >
+          <Button type="link" disabled={!filtersActive} onClick={resetModelFilters}>
+            重置筛选
+          </Button>
+        </ListToolbar>
+      </div>
       <DataProTable<CatalogView, ModelQueryForm>
         rowKey="id"
         className="tenant-models-table"
         columns={modelColumns}
         dataSource={catalogTableQuery.error ? [] : tableCatalog}
         loading={catalogTableQuery.isLoading}
-        listTitle="模型列表"
-        total={catalogTotal}
         columnsStateKey="tenant-model-catalog-protable-v2"
         loadError={
           catalogTableQuery.error
@@ -1048,41 +1065,9 @@ function ModelsCatalogPage() {
           onClick: () => openModelDetail(record),
           style: { cursor: 'pointer' }
         })}
-        formRef={queryFormRef}
-        form={{
-          initialValues: {
-            keyword: tableState.search,
-            providerId: selectedProviderFilter,
-            status: modelFilters.status,
-            modelSource: modelFilters.modelSource
-          }
-        }}
-        onSubmit={handleModelQuery}
-        onReset={resetModelQuery}
-        options={{ reload: false, density: false, setting: false }}
-        toolBarRender={() => [
-          <span key="price-unit" className="model-price-unit-toggle">
-            <Text>价格 / {priceDisplayUnit === '1m' ? '百万 Token' : '千 Token'}</Text>
-            <Button
-              type="text"
-              aria-label="价格单位"
-              onClick={() => setPriceDisplayUnit((current) => (current === '1m' ? '1k' : '1m'))}
-            >
-              {priceDisplayUnit === '1m' ? '切换为千 Token' : '切换为百万 Token'}
-            </Button>
-          </span>,
-          <Button key="reload" onClick={() => void catalogTableQuery.refetch()}>
-            刷新
-          </Button>,
-          <Button
-            key="create"
-            type="primary"
-            aria-label="新增模型"
-            onClick={openCreateCatalogModal}
-          >
-            新增模型
-          </Button>
-        ]}
+        search={false}
+        options={false}
+        toolBarRender={false}
         pagination={{
           current: catalogTableQuery.data?.pagination?.current ?? tableState.page,
           pageSize: catalogTableQuery.data?.pagination?.pageSize ?? tableState.pageSize,

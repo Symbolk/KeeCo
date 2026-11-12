@@ -215,7 +215,7 @@ describe('ModelsPage layout', () => {
       )
     );
     expect(screen.getByDisplayValue('GPT')).toBeTruthy();
-    fireEvent.click(getButton('重置'));
+    fireEvent.click(getButton('重置筛选'));
     await waitFor(() =>
       expect(catalogQuery).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -255,7 +255,8 @@ describe('ModelsPage layout', () => {
     expect(document.querySelector('.data-pro-table')).toBeTruthy();
     expect(document.querySelector('.ant-pro-table')).toBeTruthy();
     expect(getButton('新增模型')).toBeTruthy();
-    expect(document.querySelector('[id$="_modelSource"]')?.getAttribute('role')).toBe('combobox');
+    expect(screen.getByRole('combobox', { name: '来源' })).toBeTruthy();
+    expect(document.querySelector('.ant-pro-table-search')).toBeNull();
     expect(queryColumnHeader('协议验证')).toBeNull();
     expect(screen.queryByText('模型总数')).toBeNull();
     expect(screen.queryByText('已启用模型')).toBeNull();
@@ -269,7 +270,7 @@ describe('ModelsPage layout', () => {
     expect(getColumnHeader('状态')).toBeTruthy();
     expect(getColumnHeader('企业全员')).toBeTruthy();
     expect(queryColumnHeader('来源')).toBeNull();
-    expect(document.querySelector('[id$="_modelSource"]')?.getAttribute('role')).toBe('combobox');
+    expect(screen.getByRole('combobox', { name: '来源' })).toBeTruthy();
 
     expect(getButton('编辑')).toBeTruthy();
     expect(queryButton('查看模型 GLM-5 的网关请求')).toBeNull();

@@ -18,6 +18,7 @@ import {
   InlineTabs
 } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
+import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { apiGet, ApiError } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { rebaseAdminHref, useAdminRouteQuery } from '../../../routing';
@@ -505,6 +506,8 @@ export default function SessionMonitorPage() {
     )
   );
   const [refreshing, setRefreshing] = useState(true);
+  // 只让被点击的按钮进入加载态：后台自动刷新不再联动任意按钮转圈。
+  const [pendingAction, setPendingAction] = useState<'query' | 'refresh' | undefined>();
   const list = useQuery({
     queryKey: ['management-session-monitor', tid, query, page],
     queryFn: ({ signal }) =>
@@ -530,6 +533,9 @@ export default function SessionMonitorPage() {
           : undefined
     });
   }, [params, form, id]);
+  useEffect(() => {
+    if (!list.isFetching) setPendingAction(undefined);
+  }, [list.isFetching]);
   const search = (values: SearchForm) => {
     const q = new URLSearchParams({ tid });
     for (const key of ['q', 'owner', 'status', 'lifecycle'] as const)
@@ -538,7 +544,13 @@ export default function SessionMonitorPage() {
       q.set('from', values.range[0].toISOString());
       q.set('to', values.range[1].toISOString());
     }
+    // 参数未变化时不会触发请求，不进入加载态。
+    setPendingAction(q.toString() === params.toString() ? undefined : 'query');
     setParams(q);
+  };
+  const refresh = () => {
+    setPendingAction('refresh');
+    void list.refetch();
   };
   return (
     <ProPageContainer surface="admin">
@@ -546,65 +558,101 @@ export default function SessionMonitorPage() {
         <SessionEvents key={tid + id} tid={tid} id={id} />
       ) : (
         <section className="session-monitor">
+          <PageHeader
+            title="会话监控"
+            actions={
+              <>
+                <span className="session-monitor-stamp">
+                  {refreshing ? '15 秒刷新' : '自动刷新已暂停'} · 更新于{' '}
+                  {list.dataUpdatedAt
+                    ? new Date(list.dataUpdatedAt).toLocaleTimeString('zh-CN', { hour12: false })
+                    : '--:--:--'}
+                </span>
+                <Button
+                  type="link"
+                  aria-pressed={!refreshing}
+                  onClick={() => setRefreshing((v) => !v)}
+                >
+                  {refreshing ? '暂停刷新' : '恢复刷新'}
+                </Button>
+                <Button
+                  variant="outlined"
+                  loading={pendingAction === 'refresh' && list.isFetching}
+                  onClick={refresh}
+                >
+                  刷新
+                </Button>
+              </>
+            }
+          />
           <Form form={form} layout="vertical" onFinish={search} className="session-monitor-query">
-            <Form.Item className="session-monitor-query-field" name="q" label="会话 / 请求">
-              <Input allowClear placeholder="标题、会话 ID 或完整请求 ID" />
-            </Form.Item>
-            <Form.Item className="session-monitor-query-field" name="owner" label="会话所属人">
-              <Input allowClear placeholder="姓名、邮箱或成员 ID" />
-            </Form.Item>
-            <Form.Item className="session-monitor-query-field" name="status" label="最近运行">
-              <Select
-                options={[
-                  '',
-                  'idle',
-                  'pending',
-                  'running',
-                  'succeeded',
-                  'failed',
-                  'canceled',
-                  'canceling'
-                ].map((value) => ({ value, label: value ? states[value] : '全部' }))}
-              />
-            </Form.Item>
-            <Form.Item className="session-monitor-query-field" name="lifecycle" label="会话状态">
-              <Select
-                options={['', 'open', 'archived'].map((value) => ({
-                  value,
-                  label: value ? states[value] : '全部'
-                }))}
-              />
-            </Form.Item>
-            <Form.Item
-              className="session-monitor-query-field"
-              name="range"
-              label={`更新时间 · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}
-            >
-              <DatePicker.RangePicker showTime />
-            </Form.Item>
-            <Space className="session-monitor-query-actions">
-              <Button type="primary" htmlType="submit" loading={list.isFetching}>
-                查询
-              </Button>
-              <Button
-                onClick={() => {
-                  form.resetFields();
-                  search({});
-                }}
+            <div className="session-monitor-query-row">
+              <Form.Item
+                className="session-monitor-query-field session-monitor-query-field-wide"
+                name="q"
+                label="会话 / 请求"
               >
-                重置
-              </Button>
-              <Button type="text" onClick={() => void list.refetch()} loading={list.isFetching}>
-                刷新
-              </Button>
-              <Button
-                type="text"
-                aria-pressed={!refreshing}
-                onClick={() => setRefreshing((v) => !v)}
+                <Input allowClear placeholder="标题、会话 ID 或请求 ID" />
+              </Form.Item>
+              <Form.Item className="session-monitor-query-field" name="owner" label="会话所属人">
+                <Input allowClear placeholder="姓名、邮箱或成员 ID" />
+              </Form.Item>
+              <Form.Item className="session-monitor-query-field" name="status" label="最近运行">
+                <Select
+                  options={[
+                    '',
+                    'idle',
+                    'pending',
+                    'running',
+                    'succeeded',
+                    'failed',
+                    'canceled',
+                    'canceling'
+                  ].map((value) => ({ value, label: value ? states[value] : '全部' }))}
+                />
+              </Form.Item>
+            </div>
+            <div className="session-monitor-query-row">
+              <Form.Item
+                className="session-monitor-query-field session-monitor-query-field-narrow"
+                name="lifecycle"
+                label="会话状态"
               >
-                {refreshing ? '暂停自动刷新' : '恢复自动刷新'}
-              </Button>
-            </Space>
+                <Select
+                  options={['', 'open', 'archived'].map((value) => ({
+                    value,
+                    label: value ? states[value] : '全部'
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item
+                className="session-monitor-query-field session-monitor-query-field-wide"
+                name="range"
+                label={`更新时间 · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}
+              >
+                <DatePicker.RangePicker showTime />
+              </Form.Item>
+              <Form.Item className="session-monitor-query-actions">
+                <Space>
+                  <Button
+                    type="link"
+                    onClick={() => {
+                      form.resetFields();
+                      search({});
+                    }}
+                  >
+                    重置
+                  </Button>
+                  <Button
+                    type="primary"
+                    htmlType="submit"
+                    loading={pendingAction === 'query' && list.isFetching}
+                  >
+                    查询
+                  </Button>
+                </Space>
+              </Form.Item>
+            </div>
           </Form>
           {list.error && (
             <Alert
@@ -686,7 +734,7 @@ export default function SessionMonitorPage() {
                         )
                       },
                       {
-                        title: '会话所属人',
+                        title: '所属人',
                         render: (_, s) => <span title={s.ownerId}>{ownerLabel(s)}</span>
                       },
                       {

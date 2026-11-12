@@ -3,6 +3,55 @@
   max-width: none;
 }
 
+/* 两行工具栏：筛选在上、重置与价格单位在下（对齐设计稿 119:802）。
+   行间距与表单节奏由本页接管，共享 .keeco-list-toolbar 的默认下边距在此归零。 */
+.tenant-models-toolbar {
+  display: grid;
+  gap: var(--keeco-space-3);
+  margin-block-end: var(--keeco-space-4);
+}
+
+.tenant-models-toolbar .keeco-list-toolbar {
+  margin-bottom: 0;
+}
+
+.tenant-models-toolbar .keeco-page-actions button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 搜索框占满剩余弹性宽度（设计稿 348px），下拉取固定宽度（164/136/136px）。 */
+.tenant-models-search {
+  flex: 1 1 21.75rem;
+  min-width: 12rem;
+  max-width: 21.75rem;
+}
+
+.tenant-models-filter-provider {
+  width: 10.25rem;
+}
+
+.tenant-models-filter-status,
+.tenant-models-filter-source {
+  width: 8.5rem;
+}
+
+@media (max-width: 767px) {
+  .tenant-models-toolbar {
+    gap: var(--keeco-space-2);
+  }
+  .tenant-models-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .tenant-models-filter-provider,
+  .tenant-models-filter-status,
+  .tenant-models-filter-source {
+    flex: 1 1 8.5rem;
+    width: auto;
+  }
+}
+
 .model-row-facts,
 .model-price-unit-toggle {
   display: flex;

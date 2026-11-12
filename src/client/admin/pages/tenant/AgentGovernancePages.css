@@ -1,8 +1,9 @@
 /* Agent 中心治理页与智能体列表身份单元（Epic-6.3 / docs-admin aligned）
    仅保留当前页面实际使用的类；颜色一律取自 Ant Design token，不写一次性十六进制。 */
 
-.agent-governance-page {
-  gap: var(--keeco-space-3);
+/* 授权告警与工具栏的分隔（容器为块级布局，页面节奏由元素自身间距承担）。 */
+.agent-governance-alert {
+  margin-block-end: var(--keeco-space-4);
 }
 
 /* 创建方式与资源目录使用相同的简洁行布局。 */
@@ -70,14 +71,8 @@
   color: var(--keeco-color-text-secondary);
 }
 
-.agent-directory-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  margin: 15px 0px;
-  gap: var(--keeco-space-3);
-}
-.agent-directory-toolbar > :first-child {
+/* 布局与间距交给共享 .keeco-list-toolbar，这里只保留本页控件的宽度。 */
+.agent-directory-toolbar .keeco-list-filters > :first-child {
   flex: 1 1 16rem;
   min-width: 12rem;
   max-width: 20rem;
@@ -87,9 +82,6 @@
 }
 .agent-catalog-filter-release {
   width: 11rem;
-}
-.agent-directory-toolbar-gap {
-  flex: 1 1 auto;
 }
 .agent-directory-toolbar button {
   flex: none;

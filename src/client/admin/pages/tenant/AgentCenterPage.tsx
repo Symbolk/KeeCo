@@ -11,7 +11,7 @@ import {
   useAgentReleaseCatalog,
   useTenantAgentGrants
 } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
-import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable, ListToolbar, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, type TableActionItem } from '@keeco/components';
 import { agentImportStudioPath, agentStudioPath } from './agents/agentRoutes';
 import { SandboxManifestGrantsTab } from './agents/components/SandboxManifestGrantsTab';
@@ -273,12 +273,30 @@ export default function AgentCenterPage() {
     <ProPageContainer surface="admin" className="agent-governance-page">
       {grantsQuery.error && (
         <Alert
+          className="agent-governance-alert"
           type="warning"
           title="智能体授权记录读取失败"
           action={<Button onClick={() => void grantsQuery.refetch()}>重试</Button>}
         />
       )}
-      <header className="agent-directory-toolbar">
+      <ListToolbar
+        className="agent-directory-toolbar"
+        actions={
+          <>
+            <Button
+              variant="outlined"
+              onClick={() =>
+                void Promise.all([agentsQuery.refetch(), grantsQuery.refetch(), releases.refetch()])
+              }
+            >
+              刷新
+            </Button>
+            <Button type="primary" icon={<Plus size={15} />} onClick={() => setCreateOpen(true)}>
+              新建智能体
+            </Button>
+          </>
+        }
+      >
         <Input
           aria-label="搜索智能体"
           placeholder="名称、简介或来源"
@@ -324,19 +342,7 @@ export default function AgentCenterPage() {
         >
           重置
         </Button>
-        <span className="agent-directory-toolbar-gap" />
-        <Button
-          variant="outlined"
-          onClick={() =>
-            void Promise.all([agentsQuery.refetch(), grantsQuery.refetch(), releases.refetch()])
-          }
-        >
-          刷新
-        </Button>
-        <Button type="primary" icon={<Plus size={15} />} onClick={() => setCreateOpen(true)}>
-          新建智能体
-        </Button>
-      </header>
+      </ListToolbar>
       <DataProTable<Agent, AgentQueryForm>
         rowKey="id"
         className="agent-lifecycle-agent-table"

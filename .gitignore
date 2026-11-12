@@ -23,6 +23,8 @@ scripts/acceptance/resource-document/build/
 .vitest/
 runtime/mobile-auth-build/
 .codegraph/
+# Local Figma MCP cache managed by the figma-cache skill; never commit.
+/.figma/
 output/
 apps/desktop/staging/
 apps/desktop/release/

@@ -149,12 +149,12 @@ export function WorkspaceAccountMenu({
             </Link>
           )}
           {management.loading && (
-            <Button role="menuitem" loading disabled>
+            <Button role="menuitem" className="workspace-account-item" loading disabled>
               {interfaceCopy('读取管理权限')}
             </Button>
           )}
           {management.error && (
-            <Button role="menuitem" onClick={management.reload}>
+            <Button role="menuitem" className="workspace-account-item" onClick={management.reload}>
               {interfaceCopy('重新读取管理权限')}
             </Button>
           )}
@@ -165,7 +165,13 @@ export function WorkspaceAccountMenu({
               <span className="workspace-account-unread-label">{interfaceCopy('未读')}</span>
             )}
           </Link>
-          <Button href="/docs/app/" target="_blank" rel="noreferrer" role="menuitem">
+          <Button
+            href="/docs/app/"
+            target="_blank"
+            rel="noreferrer"
+            role="menuitem"
+            className="workspace-account-item"
+          >
             <CircleHelp size={18} />
             <span>{interfaceCopy('帮助')}</span>
           </Button>
@@ -175,6 +181,7 @@ export function WorkspaceAccountMenu({
                 type="text"
                 danger
                 role="menuitem"
+                className="workspace-account-item"
                 onClick={() => {
                   setOpen(false);
                   modal.confirm({
@@ -193,6 +200,7 @@ export function WorkspaceAccountMenu({
               <Button
                 type="text"
                 role="menuitem"
+                className="workspace-account-item"
                 onClick={() => {
                   setOpen(false);
                   requestLogin('manual');

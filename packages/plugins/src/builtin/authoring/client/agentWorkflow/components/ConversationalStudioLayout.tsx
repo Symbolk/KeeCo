@@ -37,7 +37,15 @@ export function ConversationalStudioLayout({
     <div className="agent-studio">
       {toolbar ? <div className="agent-studio-toolbar">{toolbar}</div> : null}
       {conflict}
-      <div className="agent-studio-workspace agent-studio-workspace-split">
+      <div
+        className={[
+          'agent-studio-workspace',
+          'agent-studio-workspace-split',
+          pagePreview ? 'agent-studio-workspace-page' : null
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
         <div
           className="agent-studio-pane agent-studio-pane-config"
           hidden={pagePreview && previewOpen}

@@ -19,6 +19,10 @@
   overflow: auto;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
+  /* Every shared overlay scrolls with the same thin, theme-colored bar so
+     dialogs never fall back to browser-chrome scrollbars (issue #7). */
+  scrollbar-width: thin;
+  scrollbar-color: var(--keeco-color-border) transparent;
 }
 .keeco-overlay-modal .ant-modal-header,
 .keeco-overlay-modal .ant-modal-footer,

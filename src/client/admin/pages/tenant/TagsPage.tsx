@@ -12,21 +12,28 @@ import {
   Alert,
   App,
   Button,
+  Checkbox,
   CopyableText,
   Form,
   GlobalTag,
   Grid,
   InlineTabs,
   Input,
+  Popover,
   Select,
   Space,
-  Typography
+  Typography,
+  UnifiedSearchInput
 } from '@keeco/components/basic';
-import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { Plus, Search } from 'lucide-react';
+import { type ProColumns } from '@keeco/components/advanced/ProControls';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import {
+  DataProTable,
+  ListToolbar,
+  PageHeader,
+  ProPageContainer
+} from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '@keeco/components';
 import {
   type CreateGlobalTagRequest,
@@ -63,11 +70,34 @@ type TagFormValues = {
   status: GlobalTagStatus;
 };
 
-const DEFAULT_TAG_FILTERS: TagQueryForm = {
-  keyword: '',
-  type: 'all',
-  status: 'all'
-};
+/** 「列设置」可切换的列。key/fixed 与下方 columns 定义一一对应（设计稿 154:810）。 */
+const TAG_COLUMN_SETTINGS: Array<{ key: string; title: string; fixed?: 'left' | 'right' }> = [
+  { key: 'label', title: '标签' },
+  { key: 'type', title: '类型' },
+  { key: 'colorTheme', title: '主题' },
+  { key: 'usageCount', title: '使用情况' },
+  { key: 'status', title: '状态' },
+  { key: 'updatedAt', title: '更新时间' },
+  { key: 'actions', title: '操作', fixed: 'right' }
+];
+
+const TAG_COLUMNS_STORAGE_KEY = 'tenant-global-tags-protable-v1';
+
+/** 从 ProTable 的 columnsState 持久化里读回被隐藏的列（key 过期或存储损坏时回到全展示）。 */
+function readHiddenTagColumns(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const stored = window.localStorage.getItem(TAG_COLUMNS_STORAGE_KEY);
+    if (!stored) return [];
+    const map = JSON.parse(stored) as Record<string, { show?: boolean }>;
+    return Object.entries(map)
+      .filter(([, config]) => config?.show === false)
+      .map(([key]) => key)
+      .filter((key) => TAG_COLUMN_SETTINGS.some((column) => column.key === key));
+  } catch {
+    return [];
+  }
+}
 
 export const tagTypeOptions = [
   { label: '通用', value: 'general' },
@@ -80,6 +110,14 @@ export const tagTypeOptions = [
   { label: '计费', value: 'billing' },
   { label: '来源', value: 'source' },
   { label: '自定义', value: 'custom' }
+];
+
+const tagTypeFilterOptions = [{ label: '全部类型', value: 'all' }, ...tagTypeOptions];
+
+const tagStatusFilterOptions = [
+  { label: '全部状态', value: 'all' },
+  { label: '启用', value: 'active' },
+  { label: '停用', value: 'disabled' }
 ];
 
 const colorThemeOptions = [
@@ -188,7 +226,8 @@ export default function TagsPage() {
   const narrow = screens.md === false;
   const { message } = App.useApp();
 
-  const queryFormRef = useRef<ProFormInstance<TagQueryForm> | undefined>(undefined);
+  const [keywordDraft, setKeywordDraft] = useState('');
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>(readHiddenTagColumns);
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
   const [searchParams, setSearchParams] = useSearchParams();
   const [written, setWritten] = useState<GlobalTagView[]>([]);
@@ -217,8 +256,8 @@ export default function TagsPage() {
         : 'all'
   };
   useEffect(() => {
-    queryFormRef.current?.setFieldsValue(filters);
-  }, [filters.keyword, filters.type, filters.status]);
+    setKeywordDraft(filters.keyword ?? '');
+  }, [filters.keyword]);
 
   const tableParams = useMemo(
     () => ({
@@ -292,13 +331,12 @@ export default function TagsPage() {
   const source = detail.data?.data.find((row) => row.id === sourceId);
   const usagePartial = Boolean(tagsQuery.data?.usageUnavailable?.length);
 
-  const handleTagQuery = (values: TagQueryForm) => {
+  // 筛选写入 URL：下拉即时生效，搜索框回车/查询按钮生效（与 tenant/models 一致）。
+  const applyTagQuery = (patch: Partial<Record<'q' | 'type' | 'status', string | undefined>>) => {
     const next = new URLSearchParams(searchParams);
-    for (const [key, value] of Object.entries({
-      q: values.keyword?.trim(),
-      type: values.type,
-      status: values.status
-    })) {
+    for (const key of ['q', 'type', 'status'] as const) {
+      if (!(key in patch)) continue;
+      const value = patch[key]?.trim();
       if (value && value !== 'all') next.set(key, value);
       else next.delete(key);
     }
@@ -306,12 +344,36 @@ export default function TagsPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const resetTagQuery = () => {
-    queryFormRef.current?.setFieldsValue(DEFAULT_TAG_FILTERS);
+  const resetTagFilters = () => {
     const next = new URLSearchParams(searchParams);
     for (const key of ['q', 'type', 'status', 'page', 'sort', 'order']) next.delete(key);
     setSearchParams(next, { replace: true });
   };
+
+  const filtersActive =
+    Boolean(filters.keyword) || filters.type !== 'all' || filters.status !== 'all';
+
+  const toggleTagColumn = (key: string, show: boolean) => {
+    setHiddenColumns((current) =>
+      show
+        ? current.filter((item) => item !== key)
+        : current.includes(key)
+          ? current
+          : [...current, key]
+    );
+  };
+
+  // 受控 columnsState：身份仅随 hiddenColumns 变化，避免 ProTable store 的同步 effect 抖动。
+  const columnsMap = useMemo(
+    () =>
+      Object.fromEntries(
+        TAG_COLUMN_SETTINGS.map((column) => [
+          column.key,
+          { show: !hiddenColumns.includes(column.key), fixed: column.fixed }
+        ])
+      ),
+    [hiddenColumns]
+  );
 
   function openCreate() {
     returnFocus.current = { kind: 'create' };
@@ -347,18 +409,6 @@ export default function TagsPage() {
 
   const columns: ProColumns<GlobalTagView>[] = [
     {
-      title: '搜索',
-      dataIndex: 'keyword',
-      key: 'keyword',
-      hideInTable: true,
-      order: 3,
-      fieldProps: {
-        allowClear: true,
-        prefix: <Search size="1em" aria-hidden />,
-        placeholder: '标签名称、徽标或描述'
-      }
-    },
-    {
       title: '标签',
       dataIndex: 'label',
       key: 'label',
@@ -380,14 +430,8 @@ export default function TagsPage() {
       title: '类型',
       dataIndex: 'type',
       key: 'type',
-      valueType: 'select',
-      order: 2,
+      search: false,
       width: 110,
-      fieldProps: {
-        options: [{ label: '全部类型', value: 'all' }, ...tagTypeOptions],
-        allowClear: false,
-        popupMatchSelectWidth: false
-      },
       render: (_dom, record) =>
         tagTypeOptions.find((item) => item.value === record.type)?.label ?? record.type
     },
@@ -417,17 +461,8 @@ export default function TagsPage() {
       title: '状态',
       dataIndex: 'status',
       key: 'status',
-      valueType: 'select',
-      order: 1,
+      search: false,
       width: 90,
-      fieldProps: {
-        options: [
-          { label: '全部状态', value: 'all' },
-          { label: '启用', value: 'active' },
-          { label: '停用', value: 'disabled' }
-        ],
-        allowClear: false
-      },
       render: (_dom, record) => (record.status === 'active' ? '启用' : '停用')
     },
     {
@@ -605,21 +640,122 @@ export default function TagsPage() {
   return (
     <ProPageContainer surface="admin" className="tenant-tags-page">
       {usagePartial && (
-        <Alert type="warning" showIcon title="部分引用来源暂不可用，仅显示已知引用。" />
+        <Alert
+          type="warning"
+          showIcon
+          className="tenant-tags-usage-alert"
+          title="部分引用来源暂不可用，仅显示已知引用。"
+        />
       )}
-      <Text type="secondary" className="tenant-tags-desc">
-        修改会影响各处引用，不受当前企业筛选限制。
-      </Text>
-      <DataProTable<GlobalTagView, TagQueryForm>
+      {/* 设计稿 154:810：首行标题 + 刷新/新增标签；次行描述；再次筛选与列设置 */}
+      <PageHeader
+        className="tenant-tags-header"
+        title="平台共享标签"
+        actions={
+          <>
+            <Button variant="outlined" onClick={() => void tagsQuery.refetch()}>
+              刷新
+            </Button>
+            {canManage && (
+              <Button
+                type="primary"
+                aria-label="新增标签"
+                data-tag-focus="create"
+                onClick={openCreate}
+              >
+                新增标签
+              </Button>
+            )}
+          </>
+        }
+      >
+        <Text type="secondary" className="tenant-tags-desc">
+          修改会影响各处引用，不受当前企业筛选限制。
+        </Text>
+      </PageHeader>
+      <ListToolbar
+        className="tenant-tags-toolbar"
+        actions={
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            content={
+              <div className="tenant-tags-column-settings">
+                <div className="tenant-tags-column-settings-head">
+                  <span>列展示</span>
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={hiddenColumns.length === 0}
+                    onClick={() => setHiddenColumns([])}
+                  >
+                    重置
+                  </Button>
+                </div>
+                <div className="tenant-tags-column-settings-list" role="group" aria-label="列展示">
+                  {TAG_COLUMN_SETTINGS.map((column) => (
+                    <Checkbox
+                      key={column.key}
+                      checked={!hiddenColumns.includes(column.key)}
+                      onChange={(event) => toggleTagColumn(column.key, event.target.checked)}
+                    >
+                      {column.title}
+                    </Checkbox>
+                  ))}
+                </div>
+              </div>
+            }
+          >
+            <Button type="link">列设置</Button>
+          </Popover>
+        }
+      >
+        <UnifiedSearchInput
+          className="tenant-tags-search"
+          placeholder="标签名称、徽标或描述"
+          value={keywordDraft}
+          onChange={(keyword) => {
+            setKeywordDraft(keyword);
+            // 清空输入即回到全部列表；输入中的草稿不触发请求。
+            if (!keyword && tableState.search) applyTagQuery({ q: undefined });
+          }}
+          onSearch={(keyword) => applyTagQuery({ q: keyword })}
+        />
+        <Select
+          className="tenant-tags-filter tenant-tags-filter-type"
+          aria-label="类型"
+          value={filters.type}
+          options={tagTypeFilterOptions}
+          onChange={(value) => applyTagQuery({ type: value === 'all' ? undefined : value })}
+        />
+        <Select
+          className="tenant-tags-filter tenant-tags-filter-status"
+          aria-label="状态"
+          value={filters.status}
+          options={tagStatusFilterOptions}
+          onChange={(value) => applyTagQuery({ status: value === 'all' ? undefined : value })}
+        />
+        <Button variant="outlined" onClick={() => applyTagQuery({ q: keywordDraft })}>
+          查询
+        </Button>
+        <Button type="link" disabled={!filtersActive} onClick={resetTagFilters}>
+          重置
+        </Button>
+      </ListToolbar>
+      <DataProTable<GlobalTagView>
         rowKey="id"
         className="tenant-tags-table"
         columns={canManage ? columns : columns.filter((column) => column.key !== 'actions')}
         dataSource={rows}
         loading={tagsQuery.isLoading}
-        listTitle="平台共享标签"
-        total={total}
-        totalUnit="个"
-        columnsStateKey="tenant-global-tags-protable-v1"
+        columnsState={{
+          value: columnsMap,
+          persistenceKey: TAG_COLUMNS_STORAGE_KEY,
+          persistenceType: 'localStorage'
+        }}
+        search={false}
+        options={false}
+        toolBarRender={false}
         loadError={
           tagsQuery.error
             ? {
@@ -629,32 +765,6 @@ export default function TagsPage() {
                 }
               }
             : null
-        }
-        formRef={queryFormRef}
-        form={{ initialValues: filters }}
-        onSubmit={handleTagQuery}
-        onReset={resetTagQuery}
-        options={{
-          reload: () => {
-            void tagsQuery.refetch();
-          }
-        }}
-        toolBarRender={() =>
-          canManage
-            ? [
-                <Button
-                  key="create"
-                  color="primary"
-                  variant="solid"
-                  aria-label="新增标签"
-                  data-tag-focus="create"
-                  icon={<Plus size="1em" aria-hidden />}
-                  onClick={openCreate}
-                >
-                  {screens.sm ? '新增标签' : null}
-                </Button>
-              ]
-            : []
         }
         pagination={{
           current: tagsQuery.data?.pagination?.current ?? tableState.page,

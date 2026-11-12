@@ -46,22 +46,48 @@ vi.mock('@keeco/shared/hooks', () => ({
   useDeleteGlobalTag: () => ({ mutateAsync: deleteMutate, isPending: false })
 }));
 
-/* ───── mock：ProPageContainer → passthrough div；DataProTable → 渲染行 */
+/* ───── mock：ProPageContainer/PageHeader/ListToolbar → passthrough div；DataProTable → 渲染行 */
 vi.mock('@keeco/components/advanced', () => ({
   ProPageContainer: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="page-container">{children}</div>
   ),
+  PageHeader: ({
+    title,
+    actions,
+    children
+  }: {
+    title: React.ReactNode;
+    actions?: React.ReactNode;
+    children?: React.ReactNode;
+  }) => (
+    <div data-testid="page-header">
+      <div className="keeco-page-header-main">
+        <h1>{title}</h1>
+        <div className="keeco-page-actions">{actions}</div>
+      </div>
+      {children}
+    </div>
+  ),
+  ListToolbar: ({
+    children,
+    actions
+  }: {
+    children: React.ReactNode;
+    actions?: React.ReactNode;
+  }) => (
+    <div data-testid="list-toolbar">
+      <div className="keeco-list-filters">{children}</div>
+      <div className="keeco-page-actions">{actions}</div>
+    </div>
+  ),
   DataProTable: ({
     dataSource,
-    columns,
-    toolBarRender
+    columns
   }: {
     dataSource: GlobalTagView[];
     columns: Array<{ key: string; render?: (dom: null, row: GlobalTagView) => React.ReactNode }>;
-    toolBarRender?: () => React.ReactNode[];
   }) => (
     <div data-testid="data-pro-table">
-      {toolBarRender?.()}
       {dataSource.map((row) => (
         <div key={row.id} data-testid={`tag-row-${row.id}`}>
           {columns.find((c) => c.key === 'label')?.render?.(null, row)}

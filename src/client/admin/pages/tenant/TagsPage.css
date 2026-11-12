@@ -1,9 +1,71 @@
+/* 列表头部（设计稿 154:810）：标题行 → 描述行 → 筛选行，节奏由共享 PageHeader /
+   ListToolbar 提供；此处仅把页头到筛选行的间距收窄到设计稿的 16px。 */
+.tenant-tags-page .tenant-tags-header {
+  margin-bottom: var(--keeco-space-4);
+}
+
+/* 引用统计不完整的提示横幅不在设计稿中，与下方页头保留 8px 空隙。 */
+.tenant-tags-usage-alert {
+  margin-bottom: var(--keeco-space-2);
+}
+
 .tenant-tags-desc {
   display: block;
-  margin-bottom: var(--keeco-space-4);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
+}
+
+.tenant-tags-toolbar .keeco-page-actions button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 搜索框占满弹性宽度（设计稿 352px），下拉取固定宽度（192/160px）。 */
+.tenant-tags-search {
+  flex: 1 1 22rem;
+  min-width: 12rem;
+  max-width: 22rem;
+}
+
+.tenant-tags-filter-type {
+  width: 12rem;
+}
+
+.tenant-tags-filter-status {
+  width: 10rem;
+}
+
+@media (max-width: 767px) {
+  .tenant-tags-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .tenant-tags-filter-type,
+  .tenant-tags-filter-status {
+    flex: 1 1 10rem;
+    width: auto;
+  }
+}
+
+/* 「列设置」弹层：标题 + 重置 + 垂直复选列表。 */
+.tenant-tags-column-settings {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+
+.tenant-tags-column-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-4);
+}
+
+.tenant-tags-column-settings-list {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 10rem;
 }
 
 .tag-edit-page {

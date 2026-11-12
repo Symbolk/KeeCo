@@ -74,6 +74,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  margin: 15px 0px;
   gap: var(--keeco-space-3);
 }
 .agent-directory-toolbar > :first-child {

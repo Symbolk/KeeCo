@@ -60,6 +60,12 @@ html .ant-segmented .ant-segmented-item {
   box-shadow: none !important;
   transition: color 140ms ease;
 }
+/* antd Button 只在 hover/active 才写 border 简写（1px 宽），静止态的 border: 0
+   会让两个状态的盒尺寸差 2px，图标在鼠标扫过时左右抖动。这里常驻同宽透明边框，
+   让 hover/active 只改颜色不改布局。 */
+.tm-option-switch > button {
+  border: 1px solid transparent;
+}
 .tm-option-switch > button {
   display: inline-flex;
   align-items: center;

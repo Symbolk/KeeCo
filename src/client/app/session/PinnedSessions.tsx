@@ -31,8 +31,10 @@ export function PinnedSessions({
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    setRows({});
-    setFailed([]);
+    // Refreshes (tab focus, metadata changes) must keep rendered rows in
+    // place: clearing here flashed every pin back to a placeholder on each
+    // refocus. The parent keys this section by identity, so a remount is the
+    // only reset needed; refetches merge into the existing rows instead.
     // Pins are resolved independently of the paginated recent list, including older sessions.
     void Promise.all(
       pins.ids.map(async (id) => {

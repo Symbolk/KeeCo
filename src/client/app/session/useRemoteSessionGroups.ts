@@ -1,4 +1,5 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@keeco/shared/auth';
 import { apiCommand } from '../../shared/api';
@@ -20,8 +21,7 @@ export function useRemoteSessionGroups(refresh = 0) {
   const query = useQuery({
     queryKey: [
       'peer-session-navigation',
-      authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`,
-      refresh
+      authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`
     ],
     queryFn: () =>
       apiCommand<{ groups: RemoteSessionGroup[] }>(
@@ -33,5 +33,14 @@ export function useRemoteSessionGroups(refresh = 0) {
     retry: false,
     enabled
   });
+  // The caller's refresh counter must stay out of the query key: a fresh key
+  // has no cached data, so every tab refocus would flash the pending row over
+  // an already rendered list. Keep the key stable and refetch in the
+  // background instead; previous data stays on screen until new data lands.
+  const refetch = query.refetch;
+  useEffect(() => {
+    if (!refresh || !enabled) return;
+    void refetch();
+  }, [refresh, enabled, refetch]);
   return { ...query, enabled };
 }

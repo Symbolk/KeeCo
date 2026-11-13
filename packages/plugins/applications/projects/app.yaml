@@ -1,0 +1,169 @@
+# yaml-language-server: $schema=../../../contracts/schemas/app.schema.json
+schemaVersion: 1
+key: keeco.projects
+version: 1.0.0
+kind: builtin
+meta:
+  name: 项目与代码
+  summary: 管理项目、项目文件和代码操作。
+  tags: []
+  categories:
+    - development
+  publisher:
+    name: KeeCo
+components:
+  - key: main
+    driver: host
+    service: keeco.projects
+capabilities:
+  - key: list
+    title: 查看项目
+    description: 项目与代码：查看项目（list）
+    implementation:
+      component: main
+      export: list
+    permissionKeys:
+      - projects.read
+    kind: resource
+  - key: create
+    title: 创建项目
+    description: 项目与代码：创建项目（create）
+    implementation:
+      component: main
+      export: create
+    permissionKeys:
+      - projects.create
+    kind: action
+  - key: update
+    title: 管理项目
+    description: 项目与代码：管理项目（update）
+    implementation:
+      component: main
+      export: update
+    permissionKeys:
+      - projects.manage
+    kind: action
+  - key: archive
+    title: 管理项目
+    description: 项目与代码：管理项目（archive）
+    implementation:
+      component: main
+      export: archive
+    permissionKeys:
+      - projects.manage
+    kind: action
+  - key: restore
+    title: 管理项目
+    description: 项目与代码：管理项目（restore）
+    implementation:
+      component: main
+      export: restore
+    permissionKeys:
+      - projects.manage
+    kind: action
+  - key: files.read
+    title: 读取项目文件
+    description: 项目与代码：读取项目文件（files.read）
+    implementation:
+      component: main
+      export: files.read
+    permissionKeys:
+      - projects.files.read
+    kind: resource
+  - key: files.write
+    title: 修改项目文件
+    description: 项目与代码：修改项目文件（files.write）
+    implementation:
+      component: main
+      export: files.write
+    permissionKeys:
+      - projects.files.write
+    kind: action
+  - key: execute
+    title: 执行项目命令
+    description: 项目与代码：执行项目命令（execute）
+    implementation:
+      component: main
+      export: execute
+    permissionKeys:
+      - projects.execute
+    kind: action
+  - key: git
+    title: 操作项目仓库
+    description: 项目与代码：操作项目仓库（git）
+    implementation:
+      component: main
+      export: git
+    permissionKeys:
+      - projects.git
+    kind: action
+entrypoints:
+  - key: open
+    title: 打开
+    action: open
+    view:
+      component: main
+      export: view
+  - key: session
+    title: 在会话中使用
+    action: use-in-session
+    capabilityKeys:
+      - list
+      - create
+      - update
+      - archive
+      - restore
+      - files.read
+      - files.write
+      - execute
+      - git
+  - key: settings
+    title: 设置
+    action: configure
+    target:
+      kind: application
+requirements:
+  hosts:
+    - desktop
+    - web
+  connections: []
+  configurationSchema:
+    type: object
+    additionalProperties: false
+permissions:
+  - key: projects.read
+    operation: projects.read
+    resourceType: projects
+    required: false
+    reason: 查看项目所需的资源访问权限
+  - key: projects.create
+    operation: projects.create
+    resourceType: projects
+    required: false
+    reason: 创建项目所需的资源访问权限
+  - key: projects.manage
+    operation: projects.manage
+    resourceType: projects
+    required: false
+    reason: 管理项目所需的资源访问权限
+  - key: projects.files.read
+    operation: projects.files.read
+    resourceType: projects
+    required: false
+    reason: 读取项目文件所需的资源访问权限
+  - key: projects.files.write
+    operation: projects.files.write
+    resourceType: projects
+    required: false
+    reason: 修改项目文件所需的资源访问权限
+  - key: projects.execute
+    operation: projects.execute
+    resourceType: projects
+    required: false
+    reason: 执行项目命令所需的资源访问权限
+  - key: projects.git
+    operation: projects.git
+    resourceType: projects
+    required: false
+    reason: 操作项目仓库所需的资源访问权限
+dependencies: []

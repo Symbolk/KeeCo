@@ -1,3 +1,4 @@
+import { conversationEvent } from './conversation-events.js';
 /**
  * US06 durable event tail: opaque cursors, audience-filtered paging and the
  * transient preview channel (contract §9 / docs/runtime/UNIFIED-SESSION-CONTRACTS.md
@@ -126,6 +127,28 @@ export class SessionEventReader {
 
   constructor(deps: { store: SessionStore }) {
     this.store = deps.store;
+  }
+
+  async conversationWindow(
+    scope: SessionTenantScope,
+    sessionId: string,
+    access: SessionEventAccess,
+    items: readonly SessionItemView[],
+    throughSeq: number
+  ) {
+    const rows = await this.store.listItemEvents(
+      scope,
+      sessionId,
+      items.map((item) => item.itemId),
+      throughSeq
+    );
+    const heads = new Map(items.map((item) => [item.itemId, Number(item.throughCursor)]));
+    return rows
+      .filter((row) => row.seq <= (heads.get(row.itemId!) ?? -1) && this.eventVisible(row, access))
+      .flatMap((row) => {
+        const event = conversationEvent(row);
+        return event ? [event] : [];
+      });
   }
 
   /** Legacy adapters retain row metadata while sharing the canonical visibility gate. */

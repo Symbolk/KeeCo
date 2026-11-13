@@ -1,6 +1,6 @@
 import { documentAssetLocalization } from '@keeco/contracts';
 import { parseDocument } from 'yaml';
-import { contentDigest, decodeUtf8 } from '../formats/util.js';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { isObject } from './types.js';
 import type { StandardSkill } from './types.js';
 
@@ -19,8 +19,12 @@ export function parseAgentSkill(
   directoryName: string,
   path = `${directoryName}/SKILL.md`
 ): StandardSkill {
-  const text = decodeUtf8(bytes);
-  if (text === null) throw new Error('SKILL.md must be UTF-8');
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error('SKILL.md must be UTF-8');
+  }
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
   if (!match) throw new Error('SKILL.md requires YAML frontmatter');
   const doc = parseDocument(match[1]!, { uniqueKeys: true });
@@ -70,7 +74,7 @@ export function parseAgentSkill(
     path,
     metadata,
     body: match[2]!,
-    digest: contentDigest(bytes),
+    digest: `sha256:${sha256BytesHex(bytes)}`,
     allowedTools: typeof metadata['allowed-tools'] === 'string' ? metadata['allowed-tools'] : null
   };
 }

@@ -24,6 +24,8 @@ export interface SlideSpec {
    * dependence on placeholder names in atypical uploaded templates. */
   titleElementId?: string;
   bodyElementId?: string;
+  /** Explicit text mapping for all body frames on an in-place template page. */
+  textBodies?: { elementId: string; paragraphs: string[] }[];
   /** Fills the layout picture placeholder. The asset is already authorized. Omit geometry. */
   image?: { assetId: string; name?: string };
   /** Fills the layout chart placeholder. Omit geometry. */
@@ -42,6 +44,8 @@ export interface DeckPlan {
   audience?: string;
   theme?: DeckTheme | OfficeThemeId;
   replaceExisting?: boolean;
+  /** Fill the inspected source pages in place, retaining persistent slide IDs. */
+  reuseTemplateSlides?: boolean;
   /** preserveTemplate is the safe default for an existing deck without an
    * explicit theme/layout request; newTheme intentionally creates new styles. */
   designMode?: 'preserveTemplate' | 'newTheme';
@@ -58,11 +62,20 @@ export function composeDeck(
     typeof plan.title !== 'string' ||
     Object.keys(plan).some(
       (key) =>
-        !['title', 'audience', 'slides', 'theme', 'replaceExisting', 'designMode'].includes(key)
+        ![
+          'title',
+          'audience',
+          'slides',
+          'theme',
+          'replaceExisting',
+          'designMode',
+          'reuseTemplateSlides'
+        ].includes(key)
     ) ||
     (plan.audience !== undefined && typeof plan.audience !== 'string') ||
     (plan.theme !== undefined && !isDeckTheme(plan.theme) && !isOfficeThemeId(plan.theme)) ||
     (plan.replaceExisting !== undefined && typeof plan.replaceExisting !== 'boolean') ||
+    (plan.reuseTemplateSlides !== undefined && typeof plan.reuseTemplateSlides !== 'boolean') ||
     (plan.designMode !== undefined &&
       !['preserveTemplate', 'newTheme'].includes(plan.designMode)) ||
     !Array.isArray(plan.slides) ||
@@ -91,6 +104,11 @@ export function composeDeck(
       "preserveTemplate cannot apply a new theme or generated layout. Use the uploaded template's source slides, or set designMode=newTheme only when the user explicitly requests a new style."
     );
   }
+  if (plan.reuseTemplateSlides && (!preserveTemplate || plan.replaceExisting))
+    throw new OfficeError(
+      'operationInvalid',
+      'Reusing template slides requires preserveTemplate without replacement.'
+    );
   const commands: DocumentCommand[] = [];
   // Generated shapes reference scheme colors. Install the requested theme in
   // the package too, including when create() used the default Office theme.
@@ -113,6 +131,7 @@ export function composeDeck(
             'templateSlideId',
             'titleElementId',
             'bodyElementId',
+            'textBodies',
             'chart',
             'table',
             'image'
@@ -131,6 +150,27 @@ export function composeDeck(
       (!Array.isArray(spec.bullets) || spec.bullets.some((line) => typeof line !== 'string'))
     )
       throw new OfficeError('operationInvalid', 'Slide bullets must be text.');
+    if (
+      spec.textBodies !== undefined &&
+      (!plan.reuseTemplateSlides ||
+        spec.bullets !== undefined ||
+        spec.bodyElementId !== undefined ||
+        !Array.isArray(spec.textBodies) ||
+        spec.textBodies.some(
+          (body) =>
+            !body ||
+            typeof body.elementId !== 'string' ||
+            !body.elementId ||
+            Object.keys(body).some((key) => !['elementId', 'paragraphs'].includes(key)) ||
+            !Array.isArray(body.paragraphs) ||
+            body.paragraphs.some((text) => typeof text !== 'string')
+        ) ||
+        new Set(spec.textBodies.map((body) => body.elementId)).size !== spec.textBodies.length)
+    )
+      throw new OfficeError(
+        'operationInvalid',
+        'textBodies requires unique inspected body targets on a reused template page; do not combine it with bullets/bodyElementId.'
+      );
     if (
       spec.image !== undefined &&
       (!spec.image ||
@@ -164,6 +204,26 @@ export function composeDeck(
           'operationInvalid',
           'Template composition requires a valid inspected templateSlideId for every slide.'
         );
+      if (plan.reuseTemplateSlides) {
+        if (!spec.titleElementId || (spec.bullets !== undefined && !spec.bodyElementId))
+          throw new OfficeError(
+            'operationInvalid',
+            'Inspect the template page and supply its real titleElementId/bodyElementId before filling it.'
+          );
+        commands.push(bodyCommand(spec.titleElementId, [spec.title], true));
+        if (spec.bullets !== undefined)
+          commands.push(
+            bodyCommand(spec.bodyElementId!, spec.bullets.length ? spec.bullets : [''], true)
+          );
+        for (const body of spec.textBodies ?? [])
+          commands.push(
+            bodyCommand(body.elementId, body.paragraphs.length ? body.paragraphs : [''], true)
+          );
+        commands.push(...mediaCommands({ ...spec, clientRef: sourceSlideId }));
+        if (spec.notes !== undefined)
+          commands.push({ type: 'setNotes', slideId: sourceSlideId, text: spec.notes });
+        continue;
+      }
       commands.push({
         type: 'duplicateSlide',
         sourceSlideId,

@@ -235,7 +235,7 @@ export function AppStoreAgendaActions({
             attempt = { snapshot: saved, key: createClientCorrelationToken(), sent: false };
           updateAttempt.current = attempt;
         }
-        const base = `/api/v1/app-store/items/${encodeURIComponent(attempt.snapshot.itemId)}/permissions`;
+        const base = `/api/v1/applications/${encodeURIComponent(attempt.snapshot.itemId)}/permissions`;
         if (!attempt.planId) {
           const plan = await apiCommand<AppStorePlan>(
             `${base}/update-plan`,
@@ -300,7 +300,7 @@ export function AppStoreAgendaActions({
           });
         } else {
           await apiCommand(
-            `/api/v1/app-store/items/${encodeURIComponent(saved.itemId)}/permissions/recover`,
+            `/api/v1/applications/${encodeURIComponent(saved.itemId)}/permissions/recover`,
             {},
             { inheritTenantScope: false }
           );

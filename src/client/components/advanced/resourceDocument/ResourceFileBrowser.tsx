@@ -8,7 +8,8 @@ import {
   type ThemeConfig,
   type TreeDataNode
 } from '@keeco/components/basic';
-import { ChevronDown, FileText, Folder, FolderTree } from 'lucide-react';
+import { ChevronDown, FolderTree } from 'lucide-react';
+import { FileTypeIcon } from '../fileExplorer/FileTypeIcon';
 import './ResourceFileBrowser.css';
 
 export interface ResourceFileEntry {
@@ -45,7 +46,7 @@ function fileTree(files: ResourceFileEntry[]): TreeDataNode[] {
         folder = {
           key: `folder:${path}`,
           title: <span title={path}>{parts[index]}</span>,
-          icon: <Folder size={15} strokeWidth={1.6} aria-hidden />,
+          icon: ({ expanded }) => <FileTypeIcon name={path} folder expanded={expanded} />,
           selectable: false,
           children: []
         };
@@ -57,7 +58,7 @@ function fileTree(files: ResourceFileEntry[]): TreeDataNode[] {
     siblings.push({
       key: `file:${file.path}`,
       isLeaf: true,
-      icon: <FileText size={15} strokeWidth={1.6} aria-hidden />,
+      icon: <FileTypeIcon name={file.path} />,
       title: (
         <span className="resource-file-title" title={file.path}>
           <span>{parts.at(-1)}</span>

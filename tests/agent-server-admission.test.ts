@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -223,7 +224,7 @@ async function database() {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('test database required');
   const schema = `admission_${randomBytes(8).toString('hex')}`;
-  const config = { ...loaded.database, schema };
+  const config = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {

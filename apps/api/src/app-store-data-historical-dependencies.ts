@@ -11,16 +11,14 @@ import {
   type SessionMaintenanceEvidenceScope
 } from '@keeco/execution-plane';
 import {
-  dataChatEntry,
   dataChatSchemas,
   isDataSelection,
   resolveDataCollection,
   type DataInvocation
 } from '@keeco/plugins/builtin/data';
-import type { StandardResourceContext } from '@keeco/plugin-platform';
 import type { AppStoreDataDependencyOptions } from './app-store-data-dependencies.js';
 import { selectAppStoreDataDirectoryDependencies } from './app-store-data-directory-dependencies.js';
-import { validateDataApplicationBinding } from './local-data-application-binding.js';
+import { dataApplicationContextOf } from './local-data-application-binding.js';
 import { recordedDataResultSources } from './local-data-model-sources.js';
 import { dataSourceScope, validateDataDirectoryEvidence } from './local-data-source-evidence.js';
 
@@ -156,19 +154,10 @@ async function selectRetainedDataDependencies(
     const entry = source.binding.pluginComposition?.find((item) => isDataSelection(item.selection));
     if (!entry || !entry.selection.operations.includes(tool))
       throw new Error('application_dependency_source_unavailable');
+    const originalBinding = dataApplicationContextOf(entry);
+    if (!originalBinding) throw new Error('data_application_binding_required');
     const binding = await observed(() =>
-      validateDataApplicationBinding(options.application, actor, entry, () => {
-        const context = (entry.entry.config as { context?: StandardResourceContext } | undefined)
-          ?.context;
-        if (
-          !context ||
-          context.revisionDigest !== entry.version ||
-          dataChatEntry(context, []).entry.id !== entry.entry.id ||
-          dataChatEntry(context, []).entry.name !== entry.entry.name
-        )
-          throw new Error('data_binding_invalid');
-        return context.installationId;
-      })
+      options.application.resolveHistorical(actor, originalBinding)
     );
     const controller = new AbortController();
     scope.onDispose(() => controller.abort(new Error('application_dependency_source_unavailable')));
@@ -176,7 +165,7 @@ async function selectRetainedDataDependencies(
       subjectId: owner.ownerId,
       sessionId,
       operationId: source.id,
-      installationId: binding.dataScopeInstallationId,
+      installationId: binding.installationId,
       releaseDigest: binding.artifactDigest,
       signal: controller.signal
     };

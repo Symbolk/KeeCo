@@ -1,0 +1,33 @@
+.memory-scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+  flex-wrap: wrap;
+}
+
+.memory-scope-selects {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+}
+
+.memory-scope-selects:empty {
+  display: none;
+}
+.memory-scope-row:has(.memory-scope-selects:empty) {
+  justify-content: flex-end;
+}
+.memory-scope-row:has(.memory-scope-selects:empty):not(:has(button)) {
+  display: none;
+}
+
+.material-preview > .memory-document {
+  padding: 0;
+  border-bottom: 0;
+}
+.material-preview > .memory-document .memory-heading {
+  padding: 0;
+  margin-bottom: var(--keeco-space-4);
+}

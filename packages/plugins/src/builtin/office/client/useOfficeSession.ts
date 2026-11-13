@@ -137,8 +137,11 @@ export function useOfficeSession(source: OfficeSource) {
   const openIdentity = useRef({ id: '', key: '' });
   current.current = document;
   dirtyRef.current = dirty;
+  const recoveryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const persistDraft = useCallback(() => {
+    clearTimeout(recoveryTimer.current);
+    recoveryTimer.current = undefined;
     const baseline = current.current;
     if (!recoveryReady.current || recoveryOwner.current !== store || !baseline) return false;
     const hasDraft = Object.values(draft.current.staged).some((commands) => commands.length);
@@ -167,18 +170,36 @@ export function useOfficeSession(source: OfficeSource) {
       recoveryPredecessor.current = undefined;
     return saved;
   }, [store]);
+  const schedulePersistDraft = useCallback(() => {
+    // Native text and in-memory drafts update synchronously. Serializing the
+    // whole inspected document belongs outside the key event; throttle rather
+    // than debounce so continuous typing still gets bounded recovery writes.
+    recoveryTimer.current ??= setTimeout(persistDraft, 150);
+  }, [persistDraft]);
+  useEffect(() => {
+    schedulePersistDraft();
+  }, [schedulePersistDraft, staged, values]);
+  // Identity, receipts and save outcomes are recovery boundaries, not typing.
+  // Flush them immediately, including a save completing after scope admission.
   useEffect(() => {
     persistDraft();
-  }, [persistDraft, document, staged, values, busy, uncertain, awaitingRefresh]);
+  }, [persistDraft, document, busy, uncertain, awaitingRefresh]);
   useEffect(() => {
     const flush = () => {
       persistDraft();
     };
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', flush);
+    const onVisibility = () => {
+      if (window.document.visibilityState === 'hidden') flush();
+    };
+    window.document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      // Closing a tab or changing its recovery owner must flush the old scope.
+      flush();
       window.removeEventListener('pagehide', flush);
       window.removeEventListener('beforeunload', flush);
+      window.document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [persistDraft]);
 
@@ -539,7 +560,7 @@ export function useOfficeSession(source: OfficeSource) {
       if (typeof value === 'string') inFlightEdits.current.values[key] = value;
       else if (value) Object.assign(inFlightEdits.current.values, value);
     }
-    persistDraft();
+    schedulePersistDraft();
   };
 
   const rebaseSource = (

@@ -20,30 +20,44 @@ import {
 export const externalAgentDefinitions = [
   {
     provider: 'codex',
+    connectionProtocol: 'Codex App Server',
     name: 'Codex',
     aliases: ['codex'],
     installationUrl: 'https://developers.openai.com/codex/cli/'
   },
   {
     provider: 'claude-code',
+    connectionProtocol: 'Claude Code structured print',
     name: 'Claude Code',
     aliases: ['claude', 'claude-code'],
     installationUrl: 'https://code.claude.com/docs/en/setup'
   },
   {
     provider: 'opencode',
+    connectionProtocol: 'ACP',
     name: 'OpenCode',
     aliases: ['opencode'],
     installationUrl: 'https://opencode.ai/docs/'
   },
-  { provider: 'zcode', name: 'ZCode', aliases: ['zcode'], installationUrl: 'https://zcode.z.ai/' },
+  {
+    provider: 'zcode',
+    connectionProtocol: 'ZCode App Server',
+    name: 'ZCode',
+    aliases: ['zcode'],
+    installationUrl: 'https://zcode.z.ai/'
+  },
   {
     provider: 'workbuddy',
+    connectionProtocol: 'WorkBuddy ACP / A2A',
     name: 'WorkBuddy',
     aliases: ['workbuddy'],
     installationUrl: 'https://www.workbuddy.ai/'
   },
-  ...nativeAcpProviders.map((provider) => ({ provider, ...nativeAcpDefinitions[provider] })),
+  ...nativeAcpProviders.map((provider) => ({
+    provider,
+    connectionProtocol: 'ACP',
+    ...nativeAcpDefinitions[provider]
+  })),
   {
     provider: 'kimi-work',
     name: 'Kimi Work',
@@ -168,6 +182,16 @@ export class DesktopExternalAgentDiscovery {
         }[state];
         const view: ExternalAgentAvailability = {
           ...definition,
+          ...(definition.provider === 'workbuddy'
+            ? {
+                connectionProtocol:
+                  config && 'nativeConfiguration' in config && config.nativeConfiguration
+                    ? 'ACP · Streamable HTTP'
+                    : config
+                      ? 'A2A · stdio'
+                      : definition.connectionProtocol
+              }
+            : {}),
           aliases: [...definition.aliases],
           installed,
           available: state === 'available',

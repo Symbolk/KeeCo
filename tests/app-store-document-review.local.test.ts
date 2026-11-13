@@ -46,8 +46,11 @@ it('retains original document proposals across application revocation, host rest
         headers: { ...headers, 'idempotency-key': idempotencyKey },
         payload: { input }
       });
-    const ready = (await host.runtime.context.appStore.documentsHost!.admitted())!;
-    const permissionPath = `/api/v1/app-store/items/${ready.plan.itemId}/permissions`;
+    const ready = (await host.runtime.context.appStore.applications.admitted(
+      { kind: 'local-owner', id: boot.owner.ownerId },
+      'keeco.documents'
+    ))!;
+    const permissionPath = `/api/v1/applications/${ready.installation.appId}/permissions`;
     const mode = async (capability: string, mode: string) => {
       const entry = (await get(permissionPath))
         .json()
@@ -81,7 +84,8 @@ it('retains original document proposals across application revocation, host rest
       ]
     };
     await mode('documents.review', 'deny');
-    expect((await invoke('propose', input, 'proposal')).statusCode).toBe(403);
+    const denied = await invoke('propose', input, 'proposal');
+    expect(denied.statusCode, denied.body).toBe(403);
     await mode('documents.review', 'allow');
     const proposed = await invoke('propose', input, 'proposal');
     expect(proposed.statusCode, proposed.body).toBe(200);

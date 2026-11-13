@@ -45,7 +45,7 @@ it('guards stopped-capture publication and persisted unbound audio reads through
     const post = (url: string, payload: object) =>
       host.app.inject({ method: 'POST', url, headers, payload });
     const ready = (await host.runtime.context.appStore.meetingHost!.admitted())!;
-    const permissions = `/api/v1/app-store/items/${ready.plan.itemId}/permissions`;
+    const permissions = `/api/v1/applications/${ready.plan.itemId}/permissions`;
     const mode = async (capability: string, mode: string) => {
       const row = (await get(permissions))
         .json()

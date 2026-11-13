@@ -8,11 +8,14 @@ import { useCompanionSignals } from './useCompanionSignals';
 import { useCompanionMeetings, companionMeetingLabel } from './meetingActivity';
 import { CompanionAvatar } from './CompanionAvatar';
 import { useCompanionDrag } from './useCompanionDrag';
+import { useCompanionHitRegions } from './useCompanionHitRegions';
 import { readPersonalCompanionRoute } from '../session/personalCompanionApi';
 import './CompanionWidget.css';
 
 export default function CompanionWidget() {
   const host = useCompanionWindow();
+  const root = useRef<HTMLElement>(null);
+  useCompanionHitRegions(root);
   const trigger = useRef<HTMLButtonElement>(null);
   const [hovered, setHovered] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
@@ -88,7 +91,7 @@ export default function CompanionWidget() {
       </p>
     );
   return (
-    <main className="companion-widget" data-quiet={host.state?.quiet ?? false}>
+    <main ref={root} className="companion-widget" data-quiet={host.state?.quiet ?? false}>
       <div
         className="companion-widget-mini"
         onPointerLeave={() => setHovered(false)}
@@ -110,6 +113,7 @@ export default function CompanionWidget() {
         <Button
           ref={trigger}
           className="companion-character"
+          data-companion-hit-region
           data-dragging={dragging}
           {...dragHandlers}
           data-activity={characterActivity}
@@ -164,6 +168,7 @@ export default function CompanionWidget() {
         </Button>
         <div
           className="companion-signals"
+          data-companion-hit-region
           aria-label="KeeCo状态"
           hidden={!(hovered || keyboardFocus) || menuOpen || dragging}
         >
@@ -236,7 +241,7 @@ export default function CompanionWidget() {
           )}
         </div>
         {(host.error || openError) && (
-          <span className="companion-mini-error" role="alert">
+          <span className="companion-mini-error" data-companion-hit-region role="alert">
             {openError || '操作失败，点击重试'}
           </span>
         )}

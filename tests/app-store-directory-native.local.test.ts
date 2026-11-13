@@ -92,7 +92,7 @@ it('enforces native contact CRUD permissions and retains original contacts acros
     const directory = (await get('/api/v1/app-store/items?category=builtin-app'))
       .json()
       .find((row: { item: { name: string } }) => row.item.name === '成员与通讯录');
-    const endpoint = `/api/v1/app-store/items/${directory.item.id}/permissions`;
+    const endpoint = `/api/v1/applications/${directory.item.id}/permissions`;
     const set = async (capability: string, mode: 'allow' | 'deny') => {
       const current = (await get(endpoint))
         .json()

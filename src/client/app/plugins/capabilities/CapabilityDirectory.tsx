@@ -37,7 +37,7 @@ export interface CapabilityItem extends Omit<AssetLocalization, 'description'> {
   registered?: boolean;
   unavailableReason?: string;
   sideEffect?: string;
-  provider?: { id: string; name: string; kind: 'builtin' | 'plugin' };
+  provider?: { id: string; name: string; kind: 'builtin' | 'plugin' | 'application' };
 }
 const domains = [
   ['日程', Clock, '本机个人日程；外部日历须另有有效授权。'],
@@ -148,7 +148,9 @@ export function CapabilityDetails({
             {interfaceCopy('由')}
             {capability.provider.kind === 'builtin'
               ? interfaceCopy(' KeeCo 内置插件')
-              : interfaceCopy('插件')}
+              : capability.provider.kind === 'application'
+                ? interfaceCopy('应用')
+                : interfaceCopy('插件')}
             「{capability.provider.name}
             {interfaceCopy('」提供')}
           </p>
@@ -371,10 +373,12 @@ export function CapabilityDirectory<T extends CapabilityItem>({
 }
 export function CapabilityRowInfo({
   capability,
+  description,
   securityConfigured = false,
   onClick
 }: {
   capability: CapabilityItem;
+  description?: string;
   securityConfigured?: boolean;
   onClick: () => void;
 }) {
@@ -399,7 +403,7 @@ export function CapabilityRowInfo({
         />
       </div>
       <span className="cap-row-description">
-        {capabilityCopy(capability, i18n.language).purpose}
+        {description ?? capabilityCopy(capability, i18n.language).purpose}
       </span>
     </div>
   );

@@ -172,26 +172,6 @@
 .file-navigator-badge[data-status*='R'] {
   color: var(--app-primary, #3264d6);
 }
-.file-type-icon {
-  flex-shrink: 0;
-  color: var(--app-text-secondary, #68758b);
-}
-.file-type-icon[data-file-type='folder'] {
-  color: color-mix(in srgb, #b48b52 80%, var(--app-text, #243047));
-}
-.file-type-icon[data-file-type='document'],
-.file-type-icon[data-file-type='code'] {
-  color: color-mix(in srgb, #4288bf 85%, var(--app-text, #243047));
-}
-.file-type-icon[data-file-type='sheet'] {
-  color: color-mix(in srgb, #32855d 85%, var(--app-text, #243047));
-}
-.file-type-icon[data-file-type='slides'] {
-  color: color-mix(in srgb, #bb693f 85%, var(--app-text, #243047));
-}
-.file-type-icon[data-file-type='image'] {
-  color: color-mix(in srgb, #9371bd 85%, var(--app-text, #243047));
-}
 .file-navigator-error,
 .file-navigator-notice,
 .file-navigator-empty {

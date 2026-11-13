@@ -1,23 +1,37 @@
 import { z } from 'zod';
-import type { BoundSessionPlugin } from '@keeco/agent-runtime';
+import type { BoundSessionPlugin, BoundTool } from '@keeco/agent-runtime';
 import type { StandardActor } from '@keeco/plugin-platform';
 import {
   DATA_SESSION_INSTRUCTIONS,
   isDataSelection,
+  type DataChatTool,
   type DataSettings
 } from '@keeco/plugins/builtin/data';
 
 const bindingSchema = z.strictObject({
-  applicationInstallationId: z.uuidv7(),
-  itemId: z.uuidv7(),
+  installationId: z.uuidv7(),
+  appId: z.uuidv7(),
+  revisionId: z.uuidv7(),
+  controlRevision: z.number().int().nonnegative(),
   versionId: z.uuidv7(),
-  artifactDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  dataScopeInstallationId: z.uuidv7()
+  artifactDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/)
 });
 export type DataApplicationBinding = z.infer<typeof bindingSchema>;
-/** AppStore supplies admission and its existing commit fence; this is not another authority. */
+/** The standard application service owns admission and the installation commit fence. */
 export interface DataApplicationPort {
-  resolve(actor: StandardActor): Promise<DataApplicationBinding | null>;
+  resolve(actor: StandardActor, installationId?: string): Promise<DataApplicationBinding | null>;
+  /** Verify an original receipt's immutable preparation, then return the current
+   * admitted binding for reading it. This never makes an old binding executable. */
+  resolveHistorical(
+    actor: StandardActor,
+    binding: DataApplicationBinding
+  ): Promise<DataApplicationBinding>;
+  /** Classify an original App tool through its owned package. Null proves a
+   * different application; missing/stale Data references must throw. */
+  resolveInvocation(
+    actor: StandardActor,
+    tool: BoundTool
+  ): Promise<{ application: DataApplicationBinding; operation: DataChatTool } | null>;
   assert(actor: StandardActor, binding: DataApplicationBinding): Promise<void>;
   withCommit<T>(
     actor: StandardActor,
@@ -38,7 +52,7 @@ export function dataApplicationEntry(
     },
     version: sealed.artifactDigest,
     entry: {
-      id: `data-application-${sealed.applicationInstallationId}`,
+      id: `data-application-${sealed.installationId}`,
       name: `keeco-data.${sealed.artifactDigest.slice(7)}`,
       config: {
         dataApplication: sealed,
@@ -67,19 +81,28 @@ export function dataApplicationContextOf(entry: BoundSessionPlugin): DataApplica
   return parsed.data;
 }
 
-/** Revalidate the sealed run version. Resolving the current version is only needed
- * for historical Standard bindings, whose data namespace must retain its mapping. */
+/** A sealed binding must originate from the canonical application declaration. */
 export async function validateDataApplicationBinding(
-  port: DataApplicationPort,
+  port: Pick<DataApplicationPort, 'assert'>,
   actor: StandardActor,
-  entry: BoundSessionPlugin,
-  legacyScope?: () => string
+  entry: BoundSessionPlugin
 ): Promise<DataApplicationBinding> {
-  const native = dataApplicationContextOf(entry);
-  const binding = native ?? (await port.resolve(actor));
-  if (!binding) throw new Error('data_application_unavailable');
-  if (!native && (!legacyScope || legacyScope() !== binding.dataScopeInstallationId))
-    throw new Error('data_application_scope_mismatch');
+  const binding = dataApplicationContextOf(entry);
+  if (!binding) throw new Error('data_application_binding_required');
   await port.assert(actor, binding);
   return binding;
+}
+
+/** Reconstruct the same immutable module after host preparation changes.
+ * This grants no tool execution: validateDataApplicationBinding and the
+ * operation's permission/commit guards still gate every actual invocation. */
+export async function validateDataApplicationModule(
+  port: Pick<DataApplicationPort, 'resolveHistorical' | 'assert'>,
+  actor: StandardActor,
+  entry: BoundSessionPlugin
+): Promise<void> {
+  const original = dataApplicationContextOf(entry);
+  if (!original) throw new Error('data_application_binding_required');
+  const admitted = await port.resolveHistorical(actor, original);
+  await port.assert(actor, admitted);
 }

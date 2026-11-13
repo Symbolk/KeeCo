@@ -237,7 +237,7 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       const { item } = items
         .json()
         .find((row: { item: { name: string } }) => row.item.name === '会话与消息');
-      const settings = `/api/v1/app-store/items/${item.id}/permissions`;
+      const settings = `/api/v1/applications/${item.id}/permissions`;
       const setMode = async (id: string, mode: 'deny' | 'allow') => {
         const { capabilities } = (await get(settings)).json();
         const row = capabilities.find((c: { id: string }) => c.id === id);

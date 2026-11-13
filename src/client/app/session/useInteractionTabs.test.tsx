@@ -19,13 +19,18 @@ describe('agent resource tabs', () => {
   it('opens already-created resources on session transition and reuses canonical resource keys', async () => {
     vi.spyOn(interactionsApi, 'listResources').mockResolvedValue({ resources: [row('one')] });
     const open = vi.fn(),
+      attach = vi.fn(),
       isCurrent = () => true;
-    renderHook(() => useInteractionTabs({ sessionId: 'session', enabled: true, isCurrent, open }));
+    renderHook(() =>
+      useInteractionTabs({ sessionId: 'session', enabled: true, isCurrent, open, attach })
+    );
     await waitFor(() =>
-      expect(open).toHaveBeenCalledWith(
-        expect.objectContaining({ key: 'interaction:one', kind: 'interaction-resource' })
+      expect(attach).toHaveBeenCalledWith(
+        expect.objectContaining({ key: 'interaction:one', kind: 'interaction-resource' }),
+        { background: true }
       )
     );
+    expect(open).not.toHaveBeenCalled();
     expect(interactionsApi.listResources).toHaveBeenCalledWith(undefined, 'session');
   });
   it('opens new resources once, without reopening user-closed tabs on the next poll', async () => {
@@ -35,19 +40,22 @@ describe('agent resource tabs', () => {
       resources: rows
     }));
     const open = vi.fn(),
+      attach = vi.fn(),
       isCurrent = () => true;
-    renderHook(() => useInteractionTabs({ sessionId: 'session', enabled: true, isCurrent, open }));
+    renderHook(() =>
+      useInteractionTabs({ sessionId: 'session', enabled: true, isCurrent, open, attach })
+    );
     await act(async () => {});
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(attach).toHaveBeenCalledTimes(1);
     rows = [row('two'), row('one')];
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(open).toHaveBeenCalledTimes(2);
+    expect(attach).toHaveBeenCalledTimes(2);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(open).toHaveBeenCalledTimes(2);
+    expect(attach).toHaveBeenCalledTimes(2);
   });
   it('discards in-flight discovery after account/session scope is revoked', async () => {
     let resolve!: (value: { resources: InteractionResourceSummary[] }) => void;
@@ -58,12 +66,13 @@ describe('agent resource tabs', () => {
         })
     );
     const open = vi.fn(),
+      attach = vi.fn(),
       isCurrent = () => true;
     const hook = renderHook(() =>
-      useInteractionTabs({ sessionId: 'session', enabled: true, isCurrent, open })
+      useInteractionTabs({ sessionId: 'session', enabled: true, isCurrent, open, attach })
     );
     hook.unmount();
     await act(async () => resolve({ resources: [row('old')] }));
-    expect(open).not.toHaveBeenCalled();
+    expect(attach).not.toHaveBeenCalled();
   });
 });

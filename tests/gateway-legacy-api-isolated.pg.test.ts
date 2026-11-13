@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -14,7 +15,7 @@ describePg('legacy application and Coding tokens in the assembled API', () => {
     if (!loaded.database) throw Error('Test database required');
     const schema = `legacy_keys_${randomBytes(8).toString('hex')}`;
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-legacy-keys-'));
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
     const pepper = randomBytes(32).toString('base64');
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;

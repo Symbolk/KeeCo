@@ -296,7 +296,7 @@ it('keeps legacy preparation recovery on the original item without introducing i
   await click('重试');
   await waitFor(() =>
     expect(apiCommand).toHaveBeenCalledWith(
-      '/api/v1/app-store/items/files/permissions/recover',
+      '/api/v1/applications/files/permissions/recover',
       {},
       { inheritTenantScope: false }
     )

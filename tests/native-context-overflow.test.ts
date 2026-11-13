@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  currentNativeModelRequest,
   nativeModelBoundary,
   sealModelDispatchInput,
   type CallCorrelationRecord,
@@ -13,11 +14,14 @@ import {
   nextContextRecovery,
   reducedContextRecoveryInput
 } from '../packages/execution-plane/src/harness/context-overflow.js';
-import { createNativeRunCompaction } from '../packages/execution-plane/src/harness/run-compaction.js';
+import {
+  createNativeRunCompaction,
+  runCompactionSourceDigest
+} from '../packages/execution-plane/src/harness/run-compaction.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { historyContentDigest } from '@keeco/agent-runtime';
 
-async function fixture() {
+async function fixture(contextSnapshots = false) {
   const f = await evidenceFixture();
   f.run.status = 'running';
   f.run.binding = {
@@ -40,6 +44,16 @@ async function fixture() {
     header: { config: { provider: 'fixture', model: 'model' } }
   });
   session.append('step/start', { turn: 1, step: 1 });
+  const context = (text: string) =>
+    session.append(
+      'user/message',
+      createUserMessage({
+        source: { kind: 'runtime-context', form: 'snapshot', sections: [{ name: 'plan', text }] },
+        content: [{ type: 'text', text }]
+      }),
+      { surfaceOp: 'append' }
+    );
+  if (contextSnapshots) context('Earlier plan snapshot');
   session.append(
     'assistant/message',
     {
@@ -54,11 +68,14 @@ async function fixture() {
     { surfaceOp: 'append' }
   );
   session.append('step/end', { turn: 1, step: 1 });
+  if (contextSnapshots) context('Current plan snapshot');
   const input: ModelDispatchInput = {
-    ...sealModelDispatchInput({
-      boundary: nativeModelBoundary(session.workingEvents()),
-      messages: session.deriveMessages()
-    }),
+    ...sealModelDispatchInput(
+      currentNativeModelRequest({
+        boundary: nativeModelBoundary(session.workingEvents()),
+        messages: session.deriveMessages()
+      })
+    ),
     entry: { version: 'native-model-entry-v1', phase: 'entered', attempts: 1, priorAttempts: [] }
   };
   const call: CallCorrelationRecord = {
@@ -122,6 +139,45 @@ async function fixture() {
 }
 
 describe('native context overflow recovery', () => {
+  it('proves superseded host snapshots without admitting unseen user facts or a changed current snapshot', async () => {
+    const f = await fixture(true);
+    expect(await contextOverflowRecovery(f.options)!.reduce(f.controller.signal)).toBe(true);
+    const events = structuredClone(f.session.workingEvents());
+    expect(reducedContextRecoveryInput(events, [f.call], f.run.id)).toEqual(f.input);
+    const snapshots = events.filter(
+      (event) => event.type === 'user/message' && event.data.source.kind === 'runtime-context'
+    );
+    const latest = snapshots.at(-1)!;
+    if (latest.type !== 'user/message') throw new Error('missing context');
+    latest.data = { ...latest.data, content: [{ type: 'text', text: 'Changed current snapshot' }] };
+    expect(reducedContextRecoveryInput(events, [f.call], f.run.id)).toBeNull();
+
+    const altered = structuredClone(f.session.workingEvents());
+    const earlier = altered.find(
+      (event) => event.type === 'user/message' && event.data.source.kind === 'runtime-context'
+    )!;
+    const summary = altered.findLast(
+      (event) => event.type === 'user/message' && event.data.source.kind === 'run-summary'
+    )!;
+    if (
+      earlier.type !== 'user/message' ||
+      summary.type !== 'user/message' ||
+      summary.data.source.kind !== 'run-summary'
+    )
+      throw new Error('missing summary');
+    earlier.data = { ...earlier.data, source: { kind: 'user', inputId: 'unseen' } };
+    summary.data.source.sourceDigest = runCompactionSourceDigest(
+      summary.sourceEventSeqs!.map((seq) => {
+        const event = altered.find((event) => event.seq === seq)!;
+        return event.type === 'user/message'
+          ? event.data
+          : event.type === 'assistant/message' || event.type === 'tool/result'
+            ? event.data.message
+            : undefined;
+      })
+    );
+    expect(reducedContextRecoveryInput(altered, [f.call], f.run.id)).toBeNull();
+  });
   it('verifies persisted summary sources independently of JSON object key ordering', async () => {
     const f = await fixture();
     expect(await contextOverflowRecovery(f.options)!.reduce(f.controller.signal)).toBe(true);

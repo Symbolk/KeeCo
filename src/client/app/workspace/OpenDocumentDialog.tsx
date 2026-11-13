@@ -1,7 +1,8 @@
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Modal, UnifiedSearchInput } from '@keeco/components/basic';
-import { ArrowLeft, ChevronRight, FileText, Folder } from 'lucide-react';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { readFileDirectory, type FileEntry, type FileList } from './FileEntries';
 import './OpenDocumentDialog.css';
 
@@ -167,11 +168,12 @@ export function OpenDocumentDialog({
                 onClick={() => void open(entry)}
                 title={entry.name}
               >
-                {entry.kind === 'folder' ? (
-                  <Folder size={18} aria-hidden />
-                ) : (
-                  <FileText size={18} aria-hidden />
-                )}
+                <FileTypeIcon
+                  name={entry.name}
+                  mediaType={entry.mediaType}
+                  folder={entry.kind === 'folder'}
+                  size={24}
+                />
                 <span className="open-document-name">{entry.name}</span>
                 <span className="open-document-kind">
                   {entry.kind === 'folder'

@@ -1,3 +1,4 @@
+import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 
-it.each(['office.create', 'session.office'])(
+it.each(['office.create', 'session.office', 'office.startgeneration', 'office.listthemes'])(
   'checks original %s native dispatch, declaration, args and current document policy',
   async (capability) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-documents-dispatch-'));
@@ -172,11 +173,14 @@ it.each(['office.create', 'session.office'])(
       };
       const apps = host.runtime.context.appStore;
       const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.management.browse(actor, { category: 'builtin-app' });
-      const row = catalog.find((row) => row.item.name === '文档')!;
-      await expect.poll(async () => !!(await apps.documentsHost!.admitted())).toBe(true);
-      const policyKey = `application:${row.item.id}`;
+      const catalog = await apps.applications.browse(actor);
+      const row = catalog.find((row) => row.app.key === 'keeco.documents')!;
+      const scope = applicationPermissionScope(
+        apps.applications,
+        'keeco.documents',
+        '本机个人文档与模板'
+      );
+      const policyKey = `application:${row.app.id}`;
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -184,24 +188,39 @@ it.each(['office.create', 'session.office'])(
       const declarations = await SqliteApplicationPermissionDeclarations.open(
         db,
         store,
-        async (_run, capability) => {
-          const current = await apps.documentsHost!.admitted(capability);
-          return current
-            ? {
-                ownerId: owner.ownerId,
-                installationId: current.installation.id,
-                revisionId: current.revision.id,
-                versionId: current.plan.versionId,
-                controlRevision: current.installation.controlRevision,
-                destination: '本机个人文档与模板'
-              }
-            : null;
-        },
-        { ownerId: owner.ownerId, itemId: row.item.id, domain: 'documents' }
+        async (_run, capability) => scope.current(owner.ownerId, capability),
+        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'documents' }
       );
+      declarations.bindInstallationPredicates(scope.predicates);
+      let arguments_: Record<string, unknown> = { title: 'Native note', format: 'text' };
+      if (capability === 'office.startgeneration') {
+        const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
+        const seeded = await host.app.inject({
+          method: 'POST',
+          url: '/api/v1/plugins/deployment:keeco.office.office/tools/create',
+          headers: {
+            host: '127.0.0.1',
+            origin: 'http://127.0.0.1',
+            cookie: `isolated_declarations=${boot.token}`,
+            'idempotency-key': 'seed-document'
+          },
+          payload: { input: { title: 'Native slides', format: 'pptx' } }
+        });
+        expect(seeded.statusCode, seeded.body).toBe(200);
+        arguments_ = {
+          documentId: seeded.json().documentId,
+          outline: {
+            title: 'Draft',
+            designMode: 'newTheme',
+            theme: 'tech',
+            pages: [{ title: 'One', purpose: 'Summary', layout: 'bullets' }]
+          }
+        };
+      }
+      if (capability === 'office.listthemes') arguments_ = { format: 'pptx' };
       const args = {
         ...(capability === 'session.office' ? { operation: 'create' } : {}),
-        arguments: { title: 'Native note', format: 'text' }
+        arguments: arguments_
       };
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),
@@ -309,7 +328,9 @@ it.each(['office.create', 'session.office'])(
         )
       ).rejects.toThrow();
       const created = await tool.run(args, run, undefined, dispatch);
-      expect(JSON.stringify(created)).toContain('documentId');
+      expect(JSON.stringify(created)).toContain(
+        capability === 'office.listthemes' ? 'templates' : 'documentId'
+      );
       expect(await tool.run(args, run, undefined, dispatch)).toEqual(created);
       await permissions.setEnabled(owner.userId, 'documents.read', false, 0, policyKey);
       await expect(tool.run(args, run, undefined, dispatch)).rejects.toThrow();

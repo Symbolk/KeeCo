@@ -47,6 +47,7 @@ export type ConnectionManagementAction =
   | 'connection.attempt.read'
   | 'connection.attempt.continue'
   | 'connection.attempt.cancel'
+  | 'connection.bind'
   | 'connection.update'
   | 'connection.disconnect'
   | 'connection.app.read'
@@ -233,7 +234,7 @@ export class ConnectionManagementGate {
   async authorizeConnection(
     principal: Principal,
     connectionId: string,
-    action: 'connection.update' | 'connection.disconnect'
+    action: 'connection.bind' | 'connection.update' | 'connection.disconnect'
   ): Promise<void> {
     const row = await this.options.store.connectionOf(connectionId);
     if (!row) throw new ConnectionManagementError('connection_not_found', '连接不存在', 404);

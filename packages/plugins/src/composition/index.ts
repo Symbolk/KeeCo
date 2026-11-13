@@ -1,3 +1,5 @@
+export { dataApplicationDriver } from './application-data.js';
+export { documentApplicationDriver } from './application-documents.js';
 export { authMethodRegistration } from './connection-auth.js';
 export { createBusinessToolContributions } from './business-tools.js';
 export {
@@ -178,13 +180,10 @@ export {
 export { ModelAppStoreSource, type ModelAppStoreAuthority } from './app-store-model.js';
 export {
   findNativeProjectsApplication,
-  findNativeDirectoryApplication,
-  findNativeDataApplication
+  findNativeDirectoryApplication
 } from './app-store-agenda-host.js';
 
 export {
-  findNativeFilesApplication,
-  findNativeDocumentsApplication,
   findNativeMeetingApplication,
   findNativeSessionsApplication,
   findNativeWhiteboardApplication,
@@ -210,4 +209,9 @@ export {
 } from './app-store-feishu-host.js';
 export { AppStoreOsHost, type OsAppNativeHost } from './app-store-os-host.js';
 export { createSystemCalendarSource } from '../builtin/system-apps/calendar-source.js';
+export { notificationApplicationDriver } from './application-notifications.js';
 export { WebTodoInstallations, isAccountTodoTool } from './web-todo-installation.js';
+
+export { todoApplicationDriver } from './application-todos.js';
+
+export { fileApplicationDriver } from './application-files.js';

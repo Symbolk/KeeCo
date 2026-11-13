@@ -3,5 +3,6 @@ export {
   documentTabKey,
   sessionToolNames,
   type SessionTab,
-  type SessionTool
+  type SessionTool,
+  type WorkspaceTabOpenOptions
 } from '../workspace/useWorkspaceTabs';

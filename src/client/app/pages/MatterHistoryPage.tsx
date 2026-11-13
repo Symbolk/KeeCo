@@ -1,7 +1,9 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Button, ContentState } from '@keeco/components/basic';
+import { Button, ContentState, Tag } from '@keeco/components/basic';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useAuth } from '@keeco/shared/auth';
 import {
   useMatter,
@@ -11,6 +13,7 @@ import {
   useMatterMembers
 } from '@keeco/plugins/builtin/work-management/client/hooks';
 import '@keeco/plugins/builtin/work-management/client/MattersPage.css';
+import './MatterHistoryPage.css';
 
 /** Old links retain authorized history without reviving the retired workflow. */
 export default function MatterHistoryPage() {
@@ -76,58 +79,135 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
   );
   const eventPage = events.data?.data ?? [];
   return (
-    <main className="matters-page" aria-label={interfaceCopy('历史事项详情')}>
+    <main className="matters-page matter-history" aria-label={interfaceCopy('历史事项详情')}>
       <Link to={back}>{interfaceCopy('返回历史事项')}</Link>
-      <h1>{record.data.title}</h1>
-      <p>{interfaceCopy('此事项已保留为只读历史。后续工作请在会话或项目中继续。')}</p>
-      <p>{record.data.description}</p>
-      <h2>{interfaceCopy('记录正文')}</h2>
-      <p style={{ whiteSpace: 'pre-wrap' }}>
-        {memory.isLoading
-          ? interfaceCopy('正在读取…')
-          : memory.data?.text || interfaceCopy('无正文')}
+      <header className="matter-history-heading">
+        <h1>{record.data.title}</h1>
+        <Tag>{interfaceCopy('只读')}</Tag>
+      </header>
+      <p className="matter-history-notice">
+        {interfaceCopy('此事项已保留为只读历史。后续工作请在会话或项目中继续。')}
       </p>
-      <h2>{interfaceCopy('事实与决定')}</h2>
-      <ul>
-        {facts.data?.data.map((fact) => (
-          <li key={fact.factId}>{fact.summary || fact.key}</li>
-        ))}
-      </ul>
-      <h2>{interfaceCopy('成员')}</h2>
-      <ul>
-        {members.data?.data.map((member) => (
-          <li key={member.principal.id}>{names.get(member.principal.id) || member.principal.id}</li>
-        ))}
-      </ul>
-      <h2>{interfaceCopy('历史事件')}</h2>
-      <ul>
-        {eventPage.map((event) => (
-          <li key={event.eventId}>
-            {event.payload.summary || event.type} · {event.occurredAt}
-          </li>
-        ))}
-      </ul>
-      <nav aria-label={interfaceCopy('历史事件分页')}>
-        <Button
-          type="text"
-          disabled={pages.length === 1 || events.isFetching}
-          onClick={() => setPages((current) => current.slice(0, -1))}
-        >
-          {interfaceCopy('上一页')}
-        </Button>
-        <Button
-          type="text"
-          disabled={eventPage.length < 100 || events.isFetching}
-          onClick={() =>
-            setPages((current) => [...current, eventPage[eventPage.length - 1]!.sequence])
-          }
-        >
-          {interfaceCopy('下一页')}
-        </Button>
-      </nav>
-      {(memory.error || facts.error || members.error || events.error) && (
-        <p role="alert">{interfaceCopy('部分历史内容读取失败，请刷新重试。')}</p>
+      {record.data.description && (
+        <p className="matter-history-description">{record.data.description}</p>
+      )}
+      <HistorySection
+        title="记录正文"
+        query={memory}
+        empty={!memory.data?.text}
+        emptyTitle="暂无正文"
+      >
+        <p className="matter-history-body">{memory.data?.text}</p>
+      </HistorySection>
+      <HistorySection
+        title="事实与决定"
+        query={facts}
+        empty={!facts.data?.data.length}
+        emptyTitle="暂无事实与决定"
+      >
+        <ul className="matter-history-list">
+          {facts.data?.data.map((fact) => (
+            <li key={fact.factId}>{fact.summary || fact.key}</li>
+          ))}
+        </ul>
+      </HistorySection>
+      <HistorySection
+        title="成员"
+        query={members}
+        empty={!members.data?.data.length}
+        emptyTitle="暂无成员记录"
+      >
+        <ul className="matter-history-list">
+          {members.data?.data.map((member) => (
+            <li key={member.principal.id}>
+              {names.get(member.principal.id) || interfaceCopy('姓名未记录')}
+            </li>
+          ))}
+        </ul>
+      </HistorySection>
+      <HistorySection
+        title="历史事件"
+        query={events}
+        empty={!eventPage.length}
+        emptyTitle="暂无历史事件"
+      >
+        <ul className="matter-history-list matter-history-events">
+          {eventPage.map((event) => (
+            <li key={event.eventId}>
+              <span>{event.payload.summary || interfaceCopy('事项更新')}</span>
+              <time dateTime={event.occurredAt}>{formatHistoryDate(event.occurredAt)}</time>
+              {!event.payload.summary && (
+                <Disclosure>
+                  <Disclosure.Summary>{interfaceCopy('查看事件类型')}</Disclosure.Summary>
+                  <code>{event.type}</code>
+                </Disclosure>
+              )}
+            </li>
+          ))}
+        </ul>
+      </HistorySection>
+      {(pages.length > 1 || eventPage.length >= 100) && (
+        <nav className="matter-history-pagination" aria-label={interfaceCopy('历史事件分页')}>
+          <Button
+            type="text"
+            disabled={pages.length === 1 || events.isFetching}
+            onClick={() => setPages((current) => current.slice(0, -1))}
+          >
+            {interfaceCopy('上一页')}
+          </Button>
+          <Button
+            type="text"
+            disabled={eventPage.length < 100 || events.isFetching}
+            onClick={() =>
+              setPages((current) => [...current, eventPage[eventPage.length - 1]!.sequence])
+            }
+          >
+            {interfaceCopy('下一页')}
+          </Button>
+        </nav>
       )}
     </main>
   );
+}
+
+function HistorySection({
+  title,
+  query,
+  empty,
+  emptyTitle,
+  children
+}: {
+  title: string;
+  query: { isLoading: boolean; error: unknown; refetch: () => unknown };
+  empty: boolean;
+  emptyTitle: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="matter-history-section" aria-label={interfaceCopy(title)}>
+      <h2>{interfaceCopy(title)}</h2>
+      {query.error ? (
+        <ContentState
+          tone="error"
+          title={interfaceCopy('这部分内容暂时无法加载')}
+          actions={<Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>}
+        />
+      ) : query.isLoading ? (
+        <ContentState busy title={interfaceCopy('正在读取…')} />
+      ) : empty ? (
+        <p className="matter-history-muted">{interfaceCopy(emptyTitle)}</p>
+      ) : (
+        children
+      )}
+    </section>
+  );
+}
+function formatHistoryDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? interfaceCopy('时间未记录')
+    : new Intl.DateTimeFormat(interfaceLocale(), {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      }).format(date);
 }

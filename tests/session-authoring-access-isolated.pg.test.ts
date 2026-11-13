@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -15,7 +16,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const base = await loadConfig('.local/test-database.yaml');
     const schema = `authoring_access_${randomBytes(8).toString('hex')}`;
     const directory = await mkdtemp(join(tmpdir(), 'keeco-authoring-access-'));
-    const database = { ...base.database!, schema };
+    const database = boundedTestDatabase(base.database!, schema);
     const pool = createPool(database, () => {});
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {
@@ -96,13 +97,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           .json()
           .commands.map((c: { command: string }) => c.command)
           .sort()
-      ).toEqual([
-        '/agent-creator',
-        '/agent-optimize',
-        '/business-system',
-        '/skill-creator',
-        '/skill-optimize'
-      ]);
+      ).toEqual(['/agent-creator', '/agent-optimize', '/skill-creator', '/skill-optimize']);
       await pool.query("UPDATE identity_users SET status='suspended' WHERE id=$1", [owner.userId]);
       expect(await canUseSessionAuthoring(pool, owner)).toBe(false);
       await pool.query("UPDATE identity_users SET status='active' WHERE id=$1", [owner.userId]);

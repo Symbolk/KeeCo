@@ -1,0 +1,149 @@
+# yaml-language-server: $schema=../../../contracts/schemas/app.schema.json
+schemaVersion: 1
+key: keeco.feishu
+version: 1.0.0
+kind: external
+meta:
+  name: 飞书
+  summary: 连接飞书日历、消息和组织资源。
+  tags: []
+  categories:
+    - collaboration
+  publisher:
+    name: KeeCo
+components:
+  - key: main
+    driver: host
+    service: keeco.feishu
+capabilities:
+  - key: list-calendars
+    title: 读取飞书日历
+    description: 飞书：读取飞书日历（list-calendars）
+    implementation:
+      component: main
+      export: list-calendars
+    permissionKeys:
+      - feishu.calendar.read
+    kind: resource
+  - key: read-events
+    title: 读取飞书日历
+    description: 飞书：读取飞书日历（read-events）
+    implementation:
+      component: main
+      export: read-events
+    permissionKeys:
+      - feishu.calendar.read
+    kind: resource
+  - key: update-event
+    title: 修改飞书日程
+    description: 飞书：修改飞书日程（update-event）
+    implementation:
+      component: main
+      export: update-event
+    permissionKeys:
+      - feishu.calendar.write
+    kind: action
+  - key: delete-event
+    title: 修改飞书日程
+    description: 飞书：修改飞书日程（delete-event）
+    implementation:
+      component: main
+      export: delete-event
+    permissionKeys:
+      - feishu.calendar.write
+    kind: action
+  - key: sendFeishuMessage
+    title: 发送飞书消息
+    description: 飞书：发送飞书消息（sendFeishuMessage）
+    implementation:
+      component: main
+      export: sendFeishuMessage
+    permissionKeys:
+      - feishu.messages.send
+    kind: action
+  - key: updateFeishuCard
+    title: 发送飞书消息
+    description: 飞书：发送飞书消息（updateFeishuCard）
+    implementation:
+      component: main
+      export: updateFeishuCard
+    permissionKeys:
+      - feishu.messages.send
+    kind: action
+  - key: decodeFeishuEvent
+    title: 接收飞书事件
+    description: 飞书：接收飞书事件（decodeFeishuEvent）
+    implementation:
+      component: main
+      export: decodeFeishuEvent
+    permissionKeys:
+      - feishu.messages.receive
+    kind: action
+  - key: orgSnapshotLoader
+    title: 读取飞书组织
+    description: 飞书：读取飞书组织（orgSnapshotLoader）
+    implementation:
+      component: main
+      export: orgSnapshotLoader
+    permissionKeys:
+      - feishu.organization.read
+    kind: resource
+entrypoints:
+  - key: session
+    title: 在会话中使用
+    action: use-in-session
+    capabilityKeys:
+      - list-calendars
+      - read-events
+      - update-event
+      - delete-event
+      - sendFeishuMessage
+      - updateFeishuCard
+      - decodeFeishuEvent
+      - orgSnapshotLoader
+  - key: settings
+    title: 设置
+    action: configure
+    target:
+      kind: connection
+      key: account
+requirements:
+  hosts:
+    - desktop
+  connections:
+    - key: account
+      adapter: feishu
+      required: true
+      configurationSchema:
+        type: object
+        additionalProperties: false
+  configurationSchema:
+    type: object
+    additionalProperties: false
+permissions:
+  - key: feishu.calendar.read
+    operation: feishu.calendar.read
+    resourceType: feishu
+    required: false
+    reason: 读取飞书日历所需的资源访问权限
+  - key: feishu.calendar.write
+    operation: feishu.calendar.write
+    resourceType: feishu
+    required: false
+    reason: 修改飞书日程所需的资源访问权限
+  - key: feishu.messages.send
+    operation: feishu.messages.send
+    resourceType: feishu
+    required: false
+    reason: 发送飞书消息所需的资源访问权限
+  - key: feishu.messages.receive
+    operation: feishu.messages.receive
+    resourceType: feishu
+    required: false
+    reason: 接收飞书事件所需的资源访问权限
+  - key: feishu.organization.read
+    operation: feishu.organization.read
+    resourceType: feishu
+    required: false
+    reason: 读取飞书组织所需的资源访问权限
+dependencies: []

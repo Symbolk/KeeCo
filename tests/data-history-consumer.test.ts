@@ -136,11 +136,12 @@ async function world(
     };
   }
   const binding: DataApplicationBinding = {
-    applicationInstallationId: newEntityId(),
-    itemId: newEntityId(),
+    installationId: newEntityId(),
+    appId: newEntityId(),
     versionId: newEntityId(),
     artifactDigest: `sha256:${'a'.repeat(64)}`,
-    dataScopeInstallationId: newEntityId()
+    revisionId: newEntityId(),
+    controlRevision: 0
   };
   const laterBinding = {
     ...binding,
@@ -171,7 +172,7 @@ async function world(
   const invocation = {
     subjectId: owner.ownerId,
     operationId: sourceId,
-    installationId: binding.dataScopeInstallationId,
+    installationId: binding.installationId,
     releaseDigest: binding.artifactDigest,
     sessionId
   };
@@ -333,6 +334,14 @@ async function world(
     );
   const application = {
     resolve: vi.fn(async () => laterBinding),
+    resolveHistorical: vi.fn(async (_actor: unknown, candidate: DataApplicationBinding) => {
+      expect(candidate).toEqual(binding);
+      await application.assert(_actor, candidate);
+      return binding;
+    }),
+    resolveInvocation: async () => {
+      throw new Error('canonical invocation is outside this retained-resource fixture');
+    },
     assert: vi.fn(async (_actor: unknown, candidate: DataApplicationBinding) => {
       expect(candidate).toEqual(binding);
       await guard('application', () => db.query('SELECT 1'));

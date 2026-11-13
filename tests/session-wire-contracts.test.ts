@@ -347,3 +347,24 @@ describe('Session snapshot and control contracts', () => {
     ).toBe(false);
   });
 });
+
+it('accepts canonical application selections without granting caller-supplied execution facts', () => {
+  const selection = {
+    installationId: '01994e60-0000-7000-8000-000000000002',
+    revisionId: '01994e60-0000-7000-8000-000000000003',
+    capabilityIds: ['01994e60-0000-7000-8000-000000000004']
+  };
+  const input = {
+    submissionToken: token,
+    kind: 'advance',
+    text: 'Use my app',
+    applications: [selection]
+  };
+  expect(sessionSubmissionRequestSchema.parse(input).applications).toEqual([selection]);
+  expect(
+    sessionSubmissionRequestSchema.safeParse({
+      ...input,
+      applications: [{ ...selection, controlRevision: 99, ownerId: 'foreign' }]
+    }).success
+  ).toBe(false);
+});

@@ -175,35 +175,6 @@ function fixture() {
 }
 
 describe('conversational Creator plugins', () => {
-  it('creates a parameterized business skill through the same pinned skill domain', async () => {
-    const f = fixture();
-    expect(f.registry.match('/business-system 帮我接入系统')?.requirement).toBe('帮我接入系统');
-    const job = await f.create('business-system', {
-      contract: {
-        schema: 'keeco.business-web/v1',
-        name: '检查页面',
-        goal: '确认系统就绪',
-        entryUrl: 'https://example.test/',
-        parameters: [],
-        steps: [
-          {
-            kind: 'check',
-            key: 'ready',
-            title: '确认就绪',
-            after: [{ target: { role: 'heading', name: '工作台' } }]
-          }
-        ]
-      },
-      examples: [
-        { kind: 'normal', input: '打开工作台', expectation: '核验标题' },
-        { kind: 'boundary', input: '登录过期', expectation: '请用户接管，不保存凭据' }
-      ]
-    });
-    expect(job.artifacts).toHaveLength(1);
-    expect(job.artifacts[0]?.draft.kind).toBe('skill');
-    expect(job.pins['business-system.create']).toEqual(job.pins['skill.create']);
-    expect(f.operations).toEqual(['save:skill']);
-  });
   it('replays simultaneous UI/model preparation without replacing the human confirmation', async () => {
     const f = fixture();
     const draft = await f.create();
@@ -337,14 +308,14 @@ describe('conversational Creator plugins', () => {
         .commands()
         .map((entry) => entry.name)
         .sort()
-    ).toEqual(['agent-creator', 'business-system', 'skill-creator']);
+    ).toEqual(['agent-creator', 'skill-creator']);
     await agent.dispose();
     expect(
       registry
         .commands()
         .map((entry) => entry.name)
         .sort()
-    ).toEqual(['business-system', 'skill-creator']);
+    ).toEqual(['skill-creator']);
     await skill.dispose();
     await host.dispose();
   });

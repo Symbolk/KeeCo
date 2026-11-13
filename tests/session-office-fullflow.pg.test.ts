@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -40,7 +41,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `session_office_flow_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
     const directory = await mkdtemp(join(tmpdir(), 'keeco-office-flow-'));
     const requests: Request[] = [];

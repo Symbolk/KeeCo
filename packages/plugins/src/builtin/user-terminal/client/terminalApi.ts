@@ -12,6 +12,9 @@ export const readTerminal = (id: string, after?: number, lease?: string) =>
   });
 export const terminalResourcePolicy = {
   id: 'terminal',
+  rename: async (id: string, title: string) => {
+    await terminalCommand(id, { action: 'rename', title });
+  },
   validateId: (id: string) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id),
   close: async (id: string) => {

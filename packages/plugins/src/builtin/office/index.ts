@@ -57,4 +57,4 @@ export {
 } from './evaluation.js';
 
 export * from '@keeco/office';
-export { officeBuiltinTools } from './tools.js';
+export { officeBuiltinTools, officeToolDefinitions } from './tools.js';

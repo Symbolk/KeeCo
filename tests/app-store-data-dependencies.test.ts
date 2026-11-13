@@ -67,15 +67,16 @@ async function fixture(
       subjectKind: 'user' as const
     };
     const application = {
-      applicationInstallationId: newEntityId(),
-      itemId: newEntityId(),
+      installationId: newEntityId(),
+      appId: newEntityId(),
       versionId: newEntityId(),
       artifactDigest: `sha256:${'c'.repeat(64)}`,
-      dataScopeInstallationId: newEntityId()
+      revisionId: newEntityId(),
+      controlRevision: 0
     };
     const context: StandardResourceContext = {
       actor,
-      installationId: application.dataScopeInstallationId,
+      installationId: application.installationId,
       packageId: newEntityId(),
       revisionDigest: application.artifactDigest,
       controlVersion: 1,
@@ -222,6 +223,15 @@ async function fixture(
       probe: async () => {},
       application: {
         resolve: async () => application,
+        resolveHistorical: async (reader, original) => {
+          expect(reader).toEqual(actor);
+          expect(original).toEqual(application);
+          await assert();
+          return structuredClone(application);
+        },
+        resolveInvocation: async () => {
+          throw new Error('canonical invocation is outside this source-selector fixture');
+        },
         assert,
         withCommit: async (_actor, _binding, task) => {
           await assert();
@@ -305,7 +315,7 @@ async function fixture(
       let inv: DataInvocation = {
         ...scope,
         operationId: run.id,
-        installationId: application.dataScopeInstallationId,
+        installationId: application.installationId,
         releaseDigest: application.artifactDigest,
         signal: new AbortController().signal
       };
@@ -913,19 +923,13 @@ it('reads the supported 512-source snapshot without exceeding the SQLite request
 }, 30000);
 
 it.each([false, true])(
-  'preserves the validated historical namespace (project=%s)',
+  'rejects the retired historical namespace without adopting its data (project=%s)',
   async (project) => {
     const f = await fixture(true);
     try {
       await f.add(project);
       if (!project) for (let i = 0; i < 512; i++) await f.add(false);
-      const plan = await f.resolve();
-      if (project) {
-        expect(plan?.dependencies).toHaveLength(1);
-        expect(await plan!.withRead(() => f.repository.catalog(f.scope))).toHaveLength(1);
-      } else expect(plan).toBeNull();
-      f.revoke();
-      await expect(f.resolve()).rejects.toThrow('application_revoked');
+      await expect(f.resolve()).rejects.toThrow('data_application_binding_required');
     } finally {
       await f.close();
     }
@@ -1156,7 +1160,7 @@ it('fences the original directory observation without granting removed source pa
       'INSERT INTO data_directories(owner_id,installation_id,scope_id,project_id,path,recursive,revision,sources) VALUES(?,?,?,?,?,?,?,?)',
       [
         w.scope.subjectId,
-        w.application.dataScopeInstallationId,
+        w.application.installationId,
         w.scope.sessionId,
         w.projectId,
         '',
@@ -1350,7 +1354,7 @@ async function historySelection(
     subjectId: f.owner.ownerId,
     sessionId: f.scope.sessionId,
     operationId: sourceRun.id,
-    installationId: f.application.dataScopeInstallationId,
+    installationId: f.application.installationId,
     releaseDigest: f.application.artifactDigest
   };
   const receipt = {

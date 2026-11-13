@@ -15,6 +15,33 @@ const xml = (bytes: Uint8Array, name: string) =>
   new TextDecoder().decode(new OoxmlPackage(bytes).part(name));
 type Block = { type: string; text?: string; style?: string; format: Record<string, unknown> };
 
+it('resolves Word heading spellings to existing styles without inventing template styles', () => {
+  const original = source();
+  const composed = engine.compose(original, {
+    kind: 'docx',
+    title: '行业报告',
+    replaceExisting: true,
+    blocks: [{ type: 'paragraph', style: 'Heading 1', text: '产业趋势' }]
+  });
+  expect((composed.metadata.blocks as Block[]).find((b) => b.text === '产业趋势')?.style).toBe(
+    'Heading1'
+  );
+  expect(xml(composed.document, 'word/styles.xml')).toBe(xml(original, 'word/styles.xml'));
+  const inserted = engine.apply(composed.document, [
+    { type: 'insertParagraph', style: 'Heading 2', text: '技术进展' }
+  ]);
+  expect((inserted.metadata.blocks as Block[]).find((b) => b.text === '技术进展')?.style).toBe(
+    'Heading2'
+  );
+  expect(() =>
+    engine.compose(original, {
+      kind: 'docx',
+      title: '报告',
+      blocks: [{ type: 'paragraph', style: 'Unregistered', text: '内容' }]
+    })
+  ).toThrow('样式映射');
+});
+
 it.each(['compose', 'transact'])(
   'keeps new %s table cells in document table styles with a repeating header',
   (path) => {

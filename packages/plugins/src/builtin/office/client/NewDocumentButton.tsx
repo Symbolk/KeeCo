@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { Button, Form, Input, Modal, Select } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
@@ -117,12 +118,13 @@ export function NewDocumentButton({
     <>
       <Button
         type={subtle ? 'text' : 'primary'}
+        icon={subtle ? <Plus size={16} aria-hidden /> : undefined}
         onClick={() => {
           setOpen(true);
           void load();
         }}
       >
-        {interfaceCopy(subtle ? '＋ 创建' : '新建文档')}
+        {interfaceCopy(subtle ? '创建' : '新建')}
       </Button>
       <Modal
         open={open}

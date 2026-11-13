@@ -1,3 +1,5 @@
+import { deliveryRetryReady } from './admission.js';
+import { inputApplicationSnapshots } from './application-snapshots.js';
 import { SqliteSessionPeerAccess } from './peer-access-sqlite.js';
 import { goalAdmissionFence, goalAdmissionMatches, goalAdmissionRecord } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
@@ -1008,6 +1010,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
           input.actor.id,
           `input:${inputId}`,
           JSON.stringify({
+            ...inputApplicationSnapshots(input.actor.authorityCeiling),
             inputId,
             inputSeq,
             kind: input.kind,
@@ -1265,7 +1268,11 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         )
       ).rows;
       const candidate = candidates[0];
-      if (!candidate) return null;
+      if (
+        !candidate ||
+        !deliveryRetryReady(mapInput(candidate).blockedReason, mapInput(candidate).updatedAt, now)
+      )
+        return null;
       const claim = { claimedByRun, requestRef, claimedAt: now.toISOString() };
       const changed = await this.database.query(
         `UPDATE session_inputs SET status='attached',claim=?,updated_at=?

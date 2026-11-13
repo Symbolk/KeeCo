@@ -361,10 +361,10 @@ it('initializes private native catalog only on authenticated POST and preserves 
     expect(rows.map((r: { item: { id: string } }) => r.item.id)).not.toContain(
       httpSource.rows[0].item_id
     );
-    expect(rows).toHaveLength(16);
+    expect(rows).toHaveLength(13);
     expect(
       rows.filter((r: { item: { kind: string } }) => r.item.kind === 'system-app')
-    ).toHaveLength(11);
+    ).toHaveLength(8);
     for (const r of rows) expect(r.item.owner).toEqual({ kind: 'account', id: a.accountId });
     expect((await world.app.inject({ url: browse, headers: { cookie: b.cookie } })).json()).toEqual(
       []

@@ -123,6 +123,7 @@ import {
 import {
   sealModelDispatchInput,
   sameModelDispatchInput,
+  currentNativeModelRequest,
   validNativeModelEntry,
   type ModelDispatchInput
 } from '@keeco/harness';
@@ -147,26 +148,28 @@ export async function enterNativeModelInput(options: GenerateOptions): Promise<v
 function modelInputOf(options: GenerateOptions): ModelDispatchInput {
   // Persist only the declared input contract, never arbitrary middleware
   // extensions, credentials, functions or process-local cancellation objects.
-  return sealModelDispatchInput({
-    provider: options.provider,
-    model: options.model,
-    sessionId: options.sessionId,
-    purpose: options.purpose,
-    messages: options.messages,
-    system: options.system,
-    tools: options.tools,
-    toolHistory: options.toolHistory,
-    reasoningEffort: options.reasoningEffort,
-    temperature: options.temperature,
-    maxTokens: options.maxTokens,
-    stop: options.stop,
-    contextEvidence: options.contextEvidence,
-    ...(isAgentLoopRequest(options) &&
-    preparedInputEntryProtocol(options) &&
-    options.requestBoundary
-      ? { boundary: options.requestBoundary }
-      : {})
-  });
+  return sealModelDispatchInput(
+    currentNativeModelRequest({
+      provider: options.provider,
+      model: options.model,
+      sessionId: options.sessionId,
+      purpose: options.purpose,
+      messages: options.messages,
+      system: options.system,
+      tools: options.tools,
+      toolHistory: options.toolHistory,
+      reasoningEffort: options.reasoningEffort,
+      temperature: options.temperature,
+      maxTokens: options.maxTokens,
+      stop: options.stop,
+      contextEvidence: options.contextEvidence,
+      ...(isAgentLoopRequest(options) &&
+      preparedInputEntryProtocol(options) &&
+      options.requestBoundary
+        ? { boundary: options.requestBoundary }
+        : {})
+    })
+  );
 }
 
 /** Final host check; functions and cancellation are not persisted as input evidence. */
@@ -464,13 +467,15 @@ export class AgentRunBridge {
       | readonly import('@keeco/cordis').Plugin[]
       | Promise<readonly import('@keeco/cordis').Plugin[]>,
     private readonly decisionSetup?: (agent: Agent, runId: string) => Promise<void>,
-    preparation?: BridgeToolPreparation
+    preparation?: BridgeToolPreparation,
+    committedModel?: (runId: string, callId: string) => Promise<void>
   ) {
     this.detachDispatch = attachDurableDispatch(
       generation.internalContext(),
       ledger,
       this.holds,
-      preview
+      preview,
+      committedModel
     );
     this.detachToolDispatch = attachDurableToolDispatch(
       generation.internalContext(),
@@ -732,6 +737,11 @@ export class AgentRunBridge {
           input.executionBinding?.tools.some((tool) => tool.capability === 'agent.capabilities')
             ? new NativeToolVisibility([
                 ...(input.sessionContext.executionOptions?.initialTools ?? []),
+                // Explicit App selections already identify the user's task tools.
+                // Expose only their sealed capabilities, not other installed Apps.
+                ...(input.executionBinding?.tools
+                  .filter((tool) => tool.application)
+                  .map((tool) => tool.capability) ?? []),
                 ...agentCtx.tools
                   .definitions(agent)
                   .filter((tool) => tool.initiallyVisible === true)
@@ -2410,7 +2420,9 @@ function attachDurableToolDispatch(
             result.error.message.includes('external side effect state unknown') ||
             (!atomicResource &&
               facts.sideEffect === 'external-unknown' &&
-              result.error.info?.code !== 'ABORTED_BEFORE_DISPATCH'));
+              !['ABORTED_BEFORE_DISPATCH', 'DISPATCH_REFUSED'].includes(
+                result.error.info?.code ?? ''
+              )));
         const outcome: DispatchReceipt['outcome'] = !result.isError
           ? 'succeeded'
           : unknown
@@ -2569,7 +2581,8 @@ function attachDurableDispatch(
   ctx: Context,
   ledger: RunLedgerPort,
   holds: ReadonlyMap<string, LiveHold>,
-  preview?: SessionPreviewPort
+  preview?: SessionPreviewPort,
+  committedModel?: (runId: string, callId: string) => Promise<void>
 ): () => void {
   return ctx.on(
     'llm/stream',
@@ -2815,6 +2828,7 @@ function attachDurableDispatch(
         // partial output and then the original error; a cancellation stays an
         // abort. A default stop is never fabricated for a non-success receipt.
         const receipt = begin.receipt;
+        if (receipt.outcome === 'succeeded') await committedModel?.(ownership.runId, callId);
         const result = (receipt.result ?? {}) as Partial<StreamResult>;
         for (const chunk of replayBlocks(receipt, result)) yield chunk;
         if (receipt.usage) {
@@ -3055,6 +3069,10 @@ function attachDurableDispatch(
               )
             );
             receiptRecorded = true;
+            // A tool-produced question/approval must not overtake the public
+            // reply that issued it. Projection failure retains the receipt and
+            // withholds finish; replay retries projection before any tool work.
+            await committedModel?.(ownership.runId, callId);
             yield chunk;
             continue;
           }

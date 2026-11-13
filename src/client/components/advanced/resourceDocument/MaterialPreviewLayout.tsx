@@ -1,3 +1,4 @@
+import './MaterialPreviewLayout.css';
 import { useNativeOverlayBackClaim } from '../../../shared/hooks/useNativeBackIntent';
 import { useCompactViewport } from '../../../shared/hooks/useCompactViewport';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
@@ -32,7 +33,7 @@ export function MaterialPreviewLayout({
         className="material-list"
         onClickCapture={(event) => {
           const row = (event.target as HTMLElement).closest<HTMLElement>(
-            '.file-system-entry button,.knowledge-entry-open'
+            '.file-system-entry button,.knowledge-entry-open,.materials-catalog-row,[data-material-entry]'
           );
           if (row) {
             const area = row.closest<HTMLElement>('.file-system-content,.material-list');

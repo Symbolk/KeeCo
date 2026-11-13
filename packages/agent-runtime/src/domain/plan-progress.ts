@@ -14,7 +14,6 @@ export function isPlanWorkTool(name: string): boolean {
     // this explicit: arbitrary read-only tools may still start new work.
     'agent_creator_read',
     'skill_creator_read',
-    'business_system_read',
     'agent_optimize_read',
     'skill_optimize_read'
   ].includes(name);

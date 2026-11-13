@@ -153,7 +153,7 @@ it('reads legacy goals without creating a session when none exists', async () =>
   await screen.findByRole('switch', { name: '任务执行' });
   expect(screen.queryByRole('link', { name: '打开会话' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '持续目标' }));
-  await screen.findByText('暂无常驻会话');
+  await screen.findByText('暂无持续目标');
   expect(state.ensure).not.toHaveBeenCalled();
 });
 it('retries the history lookup without creating a new resident session', async () => {

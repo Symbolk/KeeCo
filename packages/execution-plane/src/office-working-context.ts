@@ -8,6 +8,11 @@ import { sessionOfficeWorkingResourceSource } from './office-history-resources.j
 import type { SessionEvidenceReader } from './session-evidence.js';
 import { authorizeSessionOffice } from './collaboration-office.js';
 
+import {
+  isOfficeCommittedReceiptOperation,
+  type OfficeCommittedReceiptOperation
+} from './office-history-context.js';
+
 const resourceLimit = 8;
 
 /** Domain-owned receipt facts; never tool arguments, plans, inspections or document bodies. */
@@ -16,7 +21,7 @@ export interface OfficeWorkingResources {
   coverage?: 'current-run-and-sealed-session-office-receipts';
   resources: {
     callId: string;
-    operation: 'create' | 'open' | 'inspect' | 'transact' | 'compose' | 'export' | 'undo';
+    operation: OfficeCommittedReceiptOperation;
     documentId: string;
     version: number;
     digest: string;
@@ -109,9 +114,9 @@ export function officeWorkingResourceContributor(
           !item.callId ||
           !item.documentId ||
           (!['create', 'inspect', 'transact', 'compose'].includes(item.operation) &&
-            // Session history proves attachment provenance for import/export and
-            // the replaced and restored revisions for undo.
-            !(item.source && ['open', 'export', 'undo'].includes(item.operation))) ||
+            // Historical generation, rendering and theme receipts carry the same
+            // verified committed revision proof as other Office operations.
+            !(item.source && isOfficeCommittedReceiptOperation(item.operation))) ||
           !Number.isSafeInteger(item.version) ||
           item.version < 1 ||
           !/^[a-f0-9]{64}$/i.test(item.digest) ||

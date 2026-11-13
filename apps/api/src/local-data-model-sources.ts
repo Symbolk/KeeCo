@@ -17,6 +17,7 @@ import {
 
 export interface DataModelSourcePorts<Run extends { id: string }> {
   readToolEvidence(runId: string, callId: string): Promise<RunToolEvidence | null>;
+  resolveOperation?: DataSourceOperationResolver<Run>;
   consume(
     run: Run,
     tool: DataChatTool,
@@ -26,6 +27,33 @@ export interface DataModelSourcePorts<Run extends { id: string }> {
     evidence: DataSourceEvidence | undefined,
     receipt: RunToolEvidence
   ): Promise<void>;
+}
+export type DataSourceOperationResolver<Run> = (
+  run: Run,
+  capability: string
+) => Promise<DataChatTool | null>;
+/** Routing candidates only; the package owner still classifies App receipts. */
+export const isDataSourceCandidate = (capability: string) =>
+  capability.startsWith('data.') || capability.startsWith('app.');
+/** A canonical App name carries no business meaning. Only the source owner
+ * may classify its sealed package/export; unavailable resolution is a refusal. */
+export async function resolveDataSourceOperation<Run>(
+  run: Run,
+  capability: string,
+  resolve?: DataSourceOperationResolver<Run>
+): Promise<DataChatTool | null> {
+  if (capability.startsWith('app.')) {
+    if (!resolve) throw new Error('data_application_source_resolver_required');
+    const operation = await resolve(run, capability);
+    if (operation === null) return null;
+    if (!Object.hasOwn(dataChatSchemas, operation))
+      throw new Error('data_application_source_operation_invalid');
+    return operation;
+  }
+  if (!capability.startsWith('data.')) return null;
+  if (!Object.hasOwn(dataChatSchemas, capability))
+    throw new Error('data_model_source_provenance_unavailable');
+  return capability as DataChatTool;
 }
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -130,7 +158,14 @@ export function createLocalDataModelSourceValidator<Run extends { id: string }>(
           typeof block.arguments !== 'string'
         )
           continue;
-        if (calls.has(block.id) && block.name.startsWith('data.')) throw invalid();
+        const prior = calls.get(block.id);
+        if (
+          prior &&
+          [prior.tool, block.name].some((name) =>
+            ['data.', 'app.'].some((prefix) => name.startsWith(prefix))
+          )
+        )
+          throw invalid();
         calls.set(block.id, { tool: block.name, args: block.arguments });
       }
     }
@@ -146,8 +181,9 @@ export function createLocalDataModelSourceValidator<Run extends { id: string }>(
       if (!receipt || (receipt.callId !== callId && receipt.callId !== `tool:${callId}`))
         throw invalid();
       const toolName = receipt.tool;
-      if (!toolName.startsWith('data.')) continue;
-      if (!Object.hasOwn(dataChatSchemas, toolName)) throw unavailable();
+      const operation = await resolveDataSourceOperation(run, toolName, ports.resolveOperation);
+      signal?.throwIfAborted();
+      if (operation === null) continue;
       if (
         !declaration ||
         declaration.tool !== toolName ||
@@ -188,7 +224,7 @@ export function createLocalDataModelSourceValidator<Run extends { id: string }>(
         throw invalid();
       }
       signal?.throwIfAborted();
-      const material = recordedDataResultSources(toolName, args, output);
+      const material = recordedDataResultSources(operation, args, output);
       await ports.consume(
         run,
         material.tool,
@@ -198,6 +234,11 @@ export function createLocalDataModelSourceValidator<Run extends { id: string }>(
         material.evidence,
         receipt
       );
+      if (
+        toolName.startsWith('app.') &&
+        (await resolveDataSourceOperation(run, toolName, ports.resolveOperation)) !== operation
+      )
+        throw new Error('data_application_source_operation_changed');
       signal?.throwIfAborted();
     }
   };

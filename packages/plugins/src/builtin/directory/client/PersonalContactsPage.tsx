@@ -217,6 +217,14 @@ function PersonalContactsPage() {
           domain="load"
           value="empty"
           title={interfaceCopy(filter ? '没有匹配的联系人' : '暂无联系人')}
+          description={interfaceCopy(
+            filter
+              ? '试试其他姓名、邮箱或电话。'
+              : '保存常用联系人的姓名、电话和邮箱，方便随时查找。'
+          )}
+          actions={
+            !filter && <Button onClick={() => open('new')}>{interfaceCopy('添加联系人')}</Button>
+          }
           layout="section"
         />
       )}
@@ -231,8 +239,10 @@ function PersonalContactsPage() {
       )}
       <Modal
         open={editor !== null}
-        title={interfaceCopy(editor === 'new' ? '新建联系人' : '联系人')}
-        overlaySize="standard"
+        title={interfaceCopy(
+          confirmRemove ? '删除联系人' : editor === 'new' ? '新建联系人' : '编辑联系人'
+        )}
+        overlaySize={confirmRemove ? 'compact' : 'standard'}
         footer={null}
         onCancel={() => {
           if (!saving) setEditor(null);
@@ -243,11 +253,18 @@ function PersonalContactsPage() {
             className="personal-contacts-form"
             onSubmit={(event) => {
               event.preventDefault();
-              void save();
+              if (!confirmRemove) void save();
             }}
           >
             {confirmRemove ? (
-              <p>{interfaceCopy('删除此联系人？联系人信息将从个人通讯录移除。')}</p>
+              <div className="personal-contact-confirm">
+                <strong>{editor !== 'new' ? editor.name : draft.name}</strong>
+                <p>
+                  {interfaceCopy(
+                    '删除后，此联系人的电话、邮箱和备注将从个人通讯录移除，无法恢复。'
+                  )}
+                </p>
+              </div>
             ) : (
               <>
                 <label htmlFor="contact-name">
@@ -301,6 +318,7 @@ function PersonalContactsPage() {
             <div className="personal-contacts-actions">
               {editor !== 'new' && !confirmRemove && (
                 <Button
+                  className="personal-contact-remove"
                   type="text"
                   danger
                   disabled={saving}

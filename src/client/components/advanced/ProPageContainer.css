@@ -113,5 +113,5 @@
 .pro-page-container .ant-page-header-heading-title {
   font-size: var(--keeco-font-title);
   line-height: var(--keeco-leading-title);
-  font-weight: var(--keeco-weight-strong);
+  font-weight: var(--keeco-weight-medium);
 }

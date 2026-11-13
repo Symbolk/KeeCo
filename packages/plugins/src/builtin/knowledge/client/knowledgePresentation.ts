@@ -26,7 +26,7 @@ export const visibilityLabels: Record<KnowledgeVisibility, string> = {
 };
 
 export const baseStatusLabels: Record<KnowledgeBaseStatus, string> = {
-  ready: '就绪',
+  ready: '可用',
   provisioning: '配置中',
   failed: '失败',
   disabled: '已停用'
@@ -42,8 +42,8 @@ export const baseStatusTagColors: Record<KnowledgeBaseStatus, string> = {
 export const documentStatusLabels: Record<KnowledgeDocumentStatus, string> = {
   uploading: '上传中',
   uploaded: '已上传',
-  parsing: '解析中',
-  indexed: '已索引',
+  parsing: '处理中',
+  indexed: '可搜索',
   failed: '失败',
   deleted: '已删除'
 };

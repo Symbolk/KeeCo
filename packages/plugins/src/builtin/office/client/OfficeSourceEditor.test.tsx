@@ -499,3 +499,40 @@ it('keeps the same editor mounted when a save advances the document version', as
   );
   await waitFor(() => expect(screen.getByRole('textbox', { name: '编辑文档原文' })).toBe(input));
 });
+
+it('reveals cited HTML source while previewing the page without overwriting the draft', async () => {
+  const source = {
+    ...view(0, '<h1>Original</h1>', 17),
+    name: 'page.html',
+    format: 'code' as const
+  };
+  const state = session(source);
+  const mounted = render(<OfficeSourceEditor session={state} />);
+  await screen.findByRole('textbox', { name: '编辑文档原文' });
+  fireEvent.click(screen.getByRole('button', { name: '渲染网页' }));
+  expect(screen.queryByRole('textbox', { name: '编辑文档原文' })).toBeNull();
+  mounted.rerender(
+    <OfficeSourceEditor
+      session={state}
+      focusRequest={{
+        id: 'hover-source',
+        preview: true,
+        selection: {
+          documentId: source.documentId,
+          version: source.version,
+          digest: source.digest,
+          format: 'code',
+          name: 'page.html',
+          label: '原文',
+          startCharacter: 4,
+          endCharacter: 12
+        }
+      }}
+    />
+  );
+  expect(await screen.findByRole('textbox', { name: '编辑文档原文' })).toBeTruthy();
+  expect((screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value).toBe(
+    '<h1>Original</h1>'
+  );
+  expect(state.stage).not.toHaveBeenCalled();
+});

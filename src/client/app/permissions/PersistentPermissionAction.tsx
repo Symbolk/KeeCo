@@ -1,6 +1,6 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useInRouterContext } from 'react-router-dom';
 import { Button } from '@keeco/components/basic/Controls';
 import { apiGet } from '@keeco/shared/api';
 interface Offer {
@@ -31,6 +31,7 @@ export function approvalOptionsKey(runId: string, callId: string, digest: string
  * server, so a request has a single set of choices and one primary action.
  */
 export function PersistentPermissionAction({
+  compact = false,
   runId,
   callId,
   digest,
@@ -40,6 +41,7 @@ export function PersistentPermissionAction({
   onOptions,
   children
 }: {
+  compact?: boolean;
   runId: string;
   callId: string;
   digest: string;
@@ -49,7 +51,6 @@ export function PersistentPermissionAction({
   onOptions?: (value: PermissionOptions | null) => void;
   children?: ReactNode;
 }) {
-  const inRouter = useInRouterContext();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const requestKey = approvalOptionsKey(runId, callId, digest);
@@ -78,7 +79,7 @@ export function PersistentPermissionAction({
             ready: true,
             delegationOnly:
               !!r.offer && !r.offer.accountAuthorized && !r.offer.confirmationRequired,
-            taskPrimary: !!r.offer?.taskScope && !!r.offer.canAllowTask && canAllowTask
+            taskPrimary: !!r.offer?.canAllowTask && canAllowTask
           });
         }
       })
@@ -93,9 +94,8 @@ export function PersistentPermissionAction({
       controller.abort();
     };
   }, [runId, callId, digest, requestKey, retry, onOptions, canAllowTask]);
-  const footer = (extra?: ReactNode, manage?: ReactNode) => (
+  const footer = (extra?: ReactNode) => (
     <footer className="sess-dock-actions">
-      {manage}
       {children}
       {extra}
     </footer>
@@ -129,19 +129,25 @@ export function PersistentPermissionAction({
   )
     return footer();
   const executor = offer.executorName ?? interfaceCopy('当前智能体');
-  const href = `/authorizations?executorKey=${encodeURIComponent(offer.executorKey)}&capability=${encodeURIComponent(offer.capability)}`;
-  const manage = inRouter ? (
-    <Link className="sess-dock-manage" to={href}>
-      {interfaceCopy('管理授权')}
-    </Link>
-  ) : (
-    <a className="sess-dock-manage" href={href}>
-      {interfaceCopy('管理授权')}
-    </a>
-  );
   return (
     <>
-      {offer.taskScope ? (
+      {compact ? (
+        <Disclosure className="sess-dock-permission-detail">
+          <Disclosure.Summary>
+            {interfaceCopy('授权范围')} · {offer.title}
+          </Disclosure.Summary>
+          <p>{offer.scopeLabel}</p>
+          <p>{interfaceCopy('执行者：{{executor}}', { executor })}</p>
+          {offer.taskScope ? (
+            <p>
+              {interfaceCopy('任务结束时失效，最晚 {{time}}。', {
+                time: new Date(offer.taskScope.expiresAt).toLocaleString()
+              })}
+            </p>
+          ) : null}
+          {offer.confirmationRequired ? <p>{interfaceCopy('后续操作仍按执行权限确认。')}</p> : null}
+        </Disclosure>
+      ) : offer.taskScope ? (
         <p className="sess-dock-scope">
           {interfaceCopy('允许本任务后，{{executor}}可处理{{scope}}', {
             executor,
@@ -182,7 +188,7 @@ export function PersistentPermissionAction({
           )}
           {offer.canAllowTask && onAllowTask && (
             <Button
-              type={offer.taskScope ? 'primary' : 'text'}
+              type={compact || offer.taskScope ? 'primary' : 'text'}
               htmlType="button"
               disabled={busy}
               onClick={() => onAllowTask(offerDigest)}
@@ -190,8 +196,7 @@ export function PersistentPermissionAction({
               {interfaceCopy(offer.taskScope ? '允许本任务' : '本任务允许')}
             </Button>
           )}
-        </>,
-        manage
+        </>
       )}
     </>
   );

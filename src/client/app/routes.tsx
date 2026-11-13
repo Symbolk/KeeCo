@@ -40,6 +40,7 @@ import {
   marketWorkflowEditorPath,
   marketWorkflowsPath
 } from '../shared/menu/marketRoutes';
+import { LegacyAuthorizationsRedirect } from './pages/LegacyAuthorizationsRedirect';
 import { SettingsCenter } from './settings/SettingsCenter';
 import { isSettingsManagedPath } from './settings/settingsNavigation';
 import { ResourcesCenter } from './workspace/ResourcesCenter';
@@ -87,7 +88,6 @@ const DeviceAuthorizationPage = lazy(
 );
 const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage'));
 const DesktopDownloadsPage = lazy(() => import('./pages/DesktopDownloadsPage'));
-const AuthorizationsPage = lazy(() => import('./pages/AuthorizationsPage'));
 const CompanionSettingsPage = lazy(() => import('./settings/CompanionSettings'));
 const ModelSettingsPage = lazy(() => import('./settings/ModelSettingsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
@@ -122,6 +122,8 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/automations', element: <AutomationPage /> },
   { path: '/automations/new', element: <AutomationPage /> },
   { path: '/automations/edit', element: <AutomationPage /> },
+  // 2026-11 自动化设计：任务详情页。静态段 new/edit 优先，UUID 段落在此匹配。
+  { path: '/automations/:taskId', element: <AutomationPage /> },
   { path: '/automations/create/*', element: <LegacyAutomationConversationRedirect /> },
   { path: '/market', element: <AppStorePage /> },
   { path: '/market/agents', element: <AppStorePage /> },
@@ -223,8 +225,10 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/asset-conversion', element: <AssetConversionPage /> },
   { path: '/asset-conversion/create', element: <AssetConversionPage /> },
   { path: '/notifications', element: <NotificationsPage /> },
-  { path: '/authorizations', element: <AuthorizationsPage /> },
+  { path: '/authorizations', element: <LegacyAuthorizationsRedirect /> },
+  { path: '/settings/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings', element: <SettingsPage /> },
+  { path: '/settings/capabilities/:category', element: <AppStorePage /> },
   { path: '/settings/models', element: <ModelSettingsPage /> },
   { path: '/settings/companion', element: <CompanionSettingsPage /> }
 ];

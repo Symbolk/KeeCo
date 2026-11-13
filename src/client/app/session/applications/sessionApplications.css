@@ -1,0 +1,45 @@
+.session-applications-picker {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.session-applications-picker p {
+  margin-block: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.session-applications-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.session-applications-list > li {
+  border-bottom: 1px solid var(--keeco-color-split);
+  padding-block: var(--keeco-space-4);
+}
+.session-applications-heading,
+.session-applications-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.session-applications-heading {
+  justify-content: space-between;
+}
+.session-applications-heading h3 {
+  font-size: var(--keeco-font-section);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.session-applications-capability {
+  margin-block: var(--keeco-space-4);
+}
+/* Application mentions share the composer's existing inline @ rendering. */
+.session-applications-status {
+  min-width: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+  margin-block-end: var(--keeco-space-2);
+}

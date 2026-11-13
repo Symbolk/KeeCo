@@ -194,21 +194,68 @@ function paintStyle(xml: string, styleId: string, hex: string): string {
   );
 }
 
+/** Office paper/cells stay white; presentation palettes may use light ink.
+ * Preserve hue while reaching readable text contrast on the actual surface. */
+export function readableThemeText(foreground: string, background = 'FFFFFF'): string {
+  const rgb = (hex: string) => [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  const luminance = (hex: string) =>
+    rgb(hex).reduce((sum, channel, index) => {
+      const value = channel / 255;
+      return (
+        sum +
+        (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4) *
+          [0.2126, 0.7152, 0.0722][index]!
+      );
+    }, 0);
+  const contrast = (hex: string) =>
+    (Math.max(luminance(hex), luminance(background)) + 0.05) /
+    (Math.min(luminance(hex), luminance(background)) + 0.05);
+  if (contrast(foreground) >= 4.5) return foreground;
+  const target = contrast('000000') >= contrast('FFFFFF') ? 0 : 255;
+  const channels = rgb(foreground);
+  for (let step = 1; step <= 100; step++) {
+    const candidate = channels
+      .map((channel) =>
+        Math.round(channel + ((target - channel) * step) / 100)
+          .toString(16)
+          .padStart(2, '0')
+      )
+      .join('')
+      .toUpperCase();
+    if (contrast(candidate) >= 4.5) return candidate;
+  }
+  return target ? 'FFFFFF' : '000000';
+}
+
+export function readableDocxStyles(xml: string): string {
+  return xml.replace(/<w:style\b[\s\S]*?<\/w:style>/g, (style) => {
+    const background = /<w:shd\b[^>]*w:fill="([0-9A-Fa-f]{6})"/.exec(style)?.[1] ?? 'FFFFFF';
+    return style.replace(
+      /<w:color w:val="([0-9A-Fa-f]{6})"\/>/g,
+      (_all, hex: string) => `<w:color w:val="${readableThemeText(hex, background)}"/>`
+    );
+  });
+}
+
 export function recolorDocxStyles(xml: string, colors: ThemeColors): string {
   const painted = paintStyle(
     paintStyle(
       paintStyle(
-        paintStyle(paintStyle(xml, 'Title', colors.accent), 'Subtitle', colors.ink),
+        paintStyle(
+          paintStyle(xml, 'Title', readableThemeText(colors.accent)),
+          'Subtitle',
+          readableThemeText(colors.ink)
+        ),
         'Caption',
-        colors.accent
+        readableThemeText(colors.accent)
       ),
       'Heading1',
-      colors.ink
+      readableThemeText(colors.ink)
     ),
     'Heading3',
-    colors.ink
+    readableThemeText(colors.ink)
   );
-  return paintStyle(painted, 'Quote', colors.ink)
+  return paintStyle(painted, 'Quote', readableThemeText(colors.ink))
     .replace(/<w:style\b[^>]*w:styleId="Quote"[\s\S]*?<\/w:style>/, (style) =>
       style.replace(/w:color="[0-9A-Fa-f]{6}"/g, `w:color="${colors.accent}"`)
     )
@@ -219,7 +266,10 @@ export function recolorDocxStyles(xml: string, colors: ThemeColors): string {
     .replace(/(<w:style\b[^>]*w:styleId="ThemeTable"[\s\S]*?<\/w:style>)/, (style) =>
       style
         .replace(/w:color="[0-9A-Fa-f]{6}"/g, `w:color="${colors.ink}"`)
-        .replace(/<w:color w:val="[0-9A-Fa-f]{6}"\/>/g, `<w:color w:val="${colors.paper}"/>`)
+        .replace(
+          /<w:color w:val="[0-9A-Fa-f]{6}"\/>/g,
+          `<w:color w:val="${readableThemeText(colors.ink, colors.accent)}"/>`
+        )
     );
 }
 
@@ -321,7 +371,29 @@ export function paintBrandXlsxStyles(xml: string, colors: BrandPaint): string {
 }
 
 export function recolorXlsxStyles(xml: string, colors: ThemeColors): string {
-  return xml
-    .replace(/<color rgb="FF[0-9A-Fa-f]{6}"\/>/g, `<color rgb="FF${colors.ink}"/>`)
+  const paperInk = readableThemeText(colors.ink);
+  const fillInk = readableThemeText(colors.ink, colors.accent);
+  let next = xml
+    .replace(/<color rgb="FF[0-9A-Fa-f]{6}"\/>/g, `<color rgb="FF${paperInk}"/>`)
     .replace(/<fgColor rgb="FF[0-9A-Fa-f]{6}"\/>/g, `<fgColor rgb="FF${colors.accent}"/>`);
+  // Separate filled cells from line-only cells: one font cannot be readable
+  // against both a dark accent fill and white paper.
+  next = next.replace(/<fonts count="(\d+)">([\s\S]*?)<\/fonts>/, (_all, count, body: string) => {
+    const fonts = body.match(/<font>[\s\S]*?<\/font>/g) ?? [];
+    const filled = (fonts[1] ?? '').replace(
+      /<color rgb="FF[0-9A-Fa-f]{6}"\/>/,
+      `<color rgb="FF${fillInk}"/>`
+    );
+    if (fonts.length === 2) fonts.push(filled);
+    else if (fonts.length === 3) fonts[2] = filled;
+    return `<fonts count="${fonts.length || count}">${fonts.join('')}</fonts>`;
+  });
+  next = next.replace(/<xf\b[^>]*fontId="[12]"[^>]*fillId="2"[^>]*\/>/g, (xf) =>
+    xf.replace(/fontId="[12]"/, 'fontId="2"')
+  );
+  return next.replace(/<dxf>[\s\S]*?<\/dxf>/g, (dxf) =>
+    dxf.includes('<fill>')
+      ? dxf.replace(/<color rgb="FF[0-9A-Fa-f]{6}"\/>/, `<color rgb="FF${fillInk}"/>`)
+      : dxf
+  );
 }

@@ -1,5 +1,6 @@
+import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { applicationPolicyCapability } from '@keeco/execution-plane';
 import { probeResourceProcess } from './helpers/probe-resource-process.js';
-import { seedFixedFilesOne } from './helpers/files-fixed-owner.js';
 import { zipFromParts } from '@keeco/office-kernel';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
 import { resolvePersonalDataRoot } from '@keeco/storage';
@@ -43,7 +44,6 @@ it.each([
   async ({ sessionBound, restart }) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-files-declarations-'));
     const key = randomBytes(32);
-    if (sessionBound) await seedFixedFilesOne(join(root, 'data'), key);
     const openHost = () =>
       startPersonalLocal(
         configSchema.parse({
@@ -151,7 +151,7 @@ it.each([
         const item = catalog
           .json()
           .find((v: { item: { name: string } }) => v.item.name === '项目与代码');
-        const path = '/api/v1/app-store/items/' + item.item.id + '/permissions';
+        const path = '/api/v1/applications/' + item.item.id + '/permissions';
         for (const capability of ['projects.read', 'projects.files.read']) {
           const snapshot = await host.app.inject({ url: path, headers: recoveryHeaders });
           const current = snapshot
@@ -306,15 +306,15 @@ it.each([
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
+      const apps = host.runtime.context.appStore.applications;
       const actor = { kind: 'local-owner' as const, id: owner.ownerId };
       // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.management.browse(actor, { category: 'builtin-app' });
-      const row = catalog.find((row) => row.item.name === '文件')!;
-      await expect.poll(async () => !!(await apps.filesHost!.admitted())).toBe(true);
-      const ready = (await apps.filesHost!.admitted())!;
+      const catalog = await apps.browse(actor);
+      const row = catalog.find((row) => row.app.key === 'keeco.files')!;
+      await expect.poll(async () => !!(await apps.admitted(actor, 'keeco.files'))).toBe(true);
+      const ready = (await apps.admitted(actor, 'keeco.files'))!;
       const installed = { installation: ready.installation };
-      const policyKey = `application:${row.item.id}`;
+      const policyKey = `application:${row.app.id}`;
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -323,19 +323,30 @@ it.each([
         db,
         store,
         async (_run, capability) => {
-          const current = await apps.filesHost!.admitted(capability);
+          const current = await apps.admittedCapability(
+            actor,
+            'keeco.files',
+            applicationPolicyCapability(capability)
+          );
           return current
             ? {
                 ownerId: owner.ownerId,
                 installationId: current.installation.id,
                 revisionId: current.revision.id,
-                versionId: current.plan.versionId,
+                versionId: current.revision.versionId,
                 controlRevision: current.installation.controlRevision,
                 destination: '本机个人文件与会话附件'
               }
             : null;
         },
-        { ownerId: owner.ownerId, itemId: row.item.id, domain: 'files' }
+        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'files' }
+      );
+      declarations.bindInstallationPredicates(
+        applicationPermissionScope(
+          apps,
+          'keeco.files',
+          '\u672c\u673a\u4e2a\u4eba\u6587\u4ef6\u4e0e\u4f1a\u8bdd\u9644\u4ef6'
+        ).predicates
       );
       const args = { query: '', type: 'all' as const, offset: 0 };
       const permissions = new CapabilityPermissions(
@@ -533,7 +544,7 @@ it.each([
             });
           await dispatchAlias(missingNative);
           const authority = localFilesAuthority({
-            appStore: apps,
+            applications: apps,
             authorization: host.runtime.context.authorization,
             owner: () => host.owners.current(),
             hostProfile: 'desktop',
@@ -565,37 +576,6 @@ it.each([
           ).rejects.toThrow();
           const preparation = { ...reference, callId: 'tool:attachment-read' };
           const native = { ...preparation, kind: 'native-tool' as const, attemptId: newEntityId() };
-          stage = 'old-version';
-          const current = (await apps.filesHost!.admitted())!;
-          const oldVersion = await apps.catalog.getVersion(
-            actor,
-            current.plan.itemId,
-            current.plan.versionId
-          );
-          expect(oldVersion?.label).toBe('2026.11.01.1');
-          expect(await apps.filesHost!.admitted(alias)).toBeNull();
-          await expect(
-            declarations.declare(
-              preparation,
-              run,
-              definition,
-              input,
-              (await permissions.offer(run, alias, input))!
-            )
-          ).rejects.toThrow();
-          const update = await apps.filesHost!.planUpdate(
-            actor,
-            row.item.id,
-            row.version.id,
-            current.installation.controlRevision
-          );
-          await apps.filesHost!.commitUpdate(
-            actor,
-            row.item.id,
-            update.id,
-            'native-alias-explicit-update'
-          );
-          await expect.poll(async () => !!(await apps.filesHost!.admitted(alias))).toBe(true);
           stage = 'declare';
           await declarations.declare(
             preparation,
@@ -906,7 +886,7 @@ it.each([
           origin: 'http://127.0.0.1',
           cookie: 'isolated_declarations=' + boot.token
         };
-        const path = '/api/v1/app-store/items/' + row.item.id + '/permissions';
+        const path = '/api/v1/applications/' + row.app.id + '/permissions';
         const snapshot = await host.app.inject({ url: path, headers });
         expect(snapshot.statusCode, snapshot.body).toBe(200);
         const mode = snapshot
@@ -928,7 +908,13 @@ it.each([
         expect(restored.statusCode, restored.body).toBe(200);
         await expect
           .poll(async () =>
-            Boolean(await host.runtime.context.appStore.filesHost!.admitted('files.read'))
+            Boolean(
+              await host.runtime.context.appStore.applications.admittedCapability(
+                actor,
+                'keeco.files',
+                'files.read'
+              )
+            )
           )
           .toBe(true);
         const originalEvidence = JSON.parse(
@@ -941,30 +927,33 @@ it.each([
             ).rows[0]?.record_json
           )
         );
-        const readyAfter = await host.runtime.context.appStore.filesHost!.admitted('files.read');
+        const readyAfter = await host.runtime.context.appStore.applications.admittedCapability(
+          actor,
+          'keeco.files',
+          'files.read'
+        );
         expect(readyAfter?.installation.id).toBe(originalEvidence.scope.installationId);
-        expect(readyAfter?.plan.versionId).toBe(originalEvidence.scope.versionId);
+        expect(readyAfter?.revision.versionId).toBe(originalEvidence.scope.versionId);
         expect(readyAfter?.revision.id).not.toBe(originalEvidence.scope.revisionId);
-        expect(await invoke()).toMatchObject({ id: first.id, kind: 'document', name: 'native.md' });
+        await expect(invoke()).rejects.toThrow();
         // Re-enabling an intentionally disabled installation must not revive
         // the previous task's declaration, even if its version is unchanged.
-        const appsAfter = host.runtime.context.appStore;
-        const filesAfter = appsAfter.filesHost!;
-        const stopped = await appsAfter.installations.control(actor, readyAfter!.installation.id, {
+        const appsAfter = host.runtime.context.appStore.applications;
+        const stopped = await appsAfter.controlInstallation(actor, readyAfter!.installation.id, {
           action: 'disable',
-          expectedRevision: readyAfter!.installation.controlRevision,
-          idempotencyKey: 'stop-original-read'
+          expectedRevision: readyAfter!.installation.controlRevision
         });
-        await filesAfter.tick();
         await expect(invoke()).rejects.toThrow();
-        await appsAfter.installations.control(actor, readyAfter!.installation.id, {
+        await appsAfter.controlInstallation(actor, readyAfter!.installation.id, {
           action: 'enable',
-          expectedRevision: stopped.installation.controlRevision,
-          idempotencyKey: 'enable-after-stop-original-read'
+          expectedRevision: stopped.controlRevision
         });
-        await filesAfter.tick();
         await expect
-          .poll(async () => (await filesAfter.admitted('files.read'))?.plan.versionId)
+          .poll(
+            async () =>
+              (await appsAfter.admittedCapability(actor, 'keeco.files', 'files.read'))?.revision
+                .versionId
+          )
           .toBe(originalEvidence.scope.versionId);
         await expect(invoke()).rejects.toThrow('application_call_declaration_required');
         return;
@@ -1056,18 +1045,17 @@ it.each([
         resume();
         intercept.mockRestore();
       }
-      await apps.installations.control(actor, installed.installation.id, {
+      await apps.controlInstallation(actor, installed.installation.id, {
         action: 'disable',
         expectedRevision: (await apps.installations.get(actor, installed.installation.id))!
-          .controlRevision,
-        idempotencyKey: 'files-stop'
+          .controlRevision
       });
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false
       );
     } finally {
       await host.close();
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   },
   60000

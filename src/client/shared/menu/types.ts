@@ -22,8 +22,8 @@ export interface MenuIconDescriptor {
 }
 
 export interface ApplicationPage {
-  /** Web service pages can be omitted from the desktop host. */
-  webOnly?: boolean;
+  /** Cloud account billing pages are unavailable to a local-only identity. */
+  accountOnly?: boolean;
   /** 页面稳定 ID，同一应用内唯一，如 `models`。 */
   id: string;
   /** 应用内左侧小菜单名称。 */
@@ -81,6 +81,7 @@ export interface DesktopMenuGroup {
 
 /** 权限聚合的输入身份。 */
 export interface MenuAccessContext {
+  localOwner?: boolean;
   /** Server-verified grants used by launchers before entering a management scope. */
   managementScopes?: { tenantId: string; roles: string[] }[];
   /** Explicit presentation capability from the product boundary, never from roles. */

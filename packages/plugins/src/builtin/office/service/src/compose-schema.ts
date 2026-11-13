@@ -14,6 +14,7 @@ export const DECK_PLAN_SCHEMA = {
     audience: { type: 'string' },
     theme: { type: 'string', enum: [...Object.keys(DECK_THEMES), ...OFFICE_THEME_IDS] },
     replaceExisting: { type: 'boolean' },
+    reuseTemplateSlides: { type: 'boolean' },
     designMode: { type: 'string', enum: ['preserveTemplate', 'newTheme'] },
     slides: {
       type: 'array',
@@ -29,6 +30,20 @@ export const DECK_PLAN_SCHEMA = {
           templateSlideId: { type: 'string', minLength: 1 },
           titleElementId: { type: 'string', minLength: 1 },
           bodyElementId: { type: 'string', minLength: 1 },
+          textBodies: {
+            type: 'array',
+            description:
+              'For in-place template pages with multiple text frames. Map each inspected body elementId explicitly; do not combine with bullets/bodyElementId.',
+            items: {
+              type: 'object',
+              properties: {
+                elementId: { type: 'string', minLength: 1 },
+                paragraphs: { type: 'array', items: { type: 'string' } }
+              },
+              required: ['elementId', 'paragraphs'],
+              additionalProperties: false
+            }
+          },
           image: {
             type: 'object',
             properties: {
@@ -99,7 +114,12 @@ export const WORD_PLAN_SCHEMA = {
             properties: {
               type: { type: 'string', const: 'paragraph' },
               text: { type: 'string' },
-              style: { type: 'string', maxLength: 120 },
+              style: {
+                type: 'string',
+                maxLength: 120,
+                description:
+                  'Existing paragraph style ID. Built-in Word headings use Heading1, Heading2, Heading3 (no spaces); Title is the document title. Preserve the selected template style IDs.'
+              },
               align: { type: 'string', enum: ['left', 'center', 'right', 'justify'] },
               bold: { type: 'boolean' },
               fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 }

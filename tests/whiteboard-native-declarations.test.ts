@@ -1,3 +1,4 @@
+import { installationPredicates } from './helpers/local-application-permissions.js';
 import { whiteboardTools } from '@keeco/plugins/builtin/whiteboard';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -199,6 +200,7 @@ it.each([true])(
         },
         { ownerId: owner.ownerId, itemId: row.item.id, domain: 'whiteboard' }
       );
+      declarations.bindInstallationPredicates(installationPredicates(apps.installations));
       const args = {};
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),

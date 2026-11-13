@@ -1,3 +1,4 @@
+import { withSessionProcess } from '@keeco/session/process-projection';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
@@ -52,6 +53,24 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('preserves host-owned application delivery instead of replacing it with a model receipt', async () => {
+    const s = sources();
+    const delivery = {
+      ...item('app-call'),
+      itemId: 'application-delivery:app-call',
+      payload: {
+        runId: 'run',
+        callId: 'app-call',
+        lastEventType: 'application.delivery',
+        text: '真实简报\n![来源配图](/api/v1/agent-attachments/download?attachmentId=image)',
+        status: 'succeeded'
+      }
+    };
+    expect((await hydrateSessionItems(scope, [delivery], s))[0]?.payload).toMatchObject(
+      delivery.payload
+    );
+    expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+  });
   it('decodes a graph string result for display without altering the authoritative output', async () => {
     const s = sources();
     const text = '计算结果是 391。\n"引号"仍是正文';
@@ -65,12 +84,16 @@ describe('Session item fact hydration', () => {
     expect((await hydrateSessionItems(scope, [completion], s))[0]?.payload).toMatchObject({ text });
     expect(graphRun.output).toBe(JSON.stringify(text));
     s.runs.getRun.mockResolvedValue({ ...graphRun, tenantId: 'other-tenant' });
-    expect(await hydrateSessionItems(scope, [completion], s)).toEqual([completion]);
+    expect(await hydrateSessionItems(scope, [completion], s)).toEqual([
+      withSessionProcess(completion)
+    ]);
     s.runs.getRun.mockResolvedValue({
       ...graphRun,
       input: { sessionContext: { sessionId: 'other-session' } }
     } as RunRecord);
-    expect(await hydrateSessionItems(scope, [completion], s)).toEqual([completion]);
+    expect(await hydrateSessionItems(scope, [completion], s)).toEqual([
+      withSessionProcess(completion)
+    ]);
   });
 
   it.each(['{"answer":391}', '[391]', '391', 'null', 'legacy plain text', '"unfinished'])(
@@ -155,7 +178,7 @@ describe('Session item fact hydration', () => {
       status: 'intended'
     });
     s.runs.getRun.mockResolvedValue(run('run', 'foreign'));
-    expect(await hydrateSessionItems(scope, [pending], s)).toEqual([pending]);
+    expect(await hydrateSessionItems(scope, [pending], s)).toEqual([withSessionProcess(pending)]);
   });
   it('hydrates the sealed agent identity for both live tool activity and the final message', async () => {
     const s = sources();
@@ -215,10 +238,14 @@ describe('Session item fact hydration', () => {
   it('keeps tenant/session and exact message identity checks ahead of receipt reads', async () => {
     const s = sources();
     s.runs.getRun.mockResolvedValue(run('run', 'other-tenant'));
-    expect(await hydrateSessionItems(scope, [item('call')], s)).toEqual([item('call')]);
+    expect(await hydrateSessionItems(scope, [item('call')], s)).toEqual([
+      withSessionProcess(item('call'))
+    ]);
     expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
     s.runs.getRun.mockResolvedValue(run('run', 'tenant', 'other-session'));
-    expect(await hydrateSessionItems(scope, [item('call')], s)).toEqual([item('call')]);
+    expect(await hydrateSessionItems(scope, [item('call')], s)).toEqual([
+      withSessionProcess(item('call'))
+    ]);
     expect(s.runBelongsToSession).toHaveBeenCalledWith('run', 'session');
     expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
     s.runBelongsToSession.mockResolvedValue(true);

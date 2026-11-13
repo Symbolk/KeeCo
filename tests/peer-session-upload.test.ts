@@ -133,7 +133,7 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
       .json()
       .find((item: { item: { name: string } }) => item.item.name === '会话与消息');
     expect(sessionsItem).toBeTruthy();
-    const permissions = `/api/v1/app-store/items/${sessionsItem.item.id}/permissions`;
+    const permissions = `/api/v1/applications/${sessionsItem.item.id}/permissions`;
     const mode = async (capability: string, mode: 'allow' | 'deny') => {
       const state = await desktop.runtime.app.inject({
         url: permissions,
@@ -240,7 +240,6 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
         offset: 0,
         data: Buffer.from('held').toString('base64')
       });
-      const originalArtifacts = (await db.query('SELECT id FROM artifacts ORDER BY id')).rows;
       const originalBindings = (
         await db.query('SELECT * FROM session_peer_attachments ORDER BY artifact_id')
       ).rows;
@@ -307,8 +306,14 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
           code: 'peer_attachment_commit_failed'
         });
         expect
-          .soft((await db.query('SELECT id FROM artifacts ORDER BY id')).rows)
-          .toEqual(originalArtifacts);
+          .soft(
+            (
+              await db.query('SELECT id FROM artifacts WHERE idempotency_key LIKE ?', [
+                `%:${held.uploadId}`
+              ])
+            ).rows
+          )
+          .toEqual([]);
         expect
           .soft(
             (await db.query('SELECT * FROM session_peer_attachments ORDER BY artifact_id')).rows

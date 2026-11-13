@@ -98,3 +98,18 @@
     flex-direction: column;
   }
 }
+
+.profile-disconnect-confirm {
+  display: grid;
+  gap: var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.profile-disconnect-confirm strong {
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-heading);
+}
+.profile-disconnect-confirm p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  line-height: var(--keeco-leading-body);
+}

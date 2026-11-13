@@ -27,8 +27,6 @@ import { projectContextTools, projectGitTools } from '@keeco/plugins/builtin/pro
 import {
   defineBrowserUsePlugin,
   createBrowserUseCordisPlugin,
-  createBusinessWebPlugin,
-  BusinessWorkflowStore,
   ProviderRegistry
 } from '@keeco/plugins/builtin/browser';
 import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
@@ -48,7 +46,6 @@ import {
   createBrowserToolInvoker,
   ActiveBrowserResources,
   browserNativeToolSpecs,
-  ledgerAuthorityFacts,
   createSessionResourceRehydrator,
   type InteractionIdentityDirectory
 } from './interaction-compose.js';
@@ -571,99 +568,6 @@ export async function mountLocalBuiltinTools(input: {
     ...(spec.display ? { display: spec.display } : {}),
     run: async (args, run, signal, dispatch) => invoke(spec.id, args, run, signal, dispatch)
   }));
-  const businessWorkflows = new BusinessWorkflowStore(db);
-  await businessWorkflows.initialize();
-  await businessWorkflows.recover();
-  const authorizeBusiness = async (
-    run: Parameters<BuiltinToolContribution['run']>[1],
-    dispatch: { callId: string },
-    args: Record<string, unknown>,
-    capability: 'business_web_workflow' | 'business_web_execute'
-  ) => {
-    const current = await runs.getRun(run.id);
-    if (
-      !current ||
-      current.status !== 'running' ||
-      current.barrier.active ||
-      !(await runs.revalidateSessionRun?.(run.id))?.ok
-    )
-      throw new Error('business_execution_authority_invalid');
-    await permissions.assertCall(current, capability, args, dispatch.callId);
-    const facts = await ledgerAuthorityFacts(current, directory);
-    const sessionId = current.input.sessionContext?.sessionId;
-    if (!facts || !sessionId) throw new Error('business_session_required');
-    return { ownerId: facts.subjectId, sessionId };
-  };
-  const businessWebFiber = context.plugin(
-    createBusinessWebPlugin(
-      invoke,
-      async (step) => {
-        await permissions.assertCall(step.run, 'browser.observe', {}, step.callId);
-        const facts = await ledgerAuthorityFacts(step.run, directory);
-        const resource = await interactionStore.getResource(step.resourceId);
-        if (!facts || resource?.ownerSubjectId !== facts.subjectId)
-          throw new Error('business_resource_unavailable');
-        await interactionStore.appendResourceEvent(
-          step.resourceId,
-          {
-            type: 'business.step',
-            payload: {
-              runId: step.run.id,
-              callId: step.callId,
-              step: step.step,
-              title: step.title,
-              status: step.status,
-              ...(step.reason ? { reason: step.reason } : {})
-            }
-          },
-          new Date()
-        );
-      },
-      {
-        store: businessWorkflows,
-        authorize: authorizeBusiness,
-        async readSource(path, run, dispatch, signal) {
-          const sessionId = run.input.sessionContext?.sessionId;
-          if (!sessionId) throw new Error('business_session_required');
-          const principal = run.input.principal;
-          if (!principal || principal.subject.kind !== 'user')
-            throw new Error('business_source_unauthorized');
-          const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
-          let text = '';
-          let offset = 0;
-          let expectedVersion: number | undefined;
-          for (let page = 0; page < 13; page++) {
-            signal?.throwIfAborted();
-            if (!(await runs.revalidateSessionRun?.(run.id))?.ok)
-              throw new Error('business_execution_authority_invalid');
-            await permissions.assertCall(
-              run,
-              'project.files.read',
-              { path, offset, ...(expectedVersion === undefined ? {} : { expectedVersion }) },
-              dispatch.callId
-            );
-            const part = await projectFiles.read({
-              actor,
-              sessionId,
-              path,
-              offset,
-              ...(expectedVersion === undefined ? {} : { expectedVersion }),
-              ...(signal ? { signal } : {})
-            });
-            if (!('text' in part) || typeof part.text !== 'string')
-              throw new Error('business_source_text_required');
-            expectedVersion = part.file.version;
-            text += part.text;
-            if (text.length > 256_000) throw new Error('business_source_too_large');
-            if (!('nextOffset' in part) || part.nextOffset === null) return text;
-            offset = part.nextOffset!;
-          }
-          throw new Error('business_source_too_large');
-        }
-      }
-    )
-  );
-  await businessWebFiber;
   return {
     browser,
     attachments,
@@ -676,7 +580,6 @@ export async function mountLocalBuiltinTools(input: {
     sandboxReadiness: codeSandbox?.readiness,
     materials,
     interactionStore,
-    businessWorkflows,
     directory,
     tools: [
       ...projectFileNativeTools(() => ({ projectFiles })),
@@ -684,12 +587,10 @@ export async function mountLocalBuiltinTools(input: {
       ...localGitTools,
       ...codeProcessTools,
       ...environmentTools,
-      ...browserTools,
-      ...context.businessWeb.tools
+      ...browserTools
     ],
     async close() {
       codeSandbox?.readiness.close();
-      await businessWebFiber.dispose();
       await browser.close();
       await browserFiber.dispose();
       await codingFiber?.dispose();

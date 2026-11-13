@@ -19,7 +19,11 @@ import {
   type SessionEvidenceOptions,
   type SessionEvidenceSourceScope
 } from '@keeco/execution-plane';
-import { recordedDataResultSources } from './local-data-model-sources.js';
+import {
+  recordedDataResultSources,
+  resolveDataSourceOperation,
+  type DataSourceOperationResolver
+} from './local-data-model-sources.js';
 
 export const dataHistorySourceAuthority = (run: RunRecord) => ({
   id: run.id,
@@ -59,6 +63,7 @@ export type DataMaintenanceSourceConsumer = (
 
 type SourceOptions<Context> = {
   runs: Pick<RunStore, 'getRun' | 'readToolEvidence'>;
+  resolveOperation?: DataSourceOperationResolver<RunRecord>;
   consume(
     context: Context,
     material: DataHistorySourceMaterial,
@@ -86,7 +91,7 @@ function originalDataSources<Context>(options: SourceOptions<Context>) {
     signal?.throwIfAborted();
     const decisions: (boolean | 'unsupported')[] = [];
     for (const entry of entries) {
-      if (!entry.tool.startsWith('data.')) {
+      if (!entry.tool.startsWith('data.') && !entry.tool.startsWith('app.')) {
         decisions.push('unsupported');
         continue;
       }
@@ -127,11 +132,22 @@ function originalDataSources<Context>(options: SourceOptions<Context>) {
       if (!receipt || !sessionEvidenceMatchesReceipt(entry, receipt))
         throw new Error('data_history_receipt_changed');
       const expectedReceipt = structuredClone(receipt);
+      const operation = await resolveDataSourceOperation(
+        sourceRun,
+        entry.tool,
+        options.resolveOperation
+      );
+      signal?.throwIfAborted();
+      access.assert(entry);
+      if (operation === null) {
+        decisions.push('unsupported');
+        continue;
+      }
       const args: unknown = JSON.parse(entry.arguments);
       if (!args || typeof args !== 'object' || Array.isArray(args))
         throw new Error('data_history_arguments_invalid');
       const material = recordedDataResultSources(
-        entry.tool,
+        operation,
         args as Record<string, unknown>,
         sessionEvidenceReceiptValue(entry.content)
       );
@@ -148,7 +164,9 @@ function originalDataSources<Context>(options: SourceOptions<Context>) {
           !isDeepStrictEqual(
             await readReceipt(expectedSource.id, expectedEntry.callId),
             expectedReceipt
-          )
+          ) ||
+          (await resolveDataSourceOperation(sourceRun, entry.tool, options.resolveOperation)) !==
+            operation
         )
           throw new Error('data_history_source_changed');
         signal?.throwIfAborted();

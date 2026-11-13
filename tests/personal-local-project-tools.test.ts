@@ -59,7 +59,7 @@ describe('personal-local project and authorization owners', () => {
     actor = { tenantId: owner.tenantId, userId: owner.userId };
     const ready = await runtime.runtime.context.appStore.projectsHost!.admitted();
     expect(ready).not.toBeNull();
-    permissions = `/api/v1/app-store/items/${ready!.plan.itemId}/permissions`;
+    permissions = `/api/v1/applications/${ready!.plan.itemId}/permissions`;
     expect(
       (await runtime.runtime.context.sqliteDatabase.query('SELECT id FROM identity_accounts')).rows
     ).toEqual([]);

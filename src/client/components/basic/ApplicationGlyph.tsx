@@ -1,7 +1,7 @@
 import type { ComponentType, CSSProperties } from 'react';
 import './ApplicationGlyph.css';
 
-/** Application identities always use a single, unboxed line glyph. */
+/** Application identities reuse the shared catalog artwork without an enclosing tile. */
 export function ApplicationGlyph({
   icon: Icon,
   size = 20,

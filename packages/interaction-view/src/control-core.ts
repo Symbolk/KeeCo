@@ -35,6 +35,7 @@ export type ControlRefusal =
   | 'resource_mismatch'
   | 'not_human_mode'
   | 'fence_stale'
+  | 'handoff_pending'
   | 'transform_stale';
 
 /** Where coordinate actions validate their transform against live frames. */
@@ -58,6 +59,12 @@ export interface ControlLogEntry {
 }
 
 export const CONTROL_LOG_MAX = 256;
+export const HANDOFF_PENDING_STATES = [
+  'dispatched',
+  'executing',
+  'awaiting_verification',
+  'unknown'
+] as const;
 
 export class ControlChannel {
   private readonly tokens = new Map<string, ControllerToken>();
@@ -161,6 +168,15 @@ export class ControlChannel {
       !['ready', 'active'].includes(resource.status)
     )
       return this.refuse('fence_stale', 'resource is no longer controllable');
+    // Revocation fences queued agent work, but cannot undo a provider call
+    // already in progress. Keep human writes out until its outcome is known.
+    const pending = await this.store.listOperations({
+      resourceId: token.resourceId,
+      states: HANDOFF_PENDING_STATES,
+      limit: 1
+    });
+    if (pending.length)
+      return this.refuse('handoff_pending', '正在等待先前操作结束，暂不可输入；请稍后重试。');
     return { token };
   }
 

@@ -25,7 +25,6 @@ import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router-dom';
 import { appSiteConfig } from '../siteConfig';
 import './AppAccountCard.css';
-import { readHostBridge } from '../../shared/host/hostBridge';
 import { useAccountConnection } from '../../shared/hooks/useAccountConnection';
 
 interface AccountNavItem {
@@ -155,9 +154,7 @@ export default function AppAccountCard({
       <nav className="app-account-card-nav" aria-label={interfaceCopy('账户功能入口')}>
         {accountNavItems
           .filter(
-            (item) =>
-              (!readHostBridge() && connection.data?.mode !== 'local') ||
-              !['token', 'billing'].includes(item.key)
+            (item) => connection.data?.mode !== 'local' || !['token', 'billing'].includes(item.key)
           )
           .map((item) => {
             const Icon = item.icon;

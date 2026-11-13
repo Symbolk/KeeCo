@@ -1,3 +1,4 @@
+import { Button } from '@keeco/components/basic';
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Maximize } from 'lucide-react';
 import {
@@ -432,20 +433,20 @@ export function WhiteboardCanvas(props: Props) {
         autoFocus={false}
       />
       <div className="wb-viewport">
-        <button onClick={() => resizeZoom(1 / 1.2)} aria-label="缩小">
+        <Button onClick={() => resizeZoom(1 / 1.2)} aria-label="缩小">
           −
-        </button>
+        </Button>
         <span>{Math.round(zoom * 100)}%</span>
-        <button onClick={() => resizeZoom(1.2)} aria-label="放大">
+        <Button onClick={() => resizeZoom(1.2)} aria-label="放大">
           ＋
-        </button>
-        <button
+        </Button>
+        <Button
           onClick={() => api?.scrollToContent(undefined, { fitToViewport: true, animate: false })}
           aria-label="适应内容"
           title="适应内容"
         >
           <Maximize size={15} />
-        </button>
+        </Button>
       </div>
     </div>
   );

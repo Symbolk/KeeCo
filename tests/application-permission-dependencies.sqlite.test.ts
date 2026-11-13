@@ -1,3 +1,5 @@
+import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { installationPredicates } from './helpers/local-application-permissions.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -92,16 +94,12 @@ async function fixture(
         origin: 'http://127.0.0.1',
         cookie: `isolated_dependencies=${login.token}`
       };
-      const appHost =
-        domain === 'data'
-          ? apps.dataHost
-          : domain === 'documents'
-            ? apps.documentsHost
-            : apps.filesHost;
-      await expect.poll(async () => !!(await appHost!.admitted())).toBe(true);
-      const itemId = (await appHost!.admitted())!.installation.itemId;
+      const itemId = (await apps.applications.admitted(
+        { kind: 'local-owner', id: owner.ownerId },
+        `keeco.${domain}`
+      ))!.installation.appId;
       const response = await host.app.inject({
-        url: `/api/v1/app-store/items/${itemId}/permissions`,
+        url: `/api/v1/applications/${itemId}/permissions`,
         headers
       });
       expect(response.statusCode, response.body).toBe(200);
@@ -121,7 +119,7 @@ async function fixture(
       });
       const saved = await host.app.inject({
         method: 'POST',
-        url: `/api/v1/app-store/items/${itemId}/permissions/batch`,
+        url: `/api/v1/applications/${itemId}/permissions/batch`,
         headers,
         payload: { enabled, items }
       });
@@ -158,7 +156,15 @@ async function fixture(
       ...(history?.realData ? ['agent.result'] : [])
     ];
     if (history?.realData)
-      await expect.poll(async () => !!(await apps.dataHost!.admitted())).toBe(true);
+      await expect
+        .poll(
+          async () =>
+            !!(await apps.applications.admitted(
+              { kind: 'local-owner', id: owner.ownerId },
+              'keeco.data'
+            ))
+        )
+        .toBe(true);
     const composition = history?.realData
       ? await host.runtime.context.dataApplicationHost.service.compose(principal, {
           cordis: { sourceNamespace: 'keeco-data', packageKey: 'keeco-data' },
@@ -259,32 +265,47 @@ async function fixture(
     ).toBe(true);
     const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!,
       run = (await store.getRun(runId))!;
-    await expect.poll(async () => !!(await apps.dataHost!.admitted())).toBe(true);
+    await expect
+      .poll(
+        async () =>
+          !!(await apps.applications.admitted(
+            { kind: 'local-owner', id: owner.ownerId },
+            'keeco.data'
+          ))
+      )
+      .toBe(true);
     await expect.poll(async () => !!(await apps.projectsHost!.admitted())).toBe(true);
-    const data = (await apps.dataHost!.admitted())!,
+    const data = (await apps.applications.admitted(
+        { kind: 'local-owner', id: owner.ownerId },
+        'keeco.data'
+      ))!,
       projects = (await apps.projectsHost!.admitted())!;
     await db.query('CREATE TABLE test_dependency_source(revision INTEGER NOT NULL)');
     await db.query('INSERT INTO test_dependency_source VALUES (1)');
+    const dataScope = applicationPermissionScope(
+      apps.applications,
+      'keeco.data',
+      history?.realData ? '本机资料与数据' : 'data'
+    );
     const currentApplicationScope = async (
       capability: string,
       retained?: ApplicationPermissionScope
     ) => {
-      // The capacity test retains actual installation rows and the original
-      // admitted revision while isolating the declaration transaction's size.
-      const initial = capability.startsWith('data.') ? data : projects;
+      if (capability.startsWith('data.'))
+        return dataScope.current(owner.ownerId, capability, retained);
       const live =
         dependencyCount > 1
           ? await apps.installations.get(
               { kind: 'local-owner', id: owner.ownerId },
-              initial.installation.id
+              projects.installation.id
             )
           : null;
       const current =
         dependencyCount > 1
-          ? live?.admissionOpen && live.effectiveRevisionId === initial.revision.id
-            ? { ...initial, installation: live }
+          ? live?.admissionOpen && live.effectiveRevisionId === projects.revision.id
+            ? { ...projects, installation: live }
             : null
-          : await (capability.startsWith('data.') ? apps.dataHost : apps.projectsHost)!.admitted();
+          : await apps.projectsHost!.admitted();
       const result = current
         ? {
             ownerId: owner.ownerId,
@@ -292,22 +313,15 @@ async function fixture(
             revisionId: current.revision.id,
             versionId: current.plan.versionId,
             controlRevision: current.installation.controlRevision,
-            destination: history?.realData
-              ? capability.startsWith('data.')
-                ? '本机资料与数据'
-                : '本机项目与代码'
-              : capability.startsWith('data.')
-                ? 'data'
-                : 'projects'
+            destination: history?.realData ? '本机项目与代码' : 'projects'
           }
         : null;
       if (!retained) return result;
-      const host = capability.startsWith('data.') ? apps.dataHost : apps.projectsHost;
       return result &&
         retained.ownerId === result.ownerId &&
         retained.installationId === result.installationId &&
         retained.destination === result.destination &&
-        (await host!.retains(capability, retained))
+        (await apps.projectsHost!.retains(capability, retained))
         ? retained
         : null;
     };
@@ -316,7 +330,7 @@ async function fixture(
       store,
       async (_run, capability, retained) => currentApplicationScope(capability, retained),
       [
-        { ownerId: owner.ownerId, itemId: data.installation.itemId, domain: 'data' },
+        { ownerId: owner.ownerId, itemId: data.installation.appId, domain: 'data' },
         { ownerId: owner.ownerId, itemId: projects.installation.itemId, domain: 'projects' }
       ],
       dynamic || history?.resolve || history?.maintenance
@@ -359,6 +373,11 @@ async function fixture(
       history?.maintenance
         ? async (_request, capability, retained) => currentApplicationScope(capability, retained)
         : undefined
+    );
+    declarations.bindInstallationPredicates((capability, scope) =>
+      capability.startsWith('data.')
+        ? dataScope.predicates(capability, scope)
+        : installationPredicates(apps.installations)(capability, scope)
     );
     const catalog = [
       ...host.runtime.harness.capabilityCatalog.list(),
@@ -570,12 +589,12 @@ async function fixture(
       catalog,
       close: async () => {
         await host.close();
-        await rm(root, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
     };
   } catch (error) {
     await host.close();
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     throw error;
   }
 }
@@ -2174,20 +2193,26 @@ it('the production native history root refuses Data without original source proo
   }
 }, 60000);
 
-it.each([false, true])(
-  'the production native history root consumes the actual original Data metadata receipt and declaration (reprepared=%s)',
-  async (reprepared) => {
-    const f = await historicalFixture(undefined, true, 'root-metadata');
+it.each([
+  [false, 'root-metadata'],
+  [true, 'root-metadata'],
+  [true, 'root-content']
+] as const)(
+  'the production history root retains original Data receipts after preparation (reprepared=%s, mode=%s)',
+  async (reprepared, mode) => {
+    const f = await historicalFixture(undefined, true, mode);
     try {
+      const declarations = await f.declarations.list(f.owner.ownerId, 'builtin:assistant');
       if (reprepared) {
-        const initial = (await f.apps.dataHost!.admitted())!;
-        await f.apps.installations.control(initial.scope.owner, initial.installation.id, {
+        const principal = { kind: 'local-owner' as const, id: f.owner.ownerId };
+        const initial = (await f.apps.applications.admitted(principal, 'keeco.data'))!;
+        await f.apps.applications.controlInstallation(principal, initial.installation.id, {
           action: 'enable',
-          expectedRevision: initial.installation.controlRevision,
-          idempotencyKey: newEntityId()
+          expectedRevision: initial.installation.controlRevision
         });
-        await f.apps.dataHost!.tick();
-        expect((await f.apps.dataHost!.admitted())!.revision.id).not.toBe(initial.revision.id);
+        expect((await f.apps.applications.admitted(principal, 'keeco.data'))!.revision.id).not.toBe(
+          initial.revision.id
+        );
       }
       const history = nativeSessionHistoryContext(f.store, f.host.runtime.agentContext);
       const projected = await history.assemble({
@@ -2195,14 +2220,36 @@ it.each([false, true])(
         snapshot: f.accessRun.input.sessionContext!,
         tools: []
       });
-      expect(projected.text).toContain('data.collection.list');
+      expect(projected.text).toContain(f.capability);
       await projected.validate();
       expect((await f.store.getRun(f.run.id))!.status).toBe('succeeded');
-      expect(
-        (await f.declarations.list(f.owner.ownerId, 'builtin:assistant')).every(
-          (row) => row.runId === f.run.id
-        )
-      ).toBe(true);
+      expect(await f.declarations.list(f.owner.ownerId, 'builtin:assistant')).toEqual(declarations);
+      if (reprepared) {
+        const scope = applicationPermissionScope(
+          f.apps.applications,
+          'keeco.data',
+          '本机资料与数据'
+        );
+        const original = declarations.find((row) => row.capability === f.capability)!.scope;
+        expect(await scope.current(f.owner.ownerId, f.capability, original)).toEqual(original);
+        expect(await scope.current(f.owner.ownerId, f.capability, original, true)).toBeNull();
+        for (const change of [
+          { ownerId: newEntityId() },
+          { installationId: newEntityId() },
+          { revisionId: newEntityId() },
+          { versionId: newEntityId() },
+          { controlRevision: original.controlRevision + 1 },
+          { destination: 'another resource' }
+        ])
+          expect(
+            await scope.current(f.owner.ownerId, f.capability, { ...original, ...change })
+          ).toBeNull();
+        // Resuming history does not renew a revoked grant, even after a restart.
+        await f.rootPermission('data', [f.capability], false);
+        await expect(projected.validate()).rejects.toThrow();
+        await f.rootPermission('data', [f.capability], true);
+        await projected.validate();
+      }
     } finally {
       await f.close();
     }
@@ -2377,7 +2424,7 @@ it.each([false, true])(
     try {
       await f.rootPermission('data', [f.capability], true);
       if (reprepared)
-        for (const host of [f.apps.dataHost!, f.apps.projectsHost!]) {
+        for (const host of [f.apps.projectsHost!]) {
           const initial = (await host.admitted())!;
           await f.apps.installations.control(initial.scope.owner, initial.installation.id, {
             action: 'enable',
@@ -2770,7 +2817,7 @@ it('retains original historical declarations after real builtin re-preparation w
   }));
   try {
     const before = await f.declarations.list(f.owner.ownerId, 'builtin:assistant');
-    for (const host of [f.apps.dataHost!, f.apps.projectsHost!]) {
+    for (const host of [f.apps.projectsHost!]) {
       const initial = (await host.admitted())!;
       await f.apps.installations.control(initial.scope.owner, initial.installation.id, {
         action: 'enable',
@@ -2809,7 +2856,13 @@ it('retains original historical declarations after real builtin re-preparation w
       { ...original, versionId: newEntityId() },
       { ...original, controlRevision: original.controlRevision + 1 }
     ])
-      expect(await f.apps.dataHost!.retains(f.capability, changed)).toBe(false);
+      expect(
+        await applicationPermissionScope(f.apps.applications, 'keeco.data', 'data').current(
+          f.owner.ownerId,
+          f.capability,
+          changed
+        )
+      ).toBeNull();
     await f.grant('deny');
     await expect(reader.read(f.accessRun, f.source.reference, f.source.digest)).rejects.toThrow();
     expect(consumed).toBe(1);
@@ -2844,11 +2897,11 @@ it('does not reuse a prior declaration for an in-flight call after builtin re-pr
 }, 60000);
 
 it.each(['disable', 'version', 'host-race', 'control-race'] as const)(
-  'refuses retained builtin scope after %s',
+  'refuses retained project scope after %s',
   async (change) => {
     const f = await fixture();
     try {
-      const host = f.apps.dataHost!;
+      const host = f.apps.projectsHost!;
       const initial = (await host.admitted())!;
       const reference = {
         ownerId: f.owner.ownerId,
@@ -2864,7 +2917,7 @@ it.each(['disable', 'version', 'host-race', 'control-race'] as const)(
       });
       await host.tick();
       const current = (await host.admitted())!;
-      expect(await host.retains(f.capability, reference)).toBe(true);
+      expect(await host.retains('project.files.read', reference)).toBe(true);
       const disable = () =>
         f.apps.installations.control(current.scope.owner, current.installation.id, {
           action: 'disable',
@@ -2895,7 +2948,7 @@ it.each(['disable', 'version', 'host-race', 'control-race'] as const)(
         };
       }
       // A denied/withdrawn owner may return false or its typed original error.
-      expect(await host.retains(f.capability, reference).catch(() => false)).toBe(false);
+      expect(await host.retains('project.files.read', reference).catch(() => false)).toBe(false);
     } finally {
       await f.close();
     }

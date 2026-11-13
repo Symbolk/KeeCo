@@ -1,4 +1,14 @@
 import type { BoundSkill, ExecutionPrincipal } from '@keeco/agent-runtime';
+import { builtInApplicationPackages } from './application-packages.js';
+import {
+  ApplicationService,
+  SqliteAppCatalog,
+  PgAppCatalog,
+  SqliteApplicationPackages,
+  PgApplicationPackages,
+  SqliteAppInstallations,
+  PgAppInstallations
+} from '@keeco/app-store';
 import { AppStoreAgentHost, type NativeAgentHost } from './app-store-agent-host.js';
 import type { ModelAppStoreSource } from './app-store-model.js';
 import type { AppStoreOwner } from '@keeco/contracts';
@@ -7,13 +17,10 @@ import {
   AppStoreBuiltinHost,
   todosHostDefinition,
   notificationsHostDefinition,
-  filesHostDefinition,
-  documentsHostDefinition,
   meetingHostDefinition,
   sessionsHostDefinition,
   projectsHostDefinition,
   directoryHostDefinition,
-  dataHostDefinition,
   whiteboardHostDefinition,
   type AgendaNativeHost
 } from './app-store-agenda-host.js';
@@ -48,6 +55,7 @@ import {
 import type { PluginRegistration } from './mount.js';
 
 export interface AppStoreServices {
+  readonly applications: ApplicationService;
   readonly catalog: AppStoreCatalog;
   readonly installations: AppStoreInstallations;
   readonly management: AppStoreManagementService;
@@ -75,12 +83,6 @@ export interface AppStoreServices {
   attachProjectsHost(host: AgendaNativeHost): AppStoreBuiltinHost;
   readonly directoryHost: AppStoreBuiltinHost | undefined;
   attachDirectoryHost(host: AgendaNativeHost): AppStoreBuiltinHost;
-  readonly dataHost: AppStoreBuiltinHost | undefined;
-  attachDataHost(host: AgendaNativeHost): AppStoreBuiltinHost;
-  readonly documentsHost: AppStoreBuiltinHost | undefined;
-  attachDocumentsHost(host: AgendaNativeHost): AppStoreBuiltinHost;
-  readonly filesHost: AppStoreBuiltinHost | undefined;
-  attachFilesHost(host: AgendaNativeHost): AppStoreBuiltinHost;
   readonly externalStore: ExternalPublicationStore;
   readonly externalPublication: ExternalPublicationService | undefined;
   attachExternalPublication(
@@ -122,6 +124,22 @@ export function appStoreRegistration(
       ...('sqlite' in options ? { inject: ['sqliteDatabase'] } : {}),
       provide: ['appStore'],
       async apply(ctx) {
+        const applicationCatalog =
+          'sqlite' in options
+            ? await SqliteAppCatalog.open(ctx.sqliteDatabase)
+            : new PgAppCatalog(options.pool);
+        const applicationInstallations =
+          'sqlite' in options
+            ? await SqliteAppInstallations.open(ctx.sqliteDatabase, applicationCatalog)
+            : new PgAppInstallations(options.pool, applicationCatalog);
+        const applications = new ApplicationService(
+          applicationCatalog,
+          builtInApplicationPackages(),
+          applicationInstallations,
+          'sqlite' in options
+            ? await SqliteApplicationPackages.open(ctx.sqliteDatabase)
+            : new PgApplicationPackages(options.pool)
+        );
         const catalog =
           'sqlite' in options
             ? await SqliteAppStoreCatalog.open(ctx.sqliteDatabase)
@@ -153,36 +171,28 @@ export function appStoreRegistration(
         let sessionsHost: AppStoreBuiltinHost | undefined;
         let projectsHost: AppStoreBuiltinHost | undefined;
         let directoryHost: AppStoreBuiltinHost | undefined;
-        let dataHost: AppStoreBuiltinHost | undefined;
-        let documentsHost: AppStoreBuiltinHost | undefined;
-        let filesHost: AppStoreBuiltinHost | undefined;
         let notificationsHost: AppStoreBuiltinHost | undefined;
         const hosts = () =>
           [
             agendaHost,
             todosHost,
             notificationsHost,
-            filesHost,
-            documentsHost,
             meetingHost,
             sessionsHost,
             projectsHost,
             directoryHost,
-            dataHost,
             whiteboardHost
           ].filter((host): host is AppStoreBuiltinHost => !!host);
         ctx.effect(() => async () => {
           disposed = true;
+          await applications.dispose();
           await agendaHost?.dispose();
           await todosHost?.dispose();
           await notificationsHost?.dispose();
-          await filesHost?.dispose();
-          await documentsHost?.dispose();
           await meetingHost?.dispose();
           await sessionsHost?.dispose();
           await projectsHost?.dispose();
           await directoryHost?.dispose();
-          await dataHost?.dispose();
           await agentHost?.dispose();
           await skillHost?.dispose();
           await feishuHost?.dispose();
@@ -443,6 +453,7 @@ export function appStoreRegistration(
         });
         // Publication sources share the existing catalog; runtime preparation remains a separate gate.
         const services: AppStoreServices = {
+          applications,
           catalog,
           installations,
           management,
@@ -574,9 +585,6 @@ export function appStoreRegistration(
             sessionsHost.start();
             return sessionsHost;
           },
-          get documentsHost() {
-            return documentsHost;
-          },
           get projectsHost() {
             return projectsHost;
           },
@@ -606,48 +614,6 @@ export function appStoreRegistration(
             );
             directoryHost.start();
             return directoryHost;
-          },
-          get dataHost() {
-            return dataHost;
-          },
-          attachDataHost(host) {
-            if (disposed || dataHost) throw new AppStoreError('app_store_unavailable');
-            dataHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              dataHostDefinition
-            );
-            dataHost.start();
-            return dataHost;
-          },
-          attachDocumentsHost(host) {
-            if (disposed || documentsHost) throw new AppStoreError('app_store_unavailable');
-            documentsHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              documentsHostDefinition
-            );
-            documentsHost.start();
-            return documentsHost;
-          },
-          get filesHost() {
-            return filesHost;
-          },
-          attachFilesHost(host) {
-            if (disposed || filesHost) throw new AppStoreError('app_store_unavailable');
-            filesHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              filesHostDefinition
-            );
-            filesHost.start();
-            return filesHost;
           },
           externalStore,
           get externalPublication() {

@@ -16,8 +16,13 @@ import {
 } from '../apps/api/src/local-data-history-source.js';
 import type { SessionMaintenanceSourceRequest } from '@keeco/execution-plane';
 import { evidenceFixture } from './fixtures/session-evidence.js';
+import type { DataSourceOperationResolver } from '../apps/api/src/local-data-model-sources.js';
 
-async function world(native = false) {
+async function world(
+  native = false,
+  capability = 'data.read',
+  resolveOperation?: DataSourceOperationResolver<RunRecord>
+) {
   const f = await evidenceFixture();
   bindPrincipal(f.run, {
     ...f.run.input.principal!,
@@ -38,7 +43,7 @@ async function world(native = false) {
   const value = { version: source, text: 'Original protected Data' };
   const receipt = {
     callId: f.trace.callId,
-    tool: 'data.read',
+    tool: capability,
     arguments: {
       content: JSON.stringify(args),
       encoding: native ? 'stored-json' : 'recorded-json'
@@ -47,7 +52,7 @@ async function world(native = false) {
   } satisfies RunToolEvidence;
   const trace = {
     ...f.trace,
-    tool: 'data.read',
+    tool: capability,
     invocation: { id: receipt.callId, name: receipt.tool, arguments: receipt.arguments!.content },
     result: native
       ? { isError: false, value, content: [{ type: 'text', text: JSON.stringify(value) }] }
@@ -59,7 +64,7 @@ async function world(native = false) {
   await f.store.foldItemEvent(f.scope, 'session', {
     ...f.fold,
     throughSeq: 1,
-    payload: { ...f.fold.payload, tool: 'data.read' }
+    payload: { ...f.fold.payload, tool: capability }
   });
   const sourceRun = {
     ...structuredClone(f.run),
@@ -67,9 +72,7 @@ async function world(native = false) {
     status: 'succeeded' as RunRecord['status'],
     binding: {
       ...structuredClone(f.run.binding!),
-      tools: [
-        { capability: 'data.read', capabilityVersion: '1', plugin: null, operations: ['data.read'] }
-      ]
+      tools: [{ capability, capabilityVersion: '1', plugin: null, operations: ['data.read'] }]
     }
   };
   const runs = {
@@ -79,7 +82,11 @@ async function world(native = false) {
     )
   };
   const consume = vi.fn<DataHistorySourceConsumer>(async () => {});
-  const authorize = createDataHistorySourceAuthorizer({ runs, consume });
+  const authorize = createDataHistorySourceAuthorizer({
+    runs,
+    consume,
+    ...(resolveOperation ? { resolveOperation } : {})
+  });
   const reader = new SessionEvidenceReader({
     store: f.store,
     messages: f.messages,
@@ -110,8 +117,12 @@ function bindPrincipal(run: RunRecord, principal: ExecutionPrincipal) {
   run.binding = { ...run.binding!, principal: structuredClone(principal) };
 }
 
-async function continuationWorld(native = false) {
-  const w = await world(native);
+async function continuationWorld(
+  native = false,
+  capability = 'data.read',
+  resolveOperation?: DataSourceOperationResolver<RunRecord>
+) {
+  const w = await world(native, capability, resolveOperation);
   const principal: ExecutionPrincipal = {
     ...w.sourceRun.input.principal!,
     source: 'trusted-local',
@@ -127,8 +138,12 @@ async function continuationWorld(native = false) {
   return w;
 }
 
-async function maintenanceWorld(native = false) {
-  const w = await continuationWorld(native);
+async function maintenanceWorld(
+  native = false,
+  capability = 'data.read',
+  resolveOperation?: DataSourceOperationResolver<RunRecord>
+) {
+  const w = await continuationWorld(native, capability, resolveOperation);
   const request: SessionMaintenanceSourceRequest = {
     purpose: 'session-compaction',
     principal: structuredClone(w.run.input.principal!),
@@ -138,7 +153,11 @@ async function maintenanceWorld(native = false) {
     sections: structuredClone(w.run.input.sessionContext!.sections)
   };
   const consume = vi.fn<DataMaintenanceSourceConsumer>(async () => {});
-  const authorize = createDataMaintenanceSourceAuthorizer({ runs: w.runs, consume });
+  const authorize = createDataMaintenanceSourceAuthorizer({
+    runs: w.runs,
+    consume,
+    ...(resolveOperation ? { resolveOperation } : {})
+  });
   const reader = new SessionEvidenceReader({
     store: w.store,
     messages: w.messages,
@@ -499,3 +518,50 @@ it('does not treat original Run status changes as new source authority', async (
   });
   expect(await w.read()).toEqual([w.entry]);
 });
+
+it.each(['history', 'maintenance'] as const)(
+  'keeps canonical App receipt identity during %s business source validation',
+  async (kind) => {
+    const capability = `app.${newEntityId()}`;
+    const resolveOperation = vi.fn(async () => 'data.read' as const);
+    const w =
+      kind === 'history'
+        ? await world(true, capability, resolveOperation)
+        : await maintenanceWorld(true, capability, resolveOperation);
+    await w.read();
+    expect(resolveOperation).toHaveBeenCalledWith(w.sourceRun, capability);
+    const [context, material] = w.consume.mock.calls[0]!;
+    expect(context.sourceRun.id).toBe(w.sourceRun.id);
+    expect(material.tool).toBe('data.read');
+    expect(material.receipt.tool).toBe(capability);
+    expect(material.receipt.callId).toBe(w.receipt.callId);
+  }
+);
+
+it.each(['history', 'maintenance'] as const)(
+  'refuses canonical %s without its application source resolver',
+  async (kind) => {
+    const capability = `app.${newEntityId()}`;
+    const w =
+      kind === 'history' ? await world(true, capability) : await maintenanceWorld(true, capability);
+    await expect(w.read()).rejects.toThrow('data_application_source_resolver_required');
+    expect(w.consume).not.toHaveBeenCalled();
+  }
+);
+
+it.each(['history', 'maintenance'] as const)(
+  'rechecks canonical %s operation after the source owner awaits',
+  async (kind) => {
+    const capability = `app.${newEntityId()}`;
+    let active = true;
+    const resolveOperation = async () => (active ? ('data.read' as const) : null);
+    const w =
+      kind === 'history'
+        ? await world(true, capability, resolveOperation)
+        : await maintenanceWorld(true, capability, resolveOperation);
+    w.consume.mockImplementation(async () => {
+      active = false;
+    });
+    await expect(w.read()).rejects.toThrow('data_history_source_changed');
+  }
+);

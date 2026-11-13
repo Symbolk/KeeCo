@@ -558,6 +558,32 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     db.exec(`UPDATE capability_task_delegations SET scope='{"kind":"resources","contextIds":[]}'`);
     expect(await allows()).toBe(false);
   });
+
+  it('offers one theme-preview task without covering document rendering or template saves', async () => {
+    const first = await permissions.offer(root, 'office.render', {
+      arguments: { theme: 'briefing', title: 'Preview' }
+    });
+    const second = await permissions.offer(root, 'office.render', {
+      arguments: { theme: 'studio', title: 'Another preview' }
+    });
+    expect(first?.taskScope?.title).toBe('浏览 Office 主题');
+    expect(first?.canRemember).toBe(false);
+    expect(scopeCovers(first!.scope, second!.scope)).toBe(true);
+    const document = await permissions.offer(root, 'office.render', { arguments: { documentId } });
+    expect(scopeCovers(first!.scope, document!.scope)).toBe(false);
+    const malformed = await permissions.offer(root, 'office.render', {
+      arguments: { theme: 'studio', title: 'Preview', documentId }
+    });
+    expect(scopeCovers(first!.scope, malformed!.scope)).toBe(false);
+    mandatory = true;
+    expect(
+      (
+        await permissions.offer(root, 'office.render', {
+          arguments: { theme: 'studio', title: 'Preview' }
+        })
+      )?.taskScope
+    ).toBeUndefined();
+  });
   it('revocation blocks the original creation even with independent account capability access', async () => {
     accountAllowed = true;
     const args = { arguments: format === 'pdf' ? { attachmentId } : { format } };
@@ -693,6 +719,33 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       (await evidence.list(owner, 'builtin:assistant'))[0]!.scope.officeTask!.revokedAt
     ).toBeTruthy();
     expect(await allows()).toBe(false);
+  });
+  it('recovers the document grant only through host-sealed human retry evidence', async () => {
+    root.status = 'failed';
+    const next = structuredClone(root);
+    next.id = newEntityId();
+    next.status = 'running';
+    next.input.sessionContext = {
+      ...root.input.sessionContext!,
+      continuationRunId: root.id,
+      answeringInputSeq: 2
+    };
+    runs.set(next.id, next);
+    expect(await allows(next)).toBe(false);
+    db.prepare('INSERT INTO session_inputs VALUES(?,?,?,?,?,?,?,?)').run(
+      newEntityId(),
+      root.input.sessionContext!.sessionId,
+      root.tenantId,
+      'human',
+      root.input.principal!.subject.id,
+      JSON.stringify({ text: 'continue' }),
+      JSON.stringify({ continuationRunId: root.id, recoveryRunId: root.id }),
+      JSON.stringify({ claimedByRun: next.id })
+    );
+    expect(await allows(next)).toBe(true);
+    expect(await allows(next, newEntityId())).toBe(false);
+    db.exec("UPDATE session_inputs SET authority_ceiling='{}'");
+    expect(await allows(next)).toBe(false);
   });
   it('merges delegation and operation confirmation while strict mode still asks', async () => {
     const policy = createRunToolApprovalPolicy(

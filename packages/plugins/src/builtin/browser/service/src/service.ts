@@ -943,6 +943,33 @@ export class BrowserUseService {
     };
   }
 
+  /** Original App invocation and same-session association are attested by the
+   * desktop composition before this port is used. No raw Page is returned. */
+  async applicationResourceAdmission(input: {
+    subjectId: string;
+    resourceId: string;
+    readOnly?: boolean;
+  }) {
+    const initial = await this.requireLease(input.resourceId, { input: !input.readOnly });
+    if ('error' in initial) throw new Error(initial.error.code);
+    const assertCurrent = async () => {
+      const guarded = await this.resourceUseGuard(input);
+      if ('refused' in guarded) throw new Error(guarded.refused.code);
+      const current = await this.requireLease(input.resourceId, { input: !input.readOnly });
+      if ('error' in current) throw new Error(current.error.code);
+      if (
+        current.leaseId !== initial.leaseId ||
+        current.fence !== initial.fence ||
+        current.binding.activationId !== initial.binding.activationId ||
+        current.binding.generation !== initial.binding.generation ||
+        current.binding.providerId !== initial.binding.providerId
+      )
+        throw new Error('authorization_revoked');
+    };
+    await assertCurrent();
+    return { binding: initial.binding, assertCurrent };
+  }
+
   private async requireLease(
     resourceId: string,
     options?: { readonly input?: boolean }

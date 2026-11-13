@@ -143,6 +143,35 @@ function privateAddress(address: string): boolean {
     (a === 100 && b >= 64 && b <= 127)
   );
 }
+/** Address inspection only: no HTTP request, credentials, MCP connection or tool call. */
+export async function inspectMcpHttpEndpoint(endpoint: string) {
+  const url = new URL(endpoint);
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash)
+    throw new McpBoundaryError('invalid_endpoint');
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const addresses = [
+      ...new Set(
+        isIP(hostname)
+          ? [hostname]
+          : await Promise.race([
+              lookup(hostname, { all: true }).then((rows) => rows.map((row) => row.address)),
+              new Promise<never>((_resolve, reject) => {
+                timer = setTimeout(() => reject(new McpBoundaryError('invalid_endpoint')), 5000);
+                timer.unref();
+              })
+            ])
+      )
+    ];
+    if (!addresses.length || addresses.length > 64 || addresses.some((address) => !isIP(address)))
+      throw new McpBoundaryError('invalid_endpoint');
+    return { url: url.href, addresses, privateNetwork: addresses.some(privateAddress) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /** DNS checked then socket pinned to the verified address, preventing lookup/use rebinding. */
 export class McpPinnedHttp {
   readonly fetch: FetchLike;
@@ -194,6 +223,8 @@ export class McpPinnedHttp {
       headers.set('host', url.host);
       const body = req.body ? new Uint8Array(await req.arrayBuffer()) : undefined;
       if (body && body.length > limits.maxFrameBytes) throw new McpBoundaryError('frame_limit');
+      // The complete bounded body is already buffered. Match fetch's fixed-length
+      // framing; some remote MCP gateways reset chunked JSON POST requests.
       if (body) {
         headers.delete('transfer-encoding');
         headers.set('content-length', String(body.byteLength));

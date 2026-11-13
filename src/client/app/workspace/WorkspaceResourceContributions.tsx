@@ -1,12 +1,11 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { lazy, Suspense, type ComponentType } from 'react';
-import { TerminalSquare, Workflow } from 'lucide-react';
+import { TerminalSquare } from 'lucide-react';
 import type { TerminalTarget } from '@keeco/contracts';
 import type { WorkspaceResourceTab } from './workspaceResourceRegistry';
 import { TerminalLauncher } from './terminal/TerminalLauncher';
 // Trusted built-in contribution; lazy renderer keeps terminal code out of initial UI loading.
 const TerminalPanel = lazy(() => import('./terminal/TerminalPanel'));
-const BusinessWorkflowPanel = lazy(() => import('../session/BusinessWorkflowPanel'));
 const contributions: {
   id: string;
   Icon: typeof TerminalSquare;
@@ -16,10 +15,7 @@ const contributions: {
     onTitle: (title: string) => void;
     onAsk?: (text: string) => void;
   }>;
-}[] = [
-  { id: 'terminal', Icon: TerminalSquare, Launcher: TerminalLauncher, View: TerminalPanel },
-  { id: 'business-workflow', Icon: Workflow, View: BusinessWorkflowPanel }
-];
+}[] = [{ id: 'terminal', Icon: TerminalSquare, Launcher: TerminalLauncher, View: TerminalPanel }];
 export function workspaceResourceContribution(id: string) {
   return contributions.find((item) => item.id === id);
 }

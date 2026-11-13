@@ -1,8 +1,9 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { Button } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
-import { Settings, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAuth } from '@keeco/shared/auth';
@@ -61,7 +62,7 @@ export function WorkspaceMobileNav({
                 else navigate(href);
               }}
             >
-              <Icon size={22} aria-hidden />
+              <Icon size={24} aria-hidden />
               <span>{label}</span>
             </Link>
           ))}
@@ -91,7 +92,7 @@ export function WorkspaceMobileNav({
             onClick={guardLink}
             aria-label={interfaceCopy('设置')}
           >
-            <Settings size={23} aria-hidden />
+            <spectrumIcons.settings size={24} aria-hidden />
           </Link>
         ) : (
           <Button

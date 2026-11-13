@@ -1,0 +1,37 @@
+schemaVersion: 1
+key: example.knowledge
+version: 1.0.0
+kind: external
+meta:
+  name: 知识库示例
+  summary: 通过用户配置的 MCP 服务查询资料
+  publisher: { name: Example }
+  tags: []
+  categories: [creation]
+components:
+  - key: knowledge
+    driver: mcp
+    connection: knowledge-service
+capabilities:
+  - key: knowledge-tools
+    kind: discovery
+    component: knowledge
+    exports: { mode: allowlist, names: [search] }
+entrypoints:
+  - key: use
+    action: use-in-session
+    title: 在会话中使用
+    capabilityKeys: [knowledge-tools]
+requirements:
+  hosts: [desktop, web]
+  connections:
+    - key: knowledge-service
+      adapter: mcp
+      required: true
+      configurationSchema:
+        type: object
+        additionalProperties: false
+  configurationSchema: { type: object, additionalProperties: false }
+# Dynamic exports require policy mapping at discovery; an empty declaration is not a grant.
+permissions: []
+dependencies: []

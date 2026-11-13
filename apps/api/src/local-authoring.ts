@@ -455,7 +455,7 @@ export async function openLocalAuthoring(options: {
           catalog: (actor) => host.catalog(actor),
           ...(options.creation ? { creation: options.creation } : {})
         },
-        ['skill-creator', 'agent-creator', 'business-system']
+        ['skill-creator', 'agent-creator']
       ),
       ...createOptimizationNativeTools(optimization, ['skill-optimize', 'agent-optimize'])
     ],

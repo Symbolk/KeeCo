@@ -184,7 +184,7 @@ it('rejects unauthenticated, foreign-origin and management requests', async () =
     (await w.get('/api/self/v1/asr-preference', { ...w.headers(), origin: 'https://foreign.test' }))
       .statusCode
   ).toBe(403);
-  expect((await w.get('/api/center/v1/settings/asr')).statusCode).toBe(404);
+  expect((await w.get('/api/center/v1/settings/asr')).statusCode).toBe(403);
   expect((await w.post({ mode: 'stream', provider: 42 })).statusCode).toBe(400);
   expect(
     (await w.post({ mode: 'stream', providerConfig: { apiKey: { configured: true } } })).statusCode

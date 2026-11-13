@@ -9,6 +9,66 @@ import { createPool, migrate, databaseStatus } from '@keeco/storage';
 
 const filename = resolve('.local/test-database.yaml');
 it.skipIf(!existsSync(filename))(
+  'real PostgreSQL: a blocked migration does not block another installation schema',
+  async () => {
+    const config = await loadConfig(filename);
+    if (!config.database) throw new Error('Integration database is not configured');
+    const suffix = randomBytes(5).toString('hex');
+    const schemas = [`migration_blocked_${suffix}`, `migration_other_${suffix}`];
+    const pools = schemas.map((schema) => createPool({ ...config.database!, schema }, () => {}));
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-migration-isolation-'));
+    const control = await pools[1]!.connect();
+    const gate = randomBytes(4).readUInt32BE() & 0x7fffffff;
+    let pending: Promise<string[]> | undefined;
+    let settled = false;
+    try {
+      await writeFile(
+        join(directory, '0001_probe.sql'),
+        `SELECT CASE WHEN current_schema() = '${schemas[0]}' THEN pg_advisory_xact_lock(7312, ${gate}) END;
+         CREATE TABLE migration_probe (id integer PRIMARY KEY);`
+      );
+      await control.query('SELECT pg_advisory_lock(7312, $1)', [gate]);
+      pending = migrate(pools[0]!, directory, schemas[0]!);
+      void pending.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        }
+      );
+      await expect
+        .poll(
+          async () =>
+            (
+              await control.query(
+                "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=7312 AND objid=$1 AND NOT granted",
+                [gate]
+              )
+            ).rowCount
+        )
+        .toBe(1);
+      expect(await migrate(pools[1]!, directory, schemas[1]!)).toEqual(['0001_probe.sql']);
+      expect(settled).toBe(false);
+      await control.query('SELECT pg_advisory_unlock(7312, $1)', [gate]);
+      expect(await pending).toEqual(['0001_probe.sql']);
+    } finally {
+      await control.query('SELECT pg_advisory_unlock(7312, $1)', [gate]);
+      control.release();
+      await pending?.catch(() => {});
+      for (const [index, pool] of pools.entries()) {
+        try {
+          await pool.query(`DROP SCHEMA IF EXISTS "${schemas[index]}" CASCADE`);
+        } finally {
+          await pool.end();
+        }
+      }
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+);
+
+it.skipIf(!existsSync(filename))(
   'real PostgreSQL: readiness requires the complete release manifest and Session authority',
   async () => {
     const config = await loadConfig(filename);

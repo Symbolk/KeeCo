@@ -225,7 +225,7 @@ describe('office HTTP plugin-tool invoker', () => {
       method: 'POST',
       url: `${OFFICE}/tools/create`,
       headers: { ...AUTHED, 'idempotency-key': 'create-http-1' },
-      payload: { input: { title: 'HTTP deck', theme: 'business' } }
+      payload: { input: { title: 'HTTP deck', format: 'pptx', theme: 'business' } }
     });
     expect(created.statusCode).toBe(200);
     const createdBody = created.json() as {
@@ -351,7 +351,7 @@ describe('office HTTP plugin-tool invoker', () => {
       method: 'POST',
       url: `${OFFICE}/tools/create`,
       headers: { ...AUTHED, 'idempotency-key': 'create-export-word-http' },
-      payload: { input: { title: 'HTTP Word Export', format: 'docx', theme: 'report' } }
+      payload: { input: { title: 'HTTP Word Export', format: 'docx', theme: 'briefing' } }
     });
     expect(created.statusCode).toBe(200);
     const documentId = (created.json() as { documentId: string }).documentId;
@@ -392,7 +392,7 @@ describe('office HTTP plugin-tool invoker', () => {
       method: 'POST',
       url: `${OFFICE}/tools/create`,
       headers: { ...AUTHED, 'idempotency-key': 'create-preview-1' },
-      payload: { input: { title: 'Preview deck', theme: 'business' } }
+      payload: { input: { title: 'Preview deck', format: 'pptx', theme: 'business' } }
     });
     expect(created.statusCode).toBe(200);
     const documentId = (created.json() as { documentId: string }).documentId;

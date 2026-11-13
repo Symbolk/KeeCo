@@ -22,16 +22,29 @@ export type OfficeNativeAuthorizer = (
   args: Record<string, unknown>,
   native: NativeToolDispatchReference | undefined
 ) => Promise<Extract<ApplicationInvocation, { kind: 'agent' }>>;
-export function officeBuiltinTools(
-  host: OfficeInvocationPort,
-  authorize?: OfficeNativeAuthorizer
-): BuiltinToolContribution[] {
+const officeDefinitions = new WeakMap<
+  OfficeInvocationPort,
+  ReturnType<typeof buildOfficeToolDefinitions>
+>();
+export function officeToolDefinitions(host: OfficeInvocationPort) {
+  let definitions = officeDefinitions.get(host);
+  if (!definitions) {
+    definitions = buildOfficeToolDefinitions(host);
+    officeDefinitions.set(host, definitions);
+  }
+  return definitions;
+}
+function buildOfficeToolDefinitions(host: OfficeInvocationPort) {
   const definition = createOfficePluginExecutorForHost(host).executor;
   if (!definition.inputSchema) throw new Error('office_input_schema_unavailable');
   const argumentSchema = (definition.inputSchema.properties as Record<string, unknown>)
     .arguments as Record<string, unknown>;
   return OFFICE_TOOLS.map((tool) => ({
     id: `office.${tool.name}`,
+    operation: tool.name,
+    // Publication includes governed model review; the MCP envelope must outlive
+    // the service's bounded five-minute window and its receipt settlement.
+    ...(tool.name === 'export' ? { executionTimeoutMs: 330_000 } : {}),
     description: `${tool.description} ${OFFICE_REPLY_GUIDANCE}`,
     schema: z
       .object({
@@ -54,20 +67,30 @@ export function officeBuiltinTools(
           })
       })
       .strict(),
-    sideEffect: tool.mutation ? 'idempotent' : 'none',
+    sideEffect: tool.mutation ? ('idempotent' as const) : ('none' as const)
+  }));
+}
+
+export function officeBuiltinTools(
+  host: OfficeInvocationPort,
+  authorize?: OfficeNativeAuthorizer
+): BuiltinToolContribution[] {
+  return officeToolDefinitions(host).map((tool) => ({
+    ...tool,
     async run(input, run, signal, dispatch) {
       const context = sessionToolContext(run, dispatch);
       signal?.throwIfAborted();
       const applicationArguments = { arguments: input.arguments };
       const application = await authorize?.(
         run,
-        `office.${tool.name}`,
+        `office.${tool.operation}`,
         applicationArguments,
         dispatch?.native
       );
-      const key = tool.mutation
-        ? `office-${documentDigest(Buffer.from(`${run.id}\0${context.callId}`)).slice(0, 40)}`
-        : '';
+      const key =
+        tool.sideEffect !== 'none'
+          ? `office-${documentDigest(Buffer.from(`${run.id}\0${context.callId}`)).slice(0, 40)}`
+          : '';
       const result = await host.invokeWithContext(
         {
           actor: { tenantId: context.scope.tenantId, userId: context.actor.id },
@@ -78,7 +101,7 @@ export function officeBuiltinTools(
           turnId: run.id,
           ...(signal ? { signal } : {})
         },
-        tool.name,
+        tool.operation,
         JSON.stringify(input.arguments),
         key
       );

@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=../../../contracts/schemas/app.schema.json
+schemaVersion: 1
+key: keeco.notifications
+version: 1.0.0
+kind: builtin
+meta:
+  name: 通知
+  summary: 查看通知并管理已读状态。
+  tags: []
+  categories:
+    - collaboration
+  publisher:
+    name: KeeCo
+components:
+  - key: main
+    driver: host
+    service: keeco.notifications
+capabilities:
+  - key: list
+    title: 查看通知
+    description: 通知：查看通知（list）
+    implementation:
+      component: main
+      export: list
+    permissionKeys:
+      - notifications.read
+    kind: resource
+  - key: markRead
+    title: 标记通知已读
+    description: 通知：标记通知已读（markRead）
+    implementation:
+      component: main
+      export: markRead
+    permissionKeys:
+      - notifications.markRead
+    kind: action
+entrypoints:
+  - key: open
+    title: 打开
+    action: open
+    view:
+      component: main
+      export: view
+  - key: session
+    title: 在会话中使用
+    action: use-in-session
+    capabilityKeys:
+      - list
+      - markRead
+  - key: settings
+    title: 设置
+    action: configure
+    target:
+      kind: application
+requirements:
+  hosts:
+    - desktop
+    - mobile
+  connections: []
+  configurationSchema:
+    type: object
+    additionalProperties: false
+permissions:
+  - key: notifications.read
+    operation: notifications.read
+    resourceType: notifications
+    required: false
+    reason: 查看通知所需的资源访问权限
+  - key: notifications.markRead
+    operation: notifications.markRead
+    resourceType: notifications
+    required: false
+    reason: 标记通知已读所需的资源访问权限
+dependencies: []

@@ -2,7 +2,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ContentState } from './ContentState';
 import { Button } from './Controls';
 import { RefreshCw } from 'lucide-react';
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Fragment, Component, type ErrorInfo, type ReactNode } from 'react';
 import { reportFrontendError } from '../../shared/telemetry/rum';
 
 interface PageErrorBoundaryProps {
@@ -68,20 +68,7 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
   render(): ReactNode {
     const { error, retryKey } = this.state;
     if (!error) {
-      // `display: contents` makes this wrapper vanish from the box tree so its
-      // child participates directly in the parent's layout. Several layouts
-      // (e.g. the employee shell) rely on a `height: 100%` chain flowing from
-      // `.app-site-content` down through the page root to an inner
-      // scroll region (`.market-main`, `.core-module-main`, ...). A plain
-      // block wrapper would break that chain — its `height: auto` would
-      // collapse the percentage resolution and silently disable scrolling.
-      // `contents` keeps the key-based remount behavior while staying
-      // transparent to layout.
-      return (
-        <div key={retryKey} style={{ display: 'contents' }}>
-          {this.props.children}
-        </div>
-      );
+      return <Fragment key={retryKey}>{this.props.children}</Fragment>;
     }
     const subtitle = this.props.pageLabel
       ? interfaceCopy('{{v0}} 发生异常。请重试，或联系管理员查看服务状态。', {

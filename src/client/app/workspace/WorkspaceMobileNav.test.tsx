@@ -82,10 +82,10 @@ it('keeps native navigation aligned with the shared application groups', () => {
   show();
   expect(screen.getByRole('link', { name: '会话' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['资料', '能力', '自动化', '授权']) {
+  for (const name of ['资料', '能力', '自动化']) {
     expect(screen.getAllByRole('link', { name })).toHaveLength(1);
   }
-  for (const name of ['应用商店', '考拉']) {
+  for (const name of ['应用商店', '考拉', '授权']) {
     expect(screen.queryByRole('link', { name })).toBeNull();
   }
 });
@@ -113,15 +113,15 @@ it('honors a refused draft guard', () => {
 });
 it('opens the requested destination when no matching surface is retained', () => {
   show();
-  fireEvent.click(screen.getByRole('link', { name: '授权' }));
+  fireEvent.click(screen.getByRole('link', { name: '自动化' }));
   expect(state.activate).not.toHaveBeenCalled();
-  expect(screen.getByLabelText('地址').textContent).toBe('/authorizations');
+  expect(screen.getByLabelText('地址').textContent).toBe('/automations');
 });
 
 it('restores the matching plugin surface through the host', () => {
   show();
   fireEvent.click(screen.getByRole('link', { name: '能力' }));
-  expect(state.activate).toHaveBeenCalledWith('market', '/market');
+  expect(state.activate).toHaveBeenCalledWith('market', '/market/protocols');
 });
 it('opens settings directly and gives guests the real login action', () => {
   show();

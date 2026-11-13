@@ -237,7 +237,15 @@ describe('US06 item projection (semantic rows, idempotent fold, rebuild)', () =>
     await c.projection.advance(scope, sessionId);
 
     const items = await itemsOf(c, sessionId);
-    const userItems = items.filter((item) => item.kind === 'user_message');
+    // Storage pages follow the update cursor. Conversation position follows
+    // firstSeq even when the first input receives a later delivery receipt.
+    const userItems = items
+      .filter((item) => item.kind === 'user_message')
+      .sort(
+        (a, b) =>
+          Number((a.payload as { firstSeq: string }).firstSeq) -
+          Number((b.payload as { firstSeq: string }).firstSeq)
+      );
     // Aggregate-by-item, not per-event: two inputs → two user_message rows.
     expect(userItems).toHaveLength(2);
     expect(userItems.map((item) => (item.payload as { inputSeq?: number }).inputSeq)).toEqual([
@@ -998,4 +1006,30 @@ it('projects goal wake provenance from the event actor rather than its text', as
   expect(
     items.find((item) => item.itemId === `input:${first.inputId}`)?.payload
   ).not.toHaveProperty('origin', 'goal-continuation');
+});
+
+it('retains the original human brief after a failed writing Run for a continue request', async () => {
+  const c = ctx();
+  const first = await submit(c, '用请示模板，预算5000元，文号办字〔2026〕12号，完成填写后导出。');
+  if (!first.ok) throw new Error('submit failed');
+  c.core.runs.observe('run-1', 'failed');
+  await c.runProjection.projectRunSettlement(
+    scope,
+    first.sessionId,
+    {
+      runId: 'run-1',
+      runRole: 'root',
+      status: 'failed',
+      failure: { code: 'timeout', message: 'provider timeout' }
+    },
+    new Date()
+  );
+  const original = await c.admission.getInput(scope, first.sessionId, first.inputId);
+  expect(original?.status).toBe('failed');
+  await submit(c, '继续完成同一个文档', first.sessionId);
+  await c.projection.advance(scope, first.sessionId);
+  const context = await c.context.buildSnapshot(scope, first.sessionId, { beforeInputSeq: 2 });
+  expect(context.sections.find((section) => section.inputId === first.inputId)?.text).toContain(
+    '预算5000元，文号办字〔2026〕12号'
+  );
 });

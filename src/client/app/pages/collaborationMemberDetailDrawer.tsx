@@ -1,3 +1,4 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { IconButton } from '@keeco/components/basic';
@@ -362,7 +363,7 @@ export function CollaborationMemberDetailDrawer({
                             item={{
                               title: item.title,
                               description: item.summary || '暂无成果摘要',
-                              icon: <FileText size={20} aria-hidden />,
+                              icon: <spectrumIcons.document size={24} aria-hidden />,
                               source: REFERENCE_KIND_LABELS[item.kind],
                               tags: ['成果']
                             }}

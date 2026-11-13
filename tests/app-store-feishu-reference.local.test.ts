@@ -328,7 +328,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     const builtin = (await get('/api/v1/app-store/items?category=builtin-app')).json();
     const agendaId = builtin.find((entry: { item: { name: string } }) => entry.item.name === '日程')
       .item.id;
-    const policy = `/api/v1/app-store/items/${agendaId}/permissions`;
+    const policy = `/api/v1/applications/${agendaId}/permissions`;
     const mode = async (value: 'allow' | 'deny') => {
       const capability = (await get(policy))
         .json()

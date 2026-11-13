@@ -30,6 +30,74 @@ function setup() {
   return { accountId, store, provider, directory, principal, launch, input };
 }
 describe('explicit human resource launch', () => {
+  it('associates only an authorized session and rechecks after opening', async () => {
+    const f = setup(),
+      sessionId = newEntityId();
+    const assertSession = vi.fn(async () => {});
+    const launch = createHumanInteractionLauncher({ ...f.input, assertSession });
+    const resource = await launch(f.principal, {
+      kind: 'computer',
+      appRef: 'com.apple.calculator',
+      sessionId
+    });
+    expect(assertSession).toHaveBeenCalledTimes(2);
+    expect(
+      (await f.store.listSessionResources({ sessionId, ownerSubjectId: f.accountId })).map(
+        (row) => row.id
+      )
+    ).toEqual([resource.resourceId]);
+    expect(
+      await f.store.listSessionResources({ sessionId, ownerSubjectId: newEntityId() })
+    ).toEqual([]);
+  });
+  it('refuses unauthorized session association before allocating a resource', async () => {
+    const f = setup();
+    const launch = createHumanInteractionLauncher({
+      ...f.input,
+      assertSession: async () => {
+        throw Error('session denied');
+      }
+    });
+    await expect(
+      launch(f.principal, {
+        kind: 'computer',
+        appRef: 'com.apple.calculator',
+        sessionId: newEntityId()
+      })
+    ).rejects.toThrow('session denied');
+    expect(
+      await f.store.countResourcesByNode(f.input.computer.nodeId, [
+        'ready',
+        'active',
+        'provisioning'
+      ])
+    ).toBe(0);
+  });
+  it('closes the allocated resource when session authority changes during opening', async () => {
+    const f = setup();
+    let calls = 0;
+    const launch = createHumanInteractionLauncher({
+      ...f.input,
+      assertSession: async () => {
+        if (++calls > 1) throw Error('session revoked');
+      }
+    });
+    await expect(
+      launch(f.principal, {
+        kind: 'computer',
+        appRef: 'com.apple.calculator',
+        sessionId: newEntityId()
+      })
+    ).rejects.toThrow('session revoked');
+    expect(
+      await f.store.countResourcesByNode(f.input.computer.nodeId, [
+        'ready',
+        'active',
+        'provisioning'
+      ])
+    ).toBe(0);
+  });
+
   it('uses host owner authority locally and rejects cloud proofs or mismatched owner scope', async () => {
     const f = setup();
     const principal = {
@@ -169,4 +237,43 @@ describe('explicit human resource launch', () => {
       f.launch(f.principal as never, { kind: 'browser', url: 'https://example.com' })
     ).rejects.toMatchObject({ code: 'not_implemented' });
   });
+  it('reports a missing browser runtime separately from OS permissions', async () => {
+    const f = setup();
+    const caps = await f.provider.describe();
+    f.provider.describe = async () => ({
+      ...caps,
+      available: false,
+      permissionStates: [{ permission: 'screen_capture', state: 'not_applicable' }],
+      availabilityReason: '浏览器运行环境尚未安装'
+    });
+    const launch = createHumanInteractionLauncher({ ...f.input, browser: f.input.computer });
+    await expect(
+      launch(f.principal as never, { kind: 'browser', url: 'https://example.com' })
+    ).rejects.toThrow('浏览器运行环境尚未安装');
+    expect(f.provider.openCalls).toBe(0);
+  });
+});
+
+it('reports failed browser navigation without leaking a live resource and permits an explicit retry', async () => {
+  const f = setup();
+  const provider = Object.assign(f.provider, {
+    noteBinding: vi.fn(),
+    navigate: vi
+      .fn()
+      .mockRejectedValueOnce(new Error('page.goto: network failure'))
+      .mockResolvedValue(undefined)
+  });
+  const browser = { provider, nodeId: newEntityId(), maxLive: 1 };
+  const launch = createHumanInteractionLauncher({ ...f.input, browser });
+  const request = { kind: 'browser' as const, url: 'https://example.test' };
+  await expect(launch(f.principal, request)).rejects.toMatchObject({
+    code: 'view_not_negotiable',
+    message: '无法打开此网页，请检查网址、网络或访问权限后重试。'
+  });
+  expect(provider.closeCalls).toBe(1);
+  expect(await f.store.countResourcesByNode(browser.nodeId, ['ready', 'active'])).toBe(0);
+  expect(await f.store.listActiveLeases()).toHaveLength(0);
+  const resource = await launch(f.principal, request);
+  expect(resource.kind).toBe('browser');
+  expect(await f.store.countResourcesByNode(browser.nodeId, ['ready', 'active'])).toBe(1);
 });

@@ -27,6 +27,7 @@ import {
 describe('personal-local composition', () => {
   it('declares the local applications, identity authorities and service profile', () => {
     expect(personalLocalProfile.map((entry) => entry.id)).toEqual([
+      'keeco-tags',
       'keeco-data-chat',
       'keeco-personal-contacts',
       'keeco-automation',

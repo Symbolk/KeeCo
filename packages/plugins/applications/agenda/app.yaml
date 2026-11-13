@@ -1,0 +1,104 @@
+# yaml-language-server: $schema=../../../contracts/schemas/app.schema.json
+schemaVersion: 1
+key: keeco.agenda
+version: 1.0.0
+kind: builtin
+meta:
+  name: 日程
+  summary: 安排日程，查看和管理个人事件。
+  tags: []
+  categories:
+    - productivity
+  publisher:
+    name: KeeCo
+components:
+  - key: main
+    driver: host
+    service: keeco.agenda
+capabilities:
+  - key: snapshot
+    title: 查看日程
+    description: 日程：查看日程（snapshot）
+    implementation:
+      component: main
+      export: snapshot
+    permissionKeys:
+      - agenda.events.read
+    kind: resource
+  - key: createPersonalEvent
+    title: 创建日程
+    description: 日程：创建日程（createPersonalEvent）
+    implementation:
+      component: main
+      export: createPersonalEvent
+    permissionKeys:
+      - agenda.events.create
+    kind: action
+  - key: mutateEvent
+    title: 调整日程
+    description: 日程：调整日程（mutateEvent）
+    implementation:
+      component: main
+      export: mutateEvent
+    permissionKeys:
+      - agenda.events.update
+    kind: action
+  - key: dismiss
+    title: 移除日程
+    description: 日程：移除日程（dismiss）
+    implementation:
+      component: main
+      export: dismiss
+    permissionKeys:
+      - agenda.events.delete
+    kind: action
+entrypoints:
+  - key: open
+    title: 打开
+    action: open
+    view:
+      component: main
+      export: view
+  - key: session
+    title: 在会话中使用
+    action: use-in-session
+    capabilityKeys:
+      - snapshot
+      - createPersonalEvent
+      - mutateEvent
+      - dismiss
+  - key: settings
+    title: 设置
+    action: configure
+    target:
+      kind: application
+requirements:
+  hosts:
+    - desktop
+    - mobile
+  connections: []
+  configurationSchema:
+    type: object
+    additionalProperties: false
+permissions:
+  - key: agenda.events.read
+    operation: agenda.events.read
+    resourceType: agenda
+    required: false
+    reason: 查看日程所需的资源访问权限
+  - key: agenda.events.create
+    operation: agenda.events.create
+    resourceType: agenda
+    required: false
+    reason: 创建日程所需的资源访问权限
+  - key: agenda.events.update
+    operation: agenda.events.update
+    resourceType: agenda
+    required: false
+    reason: 调整日程所需的资源访问权限
+  - key: agenda.events.delete
+    operation: agenda.events.delete
+    resourceType: agenda
+    required: false
+    reason: 移除日程所需的资源访问权限
+dependencies: []

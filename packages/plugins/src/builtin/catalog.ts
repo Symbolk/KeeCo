@@ -1,5 +1,5 @@
 /**
- * Explicit, lazy inventory of the 154 baseline operations. The owning module
+ * Explicit, lazy inventory of the current baseline operations. The owning module
  * contains its handlers, business implementation and any private build units.
  * Package identities used by archived tasks are independent of source paths.
  */
@@ -11,7 +11,7 @@ export interface BuiltinModuleEntry {
   readonly module: string;
   /** Public entrypoint (`@keeco/plugins/builtin/<module>`). */
   readonly entrypoint: string;
-  /** Operations this module contributes to the 154-operation baseline. */
+  /** Operations this module contributes to the current baseline. */
   readonly operationCount: number;
   readonly status: BuiltinMigrationStatus;
   /** Current owner of the implementation (module path or historical source). */
@@ -244,7 +244,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'skills',
     entrypoint: '@keeco/plugins/builtin/skills',
-    operationCount: 37,
+    operationCount: 30,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/skills',
     capabilities: [
@@ -274,13 +274,6 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'skill_creator_revise',
       'skill_creator_test',
       'skill_creator_prepare_publication',
-      'business_system_catalog',
-      'business_system_create',
-      'business_system_read',
-      'business_system_record_requirements',
-      'business_system_revise',
-      'business_system_test',
-      'business_system_prepare_publication',
       'skill_optimize_catalog',
       'skill_optimize_read',
       'skill_optimize_record_requirements',
@@ -317,7 +310,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'browser',
     entrypoint: '@keeco/plugins/builtin/browser',
-    operationCount: 14,
+    operationCount: 10,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/browser',
     capabilities: [
@@ -330,11 +323,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'browser.files',
       'browser.upload',
       'browser.diagnostics',
-      'browser.close',
-      'business_web_validate',
-      'business_web_step',
-      'business_web_workflow',
-      'business_web_execute'
+      'browser.close'
     ],
     load: lazy(() => import('./browser/index.js'))
   },
@@ -401,7 +390,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 211;
+export const BUILTIN_OPERATION_BASELINE = 200;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

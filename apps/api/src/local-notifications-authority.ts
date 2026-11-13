@@ -1,4 +1,5 @@
-import type { AppStoreServices } from '@keeco/plugins/composition';
+import { applicationInvocationSource } from './application-invocation-source.js';
+import { ApplicationError, type ApplicationService } from '@keeco/app-store';
 import type { NotificationAdmission } from '@keeco/notifications';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
@@ -9,7 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 const failure = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode, notificationPublicMessage: message });
 export function localNotificationsAuthority(options: {
-  appStore: AppStoreServices;
+  applications: ApplicationService;
   authorization: Pick<AuthorizationPortService, 'authorize'>;
   owner(): Promise<{ ownerId: string; deviceId: string; tenantId: string; userId: string } | null>;
   policy<T>(ownerId: string, capability: string, action: () => Promise<T>): Promise<T>;
@@ -100,29 +101,44 @@ export function localNotificationsAuthority(options: {
           })
         );
         if (decision.effect !== 'allow') throw failure(403, '通知访问未获授权。');
-        const host = options.appStore.notificationsHost,
-          admitted = await checked(async () => host?.admitted()),
-          guard = options.appStore.installations.withUseCommitGuard;
-        if (!admitted || !guard) throw failure(409, '通知暂不可用，请在应用商店查看状态或重试。');
-        return (await checked(() =>
-          guard.call(
-            options.appStore.installations,
-            admitted.installation,
-            admitted.scope,
-            async () => {
-              if (!(await checked(async () => host?.admitted())))
-                throw failure(409, '通知状态已变更，请重试。');
-              return checked(() =>
-                options.policy(owner.ownerId, capability, () =>
-                  checked(() =>
-                    commit ? commit.call(invocation, () => checked(action)) : checked(action)
-                  )
-                )
-              );
-            }
+        const admitted = await checked(() =>
+          applicationInvocationSource(
+            options.applications,
+            { kind: 'local-owner', id: owner.ownerId },
+            'keeco.notifications',
+            capability,
+            expected.context?.application
           )
+        );
+        if (!admitted) throw failure(409, '通知暂不可用，请在应用商店查看状态或重试。');
+        return (await checked(() =>
+          options.applications.withUseCommitGuard(admitted, async () => {
+            const current = await checked(() =>
+              applicationInvocationSource(
+                options.applications,
+                { kind: 'local-owner', id: owner.ownerId },
+                'keeco.notifications',
+                capability,
+                expected.context?.application
+              )
+            );
+            if (current?.revision.id !== admitted.revision.id)
+              throw failure(409, '通知状态已变更，请重试。');
+            return checked(() =>
+              options.policy(owner.ownerId, capability, () =>
+                checked(() =>
+                  commit ? commit.call(invocation, () => checked(action)) : checked(action)
+                )
+              )
+            );
+          })
         )) as Awaited<ReturnType<typeof action>>;
       } catch (error) {
+        if (
+          error instanceof ApplicationError &&
+          ['app_conflict', 'app_unavailable', 'app_revoked'].includes(error.code)
+        )
+          throw failure(409, '通知状态已变更，请在应用商店查看状态后重试。');
         if (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed')
           throw failure(409, '通知状态或权限已变更，请重试。');
         throw error;

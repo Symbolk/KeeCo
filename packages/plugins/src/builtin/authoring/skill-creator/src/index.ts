@@ -9,13 +9,6 @@ import {
   type CreatorContribution
 } from '@keeco/creator-runtime';
 import { z } from 'zod';
-import {
-  businessSystemCapability,
-  businessSystemCommand,
-  businessSystemInput,
-  BUSINESS_SYSTEM_INSTRUCTION
-} from './business-system.js';
-
 export const skillCreatorInput = z.strictObject({
   benchmarkPlanId: z.string().uuid().optional(),
   authoringExecution: authoringExecutionSchema.optional(),
@@ -61,9 +54,7 @@ export function skillCreatorContribution(): CreatorContribution {
       digest: creatorDigest({
         version: '0.1.0',
         instruction: SKILL_CREATOR_INSTRUCTION,
-        schema: skillCreatorInput.toJSONSchema(),
-        businessSystemSchema: businessSystemInput.toJSONSchema(),
-        businessSystemInstruction: BUSINESS_SYSTEM_INSTRUCTION
+        schema: skillCreatorInput.toJSONSchema()
       }),
       configDigest: creatorDigest({ scope: 'personal' })
     },
@@ -75,8 +66,7 @@ export function skillCreatorContribution(): CreatorContribution {
         description: '在本次对话中生成、测试并确认发布个人技能',
         capability: 'skill.create',
         instruction: SKILL_CREATOR_INSTRUCTION
-      },
-      businessSystemCommand
+      }
     ],
     capabilities: [
       {
@@ -108,8 +98,7 @@ export function skillCreatorContribution(): CreatorContribution {
             examples: data.examples
           });
         }
-      },
-      businessSystemCapability
+      }
     ]
   };
 }

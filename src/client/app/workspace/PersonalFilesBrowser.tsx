@@ -1,4 +1,3 @@
-import { useAuth } from '@keeco/shared/auth';
 import { UnifiedSearchInput, Select } from '@keeco/components/basic';
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -19,6 +18,8 @@ import {
   type FileSystemItem,
   type FileSystemOperation
 } from './FileSystemExplorer';
+import { MaterialsHeadingTools } from './MaterialsCatalog';
+import { useAuth } from '@keeco/shared/auth';
 
 type Item = FileSystemItem & { entry: FileEntry };
 export function PersonalFilesBrowser({
@@ -75,6 +76,7 @@ export function PersonalFilesBrowser({
       ? 'grid'
       : 'list';
   const [offset, setOffset] = useState(0);
+  const [sort, setSort] = useState<'modified' | 'name' | 'size'>('modified');
   const [directory, setDirectory] = useState<FileList>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -197,118 +199,158 @@ export function PersonalFilesBrowser({
       operation.name
     );
   }
-  const items: Item[] = (directory?.data ?? []).map((entry) => ({
-    id: `${entry.kind}:${entry.id}`,
-    name: entry.name,
-    folder: entry.kind === 'folder',
-    entry,
-    icon: <FileEntryArtwork entry={entry} />,
-    modified: entry.updatedAt
-      ? new Date(entry.updatedAt).toLocaleString(interfaceLocale(), {
-          month: 'numeric',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit'
-        })
-      : '—',
-    source: interfaceCopy(user?.kind === 'local-owner' ? '本机' : '我的文件'),
-    type:
-      entry.kind === 'folder'
-        ? interfaceCopy('文件夹')
-        : (entry.name.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toUpperCase() ??
-          interfaceCopy(entry.kind === 'document' ? '文档' : '附件')),
-    size:
-      entry.kind === 'folder' || entry.sizeBytes === undefined
-        ? '—'
-        : formatFileSize(entry.sizeBytes)
-  }));
+  const items: Item[] = (directory?.data ?? [])
+    .map((entry) => ({
+      id: `${entry.kind}:${entry.id}`,
+      name: entry.name,
+      folder: entry.kind === 'folder',
+      entry,
+      icon: <FileEntryArtwork entry={entry} size={layout === 'grid' ? 48 : 24} />,
+      source: interfaceCopy(user?.kind === 'local-owner' ? '本机' : '我的文件'),
+      modified: entry.updatedAt ? formatMaterialTime(entry.updatedAt) : '—',
+      type:
+        entry.kind === 'folder'
+          ? interfaceCopy('文件夹')
+          : interfaceCopy(fileTypeName(entry.name, entry.kind)),
+      size:
+        entry.kind === 'folder' || entry.sizeBytes === undefined
+          ? '—'
+          : formatFileSize(entry.sizeBytes)
+    }))
+    .sort((a, b) => {
+      if (a.folder !== b.folder) return a.folder ? -1 : 1;
+      if (sort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN');
+      if (sort === 'size') return (b.entry.sizeBytes ?? 0) - (a.entry.sizeBytes ?? 0);
+      return (b.entry.updatedAt ?? '').localeCompare(a.entry.updatedAt ?? '');
+    });
+  const title = interfaceCopy(type === 'document' ? '文档' : '我的文件');
+  const canCreate =
+    type === 'document' || (!compact && type === 'all' && !folderId && directory?.access?.manage);
+  const typeFilter = (
+    <Select
+      className={compact ? undefined : 'materials-files-type'}
+      aria-label={interfaceCopy('文件类型')}
+      value={type}
+      options={[
+        { value: 'all', label: interfaceCopy('全部类型') },
+        { value: 'document', label: interfaceCopy('文档') },
+        { value: 'attachment', label: interfaceCopy('附件') }
+      ]}
+      onChange={(value) => {
+        const next = new URLSearchParams(params);
+        if (value === 'all') next.delete('type');
+        else next.set('type', value);
+        setDirectory(undefined);
+        setOffset(0);
+        setLoading(true);
+        setParams(next);
+      }}
+    />
+  );
+  const sortFilter = (
+    <Select
+      className={compact ? undefined : 'materials-files-sort'}
+      aria-label={interfaceCopy('排序方式')}
+      value={sort}
+      options={[
+        { value: 'modified', label: interfaceCopy('修改时间') },
+        { value: 'name', label: interfaceCopy('名称') },
+        { value: 'size', label: interfaceCopy('大小') }
+      ]}
+      onChange={setSort}
+    />
+  );
+  const create = canCreate ? (
+    <NewDocumentButton
+      onOpen={async (entry) => {
+        if (!(await canLeave())) return false;
+        refresh();
+        if (openInWorkspace) return openInWorkspace(entry);
+        setOpened(entry);
+        return true;
+      }}
+    />
+  ) : null;
+  const nested = (directory?.ancestors.length ?? 0) > 0;
+  const explorer = (
+    <FileSystemExplorer
+      label={title}
+      browse={!compact}
+      columns={['source', 'modified', 'size']}
+      columnLabels={{ modified: interfaceCopy('最近更新') }}
+      emptyText={keyword ? interfaceCopy('没有匹配的文件') : undefined}
+      leading={!compact && !nested ? <></> : undefined}
+      toolbar={
+        compact ? (
+          <>
+            {typeFilter}
+            {create}
+          </>
+        ) : (
+          <>
+            {typeFilter}
+            {sortFilter}
+          </>
+        )
+      }
+      compact={compact}
+      items={items}
+      path={directory?.ancestors ?? []}
+      onNavigate={(id) => navigate(id.startsWith('file:') ? folderId : id)}
+      onOpen={open}
+      onRefresh={refresh}
+      onOperation={
+        directory?.directoriesReady && directory.access?.manage !== false ? operate : undefined
+      }
+      onDownload={(item) => downloadFileEntry(item.entry)}
+      layout={layout}
+      onLayoutChange={(value) => {
+        const next = new URLSearchParams(params);
+        next.set('layout', value);
+        setParams(next);
+      }}
+      loading={loading}
+      error={error}
+      footer={
+        directory?.hasMore && (
+          <ControlButton
+            htmlType="button"
+            disabled={loading}
+            onClick={() => setOffset((value) => value + 100)}
+          >
+            {interfaceCopy('加载更多')}
+          </ControlButton>
+        )
+      }
+    />
+  );
   return (
     <>
       <DocumentNavigationGuard active={Boolean(opened)} canLeave={canLeave} />
-      <FileSystemExplorer
-        label={interfaceCopy(type === 'document' ? '文档' : '我的文件')}
-        browse={!compact}
-        emptyText={keyword ? interfaceCopy('没有匹配的文件') : undefined}
-        toolbar={
-          <>
-            {!compact && (
-              <UnifiedSearchInput
-                type="search"
-                aria-label={interfaceCopy('搜索文件')}
-                placeholder={interfaceCopy('搜索文件')}
-                allowClear
-                value={keyword}
-                onChange={(q) => {
-                  const next = new URLSearchParams(params);
-                  if (q) next.set('q', q);
-                  else next.delete('q');
-                  setOffset(0);
-                  setRouteParams(next, { replace: true });
-                }}
-              />
-            )}
-            <Select
-              aria-label={interfaceCopy('文件类型')}
-              value={type}
-              options={[
-                { value: 'all', label: interfaceCopy('全部文件') },
-                { value: 'document', label: interfaceCopy('文档') },
-                { value: 'attachment', label: interfaceCopy('附件') }
-              ]}
-              onChange={(value) => {
+      {compact ? (
+        explorer
+      ) : (
+        <div className="materials-library">
+          <MaterialsHeadingTools>
+            <UnifiedSearchInput
+              type="search"
+              aria-label={interfaceCopy('搜索资料')}
+              placeholder={interfaceCopy('搜索资料')}
+              allowClear
+              value={keyword}
+              onChange={(q) => {
                 const next = new URLSearchParams(params);
-                if (value === 'all') next.delete('type');
-                else next.set('type', value);
-                setDirectory(undefined);
+                if (q) next.set('q', q);
+                else next.delete('q');
                 setOffset(0);
-                setLoading(true);
-                setParams(next);
+                setRouteParams(next, { replace: true });
               }}
             />
-            {(type === 'document' ||
-              (!compact && type === 'all' && !folderId && directory?.access?.manage)) && (
-              <NewDocumentButton
-                onOpen={async (entry) => {
-                  if (!(await canLeave())) return false;
-                  refresh();
-                  if (openInWorkspace) return openInWorkspace(entry);
-                  setOpened(entry);
-                  return true;
-                }}
-              />
-            )}
-          </>
-        }
-        compact={compact}
-        items={items}
-        path={directory?.ancestors ?? []}
-        onNavigate={(id) => navigate(id.startsWith('file:') ? folderId : id)}
-        onOpen={open}
-        onRefresh={refresh}
-        onOperation={
-          directory?.directoriesReady && directory.access?.manage !== false ? operate : undefined
-        }
-        onDownload={(item) => downloadFileEntry(item.entry)}
-        layout={layout}
-        onLayoutChange={(value) => {
-          const next = new URLSearchParams(params);
-          next.set('layout', value);
-          setParams(next);
-        }}
-        loading={loading}
-        error={error}
-        footer={
-          directory?.hasMore && (
-            <ControlButton
-              htmlType="button"
-              disabled={loading}
-              onClick={() => setOffset((value) => value + 100)}
-            >
-              {interfaceCopy('加载更多')}
-            </ControlButton>
-          )
-        }
-      ></FileSystemExplorer>
+            {create}
+          </MaterialsHeadingTools>
+          {explorer}
+        </div>
+      )}
       {error && folderId && !directory && (
         <ControlButton htmlType="button" onClick={() => void navigate('')}>
           {interfaceCopy('返回我的文件')}
@@ -331,4 +373,47 @@ function formatFileSize(bytes: number) {
     : bytes < 1024 * 1024
       ? `${(bytes / 1024).toFixed(1)} KB`
       : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+const fileTypeNames: Record<string, string> = {
+  doc: '文档',
+  docx: '文档',
+  md: '文档',
+  markdown: '文档',
+  txt: '文档',
+  xls: '电子表格',
+  xlsx: '电子表格',
+  csv: '电子表格',
+  ppt: '演示文稿',
+  pptx: '演示文稿',
+  pdf: 'PDF 文档',
+  mp3: '音频',
+  m4a: '音频',
+  wav: '音频',
+  aac: '音频',
+  flac: '音频',
+  ogg: '音频'
+};
+export function fileTypeName(name: string, kind: string) {
+  const ext = name.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toLowerCase();
+  return fileTypeNames[ext ?? ''] ?? (kind === 'document' ? '文档' : '附件');
+}
+export function formatMaterialTime(iso: string) {
+  const date = new Date(iso);
+  const now = new Date();
+  const time = date.toLocaleTimeString(interfaceLocale(), {
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
+  if (days === 0) return `${interfaceCopy('今天')} ${time}`;
+  if (days === 1) return `${interfaceCopy('昨天')} ${time}`;
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return sameYear
+    ? date.toLocaleDateString(interfaceLocale(), { month: 'long', day: 'numeric' })
+    : date.toLocaleDateString(interfaceLocale(), {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      });
 }

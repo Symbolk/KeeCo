@@ -1,5 +1,7 @@
 import type { DocumentConsumerGuard } from '@keeco/document';
-import type { AppStoreServices } from '@keeco/plugins/composition';
+import { ApplicationError, type ApplicationService } from '@keeco/app-store';
+import { applicationInvocationSource } from './application-invocation-source.js';
+import { applicationPolicyCapability } from '@keeco/execution-plane';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { executionValueDigest } from '@keeco/agent-runtime';
@@ -28,7 +30,7 @@ const unavailable = () =>
 
 /** Admission adapts trusted callers to the original Office/Document ports. */
 export function localDocumentsAuthority(options: {
-  appStore: AppStoreServices;
+  applications: ApplicationService;
   authorization: Pick<AuthorizationPortService, 'authorize'>;
   owner(): Promise<{ ownerId: string; deviceId: string; tenantId: string; userId: string } | null>;
   hostProfile: 'desktop' | 'mobile';
@@ -49,9 +51,12 @@ export function localDocumentsAuthority(options: {
       await validate();
       if (options.hostProfile === 'mobile' && (operation === 'edit' || operation === 'create'))
         throw denied('此设备仅支持浏览和预览文档。');
-      const admitted = await options.appStore.documentsHost?.admitted(),
-        guard = options.appStore.installations.withUseCommitGuard;
-      if (!admitted || !guard) throw unavailable();
+      const admitted = await options.applications.admittedCapability(
+        { kind: 'local-owner', id: owner.ownerId },
+        'keeco.documents',
+        'documents.read'
+      );
+      if (!admitted) throw unavailable();
       const work = () =>
         options.runtime(() =>
           options.policy(owner.ownerId, 'documents.read', async () => {
@@ -67,12 +72,7 @@ export function localDocumentsAuthority(options: {
               : options.policy(owner.ownerId, `documents.${operation}`, invoke);
           })
         );
-      return (await guard.call(
-        options.appStore.installations,
-        admitted.installation,
-        admitted.scope,
-        work
-      )) as Awaited<ReturnType<typeof action>>;
+      return options.applications.withUseCommitGuard(admitted, work);
     },
     evaluator: {
       authority: 'device',
@@ -184,21 +184,16 @@ export function localDocumentsAuthority(options: {
           if (decision.effect !== 'allow') throw denied('文档访问未获授权。');
         };
         await validate();
-        const host = options.appStore.documentsHost,
-          admitted = await host?.admitted(capability),
-          commitGuard = options.appStore.installations.withUseCommitGuard;
-        if (!admitted || !commitGuard) throw unavailable();
-        const version = await options.appStore.catalog.getVersion(
-          admitted.scope.owner,
-          admitted.plan.itemId,
-          admitted.plan.versionId
+        const reference = invocation.kind === 'agent' ? invocation.context.application : undefined;
+        const admitted = await applicationInvocationSource(
+          options.applications,
+          { kind: 'local-owner', id: owner.ownerId },
+          'keeco.documents',
+          applicationPolicyCapability(capability, { operation }),
+          reference,
+          operation
         );
-        if (
-          !version?.manifest.capabilities.some(
-            (entry) => entry.systemApp === 'documents' && entry.operations.includes(capability)
-          )
-        )
-          throw new OfficeServiceError('version_conflict', '请更新文档应用后重试此操作。');
+        if (!admitted) throw unavailable();
         const dependencies = documentApplicationPermissions(operation, args);
         const policy = (index: number): ReturnType<typeof action> => {
           const dependency = dependencies[index];
@@ -209,21 +204,29 @@ export function localDocumentsAuthority(options: {
           const work = async () => {
             await validate();
             const result = await action();
-            await validate();
-            await options.fence();
+            // Mutations commit under the original run, application and policy
+            // guards below. Re-authorizing their old content scope AFTER commit
+            // can reject this call's own new revision and lose a durable receipt.
+            // Reads still recheck authority before releasing content.
+            if (!dependencies.some((p) => p !== 'documents.read' && p !== 'files.read')) {
+              await validate();
+              await options.fence();
+            }
             return result;
           };
           return invocation.kind === 'agent' ? invocation.withCommitGuard(work) : work();
         };
-        return (await commitGuard.call(
-          options.appStore.installations,
-          admitted.installation,
-          admitted.scope,
-          () => options.runtime(() => policy(0))
-        )) as Awaited<ReturnType<typeof action>>;
+        return await options.applications.withUseCommitGuard(admitted, () =>
+          options.runtime(() => policy(0))
+        );
       } catch (error) {
-        if (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed')
+        if (
+          (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed') ||
+          (error instanceof ApplicationError &&
+            ['app_conflict', 'app_unavailable', 'app_revoked'].includes(error.code))
+        )
           throw new OfficeServiceError('version_conflict', '文档状态或权限已变更，请重试。');
+        if (error instanceof OfficeServiceError) throw error;
         if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 403)
           throw denied('此文档或来源文件权限已关闭。');
         throw error;

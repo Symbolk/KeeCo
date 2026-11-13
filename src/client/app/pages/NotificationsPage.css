@@ -1,7 +1,8 @@
 .app-notifications-page {
   container: notifications-page / inline-size;
-  display: grid;
-  align-content: start;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   gap: var(--keeco-space-4);
   width: min(100%, var(--keeco-width-page));
   min-height: 100%;
@@ -22,23 +23,13 @@
   color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-title);
   line-height: var(--keeco-leading-title);
-  font-weight: var(--keeco-weight-strong);
+  font-weight: var(--keeco-weight-medium);
 }
 .app-notifications-header > span,
 .app-notifications-actions small {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
-}
-.app-notifications-empty-state {
-  display: grid;
-  justify-items: center;
-  align-content: safe center;
-  gap: var(--keeco-space-2);
-  padding: var(--keeco-space-12) var(--keeco-space-4);
-  color: var(--keeco-color-text-secondary);
-  text-align: center;
-  overflow: auto;
 }
 .app-notifications-list {
   display: grid;
@@ -63,7 +54,7 @@
   color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
-  font-weight: var(--keeco-weight-strong);
+  font-weight: var(--keeco-weight-medium);
 }
 .app-notifications-row > span:not(.app-notifications-dot) {
   color: var(--keeco-color-text-secondary);
@@ -90,4 +81,8 @@
 }
 .app-notifications-dot.is-error {
   background: var(--keeco-color-error);
+}
+
+.app-notifications-row[data-read='true'] .app-notifications-dot {
+  visibility: hidden;
 }

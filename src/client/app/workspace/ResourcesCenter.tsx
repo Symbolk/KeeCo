@@ -1,39 +1,46 @@
 import type { ReactNode } from 'react';
-import { Tabs } from '@keeco/components/basic';
+import { useState } from 'react';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ResourcesCenter.css';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 
-import { materialSections, materialSection } from './MaterialsNavigation';
+import {
+  MaterialsMobileHead,
+  MaterialsNavigation,
+  materialSections,
+  materialSection
+} from './MaterialsNavigation';
+import { HeadingToolsContext } from './MaterialsCatalog';
+
 export function ResourcesCenter({ children }: { children: ReactNode }) {
   useInterfaceLanguage();
   const location = useLocation();
-  const navigate = useNavigate();
+  const compact = useCompactViewport();
   const section = materialSection(location.pathname, location.search);
   const shellNavigation = useDesktopWindow()?.navigationProvided === true;
+  const entry = materialSections.find((item) => item.key === section);
+  const [toolsNode, setToolsNode] = useState<HTMLDivElement | null>(null);
   return (
     <div className="resources-center">
-      {section !== 'all' && (
-        <h1 className="resources-center-heading">
-          {interfaceCopy(materialSections.find((item) => item.key === section)!.label)}
-        </h1>
-      )}
-      {shellNavigation ? null : (
-        <Tabs
-          aria-label={interfaceCopy('资料分类')}
-          activeKey={section}
-          items={materialSections.map((item) => ({
-            key: item.key,
-            label: interfaceCopy(item.label)
-          }))}
-          onChange={(key) => {
-            const next = materialSections.find((item) => item.key === key);
-            if (next) navigate(next.href);
-          }}
-        />
-      )}
-      <div className="resources-center-content">{children}</div>
+      <HeadingToolsContext.Provider value={toolsNode}>
+        {!shellNavigation &&
+          (compact ? (
+            <MaterialsMobileHead current={section} />
+          ) : (
+            <MaterialsNavigation current={section} />
+          ))}
+        <div className="resources-center-main">
+          {!compact && (
+            <header className="resources-heading">
+              <h1>{interfaceCopy(entry?.label ?? (section === 'meetings' ? '会议' : '全部'))}</h1>
+              <div className="resources-heading-tools" ref={setToolsNode} />
+            </header>
+          )}
+          <div className="resources-center-content">{children}</div>
+        </div>
+      </HeadingToolsContext.Provider>
     </div>
   );
 }

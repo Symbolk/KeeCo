@@ -217,7 +217,7 @@ it('binds an account Todo to the installed Web host and consumes the original na
     expect((await open()).json()).toEqual({ path: '/?homeView=todos' });
     const first = await dispatch('todos.create', { title: 'Approved worker todo' });
     await expect(first.invoke()).rejects.toThrow();
-    const itemPath = '/api/v1/app-store/items/' + pin.itemId + '/permissions';
+    const itemPath = '/api/v1/applications/' + pin.itemId + '/permissions';
     const setMode = async (capability: string, mode: 'allow' | 'deny') => {
       const response = await w.app.inject({ method: 'GET', url: itemPath, headers: { cookie } });
       const row = response.json().capabilities.find((r: { id: string }) => r.id === capability);

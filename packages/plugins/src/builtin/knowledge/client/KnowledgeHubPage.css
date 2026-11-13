@@ -25,9 +25,9 @@
 
 .knowledge-detail-title {
   margin: 0;
-  color: var(--app-heading, #0f172a);
-  font-size: 20px;
-  font-weight: 650;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-medium);
   line-height: 1.3;
   letter-spacing: -0.015em;
 }
@@ -41,8 +41,8 @@
 
 .knowledge-panel-lead {
   margin: 0;
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
   line-height: 1.55;
 }
 
@@ -64,8 +64,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
 }
 
 .knowledge-retrieval-pending {
@@ -88,14 +88,14 @@
 
 .knowledge-retrieval-results-head h2 {
   margin: 0;
-  color: var(--app-heading, #0f172a);
-  font-size: 14px;
-  font-weight: 650;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
 }
 
 .knowledge-retrieval-results-head span {
-  color: var(--app-subtle, #94a3b8);
-  font-size: 12px;
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
 }
 
 .knowledge-retrieval-list {
@@ -112,7 +112,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 16px 0;
-  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 
 .knowledge-retrieval-item-header {
@@ -130,10 +130,10 @@
   height: 22px;
   flex-shrink: 0;
   border-radius: 999px;
-  color: var(--app-primary, #3264d6);
-  background: var(--app-primary-soft, #f3e8ff);
-  font-size: 11px;
-  font-weight: 700;
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
 }
 
 .knowledge-retrieval-score {
@@ -141,8 +141,8 @@
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  color: var(--app-heading, #0f172a);
-  font-size: 12px;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-caption);
 }
 
 .knowledge-retrieval-score-track {
@@ -151,30 +151,30 @@
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--app-surface-soft, #e2e8f0);
+  background: var(--keeco-color-bg-fill);
 }
 
 .knowledge-retrieval-score-fill {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--app-primary, #3264d6);
+  background: var(--keeco-color-primary);
 }
 
 .knowledge-retrieval-source {
   min-width: 0;
   margin-left: auto;
   overflow: hidden;
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .knowledge-retrieval-snippet {
   margin: 0;
-  color: var(--app-text, #334155);
-  font-size: 13px;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
   line-height: 1.65;
   white-space: pre-wrap;
 }
@@ -188,7 +188,7 @@
   flex-direction: column;
   gap: 16px;
   padding: 20px 0;
-  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 
 .knowledge-settings-card-head {
@@ -206,15 +206,15 @@
 
 .knowledge-settings-card-head h2 {
   margin: 0;
-  color: var(--app-heading, #0f172a);
-  font-size: 15px;
-  font-weight: 650;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
 }
 
 .knowledge-settings-card-head p {
   margin: 4px 0 0;
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
   line-height: 1.55;
 }
 
@@ -230,22 +230,22 @@
 }
 
 .knowledge-settings-field dt {
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
   line-height: 1.55;
 }
 
 .knowledge-settings-field dd {
   margin: 0;
   min-width: 0;
-  color: var(--app-heading, #0f172a);
-  font-size: 13px;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
 .knowledge-settings-muted {
-  color: var(--app-subtle, #94a3b8);
+  color: var(--keeco-color-text-tertiary);
 }
 
 .knowledge-settings-config {
@@ -255,24 +255,24 @@
 .knowledge-settings-config-label {
   display: list-item;
   cursor: pointer;
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
 }
 
 .knowledge-config-json {
   margin: 0;
   padding: 12px 14px;
   border-radius: 10px;
-  background: var(--app-surface-soft, #f3f4f6);
-  color: var(--app-text, #334155);
-  font-size: 12px;
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-caption);
   line-height: 1.6;
   overflow: auto;
   max-height: 240px;
 }
 
 .knowledge-settings-danger-card h2 {
-  color: var(--app-danger, #dc2626);
+  color: var(--keeco-color-error);
 }
 
 @container knowledge-detail (max-width: 720px) {
@@ -302,7 +302,7 @@
   flex-direction: column;
   gap: 6px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 
 .knowledge-workflow-item-header {
@@ -316,31 +316,119 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 12px;
-  color: var(--app-muted, #64748b);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
 }
 
 .knowledge-workflow-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
 }
 
 .knowledge-upload-icon {
   display: flex;
   justify-content: center;
   margin-bottom: 8px;
-  color: var(--app-subtle, #94a3b8);
+  color: var(--keeco-color-text-tertiary);
 }
 
 .knowledge-upload-hint {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--keeco-font-body);
 }
 
 .knowledge-upload-sub {
   margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--app-subtle, #94a3b8);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-tertiary);
+}
+
+.knowledge-detail-header {
+  padding-bottom: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.knowledge-document-name {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.knowledge-document-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knowledge-reading-list {
+  list-style: none;
+  padding: 0;
+}
+.knowledge-reading-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--keeco-color-split);
+  padding: var(--keeco-space-2);
+}
+
+.knowledge-detail-header > svg {
+  flex: none;
+}
+.knowledge-detail-heading {
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--keeco-space-2);
+}
+.knowledge-detail-description {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  overflow-wrap: anywhere;
+}
+.knowledge-settings-advanced > section {
+  margin-top: var(--keeco-space-4);
+}
+.knowledge-content-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.knowledge-content-list > li {
+  padding-block: var(--keeco-space-5);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.knowledge-content-list > li:first-child {
+  padding-top: 0;
+}
+.knowledge-content-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.knowledge-content-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
+  margin-top: var(--keeco-space-3);
+}
+.knowledge-content-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+}
+
+.knowledge-document-name.keeco-button {
+  max-width: 100%;
+  justify-content: flex-start;
+}
+.knowledge-document-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

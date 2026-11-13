@@ -342,6 +342,21 @@ describe('rebuild conformance (ported legacy kernel suite)', () => {
       testHost
     );
     const withChart = openDocument(inserted.output, testHost);
+    const chartPart = [...withChart.parts].find(([name]) =>
+      /^ppt\/charts\/chart\d+\.xml$/.test(name)
+    )![1];
+    const chartRoot = parseXml(chartPart);
+    const names = chartRoot.children
+      .filter((node) => node.kind === 'element')
+      .map((node) => node.localName);
+    expect(names.indexOf('style')).toBeLessThan(names.indexOf('chart'));
+    expect(names.indexOf('spPr')).toBeGreaterThan(names.indexOf('chart'));
+    expect(new TextDecoder().decode(chartPart)).toContain(
+      '<c:spPr><a:solidFill><a:schemeClr val="lt2"/></a:solidFill>'
+    );
+    expect(new TextDecoder().decode(chartPart)).toContain(
+      '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+    );
     const chart = withChart.model.slides[0]!.elements.find(
       (element) => element.elementId === inserted.allocatedIds.chart
     )!;

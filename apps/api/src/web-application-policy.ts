@@ -1,4 +1,4 @@
-import { AppStoreError } from '@keeco/app-store';
+import { AppStoreError, type ApplicationService } from '@keeco/app-store';
 import type { WebTodoInstallations } from '@keeco/plugins/composition';
 import { TodoError } from '@keeco/plugins/builtin/personal-todos';
 import type { FastifyInstance } from 'fastify';
@@ -70,7 +70,8 @@ type PolicyDomain = Domain | 'notifications' | 'meeting';
 export function webApplicationPolicy(
   pool: Pool,
   initialize: (accountId: string, domain: PolicyDomain) => Promise<string>,
-  todoHost: WebTodoInstallations | undefined
+  todoHost: WebTodoInstallations | undefined,
+  applications: () => ApplicationService | undefined
 ) {
   const itemFor = async (accountId: string, domain: PolicyDomain) => {
     const mapping = await pgExecutor(pool).query<{ item_id: string }>(
@@ -229,15 +230,31 @@ export function webApplicationPolicy(
          AND source_identity='keeco.native-descriptions' AND item_id=$2 AND source_key=ANY($3::text[])`,
         [proof.accountId, itemId, Object.keys(definitions)]
       );
-      const domain = mapping.rows[0]?.source_key;
+      let domain = mapping.rows[0]?.source_key;
+      if (!domain) {
+        const owner = { kind: 'account' as const, id: proof.accountId };
+        const current = await applications()?.catalog.get(owner, itemId);
+        if (
+          current?.owner.kind === owner.kind &&
+          current.owner.id === owner.id &&
+          current.kind === 'builtin'
+        ) {
+          if (current.key === 'keeco.files') domain = 'files';
+          else if (current.key === 'keeco.documents') domain = 'documents';
+        }
+      }
       if (!domain)
         throw Object.assign(new Error('application_permission_out_of_scope'), { statusCode: 403 });
-      const key = 'application:' + itemId;
+      // Catalog intake does not reset an account's persisted permission owner.
+      // Resource reads and settings resolve the same durable authorization key.
+      const policyItemId = await itemFor(proof.accountId, domain);
+      const key = 'application:' + policyItemId;
       const catalog = definitions[domain];
       const policy = { key, capabilities: catalog.map((d) => d.id) };
       const settings = new CapabilityPermissions(pool, () => catalog);
       settings.attachApplicationSettings({
-        policyFor: (owner, item) => (owner === proof.accountId && item === itemId ? policy : null),
+        policyFor: (owner, item) =>
+          owner === proof.accountId && item === policyItemId ? policy : null,
         policyKey: (capability) => (policy.capabilities.includes(capability) ? key : undefined)
       });
       return { permissions: settings, source: proof, policy };

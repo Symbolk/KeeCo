@@ -179,20 +179,17 @@ afterEach(() => {
 });
 
 describe('unified application shell', () => {
-  it('opens capability management from the rail menu', async () => {
+  it('opens capability management directly from the rail', async () => {
     const router = setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     expect(
       Array.from(rail.querySelectorAll('.workspace-rail-primary > a')).map((link) =>
         link.getAttribute('aria-label')
       )
-    ).toEqual(
-      workspaceNavEntries.filter(({ key }) => key !== 'capabilities').map(({ title }) => title)
-    );
-    fireEvent.click(within(rail).getByRole('button', { name: '能力' }));
-    const capabilities = await screen.findByRole('menu', { name: '能力分类' });
-    fireEvent.click(within(capabilities).getByRole('menuitem', { name: '内置应用' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/market/builtin-apps'));
+    ).toEqual(workspaceNavEntries.map(({ title }) => title));
+    fireEvent.click(within(rail).getByRole('link', { name: '能力' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/market/protocols'));
+    expect(screen.queryByRole('menu', { name: '能力分类' })).toBeNull();
     for (const name of ['记忆', '智能体中心', '系统设置'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
     expect(within(rail).getByRole('button', { name: '账户菜单' })).toBeTruthy();

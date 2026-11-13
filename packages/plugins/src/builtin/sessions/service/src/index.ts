@@ -141,3 +141,9 @@ export * from './peer-access-sqlite.js';
 export { PgSessionHandoff } from './authority-handoff-pg.js';
 
 export type { ProjectTreeDirectory } from './project-file-tree.js';
+export {
+  appendProcessCheckpoint,
+  appendProcessCheckpoints,
+  createProcessPublisher,
+  type ProcessCheckpointInput
+} from './process-events.js';

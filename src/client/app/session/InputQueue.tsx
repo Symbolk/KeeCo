@@ -89,6 +89,12 @@ function QueueRow({
             <span className="sess-queue-text">
               {input.text ?? interfaceCopy('排队输入 #{{v0}}', { v0: input.inputSeq })}
             </span>
+            {input.status === 'queued' &&
+            /^delivery_attempt_\d+:delivery_unavailable$/.test(input.blockedReason ?? '') ? (
+              <small className="sess-queue-meta" role="status">
+                {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
+              </small>
+            ) : null}
             {input.attachmentVersionIds?.length ? (
               <small className="sess-queue-meta">
                 <Paperclip size={11} aria-hidden /> {input.attachmentVersionIds.length}{' '}

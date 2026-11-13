@@ -5,7 +5,7 @@
 }
 
 .admin-settings-tabs .ant-tabs-tab {
-  font-weight: 600;
+  font-weight: var(--keeco-weight-regular);
 }
 
 /* Plain antd line tabs with the marketplace treatment: semibold labels and

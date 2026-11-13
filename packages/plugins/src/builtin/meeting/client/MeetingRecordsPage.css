@@ -1,0 +1,84 @@
+.meeting-records-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: var(--keeco-space-4) var(--keeco-page-padding);
+}
+.meeting-records-filters {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--keeco-space-3);
+  padding-bottom: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.meeting-records-filters label {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  max-width: var(--keeco-width-side);
+  font-size: var(--keeco-font-body);
+}
+.meeting-records-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.meeting-records-list a {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  min-height: var(--keeco-space-12);
+  padding: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+  color: var(--keeco-color-text-body);
+  text-decoration: none;
+}
+.meeting-records-list a:hover {
+  background: var(--keeco-color-bg-fill);
+}
+.meeting-records-list a:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.meeting-record-copy {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  min-width: 0;
+}
+.meeting-record-copy strong {
+  flex-basis: 100%;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  line-height: var(--keeco-leading-body);
+  overflow-wrap: anywhere;
+}
+.meeting-record-copy :is(time, span) {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.meeting-records-list [data-product-status] {
+  flex: none;
+  font-size: var(--keeco-font-caption);
+}
+.meeting-records-page > .content-state--fill {
+  flex: 1;
+}
+@media (max-width: 767px) {
+  .meeting-records-filters label {
+    flex-basis: calc(50% - var(--keeco-space-3));
+  }
+  .meeting-records-filters label:first-child {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}

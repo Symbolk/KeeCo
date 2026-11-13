@@ -16,6 +16,10 @@ import {
 import { officePlatform } from './platform.js';
 import { OoxmlPackage } from './ooxml-package.js';
 import {
+  assertWordTemplateStructure,
+  wordTemplateStructureFingerprint
+} from './template-structure.js';
+import {
   paintBrandDocxChrome,
   paintBrandDocxStyles,
   paintBrandFontNames,
@@ -327,9 +331,7 @@ function stateOrNull(document: DocumentRevision): GenerationState | null {
   const match = /<keecoGeneration[^>]*>([\s\S]*?)<\/keecoGeneration>/.exec(text);
   if (!match) throw new GenerationError('documentInvalid', 'generation part is corrupt');
   try {
-    return JSON.parse(
-      match[1]!.replace(/\\u003c/g, '<').replace(/\\u003e/g, '>')
-    ) as GenerationState;
+    return JSON.parse(match[1]!) as GenerationState;
   } catch {
     throw new GenerationError('documentInvalid', 'generation part is corrupt');
   }
@@ -412,6 +414,12 @@ export interface OfficeTemplateSource {
   digest: string;
   format: OfficeTemplateFormat;
   kind: OfficeTemplateKind;
+  /** Host-owned document-use metadata; never supplied as source authority. */
+  editingContract?: {
+    preserveStructure: true;
+    structureFingerprint: string;
+    fields: { blockId: string; labels: string[] }[];
+  };
 }
 
 export interface OfficeTemplateSummary extends OfficeTemplateSource {
@@ -485,6 +493,7 @@ export interface OfficeTemplatePort {
     key: string;
   }>;
   recordUse(actor: DocumentActor, documentId: string, source: OfficeTemplateSource): Promise<void>;
+  readUse?(actor: DocumentActor, documentId: string): Promise<OfficeTemplateSource | null>;
   save(input: {
     actor: DocumentActor;
     key: string;
@@ -528,6 +537,19 @@ export interface OfficeTemplatePort {
 }
 
 export interface OfficeServiceOptions {
+  /** Host-owned publication review. Sources and reviewer cannot be supplied by tool arguments. */
+  reviewPublication?(
+    context: OfficeInvocationContext,
+    document: {
+      id: string;
+      version: number;
+      digest: string;
+      format: string;
+      metadata: unknown;
+      templateFields?: { blockId: string; labels: string[] }[];
+    },
+    signal: AbortSignal
+  ): Promise<void | { reviewId: string; sourceDigest: string; documentDigest: string }>;
   /** Local production composition supplies current application admission around the entire original operation. */
   invocationGuard?<T>(
     context: OfficeInvocationContext,
@@ -779,7 +801,7 @@ function manifestLayoutNames(manifest: unknown): string[] {
   });
 }
 
-function withThemeVariants(row: OfficeTemplateSummary): OfficeTemplateSummary {
+export function withThemeVariants(row: OfficeTemplateSummary): OfficeTemplateSummary {
   const match = /^builtin\.office\.theme\.([a-z]+)\.(pptx|docx|xlsx)$/.exec(row.key);
   const themeId = match?.[1];
   const builtin = themeId && isOfficeThemeId(themeId) ? themeId : undefined;
@@ -856,7 +878,7 @@ async function overlayBrandContent(
     document: Uint8Array;
     metadata: unknown;
   }>,
-  format: 'pptx' | 'docx' | 'xlsx' = 'pptx'
+  format: 'pptx' | 'docx' | 'xlsx'
 ): Promise<{ document: Uint8Array; metadata: unknown }> {
   if (format !== 'pptx')
     return Promise.resolve(applyStoredBrand(content, format, resolved.kit, resolved.logo));
@@ -1328,8 +1350,15 @@ export class OfficeService {
       const brandId = invocation.args.brandId;
       if (themeId === undefined && brandId === undefined) throw invalidRequest();
       if (typeof themeId === 'string' && themeId !== '' && isOfficeThemeId(themeId)) {
-        const listed = await catalog.list(actor, { format: 'pptx', kind: 'theme' });
-        const match = listed.find((item) => item.key === `builtin.office.theme.${themeId}.pptx`);
+        const format = invocation.args.format;
+        if (format !== 'docx' && format !== 'xlsx' && format !== 'pptx')
+          throw new OfficeArgumentError(
+            'office: setdefaults with a theme name requires format (docx, xlsx or pptx), or use an exact templateId.'
+          );
+        const listed = await catalog.list(actor, { format, kind: 'theme' });
+        const match = listed.find(
+          (item) => item.key === `builtin.office.theme.${themeId}.${format}`
+        );
         if (!match) throw new OfficeServiceError('not_found', '没有这个主题。');
         themeId = match.templateId;
       }
@@ -1525,6 +1554,31 @@ export class OfficeService {
       this.assertActive();
       const result = await this.invokeInner(context, operation, body, key);
       this.assertActive();
+      if (
+        context.source === 'model' &&
+        ['compose', 'transact'].includes(operation) &&
+        isPlainObject(result) &&
+        ['docx', 'pptx', 'xlsx'].includes(String(result['format'])) &&
+        isPlainObject(result['metadata'])
+      ) {
+        const metadata = { ...result['metadata'] };
+        for (const field of [
+          'inspect',
+          'text',
+          'blocks',
+          'styles',
+          'pageLayout',
+          'statistics',
+          'styleParts',
+          'templateProfile',
+          'sheets',
+          'slides',
+          'tables',
+          'paragraphs'
+        ])
+          delete metadata[field];
+        return { ...result, metadata: { ...metadata, inspectionRequired: true } };
+      }
       return result;
     } catch (error) {
       mapDomainError(error);
@@ -1558,7 +1612,11 @@ export class OfficeService {
         'permission_denied',
         `installation ${context.installationId} is not authorized for ${operation}`
       );
-    const invocation = parseInvocation(operation, body) as ParsedInvocation;
+    // Read old idempotency receipts without changing their request digest.
+    // A new creation still requires a format below, before any document write.
+    const invocation = parseInvocation(operation, body, {
+      allowLegacyCreateReceipt: true
+    }) as ParsedInvocation;
     const execute = async () => {
       this.assertActive();
       const result = await this.invokeAuthorized(context, invocation, key);
@@ -1601,7 +1659,11 @@ export class OfficeService {
     // mutated. Cancellation means no later store commit can happen.
     if (context.signal?.aborted)
       throw new OfficeServiceError('compute_unavailable', 'office: invocation aborted');
-    const deadlineMs = context.deadlineMs ?? SERVICE_WINDOW_MS;
+    const deadlineMs =
+      context.deadlineMs ??
+      (operation === 'export' && context.source === 'model' && this.options.reviewPublication
+        ? 300_000
+        : SERVICE_WINDOW_MS);
     const controller = new AbortController();
     this.invocations.add(controller);
     const windowTimer = setTimeout(() => {
@@ -1673,6 +1735,7 @@ export class OfficeService {
         );
       }
       if (operation === 'capabilities') {
+        if (invocation.args.format) return capabilitiesView(invocation.args.format as OfficeFormat);
         if (reviews.length > 0 && reviews.every((scope) => scope.format === 'docx')) {
           const docx = docxEngine.capabilities();
           return {
@@ -1711,8 +1774,11 @@ export class OfficeService {
           identityAliases.push(`attachment:${attachmentId}`);
           if (imported.artifactId) identityAliases.push(`attachment:${imported.artifactId}`);
           identity = `attachment:${imported.importKey ?? attachmentId}`;
-        } else if (invocation.args['template'] === undefined) {
-          const requested = String(invocation.args['format'] ?? 'pptx');
+        } else if (
+          invocation.args['template'] === undefined &&
+          invocation.args['format'] !== undefined
+        ) {
+          const requested = String(invocation.args['format']);
           if (!isOfficeFormat(requested)) throw invalidRequest();
           if (!FORMATS[requested].available || requested === 'pdf')
             throw new OfficeServiceError(
@@ -1751,6 +1817,46 @@ export class OfficeService {
           throw reviewScope('office: selected revision is stale');
       };
       await validateExportReview();
+      // Review a saved snapshot without holding the document's write lock while
+      // the reviewer runs. The same snapshot is checked under the lock below.
+      let reviewedDigest: string | undefined;
+      let publicationReview: Awaited<
+        ReturnType<NonNullable<OfficeServiceOptions['reviewPublication']>>
+      > = undefined;
+      if (operation === 'export' && context.source === 'model' && this.options.reviewPublication) {
+        const candidate = await this.options.store.readDocument(context.actor, documentId, 0);
+        if (candidate.format === 'docx' || candidate.format === 'pptx') {
+          const inspected = await guardedCompute({
+            operation: 'inspect',
+            format: candidate.format,
+            content: candidate.content
+          });
+          const templateContract = (
+            await this.options.templates?.readUse?.(context.actor, documentId)
+          )?.editingContract;
+          const templateFields =
+            templateContract &&
+            candidate.format === 'docx' &&
+            templateContract.structureFingerprint ===
+              wordTemplateStructureFingerprint(candidate.content)
+              ? templateContract.fields
+              : undefined;
+          publicationReview = await this.options.reviewPublication(
+            context,
+            {
+              id: candidate.id,
+              version: candidate.version,
+              digest: candidate.digest,
+              format: candidate.format,
+              metadata: inspected.metadata,
+              ...(templateFields ? { templateFields } : {})
+            },
+            signal
+          );
+          await assertCurrent();
+          reviewedDigest = candidate.digest;
+        }
+      }
       const result = await this.options.store.transact(
         context.actor,
         documentId,
@@ -1758,6 +1864,14 @@ export class OfficeService {
         requestDigestValue,
         async (tx) => {
           signal.throwIfAborted();
+          const before = tx.current();
+          const editingContract =
+            context.source === 'model' && before.format === 'docx' && mutation
+              ? (await this.options.templates?.readUse?.(context.actor, documentId))
+                  ?.editingContract
+              : undefined;
+          if (reviewedDigest && tx.current().digest !== reviewedDigest)
+            throw conflict('office: 文档在内容核验期间已改变，请检查最新内容后重新导出。');
           const value = await this.runOperation(
             tx as OfficeTransaction,
             context,
@@ -1768,6 +1882,8 @@ export class OfficeService {
             guardedCompute,
             imported
           );
+          if (editingContract && tx.current().digest !== before.digest)
+            assertWordTemplateStructure(before.content, tx.current().content);
           await assertCurrent();
           return value;
         },
@@ -1776,6 +1892,15 @@ export class OfficeService {
       // Receipt replay skips runOperation. A concurrent edit between the initial
       // read and replay must not make a stale reviewed export appear current.
       await validateExportReview();
+      if (
+        reviewedDigest &&
+        ((await this.options.store.readDocument(context.actor, documentId, 0)).digest !==
+          reviewedDigest ||
+          !isPlainObject(result) ||
+          String(result['digest']).replace(/^sha256:/, '') !==
+            reviewedDigest.replace(/^sha256:/, ''))
+      )
+        throw conflict('office: 内容核验对应的文档已改变，请重新导出。');
       if (
         ['confirm', 'transact', 'undo', 'compose'].includes(operation) &&
         context.source !== 'model' &&
@@ -1807,7 +1932,9 @@ export class OfficeService {
             .catch(() => undefined); // Durable revision reconciliation repairs callback delivery.
         }
       }
-      return result;
+      return publicationReview && isPlainObject(result)
+        ? { ...result, contentReview: publicationReview }
+        : result;
     } finally {
       this.invocations.delete(controller);
       clearTimeout(windowTimer);
@@ -1880,8 +2007,12 @@ export class OfficeService {
       let templateSource: OfficeTemplateSource | undefined;
       let appliedBrandId: string | undefined;
       if (operation === 'create') {
-        const requested = String(args['format'] ?? 'pptx') as OfficeFormat;
+        const requested = args['format'] as OfficeFormat;
         const template = args['template'];
+        if (template === undefined && !isOfficeFormat(requested))
+          throw new OfficeArgumentError(
+            'office: create requires an explicit format or a selected template.'
+          );
         if (template !== undefined) {
           if (!template || typeof template !== 'object' || Array.isArray(template))
             throw invalidRequest();
@@ -2036,6 +2167,14 @@ export class OfficeService {
         // Build the complete Word document before committing revision 1. A
         // failed plan must not leave a title-only artifact behind.
         if (args['plan'] !== undefined) {
+          if (
+            templateSource?.kind === 'template' &&
+            isPlainObject(args['template']) &&
+            args['template']['preserveStructure'] !== false
+          )
+            throw new OfficeArgumentError(
+              '保留结构的内容模板不能用 create.plan 重建正文。请先从模板创建，再使用现有 blockId 填写。'
+            );
           if (format !== 'docx')
             throw new OfficeArgumentError('office: create.plan currently requires format docx.');
           const composed = await compute({
@@ -2072,6 +2211,35 @@ export class OfficeService {
         sourceName
       };
       await tx.commit(document);
+      if (
+        templateSource &&
+        format === 'docx' &&
+        templateSource.kind === 'template' &&
+        isPlainObject(args['template']) &&
+        args['template']['preserveStructure'] !== false
+      ) {
+        const blocks =
+          isPlainObject(createdMetadata) && Array.isArray(createdMetadata['blocks'])
+            ? createdMetadata['blocks']
+            : [];
+        templateSource = {
+          ...templateSource,
+          editingContract: {
+            preserveStructure: true,
+            structureFingerprint: wordTemplateStructureFingerprint(document.content),
+            fields: blocks.flatMap((block: unknown) => {
+              if (
+                !isPlainObject(block) ||
+                typeof block['blockId'] !== 'string' ||
+                typeof block['text'] !== 'string'
+              )
+                return [];
+              const labels = block['text'].match(/\[[^\]\n]+\]|【[^】\n]+】/g) ?? [];
+              return labels.length ? [{ blockId: block['blockId'], labels }] : [];
+            })
+          }
+        };
+      }
       if (templateSource)
         await this.options.templates?.recordUse(context.actor, document.id, templateSource);
       const metadata =
@@ -2283,7 +2451,40 @@ export class OfficeService {
         if (args.targetVersion !== document.version)
           source = cloneOf(await tx.revision(args.targetVersion));
       }
+      if (
+        providedBase &&
+        (args.baseVersion !== source.version || args.baseDigest !== source.digest)
+      )
+        throw conflict('预览对应的保存修订已变化；请 inspect 后使用最新版本与摘要重新预览。');
       const preview = parsed.previewRender;
+      if (format === 'xlsx') {
+        if (preview || parsed.fields.has('slideId')) throw invalidRequest();
+        // Selection-bound reads use inspect's cropped view; a structural render
+        // cannot turn that grant into a whole-workbook disclosure.
+        if (
+          reviews.some(
+            (scope) => scope.format !== 'xlsx' || scope.sheetId || scope.cell || scope.range
+          )
+        )
+          throw reviewScope();
+        const target = args['target'];
+        if (target !== undefined && !isPlainObject(target)) throw invalidRequest();
+        const rendered = await computeForFormat({
+          operation: 'inspect',
+          content: source.content,
+          ...(target ? { sheetTarget: JSON.stringify(target) } : {})
+        });
+        return response(
+          source,
+          format,
+          {
+            ...(rendered.metadata as Record<string, unknown>),
+            previewKind: 'structure',
+            paginationVerified: false
+          },
+          {}
+        );
+      }
       if (format === 'docx' && (preview || parsed.fields.has('slideId'))) throw invalidRequest();
       const wordImageTarget = format === 'docx' ? args['target'] : undefined;
       if (
@@ -2380,7 +2581,12 @@ export class OfficeService {
       if (themePreview) metadata['themePreview'] = themePreview;
       if (previewAllocated) metadata['allocatedIds'] = previewAllocated;
       if (isSourceFormat(format) || (format === 'docx' && !wordImageTarget))
-        return response(source, format, metadata, {});
+        return response(
+          source,
+          format,
+          { ...metadata, previewKind: 'structure', paginationVerified: false },
+          {}
+        );
       const previewAttachment = await this.publishRenderPreview(context.actor, source, metadata);
       delete metadata['imageBytes'];
       return response(source, format, metadata, { preview: previewAttachment });
@@ -3100,12 +3306,15 @@ export class OfficeService {
       if (!isPlainObjectWithPages(outline)) throw invalidRequest();
       if (operation === 'startgeneration') {
         const existing = stateOrNull(document);
+        if (existing?.outlineDigest === requestDigest('startgeneration', args))
+          return response(document, format, { generation: existing }, {});
         if (existing)
           throw conflict(
             `生成已启动（generationId=${existing.id}，已完成 ${existing.completedPages}/${existing.pages.length} 页）。请使用 office.updateoutline 修改大纲；未生成页面时可纠正 designMode/theme，或使用 office.generatepage 继续生成。`
           );
         validateOutline(outline, slideIdsOf(document));
         const state = newGenerationState(outline, slideIdsOf(document));
+        state.outlineDigest = requestDigest('startgeneration', args);
         const updated = writeGenerationPart(document.content, state);
         document.version += 1;
         document.content = officeBytes(updated);
@@ -3152,6 +3361,7 @@ export class OfficeService {
             throw new GenerationError('commandInvalid', '已完成页面的大纲不可改写。');
         }
       }
+      state.outlineDigest = requestDigest('startgeneration', args);
       state.title = outline.title;
       state.designMode = mode as 'preserveTemplate' | 'newTheme';
       if (mode === 'newTheme') state.theme = outline.theme ?? 'briefing';
@@ -3202,6 +3412,9 @@ export class OfficeService {
     const index = pageIndex - 1;
     const replacing = index < state.completedPages;
     const page = state.pages[index]!;
+    const pageRequestDigest = requestDigest('generatepage', args);
+    if (replacing && args['pageIndex'] !== undefined && page.requestDigest === pageRequestDigest)
+      return response(document, format, { generation: state, generatedPage: index + 1 }, {});
     const plan = decodeRawObject(args['plan']);
     const designMode = state.designMode ?? 'preserveTemplate';
     if (
@@ -3227,6 +3440,13 @@ export class OfficeService {
     plan['designMode'] = state.designMode ?? 'preserveTemplate';
     if (state.designMode === 'newTheme' && state.theme) plan['theme'] = state.theme;
     plan['replaceExisting'] = initialReplacement(state, index);
+    const reuseTemplate = designMode === 'preserveTemplate';
+    if (reuseTemplate) {
+      // A page in a preserved template is a persistent editing target, not a
+      // prototype to append after every model call or retry.
+      slide['templateSlideId'] = page.slideId ?? page.templateSlideId;
+      plan['reuseTemplateSlides'] = true;
+    }
     const composeResult = await compute({
       operation: 'compose',
       singleSlide: true,
@@ -3239,19 +3459,20 @@ export class OfficeService {
     const newSlides = after.slides.filter(
       (item) => !before.slides.some((existing) => existing.slideId === item.slideId)
     );
-    if (newSlides.length !== 1)
+    if (newSlides.length !== (reuseTemplate ? 0 : 1))
       throw new GenerationError(
         'commandInvalid',
         `第 ${pageIndex} 页生成结果异常：应为 1 张，实际为 ${newSlides.length} 张，文档未保存。请先检查文档与大纲状态。`
       );
-    const newSlideId = newSlides[0]!.slideId;
+    const newSlideId = reuseTemplate ? String(slide['templateSlideId']) : newSlides[0]!.slideId;
     const commands: Array<Record<string, unknown>> = [];
-    if (replacing && page.slideId) commands.push({ type: 'deleteSlide', slideId: page.slideId });
-    if (index > 0) {
+    if (!reuseTemplate && replacing && page.slideId)
+      commands.push({ type: 'deleteSlide', slideId: page.slideId });
+    if (!reuseTemplate && index > 0) {
       const predecessor = after.slides[index - 1]?.slideId;
       if (predecessor)
         commands.push({ type: 'moveSlide', slideId: newSlideId, afterSlideId: predecessor });
-    } else if (after.slides.length > 1) {
+    } else if (!reuseTemplate && after.slides.length > 1) {
       // An absent afterSlideId moves the slide to the front.
       commands.push({ type: 'moveSlide', slideId: newSlideId });
     }
@@ -3262,6 +3483,7 @@ export class OfficeService {
     }
     page.slideId = newSlideId;
     page.status = 'completed';
+    page.requestDigest = pageRequestDigest;
     page.version = document.version + 1;
     state.started = true;
     if (!replacing) state.completedPages += 1;
@@ -3417,13 +3639,9 @@ function partMap(content: Uint8Array): Record<string, Uint8Array> {
   return parts;
 }
 
-function capabilitiesView(): Record<string, unknown> {
-  return {
+function capabilitiesView(format?: OfficeFormat): Record<string, unknown> {
+  const view = {
     handler: HANDLER_ID,
-    format: 'pptx',
-    themes: DECK_THEMES,
-    layouts: SLIDE_LAYOUTS,
-    commands: COMMAND_REGISTRY,
     formats: Object.fromEntries(
       Object.entries(FORMATS)
         .filter(([name]) => name !== 'pdf' || officePlatform().pdf)
@@ -3445,7 +3663,14 @@ function capabilitiesView(): Record<string, unknown> {
         editable: descriptor.editable,
         composable: descriptor.composable,
         creatable: descriptor.creatable,
-        ...(descriptor.name === 'pptx' ? { commands: Object.keys(COMMAND_REGISTRY) } : {}),
+        ...(descriptor.name === 'pptx'
+          ? {
+              commands: Object.keys(COMMAND_REGISTRY),
+              commandSchemas: COMMAND_REGISTRY,
+              themes: DECK_THEMES,
+              layouts: SLIDE_LAYOUTS
+            }
+          : {}),
         ...(descriptor.name === 'docx'
           ? {
               commands: docxEngine.capabilities()['commands'],
@@ -3473,6 +3698,10 @@ function capabilitiesView(): Record<string, unknown> {
       })),
     note: 'Choose create.format explicitly (docx for Word, xlsx for spreadsheets, pptx for presentations). create.title sets the filename stem. For Word, supply create.plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} to save the full document atomically in revision 1. For other formats or existing documents, write the body with compose or transact using the returned documentId, version and digest. Inspect to verify. Only use formats reported by this host. PDF creation is not supported. Excel cells, named styles, tables and charts are writable through the xlsx commandSchemas. Sorting is not mounted.'
   };
+  if (!format) return view;
+  const selected = view.formatCapabilities.find((entry) => entry.format === format);
+  if (!selected) throw new OfficeServiceError('unsupported_feature', '此主机未提供所选文档格式。');
+  return { handler: HANDLER_ID, ...selected, formatCapabilities: [selected], note: view.note };
 }
 
 interface SourcePatchCommand {

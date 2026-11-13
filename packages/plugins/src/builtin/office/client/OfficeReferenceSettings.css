@@ -1,0 +1,105 @@
+.office-reference-badge {
+  flex: none;
+  gap: var(--keeco-space-1);
+}
+.office-reference-count {
+  min-width: 20px;
+  padding-inline: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.office-reference-card {
+  width: 320px;
+  max-width: calc(100vw - 48px);
+  font-size: var(--keeco-font-body);
+}
+.office-reference-card > header {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  padding-bottom: var(--keeco-space-2);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.office-reference-card > header > span {
+  flex: 1;
+}
+.office-reference-card ul {
+  list-style: none;
+  margin: 0;
+  padding: var(--keeco-space-2) 0 0;
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+}
+.office-reference-card .office-reference-list-item {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--keeco-space-2);
+  text-align: start;
+}
+.office-reference-card li {
+  padding-block: var(--keeco-space-1);
+}
+.office-reference-list-item > svg {
+  flex: none;
+  margin-top: var(--keeco-space-1);
+}
+.office-reference-list-item > span {
+  min-width: 0;
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+.office-reference-list-item > span > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-reference-list-item small {
+  white-space: normal;
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.office-document-operation-settings,
+.office-document-operation-settings > label {
+  display: grid;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.office-reference-card .office-document-operation-settings {
+  padding-top: var(--keeco-space-3);
+}
+.office-document-operation-settings p {
+  margin: 0;
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.office-document-operation-settings [role='alert'] {
+  color: var(--keeco-color-error);
+}
+/* A temporary cross-pane locator requested by the user, never a content decoration. */
+.office-reference-pulse {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+  animation: office-reference-breathe 1.6s ease-in-out infinite;
+}
+@keyframes office-reference-breathe {
+  0%,
+  100% {
+    outline-color: color-mix(in srgb, var(--keeco-color-primary) 35%, transparent);
+    background-color: color-mix(in srgb, var(--keeco-color-primary) 4%, transparent);
+  }
+  50% {
+    outline-color: var(--keeco-color-primary);
+    background-color: color-mix(in srgb, var(--keeco-color-primary) 12%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .office-reference-pulse {
+    animation: none;
+  }
+}

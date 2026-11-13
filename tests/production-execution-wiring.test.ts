@@ -1,4 +1,5 @@
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { Context } from '@keeco/cordis';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { randomBytes } from 'node:crypto';
@@ -52,7 +53,7 @@ describePg('production API and worker execution composition', () => {
       const loaded = await loadConfig('.local/test-database.yaml');
       if (!loaded.database) throw new Error('Integration database required');
       const schema = `wiring_${randomBytes(8).toString('hex')}`;
-      const database = { ...loaded.database, schema };
+      const database = boundedTestDatabase(loaded.database, schema);
       const pool = createPool(database, () => {}, configSchema.parse({}).runtime.authority);
       const requests: string[] = [];
       const countedInputs: string[] = [];
@@ -873,8 +874,11 @@ describePg('production API and worker execution composition', () => {
         await new Promise<void>((done, reject) =>
           provider.close((error) => (error ? reject(error) : done()))
         );
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
-        await pool.end();
+        try {
+          await dropTestSchema(pool, schema);
+        } finally {
+          await pool.end();
+        }
       }
     },
     30000

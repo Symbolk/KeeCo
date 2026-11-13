@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import Fastify from 'fastify';
 import { MonitorService } from '@keeco/monitor';
 import { PgSessionStore } from '@keeco/session';
@@ -34,7 +35,7 @@ describePg('collaboration observations from production execution ledgers', () =>
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `observations_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const current = createPool(database, () => {});
     const config = configSchema.parse({
       database,

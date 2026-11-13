@@ -11,19 +11,22 @@ vi.mock('@keeco/shared/auth/authChallengeContext', () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('product surface boundary', () => {
-  it('allows the verified local administrator in a browser but not a native host', () => {
+  it.each(['web', 'desktop', 'mobile'])('uses backend management capability in %s', (surface) => {
+    if (surface === 'desktop')
+      vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+    if (surface === 'mobile') vi.stubGlobal('__keecoNativeBridge', { request: () => undefined });
     const local = {
-      kind: 'local-owner' as const,
+      kind: 'local-owner',
       productSurface: 'application' as const,
       managementAvailable: true
     };
-    expect(hasManagementSurface(local, false)).toBe(true);
-    expect(hasManagementSurface(local, true)).toBe(false);
-    expect(hasManagementSurface({ ...local, managementAvailable: false }, false)).toBe(false);
-    expect(hasManagementSurface({ ...local, kind: 'account' }, false)).toBe(false);
+    expect(hasManagementSurface(local)).toBe(true);
+    expect(hasManagementSurface({ ...local, managementAvailable: false })).toBe(false);
+    expect(hasManagementSurface({ productSurface: 'web', managementAvailable: false })).toBe(false);
   });
   it('opens shared login without mounting management and lets a cancelled login retry', () => {
     const value = { status: 'unauthenticated', user: null } as AuthContextValue;
@@ -39,39 +42,26 @@ describe('product surface boundary', () => {
     fireEvent.click(screen.getByRole('button', { name: '登录' }));
     expect(requestLogin).toHaveBeenCalledTimes(2);
   });
-  it('requires an explicit Web capability and refuses a desktop host', () => {
-    expect(hasManagementSurface(null, false)).toBe(false);
-    expect(hasManagementSurface({}, false)).toBe(false);
-    expect(hasManagementSurface({ productSurface: 'application' }, false)).toBe(false);
-    expect(hasManagementSurface({ productSurface: 'web' }, true)).toBe(false);
-    expect(hasManagementSurface({ productSurface: 'web' }, false)).toBe(true);
+  it('requires an explicit backend capability', () => {
+    expect(hasManagementSurface(null)).toBe(false);
+    expect(hasManagementSurface({})).toBe(false);
+    expect(hasManagementSurface({ productSurface: 'application' })).toBe(false);
+    expect(hasManagementSurface({ productSurface: 'web' })).toBe(true);
   });
 
   it.each([
-    ['Android tablet', 'Linux', 'Mozilla/5.0 (Linux; Android 14)', 5, false],
-    ['iPhone', 'iPhone', 'Mozilla/5.0 (iPhone)', 5, false],
-    ['iPad in desktop mode', 'MacIntel', 'Mozilla/5.0 (Macintosh)', 5, false],
-    ['touchscreen PC', 'Win32', 'Mozilla/5.0 (Windows NT 10.0)', 10, true]
+    ['Android tablet', 'Linux', 'Mozilla/5.0 (Linux; Android 14)', 5],
+    ['iPhone', 'iPhone', 'Mozilla/5.0 (iPhone)', 5],
+    ['iPad', 'MacIntel', 'Mozilla/5.0 (Macintosh)', 5],
+    ['PC', 'Win32', 'Mozilla/5.0 (Windows NT 10.0)', 10]
   ] as const)(
-    'recognizes %s independently of window width',
-    (_, platform, userAgent, maxTouchPoints, expected) => {
+    'does not turn %s device detection into an access restriction',
+    (_, platform, userAgent, maxTouchPoints) => {
       vi.stubGlobal('navigator', { platform, userAgent, maxTouchPoints });
-      try {
-        expect(hasManagementSurface({ productSurface: 'web' }, false)).toBe(expected);
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      expect(hasManagementSurface({ productSurface: 'web' })).toBe(true);
+      expect(hasManagementSurface({ managementAvailable: false })).toBe(false);
     }
   );
-
-  it('refuses a Web credential inside a native mobile carrier', () => {
-    vi.stubGlobal('__keecoNativeBridge', { request: () => undefined });
-    try {
-      expect(hasManagementSurface({ productSurface: 'web' })).toBe(false);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
 
   it.each(['application', undefined] as const)(
     'does not mount management content for %s even with admin roles',

@@ -23,7 +23,7 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
     capabilityVersion: '1.0.0',
     input: {
       operation: 'create',
-      arguments: { title: 'Authorized document' },
+      arguments: { title: 'Authorized document', format: 'pptx' },
       invocation: {
         runId: 'inner-1',
         callId: 'call-1',
@@ -549,4 +549,48 @@ describe('Session Cordis Office dispatch gate', () => {
     });
     expect(JSON.stringify(result)).not.toContain('private database');
   });
+});
+
+it('returns a bounded write receipt while preserving saved identity, allocated IDs and issues', async () => {
+  const target = createCollaborationOfficeTarget({
+    authorize: async () => [],
+    invoke: async () => ({
+      documentId: 'doc',
+      version: 4,
+      digest: 'd'.repeat(64),
+      format: 'docx',
+      metadata: {
+        kind: 'docx',
+        blocks: [{ text: 'BODY'.repeat(50000) }],
+        styles: [{ name: 'Normal' }],
+        styleParts: { xml: 'large' },
+        allocatedIds: { paragraph: 'p8' },
+        issues: [{ code: 'layout_warning' }]
+      }
+    })
+  });
+  const request = command();
+  request.input.operation = 'transact';
+  request.input.arguments = {
+    documentId: 'doc',
+    baseVersion: 3,
+    baseDigest: 'c'.repeat(64),
+    commands: [{ type: 'setParagraphText', blockId: 'p1', text: 'New text' }]
+  };
+  const result = await target.execute(request);
+  expect(result).toMatchObject({
+    outcome: 'succeeded',
+    output: {
+      documentId: 'doc',
+      version: 4,
+      digest: 'd'.repeat(64),
+      metadata: {
+        allocatedIds: { paragraph: 'p8' },
+        issues: [{ code: 'layout_warning' }],
+        inspectionRequired: true
+      }
+    }
+  });
+  expect(JSON.stringify(result)).not.toContain('BODY');
+  expect(result.output?.metadata).not.toHaveProperty('styles');
 });

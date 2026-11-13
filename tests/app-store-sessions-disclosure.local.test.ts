@@ -83,7 +83,7 @@ it('stops SSE content disclosure after a real policy revoke and recovers on re-g
     const rows = (await get('/api/v1/app-store/items?category=builtin-app')).json();
     const sessions = rows.find((r: { item: { name: string } }) => r.item.name === '会话与消息');
     expect(sessions, 'builtin sessions item is listed').toBeTruthy();
-    const permissionPath = `/api/v1/app-store/items/${sessions.item.id}/permissions`;
+    const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
     const setMode = async (capability: string, mode: string) => {
       const caps = (
         (await get(permissionPath)).json() as {

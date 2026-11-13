@@ -83,6 +83,7 @@ function installFetchRoutes(routes: TestRoutes): string[] {
     if (url.pathname.endsWith('/observe'))
       return jsonResponse({
         observationId: 'obs-1',
+        targetRef: 'frame:main',
         resourceId: 'r1',
         activationId: 'a1',
         generation: 1,
@@ -700,4 +701,339 @@ it('browser toolbar uses server history facts and sends authenticated commands',
       )
     ).toBe(true)
   );
+});
+
+it('retains the last frame read-only while reconnecting and clears it on revoked access', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  const title = vi.fn();
+  const view = render(
+    <InteractionView
+      resourceId="r1"
+      layout="workspace"
+      resourceKind="browser"
+      onTitle={title}
+      active
+    />
+  );
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+  await act(async () => {
+    const socket = FakeWebSocket.instances[0]!;
+    socket.serverOpen();
+    socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    socket.receive({
+      wireVersion: 1,
+      lane: 'view',
+      resourceId: 'r1',
+      frameId: 3,
+      revision: 4,
+      dataRef: 'att-3',
+      mimeType: 'image/png',
+      byteSize: 512,
+      capturedAt: '2026-10-14T00:00:00Z'
+    });
+  });
+  const img = screen.getByRole('img', { name: '网页实时画面' });
+  expect(img.tabIndex).toBe(0);
+  await waitFor(() => expect(title).toHaveBeenCalledWith('Example'));
+  view.rerender(
+    <InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active={false} />
+  );
+  view.rerender(
+    <InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active />
+  );
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+  expect(screen.getByRole('img', { name: '网页实时画面' })).toBe(img);
+  expect(img.tabIndex).toBe(-1);
+  fireEvent.click(img);
+  expect(actionBodies()).toHaveLength(0);
+  await act(async () => FakeWebSocket.instances[1]!.onclose?.({ code: 4003, reason: 'revoked' }));
+  expect(screen.queryByRole('img', { name: '网页实时画面' })).toBeNull();
+});
+
+it('reopens the saved address when its browser resource is gone', async () => {
+  installFetchRoutes({ transport: 'none', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+    String(input).endsWith('/navigation')
+      ? Promise.resolve(jsonResponse({ error: 'browser_session_missing' }, 404))
+      : route(input, init)
+  );
+  const reopen = vi.fn().mockResolvedValue(undefined);
+  render(
+    <InteractionView
+      resourceId="r1"
+      layout="workspace"
+      resourceKind="browser"
+      initialAddress="https://example.test/saved"
+      onReopen={reopen}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '重新打开网页' }));
+  await waitFor(() => expect(reopen).toHaveBeenCalledWith('https://example.test/saved'));
+});
+
+async function openWorkspaceFrame() {
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+  await act(async () => {
+    const socket = FakeWebSocket.instances[0]!;
+    socket.serverOpen();
+    socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    socket.receive({
+      wireVersion: 1,
+      lane: 'view',
+      resourceId: 'r1',
+      frameId: 1,
+      revision: 6,
+      dataRef: 'att-1',
+      mimeType: 'image/png',
+      byteSize: 512,
+      frameRef: 'frame-1',
+      transform: { transformRevision: 1, logicalWidth: 800, logicalHeight: 600 },
+      capturedAt: '2026-10-14T00:00:00Z'
+    });
+  });
+  const image = screen.getByRole('img', { name: '网页实时画面' });
+  vi.spyOn(image, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 800,
+    height: 600
+  } as DOMRect);
+  return image;
+}
+
+it('shows how to take control when a viewer clicks the browser', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  fireEvent.click(await openWorkspaceFrame());
+  expect(screen.getByRole('alert').textContent).toBe('请先点击“接管”，再操作网页。');
+  expect(actionBodies()).toHaveLength(0);
+});
+
+it('keeps human input disabled until the server confirms the interrupted action finished', async () => {
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'human',
+    waitingOn: 'agent_step'
+  };
+  installFetchRoutes(routes);
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  const image = await openWorkspaceFrame();
+  expect(image.tabIndex).toBe(-1);
+  expect(screen.getByText('正在等待先前操作结束，暂不可输入')).toBeTruthy();
+  fireEvent.click(image);
+  expect(actionBodies()).toHaveLength(0);
+  routes.waitingOn = 'human_input';
+  await waitFor(() => expect(image.tabIndex).toBe(0), { timeout: 3000 });
+});
+
+it('reports a rejected receipt and discards queued clicks instead of continuing', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let finish!: (value: Response) => void;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+    String(input).endsWith('/action')
+      ? new Promise<Response>((resolve) => {
+          finish = resolve;
+        })
+      : route(input, init)
+  );
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  const image = await openWorkspaceFrame();
+  fireEvent.click(image);
+  await waitFor(() => expect(actionBodies()).toHaveLength(1));
+  fireEvent.click(image);
+  await act(async () =>
+    finish(
+      jsonResponse({
+        receipt: { execution: 'rejected', errorCode: 'observation_stale', errorDetail: 'stale' }
+      })
+    )
+  );
+  expect(screen.getByRole('alert').textContent).toBe('画面已发生变化，请重试。');
+  expect(actionBodies()).toHaveLength(1);
+});
+
+it('discards queued input and waits for the submitted action before handing back control', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let finish!: (value: Response) => void;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+    String(input).endsWith('/action')
+      ? new Promise<Response>((resolve) => {
+          finish = resolve;
+        })
+      : route(input, init)
+  );
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  const image = await openWorkspaceFrame();
+  fireEvent.click(image);
+  await waitFor(() => expect(actionBodies()).toHaveLength(1));
+  fireEvent.click(image);
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  fireEvent.click(await screen.findByText('结束接管'));
+  expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/resume'))).toBe(false);
+  await act(async () => finish(jsonResponse({ receipt: { execution: 'completed' } })));
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/resume'))).toBe(true)
+  );
+  expect(actionBodies()).toHaveLength(1);
+});
+
+it('recovers a timed-out state read without requiring a page reload', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let timedOut = false;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/state') && !timedOut) {
+      timedOut = true;
+      return Promise.resolve(jsonResponse({ error: { message: '读取超时，请重试' } }, 408));
+    }
+    return route(input, init);
+  });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  expect(await screen.findByRole('button', { name: '重新连接' })).toBeTruthy();
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 3000 });
+  const image = await openWorkspaceFrame();
+  expect(image.tabIndex).toBe(0);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('renegotiates a new view ticket after a control fence moves', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  const image = await openWorkspaceFrame();
+  await act(async () =>
+    FakeWebSocket.instances[0]!.onclose?.({
+      code: 4001,
+      reason: 'fence moved; renegotiate the view ticket'
+    })
+  );
+  expect(image.tabIndex).toBe(-1);
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/view'))).toHaveLength(2);
+  fireEvent.click(image);
+  expect(actionBodies()).toHaveLength(0);
+});
+
+it('recovers the existing human lease when the token response was lost', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let lost = false;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/controller-token') && !lost) {
+      lost = true;
+      return Promise.resolve(jsonResponse({ error: { message: '暂时不可用' } }, 503));
+    }
+    return route(input, init);
+  });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  const image = await openWorkspaceFrame();
+  expect(image.tabIndex).toBe(-1);
+  fireEvent.click(screen.getByRole('button', { name: '接管' }));
+  await waitFor(() => expect(image.tabIndex).toBe(0));
+  expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/takeover'))).toBe(false);
+});
+
+it('sends typing without collecting DOM per key and merges text queued behind a slow request', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let finish!: (response: Response) => void;
+  let actions = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/action') && ++actions === 1)
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    return route(input, init);
+  });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  await openWorkspaceFrame();
+  const keyboard = screen.getByRole('textbox', { name: '页面键盘输入' });
+  fireEvent.change(keyboard, { target: { value: 'a' } });
+  await waitFor(() => expect(actionBodies()).toHaveLength(1));
+  for (const text of ['b', 'c', '中文']) fireEvent.change(keyboard, { target: { value: text } });
+  await act(async () => finish(jsonResponse({ receipt: { execution: 'completed' } })));
+  await waitFor(() => expect(actionBodies()).toHaveLength(2));
+  expect(actionBodies().map((body) => (body.action as { text: string }).text)).toEqual([
+    'a',
+    'bc中文'
+  ]);
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/observe'))).toHaveLength(1);
+});
+
+it('preserves text, key and pointer order while coalescing pending typing', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let finish!: (response: Response) => void;
+  let actions = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/action') && ++actions === 1)
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    return route(input, init);
+  });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  const image = await openWorkspaceFrame();
+  const keyboard = screen.getByRole('textbox', { name: '页面键盘输入' });
+  fireEvent.change(keyboard, { target: { value: 'a' } });
+  await waitFor(() => expect(actionBodies()).toHaveLength(1));
+  fireEvent.change(keyboard, { target: { value: 'b' } });
+  fireEvent.keyDown(keyboard, { key: 'Backspace' });
+  fireEvent.change(keyboard, { target: { value: 'c' } });
+  fireEvent.click(image);
+  fireEvent.change(keyboard, { target: { value: 'd' } });
+  await act(async () => finish(jsonResponse({ receipt: { execution: 'completed' } })));
+  await waitFor(() => expect(actionBodies()).toHaveLength(6));
+  expect(actionBodies().map((body) => body.action)).toMatchObject([
+    { kind: 'set_text', text: 'a' },
+    { kind: 'set_text', text: 'b' },
+    { kind: 'key', keys: ['Backspace'] },
+    { kind: 'set_text', text: 'c' },
+    { kind: 'pointer' },
+    { kind: 'set_text', text: 'd' }
+  ]);
+});
+
+it.each(['none', 'possible'] as const)(
+  'refreshes stale typing only when its effect is %s',
+  async (effect) => {
+    installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+    const route = fetchMock.getMockImplementation()!;
+    let actions = 0;
+    fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+      if (String(input).endsWith('/action') && ++actions === 1)
+        return Promise.resolve(
+          jsonResponse({
+            receipt: { execution: 'rejected', effect, errorCode: 'observation_stale' }
+          })
+        );
+      return route(input, init);
+    });
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+    await openWorkspaceFrame();
+    fireEvent.change(screen.getByRole('textbox', { name: '页面键盘输入' }), {
+      target: { value: '文字' }
+    });
+    if (effect === 'none') await waitFor(() => expect(actionBodies()).toHaveLength(2));
+    else await screen.findByRole('alert');
+    expect(actionBodies()).toHaveLength(effect === 'none' ? 2 : 1);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/observe'))).toHaveLength(
+      effect === 'none' ? 2 : 1
+    );
+  }
+);
+
+it('sends committed Chinese composition once without sending preedit text', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  await openWorkspaceFrame();
+  const keyboard = screen.getByRole('textbox', { name: '页面键盘输入' });
+  fireEvent.compositionStart(keyboard);
+  fireEvent.change(keyboard, { target: { value: 'zhongwen' } });
+  expect(actionBodies()).toHaveLength(0);
+  fireEvent.compositionEnd(keyboard, { target: { value: '中文' } });
+  await waitFor(() => expect(actionBodies()).toHaveLength(1));
+  expect(actionBodies()[0]).toMatchObject({ action: { text: '中文' } });
 });

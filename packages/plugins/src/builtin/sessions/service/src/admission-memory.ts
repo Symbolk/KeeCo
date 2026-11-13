@@ -1,3 +1,5 @@
+import { deliveryRetryReady } from './admission.js';
+import { inputApplicationSnapshots } from './application-snapshots.js';
 import { goalAdmissionFence, goalAdmissionMatches } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
 import { isCompanionGreetingActor } from './companion-greeting.js';
@@ -405,6 +407,9 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       }
     }
 
+    // Validate presentation before mutating the in-memory transaction. A bad
+    // trusted binding must not leave an input without its accepted event.
+    const applicationSnapshots = inputApplicationSnapshots(input.actor.authorityCeiling);
     const pending = [...this.inputs.values()]
       .flat()
       .filter(
@@ -722,6 +727,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         itemId: `input:${inputId}`,
         type: 'input.accepted',
         payload: {
+          ...applicationSnapshots,
           inputId,
           inputSeq,
           kind: input.kind,
@@ -911,7 +917,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
                 )
               ) || a.inputSeq - b.inputSeq
         )[0];
-      if (!next) return null;
+      if (!next || !deliveryRetryReady(next.blockedReason, next.updatedAt, now)) return null;
       if (
         this.pendingAnswer(sessionId) &&
         !this.answerContinuation(
@@ -970,10 +976,9 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       !record ||
       !['accepted', 'attached'].includes(record.status) ||
       !['advance', 'queue'].includes(record.kind) ||
-      this.core.runs.hasInputRun(sessionId, inputId) ||
-      this.core.runs.bindingOf(
-        (record.claim as { claimedByRun?: string } | null)?.claimedByRun ?? ''
-      ) !== null
+      // A queue claim can name the previous mainline as a scheduling hint.
+      // Only a run actually bound to this input proves committed delivery.
+      this.core.runs.hasInputRun(sessionId, inputId)
     )
       return false;
     const failure = failureReason

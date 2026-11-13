@@ -1,24 +1,23 @@
 /** Presentation groups retain the store's order and use settlement facts, never a timer, to finish. */
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
-import {
-  record,
-  presentCall,
-  callFamily,
-  hasPendingApproval,
-  callPresentationRole,
-  officeArtifactReceipt
-} from './callPresentation';
+import { record } from './callPresentation';
 import {
   previewText,
   openQuestions,
-  settlementAnswer,
-  timelineEntries,
+  visibleConversationPreviews,
   type SessionViewState
 } from './sessionReducer';
 import type { SessionItemView } from './types';
 import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
-import { decisionSummary } from '../genui/decisionPresentation';
-export type TimelineEntry = ReturnType<typeof timelineEntries>[number];
+import {
+  ConversationAssembler,
+  type ConversationSnapshot,
+  type ConversationNode
+} from '@keeco/session/conversation';
+import { orderedItems } from './sessionReducer';
+export type TimelineEntry =
+  | { kind: 'item'; item: SessionItemView }
+  | { kind: 'preview'; itemId: string; runId?: string | undefined };
 export interface ProcessEntry {
   kind: 'process';
   key: string;
@@ -31,6 +30,7 @@ export interface ProcessEntry {
   duration?: string | undefined;
   /** For background continuations, historical failures do not reopen the process. */
   currentRunId?: string | undefined;
+  runStates?: ReadonlyMap<string, boolean>;
 }
 /** What a running turn is doing at this moment, latest step first. */
 export type LiveActivity =
@@ -52,6 +52,8 @@ export interface TurnEntry {
   key: string;
   /** Trusted background service work, kept in the shared process disclosure. */
   background?: boolean;
+  /** A visible human input adopted by an already-running background run. */
+  foregroundContinuation?: boolean;
   /** Recorded tool work or the steps of a background operation. */
   process?: ProcessEntry;
   /** Intermediate prose, plans and notes of a turn without tools. */
@@ -122,12 +124,6 @@ export function timeOf(item: SessionItemView): number | undefined {
   const at = Date.parse(String(record(item.payload)?.timelineAt));
   return Number.isFinite(at) ? at : undefined;
 }
-const inputSeqOf = (value: unknown): string | undefined =>
-  typeof value === 'number' && Number.isSafeInteger(value)
-    ? String(value)
-    : typeof value === 'string' && /^\d+$/.test(value)
-      ? value
-      : undefined;
 
 function newestFile(entries: TimelineEntry[], candidate: TimelineEntry): TimelineEntry[] {
   if (candidate.kind !== 'item') return entries;
@@ -148,652 +144,376 @@ function newestFile(entries: TimelineEntry[], candidate: TimelineEntry): Timelin
   return entries.map((entry, index) => (index === same ? candidate : entry));
 }
 
-export function presentationEntries(state: SessionViewState): PresentationEntry[] {
-  const all = Object.values(state.items);
-  const unresolvedQuestions = openQuestions(state);
-  // A session has one meeting. Admission's service origin identifies its
-  // organizing inputs; neither message text nor use of a meeting tool does.
-  const isMeetingOperation = (item: SessionItemView) =>
-    item.kind === 'notice' && record(item.payload)?.origin === 'meeting-organizer';
-  const meetingInputs = new Set(
-    all.filter(isMeetingOperation).flatMap((item) => {
-      const seq = inputSeqOf(record(item.payload)?.inputSeq);
-      return seq === undefined ? [] : [seq];
-    })
+export function assembleSessionConversation(
+  state: SessionViewState,
+  assembler = new ConversationAssembler()
+): ConversationSnapshot {
+  return assembler.replace(
+    orderedItems(state),
+    visibleConversationPreviews(state).flatMap(([itemId, preview]) => {
+      return [
+        {
+          itemId,
+          runId: preview.runId,
+          anchorItemId: preview.anchorItemId,
+          title: preview.tool ? '正在准备操作' : '正在生成回复',
+          summary: previewText(state, itemId)
+        }
+      ];
+    }),
+    state.conversationEvents
   );
-  const artifactKey = (payload: unknown): string | undefined => {
-    const value = record(payload);
-    return typeof value?.resourceId === 'string' &&
-      typeof value.versionRef === 'string' &&
-      typeof value.digest === 'string'
-      ? JSON.stringify([value.resourceId, value.versionRef, value.digest.replace(/^sha256:/, '')])
-      : undefined;
-  };
-  const artifactRuns = new Map<string, string>();
-  for (const item of all) {
-    const receipt = officeArtifactReceipt(item);
-    const runId = record(item.payload)?.runId;
-    if (receipt && typeof runId === 'string') artifactRuns.set(artifactKey(receipt)!, runId);
-  }
-  const availableArtifacts = new Set(
-    all
-      .filter((item) => item.kind === 'artifact_version')
-      .map((item) => artifactKey(item.payload))
-      .filter(Boolean)
-  );
-  const isModelDispatch = (payload: unknown): boolean => {
-    const view = presentCall(payload);
-    return view.identity === 'model.generate' || view.activity?.action === 'generate';
-  };
-  // A model dispatch is the turn itself, represented by its message or the
-  // live status. Only a failure without any message stays as a visible fact.
-  const hiddenModelDispatch = (item: (typeof all)[number]): boolean => {
-    if (!isModelDispatch(item.payload)) return false;
-    const p = record(item.payload);
-    const hasMessage =
-      typeof p?.runId === 'string' &&
-      typeof p.callId === 'string' &&
-      all.some((candidate) => {
-        const message = record(candidate.payload);
-        return (
-          candidate.kind === 'agent_message' &&
-          message?.runId === p.runId &&
-          message?.callId === p.callId
-        );
-      });
-    const hasFailureSettlement =
-      typeof p?.runId === 'string' &&
-      all.some((candidate) => {
-        const settlement = record(candidate.payload);
-        return (
-          settlement &&
-          settlement.runId === p.runId &&
-          settlement.lastEventType === 'run.settled' &&
-          settlement.status === 'failed' &&
-          !!settlement.failure
-        );
-      });
-    return (
-      hasMessage ||
-      hasFailureSettlement ||
-      !['failed', 'unknown'].includes(presentCall(item.payload).status)
-    );
-  };
-  const draftTool = (entry: TimelineEntry): string | undefined =>
-    entry.kind === 'preview' && state.previews[entry.itemId]?.tool
-      ? (state.previews[entry.itemId]!.tool!.name ?? '')
-      : undefined;
-  const isDraft = (entry: TimelineEntry): boolean => draftTool(entry) !== undefined;
-  const raw = timelineEntries(state).filter((entry) => {
-    // Plan updates are shown by the plan card itself.
-    if (entry.kind === 'preview') return !draftTool(entry)?.startsWith('agent.');
-    // Link and mirror receipts remain in the ledger. A visible file already
-    // represents these updates; repeating them splits a single execution.
-    const payload = record(entry.item.payload);
-    // Empty public reasoning (including old imports) is not an empty answer.
-    if (
-      entry.item.kind === 'agent_message' &&
-      payload?.externalActivity &&
-      !String(payload.text ?? '').trim() &&
-      !String(payload.reasoning ?? '').trim()
-    )
-      return false;
-    // Recording controls already show queued/running state. Keep rejected
-    // admission visible, but do not emit another chat line for each retry.
-    if (isMeetingOperation(entry.item) && !payload?.rejected) return false;
-    // The dispatch envelope remains in the ledger; its peer activities form the process.
-    if (
-      entry.item.kind === 'call' &&
-      typeof payload?.tool === 'string' &&
-      /^external\.[a-z-]+\.run$/.test(payload.tool) &&
-      !['failed', 'unknown'].includes(String(payload.status)) &&
-      all.some(
-        (item) =>
-          record(item.payload)?.runId === payload.runId && record(item.payload)?.externalActivity
-      )
-    )
-      return false;
-    const decision = payload?.decision as Parameters<typeof decisionSummary>[0] | undefined;
-    if (decision && decisionSummary(decision) === null) return false;
-    if (
-      entry.item.kind === 'resource_notice' &&
-      ['artifact_delivery', 'supersedes'].includes(String(payload?.relation)) &&
-      !Number(payload?.staled) &&
-      availableArtifacts.has(artifactKey(payload))
-    )
-      return false;
-    return (
-      entry.item.kind !== 'call' ||
-      (callPresentationRole(entry.item.payload) !== 'internal' &&
-        !hiddenModelDispatch(entry.item) &&
-        (!entry.item.parentItemId ||
-          !all.some(
-            (parent) => parent.kind === 'call' && parent.itemId === entry.item.parentItemId
-          )))
-    );
-  });
-  const runOf = (entry: TimelineEntry): string | undefined => {
-    if (entry.kind === 'preview') return state.previews[entry.itemId]?.runId;
-    const payload = record(entry.item.payload);
-    if (
-      entry.item.kind === 'call' &&
-      payload?.delegationId &&
-      typeof payload.parentRunId === 'string'
-    )
-      return payload.parentRunId;
-    if (entry.item.kind === 'question' && typeof payload?.askedByRun === 'string')
-      return payload.askedByRun;
-    if (entry.item.kind === 'artifact_version') {
-      const key = artifactKey(payload);
-      const producer = key ? artifactRuns.get(key) : undefined;
-      if (producer) return producer;
-    }
-    return typeof payload?.runId === 'string' ? payload.runId : undefined;
-  };
-  const inputOfRun = new Map<string, string>();
+}
+
+/** Chat is one projection of the same nodes used by Trajectory. Domain
+ * interpretation lives on the host. This layer only groups explicit lineage
+ * and chooses placement; it never compares reply text or recognizes tool names. */
+export function presentationEntries(
+  state: SessionViewState,
+  snapshot = assembleSessionConversation(state)
+): PresentationEntry[] {
+  const inputOfRun = new Map<string, number>();
+  const continuation = new Map<number, string>();
+  const operationOfInput = new Map<number, { key: string; background: boolean }>();
   for (const input of state.inputs) {
     const runId = record(input.claim)?.claimedByRun;
-    if (typeof runId === 'string') inputOfRun.set(runId, String(input.inputSeq));
+    if (typeof runId === 'string') inputOfRun.set(runId, input.inputSeq);
+    if (input.questionContinuation?.responseMode === 'continue')
+      continuation.set(input.inputSeq, input.questionContinuation.runId);
   }
-  for (const item of all) {
-    const p = record(item.payload);
-    const seq = inputSeqOf(p?.answeringInputSeq);
-    if (typeof p?.runId === 'string' && seq !== undefined) inputOfRun.set(p.runId, seq);
+  for (const node of snapshot.nodes) {
+    const p = node.process;
+    if (p.runId && p.inputSeq) inputOfRun.set(p.runId, p.inputSeq);
+    if (p.inputSeq && p.continuationRunId) continuation.set(p.inputSeq, p.continuationRunId);
+    if (p.groupId && p.inputSeq)
+      operationOfInput.set(p.inputSeq, { key: p.groupId, background: !!p.background });
   }
-  // A question answer is another admitted input, but a task continuation is
-  // still the same visible reply. Conversational responses deliberately start
-  // a new turn. Use server lineage, including hidden input receipts, not text.
-  const continuationOfInput = new Map<string, string>();
-  for (const input of state.inputs) {
-    const source = input.questionContinuation;
-    if (source?.responseMode === 'continue')
-      continuationOfInput.set(String(input.inputSeq), source.runId);
-  }
-  for (const item of all) {
-    const p = record(item.payload);
-    const seq = inputSeqOf(p?.inputSeq);
-    if (
-      item.kind === 'user_message' &&
-      p?.origin === 'question-answer' &&
-      p.responseMode === 'continue' &&
-      typeof p.continuationRunId === 'string' &&
-      seq
-    )
-      continuationOfInput.set(seq, p.continuationRunId);
-  }
-  const inputKey = (seq: string): string => {
-    if (meetingInputs.has(seq)) return 'operation:meeting-organizer';
-    const seen = new Set<string>();
-    let current = seq;
-    while (!seen.has(current)) {
-      seen.add(current);
-      const predecessor = continuationOfInput.get(current);
-      if (!predecessor) return `input:${current}`;
-      const priorSeq = inputOfRun.get(predecessor);
-      if (!priorSeq) return `run:${predecessor}`;
-      // Never join a cycle or a future input from malformed lineage.
-      if (Number(priorSeq) >= Number(current)) return `input:${seq}`;
-      current = priorSeq;
+  const groupOf = (node: ConversationNode): string | undefined => {
+    const parents = new Set<string>([node.key]);
+    while (node.process.parentItemId) {
+      const parent = snapshot.byId.get(node.process.parentItemId);
+      if (!parent || parents.has(parent.key)) break;
+      parents.add(parent.key);
+      node = parent;
     }
-    return `input:${seq}`;
-  };
-  const turnKey = (entry: TimelineEntry): string | undefined => {
-    const runId = runOf(entry);
-    const payload = entry.kind === 'item' ? record(entry.item.payload) : undefined;
-    const external = record(payload?.externalActivity);
-    if (!runId && payload?.historical === true && external)
-      return `history:${JSON.stringify([external.provider, external.threadId, external.turnId])}`;
-    const seq =
-      (entry.kind === 'item' && entry.item.kind === 'artifact_version' && runId
-        ? inputOfRun.get(runId)
-        : undefined) ??
-      inputSeqOf(payload?.answeringInputSeq) ??
-      (runId ? inputOfRun.get(runId) : undefined);
-    return seq !== undefined ? inputKey(seq) : runId ? `run:${runId}` : undefined;
-  };
-  const member = (entry: TimelineEntry): boolean => {
-    if (entry.kind === 'preview') return true;
-    const kind = entry.item.kind;
-    if (kind === 'call' || kind === 'agent_message') return true;
-    if (['artifact_version', 'plan', 'surface', 'question'].includes(kind))
-      return turnKey(entry) !== undefined;
-    return (
-      kind === 'notice' &&
-      (runOf(entry) !== undefined || record(entry.item.payload)?.externalTurn === true)
-    );
-  };
-  // File links and delivery rows are recorded by the session, not the run.
-  // They join a turn already open for the same input but never start one.
-  const joins = (entry: TimelineEntry, key: string | undefined): boolean =>
-    key !== undefined &&
-    entry.kind === 'item' &&
-    ['resource_notice', 'delivery'].includes(entry.item.kind) &&
-    turnKey(entry) === key;
-  // Adoption receipts can be recorded after the dispatch they enabled.
-  // They are metadata, not a later execution step that turns the final answer into progress.
-  const substantive = (entry: TimelineEntry): boolean => {
-    if (entry.kind === 'preview') return true;
-    if (entry.item.kind === 'agent_message') return true;
-    if (entry.item.kind !== 'call') return false;
-    const p = record(entry.item.payload);
-    const action = presentCall(entry.item.payload).activity?.action;
-    return (
-      !['skillLoad', 'pluginLoad'].includes(action ?? '') &&
-      !['skill.applied', 'plugin.applied'].includes(String(p?.lastEventType))
-    );
-  };
-  const settlementOf = (runId: string) =>
-    all.find((i) => {
-      const p = record(i.payload);
-      return p?.runId === runId && p?.lastEventType === 'run.settled';
-    });
-
-  /** `askedAt`: when the user message this turn answers was sent. */
-  const buildTurn = (
-    entries: TimelineEntry[],
-    key: string,
-    askedAt?: number,
-    respondingToHuman = false
-  ): TurnEntry => {
-    const background = key.startsWith('operation:meeting-organizer:') && !respondingToHuman;
-    const runIds = [...new Set(entries.map(runOf).filter((id): id is string => !!id))];
-    const isSettlement = (entry: TimelineEntry): boolean =>
-      entry.kind === 'item' && record(entry.item.payload)?.lastEventType === 'run.settled';
-    const externalTurn = entries.findLast(
-      (entry) => entry.kind === 'item' && record(entry.item.payload)?.externalTurn === true
-    );
-    const externalState =
-      externalTurn?.kind === 'item' ? record(externalTurn.item.payload) : undefined;
-    const externalHistory = entries.some(
-      (entry) =>
-        entry.kind === 'item' &&
-        record(entry.item.payload)?.historical === true &&
-        record(entry.item.payload)?.externalActivity
-    );
-    const notices = entries.filter(
-      (entry) =>
-        isSettlement(entry) &&
-        (!background || runOf(entry) === runIds.at(-1)) &&
-        (entry.kind !== 'item' ||
-          entry.item.kind !== 'agent_message' ||
-          ['failed', 'canceled', 'cancelled'].includes(String(record(entry.item.payload)?.status)))
-    );
-    const surfaces = entries.filter((e) => {
-      if (e.kind !== 'item') return false;
-      const decision = record(record(e.item.payload)?.decision);
-      return (
-        ['surface', 'delivery'].includes(e.item.kind) ||
-        // Resolving a decision replaces its card in place; it must not jump
-        // ahead of the answer when the receipt becomes applied or canceled.
-        decision?.providerKind === 'human'
-      );
-    });
-    const fileNotices = entries.filter(
-      (e) => e.kind === 'item' && e.item.kind === 'resource_notice'
-    );
-    let latestFiles: TimelineEntry[] = [];
-    for (const entry of entries) {
-      if (entry.kind !== 'item' || entry.item.kind !== 'artifact_version') continue;
-      latestFiles = newestFile(latestFiles, entry);
+    const p = node.process;
+    if (p.groupId) return `operation:${p.groupId}`;
+    let seq = p.inputSeq ?? (p.runId ? inputOfRun.get(p.runId) : undefined);
+    const seen = new Set<number>();
+    while (seq !== undefined && !seen.has(seq)) {
+      seen.add(seq);
+      const operation = operationOfInput.get(seq);
+      if (operation) return `operation:${operation.key}`;
+      const priorRun = continuation.get(seq);
+      if (!priorRun) return `input:${seq}`;
+      const prior = inputOfRun.get(priorRun);
+      if (prior === undefined) return `run:${priorRun}`;
+      if (prior >= seq) return `input:${seq}`;
+      seq = prior;
     }
-    const files = [...latestFiles, ...fileNotices];
-    // Question receipts stay where the question was asked, before resumed work.
-    // They are part of the conversation sequence, not end-of-turn deliverables.
-    const flow = entries.filter(
-      (entry) =>
-        !notices.includes(entry) &&
-        entry !== externalTurn &&
-        !surfaces.includes(entry) &&
-        !fileNotices.includes(entry) &&
-        !(entry.kind === 'item' && entry.item.kind === 'artifact_version')
-    );
-    const last = flow.findLast(substantive);
-    // A repeated settlement is removed by orderedItems. Later control/tool
-    // receipts must not bury the message that the settled run confirmed as
-    // its final answer. Match the authoritative text and the same run only.
-    const lastRunId = last && runOf(last);
-    const finalSettlement = lastRunId ? settlementOf(lastRunId) : undefined;
-    const confirmedText =
-      record(finalSettlement?.payload)?.status === 'succeeded'
-        ? settlementAnswer(finalSettlement?.payload)
-        : '';
-    const confirmedAnswer = confirmedText
-      ? flow.findLast(
-          (entry) =>
-            entry.kind === 'item' &&
-            entry.item.kind === 'agent_message' &&
-            runOf(entry) === lastRunId &&
-            settlementAnswer(entry.item.payload) === confirmedText
-        )
-      : undefined;
-    // A call still being written is a step: text before it is not the answer.
-    const explicitFinal = flow.findLast(
-      (entry) =>
-        entry.kind === 'item' &&
-        entry.item.kind === 'agent_message' &&
-        record(entry.item.payload)?.phase === 'final_answer'
-    );
-    const lastRunActive =
-      lastRunId &&
-      (record(state.liveRun)?.id === lastRunId ||
-        Object.values(state.previews).some((preview) => preview.runId === lastRunId) ||
-        all.some(
-          (item) =>
-            record(item.payload)?.runId === lastRunId && record(item.payload)?.status === 'running'
-        ));
-    // A human supplement splits the organizer's continuous work into a chat
-    // turn. Its committed reply remains visible while the next transcript waits.
-    const meetingReply =
-      respondingToHuman && key.startsWith('operation:meeting-organizer:')
-        ? flow.find(
-            (entry) =>
-              entry.kind === 'item' &&
-              entry.item.kind === 'agent_message' &&
-              record(entry.item.payload)?.status === 'succeeded' &&
-              !!record(entry.item.payload)?.text &&
-              record(entry.item.payload)?.phase !== 'commentary'
-          )
+    return p.runId ? `run:${p.runId}` : p.role === 'answer' ? `item:${node.key}` : undefined;
+  };
+  const entryOf = (node: ConversationNode): TimelineEntry =>
+    node.item
+      ? { kind: 'item', item: node.item }
+      : {
+          kind: 'preview',
+          itemId: node.key,
+          ...(node.process.runId ? { runId: node.process.runId } : {})
+        };
+  const result: PresentationEntry[] = [];
+  const groups = new Map<
+    string,
+    {
+      turn: TurnEntry;
+      nodes: ConversationNode[];
+      human: boolean;
+      humanInputSeq?: number | undefined;
+    }
+  >();
+  // Inputs separate visible exchanges even if a run continues after a steer.
+  let exchange = '';
+  let exchangeInputSeq: number | undefined;
+  let askedAt: number | undefined;
+  for (const node of snapshot.nodes) {
+    if (node.process.role === 'input') {
+      if (node.process.visibility !== 'trajectory') result.push(entryOf(node));
+      exchange = node.key;
+      const sequence = node.process.inputSeq ?? record(node.item?.payload)?.inputSeq;
+      exchangeInputSeq = typeof sequence === 'number' ? sequence : undefined;
+      askedAt = node.item ? timeOf(node.item) : undefined;
+      continue;
+    }
+    const key = groupOf(node);
+    if (!key) {
+      if (node.process.visibility !== 'trajectory') result.push(entryOf(node));
+      continue;
+    }
+    // Results with stable producer lineage join the producer's existing turn,
+    // even when their projection arrives after a later input.
+    const existing =
+      node.process.role === 'result'
+        ? [...groups.values()].findLast((group) => group.turn.key.startsWith(`${key}:`))
         : undefined;
+    const groupKey = `${key}:${exchange}`;
+    let group = existing ?? groups.get(groupKey);
+    if (!group && node.item?.kind === 'resource_notice') {
+      if (node.process.visibility !== 'trajectory') result.push(entryOf(node));
+      continue;
+    }
+    if (!group) {
+      const turn: TurnEntry = {
+        kind: 'turn',
+        key: `${key}:${node.key}`,
+        inline: [],
+        surfaces: [],
+        files: [],
+        notices: [],
+        running: false,
+        ...(askedAt !== undefined ? { startedAt: askedAt } : {})
+      };
+      group = { turn, nodes: [], human: !!exchange, humanInputSeq: exchangeInputSeq };
+      groups.set(groupKey, group);
+      result.push(turn);
+    }
+    group.nodes.push(node);
+  }
+  const questions = new Set(openQuestions(state).map((item) => item.itemId));
+  for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
+    const runIds = [
+      ...new Set(nodes.flatMap((node) => (node.process.runId ? [node.process.runId] : [])))
+    ];
+    turn.runIds = runIds;
+    const sequences = runIds.flatMap((id) => (inputOfRun.has(id) ? [inputOfRun.get(id)!] : []));
+    if (sequences.length) {
+      turn.inputSeq = Math.min(...sequences);
+      turn.throughInputSeq = Math.max(...sequences);
+    }
+    // One Run may adopt a later human input. A plugin's background Run ID
+    // must not fold the visible exchange answering that input after reload.
+    turn.foregroundContinuation =
+      human &&
+      humanInputSeq !== undefined &&
+      sequences.length > 0 &&
+      sequences.every((seq) => seq < humanInputSeq);
+    const background =
+      !human &&
+      (nodes.some((node) => node.process.background) ||
+        sequences.some((seq) => operationOfInput.get(seq)?.background));
+    if (background) turn.background = true;
+    const runNodes = runIds.length ? runIds.flatMap((id) => snapshot.byRun.get(id) ?? []) : nodes;
+    const controls = runNodes.filter((node) => node.process.kind === 'run');
+    const latestControl = controls.at(-1);
+    // A question continuation shares the visible turn, but its predecessor's
+    // result is historical prose, not the current run's final answer.
+    const currentRunId = runIds.at(-1);
+    const finalIds = new Set(
+      controls.flatMap((node) =>
+        node.process.runId === currentRunId && node.process.resultItemId
+          ? [node.process.resultItemId]
+          : []
+      )
+    );
     const answer = background
       ? undefined
-      : (meetingReply ??
-        explicitFinal ??
-        (last &&
-        last.kind === 'item' &&
-        last.item.kind === 'agent_message' &&
-        (!lastRunActive ||
-          TERMINAL.includes(String(record(finalSettlement?.payload)?.status)) ||
-          (externalHistory && TERMINAL.includes(String(externalState?.status)))) &&
-        record(last.item.payload)?.phase !== 'commentary' &&
-        !(record(last.item.payload)?.reasoning && !record(last.item.payload)?.text)
-          ? last
-          : confirmedAnswer));
-    const isPlan = (entry: TimelineEntry) =>
-      entry.kind === 'item' && entry.item.kind === 'plan' && !record(entry.item.payload)?.goalId;
-    // Question answers and resumed runs can belong to the same task turn.
-    // Show its latest checklist, retaining older projections in the store.
-    // Goals share the item kind but are independent of the task checklist.
-    const latestPlan = flow.findLast(isPlan);
-    const allSteps = flow.filter(
-      (entry) => entry !== answer && (!isPlan(entry) || entry === latestPlan)
-    );
-    const calls = allSteps.flatMap((e) =>
-      e.kind === 'item' && e.item.kind === 'call' && callPresentationRole(e.item.payload) === 'call'
-        ? [e.item]
-        : []
-    );
-    const settlements = runIds.map(settlementOf);
-    const terminal =
-      runIds.length > 0 &&
-      settlements.every((s) => TERMINAL.includes(String(record(s?.payload)?.status)));
-    const outcome = record(settlements.at(-1)?.payload)?.status;
-    const family = callFamily(calls, all).filter(
-      (i) => i.kind === 'call' && callPresentationRole(i.payload) === 'call'
-    );
-    const legacySettled =
-      runIds.length === 0 &&
-      !!answer &&
-      family.every((i) =>
-        ['succeeded', 'completed', 'failed', 'cancelled'].includes(presentCall(i.payload).status)
-      );
-    const settled =
-      terminal ||
-      (!externalHistory && legacySettled) ||
-      (externalHistory && TERMINAL.includes(String(externalState?.status))) ||
-      (runIds.length === 0 &&
-        !externalHistory &&
-        entries.every(
-          (entry) => entry.kind === 'item' && record(entry.item.payload)?.historical === true
+      : (nodes.findLast(
+          (node) => node.process.visibility !== 'trajectory' && finalIds.has(node.key)
+        ) ??
+        nodes.findLast(
+          (node) =>
+            node.process.visibility !== 'trajectory' &&
+            node.process.role === 'answer' &&
+            (!currentRunId || node.process.runId === currentRunId)
         ));
-    const runningCalls = family.filter((i) => presentCall(i.payload).status === 'running');
-    const pendingDecision = all.findLast((item) => {
-      const payload = record(item.payload);
-      const decision = record(payload?.decision);
-      return (
-        item.kind === 'notice' &&
-        runIds.includes(String(payload?.runId)) &&
-        decision?.providerKind === 'human' &&
-        ['pending', 'answered'].includes(String(decision.status))
-      );
-    });
-    const pendingQuestion = unresolvedQuestions.findLast((item) => {
-      const payload = record(item.payload);
-      return payload?.blocking === 'run' && runIds.includes(String(runOf({ kind: 'item', item })));
-    });
-    // A durable blocking question can outlive its asking run. The turn remains
-    // waiting, without claiming that the model is still executing.
-    const running =
+    if (answer) turn.answer = entryOf(answer);
+    const steps: TimelineEntry[] = [];
+    const plans = nodes.filter(
+      (node) => node.item?.kind === 'plan' && !record(node.item.payload)?.goalId
+    );
+    const plan = plans.at(-1);
+    for (const node of nodes) {
+      if (node === answer) continue;
+      const entry = entryOf(node);
+      const item = node.item;
+      const p = node.process;
+      if (p.kind === 'run') {
+        if (background && p.runId !== runIds.at(-1) && ['failed', 'cancelled'].includes(p.status)) {
+          steps.push(entry);
+          continue;
+        }
+        if (
+          ['failed', 'cancelled', 'unknown'].includes(p.status) &&
+          (!background || node === latestControl)
+        )
+          turn.notices.push(entry);
+        continue;
+      }
+      if (p.visibility === 'trajectory') continue;
+      if (
+        item?.kind === 'call' &&
+        p.parentItemId &&
+        snapshot.byId.get(p.parentItemId)?.item?.kind === 'call'
+      )
+        continue;
+      if (plans.includes(node) && node !== plan) continue;
+      if (item?.kind === 'artifact_version') {
+        turn.files = newestFile(turn.files, entry);
+        continue;
+      }
+      if (item?.kind === 'resource_notice') {
+        turn.files.push(entry);
+        continue;
+      }
+      if (p.role === 'result') {
+        turn.surfaces.push(entry);
+        continue;
+      }
+      steps.push(entry);
+    }
+    turn.files.sort(
+      (a, b) =>
+        Number(a.kind === 'item' && a.item.kind === 'resource_notice') -
+        Number(b.kind === 'item' && b.item.kind === 'resource_notice')
+    );
+    const pendingQuestion = nodes.findLast(
+      (node) =>
+        node.item && questions.has(node.key) && record(node.item.payload)?.blocking === 'run'
+    );
+    const waiting = nodes.findLast(
+      (node) => node.process.status === 'waiting' && node.process.kind !== 'question'
+    );
+    const operationSettled =
+      runIds.length === 0 && nodes.every((node) => TERMINAL.includes(node.process.status));
+    const operationOutcome = operationSettled
+      ? nodes.some((node) => node.process.status === 'failed')
+        ? 'failed'
+        : nodes.some((node) => node.process.status === 'cancelled')
+          ? 'cancelled'
+          : 'succeeded'
+      : undefined;
+    const settled =
+      runIds.length > 0
+        ? runIds.every((id) =>
+            (snapshot.byRun.get(id) ?? []).some(
+              (node) => node.process.kind === 'run' && TERMINAL.includes(node.process.status)
+            )
+          )
+        : operationSettled;
+    const liveNodes = nodes.filter(
+      (node) =>
+        node.process.observation !== 'unavailable' &&
+        (node.process.status === 'running' || node.transient)
+    );
+    turn.running =
       !!pendingQuestion ||
       (!settled &&
-        ((externalState?.status === 'running' && externalState.observation !== 'unavailable') ||
-          !!pendingDecision ||
-          runningCalls.length > 0 ||
-          entries.some((e) => e.kind === 'preview') ||
-          (!!state.session?.mainRunId &&
-            runIds.includes(state.session.mainRunId) &&
-            !!state.liveRun)));
-    // Continuation runs can share an input group. Only the active run owns the
-    // live plan; without an update, the prior checklist remains historical.
+        (!!waiting ||
+          liveNodes.length > 0 ||
+          runIds.includes(String(record(state.liveRun)?.id)) ||
+          (!!state.liveRun &&
+            !!state.session?.mainRunId &&
+            runIds.includes(state.session.mainRunId))));
+    if (turn.running) {
+      const live = liveNodes.at(-1);
+      turn.live = pendingQuestion?.item
+        ? { kind: 'question', item: pendingQuestion.item }
+        : waiting?.item
+          ? {
+              kind: waiting.process.kind === 'decision' ? 'decision' : 'approval',
+              item: waiting.item
+            }
+          : live?.transient
+            ? state.previews[live.key]?.tool
+              ? { kind: 'draft', itemId: live.key }
+              : { kind: 'reply', itemId: live.key }
+            : live?.item?.kind === 'call'
+              ? { kind: 'call', item: live.item }
+              : { kind: 'thinking' };
+    }
     const activeRunId =
       state.session?.mainRunId && runIds.includes(state.session.mainRunId)
         ? state.session.mainRunId
         : runIds.findLast(
-            (id) => !TERMINAL.includes(String(record(settlementOf(id)?.payload)?.status))
+            (id) =>
+              !(snapshot.byRun.get(id) ?? []).some(
+                (node) => node.process.kind === 'run' && TERMINAL.includes(node.process.status)
+              )
           );
-    const plan = running
-      ? allSteps.findLast((entry) => isPlan(entry) && runOf(entry) === activeRunId)
-      : undefined;
-    const steps = allSteps;
-    const attention =
-      !!pendingDecision || !!pendingQuestion || family.some((i) => hasPendingApproval(i.payload));
-    let live: LiveActivity | undefined;
-    if (running) {
-      const isRunningCall = (entry: TimelineEntry) =>
-        entry.kind === 'item' &&
-        entry.item.kind === 'call' &&
-        callPresentationRole(entry.item.payload) === 'call' &&
-        presentCall(entry.item.payload).status === 'running';
-      const latest = flow.findLast(
-        (entry) =>
-          isDraft(entry) ||
-          isRunningCall(entry) ||
-          (entry.kind === 'preview' && !isDraft(entry)) ||
-          (entry.kind === 'item' &&
-            entry.item.kind === 'agent_message' &&
-            record(entry.item.payload)?.status === 'running')
+    if (turn.running && plan && (!activeRunId || plan.process.runId === activeRunId)) {
+      const activePlan = steps.find(
+        (entry) => entry.kind === 'item' && entry.item.itemId === plan.key
       );
-      const pending = family.findLast((i) => hasPendingApproval(i.payload));
-      // A running delegation reports its deepest running step.
-      const deepest = (item: SessionItemView): SessionItemView => {
-        const child = runningCalls.findLast((candidate) => candidate.parentItemId === item.itemId);
-        return child ? deepest(child) : item;
-      };
-      live = pendingQuestion
-        ? { kind: 'question', item: pendingQuestion }
-        : pendingDecision
-          ? { kind: 'decision', item: pendingDecision }
-          : pending
-            ? { kind: 'approval', item: pending }
-            : latest?.kind === 'preview' && isDraft(latest)
-              ? { kind: 'draft', itemId: latest.itemId }
-              : latest?.kind === 'item'
-                ? latest.item.kind === 'agent_message'
-                  ? { kind: 'reply', itemId: latest.item.itemId }
-                  : { kind: 'call', item: deepest(latest.item) }
-                : latest?.kind === 'preview' && previewText(state, latest.itemId)
-                  ? { kind: 'reply', itemId: latest.itemId }
-                  : { kind: 'thinking' };
+      if (activePlan) turn.plan = activePlan;
     }
-    const recordedAt = entries.flatMap((entry) => {
-      const at = entry.kind === 'item' ? timeOf(entry.item) : undefined;
-      return at === undefined ? [] : [at];
-    });
-    if (askedAt !== undefined) recordedAt.push(askedAt);
-    // Waiting for the user may take hours; it is not current execution time.
-    const activeTimes =
-      activeRunId && runIds.length > 1
-        ? entries.flatMap((entry) => {
-            const at =
-              entry.kind === 'item' && runOf(entry) === activeRunId
-                ? timeOf(entry.item)
-                : undefined;
-            return at === undefined ? [] : [at];
-          })
-        : [];
-    const activeInput = state.inputs.find(
-      (input) => activeRunId && String(input.inputSeq) === inputOfRun.get(activeRunId)
-    );
-    if (activeInput && Number.isFinite(Date.parse(activeInput.createdAt)))
-      activeTimes.push(Date.parse(activeInput.createdAt));
-    let process: ProcessEntry | undefined;
-    if (
-      calls.length ||
-      steps.some(
-        (entry) =>
-          entry.kind === 'preview' || (entry.kind === 'item' && entry.item.kind === 'agent_message')
-      ) ||
-      (background && steps.length) ||
-      externalHistory ||
-      steps.some((entry) => entry.kind === 'item' && record(entry.item.payload)?.externalActivity)
-    ) {
-      // Hidden model dispatches still contribute their real start timestamps.
-      const timedCalls = runIds.length
-        ? all.filter(
-            (item) =>
-              item.kind === 'call' &&
-              callPresentationRole(item.payload) === 'call' &&
-              runIds.includes(String(record(item.payload)?.runId)) &&
-              !item.parentItemId
-          )
-        : calls;
-      const starts = timedCalls
-        .map((i) => Date.parse(String(record(i.payload)?.timelineAt)))
-        .filter(Number.isFinite);
-      const end = Date.parse(String(record(settlements.at(-1)?.payload)?.timelineAt));
-      const executionMs = runIds.reduce((total, id) => {
-        const from = timedCalls
-          .filter((item) => record(item.payload)?.runId === id)
-          .map((item) => Date.parse(String(record(item.payload)?.timelineAt)))
-          .filter(Number.isFinite);
-        const to = Date.parse(String(record(settlementOf(id)?.payload)?.timelineAt));
-        return (
-          total + (from.length && Number.isFinite(to) ? Math.max(0, to - Math.min(...from)) : 0)
-        );
-      }, 0);
-      process = {
+    const starts = runNodes
+      .flatMap((node) => (node.process.startedAt ? [Date.parse(node.process.startedAt)] : []))
+      .filter(Number.isFinite);
+    const endedAt =
+      latestControl?.process.endedAt ??
+      (operationSettled
+        ? nodes
+            .map((node) => node.process.endedAt)
+            .filter((at): at is string => !!at)
+            .sort()
+            .at(-1)
+        : undefined);
+    const end = endedAt ? Date.parse(endedAt) : NaN;
+    if (turn.startedAt === undefined && starts.length) turn.startedAt = Math.min(...starts);
+    if (turn.running && activeRunId && runIds.length > 1) {
+      const active = runNodes
+        .filter((node) => node.process.runId === activeRunId)
+        .flatMap((node) => (node.process.startedAt ? [Date.parse(node.process.startedAt)] : []));
+      const input = state.inputs.find((input) => input.inputSeq === inputOfRun.get(activeRunId));
+      if (input) active.push(Date.parse(input.createdAt));
+      if (active.length) turn.startedAt = Math.min(...active.filter(Number.isFinite));
+    }
+    const elapsed = runIds.reduce((total, id) => {
+      const records = snapshot.byRun.get(id) ?? [];
+      const from = records.flatMap((node) =>
+        node.process.startedAt && node.process.kind !== 'run'
+          ? [Date.parse(node.process.startedAt)]
+          : []
+      );
+      const finish = records.findLast((node) => node.process.kind === 'run')?.process.endedAt;
+      return (
+        total + (from.length && finish ? Math.max(0, Date.parse(finish) - Math.min(...from)) : 0)
+      );
+    }, 0);
+    if (steps.length || turn.running || latestControl)
+      turn.process = {
         kind: 'process',
-        key,
+        key: turn.key,
+        runStates: new Map(
+          runIds.map((id) => [
+            id,
+            controls.some(
+              (node) =>
+                node.process.runId === id &&
+                (TERMINAL.includes(node.process.status) || !!node.process.endedAt)
+            )
+          ])
+        ),
         entries: steps,
         settled,
-        running,
-        attention,
-        ...(background ? { currentRunId: runIds.at(-1) } : {}),
-        outcome:
-          typeof outcome === 'string'
-            ? outcome
-            : externalHistory && typeof externalState?.status === 'string'
-              ? externalState.status
-              : undefined,
-        ...(externalHistory && (!externalState || externalState.observation !== 'current')
-          ? {
-              observation:
-                externalState?.observation === 'partial'
-                  ? ('partial' as const)
-                  : ('unavailable' as const)
-            }
-          : {}),
+        running: turn.running,
+        attention:
+          !!pendingQuestion ||
+          !!waiting ||
+          steps.some((entry) => entry.kind === 'item' && entry.item.process?.status === 'failed'),
+        outcome: latestControl?.process.status ?? operationOutcome,
         duration:
-          terminal && starts.length
+          settled && starts.length
             ? runIds.length > 1
-              ? durationLabel(0, executionMs)
+              ? durationLabel(0, elapsed)
               : durationLabel(Math.min(...starts), end)
-            : undefined
+            : undefined,
+        ...(latestControl?.process.observation && latestControl.process.observation !== 'current'
+          ? { observation: latestControl.process.observation }
+          : nodes.some((node) => node.process.observation === 'unavailable')
+            ? { observation: 'unavailable' as const }
+            : {}),
+        ...(background ? { currentRunId: runIds.at(-1) } : {})
       };
-    }
-    const inputSeq = Number(/^input:(\d+):/.exec(key)?.[1]);
-    const inputSequences = runIds
-      .map((id) => Number(inputOfRun.get(id)))
-      .filter((seq) => Number.isSafeInteger(seq) && seq > 0);
-    return {
-      kind: 'turn',
-      key,
-      ...(background ? { background: true } : {}),
-      runIds,
-      ...(Number.isSafeInteger(inputSeq) && inputSeq > 0 ? { inputSeq } : {}),
-      ...(inputSequences.length ? { throughInputSeq: Math.max(...inputSequences) } : {}),
-      ...(process ? { process } : {}),
-      inline: process ? [] : steps,
-      ...(answer ? { answer } : {}),
-      surfaces,
-      files,
-      notices,
-      running,
-      ...(plan ? { plan } : {}),
-      ...(live ? { live } : {}),
-      ...(recordedAt.length || activeTimes.length
-        ? { startedAt: Math.min(...(running && activeTimes.length ? activeTimes : recordedAt)) }
-        : {})
-    };
-  };
-
-  const result: PresentationEntry[] = [];
-  let turn: { key: string | undefined; entries: TimelineEntry[] } | undefined;
-  let askedAt: number | undefined;
-  let respondingToHuman = false;
-  const close = () => {
-    if (!turn) return;
-    const first = turn.entries[0]!;
-    // A steer message can split one input's work into two visible turns.
-    // A preview and its durable projection are the same item. Changing this
-    // key on persistence would remount the whole turn and reset disclosures.
-    const firstId = first.kind === 'item' ? first.item.itemId : first.itemId;
-    result.push(
-      buildTurn(turn.entries, `${turn.key ?? 'turn'}:${firstId}`, askedAt, respondingToHuman)
-    );
-    turn = undefined;
-    askedAt = undefined;
-    respondingToHuman = false;
-  };
-  for (const entry of raw) {
-    // A delayed projection may arrive after the next run has started. Attach
-    // its immutable file to the producing turn instead of reopening that run.
-    if (entry.kind === 'item' && entry.item.kind === 'artifact_version') {
-      const key = turnKey(entry);
-      if (key && turn?.key !== key) {
-        const prior = result.findLast(
-          (value): value is TurnEntry => value.kind === 'turn' && value.key.startsWith(`${key}:`)
-        );
-        if (prior) {
-          prior.files = newestFile(prior.files, entry);
-          continue;
-        }
-      }
-    }
-    if (turn && joins(entry, turn.key)) {
-      turn.entries.push(entry);
-      continue;
-    }
-    if (!member(entry)) {
-      close();
-      result.push(entry);
-      if (entry.kind === 'item' && entry.item.kind === 'user_message') {
-        askedAt = timeOf(entry.item);
-        respondingToHuman = true;
-      }
-      continue;
-    }
-    const key = turnKey(entry);
-    const prior = turn?.entries.at(-1);
-    // Records without run identity: a reply ends its turn, as before.
-    if (
-      turn &&
-      (turn.key !== key ||
-        (key === undefined && prior?.kind === 'item' && prior.item.kind === 'agent_message'))
-    )
-      close();
-    turn ??= { key, entries: [] };
-    turn.entries.push(entry);
   }
-  close();
   return result;
 }

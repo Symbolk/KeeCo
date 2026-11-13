@@ -7,11 +7,9 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
-import type { BusinessWorkflowView } from '@keeco/contracts';
 
 it.each([
   { command: 'skill-creator', direct: false },
-  { command: 'business-system', direct: false },
   { command: 'skill-creator', direct: true }
 ] as const)(
   'saves and recovers /$command through SQLite Harness (direct=$direct)',
@@ -20,113 +18,19 @@ it.each([
     let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
     let requests = 0;
     const errors: string[] = [];
-    let stage: 'create' | 'test' | 'optimize' | 'workflow' = 'create';
+    let stage: 'create' | 'test' | 'optimize' = 'create';
     const prefix = command.replaceAll('-', '_');
     let jobReference: { jobId: string; expectedVersion: number } | undefined;
-    let workflowPhase = 0;
-    let workflowState: BusinessWorkflowView | undefined;
-    let workflowDelivery: { instruction: string; contract: unknown } | undefined;
-    let workflowTrace: unknown;
-    const workflowTools = [
-      'business_web_workflow',
-      'business_web_execute',
-      'business_system_create',
-      'browser.open',
-      'browser.observe',
-      'browser.act'
-    ];
-    const findWorkflow = (value: unknown): BusinessWorkflowView | undefined => {
-      if (typeof value === 'string') {
-        try {
-          return findWorkflow(JSON.parse(value));
-        } catch {
-          return;
-        }
-      }
-      if (!value || typeof value !== 'object') return;
-      if (
-        'workflow' in value &&
-        value.workflow &&
-        typeof value.workflow === 'object' &&
-        'analyses' in value.workflow
-      )
-        return value.workflow as BusinessWorkflowView;
-      for (const item of Object.values(value)) {
-        const found = findWorkflow(item);
-        if (found) return found;
-      }
-      return;
-    };
-    const findDelivery = (value: unknown): typeof workflowDelivery => {
-      if (typeof value === 'string') {
-        try {
-          return findDelivery(JSON.parse(value));
-        } catch {
-          return;
-        }
-      }
-      if (!value || typeof value !== 'object') return;
-      if ('instruction' in value && typeof value.instruction === 'string' && 'contract' in value)
-        return { instruction: value.instruction, contract: value.contract };
-      for (const item of Object.values(value)) {
-        const found = findDelivery(item);
-        if (found) return found;
-      }
-      return;
-    };
     const wire = createServer(async (req, res) => {
-      if (req.method === 'GET' && req.url === '/fixture/') {
-        res.setHeader('content-type', 'text/html; charset=utf-8');
-        res.end(
-          '<!doctype html><input aria-label="客户"><button onclick="document.querySelector(\'[role=status]\').textContent=document.querySelector(\'input\').value">查询</button><output role="status" aria-label="查询结果">未查询</output>'
-        );
-        return;
-      }
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString());
       requests++;
       const tools = body.tools ?? [];
-      if (stage === 'workflow')
-        workflowTrace = {
-          tools: tools.map((tool: { function: { name: string } }) => tool.function.name),
-          tail: (body.messages ?? []).slice(-2),
-          phase: workflowPhase
-        };
       const noTools = tools.length === 0;
-      if (stage === 'workflow') {
-        const receipt = (body.messages ?? []).find(
-          (message: { role: string; tool_call_id?: string }) =>
-            message.role === 'tool' && message.tool_call_id === `fixture-workflow-${workflowPhase}`
-        );
-        if (receipt) {
-          workflowState = findWorkflow(receipt) ?? workflowState;
-          workflowDelivery = findDelivery(receipt) ?? workflowDelivery;
-          workflowPhase++;
-        }
-      }
-      const toolName =
-        stage === 'workflow'
-          ? workflowPhase === 1
-            ? 'browser.open'
-            : workflowPhase === 13
-              ? 'business_system_create'
-              : [5, 6, 9, 10].includes(workflowPhase)
-                ? 'business_web_execute'
-                : 'business_web_workflow'
-          : stage === 'test'
-            ? `${prefix}_test`
-            : `${prefix}_create`;
+      const toolName = stage === 'test' ? `${prefix}_test` : `${prefix}_create`;
       const chosen = tools.find(
-        (t: { function: { name: string } }) =>
-          t.function.name === toolName.replaceAll('.', '_') &&
-          (stage !== 'workflow' ||
-            workflowTools.every((name) =>
-              tools.some(
-                (item: { function: { name: string } }) =>
-                  item.function.name === name.replaceAll('.', '_')
-              )
-            ))
+        (t: { function: { name: string } }) => t.function.name === toolName.replaceAll('.', '_')
       );
       const discovery = tools.find(
         (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
@@ -143,176 +47,35 @@ it.each([
           )
           .map((m: { content: string }) => m.content)
       );
-      let fn =
+      const fn =
         noTools || stage === 'optimize' || completed
           ? null
           : chosen
             ? {
                 name: chosen.function.name,
                 arguments: JSON.stringify(
-                  stage === 'workflow'
-                    ? {
-                        request: {
-                          operation: 'create',
-                          name: '自然语言能力草稿',
-                          goal: '查询指定客户的订单',
-                          entryUrl: 'https://example.test/'
+                  stage === 'test'
+                    ? jobReference
+                    : {
+                        requestKey: 'isolated-creator-draft',
+                        input: {
+                          key: 'isolated-skill',
+                          name: '隔离技能',
+                          description: '仅用于隔离验收',
+                          instruction: 'Return the supplied text.',
+                          examples: [{ input: 'hello', expectation: 'hello' }]
                         }
                       }
-                    : stage === 'test'
-                      ? jobReference
-                      : {
-                          requestKey: 'isolated-creator-draft',
-                          input:
-                            command === 'business-system'
-                              ? {
-                                  contract: {
-                                    schema: 'keeco.business-web/v1',
-                                    name: '隔离业务技能',
-                                    goal: '确认工作台标题',
-                                    entryUrl: 'https://example.test/',
-                                    parameters: [],
-                                    steps: [
-                                      {
-                                        kind: 'check',
-                                        key: 'ready',
-                                        title: '检查标题',
-                                        after: [{ target: { role: 'heading', name: '工作台' } }]
-                                      }
-                                    ]
-                                  },
-                                  examples: [
-                                    {
-                                      kind: 'normal',
-                                      input: '查看工作台',
-                                      expectation: '核验标题'
-                                    },
-                                    {
-                                      kind: 'boundary',
-                                      input: '登录过期',
-                                      expectation: '请求用户接管'
-                                    }
-                                  ]
-                                }
-                              : {
-                                  key: 'isolated-skill',
-                                  name: '隔离技能',
-                                  description: '仅用于隔离验收',
-                                  instruction: 'Return the supplied text.',
-                                  examples: [{ input: 'hello', expectation: 'hello' }]
-                                }
-                        }
                 )
               }
             : discovery
               ? {
                   name: discovery.function.name,
                   arguments: JSON.stringify({
-                    names: stage === 'workflow' ? workflowTools : [toolName]
+                    names: [toolName]
                   })
                 }
               : null;
-      if (stage === 'workflow' && chosen) {
-        const entryUrl = `http://127.0.0.1:${(wire.address() as { port: number }).port}/fixture/`;
-        const target = { role: 'textbox', name: '客户' };
-        const result = { role: 'status', name: '查询结果' };
-        const contract = {
-          schema: 'keeco.business-web/v1',
-          name: '自然语言能力草稿',
-          goal: '查询指定客户的订单',
-          entryUrl,
-          parameters: [{ name: 'customer', description: '客户' }],
-          steps: [
-            {
-              key: 'fill',
-              title: '填写客户',
-              kind: 'fill',
-              target,
-              value: { source: 'parameter', name: 'customer' },
-              after: [{ target, value: { source: 'parameter', name: 'customer' } }]
-            },
-            {
-              key: 'search',
-              title: '查询',
-              kind: 'click',
-              target: { role: 'button', name: '查询' },
-              after: [{ target: result }]
-            }
-          ]
-        };
-        const id = workflowState?.id;
-        const executionId = workflowState?.executions.at(-1)?.id;
-        const request =
-          workflowPhase === 0
-            ? { operation: 'create', name: contract.name, goal: contract.goal, entryUrl }
-            : workflowPhase === 2
-              ? { operation: 'inspect', id }
-              : workflowPhase === 3
-                ? {
-                    operation: 'compile',
-                    id,
-                    expectedVersion: workflowState!.version,
-                    contract,
-                    evidenceIds: [workflowState!.analyses[0]!.id],
-                    criteria: [
-                      {
-                        title: '客户匹配实际结果',
-                        assertion: {
-                          target: result,
-                          value: { source: 'parameter', name: 'customer' }
-                        }
-                      }
-                    ]
-                  }
-                : [4, 8].includes(workflowPhase)
-                  ? {
-                      operation: 'start',
-                      id,
-                      revision: 1,
-                      inputs: { customer: workflowPhase === 4 ? '甲' : '乙' }
-                    }
-                  : [5, 6, 9, 10].includes(workflowPhase)
-                    ? {
-                        operation: 'advance',
-                        id,
-                        executionId,
-                        stepIndex: [5, 9].includes(workflowPhase) ? 0 : 1
-                      }
-                    : [7, 11].includes(workflowPhase)
-                      ? { operation: 'verify', id, executionId }
-                      : { operation: 'export', id, revision: 1 };
-        fn =
-          workflowPhase > 13
-            ? null
-            : {
-                name: chosen.function.name,
-                arguments: JSON.stringify(
-                  workflowPhase === 1
-                    ? { url: entryUrl }
-                    : workflowPhase === 13
-                      ? {
-                          requestKey: 'verified-business-skill',
-                          input: {
-                            contract: workflowDelivery!.contract,
-                            instruction: workflowDelivery!.instruction,
-                            examples: [
-                              {
-                                kind: 'normal',
-                                input: '查询甲客户',
-                                expectation: '查询结果属于甲客户'
-                              },
-                              {
-                                kind: 'boundary',
-                                input: '查询无记录客户',
-                                expectation: '明确显示无结果，不编造订单'
-                              }
-                            ]
-                          }
-                        }
-                      : request
-                )
-              };
-      }
       const content = noTools
         ? JSON.stringify(body.messages).includes('严格包含 passed')
           ? JSON.stringify({ passed: true, detail: '实际输出与输入一致' })
@@ -338,11 +101,7 @@ it.each([
             tool_calls: [
               {
                 index: 0,
-                id: chosen
-                  ? stage === 'workflow'
-                    ? `fixture-workflow-${workflowPhase}`
-                    : `fixture-${stage}`
-                  : 'fixture-discover',
+                id: chosen ? `fixture-${stage}` : 'fixture-discover',
                 type: 'function',
                 function: fn
               }
@@ -355,24 +114,7 @@ it.each([
       );
     });
     await new Promise<void>((done) => wire.listen(0, '127.0.0.1', done));
-    let uiPort: number | undefined;
-    if (process.env.KEECO_BUSINESS_SESSION_UI === '1') {
-      const socket = createServer();
-      await new Promise<void>((done) => socket.listen(0, '127.0.0.1', done));
-      uiPort = (socket.address() as { port: number }).port;
-      await new Promise<void>((done) => socket.close(() => done()));
-    }
     const config = configSchema.parse({
-      ...(uiPort
-        ? {
-            dev: {
-              ui: {
-                upstream: `http://127.0.0.1:${uiPort}`,
-                additionalOrigins: [`http://127.0.0.1:${uiPort}`]
-              }
-            }
-          }
-        : {}),
       personal: {
         dataRoot: root,
         externalAgents: {
@@ -388,17 +130,7 @@ it.each([
         localOrigin: 'http://127.0.0.1',
         cookieName: 'isolated_creator_harness'
       },
-      logging: { level: 'silent' },
-      browserUse: {
-        launchRoot: join(root, 'browser'),
-        devServices: [
-          {
-            host: '127.0.0.1',
-            port: (wire.address() as { port: number }).port,
-            label: 'business-fixture'
-          }
-        ]
-      }
+      logging: { level: 'silent' }
     });
     const key = randomBytes(32);
     const options = {
@@ -425,9 +157,34 @@ it.each([
         return r.json();
       };
       const me = await call('GET', '/api/v1/me');
+      // Retirement must leave existing data inert and intact, including an
+      // interrupted checkpoint; it must not recreate or resume the old engine.
+      const retiredId = newEntityId();
+      const retiredBody = JSON.stringify({ status: 'running', cursor: 2 });
+      const database = host.runtime.context.sqliteDatabase;
+      expect(
+        (await database.query("SELECT name FROM sqlite_master WHERE name='business_web_workflows'"))
+          .rows
+      ).toHaveLength(0);
+      await database.query(`CREATE TABLE business_web_workflows (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, session_id TEXT NOT NULL,
+        creation_key TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL,
+        UNIQUE(owner_id, session_id, creation_key))`);
+      await database.query('INSERT INTO business_web_workflows VALUES (?, ?, ?, ?, ?, ?)', [
+        retiredId,
+        me.scope.userId,
+        newEntityId(),
+        'retired',
+        1,
+        retiredBody
+      ]);
+      await call('GET', `/api/v1/business-workflows/${retiredId}`, undefined, 404);
       const commands = await call('GET', '/api/v1/session-commands');
+      expect(commands.commands.map((c: { command: string }) => c.command)).not.toContain(
+        '/business-system'
+      );
       expect(commands.commands.map((c: { command: string }) => c.command)).toEqual(
-        expect.arrayContaining(['/agent-creator', '/skill-creator', '/business-system'])
+        expect.arrayContaining(['/agent-creator', '/skill-creator'])
       );
       const provider = await call(
         'POST',
@@ -457,14 +214,10 @@ it.each([
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
       const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
         .capabilities;
-      const required = [
-        ...new Set([
-          'agent.capabilities',
-          `${prefix}_create`,
-          `${prefix}_test`,
-          ...(command === 'business-system' ? workflowTools : [])
-        ])
-      ];
+      expect(
+        capabilities.some((item: { id: string }) => /^business_(web|system)_/.test(item.id))
+      ).toBe(false);
+      const required = [...new Set(['agent.capabilities', `${prefix}_create`, `${prefix}_test`])];
       const selected = capabilities.filter((item: { id: string }) => required.includes(item.id));
       expect(selected).toHaveLength(required.length);
       await call('POST', '/api/v1/account/capability-settings/batch', {
@@ -560,128 +313,6 @@ it.each([
       }
       expect(job.artifacts[0].draft.kind).toBe('skill');
       expect(job.artifacts[0].publication).toBeUndefined();
-      if (command === 'business-system') {
-        expect(job.input.contract.schema).toBe('keeco.business-web/v1');
-        expect(job.artifacts[0].content.instruction).toContain('business-web-contract');
-        stage = 'workflow';
-        const naturalDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
-        const natural = await call(
-          'POST',
-          '/api/v1/session-inputs',
-          {
-            submissionToken: naturalDraft.submissionToken,
-            kind: 'advance',
-            text: '帮我把这个系统的客户订单查询做成可复用能力。'
-          },
-          202
-        );
-        let workflows: BusinessWorkflowView[] = [];
-        for (let i = 0; i < 1000; i++) {
-          workflows = (
-            await call('GET', `/api/v1/sessions/${natural.sessionId}/business-workflows`)
-          ).workflows;
-          const activeRows = (
-            await host.runtime.context.sqliteDatabase.query(
-              'SELECT id FROM agent_runs WHERE session_id=?',
-              [natural.sessionId]
-            )
-          ).rows;
-          for (const row of activeRows)
-            for (const pending of (await call('GET', `/api/v1/runs/${String(row.id)}/approvals`))
-              .approvals) {
-              if (pending.status === 'pending') {
-                expect(workflowTools).toContain(pending.capabilityId);
-                await call('POST', `/api/v1/runs/${String(row.id)}/approvals/${pending.callId}`, {
-                  requestDigest: pending.requestDigest,
-                  decision: 'approved'
-                });
-              }
-            }
-          if (
-            workflowPhase > 13 &&
-            workflows[0]?.executions.filter((e) => e.status === 'passed').length === 2
-          )
-            break;
-          await new Promise((done) => setTimeout(done, 30));
-        }
-        const workflowRuns = (
-          await host.runtime.context.sqliteDatabase.query(
-            'SELECT id FROM agent_runs WHERE session_id=?',
-            [natural.sessionId]
-          )
-        ).rows;
-        const workflowRun = workflowRuns[0]
-          ? await host.runs!.store.getRun(String(workflowRuns[0].id))
-          : null;
-        expect(
-          workflows,
-          JSON.stringify({
-            errors,
-            trace: workflowTrace,
-            status: workflowRun?.status,
-            failure: workflowRun?.failure,
-            output: workflowRun?.output
-          })
-        ).toHaveLength(1);
-        expect(
-          workflows[0]!.executions.filter((e) => e.status === 'passed'),
-          JSON.stringify({ phase: workflowPhase, errors, workflow: workflows[0] })
-        ).toHaveLength(2);
-        expect(workflows[0]).toMatchObject({
-          sessionId: natural.sessionId,
-          name: '自然语言能力草稿'
-        });
-        const generated = (await call('GET', `/api/v1/sessions/${natural.sessionId}/creations`))
-          .creations;
-        expect(generated).toHaveLength(1);
-        expect(generated[0].artifacts[0].instruction).toBe(workflowDelivery!.instruction);
-        expect(generated[0].artifacts[0].instruction).toContain('business_web_execute');
-        if (process.env.KEECO_BUSINESS_SESSION_UI === '1') {
-          const { verifyBusinessSessionUI } = await import('./helpers/business-session-ui.js');
-          const address = host.app.server.address();
-          await verifyBusinessSessionUI({
-            root,
-            uiPort: uiPort!,
-            port: (address as { port: number }).port,
-            cookieName: config.identity.cookieName,
-            token: boot.token,
-            sessionId: natural.sessionId,
-            workflowId: workflows[0]!.id
-          });
-        }
-        const detail = await call('GET', `/api/v1/business-workflows/${workflows[0]!.id}`);
-        expect(detail.workflow.id).toBe(workflows[0]!.id);
-        expect(
-          (await call('GET', `/api/v1/sessions/${turn.sessionId}/business-workflows`)).workflows
-        ).toHaveLength(0);
-        const denied = await host.app.inject({
-          method: 'GET',
-          url: `/api/v1/business-workflows/${newEntityId()}`,
-          headers
-        });
-        expect(denied.statusCode).toBe(404);
-        await host.close();
-        host = await startPersonalLocal(config, options);
-        const recovered = await call('GET', `/api/v1/sessions/${turn.sessionId}/creations`);
-        expect(recovered.creations[0].id).toBe(job.id);
-        expect(recovered.creations[0].artifacts[0].entityId).toBe(job.artifacts[0].draft.entityId);
-        expect(
-          JSON.parse(
-            String(
-              (
-                await host.runtime.context.sqliteDatabase.query(
-                  'SELECT body FROM session_creations WHERE id=?',
-                  [job.id]
-                )
-              ).rows[0]!.body
-            )
-          ).creation
-        ).toEqual(job.creation);
-        expect(
-          (await call('GET', `/api/v1/business-workflows/${workflows[0]!.id}`)).workflow.id
-        ).toBe(workflows[0]!.id);
-        return;
-      }
       const foreign = await host.app.inject({
         url: `/api/v1/sessions/${newEntityId()}/creations`,
         headers
@@ -828,6 +459,14 @@ it.each([
       await host.close();
       host = await startPersonalLocal(config, options);
       expect(
+        (
+          await host.runtime.context.sqliteDatabase.query(
+            'SELECT id, owner_id, version, body FROM business_web_workflows WHERE id=?',
+            [retiredId]
+          )
+        ).rows
+      ).toEqual([{ id: retiredId, owner_id: me.scope.userId, version: 1, body: retiredBody }]);
+      expect(
         JSON.parse(
           String(
             (
@@ -875,5 +514,5 @@ it.each([
       await rm(root, { recursive: true, force: true });
     }
   },
-  process.env.KEECO_BUSINESS_SESSION_UI === '1' ? 180_000 : 60_000
+  60_000
 );

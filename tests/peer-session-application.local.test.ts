@@ -63,7 +63,7 @@ it('keeps application and peer session revocation effective across actual TLS re
       .json()
       .find((row: { item: { name: string } }) => row.item.name === '会话与消息');
     expect(sessions).toBeTruthy();
-    const permissionPath = `/api/v1/app-store/items/${sessions.item.id}/permissions`;
+    const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
     const mode = async (mode: 'allow' | 'deny') => {
       const state = await get(permissionPath);
       expect(state.statusCode, state.body).toBe(200);

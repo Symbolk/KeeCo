@@ -1,3 +1,4 @@
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -7,7 +8,6 @@ import {
   ChevronRight,
   CircleHelp,
   ShieldAlert,
-  FileText,
   UserPlus
 } from 'lucide-react';
 import type { CollaborationRunView, MatterView } from '@keeco/shared/api';
@@ -273,7 +273,7 @@ export function CollaborationOverview({
               .map((item) => (
                 <li key={item.id}>
                   <ControlButton htmlType="button" onClick={() => onPreview(item)}>
-                    <FileText size={17} aria-hidden />
+                    <FileTypeIcon name={item.title} size={24} />
                     <span>
                       <strong>{item.title}</strong>
                       <small>{item.detail || item.summary || interfaceCopy('任务成果')}</small>

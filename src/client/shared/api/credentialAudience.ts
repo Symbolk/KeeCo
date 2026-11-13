@@ -1,5 +1,4 @@
 import { enterpriseAuthoringOperation } from '@keeco/contracts';
-import { readHostBridge } from '../host/hostBridge';
 
 import { createClientCorrelationToken } from './idempotency';
 
@@ -42,7 +41,7 @@ export function beginManagementCredentialSelection(tenantId?: string): () => voi
 }
 /** Selects a separate HttpOnly cookie; this flag grants no server authority. */
 export function credentialAudienceFor(path: string, enterpriseId?: unknown): 'use' | 'management' {
-  if (!managementActive || readHostBridge()) return 'use';
+  if (!managementActive) return 'use';
   if (/^\/api\/(?:center\/)?v1\/(?:auth|me)(?:\/|$)/.test(path)) return 'use';
   if (/(?:\/available|\/invoke|\/call|\/execute|\/runs|\/hub)(?:\/|$)/.test(path)) return 'use';
   if (enterpriseId && enterpriseAuthoringOperation(path)) return 'management';

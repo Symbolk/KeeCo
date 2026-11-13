@@ -4,8 +4,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { newEntityId } from '@keeco/ids';
 import { PlaywrightProvider } from '@keeco/browser-use-playwright';
-import { BrowserUseService, BusinessWorkflowStore } from '@keeco/plugins/builtin/browser';
-import { SqliteDatabase } from '@keeco/storage';
+import { BrowserUseService } from '@keeco/plugins/builtin/browser';
 import {
   InMemoryInteractionStore,
   InteractionAuthority,
@@ -37,10 +36,6 @@ export function createLocalAuthoringBrowser(options: {
   const port = createAuthoringInteractionExecution({
     family: 'browser',
     tools: [
-      'business_web_validate',
-      'business_web_step',
-      'business_web_workflow',
-      'business_web_execute',
       'browser.open',
       'browser.observe',
       'browser.read',
@@ -67,7 +62,6 @@ export function createLocalAuthoringBrowser(options: {
       });
       const store = new InMemoryInteractionStore();
       let service: BrowserUseService | undefined;
-      let workflowDatabase: SqliteDatabase | undefined;
       let closed = false;
       const close = async () => {
         closed = true;
@@ -85,15 +79,11 @@ export function createLocalAuthoringBrowser(options: {
         );
         server.closeAllConnections();
         await new Promise<void>((resolve) => server.close(() => resolve()));
-        await workflowDatabase?.close();
         await rm(root, { recursive: true, force: true });
         if (outcomes.some((result) => result.status === 'rejected'))
           throw new Error('authoring_browser_cleanup_failed');
       };
       try {
-        workflowDatabase = await SqliteDatabase.open(join(root, 'workflows.sqlite'));
-        const workflowStore = new BusinessWorkflowStore(workflowDatabase, subjectId);
-        await workflowStore.initialize();
         await new Promise<void>((resolve, reject) => {
           server.once('error', reject);
           server.listen(0, '127.0.0.1', resolve);
@@ -139,9 +129,6 @@ export function createLocalAuthoringBrowser(options: {
           family: 'browser',
           isolated: true,
           service,
-          workflowStore,
-          workflowOwnerId: subjectId,
-          sourceFiles: { 'fixture.html': input.policy.browserFixture.html },
           defaultUrl: `http://127.0.0.1:${address.port}/`,
           context: {
             scope: { tenantId: input.actor.tenantId, workspaceId: newEntityId() },

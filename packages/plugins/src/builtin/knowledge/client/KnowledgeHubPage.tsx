@@ -94,7 +94,7 @@ function KnowledgeHubPage({
   function confirmDelete(base: KnowledgeBase) {
     modal.confirm({
       title: interfaceCopy('删除知识库'),
-      content: `删除「${base.name}」后，其中的文档与切片一并移除，引用它的「知识检索」节点将无法再检索。此操作不可恢复。`,
+      content: `「${base.name}」及其中的文档将被永久删除，相关工作流将无法再使用它。此操作无法撤销。`,
       okText: interfaceCopy('删除'),
       okButtonProps: { danger: true },
       cancelText: interfaceCopy('取消'),

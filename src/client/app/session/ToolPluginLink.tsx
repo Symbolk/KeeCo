@@ -29,7 +29,13 @@ export function ToolPluginLink({ name, identity }: { name: string; identity: str
   const routed = useInRouterContext();
   const remote = useRemoteSession();
   // A remote session must never resolve its tools against this device's catalog.
-  if (!client || !routed || remote || auth?.status !== 'authenticated')
+  if (
+    !client ||
+    !routed ||
+    remote ||
+    identity.startsWith('app.') ||
+    auth?.status !== 'authenticated'
+  )
     return <span className="sess-tool-provider">{name}</span>;
   return (
     <CatalogLink

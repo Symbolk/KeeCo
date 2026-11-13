@@ -1,6 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { CapabilityPermissions, permissionScopeSchema } from '@keeco/execution-plane';
+import {
+  CapabilityPermissions,
+  permissionScopeSchema,
+  SYSTEM_PERMISSION_KEY
+} from '@keeco/execution-plane';
 
 /** User-owned management, independent of the selected enterprise page. */
 export function registerCapabilityPermissionRoutes(
@@ -22,9 +26,15 @@ export function registerCapabilityPermissionRoutes(
   app.get('/api/v1/account/capability-authorizations', async (request) => {
     const actor = source(request);
     const query = z
-      .object({ executorKey: z.string().min(1).max(500).default('builtin:assistant') })
+      .object({
+        executorKey: z.string().min(1).max(500).default('builtin:assistant'),
+        scope: z.literal('system').optional()
+      })
       .parse(request.query);
-    const snapshot = await permissions.snapshot(actor, query.executorKey);
+    const snapshot = await permissions.snapshot(
+      actor,
+      query.scope === 'system' ? SYSTEM_PERMISSION_KEY : query.executorKey
+    );
     // Application settings are managed by their authoritative application detail.
     // Historical execution/grant records remain available in this directory.
     return {
@@ -46,6 +56,7 @@ export function registerCapabilityPermissionRoutes(
     const input = z
       .strictObject({
         executorKey: z.string().min(1).max(500).default('builtin:assistant'),
+        scope: z.literal('system').optional(),
         capability: z.string().min(1),
         revision: z.number().int().nonnegative(),
         definitionDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -59,7 +70,7 @@ export function registerCapabilityPermissionRoutes(
         source(request),
         input.data,
         input.data.mode,
-        input.data.executorKey
+        input.data.scope === 'system' ? SYSTEM_PERMISSION_KEY : input.data.executorKey
       );
     } catch {
       return reply.code(409).send({ error: { code: 'capability_setting_conflict' } });
@@ -69,6 +80,7 @@ export function registerCapabilityPermissionRoutes(
     const input = z
       .strictObject({
         executorKey: z.string().min(1).max(500).default('builtin:assistant'),
+        scope: z.literal('system').optional(),
         capability: z.string().min(1),
         enabled: z.boolean(),
         revision: z.number().int().nonnegative()
@@ -82,7 +94,7 @@ export function registerCapabilityPermissionRoutes(
         input.data.capability,
         input.data.enabled,
         input.data.revision,
-        input.data.executorKey
+        input.data.scope === 'system' ? SYSTEM_PERMISSION_KEY : input.data.executorKey
       );
     } catch {
       return reply.code(409).send({ error: { code: 'capability_setting_conflict' } });
@@ -92,6 +104,7 @@ export function registerCapabilityPermissionRoutes(
     const input = z
       .strictObject({
         executorKey: z.string().min(1).max(500).default('builtin:assistant'),
+        scope: z.literal('system').optional(),
         enabled: z.boolean(),
         items: z
           .array(
@@ -113,7 +126,7 @@ export function registerCapabilityPermissionRoutes(
         source(request),
         input.data.items,
         input.data.enabled,
-        input.data.executorKey
+        input.data.scope === 'system' ? SYSTEM_PERMISSION_KEY : input.data.executorKey
       );
     } catch {
       return reply.code(409).send({

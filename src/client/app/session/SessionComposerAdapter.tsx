@@ -1,3 +1,4 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import { useMobileMediaPicker } from './useMobileMediaPicker';
@@ -26,7 +27,7 @@ import { useExternalAgents } from '@keeco/plugins/builtin/external-agents/client
 import type { RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
+import { useSessionApplications } from './applications/useSessionApplications';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { isPdfSourceRange } from '@keeco/plugins/builtin/office/client/officeAgentContext';
@@ -63,7 +64,7 @@ import {
   type SessionDraftSnapshot
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { Crosshair, FileText, Sparkles, X } from 'lucide-react';
+import { Crosshair, Sparkles, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import { useNavigate } from 'react-router-dom';
@@ -76,6 +77,8 @@ import { consumeSessionLaunch, hasConsumedSessionLaunch } from './sessionLaunchC
 import SessionComposerInput from './SessionComposerInput';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { SessionDocumentReferences } from './SessionDocumentReferences';
+import { useOfficeReferenceSettings } from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
+import { useDocumentOperationMode } from '@keeco/shared/systemAppearance/documentOperationMode';
 import { SessionResourceName } from './SessionResourceName';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import type { AgentAttachmentView } from '../../shared/api/types';
@@ -111,7 +114,7 @@ import {
   type AgentInputComposerAgent,
   type AgentInputComposerCapabilityGroup
 } from '@keeco/components/advanced';
-import type { SessionPluginSelection, SessionTargetAnnotationMark } from './types';
+import type { AppSessionSelection, SessionTargetAnnotationMark } from './types';
 import type { UseSessionViewResult } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
@@ -162,7 +165,8 @@ interface SessionComposerAdapterProps {
    */
   prefill?: {
     oncePerNavigation?: boolean;
-    plugins?: SessionPluginSelection[];
+    applications?: AppSessionSelection[];
+    applicationInstallationId?: string;
     text: string;
     key: string | number;
     clearSkillSelections?: boolean;
@@ -176,6 +180,8 @@ interface SessionComposerAdapterProps {
   };
   /** Waiting approvals/questions above the input; new-draft project selection yields to them. */
   attachedTop?: ReactNode;
+  /** DSH question takeover: keep the ordinary draft mounted while answering. */
+  questionPanel?: ReactNode;
   /**
    * 交互面板标记的目标（§12.3）：随下一次补充（steer）发送——那是标注到
    * 模型的唯一路径；无运行中任务时保存在这里等待。宿主拥有列表状态。
@@ -204,6 +210,7 @@ export default function SessionComposerAdapter({
   focusRequest,
   freshStartKey,
   attachedTop,
+  questionPanel,
   pendingAnnotations,
   onRemoveAnnotation,
   onAnnotationsSent,
@@ -325,15 +332,21 @@ export default function SessionComposerAdapter({
   const [explicitDocumentReferences, setDocumentReferences] = useState<SessionDocumentReference[]>(
     () => loadSessionDocumentReferences(userId, scope)
   );
+  const [documentOperationMode] = useDocumentOperationMode(authSubjectId(user));
   const documentReferences = useMemo(
     () =>
-      explicitDocumentReferences.map((reference) =>
-        isPdfSourceRange(reference.selection)
-          ? { ...reference, intent: 'analyze' as const }
-          : reference
-      ),
-    [explicitDocumentReferences]
+      explicitDocumentReferences.map((reference) => ({
+        ...reference,
+        intent: isPdfSourceRange(reference.selection) ? ('analyze' as const) : documentOperationMode
+      })),
+    [explicitDocumentReferences, documentOperationMode]
   );
+  useOfficeReferenceSettings({
+    references: documentReferences,
+    subjectId: authSubjectId(user),
+    disabled: session.submitting,
+    onFocus: focusOfficeSelection
+  });
   const documentDraftScope = useRef(operationScope);
   useEffect(() => {
     if (documentDraftScope.current !== operationScope) {
@@ -658,7 +671,7 @@ export default function SessionComposerAdapter({
     setCapabilitiesScope(operationScope);
     setModelId(restored.modelId);
     setKnowledgeBaseIds(restored.knowledgeBaseIds);
-    setSelectedPlugins(restored.plugins);
+    setSelectedApplications(restored.applications);
     setRuntimeModeSelection(restored.runtimeMode);
     setExecutionOptions(restored.executionOptions);
     setSelectedSkills(loadSessionSkillSelections(userId, scope));
@@ -681,6 +694,16 @@ export default function SessionComposerAdapter({
     },
     [scope]
   );
+
+  const [selectedApplications, setSelectedApplications] = useState<AppSessionSelection[]>(
+    initialCapabilities.applications
+  );
+  const sessionApplications = useSessionApplications(
+    selectedApplications,
+    setSelectedApplications,
+    documentReferences.length ? '文档范围处理不能附加应用，请先移除选择。' : undefined
+  );
+  const { current: currentApplications } = sessionApplications;
 
   // External reference request: append to the existing draft, never replace.
   const lastPrefillKey = useRef<string | number | undefined>(undefined);
@@ -734,7 +757,9 @@ export default function SessionComposerAdapter({
     }
     if (prefill.oncePerNavigation && !consumeSessionLaunch(userIdRef.current, scope, prefill.key))
       return;
-    if (prefill.plugins) setSelectedPlugins(prefill.plugins);
+    if (prefill.applications) setSelectedApplications(prefill.applications);
+    if (prefill.applicationInstallationId)
+      sessionApplications.openFor(prefill.applicationInstallationId);
     if (prefill.clearSkillSelections) setSelectedSkills([]);
     if (prefill.files?.length) handleFiles(prefill.files);
     if (prefill.attachmentIds?.length)
@@ -763,17 +788,16 @@ export default function SessionComposerAdapter({
     setValue(next);
     persist(next);
     composerInput.current?.focus();
-  }, [prefill, persist, setSelectedSkills, handleFiles, operationScope, scope, skillLaunchAttempt]);
-
-  const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>(
-    initialCapabilities.plugins
-  );
-  const sessionPlugins = useSessionPlugins(
-    selectedPlugins,
-    setSelectedPlugins,
-    documentReferences.length ? '按所选方式处理文档范围，不调用额外插件。' : undefined
-  );
-  const { current: currentPlugins, drift: toolDrift } = sessionPlugins;
+  }, [
+    prefill,
+    persist,
+    setSelectedSkills,
+    handleFiles,
+    operationScope,
+    scope,
+    skillLaunchAttempt,
+    sessionApplications.openFor
+  ]);
 
   const skillsCatalog = useSessionSkills(signedIn && (catalogsWanted || selectedSkills.length > 0));
   const latestSkillsCatalog = useRef(skillsCatalog);
@@ -1015,7 +1039,7 @@ export default function SessionComposerAdapter({
       modelId,
       ...(goalOptions ? { goal: goalOptions } : {}),
       knowledgeBaseIds,
-      plugins: selectedPlugins,
+      applications: selectedApplications,
       executionOptions: executionOverrides,
       runtimeMode: runtimeModeSelection
     });
@@ -1025,7 +1049,7 @@ export default function SessionComposerAdapter({
     scope,
     modelId,
     knowledgeBaseIds,
-    selectedPlugins,
+    selectedApplications,
     executionOverrides,
     goalOptions,
     runtimeModeSelection
@@ -1087,7 +1111,7 @@ export default function SessionComposerAdapter({
         modelId,
         ...(goalOptions ? { goal: goalOptions } : {}),
         knowledgeBaseIds,
-        plugins: selectedPlugins,
+        applications: selectedApplications,
         executionOptions: executionOverrides,
         runtimeMode: runtimeModeSelection
       },
@@ -1410,14 +1434,14 @@ export default function SessionComposerAdapter({
           isSessionCommand ||
           attachments.length ||
           selectedSkills.length ||
-          currentPlugins.length ||
+          currentApplications.length ||
           knowledgeBaseIds.length ||
           resourceReferences.length ||
           documentReferences.length ||
           runtimeModeSelection
         ) {
           setNotice(
-            interfaceCopy('外部智能体请单独发送文本任务；移除附加资源与插件，并作为下一轮发送。')
+            interfaceCopy('外部智能体请单独发送文本任务；移除附加资源与应用，并作为下一轮发送。')
           );
           return;
         }
@@ -1430,8 +1454,14 @@ export default function SessionComposerAdapter({
         );
         return;
       }
-      if (sendMode === 'advance' && (reviewedPlan || !documentReferences.length) && toolDrift) {
-        return;
+      let submittedApplications = currentApplications;
+      if (sendMode === 'advance' && currentApplications.length) {
+        try {
+          submittedApplications = await sessionApplications.validate();
+        } catch (error) {
+          setNotice(error instanceof Error ? error.message : interfaceCopy('请重新检查所选应用。'));
+          return;
+        }
       }
       if (sendMode === 'advance' && skillCompositionChanged) return;
       if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
@@ -1537,7 +1567,7 @@ export default function SessionComposerAdapter({
         ...(annotationsAttached ? { annotations: pendingAnnotations } : {}),
         ...(sendMode === 'advance'
           ? {
-              plugins: !reviewedPlan && documentReferences.length ? [] : currentPlugins,
+              applications: submittedApplications,
               executionOptions:
                 submittedAgentId || externalProvider
                   ? {
@@ -1606,7 +1636,12 @@ export default function SessionComposerAdapter({
           )
         );
         setDocumentReferences((current) =>
-          current.filter((entry) => !documentReferences.includes(entry))
+          current.filter(
+            (entry) =>
+              !documentReferences.some((reference) =>
+                sameOfficeSelection(entry.selection, reference.selection)
+              )
+          )
         );
         saveSessionDocumentReferences(userId, scope, []);
         setSubmitFailure(undefined);
@@ -1637,7 +1672,8 @@ export default function SessionComposerAdapter({
       models.data,
       defaultModel.data?.effectiveModelId,
       persist,
-      selectedPlugins,
+      selectedApplications,
+      sessionApplications.validate,
       selectedSkills,
       skillLaunchBlocked,
       skillCompositionChanged,
@@ -1794,7 +1830,7 @@ export default function SessionComposerAdapter({
     setResourceReferences([]);
     setDocumentReferences([]);
     setSelectedSkills([]);
-    setSelectedPlugins([]);
+    setSelectedApplications([]);
     setKnowledgeBaseIds([]);
     setRuntimeModeSelection(null);
     onAgentChange?.(undefined);
@@ -1858,7 +1894,16 @@ export default function SessionComposerAdapter({
           </div>
         </div>
       ) : null}
-      <div className="sess-composer-wrap" data-embedded={renderSurface ? true : undefined}>
+      {questionPanel ? (
+        <div className="sess-composer-wrap sess-question-composer">
+          <div className="sess-composer">{questionPanel}</div>
+        </div>
+      ) : null}
+      <div
+        className="sess-composer-wrap"
+        hidden={!!questionPanel}
+        data-embedded={renderSurface ? true : undefined}
+      >
         <OfficeConversationReview />
         <div className="sess-composer">
           {compaction.status ? (
@@ -1918,7 +1963,7 @@ export default function SessionComposerAdapter({
                   className="sess-reference-chip"
                   key={`${reference.resourceId}@${reference.versionRef}`}
                 >
-                  <FileText size={13} aria-hidden />
+                  <spectrumIcons.document size={16} aria-hidden />
                   <span>
                     <SessionResourceName
                       sessionId={
@@ -1996,7 +2041,6 @@ export default function SessionComposerAdapter({
           (skillDrift && selectedSkills.length) ||
           skillVersionUpdated ||
           runtimeModeDrift ||
-          toolDrift ||
           agents.error ? (
             <div className="sess-composer-notices">
               {notice ? (
@@ -2070,11 +2114,6 @@ export default function SessionComposerAdapter({
               {runtimeModeDrift ? (
                 <p className="sess-notice" role="alert">
                   {interfaceCopy('所选执行机制已变更，请重新选择')}
-                </p>
-              ) : null}
-              {toolDrift ? (
-                <p className="sess-notice" role="alert">
-                  {interfaceCopy('所选工具或操作当前不可用，请检查是否已启用')}
                 </p>
               ) : null}
               {agents.error ? (
@@ -2280,12 +2319,9 @@ export default function SessionComposerAdapter({
                   onFocus={focusOfficeSelection}
                   onRemove={(reference) =>
                     setDocumentReferences((current) =>
-                      current.filter((entry) => entry !== reference)
-                    )
-                  }
-                  onIntentChange={(reference, intent) =>
-                    setDocumentReferences((current) =>
-                      current.map((entry) => (entry === reference ? { ...entry, intent } : entry))
+                      current.filter(
+                        (entry) => !sameOfficeSelection(entry.selection, reference.selection)
+                      )
                     )
                   }
                 />
@@ -2319,12 +2355,12 @@ export default function SessionComposerAdapter({
               </>
             }
             capabilities={preparingFresh || hasMobileNativeCarrier() ? [] : [skillGroup]}
-            pluginControl={
+            applicationControl={
               preparingFresh || hasMobileNativeCarrier()
                 ? undefined
                 : {
-                    ...sessionPlugins.control,
-                    disabled: Boolean(locked) || sessionPlugins.control.disabled
+                    ...sessionApplications.control,
+                    disabled: Boolean(locked) || sessionApplications.control.disabled
                   }
             }
             inputRef={composerInput}

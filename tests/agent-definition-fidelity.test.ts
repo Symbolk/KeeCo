@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -156,7 +157,7 @@ async function database() {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `definition_${randomBytes(8).toString('hex')}`;
-  const config = { ...loaded.database, schema };
+  const config = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {

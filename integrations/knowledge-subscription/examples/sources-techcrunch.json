@@ -1,0 +1,9 @@
+[
+  {
+    "name": "TechCrunch AI",
+    "listing": "https://techcrunch.com/category/artificial-intelligence/",
+    "article_path": "^/\\d{4}/\\d{2}/\\d{2}/[^/]+/?$",
+    "body": ".entry-content, article",
+    "date": "time"
+  }
+]

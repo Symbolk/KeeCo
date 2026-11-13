@@ -85,7 +85,7 @@ it('keeps plugin navigation separate from disclosure and carries the session ret
   );
   const link = await screen.findByRole('link', { name: 'DataMind' });
   expect(link.closest('button')).toBeNull();
-  const toggle = screen.getByRole('button', { name: /DataMind · 接入指定资料/ });
+  const toggle = screen.getByRole('button', { name: /接入指定资料/ });
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByRole('status').textContent).toBe('/session/s1|');

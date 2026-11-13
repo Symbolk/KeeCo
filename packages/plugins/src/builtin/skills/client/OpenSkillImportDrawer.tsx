@@ -381,8 +381,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
                 readOnly
                 autoSize={{ minRows: 10, maxRows: 24 }}
                 style={{
-                  marginTop: 8,
-                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace'
+                  marginTop: 8
                 }}
               />
             </div>

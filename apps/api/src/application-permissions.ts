@@ -38,7 +38,7 @@ export function registerApplicationPermissionRoutes(
     });
     return { actor, policy };
   };
-  const base = '/api/v1/app-store/items/:id/permissions';
+  const base = '/api/v1/applications/:id/permissions';
   registerApplicationSettingsRoutes(app, async (request) => {
     const { actor, policy } = await resolve(request);
     return { permissions, source: actor.userId, policy };
@@ -118,7 +118,7 @@ export function registerApplicationSettingsRoutes(
     policy: { key: string; capabilities: readonly string[] };
   }>
 ) {
-  const base = '/api/v1/app-store/items/:id/permissions';
+  const base = '/api/v1/applications/:id/permissions';
   const resolve = (request: FastifyRequest) =>
     owner(request, requestInput(z.uuid(), (request.params as { id: string }).id));
   app.get(base, async (request) => {

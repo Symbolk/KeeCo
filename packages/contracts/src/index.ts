@@ -1,6 +1,9 @@
+export * from './app-mcp.js';
 import { z } from 'zod';
 export * from './mcp-profile.js';
 export * from './app-store.js';
+export * from './app-definition.js';
+export * from './app-instance.js';
 export * from './plugin-display.js';
 export type {
   NativeToolDispatchReference,
@@ -577,12 +580,12 @@ export * from './companion-execution.js';
 export * from './companion-notifications.js';
 export * from './notification-push.js';
 export * from './desktop-companion.js';
-export * from './business-workflow.js';
 export * from './connection-code.js';
 export * from './peer-connection-reference.js';
 export * from './node-pairing-qr.js';
 
 export * from './session-attention.js';
+export * from './session-process.js';
 
 export * from './connection-interaction.js';
 
@@ -594,3 +597,5 @@ export * from './personal-todo-time.js';
 export * from './personal-contacts.js';
 export * from './personal-agenda.js';
 export * from './todo-sharing.js';
+
+export * from './device-model-conversation.js';

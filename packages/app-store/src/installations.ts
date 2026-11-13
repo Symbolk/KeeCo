@@ -29,6 +29,12 @@ export interface AppStoreInstallations {
     task: () => Promise<T>
   ): Promise<T>;
 
+  useCommitGuards?(
+    expected: AppStoreInstallation,
+    scope: AppStorePreparationScope,
+    revisionId?: string
+  ): Promise<import('@keeco/storage').SqliteStatement[]>;
+
   withUseCommitGuard?<T>(
     expected: AppStoreInstallation,
     scope: AppStorePreparationScope,

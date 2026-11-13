@@ -14,8 +14,7 @@ export const homeApplicationIds = [
   'automation',
   'market',
   'session',
-  'notifications',
-  'authorizations'
+  'notifications'
 ] as const satisfies readonly (keyof typeof applicationCatalog)[];
 export type HomeApplicationId = (typeof homeApplicationIds)[number];
 

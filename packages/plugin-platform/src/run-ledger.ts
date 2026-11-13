@@ -1763,7 +1763,10 @@ export class PgRunLedgerPort implements RunLedgerPort {
         LIMIT 1`,
         [runId]
       );
-      if (pendingInputs.rowCount && !abandoning) {
+      // Failure is terminal for this attempt without claiming that its input
+      // was processed. The live fence and settled-effects checks still apply.
+      const failedAttempt = fallback.forceFailure === true && fallback.writerFence !== undefined;
+      if (pendingInputs.rowCount && !abandoning && !failedAttempt) {
         await client.query('COMMIT');
         return { settled: false, outcome: 'failed', blocked: 'input-pending' };
       }

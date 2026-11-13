@@ -77,6 +77,28 @@ describe('current Run Office evidence source authority', () => {
     }
   );
 
+  it('authorizes native Office receipts through the same revision owner and refuses changed native arguments', async () => {
+    const f = await fixture();
+    const native: RunToolEvidence = {
+      ...f.evidence,
+      tool: 'office.inspect',
+      arguments: {
+        ...f.evidence.arguments!,
+        content: JSON.stringify({ arguments: { documentId: 'document' } })
+      }
+    };
+    f.runs.readToolEvidence.mockResolvedValue(native);
+    await expect(f.owner.authorize(f.run, native)).resolves.toBeUndefined();
+    const altered: RunToolEvidence = {
+      ...native,
+      arguments: {
+        ...native.arguments!,
+        content: JSON.stringify({ operation: 'create', arguments: { documentId: 'document' } })
+      }
+    };
+    await expect(f.owner.authorize(f.run, altered)).rejects.toThrow();
+  });
+
   it.each(['principal', 'binding', 'session', 'generation', 'status'] as const)(
     'rejects a changed %s before reading the resource',
     async (kind) => {

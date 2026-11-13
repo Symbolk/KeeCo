@@ -71,6 +71,7 @@ it('refreshes installation and removal without executing a candidate or requirin
     root
   );
   expect((await discovery.scan())[0]).toMatchObject({
+    connectionProtocol: 'Codex App Server',
     installed: false,
     state: 'not-installed',
     available: false
@@ -189,3 +190,31 @@ it('refuses cloud, unavailable and non-human selection before preparing executio
     tools: ['external.codex.run']
   });
 });
+
+it.each([true, false])(
+  'reports WorkBuddy protocol from the selected nativeConfiguration=%s path',
+  async (nativeConfiguration) => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-workbuddy-label-'));
+    roots.push(root);
+    const discovery = new DesktopExternalAgentDiscovery({}, root, root);
+    vi.spyOn(discovery, 'configuration').mockImplementation(async (provider) =>
+      provider === 'workbuddy'
+        ? {
+            provider,
+            nativeConfiguration,
+            executable: process.execPath,
+            entrypoint: 'fixture',
+            resourceRoot: root,
+            home: root,
+            workspaceRoot: root,
+            writable: false,
+            timeoutMs: 1000,
+            egressHosts: []
+          }
+        : null
+    );
+    expect(
+      (await discovery.scan()).find((item) => item.provider === 'workbuddy')?.connectionProtocol
+    ).toBe(nativeConfiguration ? 'ACP · Streamable HTTP' : 'A2A · stdio');
+  }
+);

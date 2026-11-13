@@ -153,11 +153,11 @@ it('edits memory in resources and reads the saved value after remount', async ()
     )
   );
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(await screen.findByText('保留的长期偏好', { selector: 'p' })).toBeTruthy();
+  expect(await screen.findByText('保留的长期偏好')).toBeTruthy();
   view.unmount();
   setup();
-  expect(await screen.findByText('保留的长期偏好', { selector: 'p' })).toBeTruthy();
-  expect(screen.getByRole('tab', { name: '记忆' }).getAttribute('aria-selected')).toBe('true');
+  expect(await screen.findByText('保留的长期偏好')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '记忆' }).getAttribute('aria-current')).toBe('page');
   expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
   expect(screen.queryByRole('tab', { name: '团队记忆' })).toBeNull();
 });
@@ -185,7 +185,7 @@ it('keeps every existing management destination inside the same settings navigat
   setup('/settings');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: 'GenUI' })).toBeNull();
-  for (const name of ['插件', '技能', '连接的服务', '授权']) {
+  for (const name of ['连接的服务', '授权']) {
     expect(within(nav).queryByRole('link', { name })).toBeNull();
   }
   for (const group of settingsGroups) {
@@ -212,7 +212,9 @@ it('uses the same settings groups on mobile and enters device connections direct
   state.compact = true;
   setup('/settings');
   expect(screen.queryByRole('link', { name: '记忆' })).toBeNull();
-  expect(screen.queryByRole('link', { name: '插件' })).toBeNull();
+  expect(screen.getByRole('link', { name: '插件' }).getAttribute('href')).toBe(
+    '/settings/capabilities/plugins'
+  );
   for (const group of settingsGroups)
     expect(screen.getByRole('region', { name: group.label })).toBeTruthy();
   fireEvent.click(screen.getByRole('link', { name: '我的设备' }));
@@ -300,3 +302,10 @@ it.each([
     expect(accountContent).not.toHaveBeenCalled();
   }
 );
+
+it('keeps permission management in each capability without a separate overview entry', () => {
+  setup('/settings/capabilities/applications');
+  const nav = screen.getByRole('navigation', { name: '设置分类' });
+  expect(within(nav).queryByRole('link', { name: '授权管理' })).toBeNull();
+  expect(within(nav).getByRole('link', { name: '应用' }).getAttribute('aria-current')).toBe('page');
+});

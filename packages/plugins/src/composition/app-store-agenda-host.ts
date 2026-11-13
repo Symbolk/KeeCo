@@ -87,22 +87,6 @@ export const findNativeProjectsApplication = (catalog: AppStoreCatalog, owner: A
   findNativeBuiltinApplication(catalog, owner, projectsHostDefinition);
 export const findNativeDirectoryApplication = (catalog: AppStoreCatalog, owner: AppStoreOwner) =>
   findNativeBuiltinApplication(catalog, owner, directoryHostDefinition);
-export const dataHostDefinition: BuiltinHostDefinition = {
-  key: 'data',
-  revision: '2026.11.01.1',
-  compatible: ['2026.11.01.1'],
-  legacy: ['2026.10.31.1'],
-  hosts: ['desktop'],
-  path: '/files/sources',
-  abi: {
-    entryId: 'keeco-data-chat',
-    name: '@keeco/plugins/builtin/data',
-    version: '0.1.0',
-    abi: 'keeco-data-local-v1'
-  }
-};
-export const findNativeDataApplication = (catalog: AppStoreCatalog, owner: AppStoreOwner) =>
-  findNativeBuiltinApplication(catalog, owner, dataHostDefinition);
 export const todosHostDefinition: BuiltinHostDefinition = {
   key: 'todos',
   revision: '2026.11.11.1',
@@ -140,34 +124,6 @@ export const notificationsHostDefinition: BuiltinHostDefinition = {
     name: '@keeco/plugins/builtin/notifications',
     version: '0.1.0',
     abi: 'keeco-notifications-local-v1'
-  }
-};
-export const filesHostDefinition: BuiltinHostDefinition = {
-  key: 'files',
-  revision: '2026.11.01.2',
-  compatible: ['2026.11.01.1', '2026.11.01.2'],
-  legacy: ['2026.10.31.1'],
-  hosts: ['desktop', 'mobile'],
-  path: '/files',
-  abi: {
-    entryId: 'keeco-personal-files',
-    name: '@keeco/plugins/builtin/files',
-    version: '0.1.0',
-    abi: 'keeco-files-local-v1'
-  }
-};
-export const documentsHostDefinition: BuiltinHostDefinition = {
-  key: 'documents',
-  revision: '2026.11.02.1',
-  compatible: ['2026.11.01.1', '2026.11.02.1'],
-  legacy: ['2026.10.31.1'],
-  hosts: ['desktop', 'mobile'],
-  path: '/files?type=document',
-  abi: {
-    entryId: 'keeco-office',
-    name: '@keeco/plugins/builtin/office',
-    version: '0.1.0',
-    abi: 'keeco-documents-local-v1'
   }
 };
 export const whiteboardHostDefinition: BuiltinHostDefinition = {
@@ -218,10 +174,6 @@ export const sessionsHostDefinition: BuiltinHostDefinition = {
 };
 export const findNativeSessionsApplication = (catalog: AppStoreCatalog, owner: AppStoreOwner) =>
   findNativeBuiltinApplication(catalog, owner, sessionsHostDefinition);
-export const findNativeDocumentsApplication = (catalog: AppStoreCatalog, owner: AppStoreOwner) =>
-  findNativeBuiltinApplication(catalog, owner, documentsHostDefinition);
-export const findNativeFilesApplication = (catalog: AppStoreCatalog, owner: AppStoreOwner) =>
-  findNativeBuiltinApplication(catalog, owner, filesHostDefinition);
 export const findNativeNotificationsApplication = (
   catalog: AppStoreCatalog,
   owner: AppStoreOwner

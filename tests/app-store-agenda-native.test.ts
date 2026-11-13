@@ -328,7 +328,7 @@ it.each(['unchanged', 'withdraw', 'revoke', 'drift', 'lookup-error'] as const)(
         expect(result.items).toEqual(
           fast.items.filter((entry) => entry.item.id !== reserved.item.id)
         );
-        expect(result.items).toHaveLength(16);
+        expect(result.items).toHaveLength(fast.items.length - 1);
         expect(result.items.slice(-2).map((entry) => entry.item.name)).toEqual([
           '飞书',
           'HTTP 服务'

@@ -257,7 +257,7 @@ export function MemoryDocument({
                 value={editor.memory.text}
                 disabled={busy || !active}
                 onChange={(e) => change({ memory: { text: e.target.value } })}
-                placeholder={interfaceCopy('输入 Markdown 正文')}
+                placeholder={interfaceCopy('写下需要记住的偏好、事实或约定')}
               />
             </label>
             <div className="memory-document-enabled">

@@ -14,9 +14,8 @@ import {
   History,
   Cloud,
   RefreshCw,
-  Terminal
+  PanelLeft
 } from 'lucide-react';
-import { ApiError } from '@keeco/shared/api';
 import { FileTabActions } from '@keeco/plugins/builtin/office/client/FileTabActions';
 import {
   getProjectWorkspace,
@@ -26,7 +25,6 @@ import {
   getProjectWorkspaceLog,
   type ProjectWorkspaceStatus
 } from '@keeco/plugins/builtin/projects/client/projectApi';
-import { ProjectExecutionReview } from './ProjectExecutionReview';
 import { parseGitEntry } from './gitEntry';
 import { ProjectDiffViewer } from '@keeco/components/advanced/fileExplorer/ProjectDiffViewer';
 import { ProjectChangesTree } from './ProjectChangesTree';
@@ -39,6 +37,7 @@ const ProjectGitConflictView = lazy(() =>
 export function ProjectGitWorkspace(props: {
   projectId: string;
   actionsContainer: HTMLElement | null;
+  active?: boolean;
 }) {
   useInterfaceLanguage();
   return <ProjectGitView key={props.projectId} {...props} />;
@@ -46,10 +45,12 @@ export function ProjectGitWorkspace(props: {
 
 function ProjectGitView({
   projectId,
-  actionsContainer
+  actionsContainer,
+  active = true
 }: {
   projectId: string;
   actionsContainer: HTMLElement | null;
+  active?: boolean;
 }) {
   useInterfaceLanguage();
   const [indexReview, setIndexReview] = useState<ProjectGitIndexReview>();
@@ -64,14 +65,29 @@ function ProjectGitView({
   const [reload, setReload] = useState(0);
   const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState<{ path?: string; staged: boolean }>({ staged: false });
-  const [executions, setExecutions] = useState(false);
   const [history, setHistory] = useState(false);
   const [commitOpen, setCommitOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
   const [repositoriesOpen, setRepositoriesOpen] = useState(false);
   const [patch, setPatch] = useState<string>();
   const [truncated, setTruncated] = useState(false);
+  const [diffOptions, setDiffOptions] = useState({ split: false, wrap: false });
+  const [diffToolbar, setDiffToolbar] = useState<HTMLDivElement | null>(null);
+  const [treePosition, setTreePosition] = useState<'left' | 'right' | 'hidden'>('left');
+  const lastDiff = useRef('');
+  const [loadingDiff, setLoadingDiff] = useState(false);
   const [log, setLog] = useState<string[]>();
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current) setReload((value) => value + 1);
+    wasActive.current = active;
+    if (!active) return;
+    const refresh = () => {
+      if (document.visibilityState !== 'hidden') setReload((value) => value + 1);
+    };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [active]);
   useEffect(() => {
     const changed = (event: Event) => {
       if ((event as CustomEvent<string>).detail === projectId) setReload((value) => value + 1);
@@ -83,8 +99,6 @@ function ProjectGitView({
     let active = true;
     setLoadingStatus(true);
     setError('');
-    setPatch(undefined);
-    setLog(undefined);
     void getProjectWorkspace(projectId)
       .then((result) => {
         if (active) {
@@ -124,13 +138,7 @@ function ProjectGitView({
       .catch((cause) => {
         if (active) {
           setStatus(undefined);
-          setError(
-            cause instanceof ApiError && cause.status === 503
-              ? interfaceCopy('当前项目尚未启用 Git 工作区。')
-              : cause instanceof Error
-                ? cause.message
-                : interfaceCopy('Git 状态读取失败')
-          );
+          setError(cause instanceof Error ? cause.message : interfaceCopy('Git 状态读取失败'));
         }
       })
       .finally(() => {
@@ -146,10 +154,15 @@ function ProjectGitView({
     (entry) => entry.path === selection.path && entry.conflicted
   )?.path;
   useEffect(() => {
-    if (loadingStatus || !status || status.exitCode !== 0 || executions) return;
+    if (loadingStatus || !status || status.exitCode !== 0) return;
     let active = true;
-    setPatch(undefined);
-    setLog(undefined);
+    const diffKey = JSON.stringify([selection.path, selection.staged, history]);
+    if (lastDiff.current !== diffKey) {
+      setPatch(undefined);
+      setLog(undefined);
+    }
+    lastDiff.current = diffKey;
+    setLoadingDiff(true);
     setError('');
     if (!history && selectedConflict) return;
     void (
@@ -167,13 +180,18 @@ function ProjectGitView({
               setTruncated(result.truncated);
             }
           })
-    ).catch((cause) => {
-      if (active) setError(cause instanceof Error ? cause.message : interfaceCopy('Git 读取失败'));
-    });
+    )
+      .catch((cause) => {
+        if (active)
+          setError(cause instanceof Error ? cause.message : interfaceCopy('Git 读取失败'));
+      })
+      .finally(() => {
+        if (active) setLoadingDiff(false);
+      });
     return () => {
       active = false;
     };
-  }, [projectId, status, selection, history, executions, loadingStatus, selectedConflict]);
+  }, [projectId, status, selection, history, loadingStatus, selectedConflict]);
   useEffect(() => {
     if (loadingStatus || !status) return;
     let active = true;
@@ -227,10 +245,14 @@ function ProjectGitView({
     <div
       className="workspace-git"
       data-ready={Boolean(status)}
-      data-tree={Boolean(status && entries.length && !history && !executions)}
+      data-tree={Boolean(status && entries.length && !history && treePosition !== 'hidden')}
+      data-tree-position={treePosition}
     >
       <FileTabActions
         container={actionsContainer}
+        children={
+          !history ? <div className="workspace-git-diff-tools" ref={setDiffToolbar} /> : null
+        }
         more={
           <>
             {status && (
@@ -263,7 +285,6 @@ function ProjectGitView({
                 aria-label={history ? interfaceCopy('查看差异') : interfaceCopy('提交历史')}
                 title={history ? interfaceCopy('查看差异') : interfaceCopy('提交历史')}
                 onClick={() => {
-                  setExecutions(false);
                   setHistory((value) => !value);
                 }}
               >
@@ -280,14 +301,29 @@ function ProjectGitView({
             </Button>
             <Button
               htmlType="button"
-              aria-label={executions ? interfaceCopy('返回差异') : interfaceCopy('执行记录')}
-              title={executions ? interfaceCopy('返回差异') : interfaceCopy('执行记录')}
-              onClick={() => {
-                setHistory(false);
-                setExecutions((value) => !value);
-              }}
+              aria-label={interfaceCopy(
+                treePosition === 'left'
+                  ? '将文件树移到右侧'
+                  : treePosition === 'right'
+                    ? '隐藏文件树'
+                    : '显示文件树'
+              )}
+              title={interfaceCopy(
+                treePosition === 'left'
+                  ? '将文件树移到右侧'
+                  : treePosition === 'right'
+                    ? '隐藏文件树'
+                    : '显示文件树'
+              )}
+              aria-expanded={treePosition !== 'hidden'}
+              disabled={!entries.length || history}
+              onClick={() =>
+                setTreePosition((value) =>
+                  value === 'left' ? 'right' : value === 'right' ? 'hidden' : 'left'
+                )
+              }
             >
-              <Terminal size={16} />
+              <PanelLeft size={16} />
             </Button>
             <Button
               htmlType="button"
@@ -341,7 +377,6 @@ function ProjectGitView({
           setCommitOpen(false);
           setSelection({ path, staged: true });
           setHistory(false);
-          setExecutions(false);
         }}
         onComplete={(result) => {
           setCommitOpen(false);
@@ -356,9 +391,8 @@ function ProjectGitView({
           );
         }}
       />
-      {status && entries.length > 0 && !history && !executions && (
+      {status && entries.length > 0 && !history && treePosition !== 'hidden' && (
         <nav className="workspace-git-navigation" aria-label={interfaceCopy('Git 变更文件')}>
-          <div className="workspace-git-branch">{status.branch ?? interfaceCopy('未命名分支')}</div>
           <ProjectChangesTree
             projectId={projectId}
             changes={entries}
@@ -374,6 +408,11 @@ function ProjectGitView({
         </nav>
       )}
       <div className="workspace-git-content">
+        {(loadingStatus || loadingDiff) && patch !== undefined && (
+          <p className="workspace-git-refreshing" role="status">
+            {interfaceCopy('正在刷新…')}
+          </p>
+        )}
         <ProjectRecoveryPanel projectId={projectId} revision={reload} />
         {status && (
           <ProjectGitOperationPanel
@@ -404,9 +443,7 @@ function ProjectGitView({
         ) : (
           indexNotice && <p role="status">{indexNotice}</p>
         )}
-        {executions ? (
-          <ProjectExecutionReview projectId={projectId} reload={reload} />
-        ) : error ? (
+        {error ? (
           <p role="alert" className="workspace-file-error">
             {error}
           </p>
@@ -442,7 +479,13 @@ function ProjectGitView({
           <p role="status">{interfaceCopy('读取差异…')}</p>
         ) : patch ? (
           <>
-            <ProjectDiffViewer patch={patch} truncated={truncated} />
+            <ProjectDiffViewer
+              patch={patch}
+              truncated={truncated}
+              viewOptions={diffOptions}
+              onViewOptionsChange={setDiffOptions}
+              toolbarContainer={diffToolbar}
+            />
           </>
         ) : (
           <p className="workspace-file-notice">

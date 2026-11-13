@@ -10,6 +10,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  browserViewportSchema,
   clientHelloSchema,
   clientKindSchema,
   clientPresentationSchema,
@@ -105,6 +106,7 @@ const CLIENT_PORT_STATUS: Record<ClientPortError['code'], number> = {
   resource_not_found: 404,
   already_human_controlled: 409,
   not_controller: 409,
+  handoff_pending: 409,
   observer_missing: 503,
   view_not_negotiable: 409,
   observation_stale: 409,
@@ -120,6 +122,11 @@ export interface InteractionRouteOptions {
    * not composed in this profile — routes answer 503 honestly, never fake.
    */
   launch?(principal: HumanInteractionPrincipal, input: HumanLaunchInput): Promise<unknown>;
+  associateSession?(
+    principal: HumanInteractionPrincipal,
+    resourceId: string,
+    sessionId: string
+  ): Promise<void>;
   apps?(): Promise<Array<{ appRef: string; name: string }>>;
   portFor(accountId: string): ClientPortService | null;
   /** Local protocol version the hello gate compares against. */
@@ -214,6 +221,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
         .discriminatedUnion('kind', [
           z.strictObject({
             kind: z.literal('browser'),
+            sessionId: z.string().uuid().optional(),
             url: z
               .url()
               .max(2048)
@@ -221,6 +229,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
           }),
           z.strictObject({
             kind: z.literal('computer'),
+            sessionId: z.string().uuid().optional(),
             appRef: z
               .string()
               .regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+$/)
@@ -243,11 +252,34 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
         )
       );
     });
+    routes.post('/api/v1/interactions/:resourceId/session', async (request) => {
+      port(request);
+      const { sessionId } = z.strictObject({ sessionId: z.string().uuid() }).parse(request.body);
+      if (!options.associateSession || !request.localActor)
+        throw new ClientPortError('not_implemented', '此主机尚未配置会话资源绑定。');
+      await options.associateSession(
+        { kind: 'local-owner', ...request.localActor },
+        resourceIdOf(request),
+        sessionId
+      );
+      return { associated: true };
+    });
     routes.get('/api/v1/interactions/computer-use/apps', async (request) => {
       port(request);
       if (!options.apps)
         throw new ClientPortError('not_implemented', '此主机尚未配置 Computer Use。');
       return { apps: await options.apps() };
+    });
+
+    routes.post('/api/v1/interactions/:resourceId/viewport', async (request) => {
+      const { resourceId } = paramsSchema.parse(request.params);
+      const body = z
+        .strictObject({
+          viewport: browserViewportSchema,
+          controllerToken: z.string().min(1).max(128)
+        })
+        .parse(request.body);
+      return port(request).resizeViewport(resourceId, body.viewport, body.controllerToken);
     });
 
     routes.get('/api/v1/interactions/:resourceId/navigation', async (request) =>

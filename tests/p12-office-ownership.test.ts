@@ -33,7 +33,7 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
     capabilityVersion: '1.0.0',
     input: {
       operation: 'create',
-      arguments: { title: 'Ownership document' },
+      arguments: { title: 'Ownership document', format: 'pptx' },
       invocation: {
         runId: 'inner-1',
         callId: 'call-1',

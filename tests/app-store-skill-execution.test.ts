@@ -107,7 +107,9 @@ it('refuses store pins without a current installation authority but retains lega
     reasonCode: 'withdrawn'
   });
   expect(
-    await f.authority(f.adapter).instructionsFor({ ...f.binding, skills: [legacy] })
+    await f
+      .authority(f.adapter)
+      .instructionsFor(buildExecutionBinding({ ...f.binding, skills: [legacy] }))
   ).toMatchObject({ ok: true, instructions: [{ text: 'Review these exact bytes.' }] });
 });
 

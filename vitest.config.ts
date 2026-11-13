@@ -1,26 +1,120 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
+
+const resolve = {
+  // Cross-layer contract tests reuse pure browser helpers without starting a browser.
+  alias: [
+    {
+      find: /^@keeco\/components\/(.+)$/,
+      replacement: `${fileURLToPath(new URL('./src/client/components/', import.meta.url))}$1`
+    },
+    {
+      find: /^@keeco\/shared\/(.+)$/,
+      replacement: `${fileURLToPath(new URL('./src/client/shared/', import.meta.url))}$1`
+    }
+  ]
+};
+
+// Files that boot a full personal-local host (startPersonalLocal), a real
+// Playwright/Electron browser, or a Vite client build. They serialize on
+// machine resources rather than shared state: everything else in tests/ is
+// self-isolated (private PG schema via boundedTestDatabase/accountWorld,
+// mkdtemp roots, listen(0) ports) and safe to run in parallel.
+// Append by name when a new full-stack suite lands; do NOT widen to globs.
+const SERIAL_FILES = [
+  // startPersonalLocal hosts
+  'tests/appweave-installation.test.ts',
+  'tests/account-device-connection.pg.test.ts',
+  'tests/agenda-application-declarations.test.ts',
+  'tests/app-store-memory-maintenance-root.sqlite.test.ts',
+  'tests/app-store-office-maintenance-root.sqlite.test.ts',
+  'tests/application-permission-dependencies.sqlite.test.ts',
+  'tests/coding-skills-harness.test.ts',
+  'tests/companion-continuation.test.ts',
+  'tests/companion-delegation.test.ts',
+  'tests/companion-execution.test.ts',
+  'tests/companion-settings-composition.test.ts',
+  'tests/creator-connected-model.test.ts',
+  'tests/data-plugin-chat.test.ts',
+  'tests/documents-native-declarations.test.ts',
+  'tests/document-collaboration.sqlite.test.ts',
+  'tests/files-application-declarations.test.ts',
+  'tests/meeting-audio-boundaries.test.ts',
+  'tests/meeting-skills-harness.test.ts',
+  'tests/meeting-native-declarations.test.ts',
+  'tests/meeting-research-native.test.ts',
+  'tests/native-git-workbench.test.ts',
+  'tests/notifications-application-declarations.test.ts',
+  'tests/peer-connectivity-cloud.pg.test.ts',
+  'tests/peer-delegation-complete-native.test.ts',
+  'tests/peer-delegation-native.test.ts',
+  'tests/peer-files-native.test.ts',
+  'tests/peer-files.test.ts',
+  'tests/peer-relay-cloud.pg.test.ts',
+  'tests/peer-sync-native.test.ts',
+  'tests/project-appearance.test.ts',
+  'tests/project-environment-owner.test.ts',
+  'tests/project-file-tools-tree.test.ts',
+  'tests/project-git-conflict-api.test.ts',
+  'tests/project-git-index-api.test.ts',
+  'tests/project-session-pages.test.ts',
+  'tests/project-tree-api.test.ts',
+  'tests/remote-account-claim.test.ts',
+  'tests/repository-clones.test.ts',
+  'tests/repository-push-host.test.ts',
+  'tests/speech-model-enterprise.pg.test.ts',
+  'tests/todos-application-declarations.test.ts',
+  'tests/whiteboard-material-boundaries.test.ts',
+  'tests/whiteboard-native-declarations.test.ts',
+  'tests/whiteboard-publication-lifecycle.test.ts',
+  'tests/zz-sse-diag.test.ts',
+  // local/isolated suite names that overlap the host-boot set
+  'tests/**/*local*.test.ts',
+  'tests/**/*isolated*.test.ts',
+  'tests/**/*sandbox*.test.ts',
+  'tests/**/*desktop*.test.ts',
+  'tests/**/*electron*.test.ts',
+  // real browser automation
+  'tests/**/*real*.test.ts',
+  'tests/peer-sessions-cloud-ui.pg.test.ts',
+  'tests/session-meetings.pg.test.ts',
+  'tests/local-agent-plugin-mixed.test.ts'
+];
+
 export default defineConfig({
-  resolve: {
-    // Cross-layer contract tests reuse pure browser helpers without starting a browser.
-    alias: [
+  resolve,
+  test: {
+    // Private-schema integration files each migrate the full database. Bound
+    // concurrent workers so the full check does not exhaust PostgreSQL locks
+    // or starve the repository-wide discovery checks on high-core hosts.
+    maxWorkers: process.env.KEECO_TEST_SERIAL === '1' ? 1 : 4,
+    // Two lanes keep `npm test` honest about parallelism:
+    // - `unit`: self-isolated files, run in parallel (the default lane).
+    // - `serial`: full-host boots and browser automation, single-file.
+    // KEECO_TEST_SERIAL=1 collapses everything into one serial lane for
+    // bisecting flakes the old all-serial behavior would catch.
+    projects: [
       {
-        find: /^@keeco\/components\/(.+)$/,
-        replacement: `${fileURLToPath(new URL('./src/client/components/', import.meta.url))}$1`
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['tests/**/*.test.ts'],
+          exclude: ['tests/e2e/**', ...SERIAL_FILES],
+          setupFiles: ['tests/helpers/office-node-platform.ts'],
+          testTimeout: 15000
+        }
       },
       {
-        find: /^@keeco\/shared\/(.+)$/,
-        replacement: `${fileURLToPath(new URL('./src/client/shared/', import.meta.url))}$1`
+        extends: true,
+        test: {
+          name: 'serial',
+          include: SERIAL_FILES,
+          exclude: ['tests/e2e/**'],
+          setupFiles: ['tests/helpers/office-node-platform.ts'],
+          testTimeout: 15000,
+          fileParallelism: false
+        }
       }
     ]
-  },
-  test: {
-    include: ['tests/**/*.test.ts'],
-    setupFiles: ['tests/helpers/office-node-platform.ts'],
-    exclude: ['tests/e2e/**'],
-    testTimeout: 15000,
-    // Test files share one integration database (when .local/test-database.yaml
-    // exists); parallel files would TRUNCATE each other's mid-flight rows.
-    fileParallelism: false
   }
 });

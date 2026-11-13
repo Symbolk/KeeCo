@@ -67,3 +67,13 @@ it('preserves action state and failure reasons without granting execution or man
   expect(result.backgroundRunIds).toEqual([]);
   expect(execute).not.toHaveBeenCalled();
 });
+
+it('removes ambiguous process definitions and restores the remaining owner after unload', () => {
+  const first = { kind: 'application.assembly', present: () => ({ title: '装配' }) };
+  const second = { kind: first.kind, present: () => ({ title: '其他装配' }) };
+  const one = { key: 'one', processDefinitions: [first] };
+  const two = { key: 'two', processDefinitions: [second] };
+  expect(composeSessionUI([one, two]).processDefinitions).toEqual([]);
+  expect(composeSessionUI([one]).processDefinitions).toEqual([first]);
+  expect(composeSessionUI([]).processDefinitions).toEqual([]);
+});

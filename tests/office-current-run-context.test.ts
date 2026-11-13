@@ -167,6 +167,57 @@ describe('current Run Office working window', () => {
     }
   );
 
+  it('compacts native create and inspect receipts with exact ledger readback, retaining the newest exchanges', async () => {
+    const f = await fixture(true);
+    try {
+      for (const [index, entry] of f.transcript.entries()) {
+        const call = entry.toolCalls?.[0];
+        if (!call) continue;
+        const evidence = f.entries.get(call.id)!;
+        const name = index === 1 ? 'office.create' : 'office.inspect';
+        const args = {
+          arguments:
+            name === 'office.create'
+              ? { format: 'docx', title: '稿件' }
+              : { documentId: 'document' }
+        };
+        call.name = name;
+        call.arguments = JSON.stringify(args);
+        const value = JSON.parse(evidence.result.content);
+        const native: RunToolEvidence = {
+          ...evidence,
+          tool: name,
+          arguments: { ...evidence.arguments!, content: JSON.stringify(args) },
+          result: {
+            ...evidence.result,
+            content: JSON.stringify({
+              isError: false,
+              value,
+              content: [{ type: 'text', text: JSON.stringify(value) }]
+            })
+          }
+        };
+        f.entries.set(call.id, native);
+        f.entries.set(native.callId, native);
+        f.transcript[index + 1]!.content = native.result.content;
+      }
+      const newest = structuredClone(f.transcript.slice(-4));
+      const result = await f.composer.assemble(f.request);
+      expect(result.compactedEntryCount).toBe(2);
+      expect(result.transcript.slice(-4)).toEqual(newest);
+      const view = JSON.parse(result.transcript.find((entry) => entry.role === 'tool')!.content);
+      expect(view).toMatchObject({ documentId: 'document', version: 1 });
+      expect(view.metadata).not.toHaveProperty('text');
+      expect(view.historicalEvidence.read.expectedDigest).toBe(
+        historyContentDigest(f.entries.get('call-0')!.result.content)
+      );
+      expect(result.assembledCharacterCount).toBeLessThan(result.sourceCharacterCount);
+      await f.composer.validateHistory(referenceRequestFacts(f.request), result.historyAdoption!);
+    } finally {
+      f.composer.release();
+    }
+  });
+
   it.each(['pending', 'orphan', 'duplicate', 'interleaved', 'wrong-name'] as const)(
     'does not cross %s exchanges',
     async (mode) => {

@@ -18,7 +18,7 @@ import {
   OfficeServiceError,
   type OfficeHost
 } from '@keeco/plugins/builtin/office';
-import { builtinTemplateManifest } from '@keeco/office';
+import { builtinTemplateManifest, parseInvocation, withThemeVariants } from '@keeco/office';
 import { createOfficePluginToolInvoker } from './office-invoker.js';
 import { registerOfficeTemplateRoutes } from './office-template-routes.js';
 import { registerPluginToolRoutes } from './plugin-tools.js';
@@ -48,6 +48,7 @@ export async function mountLocalDocumentFiles(input: {
   attachments: DocumentAttachments;
   skills?: SkillService;
   skillArtifacts?: InstructionSkillArtifacts;
+  reviewPublication?: import('@keeco/plugins/builtin/office').OfficeServiceOptions['reviewPublication'];
   /** When set, plugin management can stop and start this Office fiber. Template rows stay in the catalog. */
   controls?: RuntimePluginControls;
   documentsAuthority: {
@@ -88,6 +89,7 @@ export async function mountLocalDocumentFiles(input: {
     builtinTemplateManifest
   );
   const officeOptions = {
+    ...(input.reviewPublication ? { reviewPublication: input.reviewPublication } : {}),
     invocationGuard: input.documentsAuthority.guard,
     templates,
     installationAuthorizer: firstPartyOfficeAuthorizer({
@@ -208,7 +210,37 @@ export async function mountLocalDocumentFiles(input: {
     requireOffice().withCachedFileText(task);
   const understandAttachment: OfficeHost['understandAttachment'] = (actor, id, target, signal) =>
     requireOffice().understandAttachment(actor, id, target, signal);
+  // Historical catalog receipts use the same live document-read authority as
+  // other source reads; they are not synthetic human MCP invocations.
+  const readCatalogHistory: import('@keeco/execution-plane').OfficeCatalogHistoryReader = async (
+    actor,
+    operation,
+    args
+  ) => {
+    const parsed = parseInvocation(operation, JSON.stringify(args));
+    if (!['listtemplates', 'listthemes', 'listbrands'].includes(operation))
+      throw new OfficeServiceError('permission_denied', 'Unsupported catalog history read');
+    const validate = async () => {
+      requireOffice();
+    };
+    return input.documentsAuthority.input(actor, 'read', validate, async () => {
+      if (operation === 'listbrands') return { brands: await templates.listBrands(actor) };
+      const options = parsed.args;
+      const rows = await templates.list(actor, {
+        ...(options.format ? { format: String(options.format) } : {}),
+        ...(operation === 'listthemes'
+          ? { kind: 'theme' }
+          : options.kind
+            ? { kind: String(options.kind) }
+            : {}),
+        ...(options.tag ? { tag: String(options.tag) } : {}),
+        ...(options.source ? { source: String(options.source) } : {})
+      });
+      return { templates: rows.map(withThemeVariants) };
+    });
+  };
   return {
+    readCatalogHistory,
     files,
     probe: async () => {
       const host = requireOffice();

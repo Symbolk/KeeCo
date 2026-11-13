@@ -1,3 +1,5 @@
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -11,37 +13,27 @@ import {
   type ReactNode
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import {
-  Library,
-  Files,
-  Folders,
-  Clock3,
-  BookOpen,
-  Star,
-  Brain,
-  Calendar,
-  Database,
-  FileText
-} from 'lucide-react';
+import { Search } from 'lucide-react';
+
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { Select } from '@keeco/components/basic';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import type { FileEntry } from './FileEntries';
 
 export const materialSections = [
-  { key: 'all', label: '全部', href: '/files', icon: Library },
-  { key: 'self', label: '我的文件', href: '/files?section=self', icon: Files },
-  { key: 'tenant', label: '共享资料', href: '/files?section=tenant', icon: Folders },
-  { key: 'results', label: '工作成果', href: '/files?section=results', icon: Clock3 },
-  { key: 'knowledge', label: '知识库', href: '/knowledge', icon: BookOpen },
-  { key: 'highlights', label: '收藏夹', href: '/highlights', icon: Star },
-  { key: 'memory', label: '记忆', href: '/memory/personal', icon: Brain },
-  { key: 'meetings', label: '会议', href: '/files/meetings', icon: Calendar },
-  { key: 'sources', label: '已接入资料', href: '/files/sources', icon: Database }
-];
+  { key: 'all', label: '全部', href: '/files', icon: spectrumIcons.collection },
+  { key: 'self', label: '我的文件', href: '/files?section=self', icon: spectrumIcons.document },
+  { key: 'results', label: '工作成果', href: '/files?section=results', icon: spectrumIcons.office },
+  { key: 'knowledge', label: '知识库', href: '/knowledge', icon: spectrumIcons.knowledge },
+  { key: 'memory', label: '记忆', href: '/memory/personal', icon: spectrumIcons.memory },
+  { key: 'highlights', label: '收藏夹', href: '/highlights', icon: spectrumIcons.favorite },
+  { key: 'tenant', label: '共享资料', href: '/files?section=tenant', icon: spectrumIcons.team },
+  { key: 'sources', label: '已接入资料', href: '/files/sources', icon: spectrumIcons.connection }
+] as const;
 export function materialSection(pathname: string, search: string) {
+  // 会议记录 stays routed but left the Figma sidebar; no category highlights for it.
+  if (pathname === '/files/meetings') return 'meetings';
   const params = new URLSearchParams(search);
   if (pathname === '/files') {
     const section = params.get('section');
@@ -144,56 +136,110 @@ export function MaterialHistory({ children }: { children: ReactNode }) {
     <RecentContext.Provider value={{ items, remember, forget }}>{children}</RecentContext.Provider>
   );
 }
+
+const categorySections = materialSections.filter((item) => item.key !== 'sources');
+
+/** The phone strip follows the Figma mobile order and labels the first entry 全部资料. */
+const mobileCategorySections = [
+  { key: 'all', label: '全部资料', href: '/files' },
+  { key: 'self', label: '我的文件', href: '/files?section=self' },
+  { key: 'tenant', label: '共享资料', href: '/files?section=tenant' },
+  { key: 'knowledge', label: '知识库', href: '/knowledge' },
+  { key: 'results', label: '工作成果', href: '/files?section=results' },
+  { key: 'highlights', label: '收藏夹', href: '/highlights' },
+  { key: 'memory', label: '记忆', href: '/memory/personal' }
+] as const;
+
+export function MaterialCategories({
+  current,
+  onClick
+}: {
+  current: string;
+  onClick?: (href: string) => void;
+}) {
+  return (
+    <>
+      {mobileCategorySections.map(({ key, label, href }) => (
+        <Link
+          key={key}
+          to={href}
+          aria-current={key === current ? 'page' : undefined}
+          onClick={() => onClick?.(href)}
+        >
+          {interfaceCopy(label)}
+        </Link>
+      ))}
+    </>
+  );
+}
+
+export function MaterialsMobileHead({ current }: { current: string }) {
+  return (
+    <div className="materials-mobile-head">
+      <h1 className="resources-center-heading">{interfaceCopy('资料')}</h1>
+      <nav className="materials-category-strip" aria-label={interfaceCopy('资料分类')}>
+        <MaterialCategories current={current} />
+      </nav>
+    </div>
+  );
+}
+
 export function MaterialsNavigation({ current }: { current: string }) {
   const navigate = useNavigate();
-  const compact = useCompactViewport();
   const signedIn = useSignedIn();
   const history = useMaterialHistory();
+  const sources = materialSections[materialSections.length - 1]!;
   return (
     <nav className="materials-navigation" aria-label={interfaceCopy('资料分类')}>
-      {compact ? (
-        <Select
-          aria-label={interfaceCopy('资料分类')}
-          value={current}
-          options={materialSections.map((s) => ({ value: s.key, label: interfaceCopy(s.label) }))}
-          onChange={(key) => {
-            const section = materialSections.find((s) => s.key === key);
-            if (section) navigate(section.href);
+      <div className="materials-navigation-head">
+        <strong>{interfaceCopy('资料空间')}</strong>
+        <ControlButton
+          className="materials-navigation-search"
+          htmlType="button"
+          aria-label={interfaceCopy('搜索资料')}
+          title={interfaceCopy('搜索资料')}
+          onClick={() => window.dispatchEvent(new CustomEvent('keeco:open-search'))}
+        >
+          <Search size={16} aria-hidden />
+        </ControlButton>
+      </div>
+      {signedIn && (
+        <NewDocumentButton
+          subtle
+          onOpen={(entry) => {
+            navigate(personalFileHref(entry));
+            return true;
           }}
         />
-      ) : (
-        <>
-          <strong>{interfaceCopy('资料空间')}</strong>
-          {signedIn && (
-            <NewDocumentButton
-              subtle
-              onOpen={(entry) => {
-                navigate(personalFileHref(entry));
-                return true;
-              }}
-            />
-          )}
-          <div className="materials-places">
-            {materialSections.map(({ key, label, icon: Icon, href }) => (
-              <Link key={key} to={href} aria-current={key === current ? 'page' : undefined}>
-                <Icon size={17} aria-hidden />
-                {interfaceCopy(label)}
-              </Link>
-            ))}
-          </div>
-          {Boolean(history?.items.length) && (
-            <div className="materials-recent">
-              <h2>{interfaceCopy('最近打开')}</h2>
-              {history?.items.map((item) => (
-                <Link key={item.href} to={item.href} title={item.name}>
-                  <FileText size={16} aria-hidden />
-                  <span>{item.name}</span>
-                </Link>
-              ))}
-            </div>
-          )}
-        </>
       )}
+      <div className="materials-places">
+        {categorySections.map(({ key, label, icon: Icon, href }) => (
+          <Link key={key} to={href} aria-current={key === current ? 'page' : undefined}>
+            <Icon size={24} aria-hidden />
+            {interfaceCopy(label)}
+          </Link>
+        ))}
+      </div>
+      {Boolean(history?.items.length) && (
+        <div className="materials-recent">
+          <h2>{interfaceCopy('最近')}</h2>
+          {history?.items.map((item) => (
+            <Link key={item.href} to={item.href} title={item.name}>
+              <FileTypeIcon name={item.name} size={24} />
+              <span>{item.name}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+      <div className="materials-navigation-space" aria-hidden />
+      <Link
+        className="materials-place-sources"
+        to={sources.href}
+        aria-current={current === 'sources' ? 'page' : undefined}
+      >
+        <spectrumIcons.connection size={24} aria-hidden />
+        <span>{interfaceCopy(sources.label)}</span>
+      </Link>
     </nav>
   );
 }

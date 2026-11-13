@@ -1,9 +1,10 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import type { ProjectView } from '@keeco/contracts';
 import { Button, Modal } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { Folder } from 'lucide-react';
+
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { projectMessage, useProjectsCatalog } from './ProjectControls';
 import {
@@ -112,7 +113,7 @@ export function ProjectFolderSettings({
         />
       ) : (
         <section className="sess-project-folder" aria-label={interfaceCopy('项目文件夹')}>
-          <Folder size={20} aria-hidden="true" />
+          <spectrumIcons.folder size={24} aria-hidden="true" />
           <div>
             <h3>
               {project.localFolder ? interfaceCopy('已关联文件夹') : interfaceCopy('未关联文件夹')}

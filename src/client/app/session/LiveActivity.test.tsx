@@ -26,7 +26,7 @@ describe('live status', () => {
     const view = render(
       <TurnLiveStatus live={pending} state={initialSessionViewState} items={[]} />
     );
-    expect(screen.getByRole('status').textContent).toBe('等你确认');
+    expect(screen.getByRole('status').textContent).toBe('等待你决定下一步');
     expect(document.querySelector('.sess-live-elapsed')).toBeNull();
     view.rerender(
       <TurnLiveStatus
@@ -35,7 +35,7 @@ describe('live status', () => {
         items={[]}
       />
     );
-    expect(screen.getByRole('status').textContent).toBe('进行中');
+    expect(screen.getByRole('status').textContent).toBe('正在继续执行');
     expect(document.querySelector('.sess-live-elapsed')).not.toBeNull();
   });
   it('keeps enterprise marks attached to the actual model instead of an earlier model', () => {
@@ -99,7 +99,7 @@ describe('live status', () => {
       }
     };
     render(<TurnLiveStatus live={{ kind: 'draft', itemId: 'd' }} state={state} items={[]} />);
-    expect(screen.getByRole('status').textContent).toBe('进行中');
+    expect(screen.getByRole('status').textContent).toBe('正在准备操作');
     expect(document.body.textContent).not.toContain('行程.html');
     expect(document.querySelector('.sess-live-tokens')).toBeNull();
     expect(document.querySelector('.sess-live-model')).toBeNull();
@@ -171,7 +171,7 @@ describe('live status', () => {
         items={[]}
       />
     );
-    expect(screen.getByRole('status').textContent).toBe('进行中');
+    expect(screen.getByRole('status').textContent).toBe('正在思考');
     expect(document.querySelector('.sess-live-elapsed')?.textContent).toBe('10 秒');
     act(() => {
       vi.advanceTimersByTime(2000);
@@ -188,7 +188,7 @@ describe('live status', () => {
     const { rerender } = render(
       <TurnLiveStatus live={live} state={withText('好的，')} items={[]} />
     );
-    expect(screen.getByRole('status').textContent).toBe('进行中');
+    expect(screen.getByRole('status').textContent).toBe('正在回复');
     act(() => {
       vi.advanceTimersByTime(3000);
     });
@@ -196,10 +196,10 @@ describe('live status', () => {
     act(() => {
       vi.advanceTimersByTime(3000);
     });
-    expect(screen.getByRole('status').textContent).toBe('进行中');
+    expect(screen.getByRole('status').textContent).toBe('正在回复');
     act(() => {
       vi.advanceTimersByTime(2000);
     });
-    expect(screen.getByRole('status').textContent).toBe('进行中');
+    expect(screen.getByRole('status').textContent).toBe('正在回复');
   });
 });

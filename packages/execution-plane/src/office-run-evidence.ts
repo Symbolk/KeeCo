@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Pool } from 'pg';
 import type { DocumentStore } from '@keeco/document';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
-import { officeEvidenceAuthorizer } from './office-history-context.js';
+import { officeEvidenceAuthorizer, isOfficeCommittedTool } from './office-history-context.js';
 import type { RunEvidenceAuthorizer } from './run-evidence.js';
 export type { RunEvidenceAuthorizer } from './run-evidence.js';
 
@@ -32,7 +32,7 @@ export function officeRunEvidenceAuthorizer(
       const expectedAuthority = structuredClone(authority(run));
       const principal = run.input.principal;
       if (
-        evidence.tool !== 'session.office' ||
+        !isOfficeCommittedTool(evidence.tool) ||
         !evidence.arguments ||
         !runs.readToolEvidence ||
         run.status !== 'running' ||

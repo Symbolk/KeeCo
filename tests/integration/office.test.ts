@@ -103,7 +103,7 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
   it('create stores real kernel bytes in the durable authority', async () => {
     const created = (await invoke(
       'create',
-      { title: 'PG 权威契约', theme: 'business' },
+      { format: 'pptx', title: 'PG 权威契约', theme: 'business' },
       'pg-create-1'
     )) as { documentId: string; version: number; digest: string };
     expect(isEntityId(created.documentId)).toBe(true);
@@ -172,12 +172,14 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
   it('create replay is idempotent against PG receipts; reuse with new input conflicts', async () => {
     const replay = (await invoke(
       'create',
-      { title: 'PG 权威契约', theme: 'business' },
+      { format: 'pptx', title: 'PG 权威契约', theme: 'business' },
       'pg-create-1'
     )) as { documentId: string; version: number };
     expect(replay.documentId).toBe(documentId);
     expect(replay.version).toBe(1);
-    await expect(invoke('create', { title: '别的输入' }, 'pg-create-1')).rejects.toMatchObject({
+    await expect(
+      invoke('create', { format: 'pptx', title: '别的输入' }, 'pg-create-1')
+    ).rejects.toMatchObject({
       code: 'idempotency_conflict'
     });
   });

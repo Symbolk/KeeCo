@@ -32,7 +32,8 @@ export function registerLocalProductRoutes(
     optimizationAvailable?: boolean;
   }
 ) {
-  if (!options.brandingAvailable) app.get('/api/public/v1/branding', async () => profileDto(defaultProfile(new Date(0))));
+  if (!options.brandingAvailable)
+    app.get('/api/public/v1/branding', async () => profileDto(defaultProfile(new Date(0))));
   registerTelemetryRoutes(app, { monitor: options.monitor });
   for (const [path, feature] of [
     ['/api/v1/model-hub', 'communityModelHub'],

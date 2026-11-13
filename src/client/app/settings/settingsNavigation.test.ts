@@ -68,3 +68,27 @@ it('exposes a dedicated model destination on Web, desktop and native hosts', () 
   expect(settingsSectionFor('/settings/models')).toBe('models');
   expect(settingsSectionFor('/profile/model-access')).toBe('models');
 });
+
+it.each(['agents', 'plugins', 'skills', 'mcp', 'applications'])(
+  'exposes %s management on all hosts without conflating discovery',
+  (category) => {
+    const path = `/settings/capabilities/${category}`;
+    expect(isSettingsManagedPath(path)).toBe(true);
+    expect(isSettingsManagedPath(`/market/${category}`)).toBe(false);
+    expect(settingsSectionFor(path)).toBe(`capability-${category}`);
+    for (const options of [{}, { local: true }, { native: true }])
+      expect(
+        translatedSettingsGroups(options)
+          .flatMap((group) => group.items)
+          .some((item) => item.href === path)
+      ).toBe(true);
+  }
+);
+
+it('keeps permissions within each capability and exposes no authorization overview', () => {
+  for (const options of [{}, { local: true }, { native: true }]) {
+    const items = translatedSettingsGroups(options).flatMap((group) => group.items);
+    expect(items.some((item) => item.id === 'authorizations')).toBe(false);
+    expect(items.some((item) => item.href === '/settings/capabilities/applications')).toBe(true);
+  }
+});

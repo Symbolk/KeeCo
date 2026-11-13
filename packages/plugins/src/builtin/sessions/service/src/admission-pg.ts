@@ -1,3 +1,5 @@
+import { deliveryRetryReady } from './admission.js';
+import { inputApplicationSnapshots } from './application-snapshots.js';
 import { commitSessionTransaction } from './commit-policy-pg.js';
 import { goalAdmissionFence, goalAdmissionMatches, goalAdmissionRecord } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
@@ -919,6 +921,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           input.actor.id,
           `input:${inputId}`,
           JSON.stringify({
+            ...inputApplicationSnapshots(input.actor.authorityCeiling),
             inputId,
             inputSeq,
             kind: input.kind,
@@ -1114,11 +1117,9 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         await commitSessionTransaction(this.pool, client);
         return null;
       }
-      const claimed = await client.query<InputRow>(
-        `UPDATE session_inputs
-         SET status = 'attached', claim = $3::jsonb, updated_at = $4
-         WHERE id = (
-           SELECT i.id FROM session_inputs i
+      const candidate = (
+        await client.query<InputRow>(
+          `SELECT i.* FROM session_inputs i
            WHERE i.session_id = $1 AND i.tenant_id = $2 AND i.status = 'queued'
              AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=$1 AND r.tenant_id=$2
                AND r.parent_run_id IS NULL AND r.run_role IN ('root','continuation')
@@ -1129,14 +1130,26 @@ export class PgSessionAdmission implements SessionAdmissionStore {
              AND ((${ANSWER_INPUT_SQL}) OR NOT EXISTS (SELECT 1 FROM session_questions q
                WHERE q.session_id=$1 AND q.tenant_id=$2 AND q.status='answered' AND q.follow_up_requested
                  AND q.answer_effects_pending AND q.follow_up_input_id IS NULL))
-           ORDER BY (${ANSWER_INPUT_SQL}) DESC, i.input_seq ASC LIMIT 1 FOR UPDATE OF i SKIP LOCKED
-         )
-         RETURNING *`,
+           ORDER BY (${ANSWER_INPUT_SQL}) DESC, i.input_seq ASC LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,
+          [sessionId, scope.tenantId]
+        )
+      ).rows[0];
+      if (
+        !candidate ||
+        !deliveryRetryReady(mapInput(candidate).blockedReason, mapInput(candidate).updatedAt, now)
+      ) {
+        await commitSessionTransaction(this.pool, client);
+        return null;
+      }
+      const claimed = await client.query<InputRow>(
+        `UPDATE session_inputs SET status='attached',claim=$3::jsonb,updated_at=$4
+         WHERE id=$5 AND session_id=$1 AND tenant_id=$2 AND status='queued' RETURNING *`,
         [
           sessionId,
           scope.tenantId,
           JSON.stringify({ claimedByRun, requestRef, claimedAt: now.toISOString() }),
-          now
+          now,
+          candidate.id
         ]
       );
       if ((claimed.rowCount ?? 0) !== 1) {

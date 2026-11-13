@@ -70,3 +70,36 @@ it('uses the original native Office arguments envelope', () => {
     documentDeclarationScope('office.transact', { arguments: args.arguments }, declared, updated)
   ).toEqual(declared);
 });
+
+it.each(['startgeneration', 'updateoutline', 'generatepage'])(
+  'keeps the %s declaration stable without masking task revocation',
+  (operation) => {
+    const original = {
+      ...declared,
+      officeTask: { ...declared.officeTask, format: 'pptx' as const }
+    };
+    const advanced = { ...updated, officeTask: { ...updated.officeTask, format: 'pptx' as const } };
+    const input = { arguments: { documentId: 'document' } };
+    expect(documentDeclarationScope(`office.${operation}`, input, original, advanced)).toEqual(
+      original
+    );
+    const revoked = {
+      ...advanced,
+      officeTask: { ...advanced.officeTask, revokedAt: '2026-11-12' }
+    };
+    expect(documentDeclarationScope(`office.${operation}`, input, original, revoked)).toMatchObject(
+      { officeTask: { revokedAt: '2026-11-12' } }
+    );
+    expect(
+      documentDeclarationScope(
+        `office.${operation}`,
+        { arguments: { documentId: 'other' } },
+        original,
+        advanced
+      )
+    ).toEqual(advanced);
+    expect(documentDeclarationScope(`office.${operation}`, input, declared, updated)).toEqual(
+      updated
+    );
+  }
+);

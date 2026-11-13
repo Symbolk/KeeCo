@@ -8,7 +8,12 @@ import {
   OfficeViewRestoreFocus
 } from '@keeco/plugins/builtin/office/client/officeViewState';
 import { useTabReorder } from './useTabReorder';
-import { tabCloseMenu, tabCloseTargets, type TabCloseAction } from './workspaceTabActions';
+import {
+  canCloseWorkspaceTab,
+  tabCloseMenu,
+  tabCloseTargets,
+  type TabCloseAction
+} from './workspaceTabActions';
 import {
   EditorActionBar,
   EditorTab,
@@ -18,6 +23,7 @@ import {
   EditorTabMenu
 } from '@keeco/components/advanced';
 import { SplitHandle } from '@keeco/components/basic';
+import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   AppWindow,
@@ -28,9 +34,6 @@ import {
   FolderTree,
   Package,
   FileText,
-  FileSpreadsheet,
-  FileType,
-  Presentation,
   GitBranch,
   GitPullRequest,
   Maximize2,
@@ -44,10 +47,12 @@ import type { OfficePreviewResize } from '@keeco/plugins/builtin/office/client/O
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
 import { WorkspaceNewTabButton } from './WorkspaceNewTabButton';
-import { workspaceTabFileType } from './workspaceTabFileType';
+import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { workspaceTabLabel } from './workspaceTabLabel';
 import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
 import { workspaceResourceContribution } from './WorkspaceResourceContributions';
+import { workspaceResourcePolicy } from './workspaceResourceRegistry';
 
 const toolIcons = {
   changes: FileDiff,
@@ -66,12 +71,14 @@ export function WorkspaceTabs({
   resize,
   onSelect,
   onPin,
+  onRename,
   onClose,
   onCloseMany,
   onOpen,
   onReopen,
   onReorder,
   onHide,
+  onEmptyFocus,
   onNew,
   onNewResource,
   onToggleFull,
@@ -88,12 +95,14 @@ export function WorkspaceTabs({
   resize?: OfficePreviewResize;
   onSelect: (key: string) => void | boolean | Promise<void | boolean>;
   onPin?: (key: string) => void;
+  onRename?: (key: string, title: string) => Promise<void>;
   onClose: (key: string) => void | boolean | Promise<void | boolean>;
   onCloseMany?: (keys: string[]) => void | boolean | Promise<void | boolean>;
   onOpen?: () => void;
   onReopen?: () => void;
   onReorder?: (key: string, target: string, after: boolean) => void;
   onHide: () => void;
+  onEmptyFocus?: () => void;
   onNew?: (full?: boolean) => void;
   onNewResource?: (kind: 'browser' | 'computer') => void;
   onToggleFull?: () => void;
@@ -105,6 +114,7 @@ export function WorkspaceTabs({
 }) {
   useInterfaceLanguage();
   const id = useId();
+  const canAddTab = !tabs.some((tab) => tab.kind === 'start');
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
   useEffect(() => {
@@ -112,7 +122,6 @@ export function WorkspaceTabs({
       if (tab.kind === 'project-file' && tab.preview && dirtyTabs.has(tab.key)) onPin?.(tab.key);
   }, [tabs, dirtyTabs, onPin]);
   const sorting = useTabReorder(tabList, onReorder, scopeToken, Boolean(active));
-  const [overflow, setOverflow] = useState(false);
   const closing = useRef<{ scopeToken?: object } | null>(null);
   const closedFocus = useRef<string | null>(null);
   const keyboardSelection = useRef(0);
@@ -127,20 +136,10 @@ export function WorkspaceTabs({
     };
   }, [scopeToken]);
   const tabKeys = tabs.map((tab) => tab.key).join('\n');
-  const canCreateTab = Boolean(onNew);
   useEffect(() => {
     const list = tabList.current;
     if (!list) return;
     const reveal = () => {
-      // Measure capacity without the conditional menu, otherwise the menu's own
-      // width keeps the strip overflowed after the user widens the workspace.
-      const header = list.parentElement;
-      const menu = canCreateTab && header?.querySelector<HTMLElement>('[data-workspace-overflow]');
-      const releasedSpace = menu
-        ? menu.getBoundingClientRect().width +
-          (parseFloat(getComputedStyle(header!).columnGap) || 0)
-        : 0;
-      setOverflow(list.scrollWidth > list.clientWidth + releasedSpace + 1);
       if (!sorting.draggingKey)
         list
           .querySelector<HTMLElement>('[aria-selected="true"]')
@@ -150,18 +149,21 @@ export function WorkspaceTabs({
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal);
     observer?.observe(list);
     return () => observer?.disconnect();
-  }, [active, full, resize?.width, tabKeys, canCreateTab, sorting.draggingKey]);
+  }, [active, full, resize?.width, tabKeys, sorting.draggingKey]);
   useEffect(() => {
     if (closedFocus.current && !tabs.some((tab) => tab.key === closedFocus.current)) {
       // A delayed close must not steal focus from a different editor or the conversation.
       if (
         document.activeElement === document.body ||
         tabList.current?.contains(document.activeElement)
-      )
-        tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+      ) {
+        const next = tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+        if (next) next.focus();
+        else if (!tabs.length) onEmptyFocus?.();
+      }
       closedFocus.current = null;
     }
-  }, [tabs]);
+  }, [tabs, onEmptyFocus]);
   const close = async (key: string, action: TabCloseAction = 'close') => {
     if (closing.current?.scopeToken === scopeToken && closing.current) return;
     const keys = tabCloseTargets(tabs, key, action);
@@ -271,7 +273,7 @@ export function WorkspaceTabs({
           }}
         />
       ) : null}
-      <EditorTabHeader>
+      <EditorTabHeader variant="card">
         <EditorTabList
           ref={tabList}
           aria-label={interfaceCopy('协作内容')}
@@ -301,20 +303,16 @@ export function WorkspaceTabs({
                               ? FolderTree
                               : tab.kind === 'start'
                                 ? Plus
-                                : fileType === 'sheet'
-                                  ? FileSpreadsheet
-                                  : fileType === 'slides'
-                                    ? Presentation
-                                    : fileType === 'pdf'
-                                      ? FileType
-                                      : FileText;
+                                : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
                 trigger={['contextMenu']}
                 menu={{
                   items: [
-                    ...(onNew ? [{ key: 'new', label: interfaceCopy('新建标签页') }] : []),
+                    ...(onNew && canAddTab
+                      ? [{ key: 'new', label: interfaceCopy('新建标签页') }]
+                      : []),
                     ...(onOpen ? [{ key: 'open', label: interfaceCopy('打开文件…') }] : []),
                     ...(onReopen
                       ? [{ key: 'reopen', label: interfaceCopy('重新打开已关闭的标签页') }]
@@ -340,6 +338,13 @@ export function WorkspaceTabs({
                   title={label.label}
                   description={label.description}
                   dirty={dirtyTabs.has(tab.key)}
+                  onRename={
+                    onRename &&
+                    tab.kind === 'resource' &&
+                    workspaceResourcePolicy(tab.provider)?.rename
+                      ? (title) => onRename(tab.key, title)
+                      : undefined
+                  }
                   data-tab-key={tab.key}
                   data-preview={(tab.kind === 'project-file' && tab.preview) || undefined}
                   data-dragging={sorting.draggingKey === tab.key || undefined}
@@ -358,9 +363,20 @@ export function WorkspaceTabs({
                       event.stopPropagation();
                     }
                   }}
-                  icon={<Icon size={15} />}
+                  icon={
+                    tab.kind === 'document' ||
+                    tab.kind === 'file' ||
+                    tab.kind === 'project-file' ||
+                    tab.kind === 'artifact' ? (
+                      <FileTypeIcon name={workspaceTabFileName(tab)} />
+                    ) : (
+                      <Icon size={15} />
+                    )
+                  }
                   selected={active === tab.key}
-                  onClose={() => void close(tab.key)}
+                  onClose={
+                    canCloseWorkspaceTab(tabs, tab.key) ? () => void close(tab.key) : undefined
+                  }
                   tabProps={{
                     id: `${id}-tab-${index}`,
                     'aria-controls': `${id}-panel-${index}`,
@@ -425,21 +441,17 @@ export function WorkspaceTabs({
             );
           })}
         </EditorTabList>
-        {(onNew || onOpen || overflow) && (
+        {(onNew || onOpen || tabs.length > 0) && (
           <WorkspaceNewTabButton
-            onNew={onNew}
+            onNew={canAddTab ? onNew : undefined}
             onNewResource={onNewResource}
-            showMenu={overflow || !onNew}
+            showMenu
             onOpen={onOpen}
             onReopen={onReopen}
             dirtyTabs={dirtyTabs}
             allTabs={tabs}
             onClose={active ? (action) => void close(active, action) : undefined}
-            tabs={
-              overflow || !onNew
-                ? tabs.map((tab) => ({ ...tab, title: workspaceTabLabel(tab, tabs).label }))
-                : []
-            }
+            tabs={tabs.map((tab) => ({ ...tab, title: workspaceTabLabel(tab, tabs).label }))}
             active={active}
             onSelect={onSelect}
           />
@@ -511,14 +523,19 @@ export function WorkspaceTabs({
                 hidden={active !== tab.key}
                 key={tab.key}
               >
-                <FileEditingTab tabKey={tab.key}>
-                  <WorkspaceTabVisibility
-                    visible={active === tab.key}
-                    lazy={tab.kind === 'resource'}
-                  >
-                    {renderTab(tab, fileActions[tab.key] ?? null)}
-                  </WorkspaceTabVisibility>
-                </FileEditingTab>
+                <PageErrorBoundary
+                  pageLabel={workspaceTabLabel(tab, tabs).label}
+                  resetKey={tab.key}
+                >
+                  <FileEditingTab tabKey={tab.key}>
+                    <WorkspaceTabVisibility
+                      visible={active === tab.key}
+                      lazy={tab.kind === 'resource'}
+                    >
+                      {renderTab(tab, fileActions[tab.key] ?? null)}
+                    </WorkspaceTabVisibility>
+                  </FileEditingTab>
+                </PageErrorBoundary>
               </div>
             ) : null
           )}

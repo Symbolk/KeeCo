@@ -7,7 +7,7 @@ import './SidebarNavigation.css';
 export const SidebarLink = forwardRef<
   HTMLAnchorElement,
   LinkProps & {
-    kind?: 'entry' | 'project' | 'shortcut' | 'icon' | 'rail';
+    kind?: 'entry' | 'project' | 'shortcut' | 'create' | 'menu' | 'icon' | 'rail';
   }
 >(function SidebarLink({ kind = 'entry', className, ...props }, ref) {
   return (
@@ -71,3 +71,14 @@ export const SidebarRow = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEleme
     );
   }
 );
+
+/** Account-menu commands share the same geometry as sidebar menu links. */
+export function SidebarMenuButton({ className, ...props }: ButtonProps) {
+  return (
+    <Button
+      {...props}
+      type="text"
+      className={['keeco-sidebar-menu-button', className].filter(Boolean).join(' ')}
+    />
+  );
+}

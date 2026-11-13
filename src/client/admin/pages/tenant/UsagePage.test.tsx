@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiGet } from '@keeco/shared/api';
 import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
 import UsagePage from './UsagePage';
@@ -49,9 +49,16 @@ const report: CostReport = {
   apiKeyAttribution: 'unavailable'
 };
 
+beforeEach(() => {
+  // Keep the fixture's reporting day inside the page's default week.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(report.generatedAt));
+});
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 function open() {

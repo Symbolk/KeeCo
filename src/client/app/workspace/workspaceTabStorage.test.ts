@@ -120,7 +120,8 @@ it('validates corrupt caches, deduplicates keys, and never persists previews or 
     tabs: [doc],
     active: doc.key,
     full: false,
-    ratio: undefined
+    ratio: undefined,
+    dismissed: []
   });
   const entry = {
     id: 'a',
@@ -146,7 +147,7 @@ it('validates corrupt caches, deduplicates keys, and never persists previews or 
   ).not.toThrow();
 });
 
-it('retires cached file-manager and unused start tabs while preserving open documents', () => {
+it('preserves the guide alongside documents while dropping unrecognized pages', () => {
   localStorage.setItem(
     workspaceLayoutKey('files'),
     JSON.stringify({
@@ -166,12 +167,10 @@ it('retires cached file-manager and unused start tabs while preserving open docu
     })
   );
   const restored = readWorkspaceLayout('files')!;
-  expect(restored.tabs).toEqual([doc, code]);
-  expect(restored.active).toBe(doc.key);
+  expect(restored.tabs).toEqual([{ key: 'start:1', kind: 'start', title: '新标签页' }, doc, code]);
+  expect(restored.active).toBe('start:1');
   writeWorkspaceLayout('files', restored);
-  expect(localStorage.getItem(workspaceLayoutKey('files'))).not.toMatch(
-    /artifacts|private|start:1/
-  );
+  expect(localStorage.getItem(workspaceLayoutKey('files'))).not.toMatch(/artifacts|private/);
 });
 
 it('restores the last viewed tab after hiding and remounting, never a retired or unrecognized target', () => {
@@ -191,6 +190,17 @@ it('restores the last viewed tab after hiding and remounting, never a retired or
   expect(second.result.current.active).toBeNull();
 });
 
+it('retains an inactive guide in place when reloading the selected content page', () => {
+  const first = renderHook(() => useWorkspaceTabs('inactive-guide', true));
+  act(() => first.result.current.newTab());
+  const guide = first.result.current.tabs[0]!;
+  act(() => first.result.current.open(doc));
+  first.unmount();
+  const restored = renderHook(() => useWorkspaceTabs('inactive-guide', true));
+  expect(restored.result.current.tabs).toEqual([guide, doc]);
+  expect(restored.result.current.active).toBe(doc.key);
+});
+
 it('replaces the launch chooser with a resource tab, persists only its descriptor and deduplicates reopening', () => {
   const hook = renderHook(() => useWorkspaceTabs('account:interaction', true));
   act(() => hook.result.current.openTool('browser'));
@@ -199,9 +209,14 @@ it('replaces the launch chooser with a resource tab, persists only its descripto
     key: 'interaction:resource',
     title: '浏览器',
     resourceId: 'resource',
-    resourceKind: 'browser'
+    resourceKind: 'browser',
+    url: 'https://example.com/'
   };
-  act(() => hook.result.current.open(tab));
+  act(() =>
+    hook.result.current.open(tab, {
+      replaceTab: hook.result.current.captureTarget(hook.result.current.active!)
+    })
+  );
   expect(hook.result.current.tabs).toEqual([tab]);
   act(() => hook.result.current.open(tab));
   expect(hook.result.current.tabs).toEqual([tab]);
@@ -237,34 +252,6 @@ it('keeps meeting tabs alongside documents across closing, reopening and session
   const restored = renderHook(() => useWorkspaceTabs('account:session:meeting', true));
   expect(restored.result.current.tabs).toEqual([doc, meeting]);
   expect(restored.result.current.active).toBe(meeting.key);
-});
-
-it('migrates legacy meeting descriptors without changing selection, order or the tab key', () => {
-  localStorage.setItem(
-    workspaceLayoutKey('legacy-meeting'),
-    JSON.stringify({
-      version: 1,
-      tabs: [doc, { key: 'meeting', kind: 'meeting', title: 'Meeting record' }],
-      active: 'meeting',
-      full: true,
-      ratio: 0.4
-    })
-  );
-  const restored = readWorkspaceLayout('legacy-meeting')!;
-  expect(restored.tabs).toEqual([
-    doc,
-    {
-      key: 'meeting',
-      kind: 'plugin',
-      pluginKey: 'keeco.meeting',
-      view: 'record',
-      version: 1,
-      title: '会议记录'
-    }
-  ]);
-  expect(restored).toMatchObject({ active: 'meeting', full: true, ratio: 0.4 });
-  writeWorkspaceLayout('legacy-meeting', restored);
-  expect(readWorkspaceLayout('legacy-meeting')).toEqual(restored);
 });
 
 it('preserves an unavailable plugin tab for later recovery without persisting execution data', () => {
@@ -326,4 +313,24 @@ it('restores reference identity while leaving its authorization and pinned revis
     full: false
   });
   expect(readWorkspaceLayout('account:project:p')?.tabs).toEqual([reference]);
+});
+
+it('discovers resources quietly and remembers dismissed views across session visits', () => {
+  const first = renderHook(() => useWorkspaceTabs('quiet-discovery', true));
+  act(() => first.result.current.attach(code, { background: true }));
+  expect(first.result.current.active).toBeNull();
+  expect(first.result.current.resumeKey).toBe(code.key);
+  act(() => first.result.current.open(doc));
+  act(() => first.result.current.close(code.key));
+  first.unmount();
+  const second = renderHook(() => useWorkspaceTabs('quiet-discovery', true));
+  act(() => second.result.current.attach(code, { background: true }));
+  expect(second.result.current.tabs).toEqual([doc]);
+  expect(second.result.current.active).toBe(doc.key);
+  act(() => second.result.current.open(code));
+  expect(second.result.current.active).toBe(code.key);
+  second.unmount();
+  const third = renderHook(() => useWorkspaceTabs('quiet-discovery', true));
+  expect(third.result.current.tabs).toEqual([doc, code]);
+  expect(third.result.current.active).toBe(code.key);
 });

@@ -21,6 +21,7 @@ interface Props {
   value: string;
   readOnly: boolean;
   focusRange?: CodeEditorFocus;
+  previewRange?: CodeEditorFocus;
   onChange: (value: string) => void;
   onSelection: (start: number, end: number) => void;
   onMount?: OnMount;
@@ -69,6 +70,7 @@ export function OfficeCodeEditor({
   value,
   readOnly,
   focusRange,
+  previewRange,
   onChange,
   onSelection,
   onMount
@@ -82,6 +84,21 @@ export function OfficeCodeEditor({
   onSelectionRef.current = onSelection;
 
   useEffect(() => () => listener.current?.dispose(), []);
+
+  useEffect(() => {
+    if (!editor || !previewRange) return;
+    const model = editor.getModel();
+    if (!model) return;
+    const start = model.getPositionAt(previewRange.start);
+    const end = model.getPositionAt(previewRange.end);
+    // Hover locates the source while the reference card retains keyboard focus.
+    editor.revealRangeInCenter({
+      startLineNumber: start.lineNumber,
+      startColumn: start.column,
+      endLineNumber: end.lineNumber,
+      endColumn: end.column
+    });
+  }, [editor, previewRange]);
 
   useEffect(() => {
     if (!editor || !focusRange) return;

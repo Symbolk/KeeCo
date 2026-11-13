@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Server } from 'lucide-react';
@@ -443,17 +444,17 @@ function AuthorizedModelSources({
           </>
         );
         return compact ? (
-          <details
+          <Disclosure
             key={`${source}:${search.trim()}`}
             className="personal-model-source-group"
             open={search.trim() ? true : undefined}
           >
-            <summary>
+            <Disclosure.Summary>
               <span>{title}</span>
               <span>{owned.length}</span>
-            </summary>
+            </Disclosure.Summary>
             {content}
-          </details>
+          </Disclosure>
         ) : (
           <section key={source} aria-label={title}>
             <div className="personal-model-toolbar">

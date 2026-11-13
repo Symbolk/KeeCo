@@ -8,6 +8,11 @@ import {
   DECK_THEMES,
   OFFICE_THEME_IDS,
   SLIDE_LAYOUTS,
+  readPartBytes,
+  parseXml,
+  directChildren,
+  attr,
+  applyBytePatches,
   type KernelHost
 } from '@keeco/office-kernel';
 import { newEntityId } from '@keeco/ids';
@@ -33,6 +38,8 @@ export interface GenerationStep {
 }
 
 export interface GenerationPage {
+  /** Digest of the accepted page request, for replay after a lost tool receipt. */
+  requestDigest?: string;
   title: string;
   purpose: string;
   layout?: string;
@@ -44,6 +51,8 @@ export interface GenerationPage {
 }
 
 export interface GenerationState {
+  /** Exact accepted outline request; legacy packages may omit it. */
+  outlineDigest?: string;
   id: string;
   title: string;
   format: string;
@@ -121,13 +130,65 @@ export function readGeneration(content: Uint8Array, _host?: KernelHost): Generat
 }
 
 export function writeGeneration(content: Uint8Array, state: GenerationState): Uint8Array {
-  const body = `<keecoGeneration xmlns="urn:keeco:office:generation:1">${JSON.stringify(state)}</keecoGeneration>`;
+  const json = JSON.stringify(state).replace(
+    /[<>&]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
+  );
+  const body = `<keecoGeneration xmlns="urn:keeco:office:generation:1">${json}</keecoGeneration>`;
   const part = new TextEncoder().encode(body);
   if (part.byteLength > MAX_GENERATION_BYTES)
     throw new GenerationError('commandInvalid', '生成进度数据超过保存资源预算；文档未保存。');
   const parsed =
     content.length === 0 ? { entries: [], comment: new Uint8Array() } : parseZip(content);
-  const { zip } = replaceZipParts(parsed, { [GENERATION_PART]: part });
+  const replacements: Record<string, Uint8Array> = { [GENERATION_PART]: part };
+  const encoder = new TextEncoder();
+  const register = (
+    name: string,
+    empty: string,
+    fragment: (root: ReturnType<typeof parseXml>) => string | undefined
+  ) => {
+    const entry = parsed.entries.find((item) => item.name === name);
+    const bytes = entry ? readPartBytes(entry, officePlatform().host) : encoder.encode(empty);
+    const root = parseXml(bytes);
+    const addition = fragment(root);
+    if (!addition) return;
+    const open = new TextDecoder().decode(bytes.slice(root.start, root.openEnd));
+    replacements[name] = applyBytePatches(bytes, [
+      open.endsWith('/>')
+        ? {
+            start: root.start,
+            end: root.end,
+            bytes: encoder.encode(`${open.slice(0, -2)}>${addition}</${root.rawName}>`)
+          }
+        : { start: root.closeStart, end: root.closeStart, bytes: encoder.encode(addition) }
+    ]);
+  };
+  const relNamespace = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  register('_rels/.rels', `<Relationships xmlns="${relNamespace}"></Relationships>`, (root) => {
+    const children = directChildren(root, relNamespace, 'Relationship');
+    if (
+      children.some(
+        (node) =>
+          attr(node, 'Target') === GENERATION_PART && attr(node, 'TargetMode') !== 'External'
+      )
+    )
+      return;
+    const ids = new Set(children.map((node) => attr(node, 'Id')));
+    let suffix = 1;
+    while (ids.has(`rIdKeecoGeneration${suffix}`)) suffix++;
+    return `<Relationship xmlns="${relNamespace}" Id="rIdKeecoGeneration${suffix}" Type="urn:keeco:office:relationships:generation" Target="${GENERATION_PART}"/>`;
+  });
+  const typesNamespace = 'http://schemas.openxmlformats.org/package/2006/content-types';
+  register('[Content_Types].xml', `<Types xmlns="${typesNamespace}"></Types>`, (root) => {
+    if (
+      directChildren(root, typesNamespace, 'Override').some(
+        (node) => attr(node, 'PartName') === `/${GENERATION_PART}`
+      )
+    )
+      return;
+    return `<Override xmlns="${typesNamespace}" PartName="/${GENERATION_PART}" ContentType="application/vnd.keeco.office-generation+xml"/>`;
+  });
+  const { zip } = replaceZipParts(parsed, replacements);
   return writeZip(zip);
 }
 
@@ -142,7 +203,7 @@ export function generationOutlineFromPlan(plan: unknown): GenerationOutline {
   return value;
 }
 
-export function validateOutline(outline: GenerationOutline, sourceSlideIds: string[]): void {
+export function validateOutline(outline: GenerationOutline, sourceSlideIds?: string[]): void {
   if (
     typeof outline.title !== 'string' ||
     outline.title.trim() === '' ||
@@ -177,8 +238,16 @@ export function validateOutline(outline: GenerationOutline, sourceSlideIds: stri
       'commandInvalid',
       '新主题必须在 outline.designMode 中明确选择 newTheme；沿用模板不能指定 theme。'
     );
+  if (designMode === 'preserveTemplate' && outline.replaceExisting)
+    throw new GenerationError(
+      'commandInvalid',
+      '沿用模板会原位填写现有页面，不能同时 replaceExisting。'
+    );
+  const targets = new Set<string>();
   for (const [index, page] of outline.pages.entries()) {
     if (
+      !page ||
+      typeof page !== 'object' ||
       typeof page.title !== 'string' ||
       page.title.trim() === '' ||
       typeof page.purpose !== 'string' ||
@@ -195,11 +264,21 @@ export function validateOutline(outline: GenerationOutline, sourceSlideIds: stri
         'outline.pages layout must name a supported layout'
       );
     if (designMode === 'preserveTemplate') {
-      if (!page.templateSlideId || !sourceSlideIds.includes(page.templateSlideId) || page.layout)
+      if (
+        !page.templateSlideId ||
+        (sourceSlideIds && !sourceSlideIds.includes(page.templateSlideId)) ||
+        page.layout
+      )
         throw new GenerationError(
           'commandInvalid',
           '默认沿用模板：每页必须指定真实 templateSlideId，不能指定 layout。创建新设计时请明确设置 outline.designMode=newTheme。'
         );
+      if (targets.has(page.templateSlideId))
+        throw new GenerationError(
+          'commandInvalid',
+          '每个大纲页面须对应不同的 templateSlideId；需要新增页面时请先复制模板页，再 inspect 获取新页面标识。'
+        );
+      targets.add(page.templateSlideId);
     }
   }
 }

@@ -538,7 +538,10 @@ export async function filesNativeModelFixture(
     });
     if (!invocation) throw new Error('invocation absent');
     const apps = host.runtime.context.appStore;
-    const ready = (await apps.filesHost!.admitted())!;
+    const ready = (await apps.applications.admitted(
+      { kind: 'local-owner', id: owner.ownerId },
+      'keeco.files'
+    ))!;
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () => host.runtime.harness.capabilityCatalog.list()
@@ -546,12 +549,12 @@ export async function filesNativeModelFixture(
     permissions.attachApplications(
       await SqliteApplicationPermissionDeclarations.open(db, store, async () => null, {
         ownerId: owner.ownerId,
-        itemId: ready.plan.itemId,
+        itemId: ready.installation.appId,
         domain: 'files'
       })
     );
     const authority = localFilesAuthority({
-      appStore: apps,
+      applications: apps.applications,
       authorization: host.runtime.context.authorization,
       owner: () => host.owners.current(),
       hostProfile: 'desktop',
@@ -561,7 +564,10 @@ export async function filesNativeModelFixture(
       policy: (_id, capability, action) =>
         permissions.withApplicationPolicy(owner.userId, capability, action)
     });
-    const documentsReady = (await apps.documentsHost!.admitted())!;
+    const documentsReady = (await apps.applications.admitted(
+      { kind: 'local-owner', id: owner.ownerId },
+      'keeco.documents'
+    ))!;
     const documentPermissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () => [
@@ -583,12 +589,12 @@ export async function filesNativeModelFixture(
     documentPermissions.attachApplications(
       await SqliteApplicationPermissionDeclarations.open(db, store, async () => null, {
         ownerId: owner.ownerId,
-        itemId: documentsReady.plan.itemId,
+        itemId: documentsReady.installation.appId,
         domain: 'documents'
       })
     );
     const documentAuthority = localDocumentsAuthority({
-      appStore: apps,
+      applications: apps.applications,
       authorization: host.runtime.context.authorization,
       owner: () => host.owners.current(),
       hostProfile: 'desktop',
@@ -722,7 +728,7 @@ export async function filesNativeModelFixture(
         materialOnly && run.idempotencyKey === orderKey ? orderKey : null
     });
     const fileMode = async (mode: 'allow' | 'deny') => {
-      const policyKey = `application:${ready.plan.itemId}`;
+      const policyKey = `application:${ready.installation.appId}`;
       const setting = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
         (row) => row.id === 'files.read'
       )!;
@@ -783,7 +789,7 @@ export async function filesNativeModelFixture(
           origin: 'http://127.0.0.1',
           cookie: `isolated_file_model=${boot.token}`
         };
-        const path = `/api/v1/app-store/items/${ready.plan.itemId}/permissions`;
+        const path = `/api/v1/applications/${ready.plan.itemId}/permissions`;
         const row = (await host.app.inject({ url: path, headers }))
           .json()
           .capabilities.find((entry: { id: string }) => entry.id === 'meeting.read');
@@ -801,7 +807,7 @@ export async function filesNativeModelFixture(
         if (changed.statusCode !== 200) throw new Error(changed.body);
       },
       denyDocuments: async () => {
-        const key = `application:${documentsReady.plan.itemId}`;
+        const key = `application:${documentsReady.installation.appId}`;
         const row = (await documentPermissions.snapshot(owner.userId, key)).capabilities.find(
           (item) => item.id === 'documents.read'
         )!;
@@ -817,7 +823,7 @@ export async function filesNativeModelFixture(
         );
       },
       restoreDocuments: async () => {
-        const key = `application:${documentsReady.plan.itemId}`;
+        const key = `application:${documentsReady.installation.appId}`;
         const row = (await documentPermissions.snapshot(owner.userId, key)).capabilities.find(
           (item) => item.id === 'documents.read'
         )!;
@@ -841,13 +847,12 @@ export async function filesNativeModelFixture(
           true
         ),
       stopFiles: () =>
-        apps.installations.control(
+        apps.applications.controlInstallation(
           { kind: 'local-owner', id: owner.ownerId },
           ready.installation.id,
           {
             action: 'disable',
-            expectedRevision: ready.installation.controlRevision,
-            idempotencyKey: 'stop-files'
+            expectedRevision: ready.installation.controlRevision
           }
         ),
       cleanup: async () => {

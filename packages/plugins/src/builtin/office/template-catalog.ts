@@ -51,6 +51,7 @@ interface RevisionRow {
   manifest: string | null;
 }
 interface UseRow {
+  editingContract?: OfficeTemplateSource['editingContract'];
   tenantId: string;
   ownerUserId: string;
   documentId: string;
@@ -424,7 +425,8 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
         documentId,
         templateId: source.templateId,
         revisionId: source.revisionId,
-        digest: source.digest
+        digest: source.digest,
+        editingContract: source.editingContract
       },
       this.now().toISOString()
     );
@@ -434,12 +436,14 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     const row = await this.repo.readUse(actor.tenantId, actor.userId, documentId);
     if (!row) return null;
     const template = await this.repo.byId(row.templateId);
+    if (!template) throw new OfficeServiceError('not_found', '文档使用的模板记录已不存在。');
     return {
       templateId: row.templateId,
       revisionId: row.revisionId,
       digest: row.digest,
-      format: template?.format ?? 'pptx',
-      kind: template?.kind ?? 'template'
+      format: template.format,
+      kind: template.kind,
+      ...(row.editingContract ? { editingContract: row.editingContract } : {})
     };
   }
 
@@ -1017,7 +1021,10 @@ async function stageTemplateRepository(
       documentId: String(row['document_id']),
       templateId: String(row['template_id']),
       revisionId: String(row['revision_id']),
-      digest: String(row['digest'])
+      digest: String(row['digest']),
+      ...(row['editing_contract']
+        ? { editingContract: JSON.parse(String(row['editing_contract'])) }
+        : {})
     });
   for (const row of await read('office_user_defaults'))
     await memory.writeDefaults(
@@ -1251,10 +1258,10 @@ class SqlTemplateRepository implements TemplateRepository {
   async upsertUse(row: UseRow, now: string): Promise<void> {
     await this.sql.run(
       `INSERT INTO office_template_uses
-        (tenant_id,owner_user_id,document_id,template_id,revision_id,digest,created_at)
-       VALUES (?,?,?,?,?,?,?)
+        (tenant_id,owner_user_id,document_id,template_id,revision_id,digest,created_at,editing_contract)
+       VALUES (?,?,?,?,?,?,?,?)
        ON CONFLICT (tenant_id, owner_user_id, document_id) DO UPDATE SET
-        template_id=excluded.template_id, revision_id=excluded.revision_id, digest=excluded.digest`,
+        template_id=excluded.template_id, revision_id=excluded.revision_id, digest=excluded.digest, editing_contract=excluded.editing_contract`,
       [
         row.tenantId,
         row.ownerUserId,
@@ -1262,7 +1269,8 @@ class SqlTemplateRepository implements TemplateRepository {
         row.templateId,
         row.revisionId,
         row.digest,
-        now
+        now,
+        row.editingContract ? JSON.stringify(row.editingContract) : null
       ]
     );
   }
@@ -1279,7 +1287,10 @@ class SqlTemplateRepository implements TemplateRepository {
       documentId: String(row['document_id']),
       templateId: String(row['template_id']),
       revisionId: String(row['revision_id']),
-      digest: String(row['digest'])
+      digest: String(row['digest']),
+      ...(row['editing_contract']
+        ? { editingContract: JSON.parse(String(row['editing_contract'])) }
+        : {})
     };
   }
   async brandById(id: string): Promise<BrandRow | null> {
@@ -1538,7 +1549,11 @@ export async function sqliteOfficeTemplateCatalog(
     { version: 1, statements: TEMPLATE_DDL.map((sql) => ({ sql })) },
     { version: 2, statements: BRAND_DDL.map((sql) => ({ sql })) },
     { version: 3, statements: DEFAULTS_DDL.map((sql) => ({ sql })) },
-    { version: 4, statements: [{ sql: TEMPLATE_RECEIPTS_DDL }] }
+    { version: 4, statements: [{ sql: TEMPLATE_RECEIPTS_DDL }] },
+    {
+      version: 5,
+      statements: [{ sql: 'ALTER TABLE office_template_uses ADD COLUMN editing_contract TEXT' }]
+    }
   ];
   for (const step of steps) {
     if (step.version >= current)

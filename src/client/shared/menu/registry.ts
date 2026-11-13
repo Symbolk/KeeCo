@@ -370,7 +370,7 @@ const personalApplications: DesktopMenuApplication[] = [
           return interfaceCopy('Token 用量');
         },
         path: '/profile/token',
-        webOnly: true,
+        accountOnly: true,
         aliases: ['Token', '令牌用量']
       },
       {
@@ -379,7 +379,7 @@ const personalApplications: DesktopMenuApplication[] = [
           return interfaceCopy('费用账单');
         },
         path: '/profile/billing',
-        webOnly: true,
+        accountOnly: true,
         aliases: ['账单', '费用']
       },
       {
@@ -410,7 +410,6 @@ const personalApplications: DesktopMenuApplication[] = [
           return interfaceCopy('下载应用');
         },
         path: '/profile/downloads',
-        webOnly: true,
         aliases: ['客户端', '安装包', 'Windows', 'macOS']
       }
     ]
@@ -447,7 +446,7 @@ export const menuGroups: DesktopMenuGroup[] = [
   {
     id: 'group.personal',
     name: '个人中心',
-    applicationIds: ['personal.center', 'authorizations', 'settings', 'notifications']
+    applicationIds: ['personal.center', 'settings', 'notifications']
   },
   {
     id: 'group.overview',

@@ -155,7 +155,7 @@ it('applies the real application policy to direct selection and revocation while
   const folders = runtime.runtime.context.localProjectFolders;
   const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
   const admitted = await runtime.runtime.context.appStore.projectsHost!.admitted();
-  const path = `/api/v1/app-store/items/${admitted!.plan.itemId}/permissions`;
+  const path = `/api/v1/applications/${admitted!.plan.itemId}/permissions`;
   const mode = async (value: 'allow' | 'deny') => {
     const permission = (await get(path))
       .json()

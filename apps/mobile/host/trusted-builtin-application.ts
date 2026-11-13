@@ -243,7 +243,13 @@ export async function openTrustedBuiltin(
         destination: input.destination
       };
     },
-    () => policies
+    () => policies,
+    async (capability, expected) => {
+      const result = await current(capability, expected);
+      if (result.installation.controlRevision !== expected.controlRevision)
+        throw new Error('application_installation_stale');
+      return installations.useCommitGuards(result.installation, result.scope, expected.revisionId);
+    }
   );
 
   return {

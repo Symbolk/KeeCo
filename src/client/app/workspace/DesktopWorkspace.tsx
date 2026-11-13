@@ -23,7 +23,12 @@ import SessionLayout from '../session/SessionLayout';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-import { MaterialsNavigation, MaterialHistory, materialSection } from './MaterialsNavigation';
+import {
+  MaterialsMobileHead,
+  MaterialsNavigation,
+  MaterialHistory,
+  materialSection
+} from './MaterialsNavigation';
 import './UnifiedWorkspace.css';
 
 interface Surface {
@@ -216,9 +221,15 @@ function SurfacePanel({
           {resources ? (
             <MaterialHistory>
               <div className="materials-shell">
-                <MaterialsNavigation
-                  current={materialSection(surface.location.pathname, surface.location.search)}
-                />
+                {compactViewport ? (
+                  <MaterialsMobileHead
+                    current={materialSection(surface.location.pathname, surface.location.search)}
+                  />
+                ) : (
+                  <MaterialsNavigation
+                    current={materialSection(surface.location.pathname, surface.location.search)}
+                  />
+                )}
                 <div className="materials-shell-main">{content}</div>
               </div>
             </MaterialHistory>

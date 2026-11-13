@@ -68,6 +68,8 @@ export {
   paintThemeXml,
   recolorDocxChrome,
   recolorDocxStyles,
+  readableThemeText,
+  readableDocxStyles,
   recolorXlsxStyles,
   themeVariantColors
 } from './theme-variants.js';

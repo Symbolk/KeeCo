@@ -9,6 +9,8 @@ import {
 } from '@keeco/plugins/builtin/data';
 
 export interface DataProjectFilesPort {
+  /** Owner-scoped session membership metadata only; does not read or authorize project files. */
+  hasProject?(actor: { tenantId: string; userId: string }, sessionId: string): Promise<boolean>;
   files: Pick<LocalCodeFiles, 'readBytes' | 'sourcePath' | 'list'>;
   withCachedExtraction?: OfficeHost['withCachedFileText'];
   target(

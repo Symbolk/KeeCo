@@ -195,7 +195,12 @@ export function createAgentRunSessionExecutionPort(options: {
     import('./session-messages.js').SessionModelMessages,
     'reconcile' | 'getMessage' | 'getCall'
   > &
-    Partial<Pick<import('./session-messages.js').SessionModelMessages, 'createContextReader'>>;
+    Partial<
+      Pick<
+        import('./session-messages.js').SessionModelMessages,
+        'createContextReader' | 'recoverableEffects'
+      >
+    >;
   knowledge?: SessionKnowledgePort;
   resolveAgent?: (
     tenantId: string,
@@ -330,6 +335,7 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.agents?.length ||
           input.externalAgent ||
+          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
@@ -349,6 +355,7 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.runtimeMode ||
           input.skills?.length ||
+          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length ||
           input.resourceReferences?.length ||
@@ -363,7 +370,10 @@ export function createAgentRunSessionExecutionPort(options: {
       // the automatic lane. Other service lanes retain their consent gate.
       if (
         !selectedByUser &&
-        (input.plugins.length || input.connectors?.length || input.skills?.length)
+        (input.applications?.length ||
+          input.plugins.length ||
+          input.connectors?.length ||
+          input.skills?.length)
       )
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
@@ -422,6 +432,7 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agents?.length ||
           (!companionPolicy && input.skills?.length) ||
           input.connectors?.length ||
+          input.applications?.length ||
           input.plugins?.length ||
           (input.parentRunId && !companionAllows('session.delegate')) ||
           input.runtimeMode ||
@@ -451,6 +462,7 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.agentDebug ||
           input.agents?.length ||
+          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
@@ -504,6 +516,7 @@ export function createAgentRunSessionExecutionPort(options: {
         if (
           input.agents?.length ||
           input.agentId ||
+          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length
         )
@@ -593,8 +606,33 @@ export function createAgentRunSessionExecutionPort(options: {
           };
         }
       }
-      const targetId = input.continuationRunId ?? input.parentRunId ?? input.targetRunId;
+      const targetId =
+        input.retryRunId ?? input.continuationRunId ?? input.parentRunId ?? input.targetRunId;
       const target = targetId ? await options.runStore.getRun(targetId) : null;
+      if (input.retryRunId) {
+        if (
+          input.actor.type !== 'human' ||
+          input.kind !== 'advance' ||
+          !input.sessionId ||
+          input.continuationRunId ||
+          input.parentRunId ||
+          input.targetRunId ||
+          target?.status !== 'failed' ||
+          target.barrier.active ||
+          target.tenantId !== principal.tenantId ||
+          target.workspaceId !== principal.workspaceId ||
+          target.input.sessionContext?.sessionId !== input.sessionId ||
+          target.input.sessionContext.parentRunId ||
+          target.input.principal?.subject.kind !== 'user' ||
+          target.input.principal.subject.id !== principal.subject.id ||
+          target.input.principal.delegatedBy ||
+          !(await options.runStore.revalidateSessionRun?.(target.id))?.ok ||
+          !(await options.messages?.recoverableEffects?.(target.id))
+        )
+          return { ok: false, reason: 'recovery_not_authorized' };
+        // Reuse the existing sealed-continuation binding path after verification.
+        input = { ...input, continuationRunId: target.id };
+      }
       if (input.kind === 'steer' && target?.input.sessionContext?.externalAgent)
         return { ok: false, reason: 'steer_not_supported' };
       let inherited = target?.binding;
@@ -629,7 +667,7 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       if (input.continuationRunId) {
         if (
-          input.actor.type !== 'service' ||
+          (input.actor.type !== 'service' && !input.retryRunId) ||
           !input.sessionId ||
           target?.input.sessionContext?.sessionId !== input.sessionId ||
           target.input.principal?.subject.kind !== principal.subject.kind ||
@@ -1007,6 +1045,7 @@ export function createAgentRunSessionExecutionPort(options: {
         },
         {
           principal,
+          ...(input.applications ? { applications: input.applications } : {}),
           plugins,
           includeConnectionTools:
             !decision &&
@@ -1028,6 +1067,7 @@ export function createAgentRunSessionExecutionPort(options: {
         (result.binding.agent ||
           result.binding.graph ||
           result.binding.skills.length ||
+          result.binding.applicationInstructions?.length ||
           result.binding.pluginComposition?.length ||
           result.binding.tools.length !== 1 ||
           result.binding.tools[0]?.capability !== 'agenda.events.update')
@@ -1057,6 +1097,7 @@ export function createAgentRunSessionExecutionPort(options: {
       ];
       return {
         ok: true,
+        ...(input.retryRunId ? { recoveryRunId: input.retryRunId } : {}),
         ...(companionPolicy ? { companionPolicy: companionPolicy.stamp } : {}),
         ...(commandBinding ? { commandBinding } : {}),
         ...(agentDebug && !inherited?.agentDebug
@@ -1220,11 +1261,16 @@ export function createAgentRunSessionExecutionPort(options: {
         // Follow only server-sealed question continuations. A fresh advance/queue
         // starts a new request even when older plans remain in the timeline.
         const planRunIds: string[] = [];
+        const recovery =
+          accepted?.actorType === 'human' && accepted.actorId === principal.subject.id
+            ? (accepted.authorityCeiling as { recoveryRunId?: string } | null)?.recoveryRunId
+            : undefined;
         const continuation =
-          accepted?.actorType === 'service' && accepted.actorId === 'delegation'
+          recovery ??
+          (accepted?.actorType === 'service' && accepted.actorId === 'delegation'
             ? (accepted.authorityCeiling as { continuationRunId?: string } | null)
                 ?.continuationRunId
-            : undefined;
+            : undefined);
         if (continuation) {
           const prior = await options.runStore.getRun(continuation);
           if (

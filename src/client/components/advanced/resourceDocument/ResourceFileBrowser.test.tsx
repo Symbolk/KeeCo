@@ -22,6 +22,18 @@ it('opens selected ancestors and keeps files with the same basename distinct', (
   expect(screen.queryByText('插件说明')).toBeNull();
   expect(screen.getByText('research')).toBeTruthy();
   expect(screen.getByText('references')).toBeTruthy();
+  expect(
+    screen
+      .getByText('research')
+      .closest('[role="treeitem"]')
+      ?.querySelector('[data-file-format="folder-open"]')
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByText('writing')
+      .closest('[role="treeitem"]')
+      ?.querySelector('[data-file-format="folder"]')
+  ).toBeTruthy();
   const selected = screen
     .getAllByRole('treeitem')
     .find((node) => node.getAttribute('aria-selected') === 'true');
@@ -29,6 +41,12 @@ it('opens selected ancestors and keeps files with the same basename distinct', (
     'skills/research/references/README.md'
   );
   fireEvent.click(screen.getByText('writing'));
+  expect(
+    screen
+      .getByText('writing')
+      .closest('[role="treeitem"]')
+      ?.querySelector('[data-file-format="folder-open"]')
+  ).toBeTruthy();
   fireEvent.click(
     screen
       .getAllByText('README.md')

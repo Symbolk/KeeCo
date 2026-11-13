@@ -1,7 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { ChevronRight, FileDiff, FileText, X } from 'lucide-react';
+import { ChevronRight, FileDiff, X } from 'lucide-react';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import type { SessionProgressNotice } from './useSessionProgressNotices';
 
 export function SessionProgressCard({
@@ -42,7 +43,7 @@ export function SessionProgressCard({
           >
             <span className="sess-file-line">
               {notice.file ? (
-                <FileText size={17} aria-hidden />
+                <FileTypeIcon name={notice.file.name} />
               ) : (
                 <FileDiff size={17} aria-hidden />
               )}

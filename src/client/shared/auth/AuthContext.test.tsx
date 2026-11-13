@@ -148,59 +148,66 @@ describe('AuthProvider', () => {
     expect(bootstrap).toHaveBeenCalledOnce();
   });
 
-  it('bootstraps a local owner without exposing account fields or opening account presence', async () => {
-    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-    vi.mocked(authApi.getAuthMode).mockResolvedValue({ mode: 'local-host' });
-    const view = {
-      kind: 'local-owner' as const,
-      ownerId: 'owner-from-host',
-      deviceId: 'device-from-host',
-      deviceName: '我的电脑',
-      managementAvailable: true,
-      roles: ['system_admin' as const],
-      accountLinks: []
-    };
-    const bootstrap = vi.spyOn(authApi, 'localHost').mockResolvedValue(view);
-    const legacyBootstrap = vi.spyOn(authApi, 'localDefault');
-    vi.spyOn(authApi, 'meCenter').mockResolvedValue({
-      ...view,
-      scope: { tenantId: 'local-scope', userId: 'internal-user' },
-      productSurface: 'application',
-      unavailableFeatures: []
-    });
-    const socket = vi.fn();
-    vi.stubGlobal('WebSocket', socket);
-    function Identity() {
-      return <output aria-label="主体">{JSON.stringify(useAuth().user)}</output>;
+  it.each(['web', 'desktop'])(
+    'bootstraps the same local owner in %s without account presence',
+    async (surface) => {
+      if (surface === 'desktop')
+        vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+      vi.mocked(authApi.getAuthMode).mockResolvedValue({ mode: 'local-host' });
+      const view = {
+        kind: 'local-owner' as const,
+        ownerId: 'owner-from-host',
+        deviceId: 'device-from-host',
+        deviceName: '我的电脑',
+        managementAvailable: true,
+        roles: ['system_admin' as const],
+        accountLinks: []
+      };
+      const bootstrap = vi.spyOn(authApi, 'localHost').mockResolvedValue(view);
+      const legacyBootstrap = vi.spyOn(authApi, 'localDefault');
+      vi.spyOn(authApi, 'meCenter').mockResolvedValue({
+        ...view,
+        scope: { tenantId: 'local-scope', userId: 'internal-user' },
+        productSurface: 'application',
+        unavailableFeatures: []
+      });
+      const socket = vi.fn();
+      vi.stubGlobal('WebSocket', socket);
+      function Identity() {
+        return <output aria-label="主体">{JSON.stringify(useAuth().user)}</output>;
+      }
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <Identity />
+          </AuthProvider>
+        </QueryClientProvider>
+      );
+      await waitFor(() =>
+        expect(screen.getByLabelText('主体').textContent).toContain('local-owner')
+      );
+      const user = JSON.parse(screen.getByLabelText('主体').textContent!);
+      expect(user).toMatchObject({
+        kind: 'local-owner',
+        ownerId: view.ownerId,
+        id: 'internal-user',
+        roles: ['system_admin'],
+        managementAvailable: true
+      });
+      expect(user).not.toHaveProperty('accountId');
+      expect(user.name).toBe('');
+      expect(user.email).toBe('');
+      expect(bootstrap).toHaveBeenCalledOnce();
+      expect(legacyBootstrap).not.toHaveBeenCalled();
+      expect(socket).not.toHaveBeenCalled();
+      client.clear();
     }
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={client}>
-        <AuthProvider>
-          <Identity />
-        </AuthProvider>
-      </QueryClientProvider>
-    );
-    await waitFor(() => expect(screen.getByLabelText('主体').textContent).toContain('local-owner'));
-    const user = JSON.parse(screen.getByLabelText('主体').textContent!);
-    expect(user).toMatchObject({
-      kind: 'local-owner',
-      ownerId: view.ownerId,
-      id: 'internal-user',
-      roles: ['system_admin'],
-      managementAvailable: true
-    });
-    expect(user).not.toHaveProperty('accountId');
-    expect(user.name).toBe('');
-    expect(user.email).toBe('');
-    expect(bootstrap).toHaveBeenCalledOnce();
-    expect(legacyBootstrap).not.toHaveBeenCalled();
-    expect(socket).not.toHaveBeenCalled();
-    client.clear();
-  });
+  );
 
   it('does not fall back to default when managed authentication is unavailable', async () => {
     const bootstrap = vi.spyOn(authApi, 'localDefault');
+    const localHost = vi.spyOn(authApi, 'localHost');
     vi.spyOn(authApi, 'meCenter').mockRejectedValue(new Error('Authentication unavailable'));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -212,6 +219,7 @@ describe('AuthProvider', () => {
     );
     await waitFor(() => expect(screen.queryByText('unauthenticated:none')).not.toBeNull());
     expect(bootstrap).not.toHaveBeenCalled();
+    expect(localHost).not.toHaveBeenCalled();
   });
   it('becomes unauthenticated when an authenticated API request expires the session', async () => {
     markSessionPresent();

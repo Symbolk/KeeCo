@@ -1,5 +1,6 @@
 import type {
   DesktopCompanionCommand,
+  DesktopCompanionHitRegions,
   DesktopCompanionState,
   DesktopCompanionMenuAction
 } from '@keeco/contracts';
@@ -50,6 +51,7 @@ export interface HostBridge {
   getCompanion?(): Promise<DesktopCompanionState>;
   controlCompanion?(command: DesktopCompanionCommand): Promise<DesktopCompanionState>;
   showCompanionMenu?(): Promise<DesktopCompanionMenuAction | null>;
+  setCompanionHitRegions?(regions: DesktopCompanionHitRegions): Promise<void>;
   onCompanion?(listener: (state: DesktopCompanionState) => void): () => void;
   getCacheStorage?(): Promise<{
     httpBytes: number;

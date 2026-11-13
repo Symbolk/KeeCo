@@ -26,7 +26,7 @@ import {
   type InteractionStore,
   type OwnedAttachmentPort
 } from '@keeco/interaction-runtime';
-import { OBSERVATION_IMAGE_MAX_EDGE_PX } from '@keeco/interaction-contracts';
+import { BROWSER_FRAME_MAX_EDGE_PX, BROWSER_FRAME_INTERVAL_MS } from '@keeco/interaction-contracts';
 import type { ScreenFrame } from '@keeco/interaction-view';
 import type {
   ScreencastCapture,
@@ -48,7 +48,7 @@ export interface BrowserFrameSourceDeps {
   readonly store: InteractionStore;
   readonly provider: ScreencastCapableProvider;
   readonly attachments: OwnedAttachmentPort;
-  /** Minimum spacing between INGESTED frames (default 250ms). */
+  /** Minimum spacing between INGESTED frames (default shared live-view interval). */
   readonly minFrameIntervalMs?: number;
   /**
    * Bounded drop diagnostics (composition wires a rate-limited log): every
@@ -82,10 +82,13 @@ interface ResourceCast {
   handle: ScreencastHandle;
   /** Frames are processed one-at-a-time per resource (keep-latest upstream). */
   chain: Promise<void>;
+  pending?: ScreencastCapture;
+  processing: boolean;
   lastIngestedAt: number;
   /** Last use-boundary re-check (revocation gate); 0 = check on first frame. */
   lastGuardCheckedAt: number;
   lastAttachmentId: string | null;
+  lastCaptureKey?: string;
   frameSessionId: string;
   sequence: number;
   /**
@@ -117,7 +120,7 @@ export class BrowserFrameSource {
     /** FrameHub.ingest — the single sink ingested frames reach. */
     private readonly ingest: (resourceId: string, frame: Omit<ScreenFrame, 'frameId'>) => void
   ) {
-    this.minFrameIntervalMs = deps.minFrameIntervalMs ?? 250;
+    this.minFrameIntervalMs = deps.minFrameIntervalMs ?? BROWSER_FRAME_INTERVAL_MS;
     this.guardRecheckIntervalMs = deps.guardRecheckIntervalMs ?? 1_000;
   }
 
@@ -158,6 +161,7 @@ export class BrowserFrameSource {
     const entry: ResourceCast = {
       handle: { stop: async () => undefined },
       chain: Promise.resolve(),
+      processing: false,
       lastIngestedAt: 0,
       lastGuardCheckedAt: 0,
       lastAttachmentId: null,
@@ -218,11 +222,25 @@ export class BrowserFrameSource {
   }
 
   private onCapture(resourceId: string, entry: ResourceCast, capture: ScreencastCapture): void {
-    // Serialize per resource: a slow attachment write never reorders frames.
-    entry.chain = entry.chain.then(
-      () => this.processCapture(resourceId, entry, capture),
-      () => this.processCapture(resourceId, entry, capture)
-    );
+    // Keep the newest pending frame, including the final paint of a resize.
+    // Dropping every frame inside the rate window can leave a static page stale.
+    entry.pending = capture;
+    if (entry.processing) return;
+    entry.processing = true;
+    entry.chain = (async () => {
+      try {
+        while (entry.pending && this.casts.get(resourceId) === entry) {
+          const wait = this.minFrameIntervalMs - (Date.now() - entry.lastIngestedAt);
+          if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+          const latest = entry.pending;
+          delete entry.pending;
+          if (latest) await this.processCapture(resourceId, entry, latest);
+        }
+      } finally {
+        entry.processing = false;
+        delete entry.pending;
+      }
+    })();
   }
 
   private async processCapture(
@@ -232,9 +250,8 @@ export class BrowserFrameSource {
   ): Promise<void> {
     try {
       if (this.casts.get(resourceId) !== entry) return;
-      // Rate gate: drop frames that arrive inside the minimum interval. The
-      // CDP ack already happened in the driver — Chromium keeps casting.
-      if (Date.now() - entry.lastIngestedAt < this.minFrameIntervalMs) return;
+      const revision = capture.surfaceRevision ?? this.deps.provider.surfaceRevision(resourceId);
+      if (revision !== this.deps.provider.surfaceRevision(resourceId)) return;
       const resource = await this.deps.store.getResource(resourceId);
       if (!resource) {
         this.deps.onDropped?.('resource-unknown:' + resourceId);
@@ -289,14 +306,19 @@ export class BrowserFrameSource {
         return;
       }
       if (
-        dimensions.width > OBSERVATION_IMAGE_MAX_EDGE_PX ||
-        dimensions.height > OBSERVATION_IMAGE_MAX_EDGE_PX
+        dimensions.width > BROWSER_FRAME_MAX_EDGE_PX ||
+        dimensions.height > BROWSER_FRAME_MAX_EDGE_PX
       ) {
         this.deps.onDropped?.(
           `frame-oversized:${resourceId}:${dimensions.width}x${dimensions.height}`
         );
         return;
       }
+      // Repeated static paints need neither another attachment write nor a
+      // React image update. Authority is still rechecked above; a transfer or
+      // geometry change must publish a fresh frame even when pixels match.
+      const captureKey = `${capture.digest}:${revision}:${resource.fence}:${capture.deviceWidth}:${capture.deviceHeight}`;
+      if (captureKey === entry.lastCaptureKey) return;
       const written = await this.deps.attachments.write({
         ownerSubjectId: resource.ownerSubjectId,
         runId: entry.frameSessionId,
@@ -305,10 +327,24 @@ export class BrowserFrameSource {
         digest: capture.digest,
         bytes: capture.bytes
       });
-      if (this.casts.get(resourceId) !== entry) return;
+      if (
+        this.casts.get(resourceId) !== entry ||
+        revision !== this.deps.provider.surfaceRevision(resourceId)
+      ) {
+        // Content addressing may reuse an attachment still served by the ring.
+        if (!entry.liveAttachmentIds.includes(written.attachmentId))
+          await this.deps.attachments
+            .remove?.({
+              attachmentId: written.attachmentId,
+              ownerSubjectId: resource.ownerSubjectId
+            })
+            .catch(() => undefined);
+        return;
+      }
       entry.sequence += 1;
       entry.lastIngestedAt = Date.now();
       entry.lastAttachmentId = written.attachmentId;
+      entry.lastCaptureKey = captureKey;
       // Reap window maintenance: a repeated digest keeps one id (content
       // addressing dedupes); ids leaving the window are removed best-effort.
       // Reaping never blocks the frame — a failed remove drops to the next
@@ -324,7 +360,7 @@ export class BrowserFrameSource {
             .catch(() => undefined);
         }
       }
-      const surfaceRevision = this.deps.provider.surfaceRevision(resourceId);
+      const surfaceRevision = revision;
       this.ingest(resourceId, {
         revision: surfaceRevision ?? 1,
         frameRef: `cdp:${resourceId}:${entry.sequence}`,

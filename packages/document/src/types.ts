@@ -135,6 +135,8 @@ export function validDocumentSourceName(name: string): boolean {
 
 export interface DocumentRevision {
   readonly id: string;
+  /** Internal immutable save sequence for CAS/history, not a user-published
+   * document version, application contract version or authorization revision. */
   readonly version: number;
   readonly content: Uint8Array;
   readonly digest: string;

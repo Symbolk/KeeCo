@@ -1,8 +1,11 @@
+import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
+import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { providerFailure, failureText } from './executionFailure';
-import { callFamily } from './callPresentation';
+import { callFamily, record } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { ApplicationDeliveryMessage } from './ApplicationDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
@@ -28,9 +31,14 @@ import type { JSX, ReactNode } from 'react';
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  ConversationAssembler,
+  ConversationRegistry,
+  type ConversationDefinition
+} from '@keeco/session/conversation';
+import { ProcessNodeContent } from './ProcessNodeContent';
+import {
   ArrowDown,
   CircleAlert,
-  ChevronRight,
   Check,
   Copy,
   Split,
@@ -49,6 +57,7 @@ import ProcessDisclosure from './ProcessDisclosure';
 import { ToolDraftCard, TurnLiveStatus, turnRuntimeInfo } from './LiveActivity';
 import {
   presentationEntries,
+  assembleSessionConversation,
   turnAgentProfile,
   timeOf,
   type PresentationEntry,
@@ -56,7 +65,7 @@ import {
   type TurnEntry
 } from './timelinePresentation';
 import SurfaceRenderer from '../genui/SurfaceRenderer';
-import { AskQuestionResult } from '../genui/AskQuestion';
+import { HostQuestionReply } from './dsh/HostQuestionReply';
 import { QuestionResultSequence } from './QuestionResultSequence';
 import { ApprovalResult } from '../genui/ApprovalResult';
 import { approvalResultStatus } from '../genui/approvalPresentation';
@@ -68,6 +77,7 @@ import { completedReplyRun } from './productTaskObservations';
 import { goalStatusLabels, goalAttentionText } from './goalPresentation';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachment } from './SessionAttachment';
+import { SessionMessageApplications } from './applications/SessionMessageApplications';
 import { ArtifactCard } from './ArtifactCard';
 import { SessionResourceName } from './SessionResourceName';
 import { useStreamReveal } from './useStreamReveal';
@@ -90,9 +100,12 @@ export interface BranchFrom {
 interface SessionTimelineProps {
   /** Compact assistant entry: current exchange and results; full history remains in the main session. */
   presentation?: 'full' | 'assistant';
+  headerActions?: ReactNode;
   /** An existing task that continues alongside the conversation; presentation only. */
   backgroundRunIds?: readonly string[];
   supplementalEntries?: readonly SessionTimelineEntry[];
+  processDefinitions?: readonly ConversationDefinition[];
+  renderInteraction?: (itemId: string) => ReactNode;
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
   state: SessionViewState;
@@ -117,6 +130,7 @@ interface SessionTimelineProps {
 }
 
 interface ItemPayload {
+  title?: string;
   kind?: string;
   goalId?: string;
   attention?: import('@keeco/contracts').SessionGoalAttention | null;
@@ -127,9 +141,12 @@ interface ItemPayload {
   decision?: Parameters<typeof decisionSummary>[0];
   memory?: { callItemId: string };
   attachmentVersionIds?: string[];
+  applications?: unknown;
+  applicationDelivery?: { artifactId: string; mediaType?: string };
   excerpt?: string;
   inputSeq?: number;
   rejected?: boolean;
+  retrying?: boolean;
   reason?: string;
   summary?: string;
   objective?: string;
@@ -345,6 +362,12 @@ function UserMessageItem({
             : interfaceCopy('该输入未被接纳')}
         </span>
       ) : null}
+      {payload.retrying && !payload.rejected ? (
+        <span className="sess-item-flag" role="status">
+          {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
+        </span>
+      ) : null}
+      <SessionMessageApplications value={payload.applications} />
       {actions}
     </div>
   );
@@ -590,7 +613,7 @@ const PLAN_STATUS: Record<string, string> = {
 function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JSX.Element {
   useInterfaceLanguage();
   const payload = payloadOf(item);
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   if (payload.goalId)
     return (
       <section
@@ -621,7 +644,8 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
       </section>
     );
   const steps = payload.steps ?? [];
-  const done = steps.filter((step) => step.status === 'completed').length;
+  const summary = planSummary(steps.map((step) => ({ content: step.text, status: step.status })));
+  const done = summary.done;
   const objective = payload.text ?? payload.objective ?? payload.summary;
   return (
     <section
@@ -630,27 +654,27 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
       data-live={live || undefined}
       aria-label={interfaceCopy('计划')}
     >
-      <ConversationContentButton
-        kind="plan"
-        className="sess-plan-head sess-plan-toggle"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-      >
-        <ListChecks size={15} aria-hidden />
-        <strong>{interfaceCopy('计划')}</strong>
-        <span className="sess-plan-progress">
-          {steps.length ? `${done}/${steps.length}` : null}
-        </span>
-        <ChevronRight size={14} aria-hidden />
-      </ConversationContentButton>
+      <DisclosureRow
+        className="sess-dsh"
+        icon={<ListChecks size={15} aria-hidden />}
+        title={interfaceCopy('计划')}
+        ariaLabel={interfaceCopy('计划')}
+        open={expanded}
+        expandable
+        expandOnRowClick
+        keepContentWhenOpen
+        onToggle={() => setExpanded(!expanded)}
+        contentLayoutClassName="sess-dsh-tool-content"
+        collapsedContent={
+          <span>
+            {steps.length ? `${done}/${steps.length}` : null}
+            {!expanded && summary.activeContent
+              ? ` · ${summary.activeContent}${summary.activeExtra ? ` +${summary.activeExtra}` : ''}`
+              : ''}
+          </span>
+        }
+      />
       {expanded && objective ? <p className="sess-plan-objective">{objective}</p> : null}
-      {!expanded && steps.some((step) => step.status === 'in_progress') ? (
-        <p className="sess-plan-objective">
-          {interfaceCopy('当前：{{v0}}', {
-            v0: steps.find((step) => step.status === 'in_progress')!.text
-          })}
-        </p>
-      ) : null}
       {payload.externalActivity ? (
         <p className="sess-notice-item">
           {externalActivityName(payload)} {interfaceCopy(' 报告的步骤')}
@@ -768,6 +792,13 @@ function AgentTurn({
           answer={turn.answer}
           items={items}
           renderEntry={renderStep}
+          toolPreviews={
+            new Set(
+              Object.entries(state.previews)
+                .filter(([, preview]) => preview.tool)
+                .map(([id]) => id)
+            )
+          }
           background={background}
         />
       )}
@@ -777,9 +808,15 @@ function AgentTurn({
           {turn.files.map(renderEntry)}
         </div>
       ) : null}
-      {turn.running && !(compact && needsRecovery) ? (
+      {turn.running &&
+      !(compact && needsRecovery) &&
+      (!turn.process?.entries.length ||
+        turn.live?.kind === 'reply' ||
+        (turn.process.entries.at(-1)?.kind === 'item' &&
+          (turn.process.entries.at(-1) as { kind: 'item'; item: SessionItemView }).item.kind ===
+            'agent_message')) ? (
         <TurnLiveStatus
-          compact={compact}
+          compact
           live={turn.live ?? { kind: 'thinking' }}
           startedAt={turn.startedAt}
           runIds={turn.runIds}
@@ -795,10 +832,13 @@ function AgentTurn({
 
 export default function SessionTimeline({
   presentation = 'full',
+  headerActions,
   backgroundRunIds = [],
   state,
   agentProfile,
   supplementalEntries = [],
+  processDefinitions,
+  renderInteraction,
   draft,
   sessionKey = state.session?.id ?? 'new',
   bottomRequest = 0,
@@ -819,6 +859,33 @@ export default function SessionTimeline({
 }: SessionTimelineProps): JSX.Element {
   const remoteSession = useRemoteSession();
   const interfaceLanguage = useInterfaceLanguage();
+  const { assembler, registrations } = useMemo(
+    () => ({
+      assembler: new ConversationAssembler(new ConversationRegistry()),
+      registrations: new Map<
+        string,
+        { present: ConversationDefinition['present']; dispose: () => void }
+      >()
+    }),
+    [sessionKey, state.policyRevision]
+  );
+  // Contribution arrays are recomposed by the page. Preserve node caches when
+  // their definitions are unchanged, and dispose only removed/changed owners.
+  const definitions = new Map(
+    (processDefinitions ?? []).map((definition) => [definition.kind, definition])
+  );
+  for (const [kind, registration] of registrations) {
+    if (definitions.get(kind)?.present === registration.present) continue;
+    registration.dispose();
+    registrations.delete(kind);
+  }
+  for (const [kind, definition] of definitions) {
+    if (!registrations.has(kind))
+      registrations.set(kind, {
+        present: definition.present,
+        dispose: assembler.registry.register(definition)
+      });
+  }
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(true);
@@ -873,7 +940,11 @@ export default function SessionTimeline({
   const historyThreshold = 240;
 
   const items = useMemo(() => orderedItems(state), [state]);
-  const entries = useMemo(() => presentationEntries(state), [state]);
+  const conversation = useMemo(
+    () => assembleSessionConversation(state, assembler),
+    [state, assembler, processDefinitions]
+  );
+  const entries = useMemo(() => presentationEntries(state, conversation), [state, conversation]);
   const parallel = useMemo(() => parallelDelegations(items), [items]);
   const previewTargets = useMemo(
     () =>
@@ -1252,13 +1323,24 @@ export default function SessionTimeline({
   };
 
   const renderEntry = (entry: PresentationEntry): JSX.Element | null => {
+    if (entry.kind === 'item') {
+      const node = conversation.byId.get(entry.item.itemId);
+      if (
+        node &&
+        (record(entry.item.payload)?.lastEventType === 'process.updated' ||
+          ['plugin', 'skill', 'unavailable'].includes(node.process.kind))
+      )
+        return <ProcessNodeContent key={node.key} node={node} />;
+    }
     if (entry.kind === 'turn')
       return (
         <AgentTurn
           key={entry.key}
           compact={presentation === 'assistant'}
           background={
-            entry.background || backgroundRunIds.some((runId) => entry.runIds?.includes(runId))
+            entry.background ||
+            (!entry.foregroundContinuation &&
+              backgroundRunIds.some((runId) => entry.runIds?.includes(runId)))
           }
           profile={turnAgentProfile(entry, items) ?? agentProfile}
           turn={entry}
@@ -1300,21 +1382,35 @@ export default function SessionTimeline({
       case 'user_message':
         return <UserMessageItem key={item.itemId} item={item} actions={userActions(item)} />;
       case 'agent_message': {
+        const payload = payloadOf(item);
+        if (payload.lastEventType === 'application.delivery') {
+          return (
+            <ApplicationDeliveryMessage
+              key={item.itemId}
+              title={payload.title ?? interfaceCopy('应用结果')}
+              text={payload.text ?? ''}
+              {...(payload.applicationDelivery ? { media: payload.applicationDelivery } : {})}
+            />
+          );
+        }
         return <AgentMessageItem key={item.itemId} item={item} />;
       }
       case 'call':
         return (
-          <RunTree
-            executionRelation
-            key={item.itemId}
-            item={item}
-            children={items.filter(
-              (child) => child.kind === 'call' && child.parentItemId === item.itemId
-            )}
-            descendants={items}
-            parallel={parallel}
-            onOpenArtifact={onOpenArtifact}
-          />
+          <Fragment key={item.itemId}>
+            <RunTree
+              renderInteraction={renderInteraction}
+              executionRelation
+              key={item.itemId}
+              item={item}
+              children={items.filter(
+                (child) => child.kind === 'call' && child.parentItemId === item.itemId
+              )}
+              descendants={items}
+              parallel={parallel}
+              onOpenArtifact={onOpenArtifact}
+            />
+          </Fragment>
         );
       case 'question': {
         const payload = payloadOf(item);
@@ -1324,15 +1420,17 @@ export default function SessionTimeline({
           payload.stopEpoch !== undefined &&
           state.session &&
           payload.stopEpoch < state.session.stopEpoch;
-        // Open questions are answered in the card above the composer.
-        if (!answered && !stopped) return null;
+        // DSH question takeover owns the composer seat; the transcript receives
+        // only the durable answer. Approval interactions stay at their call.
+        if (!answered && !stopped)
+          return <Fragment key={item.itemId}>{renderInteraction?.(item.itemId)}</Fragment>;
         return (
-          <AskQuestionResult
+          <HostQuestionReply
+            itemId={item.itemId}
             key={item.itemId}
             question={payload.question ?? interfaceCopy('需要你的回应')}
             answer={typeof payload.answer === 'string' ? payload.answer : undefined}
             answered={answered}
-            submittedBy={payload.answeredBy?.id}
           />
         );
       }
@@ -1487,6 +1585,7 @@ export default function SessionTimeline({
         }
         if (payloadOf(item).decision) {
           const decision = payloadOf(item).decision!;
+          if (decision.providerKind !== 'human' && decision.status === 'applied') return null;
           if (
             decision.providerKind === 'human' &&
             decision.id &&
@@ -1542,6 +1641,7 @@ export default function SessionTimeline({
 
   return (
     <div className="sess-timeline-frame" data-presentation={presentation}>
+      {headerActions && <div className="sess-conversation-header">{headerActions}</div>}
       {!draft && presentation === 'full' ? (
         <SessionNavigation
           key={sessionKey}
@@ -1593,130 +1693,134 @@ export default function SessionTimeline({
             rememberPosition();
           }}
         >
-          <CollaborationActivity items={items} hasOlder={hasOlder} />
-          {state.session?.nativeHistory?.state === 'unavailable' && (
-            <p className="sess-muted" role="status">
-              {interfaceCopy('历史暂未加载，请刷新重试。')}
-            </p>
-          )}
-          {state.session?.nativeHistory?.truncated && (
-            <p className="sess-muted" role="status">
-              {interfaceCopy('当前显示部分历史。')}
-            </p>
-          )}
-          {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
-          !state.session?.personalCompanion &&
-          !state.session?.externalAgent &&
-          !inheritedMessages.length &&
-          !supplementalEntries.length &&
-          items.length === 0 &&
-          !streamingItemIds.length ? (
-            <div className="sess-empty">
-              <p>{interfaceCopy('还没有消息')}</p>
-            </div>
-          ) : null}
-          {!draft && ['idle', 'loading'].includes(state.status) && !items.length ? (
-            <p className="sess-muted" role="status">
-              {interfaceCopy('正在读取会话记录…')}
-            </p>
-          ) : null}
+          <div className="sess-chat-projection">
+            <CollaborationActivity items={items} hasOlder={hasOlder} />
+            {state.session?.nativeHistory?.state === 'unavailable' && (
+              <p className="sess-muted" role="status">
+                {interfaceCopy('历史暂未加载，请刷新重试。')}
+              </p>
+            )}
+            {state.session?.nativeHistory?.truncated && (
+              <p className="sess-muted" role="status">
+                {interfaceCopy('当前显示部分历史。')}
+              </p>
+            )}
+            {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
+            !state.session?.personalCompanion &&
+            !state.session?.externalAgent &&
+            !inheritedMessages.length &&
+            !supplementalEntries.length &&
+            items.length === 0 &&
+            !streamingItemIds.length ? (
+              <div className="sess-empty">
+                <p>{interfaceCopy('还没有消息')}</p>
+              </div>
+            ) : null}
+            {!draft && ['idle', 'loading'].includes(state.status) && !items.length ? (
+              <p className="sess-muted" role="status">
+                {interfaceCopy('正在读取会话记录…')}
+              </p>
+            ) : null}
 
-          {!draft
-            ? inheritedRounds.map((round) => (
-                <TimelineRound
-                  key={round.key}
-                  anchor={round.key}
-                  showPin={pinnedQuestion === round.key}
-                  head={
-                    round.head
-                      ? {
-                          text: round.head.text,
-                          actions: (
-                            <div className="sess-message-actions">
-                              <CopyButton
-                                text={round.head.text}
-                                label={interfaceCopy('复制消息')}
-                              />
-                            </div>
-                          )
-                        }
-                      : undefined
-                  }
-                >
-                  {round.replies.map((message) => (
-                    <article className="sess-turn" key={message.index}>
-                      <AgentHeading profile={agentProfile} />
-                      <AgentMessageItem text={message.text} />
-                      <div className="sess-turn-actions">
-                        <CopyButton text={message.text} label={interfaceCopy('复制回复')} />
-                      </div>
-                    </article>
-                  ))}
-                </TimelineRound>
-              ))
-            : null}
-          {state.session?.forkOrigin && showForkOrigin && !draft ? (
-            <ForkOrigin origin={state.session.forkOrigin} onOpenSession={onOpenSession} />
-          ) : null}
-          {[
-            ...(presentation === 'assistant' ? rounds.slice(-1) : rounds).map((round) => ({
-              key: round.key,
-              at: String(
-                (round.head?.payload as { timelineAt?: string } | undefined)?.timelineAt ??
-                  (round.entries[0]?.kind === 'item'
-                    ? (round.entries[0].item.payload as { timelineAt?: string })?.timelineAt
-                    : round.entries[0]?.kind === 'turn' && round.entries[0].startedAt !== undefined
-                      ? new Date(round.entries[0].startedAt).toISOString()
-                      : undefined) ??
-                  state.session?.createdAt ??
-                  ''
-              ),
-              node: (
-                <TimelineRound
-                  key={round.key}
-                  anchor={round.key}
-                  showPin={pinnedQuestion === round.key}
-                  head={
-                    round.head
-                      ? {
-                          item: round.head,
-                          actions: userActions(round.head),
-                          undo: restoreButton(round.head)
-                        }
-                      : undefined
-                  }
-                >
-                  <QuestionResultSequence entries={round.entries} renderEntry={renderEntry} />
-                  {awaitingReply && round.key === rounds.at(-1)?.key ? (
-                    <AgentTurn
-                      compact={presentation === 'assistant'}
-                      turn={{
-                        kind: 'turn',
-                        key: 'awaiting',
-                        ...(state.session?.mainRunId ? { runIds: [state.session.mainRunId] } : {}),
-                        inline: [],
-                        surfaces: [],
-                        files: [],
-                        notices: [],
-                        running: true,
-                        live: { kind: 'thinking' },
-                        ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
-                      }}
-                      renderEntry={renderEntry}
-                      state={state}
-                      items={items}
-                    />
-                  ) : null}
-                </TimelineRound>
-              )
-            })),
-            ...supplementalEntries
-          ]
-            .sort((a, b) => (supplementalEntries.length ? a.at.localeCompare(b.at) : 0))
-            .map((entry) => (
-              <Fragment key={entry.key}>{entry.node}</Fragment>
-            ))}
-
+            {!draft
+              ? inheritedRounds.map((round) => (
+                  <TimelineRound
+                    key={round.key}
+                    anchor={round.key}
+                    showPin={pinnedQuestion === round.key}
+                    head={
+                      round.head
+                        ? {
+                            text: round.head.text,
+                            actions: (
+                              <div className="sess-message-actions">
+                                <CopyButton
+                                  text={round.head.text}
+                                  label={interfaceCopy('复制消息')}
+                                />
+                              </div>
+                            )
+                          }
+                        : undefined
+                    }
+                  >
+                    {round.replies.map((message) => (
+                      <article className="sess-turn" key={message.index}>
+                        <AgentHeading profile={agentProfile} />
+                        <AgentMessageItem text={message.text} />
+                        <div className="sess-turn-actions">
+                          <CopyButton text={message.text} label={interfaceCopy('复制回复')} />
+                        </div>
+                      </article>
+                    ))}
+                  </TimelineRound>
+                ))
+              : null}
+            {state.session?.forkOrigin && showForkOrigin && !draft ? (
+              <ForkOrigin origin={state.session.forkOrigin} onOpenSession={onOpenSession} />
+            ) : null}
+            {[
+              ...(presentation === 'assistant' ? rounds.slice(-1) : rounds).map((round) => ({
+                key: round.key,
+                at: String(
+                  (round.head?.payload as { timelineAt?: string } | undefined)?.timelineAt ??
+                    (round.entries[0]?.kind === 'item'
+                      ? (round.entries[0].item.payload as { timelineAt?: string })?.timelineAt
+                      : round.entries[0]?.kind === 'turn' &&
+                          round.entries[0].startedAt !== undefined
+                        ? new Date(round.entries[0].startedAt).toISOString()
+                        : undefined) ??
+                    state.session?.createdAt ??
+                    ''
+                ),
+                node: (
+                  <TimelineRound
+                    key={round.key}
+                    anchor={round.key}
+                    showPin={pinnedQuestion === round.key}
+                    head={
+                      round.head
+                        ? {
+                            item: round.head,
+                            actions: userActions(round.head),
+                            undo: restoreButton(round.head)
+                          }
+                        : undefined
+                    }
+                  >
+                    <QuestionResultSequence entries={round.entries} renderEntry={renderEntry} />
+                    {awaitingReply && round.key === rounds.at(-1)?.key ? (
+                      <AgentTurn
+                        compact={presentation === 'assistant'}
+                        turn={{
+                          kind: 'turn',
+                          key: 'awaiting',
+                          ...(state.session?.mainRunId
+                            ? { runIds: [state.session.mainRunId] }
+                            : {}),
+                          inline: [],
+                          surfaces: [],
+                          files: [],
+                          notices: [],
+                          running: true,
+                          live: { kind: 'thinking' },
+                          ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
+                        }}
+                        renderEntry={renderEntry}
+                        state={state}
+                        items={items}
+                      />
+                    ) : null}
+                  </TimelineRound>
+                )
+              })),
+              ...supplementalEntries
+            ]
+              .sort((a, b) => (supplementalEntries.length ? a.at.localeCompare(b.at) : 0))
+              .map((entry) => (
+                <Fragment key={entry.key}>{entry.node}</Fragment>
+              ))}
+          </div>
           {children}
         </div>
         {!pinned ? (

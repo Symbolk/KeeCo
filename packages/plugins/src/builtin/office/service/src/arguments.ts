@@ -1,8 +1,15 @@
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { DECK_PLAN_SCHEMA, WORD_PLAN_SCHEMA } from './compose-schema.js';
-import { DECK_THEMES, SLIDE_LAYOUTS, MAX_OFFICE_CONTROL_BYTES } from '@keeco/office-kernel';
+import {
+  DECK_THEMES,
+  OFFICE_THEME_IDS,
+  THEME_LAYOUTS,
+  MAX_OFFICE_CONTROL_BYTES
+} from '@keeco/office-kernel';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { invalidRequest, OfficeArgumentError } from './errors.js';
+import { isOfficeFormat } from './format-capabilities.js';
+import { validateOutline, type GenerationOutline } from './generation.js';
 
 /**
  * Office tool arguments (P14-5b), ported from runtime/service.go Arguments.
@@ -60,7 +67,7 @@ export function isMutation(operation: Operation): boolean {
 
 /** Legacy per-operation allowed field set; unknown or authority-like fields are hard errors. */
 const ALLOWED_FIELDS: Record<Operation, string> = {
-  capabilities: '',
+  capabilities: 'format',
   create: 'title theme format plan template variant',
   open: 'attachmentId',
   inspect:
@@ -88,7 +95,7 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   savebrand: 'key name colors fonts attachmentId',
   applybrand: 'documentId baseVersion baseDigest brandId',
   getdefaults: '',
-  setdefaults: 'themeId brandId',
+  setdefaults: 'themeId brandId format',
   previewtemplate: 'template variant'
 };
 
@@ -103,6 +110,10 @@ export function officeOperationArgumentSchema(
   const nonempty = { type: 'string', minLength: 1 };
   const properties: Record<string, unknown> = {
     attachmentId: nonempty,
+    theme: {
+      type: 'string',
+      enum: [...OFFICE_THEME_IDS, ...Object.keys(DECK_THEMES), 'blank', '']
+    },
     outline: {
       type: 'object',
       properties: {
@@ -115,7 +126,7 @@ export function officeOperationArgumentSchema(
         },
         theme: {
           type: 'string',
-          enum: Object.keys(DECK_THEMES),
+          enum: [...new Set([...Object.keys(DECK_THEMES), ...OFFICE_THEME_IDS])],
           description: 'Only for newTheme. Saved with the outline; generatepage inherits it.'
         },
         replaceExisting: { type: 'boolean' },
@@ -127,7 +138,12 @@ export function officeOperationArgumentSchema(
             properties: {
               title: { type: 'string', minLength: 1 },
               purpose: { type: 'string', minLength: 1, maxLength: 2000 },
-              layout: { type: 'string', enum: [...SLIDE_LAYOUTS] },
+              layout: {
+                type: 'string',
+                enum: [...THEME_LAYOUTS],
+                description:
+                  'Native layouts in managed Office themes. For an imported template use templateSlideId with preserveTemplate.'
+              },
               templateSlideId: nonempty
             },
             required: ['title', 'purpose'],
@@ -165,7 +181,16 @@ export function officeOperationArgumentSchema(
     formulaDependencies: { type: 'boolean', const: true },
     template: {
       type: 'object',
-      properties: { templateId: nonempty, revisionId: nonempty },
+      properties: {
+        templateId: nonempty,
+        revisionId: nonempty,
+        preserveStructure: {
+          type: 'boolean',
+          default: true,
+          description:
+            'Word content templates preserve paragraphs, tables, layout and styles by default. Set false only when the user requests restructuring. This policy is persisted with the created document.'
+        }
+      },
       required: ['templateId'],
       additionalProperties: false
     },
@@ -193,7 +218,15 @@ export function officeOperationArgumentSchema(
     themeId: { type: 'string', maxLength: 80 },
     variant: { type: 'string', minLength: 1, maxLength: 40 },
     ...commonProperties,
-    documentId: { ...(commonProperties.documentId as object), ...nonempty }
+    documentId: { ...(commonProperties.documentId as object), ...nonempty },
+    baseDigest: {
+      type: 'string',
+      minLength: 64,
+      maxLength: 64,
+      pattern: '^[a-f0-9]{64}$',
+      description:
+        'Exact 64-character lowercase SHA-256 from the saved receipt. Copy unchanged; a malformed digest is an input error, not a new document version.'
+    }
   };
   if (operation === 'compose') properties.plan = { anyOf: [DECK_PLAN_SCHEMA, WORD_PLAN_SCHEMA] };
   if (operation === 'generatepage')
@@ -206,21 +239,78 @@ export function officeOperationArgumentSchema(
           ...DECK_PLAN_SCHEMA.properties.slides,
           minItems: 1,
           maxItems: 1,
-          items: { ...DECK_PLAN_SCHEMA.properties.slides.items, required: [] }
+          items: {
+            ...DECK_PLAN_SCHEMA.properties.slides.items,
+            properties: {
+              ...DECK_PLAN_SCHEMA.properties.slides.items.properties,
+              layout: { type: 'string', enum: [...THEME_LAYOUTS] }
+            },
+            required: []
+          }
         }
       }
     };
   if (operation === 'create') properties.plan = WORD_PLAN_SCHEMA;
+  if (fields.includes('commands')) {
+    // Every Office format uses the same discriminator. Publishing an untyped
+    // object here let MCP callers send {command: ...}, which only failed after
+    // authorization and could never produce a usable preview.
+    properties.commands = {
+      type: 'array',
+      minItems: 1,
+      ...(operation === 'render' ? { maxItems: 16 } : {}),
+      items: {
+        type: 'object',
+        properties: {
+          type: {
+            type: 'string',
+            minLength: 1,
+            ...(operation === 'render' ? { enum: [...THEME_COMMANDS] } : {})
+          },
+          ...(operation === 'render'
+            ? {
+                theme: {
+                  type: 'string',
+                  enum: [...new Set([...OFFICE_THEME_IDS, ...Object.keys(DECK_THEMES)])]
+                },
+                variant: { type: 'string' },
+                slideId: nonempty,
+                layout: { type: 'string', enum: [...THEME_LAYOUTS] },
+                colors: { type: 'object' },
+                color: { type: 'string' },
+                majorLatin: { type: 'string' },
+                majorEa: { type: 'string' },
+                minorLatin: { type: 'string' },
+                minorEa: { type: 'string' }
+              }
+            : {})
+        },
+        required: ['type'],
+        additionalProperties: operation !== 'render'
+      },
+      description:
+        'Native command array. Every command requires type, never command or operation. To preview a theme switch use [{"type":"rearrangeTheme","theme":"civic","variant":"government"}]. After confirmation, pass the identical commands and previewed baseVersion/baseDigest to transact; re-preview if the saved document changes.'
+    };
+  }
   // These are unconditional requirements of parseInvocation/the operation handler.
   // Revision controls remain optional at schema level: they depend on format or
   // preview mode and are checked by the same parser and document authority.
   const required =
-    fields.includes('documentId') && operation !== 'savetemplate' ? ['documentId'] : [];
+    fields.includes('documentId') && operation !== 'savetemplate' && operation !== 'render'
+      ? ['documentId']
+      : [];
   if (operation === 'savetemplate') required.push('name', 'format', 'kind');
+  // Model calls state their intended format even when selecting a template.
+  // Direct host callers may still derive it from an authoritative template.
+  if (operation === 'create') required.push('format');
   if (operation === 'open') required.push('attachmentId');
   if (operation === 'startgeneration' || operation === 'updateoutline') required.push('outline');
   if (operation === 'compose' || operation === 'generatepage') required.push('plan');
-  if (operation === 'compose') required.push('baseVersion', 'baseDigest');
+  if (['compose', 'transact', 'propose', 'undo', 'applybrand'].includes(operation))
+    required.push('baseVersion', 'baseDigest');
+  // Model calls must address a stable page so a lost reply cannot advance
+  // an implicit next-page cursor. The service retains legacy human callers.
+  if (operation === 'generatepage') required.push('generationId', 'pageIndex');
   if (operation === 'transact' || operation === 'propose') required.push('commands');
   if (operation === 'confirm' || operation === 'reject') required.push('proposalId');
   if (operation === 'confirmtemplate') required.push('revisionId', 'purposes');
@@ -234,6 +324,9 @@ export function officeOperationArgumentSchema(
       })
     ),
     required,
+    ...(operation === 'render'
+      ? { anyOf: [{ required: ['documentId'] }, { required: ['theme'] }] }
+      : {}),
     additionalProperties: false
   };
 }
@@ -275,7 +368,7 @@ export interface OfficeArguments {
   sourceSearch?: string;
   textSearch?: string;
   formulaDependencies?: boolean;
-  template?: { templateId?: string; revisionId?: string };
+  template?: { templateId?: string; revisionId?: string; preserveStructure?: boolean };
   kind?: string;
   tag?: string;
   source?: string;
@@ -308,7 +401,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function parseInvocation(operation: string, body: string): ParsedInvocation {
+export function parseInvocation(
+  operation: string,
+  body: string,
+  options: { allowLegacyCreateReceipt?: boolean } = {}
+): ParsedInvocation {
   const typedOperation = operation as ParsedInvocation['operation'];
   if (!(OPERATIONS as readonly string[]).includes(operation)) throw invalidRequest();
   if (body.length === 0) throw invalidRequest();
@@ -351,6 +448,32 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
       `office: ${typedOperation} requires arguments.documentId from the document receipt or selection.`
     );
   const args: OfficeArguments = {};
+  if (
+    typedOperation === 'setdefaults' &&
+    typeof parsed['themeId'] === 'string' &&
+    OFFICE_THEME_IDS.some((id) => id === parsed['themeId']) &&
+    !['pptx', 'docx', 'xlsx'].includes(String(parsed['format']))
+  )
+    throw new OfficeArgumentError(
+      'office: setdefaults with a theme name requires format (docx, xlsx or pptx), or use an exact templateId.'
+    );
+  if (
+    !options.allowLegacyCreateReceipt &&
+    typedOperation === 'create' &&
+    parsed['template'] === undefined &&
+    (typeof parsed['format'] !== 'string' || !isOfficeFormat(parsed['format']))
+  )
+    throw new OfficeArgumentError(
+      'office: create requires an explicit format or a selected template. Use docx for Word, xlsx for spreadsheets or pptx for presentations.'
+    );
+  if (
+    typedOperation === 'capabilities' &&
+    parsed['format'] !== undefined &&
+    (typeof parsed['format'] !== 'string' || !isOfficeFormat(parsed['format']))
+  )
+    throw new OfficeArgumentError(
+      'office: capabilities format must be a supported document format.'
+    );
   // DisallowUnknownFields on the Arguments struct: every field must be one of
   // the declared controls even when the operation lists it.
   const declared = new Set([
@@ -398,7 +521,40 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
     if (!declared.has(field)) throw invalidRequest();
     args[field as keyof OfficeArguments] = value as never;
   }
+  if (
+    operation === 'create' &&
+    args.theme !== undefined &&
+    !(
+      typeof args.theme === 'string' &&
+      ((OFFICE_THEME_IDS as readonly string[]).includes(args.theme) ||
+        ['blank', ''].includes(args.theme) ||
+        ((args.format === undefined || args.format === 'pptx') &&
+          Object.hasOwn(DECK_THEMES, args.theme)))
+    )
+  )
+    throw new OfficeArgumentError(
+      'create.theme must be a short theme id: briefing, launch, defense, civic, studio or plain. A catalog key is not a theme id; use template: {templateId} for catalog entries.'
+    );
   if ((args.baseVersion ?? 0) < 0) throw invalidRequest();
+  if (
+    args.template !== undefined &&
+    (!isPlainObject(args.template) ||
+      Object.keys(args.template).some(
+        (key) => !['templateId', 'revisionId', 'preserveStructure'].includes(key)
+      ) ||
+      typeof args.template.templateId !== 'string' ||
+      !args.template.templateId ||
+      (args.template.revisionId !== undefined && typeof args.template.revisionId !== 'string') ||
+      (args.template.preserveStructure !== undefined &&
+        typeof args.template.preserveStructure !== 'boolean'))
+  )
+    throw new OfficeArgumentError(
+      'office: template requires templateId, optional revisionId and optional boolean preserveStructure.'
+    );
+  if (args.baseDigest !== undefined && !/^[a-f0-9]{64}$/.test(args.baseDigest))
+    throw new OfficeArgumentError(
+      `office: baseDigest must be exactly 64 lowercase hexadecimal characters; received ${args.baseDigest.length}. No document change occurred. Copy the complete digest from the latest inspect or successful write receipt without changing its version.`
+    );
 
   const sourcePartialConfirm = Object.prototype.hasOwnProperty.call(parsed, 'acceptedPatchIndexes');
   const commandPartialConfirm = Object.prototype.hasOwnProperty.call(
@@ -447,8 +603,11 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
   if (rawCommands !== null) {
     if (rawCommands.length < 1)
       throw new OfficeArgumentError('office: commands must contain at least one edit.');
-    for (const item of rawCommands) {
-      if (!isPlainObject(item) || typeof item['type'] !== 'string') throw invalidRequest();
+    for (const [index, item] of rawCommands.entries()) {
+      if (!isPlainObject(item) || typeof item['type'] !== 'string' || !item['type'])
+        throw new OfficeArgumentError(
+          `office: commands[${index}].type is required. Use {"type":"rearrangeTheme","theme":"civic"}, not "command" or "operation". Correct the rejected call; no preview or edit has been produced.`
+        );
       commandTypes.add(item['type']);
     }
   }
@@ -537,7 +696,10 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
       'baseVersion',
       'baseDigest'
     ]) {
-      if (Object.prototype.hasOwnProperty.call(parsed, field)) throw invalidRequest();
+      if (Object.prototype.hasOwnProperty.call(parsed, field))
+        throw new OfficeArgumentError(
+          `主题封面预览不接受 ${field}；只传 theme、title 和可选 variant。`
+        );
     }
   }
   if (operation === 'render' && Object.prototype.hasOwnProperty.call(parsed, 'targetVersion')) {
@@ -550,7 +712,10 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
   if (previewRender) {
     if ((args.baseVersion ?? 0) < 1 || (args.baseDigest?.length ?? 0) !== 64)
       throw invalidRequest();
-    if (hasPreviewCommands && !commandsOnlyThemeMutations(args.commands)) throw invalidRequest();
+    if (hasPreviewCommands && !commandsOnlyThemeMutations(args.commands))
+      throw new OfficeArgumentError(
+        `office: render commands must contain 1–16 theme commands (${[...THEME_COMMANDS].join(', ')}). Content edits require transact. A failed render is not a preview or confirmation.`
+      );
     const hasPreflight = Object.prototype.hasOwnProperty.call(parsed, 'preflight');
     const hasSlideId = Object.prototype.hasOwnProperty.call(parsed, 'slideId');
     if (hasPreflight && (args.preflight !== true || hasSlideId)) throw invalidRequest();
@@ -564,17 +729,16 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
         throw invalidRequest();
     }
   } else if (operation === 'render' && !themeChoice) {
-    for (const field of [
-      'baseVersion',
-      'baseDigest',
-      'theme',
-      'commands',
-      'preflight',
-      'title',
-      'format',
-      'variant'
-    ]) {
-      if (Object.prototype.hasOwnProperty.call(parsed, field)) throw invalidRequest();
+    const pinned =
+      Object.prototype.hasOwnProperty.call(parsed, 'baseVersion') ||
+      Object.prototype.hasOwnProperty.call(parsed, 'baseDigest');
+    if (pinned && ((args.baseVersion ?? 0) < 1 || !args.baseDigest))
+      throw new OfficeArgumentError('固定版本预览需要同时传入 baseVersion 和完整 baseDigest。');
+    for (const field of ['theme', 'commands', 'preflight', 'title', 'format', 'variant']) {
+      if (Object.prototype.hasOwnProperty.call(parsed, field))
+        throw new OfficeArgumentError(
+          `普通文档预览不接受 ${field}。使用 documentId 和可选 slideId/target；固定修订时同时传入 baseVersion/baseDigest。`
+        );
     }
   }
 
@@ -587,6 +751,19 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
     if (hasVersion !== hasDigest || (hasReplaceAllCommand && !hasVersion)) throw invalidRequest();
     if ((args.baseVersion ?? 0) < 1 || (args.baseDigest?.length ?? 0) !== 64)
       throw invalidRequest();
+  }
+
+  if (typedOperation === 'startgeneration') {
+    // Validate input-only design rules before approval. Existing slide IDs are
+    // still checked inside the authorized document transaction, never inferred.
+    try {
+      const outline: unknown =
+        typeof args.outline === 'string' ? JSON.parse(args.outline) : args.outline;
+      if (!isPlainObject(outline)) throw new Error('outline must be an object');
+      validateOutline(outline as unknown as GenerationOutline);
+    } catch (error) {
+      throw new OfficeArgumentError(error instanceof Error ? error.message : 'invalid outline');
+    }
   }
 
   return {

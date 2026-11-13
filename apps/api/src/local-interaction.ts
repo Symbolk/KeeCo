@@ -11,7 +11,11 @@ import {
   INTERACTION_VIEW_PATH,
   INTERACTION_VIEW_PROTOCOL
 } from './interaction-ws.js';
-import { createHumanInteractionLauncher } from './interaction-human-launch.js';
+import { ClientPortError } from '@keeco/interaction-view';
+import {
+  createHumanInteractionLauncher,
+  type HumanInteractionPrincipal
+} from './interaction-human-launch.js';
 import { readSessionToken } from './session-auth.js';
 
 /** Personal-local composition of the same browser driver, view lanes and control leases. */
@@ -20,7 +24,8 @@ export function mountLocalInteraction(
   local: Awaited<ReturnType<typeof mountLocalBuiltinTools>>,
   workspaceId: string,
   resolve: (token: string) => Promise<LocalOwnerSession | null>,
-  cookieName: string
+  cookieName: string,
+  assertSession?: (principal: HumanInteractionPrincipal, sessionId: string) => Promise<void>
 ) {
   const { interactionStore: store, browser, attachments } = local,
     provider = browser.provider;
@@ -47,7 +52,25 @@ export function mountLocalInteraction(
   });
   registerInteractionRoutes(app, {
     protocolVersion: { major: 1, minor: 0 },
+    associateSession: async (principal, resourceId, sessionId) => {
+      if (!assertSession || !('ownerId' in principal))
+        throw new ClientPortError('resource_use_forbidden', '会话资源绑定不可用。');
+      await assertSession(principal, sessionId);
+      const resource = await store.getResource(resourceId);
+      if (!resource || resource.ownerSubjectId !== principal.ownerId)
+        throw new ClientPortError('resource_use_forbidden', '无法访问此资源。');
+      const admission = await guard({ subjectId: principal.ownerId, resourceId });
+      if ('refused' in admission)
+        throw new ClientPortError('resource_use_forbidden', '资源访问已失效。');
+      await store.associateSessionResource({
+        sessionId,
+        resourceId,
+        ownerSubjectId: principal.ownerId,
+        now: new Date()
+      });
+    },
     launch: createHumanInteractionLauncher({
+      ...(assertSession ? { assertSession } : {}),
       store,
       directory: local.directory,
       workspaceId,
@@ -81,6 +104,10 @@ export function mountLocalInteraction(
           },
           navigate: async (id, url) => {
             await provider.navigate(await binding(id), url, { timeoutMs: 30000 });
+          },
+          resizeViewport: async (id, viewport) => {
+            if (!provider.resizeViewport) throw new Error('browser viewport unavailable');
+            await provider.resizeViewport(await binding(id), viewport);
           },
           navigateHistory: async (id, command) => {
             if (!provider.navigateHistory) throw new Error('browser history unavailable');

@@ -1,3 +1,4 @@
+import { packetizeDeviceModelConversation } from '@keeco/contracts';
 import { generateWithEmptyCompletionRetry } from '@keeco/model-adapters';
 import { verifyConnectionInstance } from './device-authorization.js';
 import { assetI18nSchema } from '@keeco/contracts';
@@ -156,7 +157,9 @@ export class LocalConnectedModels {
             ...(stream ? { accept: DEVICE_MODEL_STREAM_TYPE } : {}),
             authorization: `Bearer ${credential.deviceKey}`
           },
-          body: JSON.stringify(input)
+          body: JSON.stringify(
+            action === 'conversation' ? packetizeDeviceModelConversation(input) : input
+          )
         }
       );
       if (response.status === 401) {
@@ -289,6 +292,141 @@ export class LocalConnectedModels {
     };
   }
 
+  private remote(model: ConnectedModel): ModelClient {
+    return {
+      id: 'connected-model-conversation',
+      generate: async (request) => {
+        if (request.callBudget && model.resource.inferenceBudgetProtocol !== 'single-inference-v1')
+          throw new GoalModelBudgetError('goal_token_budget_unverifiable');
+        await validateModelDispatch(request);
+        // Text/tool context from THIS conversation only. Local attachment/provider
+        // references cannot be resolved by the cloud and must never be silently dropped.
+        const transcript = request.transcript.map((message) => {
+          if (message.contentParts?.some((part) => part.type !== 'text'))
+            throw new Error('connected_model_media_unsupported');
+          return {
+            role: message.role,
+            content:
+              message.contentParts
+                ?.map((part) => (part.type === 'text' ? part.text : ''))
+                .join('\n') ?? message.content,
+            ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
+            ...(message.toolName ? { toolName: message.toolName } : {}),
+            ...(message.toolCalls ? { toolCalls: message.toolCalls } : {}),
+            // Older peers retain the text/tool protocol. Do not send fields
+            // they did not negotiate or mix reasoning into visible text.
+            ...(message.role === 'assistant' &&
+            message.reasoning !== undefined &&
+            model.resource.reasoningReplayProtocol === 'assistant-reasoning-v1'
+              ? { reasoning: message.reasoning }
+              : {})
+          };
+        });
+        await request.beforeInferenceDispatch?.(request, request.signal);
+        const result = z
+          .object({
+            response: z.object({
+              content: z.string().nullable(),
+              reasoning: z.string().optional(),
+              termination: z.literal('max-tokens').optional(),
+              toolCalls: z.array(
+                z.object({ id: z.string(), name: z.string(), arguments: z.string() })
+              ),
+              usage: z
+                .object({
+                  promptTokens: z.number(),
+                  completionTokens: z.number(),
+                  totalTokens: z.number()
+                })
+                .optional()
+            })
+          })
+          .parse(
+            await this.request(
+              model.connection,
+              'conversation',
+              {
+                tenantId: model.resource.source.id,
+                resourceId: model.resource.id,
+                transcript,
+                tools: request.tools,
+                instructions: request.instructions ?? [],
+                ...(request.acceptTruncatedOutput &&
+                model.resource.outputContinuationProtocol === 'durable-output-v1'
+                  ? { outputContinuationProtocol: 'durable-output-v1' }
+                  : {}),
+                ...(request.responseFormat ? { responseFormat: request.responseFormat } : {}),
+                ...(request.callBudget
+                  ? {
+                      inferenceBudget: {
+                        ...request.callBudget,
+                        protocol: 'single-inference-v1'
+                      }
+                    }
+                  : {})
+              },
+              request.signal,
+              request.stream
+                ? { ...(request.onDelta ? { onDelta: request.onDelta } : {}) }
+                : undefined,
+              () => validateModelDispatch(request, request.signal)
+            )
+          );
+        // The native session driver persists the normal response and tool calls.
+        // No parallel temporary result pane or alternative conversation store.
+        return {
+          content: result.response.content,
+          ...(result.response.termination ? { termination: result.response.termination } : {}),
+          ...(result.response.reasoning !== undefined
+            ? { reasoning: result.response.reasoning }
+            : {}),
+          toolCalls: result.response.toolCalls,
+          ...(result.response.usage ? { usage: result.response.usage } : {})
+        };
+      }
+    };
+  }
+
+  /** Auxiliary app inference keeps the parent goal but gets an independent audit identity.
+   * No synthetic native dispatch or provider credential crosses the app boundary. */
+  async generateAuxiliary(
+    principal: ConnectedPrincipal,
+    identifier: string,
+    fingerprint: string,
+    request: Omit<Parameters<ModelClient['generate']>[0], 'invocation'>,
+    origin: import('@keeco/agent-protocol').InvocationContext,
+    governance: NonNullable<PersonalLocalModelTargetOptions['governance']>
+  ) {
+    if (
+      origin.principal.subjectKind !== 'user' ||
+      origin.principal.tenantId !== principal.tenantId ||
+      origin.principal.subjectId !== principal.userId
+    )
+      throw new Error('connected_model_user_required');
+    return generateWithEmptyCompletionRetry(async (request) => {
+      const model = await this.resolve(principal, identifier);
+      if (this.description(model).fingerprint !== fingerprint)
+        throw new ModelAuthorityError('model_not_authorized', '企业模型授权已变化，请重新发送。');
+      const remote = this.remote(model);
+      if (governance.goalBudget && (await governance.goalBudget(origin))) {
+        const reservations = governance.quotaGuard.reservations;
+        if (!reservations || model.resource.inferenceBudgetProtocol !== 'single-inference-v1')
+          throw new GoalModelBudgetError('goal_token_budget_unverifiable');
+        return withGoalModelBudget(
+          remote,
+          {
+            model: {
+              contextLength: model.resource.contextLength ?? null,
+              maxOutputTokens: model.resource.maxOutputTokens ?? null
+            }
+          },
+          { origin, resolve: governance.goalBudget, reservations }
+        ).generate(request);
+      }
+      return remote.generate(request);
+    }, request);
+  }
+
   client(
     local: ModelClient,
     governance?: PersonalLocalModelTargetOptions['governance']
@@ -311,101 +449,7 @@ export class LocalConnectedModels {
           modelSemanticDigest({ identifier: model.identifier, ...this.semantics(model) })
         )
           throw new ModelAuthorityError('model_not_authorized', '企业模型授权已变化，请重新发送。');
-        const remote: ModelClient = {
-          id: 'connected-model-conversation',
-          generate: async (request) => {
-            if (
-              request.callBudget &&
-              model.resource.inferenceBudgetProtocol !== 'single-inference-v1'
-            )
-              throw new GoalModelBudgetError('goal_token_budget_unverifiable');
-            await validateModelDispatch(request);
-            // Text/tool context from THIS conversation only. Local attachment/provider
-            // references cannot be resolved by the cloud and must never be silently dropped.
-            const transcript = request.transcript.map((message) => {
-              if (message.contentParts?.some((part) => part.type !== 'text'))
-                throw new Error('connected_model_media_unsupported');
-              return {
-                role: message.role,
-                content:
-                  message.contentParts
-                    ?.map((part) => (part.type === 'text' ? part.text : ''))
-                    .join('\n') ?? message.content,
-                ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
-                ...(message.toolName ? { toolName: message.toolName } : {}),
-                ...(message.toolCalls ? { toolCalls: message.toolCalls } : {}),
-                // Older peers retain the text/tool protocol. Do not send fields
-                // they did not negotiate or mix reasoning into visible text.
-                ...(message.role === 'assistant' &&
-                message.reasoning !== undefined &&
-                model.resource.reasoningReplayProtocol === 'assistant-reasoning-v1'
-                  ? { reasoning: message.reasoning }
-                  : {})
-              };
-            });
-            await request.beforeInferenceDispatch?.(request, request.signal);
-            const result = z
-              .object({
-                response: z.object({
-                  content: z.string().nullable(),
-                  reasoning: z.string().optional(),
-                  termination: z.literal('max-tokens').optional(),
-                  toolCalls: z.array(
-                    z.object({ id: z.string(), name: z.string(), arguments: z.string() })
-                  ),
-                  usage: z
-                    .object({
-                      promptTokens: z.number(),
-                      completionTokens: z.number(),
-                      totalTokens: z.number()
-                    })
-                    .optional()
-                })
-              })
-              .parse(
-                await this.request(
-                  model.connection,
-                  'conversation',
-                  {
-                    tenantId: model.resource.source.id,
-                    resourceId: model.resource.id,
-                    transcript,
-                    tools: request.tools,
-                    instructions: request.instructions ?? [],
-                    ...(request.acceptTruncatedOutput &&
-                    model.resource.outputContinuationProtocol === 'durable-output-v1'
-                      ? { outputContinuationProtocol: 'durable-output-v1' }
-                      : {}),
-                    ...(request.responseFormat ? { responseFormat: request.responseFormat } : {}),
-                    ...(request.callBudget
-                      ? {
-                          inferenceBudget: {
-                            ...request.callBudget,
-                            protocol: 'single-inference-v1'
-                          }
-                        }
-                      : {})
-                  },
-                  request.signal,
-                  request.stream
-                    ? { ...(request.onDelta ? { onDelta: request.onDelta } : {}) }
-                    : undefined,
-                  () => validateModelDispatch(request, request.signal)
-                )
-              );
-            // The native session driver persists the normal response and tool calls.
-            // No parallel temporary result pane or alternative conversation store.
-            return {
-              content: result.response.content,
-              ...(result.response.termination ? { termination: result.response.termination } : {}),
-              ...(result.response.reasoning !== undefined
-                ? { reasoning: result.response.reasoning }
-                : {}),
-              toolCalls: result.response.toolCalls,
-              ...(result.response.usage ? { usage: result.response.usage } : {})
-            };
-          }
-        };
+        const remote = this.remote(model);
         if (governance?.goalBudget && (await governance.goalBudget(invocation))) {
           const reservations = governance.quotaGuard.reservations;
           if (model.resource.inferenceBudgetProtocol !== 'single-inference-v1' || !reservations)

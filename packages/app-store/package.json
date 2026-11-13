@@ -14,12 +14,13 @@
     }
   },
   "dependencies": {
+    "@keeco/artifacts": "0.1.0",
     "@keeco/contracts": "0.1.0",
     "@keeco/ids": "0.1.0",
-    "@keeco/storage": "0.1.0",
-    "pg": "8.23.0",
     "@keeco/imports": "0.1.0",
-    "yaml": "2.9.1",
-    "@keeco/artifacts": "0.1.0"
+    "@keeco/storage": "0.1.0",
+    "ajv": "8.20.0",
+    "pg": "8.23.0",
+    "yaml": "2.9.1"
   }
 }

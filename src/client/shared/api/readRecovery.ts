@@ -1,6 +1,20 @@
 const TRANSIENT_STATUS = new Set([500, 502, 503, 504]);
 const RETRY_DELAYS = [500, 1000, 2000, 4000, 4000, 4000, 4000, 4000, 4000];
 
+/** A project-level refusal needs a user fix; waiting for host restart hides its recovery action. */
+async function isProjectRefusal(response: Response): Promise<boolean> {
+  if (
+    response.status !== 503 ||
+    !response.headers.get('content-type')?.includes('application/json')
+  )
+    return false;
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  return ['project_unavailable', 'project_workspace_unavailable'].includes(body?.error?.code);
+}
+
 function waitForRetry(ms: number, signal?: AbortSignal | null): Promise<void> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -30,7 +44,8 @@ export async function fetchReadWithRecovery(url: string, init: RequestInit): Pro
     let failure: unknown;
     try {
       response = await fetch(url, init);
-      if (!TRANSIENT_STATUS.has(response.status)) return response;
+      if (!TRANSIENT_STATUS.has(response.status) || (await isProjectRefusal(response)))
+        return response;
     } catch (error) {
       init.signal?.throwIfAborted();
       if (!(error instanceof TypeError)) throw error;

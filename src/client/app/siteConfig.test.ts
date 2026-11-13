@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createThemeCssVars, themePackagePalette } from '@keeco/shared/theme';
+import {
+  createThemeCssVars,
+  defaultThemePackageId,
+  themePackagePalette
+} from '@keeco/shared/theme';
 import {
   createAppChromeStyle,
   appDarkSiteStyle,
@@ -11,6 +15,14 @@ import {
 const lavenderWash = /#f7f4fb|#faf8fc|#0c0a14|#15122a|#1e1a32/i;
 
 describe('app chrome surfaces', () => {
+  it('keeps the neutral default independent of the website branding color', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const palette = resolveAppThemePalette(defaultThemePackageId, '#3264d6', mode, '#3264D6');
+      expect(palette.primary).toBe(mode === 'light' ? '#171717' : '#ededed');
+      expect(palette).toEqual(themePackagePalette('black', mode));
+    }
+  });
+
   it('keeps a custom selection active in app-level chrome variables', () => {
     const palette = resolveAppThemePalette('custom', '#123456', 'light');
 

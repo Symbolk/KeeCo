@@ -260,7 +260,11 @@ describe('V36 — binding 允许的 operation 被撤回', () => {
 
 describe('V37 — 通用 schema 违反在执行前拒绝', () => {
   it('invalid arguments never reach the body; valid ones do (upstream compiled gate)', async () => {
-    const { host, tools } = await generationWithGrantedTools('pub-v37', ['v37_typed']);
+    const { host, tools, generation } = await generationWithGrantedTools('pub-v37', ['v37_typed']);
+    const recordedArguments: unknown[] = [];
+    generation.internalContext().on('tools/result', (execution) => {
+      recordedArguments.push(execution.arguments);
+    });
     try {
       const body = vi.fn(async (args: { value: string }) => ({ echoed: args.value }));
       const definition = defineTool({
@@ -297,6 +301,8 @@ describe('V37 — 通用 schema 违反在执行前拒绝', () => {
       expect(wrongType.isError).toBe(true);
       if (wrongType.isError) expect(wrongType.error.info?.code).toBe('INVALID_ARGS');
       expect(body).not.toHaveBeenCalled();
+      expect(recordedArguments).toEqual([{}, { value: 5 }]);
+      expect(Object.isFrozen(recordedArguments[1])).toBe(true);
       // control: valid arguments reach the body exactly once
       const valid = await run({ value: 'yes', count: 2 });
       expect(valid.isError).toBe(false);

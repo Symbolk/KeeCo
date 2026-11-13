@@ -1,4 +1,5 @@
 import { managementCookie } from './helpers/account-world.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
@@ -44,11 +45,11 @@ async function world() {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `model_publication_${randomBytes(8).toString('hex')}`;
-  const database = { ...loaded.database, schema };
+  const database = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }

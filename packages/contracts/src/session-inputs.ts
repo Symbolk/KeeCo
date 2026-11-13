@@ -1,3 +1,4 @@
+import { appSessionSelectionSchema } from './app-instance.js';
 import { z } from 'zod';
 import { externalAgentProviderSchema } from './external-agents.js';
 import { projectIdSchema } from './projects.js';
@@ -98,8 +99,11 @@ export const sessionSubmissionRequestSchema = z
     kind: sessionInputKindSchema,
     /** Required for steer: the run being steered (never silently retargeted). */
     targetRunId: sessionRunRefSchema.optional(),
+    /** Explicit human recovery of one failed run; the host validates ownership and seals ancestry. */
+    retryRunId: sessionRunRefSchema.optional(),
     /** Control revision check for steer/control-bearing submissions (S06). */
     expectedControlRevision: z.number().int().nonnegative().optional(),
+    applications: z.array(appSessionSelectionSchema).max(32).optional(),
     plugins: z.array(sessionPluginSelectionSchema).max(32).default([]),
     /** T6 connector selections: references to the submitter's own authorized
      *  external-service accounts. The server re-validates each authorization
@@ -196,6 +200,13 @@ export const sessionSubmissionRequestSchema = z
   .refine((body) => body.kind !== 'steer' || Boolean(body.targetRunId), {
     message: 'steer 必须指定目标 Run。'
   })
+  .refine(
+    (body) =>
+      !body.retryRunId || (!!body.sessionId && body.kind === 'advance' && !body.targetRunId),
+    {
+      message: '恢复失败任务需要原会话和明确的失败 Run。'
+    }
+  )
   .refine(
     (body) =>
       !body.agentDebug ||

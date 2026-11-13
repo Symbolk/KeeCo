@@ -19,19 +19,58 @@ import {
 } from '@keeco/plugins/builtin/office';
 import type { Pool } from 'pg';
 import { isDeepStrictEqual } from 'node:util';
+import {
+  officePreferenceHistoryProof,
+  type OfficeCatalogHistoryReader
+} from './office-preference-history.js';
 import { authorizeSessionOffice } from './collaboration-office.js';
 import type { SessionEvidenceReader } from './session-evidence.js';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+export const OFFICE_COMMITTED_RECEIPT_OPERATIONS = [
+  'create',
+  'open',
+  'inspect',
+  'transact',
+  'compose',
+  'export',
+  'undo',
+  'render',
+  'startgeneration',
+  'generatepage',
+  'updateoutline',
+  'applybrand'
+] as const;
+export type OfficeCommittedReceiptOperation = (typeof OFFICE_COMMITTED_RECEIPT_OPERATIONS)[number];
+export const isOfficeCommittedReceiptOperation = (
+  value: unknown
+): value is OfficeCommittedReceiptOperation =>
+  typeof value === 'string' &&
+  (OFFICE_COMMITTED_RECEIPT_OPERATIONS as readonly string[]).includes(value);
+
+export const isOfficeCommittedTool = (tool: string): boolean =>
+  tool === 'session.office' ||
+  (tool.startsWith('office.') && isOfficeCommittedReceiptOperation(tool.slice(7)));
+
 export function officeReceipt(
   evidence: Pick<SessionToolEvidence, 'tool' | 'content' | 'arguments'>
 ) {
-  if (evidence.tool !== 'session.office') return null;
+  if (!isOfficeCommittedTool(evidence.tool)) return null;
   try {
     const body: unknown = JSON.parse(evidence.content);
-    const invocation: unknown = JSON.parse(evidence.arguments);
+    const recordedInvocation: unknown = JSON.parse(evidence.arguments);
+    if (!record(recordedInvocation)) return null;
+    if (
+      evidence.tool !== 'session.office' &&
+      Object.keys(recordedInvocation).some((key) => key !== 'arguments')
+    )
+      return null;
+    const invocation =
+      evidence.tool === 'session.office'
+        ? recordedInvocation
+        : { operation: evidence.tool.slice(7), arguments: recordedInvocation.arguments };
     if (
       !record(body) ||
       body.outcome !== 'succeeded' ||
@@ -49,9 +88,7 @@ export function officeReceipt(
     if (!record(result)) return null;
     if (
       typeof result.documentId !== 'string' ||
-      !['create', 'open', 'inspect', 'transact', 'compose', 'export', 'undo'].includes(
-        String(invocation.operation)
-      ) ||
+      !isOfficeCommittedReceiptOperation(invocation.operation) ||
       (!['create', 'open'].includes(String(invocation.operation)) &&
         result.documentId !== invocation.arguments.documentId) ||
       !Number.isSafeInteger(result.version) ||
@@ -158,6 +195,23 @@ export async function officeReceiptAttachmentProof(
   metadata?: OfficeReceiptAttachmentMetadata
 ): Promise<() => Promise<void>> {
   const operation = parsed.invocation.operation;
+  if (operation === 'render' && record(parsed.result.preview)) {
+    if (!metadata) throw new Error('office_history_attachment_unavailable');
+    const preview = parsed.result.preview;
+    const id = String(preview.attachmentId);
+    const expected = structuredClone(await metadata(actor, id));
+    if (
+      expected.id !== id ||
+      expected.mediaType !== preview.mediaType ||
+      expected.sizeBytes !== preview.sizeBytes ||
+      expected.digest !== `sha256:${String(preview.digest).replace(/^sha256:/, '')}`
+    )
+      throw new Error('office_history_attachment_changed');
+    return async () => {
+      if (!isDeepStrictEqual(await metadata(actor, id), expected))
+        throw new Error('office_history_attachment_changed');
+    };
+  }
   if (operation !== 'open' && operation !== 'export') return async () => {};
   if (!metadata) throw new Error('office_history_attachment_unavailable');
   const id = String(
@@ -215,7 +269,8 @@ export function officeEvidenceAuthorizer(
   },
   documentAccess?: import('@keeco/document').DocumentConsumerGuard,
   history?: OfficeHistoryLedger,
-  attachmentMetadata?: OfficeReceiptAttachmentMetadata
+  attachmentMetadata?: OfficeReceiptAttachmentMetadata,
+  catalog?: OfficeCatalogHistoryReader
 ) {
   return async (
     run: RunHistorySource,
@@ -241,6 +296,24 @@ export function officeEvidenceAuthorizer(
       return evidence.map(() => 'unsupported');
     const selected = evidence.map((entry) => officeReceipt(entry));
     const verifySources: (() => Promise<void>)[] = [];
+    const preferences = new Set<number>();
+    if (!scopes.length) {
+      for (let index = 0; index < evidence.length; index++) {
+        if (selected[index]) continue;
+        const proof = await officePreferenceHistoryProof(
+          run,
+          evidence[index]!,
+          history,
+          authorize,
+          catalog,
+          attachmentMetadata
+        );
+        if (proof) {
+          preferences.add(index);
+          verifySources.push(proof);
+        }
+      }
+    }
     if (scopes.length) {
       for (let index = 0; index < evidence.length; index++) {
         const parsed = selected[index];
@@ -259,7 +332,7 @@ export function officeEvidenceAuthorizer(
     }
     const actor = { tenantId: run.tenantId, userId: principal.subject.id };
     for (const parsed of selected)
-      if (parsed && ['open', 'export'].includes(String(parsed.invocation.operation)))
+      if (parsed && ['open', 'export', 'render'].includes(String(parsed.invocation.operation)))
         verifySources.push(await officeReceiptAttachmentProof(parsed, actor, attachmentMetadata));
     const references = selected.flatMap((parsed) =>
       parsed
@@ -295,8 +368,8 @@ export function officeEvidenceAuthorizer(
         if (parsed?.invocation.operation === 'undo')
           undoProofs.set(parsed, await verifyOfficeUndoRevisions(parsed, actor, documents));
       let index = 0;
-      const results = selected.map((parsed) => {
-        if (!parsed) return 'unsupported' as const;
+      const results = selected.map((parsed, position) => {
+        if (!parsed) return preferences.has(position) ? true : ('unsupported' as const);
         const source = metadata[index++]!;
         return (
           undoProofs.get(parsed) !== false &&

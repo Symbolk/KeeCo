@@ -20,7 +20,7 @@
   padding: 6px 12px;
   color: var(--app-text-muted, #64748b);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   cursor: pointer;
   background: var(--app-surface, #ffffff);
   border: 1px dashed var(--app-line, #cbd5e1);
@@ -54,7 +54,7 @@
   --agent-home-action-ink: var(--app-primary, #171717);
   --agent-home-action-fill: var(--app-primary, #171717);
   --agent-home-action-hover: var(--app-primary-hover, #333333);
-  --agent-home-plugin-ink: var(--app-text-secondary, #5c5c5c);
+  --agent-home-application-ink: var(--app-text-secondary, #5c5c5c);
   --agent-home-line: var(--app-border-soft, #e5e5e5);
   --agent-home-soft-line: var(--app-border-soft, #e2e8f0);
   --agent-home-muted: var(--app-muted, #64748b);
@@ -212,17 +212,17 @@
   display: none !important;
 }
 
-.agent-home-plugin-control:focus-visible {
+.agent-home-application-control:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--app-primary, #3264d6) 38%, transparent);
   outline-offset: 2px;
 }
 
-.agent-home-plugin-control:disabled {
+.agent-home-application-control:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
 
-.agent-home-plugin-picker {
+.agent-home-application-picker {
   width: min(340px, calc(100vw - 48px));
   max-height: min(420px, 60dvh);
   overflow: auto;
@@ -319,7 +319,7 @@
   margin-inline-start: 12px;
   color: var(--app-text-secondary);
   font-size: var(--keeco-font-process, 13px);
-  font-weight: 400;
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-composer-palette.is-cascade .task-mode-menu {
@@ -360,13 +360,14 @@
 
 .agent-home-composer-palette > header strong {
   color: var(--app-heading, #0f172a);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-composer-palette > header span,
 .agent-home-palette-empty {
   color: var(--agent-home-muted);
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-palette-groups {
@@ -390,8 +391,8 @@
   margin: 0;
   padding: 3px 6px 6px;
   color: var(--agent-home-muted);
-  font-size: 11px;
-  font-weight: 620;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-palette-cascade {
@@ -426,7 +427,7 @@
   padding: 6px 8px;
   color: var(--app-text, #334155);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   text-align: left;
   cursor: pointer;
   background: transparent;
@@ -575,13 +576,14 @@
 .agent-home-palette-options > button b,
 .agent-home-palette-option b {
   color: var(--app-heading, #0f172a);
-  font-size: 12px;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-palette-options > button small,
 .agent-home-palette-option small {
   color: var(--agent-home-muted);
-  font-size: 10px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-palette-option-heading {
@@ -601,8 +603,8 @@
   color: var(--agent-home-muted);
   background: var(--app-surface-soft, #f8fafc);
   border-radius: 4px;
-  font-size: 10px;
-  font-weight: 400;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
   line-height: 16px;
   white-space: nowrap;
 }
@@ -634,9 +636,9 @@
   padding: 0 5px;
   place-items: center;
   color: var(--app-primary, #3264d6);
-  font-size: 10px;
+  font-size: var(--keeco-font-caption);
   font-style: normal;
-  font-weight: 650;
+  font-weight: var(--keeco-weight-regular);
   font-variant-numeric: tabular-nums;
   background: var(--app-primary-soft, #f3e8ff);
   border-radius: 999px;
@@ -652,20 +654,21 @@
 
 .agent-home-palette-flyout-head strong {
   color: var(--app-heading, #0f172a);
-  font-size: 12px;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-palette-flyout-head span {
   color: var(--agent-home-muted);
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-palette-options h4 {
   margin: 4px 0 0;
   padding: 2px 10px;
   color: var(--agent-home-muted);
-  font-size: 10px;
-  font-weight: 620;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
   letter-spacing: 0.02em;
 }
 
@@ -691,7 +694,7 @@
   margin: 0 0 4px;
   padding: 7px 10px;
   color: #92400e;
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
   line-height: 1.5;
   background: #fffbeb;
   border-radius: 8px;
@@ -724,8 +727,8 @@
   overflow: hidden;
   color: var(--app-primary, #3264d6);
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
@@ -740,7 +743,7 @@
 }
 
 .agent-home-composer-context > button span {
-  font-size: 14px;
+  font-size: var(--keeco-font-body);
   line-height: 1;
 }
 
@@ -753,7 +756,7 @@
   gap: 6px;
   padding: 3px 9px;
   color: var(--app-primary, #3264d6);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   line-height: 18px;
   background: var(--app-primary-soft, #f3e8ff);
   border: 1px solid color-mix(in srgb, var(--app-primary, #3264d6) 18%, transparent);
@@ -772,7 +775,7 @@
 .agent-home-composer-mode-name {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-weight: 600;
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-composer-mode-remove {
@@ -1018,8 +1021,8 @@
 .agent-home-permission-panel > header h3 {
   margin: 0;
   color: var(--app-muted, #64748b);
-  font-size: 13px;
-  font-weight: 520;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-permission-panel > header button {
@@ -1027,7 +1030,7 @@
   padding: 0;
   color: var(--app-muted, #64748b);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   cursor: pointer;
   background: transparent;
   border: 0;
@@ -1076,14 +1079,14 @@
 
 .agent-home-permission-option-copy b {
   color: var(--app-heading, #0f172a);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-permission-option-copy small {
   overflow: hidden;
   color: var(--app-muted, #64748b);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1124,7 +1127,7 @@
 .agent-home-full-access-warning p {
   margin: 0;
   color: var(--app-text, #334155);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   line-height: 1.65;
 }
 
@@ -1188,9 +1191,9 @@
   background: var(--app-primary-soft, #f3e8ff);
 }
 
-.agent-home-circle-action.agent-home-plugin-control,
-.agent-home-circle-action.agent-home-plugin-control:hover:not(:disabled) {
-  color: var(--agent-home-plugin-ink);
+.agent-home-circle-action.agent-home-application-control,
+.agent-home-circle-action.agent-home-application-control:hover:not(:disabled) {
+  color: var(--agent-home-application-ink);
 }
 
 .agent-home-circle-action.agent-home-voice:not(.active),
@@ -1318,7 +1321,7 @@
   gap: 8px;
   min-width: 0;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   border-radius: 999px;
 }
 
@@ -1416,8 +1419,8 @@
 .agent-home-model-menu > button b {
   overflow: hidden;
   color: var(--app-heading, #0f172a);
-  font-size: 13px;
-  font-weight: 610;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1426,7 +1429,7 @@
   max-width: 108px;
   overflow: hidden;
   color: var(--app-muted, #64748b);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1443,7 +1446,7 @@
   margin-top: 3px;
   padding: 7px 8px 3px;
   color: var(--app-muted, #64748b);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   border-top: 1px solid var(--app-border-soft, #e2e8f0);
 }
 
@@ -1485,8 +1488,8 @@
   grid-column: 2;
   margin: 0;
   color: var(--app-heading, #0f172a);
-  font-size: 13px;
-  font-weight: 620;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   text-align: center;
 }
 
@@ -1500,7 +1503,7 @@
   padding: 6px 9px;
   color: var(--app-text, #334155);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   text-align: left;
   cursor: pointer;
   background: transparent;
@@ -1618,14 +1621,14 @@
   margin: 0;
   padding: 28px 10px;
   color: var(--app-muted, #64748b);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   text-align: center;
 }
 
 .agent-home-model-recovery {
   padding: 10px;
   color: var(--app-muted, #64748b);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-model-recovery p {
@@ -1667,7 +1670,7 @@
   gap: 8px;
   padding: 8px 12px;
   color: var(--app-muted, #64748b);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
 }
 
 .agent-home-model-error button {
@@ -1726,13 +1729,13 @@
 
 .agent-home-model-option-copy b {
   color: var(--app-heading, #0f172a);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-model-option-copy small {
   color: var(--app-muted, #64748b);
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-composer-input-stack {
@@ -1756,7 +1759,7 @@
   gap: 10px;
   padding: 0 2px;
   color: var(--agent-home-muted);
-  font-size: 10px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-content-references-summary > span {
@@ -1764,8 +1767,8 @@
   align-items: center;
   gap: 5px;
   color: var(--app-heading, #172033);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-content-references article {
@@ -1824,13 +1827,13 @@
 
 .agent-home-content-reference-location strong {
   color: var(--app-heading, #172033);
-  font-size: 11px;
-  font-weight: 670;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-content-reference-location small {
   color: var(--agent-home-muted);
-  font-size: 10px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-content-reference-location:hover strong {
@@ -1844,8 +1847,8 @@
   height: 24px;
   place-items: center;
   color: var(--agent-home-blue);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--agent-home-blue) 10%, var(--app-surface, #ffffff));
   border: 1px solid color-mix(in srgb, var(--agent-home-blue) 14%, transparent);
@@ -1894,7 +1897,7 @@
   resize: vertical;
   color: var(--app-text, #334155);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
   line-height: 1.45;
   background: var(--app-surface, #ffffff);
   border: 1px solid transparent;
@@ -1914,7 +1917,7 @@
 .agent-home-content-reference-empty {
   padding-left: 32px;
   color: var(--agent-home-muted);
-  font-size: 10px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-message-references {
@@ -1935,13 +1938,13 @@
 
 .agent-home-message-references > header strong {
   color: var(--app-heading, #0f172a);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-message-references > header small {
   color: var(--agent-home-muted);
-  font-size: 10px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-message-references > div {
@@ -1973,18 +1976,18 @@
 .agent-home-message-references button span,
 .agent-home-message-references button small {
   overflow: hidden;
-  font-size: 10px;
+  font-size: var(--keeco-font-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .agent-home-message-references button span {
   color: var(--app-heading, #0f172a);
-  font-weight: 640;
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-message-references button i {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   font-style: normal;
 }
 
@@ -2018,8 +2021,8 @@
   align-items: center;
   padding: 0 8px 4px;
   color: var(--agent-home-muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .agent-home-draft-queue-list {
@@ -2045,7 +2048,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--app-heading, #0f172a);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2311,7 +2314,7 @@
   gap: 10px;
   padding: 10px 12px;
   color: var(--app-text, #334155);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   background: var(--app-surface, #ffffff);
   border: 1px solid var(--app-border-soft, #e2e8f0);
   border-radius: 14px;
@@ -2329,20 +2332,21 @@
 }
 
 .agent-home-voice-hold-copy strong {
+  font-weight: var(--keeco-weight-regular);
   color: var(--agent-home-violet);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
 }
 
 .agent-home-voice-hold-copy small {
   color: var(--app-muted, #64748b);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 
 .agent-home-voice-hold button {
   min-height: 36px;
   padding: 0 14px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   cursor: pointer;
   border-radius: 999px;
   border: 1px solid var(--app-border-soft, #e2e8f0);
@@ -2466,7 +2470,7 @@
   background: transparent;
   color: var(--agent-home-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   cursor: pointer;
 }
 .agent-home-command-selection > span {

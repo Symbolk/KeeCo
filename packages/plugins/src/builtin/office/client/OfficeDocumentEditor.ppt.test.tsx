@@ -61,8 +61,8 @@ it('keeps the previous slide canvas mounted while a newer revision renders', asy
     );
   });
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: '查看文档版本' }).getAttribute('title')).toContain(
-      'v2'
+    expect(screen.getByRole('button', { name: '查看保存记录' }).getAttribute('title')).toContain(
+      '#2'
     )
   );
   expect(screen.getByTestId('ppt-canvas').textContent).toContain('first');

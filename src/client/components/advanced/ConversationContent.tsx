@@ -8,6 +8,7 @@ type ContentKind =
   | 'pinned-message'
   | 'working-file'
   | 'plan'
+  | 'process'
   | 'scroll-hint'
   | 'source-link';
 

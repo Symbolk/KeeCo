@@ -70,17 +70,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sess-new-session-key {
-  margin-left: auto;
-  font-family: inherit;
-  font-size: var(--keeco-font-caption);
-  font-weight: var(--keeco-weight-medium);
-  line-height: 1;
-  color: var(--sess-muted, var(--keeco-color-text-secondary));
-  border: 1px solid var(--sess-border, var(--keeco-color-border));
-  border-radius: var(--keeco-radius-sm);
-  padding: 2px 5px;
-}
 .sess-project-subheading {
   font-size: var(--keeco-font-caption);
   font-weight: 500;
@@ -602,77 +591,6 @@
   }
 }
 
-.sess-project-breadcrumb {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-.sess-project-breadcrumb-link {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 30px;
-  width: auto;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-decoration: none;
-  cursor: pointer;
-}
-.sess-header .sess-project-breadcrumb .sess-project-session-trigger {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 30px;
-  width: auto;
-}
-.sess-project-breadcrumb-link {
-  flex: 0 1 auto;
-  max-width: 40%;
-}
-.sess-project-session-trigger {
-  flex: 0 1 auto;
-  overflow: hidden;
-}
-.sess-project-breadcrumb-link span,
-.sess-project-session-trigger > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sess-project-breadcrumb svg,
-.sess-project-breadcrumb-separator {
-  flex-shrink: 0;
-}
-.sess-project-breadcrumb-separator {
-  color: var(--keeco-color-text-secondary);
-  font-weight: 400;
-}
-.sess-project-breadcrumb-link:hover {
-  color: var(--keeco-color-primary);
-  background: var(--keeco-color-bg-fill);
-}
-.sess-project-session-menu {
-  max-width: min(420px, calc(100vw - 24px));
-  max-height: 360px;
-  overflow: auto;
-}
-.sess-project-session-menu a {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .sess-project-home-section {
   padding: 18px 0;
   border-bottom: 1px solid var(--sess-border, var(--keeco-color-split));
@@ -697,7 +615,7 @@
   width: 100%;
   text-align: left;
 }
-.sess-project-home-material span {
+.sess-project-home-material-title {
   flex: 1;
   min-width: 0;
   overflow: hidden;

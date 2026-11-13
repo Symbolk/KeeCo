@@ -1,10 +1,9 @@
-import { Select } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useState } from 'react';
-import { Button, Popover } from '@keeco/components/basic';
-import { ChevronDown, FileText, Focus, Presentation, Sheet, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useOfficeReferencePreview } from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
+import { Button, IconButton, Popover } from '@keeco/components/basic';
+import { ChevronDown, FileText, Presentation, Sheet, X } from 'lucide-react';
 import type { SessionDocumentReference } from '@keeco/contracts';
-import { isPdfSourceRange } from '@keeco/plugins/builtin/office/client/officeAgentContext';
 import { sameOfficeSelection } from '@keeco/plugins/builtin/office/client/api/office';
 import { type OfficeSelection } from '@keeco/shared/api/types/office';
 
@@ -22,18 +21,6 @@ const selectionNames: Record<string, string> = {
     return interfaceCopy('PDF 选区');
   }
 };
-const intents = {
-  get suggest() {
-    return interfaceCopy('先看建议');
-  },
-  get analyze() {
-    return interfaceCopy('仅分析');
-  },
-  get edit() {
-    return interfaceCopy('直接修改');
-  }
-} as const;
-
 /** Staged document context belongs inside the message composer, beside the
  * request it qualifies. Source and permissions stay available on demand. */
 export function SessionDocumentReferences({
@@ -41,23 +28,34 @@ export function SessionDocumentReferences({
   disabled,
   activeSelection,
   onFocus,
-  onRemove,
-  onIntentChange
+  onRemove
 }: {
   references: SessionDocumentReference[];
   disabled?: boolean;
   activeSelection?: OfficeSelection;
   onFocus: (selection: OfficeSelection) => void;
   onRemove: (reference: SessionDocumentReference) => void;
-  onIntentChange: (
-    reference: SessionDocumentReference,
-    intent: NonNullable<SessionDocumentReference['intent']>
-  ) => void;
 }) {
   useInterfaceLanguage();
   const [expanded, setExpanded] = useState(false);
+  const { request: preview } = useOfficeReferencePreview();
+  const region = useRef<HTMLElement>(null);
+  useEffect(() => {
+    region.current
+      ?.querySelector<HTMLElement>('.office-reference-pulse')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [preview]);
   if (!references.length) return null;
-  const shown = expanded ? references : references.slice(-3);
+  const previewIndex = preview
+    ? references.findIndex((reference) =>
+        sameOfficeSelection(reference.selection, preview.selection)
+      )
+    : -1;
+  const shown = expanded
+    ? references
+    : previewIndex >= 0 && previewIndex < references.length - 3
+      ? [references[previewIndex]!, ...references.slice(-2)]
+      : references.slice(-3);
   const groupNotes = [
     ...new Map(
       references.flatMap((reference) =>
@@ -68,7 +66,11 @@ export function SessionDocumentReferences({
     ).values()
   ];
   return (
-    <section className="sess-document-references" aria-label={interfaceCopy('引用的文档范围')}>
+    <section
+      ref={region}
+      className="sess-document-references"
+      aria-label={interfaceCopy('引用的文档范围')}
+    >
       {references.length > 1 ? (
         <div className="sess-document-reference-summary">
           <span>
@@ -115,11 +117,9 @@ export function SessionDocumentReferences({
                 ? Presentation
                 : FileText;
           const active = activeSelection && sameOfficeSelection(selection, activeSelection);
-          const sourceOnly = isPdfSourceRange(selection);
-          const intent = sourceOnly ? 'analyze' : (reference.intent ?? 'suggest');
           return (
             <div
-              className={`sess-document-reference-row${active ? ' is-active' : ''}`}
+              className={`sess-document-reference-row${active ? ' is-active' : ''}${preview && sameOfficeSelection(selection, preview.selection) ? ' office-reference-pulse' : ''}`}
               key={JSON.stringify(selection)}
             >
               <Popover
@@ -160,67 +160,15 @@ export function SessionDocumentReferences({
                   <span title={selection.label}>{selection.label || selection.name}</span>
                 )}
               </div>
-              <Popover
-                trigger="click"
-                placement="topRight"
-                content={
-                  <div className="sess-document-reference-options">
-                    <strong>{selection.name}</strong>
-                    <span>{selection.label}</span>
-                    <label>
-                      {interfaceCopy('处理方式')}
-                      <Select
-                        aria-label={interfaceCopy('处理方式 {{v0}}', { v0: selection.label })}
-                        value={intent}
-                        disabled={disabled || sourceOnly}
-                        onChange={(value) => onIntentChange(reference, value)}
-                        options={
-                          sourceOnly
-                            ? [{ value: 'analyze', label: interfaceCopy('仅分析') }]
-                            : [
-                                { value: 'suggest', label: interfaceCopy('先看建议') },
-                                { value: 'analyze', label: interfaceCopy('仅分析') },
-                                { value: 'edit', label: interfaceCopy('直接修改并保存') }
-                              ]
-                        }
-                      />
-                    </label>
-                    <small>
-                      {intent === 'edit'
-                        ? interfaceCopy('发送后，AI 可直接修改此范围并保存。')
-                        : intent === 'analyze'
-                          ? interfaceCopy('AI 仅分析引用内容，不修改文档。')
-                          : interfaceCopy('AI 生成修改建议，由你核对后应用。')}
-                    </small>
-                    <Button type="text" htmlType="button" onClick={() => onFocus(selection)}>
-                      <Focus size={14} aria-hidden />
-                      {interfaceCopy('定位原文')}
-                    </Button>
-                  </div>
-                }
-              >
-                <Button
-                  type="text"
-                  htmlType="button"
-                  className="sess-document-reference-mode"
-                  aria-label={interfaceCopy('引用设置 {{v0}}', { v0: selection.label })}
-                  title={interfaceCopy('引用设置')}
-                  disabled={disabled}
-                >
-                  {intents[intent]}
-                  <ChevronDown size={11} aria-hidden />
-                </Button>
-              </Popover>
-              <Button
+              <IconButton
                 type="text"
                 htmlType="button"
                 className="sess-document-reference-remove"
-                aria-label={interfaceCopy('移除文档引用 {{v0}}', { v0: selection.label })}
+                label={interfaceCopy('移除文档引用 {{v0}}', { v0: selection.label })}
+                icon={<X size={16} aria-hidden />}
                 disabled={disabled}
                 onClick={() => onRemove(reference)}
-              >
-                <X size={13} aria-hidden />
-              </Button>
+              />
             </div>
           );
         })}

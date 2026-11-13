@@ -35,7 +35,7 @@ export function CompactAutomationPanel({
   );
   const selected = items.find((item) => item.id === selectedId);
   const href = selected
-    ? `/automations/edit?id=${encodeURIComponent(selected.id)}`
+    ? `/automations/${encodeURIComponent(selected.id)}`
     : automationSectionHref(section);
   useEffect(() => onLocationChange(href), [href, onLocationChange]);
   const query = section === 'runs' ? runs : tasks;
@@ -58,7 +58,7 @@ export function CompactAutomationPanel({
               : interfaceCopy('{{v0}} 个任务', { v0: items.length })}
           </span>
           <Link to={selected ? href : '/automations/new'}>
-            {selected ? interfaceCopy('编辑任务') : interfaceCopy('新建任务')}
+            {selected ? interfaceCopy('查看任务') : interfaceCopy('新建任务')}
           </Link>
         </>
       }

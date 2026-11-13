@@ -86,3 +86,21 @@ describe('read recovery during service restart', () => {
     }
   );
 });
+
+it.each(['project_unavailable', 'project_workspace_unavailable'])(
+  'returns %s immediately with its original body',
+  async (code) => {
+    const body = { error: { code, message: '项目执行环境尚未配置。' } };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(body), {
+        status: 503,
+        headers: { 'content-type': 'application/json; charset=utf-8' }
+      })
+    );
+    const response = await fetchReadWithRecovery('/api/v1/projects/p/workspace', { method: 'GET' });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual(body);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  }
+);

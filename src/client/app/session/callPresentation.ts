@@ -439,9 +439,9 @@ const activityLabels: Record<SessionActivity['action'], [string, string]> = {
 };
 // Localize known authoring display metadata, including persisted older events.
 // Protocol identities and raw receipts remain unchanged.
-function toolProviderName(source: unknown, language: string): string {
+function toolProviderName(source: unknown, language: string, application = false): string {
   const display = { provider: localizedAssetField(source, 'provider', language).trim() };
-  if (language.startsWith('en')) return display.provider;
+  if (application || language.startsWith('en')) return display.provider;
   const providers: Record<string, string> = {
     'Agent Creator': interfaceCopy('创建智能体', {}, language),
     'Skill Creator': interfaceCopy('创建技能', {}, language),
@@ -461,14 +461,16 @@ function toolDisplayLabel(
     provider: import('@keeco/contracts').AssetText;
     operation: import('@keeco/contracts').AssetText;
   },
-  language: string
+  language: string,
+  application = false
 ): string {
   const display = {
     ...source,
     provider: localizedAssetField(source, 'provider', language),
     operation: localizedAssetField(source, 'operation', language)
   };
-  const localized = localizedAsset(source, language).name;
+  const localized = readableToolName(localizedAsset(source, language).name, language);
+  if (application) return `${display.provider} · ${display.operation}`;
   if (localized) {
     const provider = toolProviderName(source, language);
     if (!provider || localized === provider || localized.startsWith(`${provider} · `))
@@ -548,7 +550,7 @@ export function presentCall(value: unknown, language = i18n.language) {
       : activity
         ? activity.action === 'tool'
           ? toolDisplay
-            ? toolDisplayLabel(toolDisplay, language)
+            ? toolDisplayLabel(toolDisplay, language, identity.startsWith('app.'))
             : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
               readableToolName(localizedAssetField(activity, 'name', language), language) ??
               humanTitle ??
@@ -559,12 +561,13 @@ export function presentCall(value: unknown, language = i18n.language) {
           : preparingSkill
             ? interfaceCopy('准备操作指南', {}, language)
             : toolDisplay
-              ? toolDisplayLabel(toolDisplay, language)
+              ? toolDisplayLabel(toolDisplay, language, identity.startsWith('app.'))
               : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
                 humanTitle ??
                 fallbackToolLabel(tool, language)));
-  const category =
-    identity === 'model.generate'
+  const category = ['agent.capabilities', 'capabilities.search'].includes(identity)
+    ? 'discovery'
+    : identity === 'model.generate'
       ? 'model'
       : skillRevisionRead
         ? 'read'
@@ -578,7 +581,13 @@ export function presentCall(value: unknown, language = i18n.language) {
                 ? 'model'
                 : identity.startsWith('memory.')
                   ? 'memory'
-                  : ['web.search', 'knowledge.retrieve', 'files.scan'].includes(identity)
+                  : [
+                        'web.search',
+                        'knowledge.retrieve',
+                        'files.scan',
+                        'agent.capabilities',
+                        'capabilities.search'
+                      ].includes(identity)
                     ? 'search'
                     : identity === 'web.fetch'
                       ? 'web'
@@ -856,7 +865,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     label,
     provider:
       toolDisplay && identity !== 'model.generate'
-        ? toolProviderName(toolDisplay, language)
+        ? toolProviderName(toolDisplay, language, identity.startsWith('app.'))
         : undefined,
     category,
     activity,
@@ -880,9 +889,7 @@ export function presentCall(value: unknown, language = i18n.language) {
               ? undefined
               : activity.target,
             // Search text is an argument, never the catalog name of a tool.
-            activity.query && !['capabilities.search', 'agent.capabilities'].includes(identity)
-              ? `“${activity.query}”`
-              : undefined
+            activity.query ? `“${activity.query}”` : undefined
           ]
             .filter(Boolean)
             .join(' · ')

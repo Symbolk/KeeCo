@@ -660,7 +660,42 @@ export const configSchema = z.strictObject({
           z.strictObject({
             id: z.string().trim().min(1).max(200),
             entry: z.string().min(1).max(1024).refine(isAbsolute, 'absolute executable required'),
-            args: z.array(z.string().min(1).max(1024)).max(64).default([])
+            args: z.array(z.string().min(1).max(1024)).max(64).default([]),
+            /** Local operator registration, never supplied by an app manifest or tool input. */
+            hostAdapter: z
+              .strictObject({
+                entry: z.string().min(1).max(1024).refine(isAbsolute, 'absolute adapter required'),
+                sha256: z.string().regex(/^[a-f0-9]{64}$/),
+                configuration: z
+                  .record(z.string().min(1).max(128), z.string().max(4096))
+                  .default({}),
+                resources: z.enum(['browser', 'host']).default('browser'),
+                timeoutMs: z.number().int().min(1000).max(600000).default(35000),
+                capabilities: z
+                  .array(
+                    z.enum([
+                      'model.chat',
+                      'network.request',
+                      'artifacts.write',
+                      'projects.source',
+                      'ids.allocate',
+                      'applications.validate',
+                      'applications.install',
+                      'progress.report',
+                      'artifacts.deliver',
+                      'artifacts.context',
+                      'artifacts.read',
+                      'speech.synthesize'
+                    ])
+                  )
+                  .max(12)
+                  .default([]),
+                networkHosts: z
+                  .array(z.string().regex(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/))
+                  .max(64)
+                  .default([])
+              })
+              .optional()
           })
         )
         .max(64)

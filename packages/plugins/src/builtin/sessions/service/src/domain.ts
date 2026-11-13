@@ -317,6 +317,7 @@ export const INPUT_EVIDENCE_STATUSES: readonly SessionInputStatus[] = [
 // ---- Error taxonomy ------------------------------------------------------------------------
 
 export type SessionErrorCode =
+  | 'event_identity_conflict'
   | 'session_not_found'
   | 'session_not_writable'
   | 'session_not_readable'

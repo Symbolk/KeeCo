@@ -24,6 +24,7 @@ const CHANNELS = Object.freeze({
   getCompanion: 'keeco-host:get-companion',
   controlCompanion: 'keeco-host:control-companion',
   showCompanionMenu: 'keeco-host:show-companion-menu',
+  setCompanionHitRegions: 'keeco-host:set-companion-hit-regions',
   companionChanged: 'keeco-host:companion-changed',
   getLanguage: 'keeco-host:get-language',
   setLanguage: 'keeco-host:set-language',
@@ -60,6 +61,7 @@ const api = {
   getCompanion: () => ipcRenderer.invoke(CHANNELS.getCompanion),
   controlCompanion: (command) => ipcRenderer.invoke(CHANNELS.controlCompanion, command),
   showCompanionMenu: () => ipcRenderer.invoke(CHANNELS.showCompanionMenu),
+  setCompanionHitRegions: (regions) => ipcRenderer.invoke(CHANNELS.setCompanionHitRegions, regions),
   onCompanion: (listener) => {
     if (typeof listener !== 'function') return () => {};
     const wrapped = (_event, state) => listener(state);

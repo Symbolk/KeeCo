@@ -8,6 +8,7 @@ export default tseslint.config(
       'scripts/public-projection/overrides/**',
       '**/dist/**',
       'vendor/**',
+      'packages/dsh-conversation-core/src/**', // Generated pinned upstream runtime.
       // Generated Capacitor assets are rebuilt from the checked shared UI.
       'apps/mobile/dist-ui/**',
       'apps/mobile/dist-trusted/**',

@@ -12,6 +12,7 @@
  * explicit ports — nothing here invents them.
  */
 
+import { browserViewportSchema, type BrowserViewport } from '@keeco/interaction-contracts';
 import { newEntityId } from '@keeco/ids';
 import { negotiateView, type StateFacts, type ViewFacts } from '@keeco/interaction-client';
 import type {
@@ -32,12 +33,14 @@ import type {
 import { RESOURCE_ACTIVE_SET } from '@keeco/interaction-runtime';
 import type { ViewGateway } from './gateway.js';
 import type { ControlChannel } from './control.js';
+import { HANDOFF_PENDING_STATES } from './control.js';
 
 /** Typed refusals the API layer maps onto honest status codes (A28). */
 export type ClientPortErrorCode =
   | 'resource_not_found'
   | 'already_human_controlled'
   | 'not_controller'
+  | 'handoff_pending'
   | 'observer_missing'
   | 'view_not_negotiable'
   | 'observation_stale'
@@ -60,6 +63,7 @@ export class ClientPortError extends Error {
 /** Ports the composition requires for facts outside the ledger. */
 export interface ClientPortContext {
   closeResource?(resourceId: string): Promise<{ confirmed: boolean; leftovers: string[] }>;
+  resizeViewport?(resourceId: string, viewport: BrowserViewport): Promise<void>;
   navigate?(resourceId: string, url: string): Promise<void>;
   pageInfo?(
     resourceId: string
@@ -133,7 +137,13 @@ export interface ClientPortContext {
 
 const DEFAULT_CONTROLLER_TTL_MS = 300_000;
 const DEFAULT_TICKET_TTL_MS = 60_000;
-const IN_FLIGHT_STATES = ['accepted', 'dispatched', 'executing', 'awaiting_verification'] as const;
+const IN_FLIGHT_STATES = [
+  'accepted',
+  'dispatched',
+  'executing',
+  'awaiting_verification',
+  'unknown'
+] as const;
 const EVENT_WINDOW = 100;
 
 export interface ClientPortServiceDeps {
@@ -156,11 +166,13 @@ export class ClientPortService implements ClientPort {
   /** Full wire facts (state plus fence/cursor/revision for resync detection). */
   async stateFacts(resourceId: string): Promise<StateFacts> {
     const { resource, lease } = await this.resourceAndLease(resourceId);
-    const inFlight = await this.inFlightOperations(resourceId);
+    const inFlight = await this.inFlightOperations(resourceId, lease?.mode === 'human');
     const controlMode = lease ? lease.mode : 'agent';
     const waitingOn =
       controlMode === 'human'
-        ? 'human_input'
+        ? inFlight.length > 0
+          ? 'agent_step'
+          : 'human_input'
         : controlMode === 'agent' && inFlight.length > 0
           ? 'agent_step'
           : 'nothing';
@@ -192,7 +204,7 @@ export class ClientPortService implements ClientPort {
 
   async state(resourceId: string): Promise<ClientState> {
     const { resource, lease } = await this.resourceAndLease(resourceId);
-    const inFlight = await this.inFlightOperations(resourceId);
+    const inFlight = await this.inFlightOperations(resourceId, lease?.mode === 'human');
     const controlMode = lease ? lease.mode : 'agent';
     return {
       resourceId,
@@ -204,7 +216,9 @@ export class ClientPortService implements ClientPort {
       currentTarget: null,
       waitingOn:
         controlMode === 'human'
-          ? 'human_input'
+          ? inFlight.length > 0
+            ? 'agent_step'
+            : 'human_input'
           : controlMode === 'agent' && inFlight.length > 0
             ? 'agent_step'
             : 'nothing',
@@ -434,10 +448,9 @@ export class ClientPortService implements ClientPort {
         reason: taken.reason
       });
     }
-    const inFlightUnknown = await this.inFlightOperations(resourceId);
-    // The takeover itself does not move the fence (WP03: only revoke does —
-    // replacing an agent lease does not kill observations), but a takeover
-    // that REPLACED a controller lease did; report the live fence either way.
+    const inFlightUnknown = await this.inFlightOperations(resourceId, true);
+    // Revoking the interrupted lease moves the fence. Viewers must negotiate
+    // a fresh ticket even though the resource and its browser remain alive.
     const refreshed = await this.deps.store.getResource(resourceId);
     if (refreshed) this.deps.context.onFenceMoved?.(resourceId, Number(refreshed.fence));
     return {
@@ -453,6 +466,8 @@ export class ClientPortService implements ClientPort {
       throw new ClientPortError('not_controller', 'no controller lease to hand back');
     if (lease.holder.subjectId !== this.deps.subjectId)
       throw new ClientPortError('not_controller', 'controller lease held by another account');
+    if ((await this.inFlightOperations(resourceId, true)).length)
+      throw new ClientPortError('handoff_pending', '先前操作尚未结束，请稍后再交还控制权。');
     const observe = this.deps.context.observeFresh;
     if (!observe)
       throw new ClientPortError(
@@ -499,7 +514,15 @@ export class ClientPortService implements ClientPort {
     // Owner scoping first (A11): stop is the owner's kill switch — nobody
     // else's. (The agent-side tool close additionally queues behind an
     // active human controller; this face is the owner's, always available.)
-    await this.resourceAndLease(resourceId);
+    const { resource } = await this.resourceAndLease(resourceId);
+    if (resource.status === 'closed') {
+      const pending = await this.inFlightOperations(resourceId);
+      return {
+        stopped: true,
+        stopConfirmed: pending.length === 0,
+        leftovers: pending.map((operation) => operation.id)
+      };
+    }
     // Resource-scoped tombstone: bumps the fence in the same transaction and
     // kills every lease at or below it (§9.4) — new work needs a fresh epoch.
     await this.deps.store.writeTombstone({
@@ -701,6 +724,8 @@ export class ClientPortService implements ClientPort {
   private async requireController(resourceId: string, tokenRef: string) {
     await this.resourceAndLease(resourceId);
     const authorized = await this.deps.control.authorize(tokenRef);
+    if ('refused' in authorized && authorized.refused.code === 'handoff_pending')
+      throw new ClientPortError('handoff_pending', authorized.refused.message);
     if (
       'refused' in authorized ||
       authorized.token.subjectId !== this.deps.subjectId ||
@@ -739,6 +764,20 @@ export class ClientPortService implements ClientPort {
     const info = await this.deps.context.pageInfo(resourceId);
     await check();
     return info;
+  }
+
+  async resizeViewport(resourceId: string, viewport: BrowserViewport, controllerToken: string) {
+    const requested = browserViewportSchema.parse(viewport);
+    const token = await this.requireController(resourceId, controllerToken);
+    const { resource } = await this.resourceAndLease(resourceId);
+    if (resource.kind !== 'browser' || !this.deps.context.resizeViewport)
+      throw new ClientPortError('not_implemented', '此浏览器暂不支持调整窗口大小。');
+    await this.requireController(resourceId, controllerToken);
+    await this.deps.context.resizeViewport(resourceId, requested);
+    const current = await this.requireController(resourceId, controllerToken);
+    if (current.fence !== token.fence)
+      throw new ClientPortError('not_controller', '调整窗口期间控制权已改变。');
+    return { resized: true };
   }
 
   async navigate(resourceId: string, url: string, controllerToken: string) {
@@ -819,10 +858,13 @@ export class ClientPortService implements ClientPort {
     return { resource, lease };
   }
 
-  private async inFlightOperations(resourceId: string): Promise<OperationRecord[]> {
+  private async inFlightOperations(
+    resourceId: string,
+    executingOnly = false
+  ): Promise<OperationRecord[]> {
     return this.deps.store.listOperations({
       resourceId,
-      states: IN_FLIGHT_STATES,
+      states: executingOnly ? HANDOFF_PENDING_STATES : IN_FLIGHT_STATES,
       limit: 64
     });
   }

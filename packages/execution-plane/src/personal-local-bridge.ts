@@ -301,7 +301,11 @@ export function createPersonalLocalBridgedRunRouter(
             readonly sourceTrust?: 'hub' | 'external';
           }[]
         | null = null;
-      if (pinnedSkills.length > 0 || run.binding?.agent) {
+      if (
+        pinnedSkills.length > 0 ||
+        run.binding?.applicationInstructions?.length ||
+        run.binding?.agent
+      ) {
         if (!options.instructions || !run.binding) {
           await refuse(runId, 'Skill instruction authority unavailable; run refused (fail closed)');
           return 'unrouted';

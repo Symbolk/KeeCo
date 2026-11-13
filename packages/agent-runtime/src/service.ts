@@ -876,6 +876,7 @@ export class AgentRunService {
         ...(context.includeConnectionTools === undefined
           ? {}
           : { includeConnectionTools: context.includeConnectionTools }),
+        ...(context.applications ? { applications: context.applications } : {}),
         ...(context.plugins ? { plugins: context.plugins } : {}),
         ...(context.connectors?.length ? { connectors: context.connectors } : {}),
         ...(context.skills?.length ? { skills: context.skills } : {}),
@@ -1611,7 +1612,7 @@ export class AgentRunService {
     // (zero model requests), and the assembled documents ride the call
     // input so restarts replay the same verified content.
     let skills: readonly AgentSkillInstruction[] = [];
-    if (binding && binding.skills.length > 0) {
+    if (binding && (binding.skills.length > 0 || binding.applicationInstructions?.length)) {
       if (!this.instructions) {
         this.observe({
           layer: 'L2',

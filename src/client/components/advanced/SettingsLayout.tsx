@@ -32,6 +32,7 @@ export function SettingsLayout({
   navigationLabel,
   toolbarRef,
   workspace = false,
+  hideHeading = false,
   mobileDirectory = false,
   children
 }: {
@@ -43,6 +44,7 @@ export function SettingsLayout({
   navigationLabel: string;
   toolbarRef: (element: HTMLDivElement | null) => void;
   workspace?: boolean;
+  hideHeading?: boolean;
   mobileDirectory?: boolean;
   children: ReactNode;
 }) {
@@ -119,7 +121,7 @@ export function SettingsLayout({
           <div className="settings-layout-panel-inner">
             <PageHeader
               className="settings-layout-heading"
-              title={!(compact && mobileDirectory) && (active?.label ?? title)}
+              title={!hideHeading && !(compact && mobileDirectory) && (active?.label ?? title)}
               actions={<div className="settings-layout-toolbar" ref={toolbarRef} />}
             />
             <div className="settings-layout-content">{children}</div>

@@ -1,3 +1,4 @@
+import { readSqliteRuntimeEvents } from './sqlite-runtime-events.js';
 import { authorizeMeetingResearch } from '@keeco/agent-runtime';
 /**
  * SQLite RunLedgerPort over the personal-local owner file (T09; the SQLite
@@ -979,25 +980,15 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
   ): Promise<readonly CallCorrelationRecord[]> {
     // `= ANY('{}')` in PG matches nothing; an empty ask here must too.
     if (callIds && callIds.length === 0) return [];
-    const rows = callIds?.length
-      ? (
-          await this.database.query(
-            `SELECT run_id, call_id, attempt_id, runtime_call_id, provider_or_tool, kind,
-                    dispatch_state, writer_fence, intent_recorded_at, receipt_recorded_at, receipt, intent
-             FROM agent_call_correlations WHERE run_id = ?
-               AND call_id IN (${callIds.map(() => '?').join(',')}) ORDER BY intent_recorded_at`,
-            [runId, ...callIds]
-          )
-        ).rows
-      : (
-          await this.database.query(
-            `SELECT run_id, call_id, attempt_id, runtime_call_id, provider_or_tool, kind,
-                    dispatch_state, writer_fence, intent_recorded_at, receipt_recorded_at, receipt, intent
-             FROM agent_call_correlations WHERE run_id = ? ORDER BY intent_recorded_at`,
-            [runId]
-          )
-        ).rows;
-    return rows.map((row) => this.toRecord(row as unknown as CorrelationRow));
+    const rows = (
+      await this.database.query(
+        `SELECT call_id FROM agent_call_correlations WHERE run_id = ?
+       ${callIds?.length ? `AND call_id IN (${callIds.map(() => '?').join(',')})` : ''}
+       ORDER BY intent_recorded_at, call_id`,
+        [runId, ...(callIds ?? [])]
+      )
+    ).rows;
+    return this.loadCorrelationsBatch(rows.map((row) => ({ runId, callId: String(row.call_id) })));
   }
 
   async loadCorrelationsBatch(
@@ -1007,21 +998,38 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       ...new Map(calls.map((call) => [JSON.stringify([call.runId, call.callId]), call])).values()
     ];
     const records: CallCorrelationRecord[] = [];
-    for (let offset = 0; offset < unique.length; offset += 256) {
-      const batch = unique.slice(offset, offset + 256);
-      // Row-values IN replaces PG's unnest join.
-      const values = batch.map(() => '(?, ?)').join(',');
-      const rows = (
-        await this.database.query(
-          `SELECT run_id, call_id, attempt_id, runtime_call_id, provider_or_tool, kind,
+    const readBatch = async (
+      batch: readonly { runId: string; callId: string }[]
+    ): Promise<void> => {
+      if (!batch.length) return;
+      try {
+        const values = batch.map(() => '(?, ?)').join(',');
+        const rows = (
+          await this.database.query(
+            `SELECT run_id, call_id, attempt_id, runtime_call_id, provider_or_tool, kind,
                   dispatch_state, writer_fence, intent_recorded_at, receipt_recorded_at, receipt, intent
-           FROM agent_call_correlations
-           WHERE (run_id, call_id) IN (VALUES ${values})`,
-          batch.flatMap((call) => [call.runId, call.callId])
+           FROM agent_call_correlations WHERE (run_id, call_id) IN (VALUES ${values})`,
+            batch.flatMap((call) => [call.runId, call.callId])
+          )
+        ).rows;
+        records.push(...rows.map((row) => this.toRecord(row as unknown as CorrelationRow)));
+      } catch (error) {
+        // Long writing Runs retain multiple full model inputs. Split the finite
+        // requested set, without relaxing the owner's per-result byte bound.
+        // A single oversized record remains an actionable storage failure.
+        if (
+          !(error instanceof Error) ||
+          error.message !== 'sqlite_result_limit' ||
+          batch.length === 1
         )
-      ).rows;
-      records.push(...rows.map((row) => this.toRecord(row as unknown as CorrelationRow)));
-    }
+          throw error;
+        const middle = Math.floor(batch.length / 2);
+        await readBatch(batch.slice(0, middle));
+        await readBatch(batch.slice(middle));
+      }
+    };
+    for (let offset = 0; offset < unique.length; offset += 64)
+      await readBatch(unique.slice(offset, offset + 64));
     records.sort((a, b) =>
       a.runId < b.runId
         ? -1
@@ -1729,12 +1737,17 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
           cause: 'released'
         });
       }
-      const events = (
-        await this.database.query(
-          'SELECT event FROM runtime_session_events WHERE session_id = ? ORDER BY seq',
-          [input.runtimeSessionId]
-        )
-      ).rows as unknown as { event: string }[];
+      const count = (
+        await this.database.query('SELECT event_count FROM runtime_sessions WHERE id=?', [
+          input.runtimeSessionId
+        ])
+      ).rows[0];
+      const events = await readSqliteRuntimeEvents(
+        this.database,
+        input.runtimeSessionId,
+        0,
+        Number(count?.['event_count'] ?? 0)
+      );
       const completedAt = foldInputProcessing(
         events.map(
           (row) => JSON.parse(row.event) as import('@keeco/harness/runtime/session').SessionEvent
@@ -1872,7 +1885,11 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
          LIMIT 1`,
         [runId]
       );
-      if (pendingInputs.rows.length && !abandoning)
+      // A fenced controller failure ends an unsuccessful attempt, not the
+      // user's input. Preserve its unprocessed record for explicit recovery.
+      // Unknown/in-flight effects above still block this path.
+      const failedAttempt = fallback.forceFailure === true && fallback.writerFence !== undefined;
+      if (pendingInputs.rows.length && !abandoning && !failedAttempt)
         return {
           settled: false,
           outcome: 'failed',

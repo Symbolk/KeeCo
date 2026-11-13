@@ -10,6 +10,86 @@ const file = (key: string): SessionTab => ({
   projectId: 'project',
   path: key
 });
+it('keeps a guide when opening elsewhere, switching tabs and restoring a closed tab', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('guide-navigation'));
+  act(() => result.current.open(file('a')));
+  act(() => result.current.newTab());
+  const guide = result.current.active!;
+  act(() => result.current.open(file('a')));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', guide]);
+  act(() => result.current.open(file('b')));
+  act(() => result.current.close('b'));
+  act(() => result.current.restoreClosed(result.current.lastClosed!));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', guide, 'b']);
+  act(() => result.current.select(guide));
+  act(() => result.current.open(file('a'), { replaceTab: result.current.captureTarget(guide) }));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'b']);
+});
+it('retains the display mode while hidden and leaves it only when the last content tab closes', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('retained-mode'));
+  act(() => result.current.open(file('a'), { full: true }));
+  act(() => result.current.hide());
+  expect(result.current.active).toBeNull();
+  expect(result.current.full).toBe(true);
+  act(() => result.current.select(result.current.resumeKey!));
+  expect(result.current.active).toBe('a');
+  expect(result.current.full).toBe(true);
+  act(() => result.current.close('a'));
+  expect(result.current.full).toBe(false);
+});
+
+it('routes a delayed browser open to its originating chooser, not the currently selected guide', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('delayed-navigation'));
+  act(() => result.current.openTool('browser'));
+  const browser = result.current.active!;
+  const replaceTab = result.current.captureTarget(browser);
+  act(() => result.current.newTab());
+  const guide = result.current.active!;
+  act(() => result.current.open(file('resource'), { replaceTab }));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['resource', guide]);
+  expect(result.current.active).toBe('resource');
+});
+
+it('rejects a completion from a closed occurrence even when the same chooser has been reopened', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('closed-occurrence'));
+  act(() => result.current.openTool('browser'));
+  const browser = result.current.active!;
+  const replaceTab = result.current.captureTarget(browser);
+  act(() => result.current.close(browser));
+  act(() => result.current.restoreClosed(result.current.lastClosed!));
+  expect(result.current.isTargetCurrent(replaceTab)).toBe(false);
+  act(() => result.current.open(file('stale-result'), { replaceTab }));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([browser]);
+  expect(result.current.active).toBe(browser);
+});
+
+it('keeps the sole guide, collapses after closing the last content page, then opens a fresh guide', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('last-tab'));
+  act(() => result.current.newTab());
+  const guide = result.current.active!;
+  act(() => result.current.closeMany([guide]));
+  expect(result.current.active).toBe(guide);
+  act(() =>
+    result.current.openTool('browser', { replaceTab: result.current.captureTarget(guide) })
+  );
+  act(() => result.current.close(result.current.active!));
+  expect(result.current.active).toBeNull();
+  expect(result.current.tabs).toEqual([]);
+  act(() => result.current.newTab());
+  expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['start']);
+  expect(result.current.active).not.toBe(guide);
+});
+it('opens independent blank browsers and replaces only their own guide', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('multiple-browsers'));
+  act(() => result.current.openTool('browser'));
+  const first = result.current.active!;
+  act(() => result.current.newTab());
+  const guide = result.current.captureTarget(result.current.active!);
+  act(() => result.current.openTool('browser', { replaceTab: guide }));
+  expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['browser', 'browser']);
+  expect(result.current.active).not.toBe(first);
+  expect(result.current.tabs[0]!.key).toBe(first);
+});
 it('attaches task artifacts without stealing browser focus or reopening a deliberately closed tab', () => {
   const { result } = renderHook(() => useWorkspaceTabs('business-attach'));
   act(() =>
@@ -33,13 +113,13 @@ it('replaces only an approved preview and preserves pinned or edited files', () 
   const preview = (key: string): SessionTab => ({ ...file(key), preview: true }) as SessionTab;
   const { result } = renderHook(() => useWorkspaceTabs('preview'));
   act(() => result.current.open(preview('a')));
-  act(() => result.current.open(preview('b'), undefined, 'a'));
+  act(() => result.current.open(preview('b'), { replacePreviewKey: 'a' }));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b']);
   act(() => result.current.pin('b'));
   // A replacement authorized before typing cannot discard the newly pinned tab.
-  act(() => result.current.open(preview('c'), undefined, 'b'));
+  act(() => result.current.open(preview('c'), { replacePreviewKey: 'b' }));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'c']);
-  act(() => result.current.open(preview('b'), undefined, 'c'));
+  act(() => result.current.open(preview('b'), { replacePreviewKey: 'c' }));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'c']);
   expect(result.current.tabs[0]).toMatchObject({ preview: false });
   // A still-loading or recovered editor cannot be replaced; retain its tab.
@@ -172,7 +252,7 @@ it('keeps live layout through first-send admission when browser storage is unava
     { initialProps: { scope: 'new' } as { scope: string; continuation?: EditorScopeContinuation } }
   );
   act(() => {
-    result.current.open(file('draft'), true);
+    result.current.open(file('draft'), { full: true });
     result.current.setRatio(0.68);
   });
   rerender({ scope: 'session', continuation: marker });
@@ -191,7 +271,7 @@ it('keeps live layout through first-send admission when browser storage is unava
 
 it('reuses an empty chooser, replaces it in place, and keeps full view through new and open', () => {
   const { result } = renderHook(() => useWorkspaceTabs('chooser'));
-  act(() => result.current.open(file('a'), true));
+  act(() => result.current.open(file('a'), { full: true }));
   act(() => {
     result.current.newTab();
     result.current.newTab();
@@ -200,12 +280,16 @@ it('reuses an empty chooser, replaces it in place, and keeps full view through n
   expect(result.current.full).toBe(true);
   const start = result.current.active!;
   act(() => result.current.reorder(start, 'a'));
-  act(() => result.current.open(file('b')));
+  act(() => result.current.open(file('b'), { replaceTab: result.current.captureTarget(start) }));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'a']);
   expect(result.current.full).toBe(true);
   expect(result.current.lastClosed).toBeUndefined();
   act(() => result.current.newTab());
-  act(() => result.current.open(file('a')));
+  act(() =>
+    result.current.open(file('a'), {
+      replaceTab: result.current.captureTarget(result.current.active!)
+    })
+  );
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'a']);
   expect(result.current.active).toBe('a');
 });
@@ -263,7 +347,7 @@ it('ignores delayed tab operations after switching sessions, even after returnin
   const stale = result.current;
   rerender({ scope: 'async-new' });
   act(() => {
-    result.current.open(file('shared'), true);
+    result.current.open(file('shared'), { full: true });
     result.current.open(file('second'));
     result.current.setRatio(0.65);
   });
@@ -352,4 +436,42 @@ it('restores a project browser tab and reselects it without duplicating file edi
   expect(restored.result.current.tabs).toEqual([file('main.ts')]);
   restored.unmount();
   localStorage.clear();
+});
+
+it('restores a browser at its previous position with a newly launched resource identity', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('relaunch-browser'));
+  const old: SessionTab = {
+    key: 'interaction:old',
+    kind: 'interaction-resource',
+    resourceId: 'old',
+    resourceKind: 'browser',
+    title: 'Page',
+    url: 'https://example.test/'
+  };
+  act(() => result.current.open(old));
+  act(() => result.current.open(file('next')));
+  act(() => result.current.close(old.key));
+  const entry = result.current.lastClosed!;
+  const replacement: SessionTab = { ...old, key: 'interaction:new', resourceId: 'new' };
+  act(() => result.current.restoreClosed(entry, replacement));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:new', 'next']);
+  expect(result.current.active).toBe('interaction:new');
+  expect(result.current.lastClosed).toBeUndefined();
+});
+
+it('does not offer a terminated terminal as a reopenable tab', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('terminated-terminal'));
+  act(() =>
+    result.current.open({
+      key: 'resource:terminal:one',
+      kind: 'resource',
+      provider: 'terminal',
+      resourceId: 'one',
+      version: 1,
+      title: 'zsh'
+    })
+  );
+  act(() => result.current.close('resource:terminal:one'));
+  expect(result.current.lastClosed).toBeUndefined();
+  expect(result.current.tabs).toEqual([]);
 });

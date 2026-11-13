@@ -1,7 +1,7 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
-import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
-import type { SessionPluginSelection } from '@keeco/contracts';
+import { useSessionApplications } from '../session/applications/useSessionApplications';
+import type { AppSessionSelection } from '@keeco/contracts';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collaborationRuntime';
@@ -74,8 +74,8 @@ export function AgentConversationEntry({
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId
   });
   const [value, setValue] = useState('');
-  const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
-  const sessionPlugins = useSessionPlugins(plugins, setPlugins);
+  const [applications, setApplications] = useState<AppSessionSelection[]>([]);
+  const sessionApplications = useSessionApplications(applications, setApplications);
   const [selectedParticipants, setSelectedParticipants] = useState<ComposerParticipant[]>([]);
   const [entryMode, setEntryMode] = useState<EntryMode>('smart');
   const [entryContext, setEntryContext] = useState<EntryContextOption[]>([]);
@@ -104,7 +104,8 @@ export function AgentConversationEntry({
     });
   }
 
-  function submit() {
+  const [applicationFailure, setApplicationFailure] = useState<string>();
+  async function submit() {
     const files = [...pendingFilesRef.current.values()];
     const prompt = value.trim() || (files.length ? ATTACHMENT_ONLY_MESSAGE : '');
     if (!prompt) return;
@@ -114,6 +115,13 @@ export function AgentConversationEntry({
     }
     if (entryMode === 'explicit' && !entryContext.length && !knowledgeIds.length && !files.length) {
       setContextOpen(true);
+      return;
+    }
+    try {
+      await sessionApplications.validate();
+      setApplicationFailure(undefined);
+    } catch (error) {
+      setApplicationFailure(error instanceof Error ? error.message : '请重新检查所选应用。');
       return;
     }
     const params = new URLSearchParams({ prompt, contextPolicy: entryMode });
@@ -127,7 +135,7 @@ export function AgentConversationEntry({
           files,
           participants: selectedParticipants,
           entryContext: entryMode === 'explicit' ? entryContext : [],
-          sessionPlugins: sessionPlugins.current,
+          sessionApplications: sessionApplications.current,
           sendOnArrival: true
         }
       }
@@ -140,7 +148,12 @@ export function AgentConversationEntry({
         className={className}
         value={value}
         onValueChange={setValue}
-        pluginControl={sessionPlugins.control}
+        applicationControl={sessionApplications.control}
+        alert={
+          applicationFailure
+            ? { message: applicationFailure, onDismiss: () => setApplicationFailure(undefined) }
+            : undefined
+        }
         onSubmit={submit}
         headerActionsAlign="start"
         headerActions={

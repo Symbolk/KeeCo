@@ -758,3 +758,48 @@ describePg('reviewed plan admission', () => {
     expect(await c.admission.accept(request)).toMatchObject({ outcome: 'replay' });
   });
 });
+
+it('keeps transient delivery retry backoff and input identity after recreating the PostgreSQL admission owner', async () => {
+  const c = await ctx();
+  const accepted = await c.admission.accept(acceptInput(await newToken(c)));
+  if (accepted.outcome !== 'accepted') throw new Error('acceptance required');
+  let time = Date.now();
+  for (let attempt = 1; attempt <= 7; attempt++) {
+    expect(
+      await c.admission.requeueIfUnclaimed(
+        scope,
+        accepted.sessionId,
+        accepted.inputId,
+        new Date(time),
+        'delivery_unavailable'
+      )
+    ).toBe(true);
+    if (attempt === 5) c.admission = new PgSessionAdmission(c.pool);
+    const delay = Math.min(60000, 1000 * 2 ** (attempt - 1));
+    expect(
+      await c.admission.claimNextQueued(
+        scope,
+        accepted.sessionId,
+        'next',
+        'resume',
+        new Date(time + delay - 1)
+      )
+    ).toBeNull();
+    expect(
+      (
+        await c.admission.claimNextQueued(
+          scope,
+          accepted.sessionId,
+          'next',
+          'resume',
+          new Date(time + delay)
+        )
+      )?.input.id
+    ).toBe(accepted.inputId);
+    time += delay;
+  }
+  expect(await c.admission.getInput(scope, accepted.sessionId, accepted.inputId)).toMatchObject({
+    status: 'attached',
+    blockedReason: 'delivery_attempt_7:delivery_unavailable'
+  });
+});

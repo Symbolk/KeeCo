@@ -2,13 +2,82 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { exerciseRetiredRetryGc, retiredGcSchedules } from './helpers/artifact-retired-retry-gc.js';
+
+it.each(['artifact', 'deployment'] as const)(
+  '%s coordination serializes one authority without blocking an independent schema',
+  async (namespace) => {
+    const config = await loadConfig('.local/test-database.yaml');
+    if (!config.database) throw new Error('isolated PostgreSQL required');
+    const schema = `artifact_lock_${randomBytes(6).toString('hex')}`;
+    const database = boundedTestDatabase({ ...config.database, maxConnections: 1 }, schema);
+    const owner = createPool(database, () => {});
+    const peer = createPool(database, () => {});
+    const other = createPool(boundedTestDatabase(database, `${schema}_other`), () => {});
+    let release!: () => void;
+    let entered!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let first: Promise<unknown> | undefined, second: Promise<unknown> | undefined;
+    try {
+      await owner.query(`CREATE SCHEMA "${schema}"`);
+      await other.query(`CREATE SCHEMA "${schema}_other"`);
+      const pid = (await peer.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      first = new PgArtifactMetaStore(owner).coordinate(
+        'shared-key',
+        async () => {
+          entered();
+          await held;
+        },
+        namespace
+      );
+      await ready;
+      let peerEntered = false;
+      second = new PgArtifactMetaStore(peer).coordinate(
+        'shared-key',
+        async () => {
+          peerEntered = true;
+        },
+        namespace
+      );
+      void second.catch(() => {});
+      await vi.waitFor(async () => {
+        const wait = await other.query('SELECT wait_event FROM pg_stat_activity WHERE pid=$1', [
+          pid
+        ]);
+        expect(wait.rows[0]?.wait_event).toBe('advisory');
+      });
+      await expect(
+        new PgArtifactMetaStore(other).coordinate(
+          'shared-key',
+          async () => 'independent',
+          namespace
+        )
+      ).resolves.toBe('independent');
+      expect(peerEntered).toBe(false);
+      release();
+      await Promise.all([first, second]);
+      expect(peerEntered).toBe(true);
+    } finally {
+      release();
+      await Promise.allSettled([first, second]);
+      await owner.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await other.query(`DROP SCHEMA IF EXISTS "${schema}_other" CASCADE`);
+      await Promise.all([owner.end(), peer.end(), other.end()]);
+    }
+  }
+);
+
 it('persists guarded recovery policy through real PostgreSQL reopen and retains live shared bytes', async () => {
   const config = await loadConfig('.local/test-database.yaml');
   if (!config.database) throw new Error('isolated PostgreSQL required');

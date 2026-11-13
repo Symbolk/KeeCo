@@ -70,7 +70,7 @@ export function ResourceExplorer<T extends string>({
   return (
     <div
       data-presentation={presentation}
-      className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'}${sidebar ? '' : ' without-sidebar'}${settings ? ' settings-resource-explorer' : ''} ${className}`}
+      className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'}${sidebar ? '' : ' without-sidebar'}${settings ? ' settings-resource-explorer' : ''}${materials ? ' materials-resource-explorer' : ''} ${className}`}
     >
       {sidebar && (
         <aside className="resource-sidebar">
@@ -85,7 +85,7 @@ export function ResourceExplorer<T extends string>({
                 title={item.label}
                 aria-label={item.label}
               >
-                <item.icon size={16} aria-hidden="true" />
+                <item.icon size={compact ? 16 : 24} aria-hidden="true" />
                 <span>{item.label}</span>
                 {item.count !== undefined && <small>{item.count}</small>}
               </ControlButton>
@@ -94,7 +94,7 @@ export function ResourceExplorer<T extends string>({
         </aside>
       )}
       <div className="resource-main">
-        {(!settings || actions || path) && (
+        {((!settings && !materials) || actions || path) && (
           <WindowToolbar
             as="header"
             className="resource-toolbar"
@@ -108,7 +108,7 @@ export function ResourceExplorer<T extends string>({
                 className="resource-path"
                 aria-label={interfaceCopy('{{v0}}路径', { v0: title })}
               >
-                {Icon && <Icon size={16} aria-hidden="true" />}
+                {Icon && <Icon size={24} aria-hidden="true" />}
                 <ControlButton
                   htmlType="button"
                   aria-label={(active?.label ?? title) + interfaceCopy('，返回根目录')}
@@ -141,6 +141,9 @@ export function ResourceExplorer<T extends string>({
         ) : inlineScopes && showNavigation ? (
           <Tabs
             className="settings-resource-sections"
+            tabBarStyle={
+              materials ? { marginInline: 'var(--keeco-page-padding)', marginBottom: 0 } : undefined
+            }
             activeKey={section}
             onChange={(value) => onChange(value as T)}
             items={sections.map((item) => ({

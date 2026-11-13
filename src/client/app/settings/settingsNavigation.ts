@@ -1,18 +1,5 @@
-import {
-  UserRound,
-  Bell,
-  Bot,
-  CircleHelp,
-  Download,
-  KeyRound,
-  Link2,
-  Monitor,
-  PanelsTopLeft,
-  Settings2,
-  Server,
-  ChartNoAxesCombined,
-  ReceiptText
-} from 'lucide-react';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { CircleHelp, Download, PanelsTopLeft } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { marketplaceTabFromPath } from '../../shared/menu/marketRoutes';
 
@@ -20,21 +7,71 @@ export const settingsGroups = [
   {
     label: '基础设置',
     items: [
-      { id: 'general', label: '常规', href: '/settings', Icon: Settings2 },
-      { id: 'models', label: '模型', href: '/settings/models', Icon: Server },
-      { id: 'companion', label: '常驻会话', href: '/settings/companion', Icon: Bot },
-      { id: 'notifications', label: '通知', href: '/notifications', Icon: Bell }
+      { id: 'general', label: '常规', href: '/settings', Icon: spectrumIcons.settings },
+      { id: 'models', label: '模型', href: '/settings/models', Icon: spectrumIcons.model },
+      {
+        id: 'companion',
+        label: '常驻会话',
+        href: '/settings/companion',
+        Icon: spectrumIcons.agent
+      },
+      {
+        id: 'notifications',
+        label: '通知',
+        href: '/notifications',
+        Icon: spectrumIcons.notification
+      }
     ]
   },
   {
     label: '账号与设备',
     items: [
-      { id: 'account', label: '账号', href: '/profile', Icon: UserRound },
-      { id: 'devices', label: '我的设备', href: '/profile/devices', Icon: Monitor },
-      { id: 'connections', label: '服务连接', href: '/profile/connections', Icon: Link2 },
-      { id: 'api-keys', label: 'API Keys', href: '/profile/api-keys', Icon: KeyRound },
-      { id: 'token', label: 'Token 用量', href: '/profile/token', Icon: ChartNoAxesCombined },
-      { id: 'billing', label: '费用账单', href: '/profile/billing', Icon: ReceiptText }
+      { id: 'account', label: '账号', href: '/profile', Icon: spectrumIcons.profile },
+      { id: 'devices', label: '我的设备', href: '/profile/devices', Icon: spectrumIcons.desktop },
+      {
+        id: 'connections',
+        label: '服务连接',
+        href: '/profile/connections',
+        Icon: spectrumIcons.connection
+      },
+      { id: 'api-keys', label: 'API Keys', href: '/profile/api-keys', Icon: spectrumIcons.key },
+      { id: 'token', label: 'Token 用量', href: '/profile/token', Icon: spectrumIcons.chart },
+      { id: 'billing', label: '费用账单', href: '/profile/billing', Icon: spectrumIcons.billing }
+    ]
+  },
+  {
+    label: '能力管理',
+    items: [
+      {
+        id: 'capability-agents',
+        label: '智能体',
+        href: '/settings/capabilities/agents',
+        Icon: spectrumIcons.agent
+      },
+      {
+        id: 'capability-plugins',
+        label: '插件',
+        href: '/settings/capabilities/plugins',
+        Icon: spectrumIcons.plugin
+      },
+      {
+        id: 'capability-skills',
+        label: '技能',
+        href: '/settings/capabilities/skills',
+        Icon: spectrumIcons.skill
+      },
+      {
+        id: 'capability-mcp',
+        label: 'MCP',
+        href: '/settings/capabilities/mcp',
+        Icon: spectrumIcons.mcp
+      },
+      {
+        id: 'capability-applications',
+        label: '应用',
+        href: '/settings/capabilities/applications',
+        Icon: spectrumIcons.application
+      }
     ]
   },
   {
@@ -52,6 +89,7 @@ export function isSettingsManagedPath(path: string): boolean {
 }
 
 export function settingsSectionFor(path: string, search = '', hash = ''): string {
+  if (path.startsWith('/settings/capabilities/')) return `capability-${path.split('/')[3]}`;
   if (path === '/settings/models' || path === '/profile/model-access') return 'models';
   if (path === '/settings/companion') return 'companion';
   if (path === '/settings') {
@@ -86,7 +124,8 @@ export function translatedSettingsGroups(options?: {
         .filter(
           (item) =>
             !options?.native ||
-            ['general', 'models', 'devices', 'connections', 'about'].includes(item.id)
+            ['general', 'models', 'devices', 'connections', 'about'].includes(item.id) ||
+            item.id.startsWith('capability-')
         )
         .map((item) => ({ ...item, label: interfaceCopy(item.label) }))
     }))

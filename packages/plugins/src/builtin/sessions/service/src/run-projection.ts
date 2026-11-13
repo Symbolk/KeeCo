@@ -1,5 +1,6 @@
 import type { SessionAdmissionStore } from './admission.js';
 import type { SessionStore } from './ports.js';
+import { inputEventIdentity } from './input-event-identity.js';
 
 /**
  * US04 run projection: converges ledger run facts into session facts. It owns
@@ -17,6 +18,7 @@ export interface RunSettlementFacts {
   readonly output?: string | null;
   /** Native dispatch receipts already project each actual reply. */
   readonly modelMessageProjection?: boolean;
+  readonly resultItemId?: string;
   readonly sourceInputSeq?: number;
   readonly answeringInputSeq?: number;
   /** Authoritative adoption evidence when available. An empty list means
@@ -49,6 +51,48 @@ export class SessionRunProjection {
     this.admission = deps.admission;
   }
 
+  private async inputs(scope: { tenantId: string }, sessionId: string) {
+    const inputs: import('./admission.js').SessionInputRecord[] = [];
+    let afterSeq = 0;
+    for (;;) {
+      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      inputs.push(...page);
+      if (page.length < 1000) return inputs;
+      afterSeq = page[page.length - 1]!.inputSeq;
+    }
+  }
+
+  /** Mainline delivery is a ledger fact too. Reconciliation repairs a crash
+   * after the run commit and before its input's delivery event was appended. */
+  private async projectInputDeliveries(
+    scope: { tenantId: string },
+    sessionId: string,
+    runId: string,
+    inputs: readonly import('./admission.js').SessionInputRecord[],
+    now: Date
+  ): Promise<void> {
+    for (const input of inputs) {
+      const claim = input.claim as { claimedByRun?: string } | null;
+      if (
+        claim?.claimedByRun !== runId ||
+        !['runtime_received', 'applied', 'processed', 'failed', 'canceled'].includes(input.status)
+      )
+        continue;
+      const eventId = `input:${input.id}:delivered`;
+      await this.store.appendEvents(scope, sessionId, [
+        {
+          eventId,
+          type: 'input.delivered',
+          source: { kind: 'session', id: sessionId, eventId },
+          actor: { type: input.actorType, id: input.actorId },
+          itemId: `input:${input.id}`,
+          payload: { ...inputEventIdentity(input), runId },
+          occurredAt: now
+        }
+      ]);
+    }
+  }
+
   /** `run.started` — informational, deliberately NON-item (UX §5: a run
    * starting is activity, not a semantic row; `run.settled` creates the
    * item). Idempotent by source event id. */
@@ -58,6 +102,13 @@ export class SessionRunProjection {
     facts: RunStartFacts,
     now: Date
   ): Promise<void> {
+    await this.projectInputDeliveries(
+      scope,
+      sessionId,
+      facts.runId,
+      await this.inputs(scope, sessionId),
+      now
+    );
     await this.store.appendEvents(scope, sessionId, [
       {
         eventId: `run:${facts.runId}:started`,
@@ -88,15 +139,9 @@ export class SessionRunProjection {
     facts: RunSettlementFacts,
     now: Date
   ): Promise<{ projected: boolean }> {
-    const inputs: import('./admission.js').SessionInputRecord[] = [];
-    let afterSeq = 0;
-    for (;;) {
-      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
-      inputs.push(...page);
-      if (page.length < 1000) break;
-      afterSeq = page[page.length - 1]!.inputSeq;
-    }
+    const inputs = await this.inputs(scope, sessionId);
     const before = await this.store.eventHead(scope, sessionId);
+    await this.projectInputDeliveries(scope, sessionId, facts.runId, inputs, now);
     for (const input of inputs) {
       const claim = input.claim as { claimedByRun?: string } | null;
       if (claim?.claimedByRun === facts.runId && OPEN_EVIDENCE_STATUSES.has(input.status)) {
@@ -216,6 +261,7 @@ export class SessionRunProjection {
           answeringInputSeq: facts.answeringInputSeq ?? null,
           status: facts.status,
           ...(facts.modelMessageProjection ? { modelMessageProjection: true } : {}),
+          ...(facts.resultItemId ? { resultItemId: facts.resultItemId } : {}),
           ...(facts.output !== undefined && facts.output !== null
             ? { outputLength: facts.output.length }
             : {}),

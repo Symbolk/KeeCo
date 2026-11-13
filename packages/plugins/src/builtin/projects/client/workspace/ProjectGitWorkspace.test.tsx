@@ -8,8 +8,7 @@ import {
   getProjectWorkspaceLog,
   getProjectGitIndex,
   updateProjectGitIndex,
-  getProjectGitConflict,
-  getProjectExecutions
+  getProjectGitConflict
 } from '@keeco/plugins/builtin/projects/client/projectApi';
 vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
   getProjectRecovery: async () => ({
@@ -21,7 +20,6 @@ vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
   getProjectGitOperation: vi.fn(),
   actProjectGitOperation: vi.fn(),
   getProjectWorkspace: vi.fn(),
-  getProjectExecutions: vi.fn(),
   getProjectWorkspaceDiff: vi.fn(),
   getProjectWorkspaceLog: vi.fn(),
   getProjectGitIndex: vi.fn(),
@@ -91,6 +89,9 @@ it('reads staged and unstaged changes separately with the selected canonical pat
   await waitFor(() =>
     expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'src/a.ts', true)
   );
+  await screen.findByLabelText('Git 差异');
+  fireEvent.click(screen.getByRole('button', { name: '并排查看' }));
+  fireEvent.click(screen.getByRole('button', { name: '自动换行' }));
   fireEvent.click(
     within(await screen.findByRole('treeitem', { name: '未暂存: src' })).getByText('src')
   );
@@ -103,6 +104,12 @@ it('reads staged and unstaged changes separately with the selected canonical pat
   await waitFor(() =>
     expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'src/a.ts', false)
   );
+  await waitFor(() =>
+    expect(screen.getByLabelText('Git 差异').getAttribute('data-layout')).toBe('split')
+  );
+  expect(screen.getByRole('button', { name: '自动换行' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
   fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
   await waitFor(() => expect(getProjectWorkspace).toHaveBeenCalledTimes(2));
   expect(screen.getByRole('treeitem', { name: '已暂存: src/a.ts' })).toBeTruthy();
@@ -114,28 +121,6 @@ it('reports unavailable Git without claiming a clean repository', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('Git 未开启');
   expect(getProjectWorkspaceDiff).not.toHaveBeenCalled();
   expect(screen.queryByText('没有已跟踪文件的未暂存差异')).toBeNull();
-});
-
-it('keeps execution records accessible when Git is unavailable', async () => {
-  vi.mocked(getProjectWorkspace).mockRejectedValue(new Error('当前项目尚无可读取的 Git 仓库。'));
-  vi.mocked(getProjectExecutions).mockResolvedValue({
-    sourceDigest: 'current',
-    nextCursor: null,
-    executionPolicy: '隔离执行',
-    executions: []
-  });
-  const actions = document.createElement('div');
-  document.body.append(actions);
-  const view = render(<ProjectGitWorkspace projectId="p" actionsContainer={actions} />);
-  await screen.findByRole('alert');
-  fireEvent.click(screen.getByRole('button', { name: '执行记录' }));
-  await screen.findByText('还没有执行记录。可在项目会话中让智能体运行测试。');
-  expect(getProjectExecutions).toHaveBeenCalledWith('p', expect.any(AbortSignal), {});
-  fireEvent.click(screen.getByRole('button', { name: '返回差异' }));
-  expect(screen.getByRole('alert').textContent).toBe('当前项目尚无可读取的 Git 仓库。');
-  expect(getProjectWorkspaceDiff).not.toHaveBeenCalled();
-  view.unmount();
-  actions.remove();
 });
 
 it('refreshes an open diff after saving a file in the same project', async () => {
@@ -182,12 +167,6 @@ it('omits empty groups and gives history the whole content area', async () => {
     exitCode: 0,
     entries: ['abc123 saved file']
   });
-  vi.mocked(getProjectExecutions).mockResolvedValue({
-    sourceDigest: 'current',
-    nextCursor: null,
-    executionPolicy: '隔离执行',
-    executions: []
-  });
   const actions = document.createElement('div');
   document.body.append(actions);
   const view = render(<ProjectGitWorkspace projectId="p" actionsContainer={actions} />);
@@ -196,9 +175,7 @@ it('omits empty groups and gives history the whole content area', async () => {
   fireEvent.click(screen.getByRole('button', { name: '提交历史' }));
   await screen.findByText('abc123 saved file');
   expect(screen.queryByRole('navigation', { name: 'Git 变更文件' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '执行记录' }));
-  await screen.findByText('还没有执行记录。可在项目会话中让智能体运行测试。');
-  fireEvent.click(screen.getByRole('button', { name: '返回差异' }));
+  fireEvent.click(screen.getByRole('button', { name: '查看差异' }));
   await screen.findByText('file change');
   expect(screen.getByRole('navigation', { name: 'Git 变更文件' })).toBeTruthy();
   view.unmount();
@@ -304,4 +281,44 @@ it('clears a failed ordinary diff when switching back to a conflict', async () =
   fireEvent.click(within(screen.getByRole('treeitem', { name: '待解决: a.ts' })).getByText('a.ts'));
   await screen.findByRole('region', { name: '处理文件冲突' });
   expect(screen.queryByText('diff unavailable')).toBeNull();
+});
+
+it('refreshes external changes on return without losing the selected staged file', async () => {
+  vi.mocked(getProjectWorkspace).mockResolvedValue({
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 1,
+      entries: ['AM src/a.ts'],
+      entriesTruncated: false,
+      exitCode: 0
+    }
+  });
+  vi.mocked(getProjectWorkspaceDiff).mockResolvedValue({
+    exitCode: 0,
+    patch: 'diff --git a/src/a.ts b/src/a.ts',
+    truncated: false,
+    totalBytes: 1
+  });
+  const view = render(<ProjectGitWorkspace projectId="p" actionsContainer={null} active />);
+  await screen.findByLabelText('Git 差异');
+  fireEvent.click(
+    within(await screen.findByRole('treeitem', { name: '已暂存: src' })).getByText('src')
+  );
+  fireEvent.click(
+    within(await screen.findByRole('treeitem', { name: '已暂存: src/a.ts' })).getByText('a.ts')
+  );
+  await waitFor(() =>
+    expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'src/a.ts', true)
+  );
+  view.rerender(<ProjectGitWorkspace projectId="p" actionsContainer={null} active={false} />);
+  fireEvent.focus(window);
+  expect(getProjectWorkspace).toHaveBeenCalledTimes(1);
+  view.rerender(<ProjectGitWorkspace projectId="p" actionsContainer={null} active />);
+  await waitFor(() => expect(getProjectWorkspace).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'src/a.ts', true)
+  );
+  fireEvent.focus(window);
+  await waitFor(() => expect(getProjectWorkspace).toHaveBeenCalledTimes(3));
 });

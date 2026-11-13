@@ -298,12 +298,12 @@ it('offers model replacement from the bar when the selected model is unavailable
 });
 
 it('keeps selectors on the shared toolbar and omits the plugin control', () => {
-  const { container } = render(composer({ pluginControl: { count: 2, onOpen: vi.fn() } }));
+  const { container } = render(composer({ applicationControl: { count: 2, onOpen: vi.fn() } }));
   const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
   expect(model.querySelector('.agent-home-model-config-name')?.textContent).toBe('跟随默认模型');
   expect(screen.getByRole('button', { name: '选择执行权限' }).textContent).toContain('帮我批准');
   expect(container.querySelector('[data-layout="single"]')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /插件/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /应用/ })).toBeNull();
 });
 
 it('keeps the narrow session composer on the same toolbar', () => {
@@ -324,12 +324,12 @@ it('keeps the narrow session composer on the same toolbar', () => {
     } as unknown as MediaQueryList;
   });
   try {
-    const { container } = render(composer({ pluginControl: { count: 2, onOpen: vi.fn() } }));
+    const { container } = render(composer({ applicationControl: { count: 2, onOpen: vi.fn() } }));
     expect(container.querySelector('[data-mobile][data-layout="single"]')).toBeTruthy();
     expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
     expect(container.querySelector('.agent-home-mobile-options')).toBeNull();
-    expect(screen.queryByRole('button', { name: /插件/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /应用/ })).toBeNull();
   } finally {
     matchMedia.mockRestore();
   }

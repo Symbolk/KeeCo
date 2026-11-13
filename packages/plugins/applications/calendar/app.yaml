@@ -1,0 +1,88 @@
+# yaml-language-server: $schema=../../../contracts/schemas/app.schema.json
+schemaVersion: 1
+key: keeco.calendar
+version: 1.0.0
+kind: os
+meta:
+  name: 日历
+  summary: 读取已授权的系统日历，在手机系统界面新建日程。
+  tags: []
+  categories:
+    - productivity
+  publisher:
+    name: KeeCo
+components:
+  - key: main
+    driver: host
+    service: keeco.calendar
+capabilities:
+  - key: list
+    title: 读取系统日历
+    description: 日历：读取系统日历（list）
+    implementation:
+      component: main
+      export: list
+    permissionKeys:
+      - calendar.read
+    kind: resource
+  - key: read
+    title: 读取系统日历
+    description: 日历：读取系统日历（read）
+    implementation:
+      component: main
+      export: read
+    permissionKeys:
+      - calendar.read
+    kind: resource
+  - key: calendar.list
+    title: 读取系统日历
+    description: 日历：读取系统日历（calendar.list）
+    implementation:
+      component: main
+      export: calendar.list
+    permissionKeys:
+      - calendar.read
+    kind: resource
+  - key: calendar.create
+    title: 新建系统日程
+    description: 日历：新建系统日程（calendar.create）
+    implementation:
+      component: main
+      export: calendar.create
+    permissionKeys:
+      - calendar.create
+    kind: action
+entrypoints:
+  - key: session
+    title: 在会话中使用
+    action: use-in-session
+    capabilityKeys:
+      - list
+      - read
+      - calendar.list
+      - calendar.create
+  - key: settings
+    title: 设置
+    action: configure
+    target:
+      kind: application
+requirements:
+  hosts:
+    - desktop
+    - mobile
+  connections: []
+  configurationSchema:
+    type: object
+    additionalProperties: false
+permissions:
+  - key: calendar.read
+    operation: calendar.read
+    resourceType: calendar
+    required: false
+    reason: 读取系统日历所需的资源访问权限
+  - key: calendar.create
+    operation: calendar.create
+    resourceType: calendar
+    required: false
+    reason: 新建系统日程所需的资源访问权限
+dependencies: []

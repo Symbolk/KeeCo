@@ -29,10 +29,10 @@ it('keeps normal use and execution on use credentials while management is open',
   ])
     expect(credentialAudienceFor(path), path).toBe('use');
 });
-it('refuses management selection in a trusted desktop host', () => {
+it('uses the same management credential selection in a desktop host', () => {
   setManagementCredentialActive(true);
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-  expect(credentialAudienceFor('/api/v1/users')).toBe('use');
+  expect(credentialAudienceFor('/api/v1/users')).toBe('management');
 });
 it('does not let an older management window clear a newer selection', async () => {
   const { beginManagementCredentialSelection } = await import('./credentialAudience');

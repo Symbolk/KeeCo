@@ -63,7 +63,7 @@ it.each([
         host!.app.inject({ method: 'POST', url, headers, payload });
       const rows = (await get('/api/v1/app-store/items?category=builtin-app')).json();
       const project = rows.find((entry: { item: { name: string } }) => entry.item.name === title);
-      const path = `/api/v1/app-store/items/${project.item.id}/permissions`;
+      const path = `/api/v1/applications/${project.item.id}/permissions`;
       const initial = await get(path);
       expect(initial.statusCode, initial.body).toBe(200);
       expect(initial.json().capabilities.map((value: { id: string }) => value.id)).toHaveLength(

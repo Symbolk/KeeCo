@@ -1,3 +1,4 @@
+import { Button, ContentState } from '@keeco/components/basic';
 import { useSearchParams } from 'react-router-dom';
 import { SettingsTabs } from '@keeco/components/advanced/SettingsTabs';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
@@ -76,6 +77,15 @@ function RoutingPanel() {
     includePersonalProviders: true,
     scopeKey: subjectId
   });
+  if (models.isLoading) return <ContentState busy title={interfaceCopy('正在加载模型')} />;
+  if (models.isError)
+    return (
+      <ContentState
+        tone="error"
+        title={interfaceCopy('模型加载失败')}
+        actions={<Button onClick={() => void models.refetch()}>{interfaceCopy('重试')}</Button>}
+      />
+    );
   return (
     <div className="keeco-appearance">
       <ModelRoutingSettings

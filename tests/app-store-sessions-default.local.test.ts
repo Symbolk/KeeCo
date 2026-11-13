@@ -48,7 +48,7 @@ it('prepares the original sessions builtin on desktop and opens /session without
     expect(sessions, 'builtin sessions item is listed').toBeTruthy();
     expect(sessions.item.kind).toBe('system-app');
     expect(sessions.version.manifest.hosts).toEqual(['desktop']);
-    const permissionPath = `/api/v1/app-store/items/${sessions.item.id}/permissions`;
+    const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
     const permissions = await get(permissionPath);
     expect(permissions.statusCode, permissions.body).toBe(200);
     expect(

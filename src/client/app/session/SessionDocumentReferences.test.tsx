@@ -2,6 +2,10 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { SessionDocumentReferences } from './SessionDocumentReferences';
+import {
+  OfficeReferenceSettingsProvider,
+  useOfficeReferencePreview
+} from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
 const reference = (index: number): SessionDocumentReference => ({
   selection: {
     documentId: `doc-${index}`,
@@ -15,18 +19,40 @@ const reference = (index: number): SessionDocumentReference => ({
   annotations: []
 });
 afterEach(cleanup);
-it('keeps references compact, locates the exact source, and changes intent only on explicit choice', async () => {
+it('temporarily reveals a hovered hidden reference without expanding the composer', () => {
+  const entries = [1, 2, 3, 4, 5].map(reference);
+  function PreviewControls() {
+    const { show } = useOfficeReferencePreview();
+    return (
+      <button onMouseEnter={() => show(entries[0]!.selection)} onMouseLeave={() => show()}>
+        预览
+      </button>
+    );
+  }
+  render(
+    <OfficeReferenceSettingsProvider>
+      <PreviewControls />
+      <SessionDocumentReferences references={entries} onFocus={vi.fn()} onRemove={vi.fn()} />
+    </OfficeReferenceSettingsProvider>
+  );
+  fireEvent.mouseEnter(screen.getByRole('button', { name: '预览' }));
+  const target = screen.getByRole('button', { name: '定位引用 文档1.docx · 段落1' });
+  expect(target.closest('.office-reference-pulse')).not.toBeNull();
+  expect(screen.getAllByRole('button', { name: /^定位引用/ })).toHaveLength(3);
+  fireEvent.mouseLeave(screen.getByRole('button', { name: '预览' }));
+  expect(screen.queryByRole('button', { name: '定位引用 文档1.docx · 段落1' })).toBeNull();
+  expect(screen.getAllByRole('button', { name: /^定位引用/ })).toHaveLength(3);
+});
+it('keeps references compact with source and removal actions, leaving handling settings to the document', () => {
   const entry = reference(1);
   const onFocus = vi.fn();
   const onRemove = vi.fn();
-  const onIntentChange = vi.fn();
   render(
     <SessionDocumentReferences
       references={[entry]}
       activeSelection={entry.selection}
       onFocus={onFocus}
       onRemove={onRemove}
-      onIntentChange={onIntentChange}
     />
   );
   const chip = screen.getByRole('button', { name: '定位引用 文档1.docx · 段落1' });
@@ -34,14 +60,14 @@ it('keeps references compact, locates the exact source, and changes intent only 
   expect(screen.queryByRole('combobox')).toBeNull();
   fireEvent.click(chip);
   expect(onFocus).toHaveBeenCalledWith(entry.selection);
-  expect(onIntentChange).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '引用设置 段落1' }));
-  fireEvent.mouseDown(await screen.findByRole('combobox', { name: '处理方式 段落1' }));
-  fireEvent.click(
-    await screen.findByText('仅分析', { selector: '.ant-select-item-option-content' })
-  );
-  expect(onIntentChange).toHaveBeenCalledWith(entry, 'analyze');
-  fireEvent.click(screen.getByRole('button', { name: '移除文档引用 段落1' }));
+  expect(screen.queryByRole('button', { name: /引用设置/ })).toBeNull();
+  expect(screen.queryByText('先看建议')).toBeNull();
+  const remove = screen.getByRole('button', { name: '移除文档引用 段落1' });
+  // Use the shared icon geometry so text-button padding cannot collapse the X.
+  expect(remove.classList.contains('keeco-icon-button')).toBe(true);
+  expect(remove.title).toBe('移除文档引用 段落1');
+  expect(remove.querySelector('svg')).not.toBeNull();
+  fireEvent.click(remove);
   expect(onRemove).toHaveBeenCalledWith(entry);
 });
 it('collapses many references without dropping them and keeps controls disabled during submission', () => {
@@ -54,7 +80,6 @@ it('collapses many references without dropping them and keeps controls disabled 
       disabled
       onFocus={onFocus}
       onRemove={onRemove}
-      onIntentChange={vi.fn()}
     />
   );
   const region = screen.getByRole('region', { name: '引用的文档范围' });
@@ -90,44 +115,10 @@ it('shows one shared idea with independently locatable paragraph references', ()
       references={ranges.map((selection) => ({ selection, annotations: [annotation] }))}
       onFocus={onFocus}
       onRemove={vi.fn()}
-      onIntentChange={vi.fn()}
     />
   );
   expect(screen.getAllByText(annotation.text)).toHaveLength(1);
   expect(screen.getByText('3 处引用 · 同一条批注')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '定位引用 文档1.docx · 段落2' }));
   expect(onFocus).toHaveBeenCalledWith(ranges[1]);
-});
-
-it('keeps PDF character sources read-only even if a restored reference asks to edit', async () => {
-  const entry: SessionDocumentReference = {
-    selection: {
-      documentId: 'pdf',
-      version: 1,
-      digest: 'a'.repeat(64),
-      format: 'pdf',
-      page: 1,
-      startCharacter: 6,
-      endCharacter: 9,
-      name: '原件.pdf',
-      label: 'PDF 三个字'
-    },
-    annotations: [],
-    intent: 'edit'
-  };
-  render(
-    <SessionDocumentReferences
-      references={[entry]}
-      onFocus={vi.fn()}
-      onRemove={vi.fn()}
-      onIntentChange={vi.fn()}
-    />
-  );
-  const settings = screen.getByRole('button', { name: '引用设置 PDF 三个字' });
-  expect(settings.textContent).toContain('仅分析');
-  fireEvent.click(settings);
-  const select = await screen.findByRole('combobox');
-  expect(select.hasAttribute('disabled')).toBe(true);
-  expect(within(select).queryByRole('option', { name: '直接修改并保存' })).toBeNull();
-  expect(screen.getByText('AI 仅分析引用内容，不修改文档。')).toBeTruthy();
 });

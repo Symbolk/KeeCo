@@ -21,7 +21,7 @@ import {
 } from '@keeco/execution-plane';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
-async function fixture(strategy = 'auto') {
+async function fixture(strategy = 'auto', maxCharacters?: number) {
   const f = await evidenceFixture();
   f.run.status = 'running';
   const entries = new Map<string, RunToolEvidence>();
@@ -73,7 +73,10 @@ async function fixture(strategy = 'auto') {
   await native.close();
   const composer = new AgentContextService(
     new Context(),
-    agentContextConfigSchema.parse({ strategy })
+    agentContextConfigSchema.parse({
+      strategy,
+      ...(maxCharacters === undefined ? {} : { maxCharacters })
+    })
   );
   composer.addStrategy(automaticCodingContextStrategy(runs));
   const request: AgentContextAssemblyRequest = {
@@ -199,7 +202,7 @@ describe('automatic recoverable Coding context', () => {
   it('keeps explicit full mode and below-pressure requests untouched', async () => {
     const f = await fixture('full');
     expect((await f.composer.projectHistory(f.request)).transcript).toEqual(f.transcript);
-    const automatic = await fixture();
+    const automatic = await fixture('auto', 1_000_000);
     automatic.request.capacity = {
       modelId: 'm',
       routeId: 'r',
@@ -239,6 +242,30 @@ describe('automatic recoverable Coding context', () => {
     expect(
       automaticContextPressure({ ...request, instructions: ['测试'.repeat(4000)] }, config)
     ).toBe(true);
+  });
+
+  it('keeps the character pressure signal for large-context connected models without treating bytes as tokens', () => {
+    const config = agentContextConfigSchema.parse({ maxCharacters: 65536 });
+    const request: AgentContextAssemblyRequest = {
+      runId: 'r',
+      iteration: 1,
+      transcript: [{ role: 'user', content: 'a'.repeat(70000) }],
+      capacity: {
+        modelId: 'm',
+        routeId: 'r',
+        protocol: 'openai.chat',
+        upstreamModelId: 'm',
+        contextWindowTokens: 1000000,
+        maxOutputTokens: 8192
+      }
+    };
+    expect(automaticContextPressure(request, config)).toBe(true);
+    expect(
+      automaticContextPressure(
+        { ...request, transcript: [{ role: 'user', content: 'short' }] },
+        config
+      )
+    ).toBe(false);
   });
 
   it('keeps unknown-capacity character limits separate from token reservations', () => {

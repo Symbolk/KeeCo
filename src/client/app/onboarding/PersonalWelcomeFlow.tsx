@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Alert, Button, Input, Modal, PrimaryActionButton, theme } from '@keeco/components/basic';
-import { serviceConnectionCard, type ConnectionCode } from '@keeco/contracts';
 import {
-  UserRound,
-  Building2,
-  Cpu,
-  Monitor,
-  ArrowLeft,
-  ArrowRight,
-  ScanLine,
-  Check
-} from 'lucide-react';
+  ActionCard,
+  Alert,
+  Button,
+  Input,
+  Modal,
+  PrimaryActionButton,
+  theme
+} from '@keeco/components/basic';
+import { serviceConnectionCard, type ConnectionCode } from '@keeco/contracts';
+import { UserRound, Building2, Cpu, Monitor, ArrowLeft, ScanLine, Check } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { SystemScanDialog } from '@keeco/plugins/builtin/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
@@ -144,29 +143,24 @@ export function PersonalWelcomeFlow({
     action: string,
     detail?: string
   ) => (
-    <Button
-      htmlType="button"
-      aria-label={interfaceCopy(label)}
-      aria-describedby={`welcome-${next}-description`}
-      className="personal-welcome-choice"
+    <ActionCard
+      label={interfaceCopy(label)}
+      description={
+        <>
+          {interfaceCopy(description)}
+          {detail && (
+            <>
+              <br />
+              {interfaceCopy(detail)}
+            </>
+          )}
+        </>
+      }
+      icon={<Icon size={28} strokeWidth={1.6} />}
+      action={interfaceCopy(action)}
+      emphasis={next === 'personal' || next === 'model'}
       onClick={() => go(next)}
-    >
-      <Icon className="personal-welcome-choice-icon" size={52} strokeWidth={1.5} aria-hidden />
-      <strong>{interfaceCopy(label)}</strong>
-      <span id={`welcome-${next}-description`} className="personal-welcome-choice-description">
-        {interfaceCopy(description)}
-        {detail && (
-          <>
-            <br />
-            {interfaceCopy(detail)}
-          </>
-        )}
-      </span>
-      <span className="personal-welcome-choice-action">
-        {interfaceCopy(action)}
-        <ArrowRight size={20} aria-hidden />
-      </span>
-    </Button>
+    />
   );
   const content = (
     <div className="personal-welcome" data-step={ready ? 'ready' : step} style={style}>
@@ -190,6 +184,7 @@ export function PersonalWelcomeFlow({
         <h1 ref={heading} tabIndex={-1}>
           {interfaceCopy(title)}
         </h1>
+        {step === 'choice' && !ready && <p>{interfaceCopy('选择你的开始方式')}</p>}
       </header>
       {ready ? (
         <div className="personal-welcome-ready">
@@ -409,7 +404,8 @@ export function PersonalWelcomeFlow({
           headerHidden
           title={interfaceCopy(title)}
           footer={null}
-          overlaySize="wide"
+          overlaySize="form"
+          mobileFullscreen={false}
           afterOpenChange={(open) => {
             if (open) heading.current?.focus();
           }}

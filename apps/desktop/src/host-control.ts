@@ -18,8 +18,8 @@ import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contract
  */
 
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
-import { createServer, type Server, type Socket } from 'node:net';
+import { chmod, mkdir, rm, writeFile, lstat } from 'node:fs/promises';
+import { createServer, createConnection, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
 import {
   HostControlSession,
@@ -79,33 +79,55 @@ export class HostControlServer {
     await mkdir(dirname(options.noncePath), { recursive: true, mode: 0o700 });
 
     const nonce = randomBytes(32).toString('hex');
-    await writeFile(options.noncePath, nonce, { mode: 0o600 });
-    await chmod(options.noncePath, 0o600).catch(() => undefined);
-
-    if (options.platform !== 'win32') {
-      // A previous unclean exit can leave a dead socket behind; it lives in our
-      // 0700 directory and is not followed through symlinks.
-      await rm(options.socketPath, { force: true });
-    }
-
     const server = createServer();
     const instance = new HostControlServer(options, server);
     instance.attach(nonce);
 
-    await new Promise<void>((resolve, reject) => {
-      const onError = (error: Error): void => {
-        server.off('listening', onListening);
-        reject(error);
-      };
-      const onListening = (): void => {
-        server.off('error', onError);
-        instance.watchServerErrors();
-        resolve();
-      };
-      server.once('error', onError);
-      server.once('listening', onListening);
-      server.listen(options.socketPath);
-    });
+    const listen = () =>
+      new Promise<void>((resolve, reject) => {
+        const onError = (error: Error): void => {
+          server.off('listening', onListening);
+          reject(error);
+        };
+        const onListening = (): void => {
+          server.off('error', onError);
+          instance.watchServerErrors();
+          resolve();
+        };
+        server.once('error', onError);
+        server.once('listening', onListening);
+        server.listen(options.socketPath);
+      });
+    try {
+      await listen();
+    } catch (error) {
+      if (options.platform === 'win32' || (error as NodeJS.ErrnoException).code !== 'EADDRINUSE')
+        throw error;
+      // Never unlink another live host's socket or overwrite its nonce. Only
+      // recover an unchanged dead Unix socket left by an unclean exit.
+      const stale = await lstat(options.socketPath);
+      if (!stale.isSocket()) throw error;
+      const dead = await new Promise<boolean>((resolve) => {
+        const probe = createConnection(options.socketPath);
+        probe.once('connect', () => {
+          probe.destroy();
+          resolve(false);
+        });
+        probe.once('error', (cause: NodeJS.ErrnoException) =>
+          resolve(cause.code === 'ECONNREFUSED')
+        );
+        probe.setTimeout(1000, () => {
+          probe.destroy();
+          resolve(false);
+        });
+      });
+      const current = await lstat(options.socketPath);
+      if (!dead || current.ino !== stale.ino || current.dev !== stale.dev) throw error;
+      await rm(options.socketPath);
+      await listen();
+    }
+    await writeFile(options.noncePath, nonce, { mode: 0o600 });
+    await chmod(options.noncePath, 0o600).catch(() => undefined);
 
     if (options.platform !== 'win32') {
       await chmod(options.socketPath, 0o600).catch(() => undefined);

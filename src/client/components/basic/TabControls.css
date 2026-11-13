@@ -33,7 +33,7 @@ html
     .resource-document .tabs__item--active
   ) {
   --keeco-tab-decoration: underline;
-  color: var(--keeco-color-primary-on-soft);
+  color: var(--keeco-tab-active-color, var(--keeco-color-primary-on-soft));
 }
 html
   :is(
@@ -55,7 +55,7 @@ html
   :is(button[role='tab'], .agent-home-collaboration-header-tab):not(:disabled):not(
     [aria-disabled='true']
   ):hover {
-  color: var(--keeco-color-primary-on-soft);
+  color: var(--keeco-tab-active-color, var(--keeco-color-primary-on-soft));
 }
 html
   :is(

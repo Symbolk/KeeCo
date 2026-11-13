@@ -10,7 +10,7 @@ import {
   type RunToolEvidence,
   type SessionToolEvidence
 } from '@keeco/agent-runtime';
-import { officeReceipt } from './office-history-context.js';
+import { officeReceipt, isOfficeCommittedTool } from './office-history-context.js';
 import type { RunEvidenceAuthorizer } from './office-run-evidence.js';
 
 const VERSION = 'office-current-run-v1';
@@ -82,22 +82,27 @@ export function officeCurrentRunView(evidence: RunToolEvidence, fact: boolean): 
     arguments: evidence.arguments.content,
     content: JSON.stringify({ outcome: 'succeeded', result })
   });
-  if (
-    !parsed ||
-    parsed.resultWrapper ||
-    !['compose', 'transact'].includes(String(parsed.invocation.operation))
-  )
-    return null;
+  if (!parsed) return null;
   const metadata = record(parsed.result.metadata)
     ? { ...parsed.result.metadata }
     : parsed.result.metadata;
   const omitted: string[] = [];
   if (record(metadata))
-    for (const key of ['inspect', 'text']) {
-      if (
-        (key === 'text' && typeof metadata[key] === 'string') ||
-        (key === 'inspect' && record(metadata[key]))
-      ) {
+    for (const key of [
+      'inspect',
+      'text',
+      'blocks',
+      'slides',
+      'sheets',
+      'styles',
+      'styleParts',
+      'templateProfile',
+      'svg',
+      'pdf',
+      'tables',
+      'paragraphs'
+    ]) {
+      if (key in metadata) {
         delete metadata[key];
         omitted.push(`metadata.${key}`);
       }
@@ -125,17 +130,18 @@ export function officeCurrentRunView(evidence: RunToolEvidence, fact: boolean): 
   if (Object.keys(parsed.invocation).some((key) => !['operation', 'arguments'].includes(key)))
     return null;
   const parameters = { ...(parsed.invocation.arguments as Record<string, unknown>) };
-  const key = parsed.invocation.operation === 'transact' ? 'commands' : 'plan';
-  const payload = parameters[key];
+  const key = 'commands' in parameters ? 'commands' : 'plan' in parameters ? 'plan' : undefined;
+  const payload = key ? parameters[key] : undefined;
   if (
-    key === 'commands'
+    key &&
+    (key === 'commands'
       ? !Array.isArray(payload) ||
         !payload.length ||
         payload.some((command) => !record(command) || typeof command.type !== 'string')
-      : !record(payload)
+      : !record(payload))
   )
     return null;
-  delete parameters[key];
+  if (key) delete parameters[key];
   return JSON.stringify({
     version: VERSION,
     tool: evidence.tool,
@@ -143,16 +149,33 @@ export function officeCurrentRunView(evidence: RunToolEvidence, fact: boolean): 
     invocationSummary: {
       operation: parsed.invocation.operation,
       retainedParameters: parameters,
-      omittedParameter: {
-        path: `arguments.${key}`,
-        digest: historyContentDigest(JSON.stringify(payload)),
-        ...(key === 'commands'
-          ? { commandTypes: (payload as Record<string, unknown>[]).map((command) => command.type) }
-          : {})
-      },
+      ...(key
+        ? {
+            omittedParameter: {
+              path: `arguments.${key}`,
+              digest: historyContentDigest(JSON.stringify(payload)),
+              ...(key === 'commands'
+                ? {
+                    commandTypes: (payload as Record<string, unknown>[]).map(
+                      (command) => command.type
+                    )
+                  }
+                : {})
+            }
+          }
+        : {}),
       readRecordedArguments: read('arguments')
     },
     receipt,
+    ...(parsed.resultWrapper
+      ? {
+          receiptEnvelope: Object.fromEntries(
+            Object.entries(parsed.resultWrapper).filter(
+              ([key]) => !['value', 'content'].includes(key)
+            )
+          )
+        }
+      : {}),
     omittedReceiptFields: omitted,
     readRecordedResult: read('result'),
     note: 'Historical successful execution, not current state or an executable call. Read recorded arguments/result for details; stored-json is ledger JSON, not original provider bytes. Do not repeat this write to recover content. Inspect the document before editing.'
@@ -213,7 +236,8 @@ export function officeCurrentRunStrategy(
         const result = request.transcript[index]!;
         const call = calls.get(result.toolCallId!);
         return (
-          call?.name === 'session.office' &&
+          call &&
+          isOfficeCommittedTool(call.name) &&
           !request.historicalEvidence?.some((evidence) => evidence.toolCallId === call.id)
         );
       });

@@ -31,7 +31,7 @@ import type {
   SessionForkOriginView,
   SessionItemView,
   SessionMembersView,
-  SessionPluginSelection,
+  AppSessionSelection,
   SessionStreamEnvelope,
   SessionSubmissionAccepted,
   SessionSubmissionStatus,
@@ -95,6 +95,7 @@ export interface SessionSteerAnnotation {
 }
 
 export interface SessionSubmitInputRequest {
+  retryRunId?: string;
   reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
   submissionToken: string;
   sessionId?: string;
@@ -108,7 +109,7 @@ export interface SessionSubmitInputRequest {
    * Session 边界终审（steer_content_invalid）。普通发送不带此字段。
    */
   content?: { text?: string; annotations?: SessionSteerAnnotation[] };
-  plugins?: SessionPluginSelection[];
+  applications?: AppSessionSelection[];
   connectors?: import('@keeco/contracts').SessionConnectorSelection[];
   modelId?: string;
   agentId?: string;
@@ -541,9 +542,16 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
 
   function getSessionItems(
     sessionId: string,
-    options: { after?: number; before?: number; limit?: number; signal?: AbortSignal } = {}
+    options: {
+      after?: number;
+      before?: number;
+      limit?: number;
+      signal?: AbortSignal;
+      conversation?: boolean;
+    } = {}
   ): Promise<{
     items: SessionItemView[];
+    conversationEvents?: import('@keeco/contracts').SessionConversationEvent[];
     through: number;
     hasMore?: boolean;
     before?: number;
@@ -552,6 +560,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   }> {
     return apiGet<{
       items: SessionItemView[];
+      conversationEvents?: import('@keeco/contracts').SessionConversationEvent[];
       through: number;
       hasMore?: boolean;
       before?: number;
@@ -560,6 +569,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     }>(`${BASE}/sessions/${encodeURIComponent(sessionId)}/items`, {
       ...(options.signal ? { signal: options.signal } : {}),
       query: {
+        ...(options.conversation ? { conversation: '1' } : {}),
         ...(options.after !== undefined ? { after: String(options.after) } : {}),
         ...(options.before !== undefined ? { before: String(options.before) } : {}),
         ...(options.limit ? { limit: String(options.limit) } : {})

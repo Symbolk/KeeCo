@@ -43,7 +43,7 @@
   padding: 0 var(--keeco-space-3);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
-  font-weight: var(--keeco-weight-medium);
+  font-weight: var(--keeco-weight-regular);
 }
 .settings-layout-group a {
   display: flex;
@@ -109,7 +109,7 @@
   margin: 0;
   font-size: var(--keeco-font-title);
   line-height: 1.4;
-  font-weight: var(--keeco-weight-strong);
+  font-weight: var(--keeco-weight-medium);
   letter-spacing: -0.025em;
 }
 .settings-layout-toolbar:empty {
@@ -127,7 +127,7 @@
 .settings-layout-content :is(h2, h3) {
   font-size: var(--keeco-font-section);
   line-height: 1.5;
-  font-weight: var(--keeco-weight-strong);
+  font-weight: var(--keeco-weight-regular);
 }
 /* One page gutter and scroll owner; existing business controls retain their behavior. */
 .settings-layout-content
@@ -233,8 +233,11 @@
   line-height: 1.5;
 }
 .settings-layout-content .resource-document .markdown :is(h1, h2, h3, h4, h5, h6) {
-  font-size: var(--keeco-font-section);
+  font-size: calc(var(--keeco-font-body) + 2px);
   line-height: 1.5;
+}
+.settings-layout-content .resource-document .markdown :is(h2, h3) {
+  font-weight: var(--keeco-weight-strong);
 }
 .settings-layout-workspace .settings-layout-panel {
   overflow: hidden;

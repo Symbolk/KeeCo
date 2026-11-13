@@ -131,11 +131,14 @@ suite('unified capability authorization, isolated database', () => {
           String(sql).includes('FROM capability_enterprise_policies')
         )
       ).toHaveLength(1);
-      expect(
-        queries.mock.calls.filter(([sql]) =>
-          String(sql).includes('FROM account_capability_settings')
-        )
-      ).toHaveLength(1);
+      // One batched read per authority: executor settings and shared system policy.
+      const settingsReads = queries.mock.calls.filter(([sql]) =>
+        String(sql).includes('FROM account_capability_settings')
+      );
+      expect(settingsReads).toHaveLength(2);
+      expect(settingsReads.map(([, values]) => (Array.isArray(values) ? values[2] : null))).toEqual(
+        ['builtin:assistant', 'system:keeco']
+      );
       queries.mockClear();
       participationReads.mockClear();
       expect(await permissions.contexts(auth, 'knowledge.search')).toEqual(

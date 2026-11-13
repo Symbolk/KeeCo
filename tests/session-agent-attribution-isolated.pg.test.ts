@@ -84,9 +84,13 @@ describe.skipIf(!existsSync(descriptor))(
       expect((await hydrate())[0]?.payload).toMatchObject({
         agentProfile: { agentId, name: 'Agent 行业发展报告' }
       });
-      expect((await hydrate({ tenantId: newEntityId() }))[0]).toEqual(item);
+      const foreignTenant = (await hydrate({ tenantId: newEntityId() }))[0];
+      expect(foreignTenant?.payload).toEqual(item.payload);
+      expect(foreignTenant?.process).toMatchObject({ kind: 'tool', status: 'unknown' });
       const otherSession = { ...item, sessionId: newEntityId() };
-      expect((await hydrate({ tenantId }, [otherSession]))[0]).toEqual(otherSession);
+      const foreignSession = (await hydrate({ tenantId }, [otherSession]))[0];
+      expect(foreignSession?.payload).toEqual(otherSession.payload);
+      expect(foreignSession?.process).toMatchObject({ kind: 'tool', status: 'unknown' });
       await pool!.query("UPDATE agent_runs SET status='succeeded'");
       expect(
         (await hydrate({ tenantId }, [{ ...item, kind: 'agent_message' }]))[0]?.payload

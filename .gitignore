@@ -102,3 +102,6 @@ apps/mobile/dist-ui/
 /docs/ux/
 /docs/verification/
 /runtime/evidence/
+
+# Local agent plans and operator records.
+.zcode/

@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import type { ToolDispatchIntent } from '@keeco/harness';
 import { isBindingIntact, type ExecutionBinding } from '@keeco/agent-runtime';
 import type {
   ResourceAuthority,
@@ -30,7 +31,14 @@ const OFFICE_OPERATIONS = [
   'generatepage',
   'updateoutline'
 ] as const;
-const OFFICE_CAPABILITIES = [SESSION_OFFICE_CAPABILITY, `plugin.${OFFICE_PLUGIN_KEY}`] as const;
+const DIRECT_OFFICE_OPERATIONS = new Map<string, string>(
+  OFFICE_OPERATIONS.map((operation) => [`office.${operation}`, operation])
+);
+const OFFICE_CAPABILITIES = [
+  SESSION_OFFICE_CAPABILITY,
+  `plugin.${OFFICE_PLUGIN_KEY}`,
+  ...DIRECT_OFFICE_OPERATIONS.keys()
+];
 const PAGE = 100;
 
 export interface OfficeCallEvidence {
@@ -60,6 +68,67 @@ export interface OfficeCallEvidenceSource {
     query: OfficeCallEvidenceQuery
   ): Promise<OfficeCallEvidence[]>;
 }
+
+/** Native receipts are fenced by the ledger and identify the sealed execution pin.
+ * Their value envelope is distinct from the retired agent_calls result shape.
+ * Derive the admitted version only from that exact pin in the intact run seal.
+ */
+const nativeOfficeEvidence = (row: Record<string, unknown>): OfficeCallEvidence => {
+  // Keep rejected rows in the page so a full invalid page cannot truncate replay.
+  const rejected: OfficeCallEvidence = {
+    id: String(row['id']),
+    runId: String(row['run_id']),
+    capabilityId: '',
+    capabilityVersion: null,
+    operation: '',
+    binding: null,
+    sourceInputSeq: null,
+    answeringInputSeq: null,
+    result: null
+  };
+  const binding = parseJson(row['binding']) as ExecutionBinding | null;
+  const intent = parseJson(row['intent']) as ToolDispatchIntent | null;
+  const receipt = parseJson(row['receipt']) as {
+    outcome?: string;
+    result?: { value?: unknown; isError?: boolean };
+  } | null;
+  if (
+    !binding ||
+    !isBindingIntact(binding) ||
+    !intent?.executionPin ||
+    intent.notDispatched ||
+    !intent.schemaDigest ||
+    receipt?.outcome !== 'succeeded' ||
+    receipt.result?.isError === true
+  )
+    return rejected;
+  const tool = binding.tools.find((tool) => tool.capability === intent.executionPin?.capability);
+  const operation =
+    intent.executionPin.operation ??
+    intent.arguments['operation'] ??
+    DIRECT_OFFICE_OPERATIONS.get(tool?.capability ?? '');
+  if (!tool || typeof operation !== 'string') return rejected;
+  return {
+    id: String(row['id']),
+    runId: String(row['run_id']),
+    capabilityId: tool.capability,
+    capabilityVersion: tool.capabilityVersion,
+    operation,
+    binding,
+    sourceInputSeq: numericOrNull(row['source_input_seq']),
+    answeringInputSeq: numericOrNull(row['answering_input_seq']),
+    result: receipt.result?.value
+  };
+};
+
+const mergeOfficeEvidence = (
+  legacy: OfficeCallEvidence[],
+  native: Array<Record<string, unknown>>,
+  limit: number
+) =>
+  [...legacy, ...native.map(nativeOfficeEvidence)]
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, limit);
 
 /** Postgres ledger implementation (the cloud composition). */
 export class PgOfficeCallEvidenceSource implements OfficeCallEvidenceSource {
@@ -101,17 +170,44 @@ export class PgOfficeCallEvidenceSource implements OfficeCallEvidenceSource {
         query.limit
       ]
     );
-    return page.rows.map((row) => ({
-      id: row.id,
-      runId: row.run_id,
-      capabilityId: row.capability_id,
-      capabilityVersion: row.capability_version,
-      operation: row.operation ?? '',
-      binding: row.binding,
-      sourceInputSeq: row.source_input_seq,
-      answeringInputSeq: row.answering_input_seq,
-      result: row.result
-    }));
+    const native = await this.pool.query(
+      `SELECT 'native:' || c.run_id || ':' || c.call_id AS id, c.run_id, r.binding, c.intent, c.receipt,
+         r.input->'sessionContext'->'sourceInputSeq' AS source_input_seq,
+         r.input->'sessionContext'->'answeringInputSeq' AS answering_input_seq
+       FROM agent_call_correlations c JOIN agent_runs r ON r.id=c.run_id
+       WHERE r.tenant_id=$1 AND r.session_id=$2 AND r.run_role<>'child'
+         AND 'native:' || c.run_id || ':' || c.call_id > $3
+         AND c.kind='tool' AND c.dispatch_state='completed' AND c.receipt->>'outcome'='succeeded'
+         AND c.intent->'executionPin'->>'capability'=ANY($4::text[])
+         AND COALESCE(c.intent->'executionPin'->>'operation', c.intent->'arguments'->>'operation', split_part(c.intent->'executionPin'->>'capability', '.', 2))=ANY($5::text[])
+         AND NOT EXISTS (SELECT 1 FROM session_resource_links l
+           WHERE l.tenant_id=$1 AND l.session_id=$2
+             AND l.source_ref='call:native:' || c.run_id || ':' || c.call_id AND l.relation='artifact_delivery')
+       ORDER BY id LIMIT $6`,
+      [
+        scope.tenantId,
+        sessionId,
+        query.afterId,
+        [...query.capabilityIds],
+        [...query.operations],
+        query.limit
+      ]
+    );
+    return mergeOfficeEvidence(
+      page.rows.map((row) => ({
+        id: row.id,
+        runId: row.run_id,
+        capabilityId: row.capability_id,
+        capabilityVersion: row.capability_version,
+        operation: row.operation ?? '',
+        binding: row.binding,
+        sourceInputSeq: row.source_input_seq,
+        answeringInputSeq: row.answering_input_seq,
+        result: row.result
+      })),
+      native.rows,
+      query.limit
+    );
   }
 }
 
@@ -139,7 +235,7 @@ export class SqliteOfficeCallEvidenceSource implements OfficeCallEvidenceSource 
     query: OfficeCallEvidenceQuery
   ): Promise<OfficeCallEvidence[]> {
     const probe = await this.sqlite.query(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('agent_runs','agent_calls','session_resource_links')"
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('agent_runs','agent_calls','agent_call_correlations','session_resource_links')"
     );
     const tables = new Set(probe.rows.map((row) => String(row['name'])));
     if (
@@ -175,18 +271,49 @@ export class SqliteOfficeCallEvidenceSource implements OfficeCallEvidenceSource 
         query.limit
       ]
     );
-    return result.rows.map((row) => ({
-      id: String(row['id']),
-      runId: String(row['run_id']),
-      capabilityId: String(row['capability_id']),
-      capabilityVersion:
-        typeof row['capability_version'] === 'string' ? row['capability_version'] : null,
-      operation: typeof row['operation'] === 'string' ? row['operation'] : '',
-      binding: parseJson(row['binding']),
-      sourceInputSeq: numericOrNull(row['source_input_seq']),
-      answeringInputSeq: numericOrNull(row['answering_input_seq']),
-      result: parseJson(row['result'])
-    }));
+    const native = tables.has('agent_call_correlations')
+      ? await this.sqlite.query(
+          `SELECT 'native:' || c.run_id || ':' || c.call_id AS id, c.run_id, r.binding, c.intent, c.receipt,
+         json_extract(r.input,'$.sessionContext.sourceInputSeq') AS source_input_seq,
+         json_extract(r.input,'$.sessionContext.answeringInputSeq') AS answering_input_seq
+       FROM agent_call_correlations c JOIN agent_runs r ON r.id=c.run_id
+       WHERE r.tenant_id=? AND r.session_id=? AND r.run_role<>'child'
+         AND 'native:' || c.run_id || ':' || c.call_id > ?
+         AND c.kind='tool' AND c.dispatch_state='completed' AND json_extract(c.receipt,'$.outcome')='succeeded'
+         AND json_extract(c.intent,'$.executionPin.capability') IN (${query.capabilityIds.map(() => '?').join(',')})
+         AND COALESCE(json_extract(c.intent,'$.executionPin.operation'),json_extract(c.intent,'$.arguments.operation'),substr(json_extract(c.intent,'$.executionPin.capability'),8)) IN (${operations.map(() => '?').join(',')})
+         AND NOT EXISTS (SELECT 1 FROM session_resource_links l
+           WHERE l.tenant_id=? AND l.session_id=?
+             AND l.source_ref='call:native:' || c.run_id || ':' || c.call_id AND l.relation='artifact_delivery')
+       ORDER BY id LIMIT ?`,
+          [
+            scope.tenantId,
+            sessionId,
+            query.afterId,
+            ...query.capabilityIds,
+            ...operations,
+            scope.tenantId,
+            sessionId,
+            query.limit
+          ]
+        )
+      : { rows: [] };
+    return mergeOfficeEvidence(
+      result.rows.map((row) => ({
+        id: String(row['id']),
+        runId: String(row['run_id']),
+        capabilityId: String(row['capability_id']),
+        capabilityVersion:
+          typeof row['capability_version'] === 'string' ? row['capability_version'] : null,
+        operation: typeof row['operation'] === 'string' ? row['operation'] : '',
+        binding: parseJson(row['binding']),
+        sourceInputSeq: numericOrNull(row['source_input_seq']),
+        answeringInputSeq: numericOrNull(row['answering_input_seq']),
+        result: parseJson(row['result'])
+      })),
+      native.rows,
+      query.limit
+    );
   }
 }
 
@@ -240,7 +367,9 @@ export class SessionArtifacts {
       for (const call of page) {
         const binding = (call.binding ?? null) as ExecutionBinding | null;
         const tool = binding?.tools.find((value) => value.capability === call.capabilityId);
-        const nativeOffice = call.capabilityId === SESSION_OFFICE_CAPABILITY;
+        const nativeOffice =
+          call.capabilityId === SESSION_OFFICE_CAPABILITY ||
+          DIRECT_OFFICE_OPERATIONS.get(call.capabilityId) === call.operation;
         if (
           !binding ||
           !isBindingIntact(binding) ||

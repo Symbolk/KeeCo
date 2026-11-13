@@ -16,6 +16,7 @@ import {
   readPartBytes,
   OfficeError,
   recolorOfficeTheme,
+  readableThemeText,
   recolorStoredPart,
   renderSvg,
   listThemeLayouts,
@@ -994,7 +995,7 @@ describe('office theme packages', () => {
     expect(quote('briefing')).toContain('<w:i/>');
     expect(quote('briefing')).toContain('w:left w:val="single"');
     expect(quote('launch')).not.toContain('<w:i/>');
-    expect(quote('launch')).toContain('w:val="3DDCFF"');
+    expect(quote('launch')).toContain(`w:val="${readableThemeText('3DDCFF')}"`);
     expect(quote('launch')).not.toContain('w:pBdr');
     expect(quote('defense')).toContain('w:left="720"');
     expect(quote('defense')).not.toContain('w:pBdr');
@@ -1017,7 +1018,7 @@ describe('office theme packages', () => {
     expect(note('briefing')).toContain('斜体');
     expect(note('briefing')).toContain('左边线');
     expect(note('launch')).not.toContain('斜体');
-    expect(note('launch')).toContain('#3DDCFF');
+    expect(note('launch')).toContain(`#${readableThemeText('3DDCFF')}`);
     expect(note('plain')).toBe('缩进 420');
   });
 
@@ -1619,4 +1620,49 @@ describe('office theme packages', () => {
       }
     }
   });
+});
+
+it('keeps Word headings and spreadsheet header/total text readable on their actual surfaces for every palette', () => {
+  const contrast = (a: string, b: string) => {
+    const light = (hex: string) =>
+      [0, 2, 4]
+        .map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+        .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+    return (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  };
+  const xml = (bytes: Uint8Array, part: string) =>
+    new TextDecoder().decode(
+      readPartBytes(
+        parseZip(bytes).entries.find((entry) => entry.name === part)!,
+        host
+      )
+    );
+  for (const id of OFFICE_THEME_IDS)
+    for (const variant of OFFICE_THEME_VARIANTS[id]) {
+      const word = xml(docxEngine.create('可读性', id, variant.id).document, 'word/styles.xml');
+      for (const style of ['Title', 'Subtitle', 'Heading1', 'Heading3', 'Caption']) {
+        const color = new RegExp(
+          `<w:style[^>]*w:styleId="${style}"[\\s\\S]*?<w:color w:val="([A-Fa-f0-9]{6})"`
+        ).exec(word)?.[1];
+        expect(color, `${id}/${variant.id}/${style}`).toBeDefined();
+        expect(contrast(color!, 'FFFFFF'), `${id}/${variant.id}/${style}`).toBeGreaterThanOrEqual(
+          4.5
+        );
+      }
+      const sheet = xml(xlsxEngine.create('可读性', id, variant.id).document, 'xl/styles.xml');
+      const fonts = [...sheet.matchAll(/<font>([\s\S]*?)<\/font>/g)].map(
+        (m) => /<color rgb="FF([A-Fa-f0-9]{6})"/.exec(m[1]!)?.[1] ?? '000000'
+      );
+      const fills = [...sheet.matchAll(/<fill>([\s\S]*?)<\/fill>/g)].map(
+        (m) => /<fgColor rgb="FF([A-Fa-f0-9]{6})"/.exec(m[1]!)?.[1] ?? 'FFFFFF'
+      );
+      const cellXfs = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(sheet)![1]!;
+      for (const match of cellXfs.matchAll(/<xf\b[^>]*fontId="(\d+)"[^>]*fillId="(\d+)"/g)) {
+        expect(
+          contrast(fonts[Number(match[1])]!, fills[Number(match[2])]!),
+          `${id}/${variant.id} cell font ${match[1]} fill ${match[2]}`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
 });

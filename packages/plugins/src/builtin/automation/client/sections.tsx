@@ -1,5 +1,6 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { ListTodo, CalendarClock, CirclePause, History } from 'lucide-react';
+import { ListTodo, CirclePause } from 'lucide-react';
 export type AutomationSection = 'all' | 'enabled' | 'paused' | 'runs';
 export const automationSections: {
   value: AutomationSection;
@@ -11,14 +12,14 @@ export const automationSections: {
     get label() {
       return interfaceCopy('全部任务');
     },
-    icon: ListTodo
+    icon: spectrumIcons.task
   },
   {
     value: 'enabled',
     get label() {
       return interfaceCopy('已开启');
     },
-    icon: CalendarClock
+    icon: spectrumIcons.calendar
   },
   {
     value: 'paused',
@@ -32,7 +33,7 @@ export const automationSections: {
     get label() {
       return interfaceCopy('运行记录');
     },
-    icon: History
+    icon: spectrumIcons.history
   }
 ];
 export const automationSectionHref = (section: AutomationSection) =>

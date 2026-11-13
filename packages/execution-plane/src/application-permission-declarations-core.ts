@@ -43,6 +43,7 @@ import {
   type ApplicationDependencyResolver,
   type ApplicationDependencyResolution,
   applicationDomain,
+  isApplicationDispatch,
   isApplicationPermission
 } from './application-permission-port.js';
 export const applicationPermission = isApplicationPermission;
@@ -62,6 +63,10 @@ export interface ApplicationPermissionScope {
   controlRevision: number;
   destination: string;
 }
+export type ApplicationInstallationPredicates = (
+  capability: string,
+  scope: ApplicationPermissionScope
+) => Promise<SqliteStatement[]>;
 type OriginalFolderWrite = (
   runId: string,
   generation: number,
@@ -116,6 +121,14 @@ type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'migrate'
 
 /** Declaration evidence owned by CapabilityPermissions. It never grants access or executes a call. */
 export class SqliteApplicationPermissionDeclarations {
+  private installationPredicates: ApplicationInstallationPredicates | undefined;
+  /** The installation owner supplies atomic use protection; declaration storage must
+   * not assume another domain's table schema or accept a scope as authorization. */
+  bindInstallationPredicates(predicates: ApplicationInstallationPredicates) {
+    if (this.installationPredicates)
+      throw new Error('application_installation_guard_already_bound');
+    this.installationPredicates = predicates;
+  }
   private readonly maintenanceReads: DeclarationContext<{
     active: boolean;
     requestDigest: string;
@@ -614,7 +627,7 @@ export class SqliteApplicationPermissionDeclarations {
       ? ((await this.runs.nativeSessionSubjectGuards?.(live)) ?? meetingLane)
       : null;
     if (
-      !applicationPermission(capability) ||
+      (!applicationPermission(capability) && !isApplicationDispatch(capability)) ||
       !live?.binding ||
       !isBindingIntact(live.binding) ||
       live.executionKind !== 'harness' ||
@@ -637,7 +650,18 @@ export class SqliteApplicationPermissionDeclarations {
     )
       return null;
     const pin = live.binding.tools.find((tool) => tool.capability === capability);
-    if (!pin || pin.connector || pin.workflow || pin.capabilityVersion !== '1.0.0') return null;
+    if (
+      !pin ||
+      pin.connector ||
+      pin.workflow ||
+      (isApplicationDispatch(capability)
+        ? !pin.application ||
+          pin.plugin !== null ||
+          pin.capabilityVersion !== '1' ||
+          capability !== `app.${pin.application.capabilityId}`
+        : !!pin.application || pin.capabilityVersion !== '1.0.0')
+    )
+      return null;
     const scope = await this.currentScope(live, capability);
     if (!scope || scope.ownerId !== live.input.principal.localOwnerAuthentication.ownerId)
       return null;
@@ -787,32 +811,34 @@ export class SqliteApplicationPermissionDeclarations {
       // Every path retains its own declaration and permission checks above.
       // Repeating the identical installation predicate adds no protection and
       // can exceed the SQLite statement budget for valid recursive directories.
-      const dependencyInstallations = [
+      const installationScopes = [
         ...new Map(
-          sealedDependencies.map(({ scope }) => [
-            JSON.stringify([scope.installationId, scope.controlRevision, scope.revisionId]),
-            scope
-          ])
+          [{ capability: definition.id, scope: current.scope }, ...sealedDependencies].map(
+            ({ capability, scope }) => [
+              JSON.stringify([
+                capability,
+                scope.installationId,
+                scope.controlRevision,
+                scope.revisionId
+              ]),
+              { capability, scope }
+            ]
+          )
         ).values()
       ];
-      const write = () =>
-        this.db.transaction([
+      const predicates = this.installationPredicates;
+      if (!predicates) throw new Error('application_installation_guard_unavailable');
+      const write = async () => {
+        const guards: SqliteStatement[] = [];
+        for (const entry of installationScopes) {
+          const currentGuards = await predicates(entry.capability, structuredClone(entry.scope));
+          if (!currentGuards.length) throw new Error('application_installation_guard_unavailable');
+          guards.push(...currentGuards);
+        }
+        return this.db.transaction([
+          ...guards,
           ...current.subjectGuards,
           { ...query, expectRows: 1 },
-          {
-            sql: `SELECT id FROM store_installations WHERE id=? AND control_revision=? AND json_extract(record_json,'$.admissionOpen')=1 AND json_extract(record_json,'$.effectiveRevisionId')=?`,
-            params: [
-              current.scope.installationId,
-              current.scope.controlRevision,
-              current.scope.revisionId
-            ],
-            expectRows: 1
-          },
-          ...dependencyInstallations.map((scope) => ({
-            sql: "SELECT id FROM store_installations WHERE id=? AND control_revision=? AND json_extract(record_json,'$.admissionOpen')=1 AND json_extract(record_json,'$.effectiveRevisionId')=?",
-            params: [scope.installationId, scope.controlRevision, scope.revisionId],
-            expectRows: 1
-          })),
           ...(saved
             ? []
             : [
@@ -832,8 +858,10 @@ export class SqliteApplicationPermissionDeclarations {
                   ]
                 }
               ]),
-          ...current.subjectGuards
+          ...current.subjectGuards,
+          ...guards
         ]);
+      };
       await (resolution ? resolution.withRead(write) : write());
       return saved ?? record;
     });
@@ -1337,10 +1365,10 @@ export class SqliteApplicationPermissionDeclarations {
       ? (JSON.parse(String(rows[0]!['scope'])) as ApplicationPermissionScope)
       : null;
   }
-  async list(ownerId: string, executorKey: string): Promise<ApplicationCallDeclaration[]> {
+  async list(ownerId: string, executorKey: string | null): Promise<ApplicationCallDeclaration[]> {
     const rows = await this.db.query(
-      'SELECT record_json FROM capability_call_declarations WHERE owner_id=? AND executor_key=? ORDER BY rowid DESC LIMIT 100',
-      [ownerId, executorKey]
+      'SELECT record_json FROM capability_call_declarations WHERE owner_id=? AND (? IS NULL OR executor_key=?) ORDER BY rowid DESC LIMIT 100',
+      [ownerId, executorKey, executorKey]
     );
     return rows.rows.map(
       (row) => JSON.parse(String(row['record_json'])) as ApplicationCallDeclaration

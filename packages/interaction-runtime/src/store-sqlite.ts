@@ -3,6 +3,32 @@ type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'migrate'
 import { InteractionState } from './store-state.js';
 import type { InteractionStore } from './store.js';
 
+// Explicitly read-only operations. New mutations always take the disposable
+// working-copy/CAS path unless independently reviewed as a read.
+const READ_METHODS = new Set<keyof InteractionStore>([
+  'getResource',
+  'listResourcesByOwner',
+  'listResourcesByStatuses',
+  'listResourcesByAttachEndpoint',
+  'countResourcesByNode',
+  'resourceStatusCountsByTenant',
+  'listResourcesByTenant',
+  'listResourceEvents',
+  'currentActivation',
+  'getLease',
+  'listActiveLeases',
+  'listResourceLeases',
+  'getOperation',
+  'getOperationByKey',
+  'listOperations',
+  'operationStateCountsByTenant',
+  'listTombstones',
+  'listAnnotations',
+  'deliveriesForCall',
+  'listDeliveries',
+  'listSessionResources'
+]);
+
 async function migrateOwnerState(db: SqliteDatabase): Promise<void> {
   await db.migrate('interaction-local-owner', 1, [
     { sql: 'CREATE TABLE interaction_owner_legacy_state AS SELECT * FROM interaction_state' },
@@ -76,7 +102,8 @@ async function migrateOwnerState(db: SqliteDatabase): Promise<void> {
  * SQLite is the exclusive owner of interaction state. Existing transition
  * rules run on a freshly loaded, disposable working copy. A single CAS commit
  * makes leases, fences, tombstones, operations and events atomic; there is no
- * provider I/O inside this transaction and no authoritative process cache.
+ * provider I/O inside this transaction. Read projections are reused only after
+ * checking SQLite's durable revision, and never used as mutable working copies.
  * The local SQLite host permits one OS-locked owner; adapters sharing that
  * owner serialize through its coordination port. The durable revision also
  * rejects stale writes. Driver processes themselves are never resurrected.
@@ -102,11 +129,31 @@ export async function openSqliteInteractionStore(db: SqliteDatabase): Promise<In
         ].includes(k)
     )
   );
+  let projection: { revision: number | null; state: InteractionState } | undefined;
   return new Proxy({} as InteractionStore, {
     get(_target, key) {
       if (typeof key !== 'string' || !methods.has(key)) return undefined;
       return (...args: unknown[]) =>
         db.coordinate('interaction-state', async () => {
+          if (READ_METHODS.has(key as keyof InteractionStore)) {
+            const head = (await db.query('SELECT revision FROM interaction_state WHERE id=1'))
+              .rows[0];
+            const revision = head ? Number(head.revision) : null;
+            if (!projection || projection.revision !== revision) {
+              const row = (
+                await db.query('SELECT revision,state FROM interaction_state WHERE id=1')
+              ).rows[0];
+              const state = new InteractionState();
+              if (row) state.importState(String(row.state));
+              projection = { revision: row ? Number(row.revision) : null, state };
+            }
+            const method = Reflect.get(projection.state, key) as (
+              ...args: unknown[]
+            ) => Promise<unknown>;
+            // Callers may mutate returned records; they must not mutate a
+            // projection used by subsequent authorization checks.
+            return structuredClone(await method.apply(projection.state, args));
+          }
           const row = (await db.query('SELECT revision,state FROM interaction_state WHERE id=1'))
             .rows[0];
           const state = new InteractionState();

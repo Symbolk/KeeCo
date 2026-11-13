@@ -1,3 +1,10 @@
+import { prepareConversationEvent } from './conversation-events.js';
+import {
+  ProcessAppendGuard,
+  prepareProcessEvent,
+  assertProcessReplay,
+  staleProcessCheckpoint
+} from './process-event-integrity.js';
 import { needsAttention, attentionEvent } from './attention.js';
 import { itemInRecovery } from './recovery/model.js';
 import { membershipEvent } from './membership-events.js';
@@ -1006,23 +1013,44 @@ export class InMemorySessionStore
     sessionId: string,
     events: readonly AppendEventInput[]
   ): Promise<AppendedEvent[]> {
+    events = events
+      .map(prepareProcessEvent)
+      .map((event) => prepareConversationEvent(event, sessionId));
     return this.core.lock(sessionId, async () => {
       const record = this.require(scope, sessionId);
-      const log = this.core.events.get(sessionId) ?? [];
-      this.core.events.set(sessionId, log);
+      const log = [...(this.core.events.get(sessionId) ?? [])];
+      let nextEventSeq = record.nextEventSeq;
       const appended: AppendedEvent[] = [];
+      const processGuard = new ProcessAppendGuard();
       for (const event of events) {
         const existing = log.find(
           (row) =>
             row.source.kind === event.source.kind && row.source.eventId === event.source.eventId
         );
         if (existing) {
+          assertProcessReplay(existing, event);
           appended.push({ ...existing });
           continue;
         }
+        await processGuard.accept(
+          event,
+          async (itemId, version) =>
+            log.find((row) => {
+              const stamp = (
+                row.payload as { processSource?: { generation: number; revision: number } } | null
+              )?.processSource;
+              return (
+                row.itemId === itemId &&
+                row.type === 'process.updated' &&
+                !!stamp &&
+                (!version ||
+                  (stamp.generation === version.generation && stamp.revision === version.revision))
+              );
+            }) ?? null
+        );
         const row: MemoryEventRow = {
           sessionId,
-          seq: record.nextEventSeq,
+          seq: nextEventSeq,
           eventId: event.eventId,
           schemaVersion: 1,
           source: event.source,
@@ -1036,9 +1064,11 @@ export class InMemorySessionStore
           occurredAt: event.occurredAt
         };
         log.push(row);
-        record.nextEventSeq += 1;
+        nextEventSeq += 1;
         appended.push({ ...row });
       }
+      this.core.events.set(sessionId, log);
+      record.nextEventSeq = nextEventSeq;
       record.updatedAt = new Date();
       return appended;
     });
@@ -1057,6 +1087,19 @@ export class InMemorySessionStore
       .slice(0, limit)
       .map((row) => this.toEventRow(row));
     return { events, lastSeq: events.at(-1)?.seq ?? options.afterSeq ?? -1 };
+  }
+
+  async listItemEvents(
+    scope: SessionTenantScope,
+    sessionId: string,
+    itemIds: readonly string[],
+    throughSeq: number
+  ): Promise<SessionEventRow[]> {
+    this.require(scope, sessionId);
+    const ids = new Set(itemIds);
+    return (this.core.events.get(sessionId) ?? [])
+      .filter((row) => row.itemId && ids.has(row.itemId) && row.seq <= throughSeq)
+      .map((row) => this.toEventRow(row));
   }
 
   async eventHead(scope: SessionTenantScope, sessionId: string): Promise<number> {
@@ -1079,7 +1122,8 @@ export class InMemorySessionStore
       if (existing) {
         if (
           fold.throughSeq <= existing.throughSeq ||
-          staleExternalSnapshot(existing.payload, fold.payload)
+          staleExternalSnapshot(existing.payload, fold.payload) ||
+          staleProcessCheckpoint(existing.payload, fold.payload)
         ) {
           return { folded: false, revision: existing.revision };
         }

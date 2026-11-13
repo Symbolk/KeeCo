@@ -1,5 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Component, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Columns2, WrapText } from 'lucide-react';
 import { parseProjectDiff } from '@keeco/contracts';
 import { Button } from '@keeco/components/basic/Controls';
 import './ProjectDiffViewer.css';
@@ -31,38 +33,63 @@ class DiffFailureBoundary extends Component<
 
 export function ProjectDiffViewer({
   patch,
-  truncated = false
+  truncated = false,
+  viewOptions,
+  onViewOptionsChange,
+  toolbarContainer
 }: {
   patch: string;
   truncated?: boolean;
+  viewOptions?: { split: boolean; wrap: boolean };
+  onViewOptionsChange?: (options: { split: boolean; wrap: boolean }) => void;
+  toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
   const files = useMemo(() => parseProjectDiff(patch), [patch]);
-  const [split, setSplit] = useState(false);
-  const [wrap, setWrap] = useState(false);
+  const [localOptions, setLocalOptions] = useState({ split: false, wrap: false });
+  const { split, wrap } = viewOptions ?? localOptions;
+  const updateOptions = (options: { split: boolean; wrap: boolean }) => {
+    setLocalOptions(options);
+    onViewOptionsChange?.(options);
+  };
+  const toolbar = (
+    <div className="project-diff-toolbar">
+      <span>
+        {files.length} {interfaceCopy(' 个文件')}
+      </span>
+      <span className="project-diff-added">+{files.reduce((n, file) => n + file.added, 0)}</span>
+      <span className="project-diff-removed">
+        −{files.reduce((n, file) => n + file.removed, 0)}
+      </span>
+      <div className="project-diff-actions">
+        <Button
+          htmlType="button"
+          aria-pressed={wrap}
+          aria-label={interfaceCopy('自动换行')}
+          title={interfaceCopy('自动换行')}
+          onClick={() => updateOptions({ split, wrap: !wrap })}
+        >
+          <WrapText size={16} />
+        </Button>
+        <Button
+          htmlType="button"
+          aria-pressed={split}
+          aria-label={split ? interfaceCopy('切换内联') : interfaceCopy('并排查看')}
+          title={split ? interfaceCopy('切换内联') : interfaceCopy('并排查看')}
+          onClick={() => updateOptions({ split: !split, wrap })}
+        >
+          <Columns2 size={16} />
+        </Button>
+      </div>
+    </div>
+  );
   return (
     <section
       className="project-diff"
       aria-label={interfaceCopy('Git 差异')}
       data-layout={split ? 'split' : 'unified'}
     >
-      <div className="project-diff-toolbar">
-        <span>
-          {files.length} {interfaceCopy(' 个文件')}
-        </span>
-        <span className="project-diff-added">+{files.reduce((n, file) => n + file.added, 0)}</span>
-        <span className="project-diff-removed">
-          −{files.reduce((n, file) => n + file.removed, 0)}
-        </span>
-        <div className="project-diff-actions">
-          <Button htmlType="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
-            {interfaceCopy('自动换行')}
-          </Button>
-          <Button htmlType="button" aria-pressed={split} onClick={() => setSplit(!split)}>
-            {split ? interfaceCopy('切换内联') : interfaceCopy('并排查看')}
-          </Button>
-        </div>
-      </div>
+      {toolbarContainer ? createPortal(toolbar, toolbarContainer) : toolbar}
       {truncated && (
         <p role="status" className="project-diff-notice">
           {interfaceCopy('当前内容不完整，请在来源中核对完整变更。')}

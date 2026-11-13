@@ -1,72 +1,35 @@
 .personal-welcome {
   position: relative;
   width: 100%;
-  min-height: 600px;
   margin-inline: auto;
-  padding: 56px 48px 28px;
+  padding: var(--keeco-space-6) var(--keeco-space-2) var(--keeco-space-2);
   box-sizing: border-box;
   color: var(--welcome-text);
 }
 .personal-welcome-heading {
-  margin: 0 0 42px;
-  text-align: center;
+  margin: 0 0 var(--keeco-space-6);
+  text-align: start;
 }
 .personal-welcome-back {
-  position: absolute;
-  top: 0;
-  left: 0;
+  margin-bottom: var(--keeco-space-4);
 }
 .personal-welcome-heading h1 {
-  margin: 0 0 10px;
-  font-size: 32px;
-  font-weight: 700;
-  line-height: 1.4;
+  margin: 0 0 var(--keeco-space-2);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-title);
   outline: none;
 }
 .personal-welcome-heading > p {
   margin: 0;
   color: var(--welcome-muted);
-  font-size: 16px;
-  line-height: 1.6;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
 }
 .personal-welcome-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-}
-.personal-welcome-choice {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  min-height: 320px;
-  cursor: pointer;
-}
-.personal-welcome-choice-icon {
-  color: var(--welcome-accent);
-  flex-shrink: 0;
-  margin-bottom: 18px;
-}
-.personal-welcome-choice strong {
-  font-size: 24px;
-  font-weight: 650;
-  line-height: 1.4;
-}
-.personal-welcome-choice-description {
-  margin-top: 12px;
-  color: var(--welcome-muted);
-  font-size: 14px;
-  line-height: 1.9;
-}
-.personal-welcome-choice-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 28px;
-  color: var(--welcome-accent);
-  font-size: 18px;
-  font-weight: 600;
+  gap: var(--keeco-space-4);
 }
 .personal-welcome-connect {
   display: grid;
@@ -140,9 +103,7 @@
 .personal-welcome[data-step='model'] .personal-welcome-heading {
   margin-bottom: 26px;
 }
-.personal-welcome[data-step='ready'] {
-  padding-top: 54px;
-}
+
 .personal-welcome-connect-form {
   display: grid;
   gap: 10px;
@@ -195,56 +156,13 @@
 
 @media (max-width: 600px) {
   .personal-welcome {
-    padding: 40px 0 0;
-    min-height: 0;
-  }
-  .personal-welcome[data-step='ready'] {
-    padding-top: 36px;
+    padding: var(--keeco-space-5) 0 0;
   }
   .personal-welcome-heading {
-    margin-bottom: 26px;
+    margin-bottom: var(--keeco-space-5);
   }
-  .personal-welcome-heading h1 {
-    font-size: 25px;
-  }
-  .personal-welcome-heading > p {
-    font-size: 14px;
-  }
-  .personal-welcome-choices {
-    gap: 12px;
-  }
-  .personal-welcome-choice {
-    min-height: 265px;
-  }
-  .personal-welcome-choice-icon {
-    width: 44px;
-    height: 44px;
-  }
-  .personal-welcome-choice strong {
-    font-size: 19px;
-  }
-  .personal-welcome-choice-description {
-    font-size: 13px;
-  }
-  .personal-welcome-choice-action {
-    font-size: 16px;
-    padding-top: 22px;
-  }
-}
-@media (max-width: 360px) {
   .personal-welcome-choices {
     grid-template-columns: 1fr;
-  }
-  .personal-welcome-choice {
-    min-height: 210px;
-  }
-  .personal-welcome-choice-icon {
-    margin-bottom: 12px;
-  }
-  .personal-welcome-choice-description {
-    margin-top: 8px;
-  }
-  .personal-welcome-choice-action {
-    padding-top: 18px;
+    gap: var(--keeco-space-3);
   }
 }

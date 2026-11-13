@@ -1423,7 +1423,7 @@ it('warns on unavailable recovery storage and still asks before losing the in-me
         'keep'
       )
     );
-    expect(hook.result.current.error).toContain('浏览器存储');
+    await waitFor(() => expect(hook.result.current.error).toContain('浏览器存储'));
     confirmClose.mockResolvedValue(false);
     await act(async () => expect(await hook.result.current.canLeave()).toBe(false));
     expect(hook.result.current.values.p1).toBe('keep');
@@ -1510,3 +1510,49 @@ it('retains a new paragraph selection replacement while the preceding text save 
   expect(result.current.values['block:p1']).toBe('前文新后文');
   expect(result.current.dirty).toBe(true);
 });
+
+it('keeps rapid typing local and coalesces recovery serialization outside key events', async () => {
+  const hook = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'a.docx' }), {
+    wrapper: recoveryWrapper
+  });
+  await waitFor(() => expect(hook.result.current.loading).toBe(false));
+  const storage = vi.spyOn(Storage.prototype, 'setItem');
+  try {
+    for (const text of ['a', 'ab', 'abc中文'])
+      act(() =>
+        hook.result.current.stage('block:p1', [{ type: 'setTextBody', blockId: 'p1', text }], text)
+      );
+    expect(hook.result.current.values['block:p1']).toBe('abc中文');
+    expect(storage).not.toHaveBeenCalled();
+    await waitFor(() => expect(storage).toHaveBeenCalledTimes(1));
+    expect(localStorage.getItem(editorDraftKey('account:session-a', 'office:doc'))).toContain(
+      'abc中文'
+    );
+  } finally {
+    storage.mockRestore();
+    hook.unmount();
+  }
+});
+
+it.each(['pagehide', 'unmount'] as const)(
+  'flushes pending recovery on %s before the typing timer runs',
+  async (event) => {
+    const hook = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'a.docx' }), {
+      wrapper: recoveryWrapper
+    });
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    act(() =>
+      hook.result.current.stage(
+        'block:p1',
+        [{ type: 'setTextBody', blockId: 'p1', text: '最后输入' }],
+        '最后输入'
+      )
+    );
+    if (event === 'unmount') hook.unmount();
+    else act(() => window.dispatchEvent(new Event('pagehide')));
+    expect(localStorage.getItem(editorDraftKey('account:session-a', 'office:doc'))).toContain(
+      '最后输入'
+    );
+    if (event !== 'unmount') hook.unmount();
+  }
+);

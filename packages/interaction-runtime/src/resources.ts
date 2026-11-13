@@ -184,7 +184,17 @@ export class ResourceManager {
   }): Promise<CloseOutcome> {
     const resource = await this.store.getResource(input.resourceId);
     if (!resource) throw new Error(`close: unknown resource ${input.resourceId}`);
-    if (!leaseGrantableResource(resource.status) && resource.status !== 'draining')
+    // An unavailable host may still own an activation (for example after a
+    // restart). Let its provider confirm cleanup through the normal close
+    // path; unavailable alone is neither proof of cleanup nor a reason to
+    // make the owner's stop permanently impossible.
+    const unavailableActivation =
+      resource.status === 'unavailable' && (await this.store.currentActivation(resource.id));
+    if (
+      !leaseGrantableResource(resource.status) &&
+      resource.status !== 'draining' &&
+      !unavailableActivation
+    )
       return {
         status: 'quarantined',
         resource,
@@ -214,8 +224,8 @@ export class ResourceManager {
         new Date()
       );
     const activation = await this.store.currentActivation(resource.id);
-    // Guard already ensured a grantable/draining status, which always owns a
-    // current activation — losing it mid-close is an invariant breach.
+    // Every accepted close owns a current activation — losing it mid-close
+    // is an invariant breach.
     if (!activation) throw new Error('close: no current activation in a closeable state');
     await this.store.updateActivationStatus(activation.id, 'draining', new Date());
 

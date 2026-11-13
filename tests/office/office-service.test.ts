@@ -27,6 +27,54 @@ import type { GenerationState } from '../../packages/plugins/src/builtin/office/
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'alice' };
 const other: DocumentActor = { tenantId: 'tenant', userId: 'mallory' };
 
+test('renders a workbook structural view without inventing preview bytes or expanding a selection', async () => {
+  const { service } = makeService();
+  const doc = (await service.invoke(
+    actor,
+    'create',
+    JSON.stringify({ format: 'xlsx', title: 'Numbers' }),
+    'render-workbook'
+  )) as { documentId: string; version: number; digest: string };
+  const rendered = (await service.invoke(
+    actor,
+    'render',
+    JSON.stringify({ documentId: doc.documentId }),
+    ''
+  )) as { metadata: Record<string, unknown>; preview?: unknown };
+  expect(rendered.metadata).toMatchObject({
+    kind: 'xlsx',
+    previewKind: 'structure',
+    paginationVerified: false
+  });
+  expect(rendered.preview).toBeUndefined();
+  await expect(
+    service.invokeWithReviews(
+      humanContext(),
+      [{ ...doc, format: 'xlsx', intent: 'edit' }],
+      'render',
+      JSON.stringify({ documentId: doc.documentId }),
+      ''
+    )
+  ).resolves.toMatchObject({ metadata: { previewKind: 'structure' } });
+  await expect(
+    service.invoke(
+      actor,
+      'render',
+      JSON.stringify({ documentId: doc.documentId, target: { sheetId: 'missing' } }),
+      ''
+    )
+  ).rejects.toThrow();
+  await expect(
+    service.invokeWithReviews(
+      humanContext(),
+      [{ ...doc, format: 'xlsx', sheetId: 's1', cell: 'B2' }],
+      'render',
+      JSON.stringify({ documentId: doc.documentId }),
+      ''
+    )
+  ).rejects.toMatchObject({ code: 'review_scope_denied' });
+});
+
 test('exports only the exact current whole-document review and rejects stale or partial reviews', async () => {
   const { service, attachments } = makeService();
   const current = (await service.invoke(
@@ -147,7 +195,10 @@ function memoryAttachments(): AttachmentsPort & { published: Map<string, Uint8Ar
   };
 }
 
-function makeService(existingStore?: InMemoryDocumentStore): {
+function makeService(
+  existingStore?: InMemoryDocumentStore,
+  reviewPublication?: import('../../packages/plugins/src/builtin/office/service/src/service.js').OfficeServiceOptions['reviewPublication']
+): {
   service: OfficeService;
   store: InMemoryDocumentStore;
   attachments: ReturnType<typeof memoryAttachments>;
@@ -156,6 +207,7 @@ function makeService(existingStore?: InMemoryDocumentStore): {
   const attachments = memoryAttachments();
   const computeHost = new ComputeHost();
   const service = new OfficeService({
+    ...(reviewPublication ? { reviewPublication } : {}),
     store,
     attachments,
     compute: (job, signal) => computeHost.run(job, signal),
@@ -164,6 +216,76 @@ function makeService(existingStore?: InMemoryDocumentStore): {
   liveServices.push(service);
   return { service, store, attachments };
 }
+
+test('model publication reviews saved text, preserves rejected drafts, and can retry after correction', async () => {
+  let accepted = false;
+  const snapshots: unknown[] = [];
+  const { service, store, attachments } = makeService(undefined, async (_ctx, doc) => {
+    snapshots.push(doc.metadata);
+    if (!accepted) throw new Error('unsupported claim');
+  });
+  const doc = (await service.invoke(
+    actor,
+    'create',
+    JSON.stringify({ format: 'docx', title: 'Saved draft' }),
+    'publication-create'
+  )) as { documentId: string };
+  const exportDraft = () =>
+    service.invokeWithContext(
+      humanContext({ source: 'model' }),
+      'export',
+      JSON.stringify({ documentId: doc.documentId }),
+      'publication-export'
+    );
+  const before = await store.readDocument(actor, doc.documentId, 0);
+  await expect(exportDraft()).rejects.toThrow('unsupported claim');
+  expect(attachments.published.size).toBe(0);
+  expect((await store.readDocument(actor, doc.documentId, 0)).digest).toBe(before.digest);
+  expect(JSON.stringify(snapshots[0])).toContain('Saved draft');
+  accepted = true;
+  await expect(exportDraft()).resolves.toMatchObject({ documentId: doc.documentId });
+  expect(attachments.published.size).toBe(1);
+});
+
+test('publication review does not lock collaboration and rejects edits made during review', async () => {
+  let change = true;
+  const { service, attachments } = makeService(undefined, async (_ctx, doc) => {
+    if (!change) return;
+    change = false;
+    // This would deadlock if network review held the document transaction.
+    await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: doc.id,
+        baseVersion: doc.version,
+        baseDigest: doc.digest,
+        plan: {
+          kind: 'docx',
+          title: 'Review race',
+          blocks: [{ type: 'paragraph', text: 'Concurrent edit' }]
+        }
+      }),
+      'concurrent-review-edit'
+    );
+  });
+  const doc = (await service.invoke(
+    actor,
+    'create',
+    JSON.stringify({ format: 'docx', title: 'Review race' }),
+    'race-create'
+  )) as { documentId: string };
+  const exportDraft = () =>
+    service.invokeWithContext(
+      humanContext({ source: 'model' }),
+      'export',
+      JSON.stringify({ documentId: doc.documentId }),
+      'race-export'
+    );
+  await expect(exportDraft()).rejects.toMatchObject({ code: 'version_conflict' });
+  expect(attachments.published.size).toBe(0);
+  await expect(exportDraft()).resolves.toMatchObject({ documentId: doc.documentId });
+});
 
 /** Direct human invocations (source 'human') with an explicit context. */
 function humanContext(base?: Partial<OfficeInvocationContext>): OfficeInvocationContext {
@@ -189,7 +311,7 @@ async function createdDeck(): Promise<{
   const created = (await context.service.invoke(
     actor,
     'create',
-    JSON.stringify({ title: '季度总结', theme: 'business' }),
+    JSON.stringify({ format: 'pptx', title: '季度总结', theme: 'business' }),
     'create-1'
   )) as {
     documentId: string;
@@ -327,8 +449,46 @@ describe('16 operations over the Document authority', () => {
       required: ['type', 'sheetId', 'range'],
       properties: { chartType: { enum: ['column', 'bar', 'line', 'pie'] } }
     });
-    expect(caps.themes).toHaveProperty('business');
-    expect(caps.layouts).toContain('cover');
+    expect(caps).not.toHaveProperty('format');
+    expect(caps).not.toHaveProperty('themes');
+    const pptx = await service.invoke(actor, 'capabilities', '{"format":"pptx"}', '');
+    expect(pptx).toMatchObject({ format: 'pptx', themes: { business: expect.anything() } });
+    expect(pptx).toHaveProperty('layouts', expect.arrayContaining(['cover']));
+  });
+
+  test('discovers Word directly without returning presentation commands or requiring a document', async () => {
+    const { service } = makeService();
+    const caps = await service.invoke(actor, 'capabilities', '{"format":"docx"}', '');
+    expect(caps).toMatchObject({
+      format: 'docx',
+      commandSchemas: { insertParagraph: expect.anything() }
+    });
+    expect(caps).not.toHaveProperty('layouts');
+    expect(caps).not.toHaveProperty('themes');
+    expect(() => parseInvocation('capabilities', '{"format":"unknown"}')).toThrow();
+    expect(() =>
+      parseInvocation('capabilities', '{"format":"docx","documentId":"other"}')
+    ).toThrow();
+  });
+
+  test('refuses an unspecified creation format without saving a PPT or poisoning the retry', async () => {
+    const { service, store } = makeService();
+    await expect(
+      service.invoke(actor, 'create', '{"title":"行业报告"}', 'explicit-format')
+    ).rejects.toThrow('explicit format');
+    const doc = (await service.invoke(
+      actor,
+      'create',
+      '{"title":"行业报告","format":"docx"}',
+      'explicit-format'
+    )) as { documentId: string };
+    expect((await store.readDocument(actor, doc.documentId, 1)).format).toBe('docx');
+    expect(() => parseInvocation('setdefaults', '{"themeId":"briefing"}')).toThrow(
+      'requires format'
+    );
+    expect(
+      parseInvocation('setdefaults', '{"themeId":"briefing","format":"docx"}').args.format
+    ).toBe('docx');
   });
 
   test('a presentation without a chosen theme uses the shipped briefing cover', async () => {
@@ -357,7 +517,7 @@ describe('16 operations over the Document authority', () => {
     const again = (await service.invoke(
       actor,
       'create',
-      JSON.stringify({ title: '季度总结', theme: 'business' }),
+      JSON.stringify({ format: 'pptx', title: '季度总结', theme: 'business' }),
       'create-1'
     )) as { documentId: string };
     expect(again.documentId).toBe(documentId);
@@ -365,7 +525,7 @@ describe('16 operations over the Document authority', () => {
       service.invoke(
         actor,
         'create',
-        JSON.stringify({ title: '不同内容', theme: 'business' }),
+        JSON.stringify({ format: 'pptx', title: '不同内容', theme: 'business' }),
         'create-1'
       )
     ).rejects.toMatchObject({ code: 'idempotency_conflict' });
@@ -388,7 +548,10 @@ describe('16 operations over the Document authority', () => {
       actor,
       id,
       key,
-      requestDigest('create', parseInvocation('create', body).args),
+      requestDigest(
+        'create',
+        parseInvocation('create', body, { allowLegacyCreateReceipt: true }).args
+      ),
       async (tx) => {
         await tx.commit({
           id,
@@ -405,7 +568,12 @@ describe('16 operations over the Document authority', () => {
     const remounted = makeService(context.store);
     expect(await remounted.service.invoke(actor, 'create', body, key)).toEqual(receipt);
     await expect(
-      remounted.service.invoke(actor, 'create', JSON.stringify({ title: '不同输入' }), key)
+      remounted.service.invoke(
+        actor,
+        'create',
+        JSON.stringify({ format: 'pptx', title: '不同输入' }),
+        key
+      )
     ).rejects.toMatchObject({ code: 'idempotency_conflict' });
     expect(Buffer.from((await context.store.readDocument(actor, id, 0)).content)).toEqual(content);
   });
@@ -447,7 +615,7 @@ describe('16 operations over the Document authority', () => {
     const replay = await remounted.service.invoke(
       actor,
       'create',
-      JSON.stringify({ title: '季度总结', theme: 'business' }),
+      JSON.stringify({ format: 'pptx', title: '季度总结', theme: 'business' }),
       'create-1'
     );
     expect(replay).toMatchObject({
@@ -989,7 +1157,7 @@ describe('installation authorization and actor boundaries', () => {
     const created = (await service.invokeWithContext(
       humanContext({ installationId: 'allowed', callId: 'c1' }),
       'create',
-      JSON.stringify({ title: '受限' }),
+      JSON.stringify({ title: '受限', format: 'pptx' }),
       'auth-create'
     )) as { documentId: string };
     // Same installation, denied operation: refusal, not silence.
@@ -1956,7 +2124,7 @@ describe('CAS version conflicts and idempotent receipt replay', () => {
       context.service.invoke(
         actor,
         'create',
-        JSON.stringify({ title: '不同内容', theme: 'business' }),
+        JSON.stringify({ format: 'pptx', title: '不同内容', theme: 'business' }),
         'create-1'
       )
     ).rejects.toMatchObject({ code: 'idempotency_conflict' });
@@ -2050,6 +2218,132 @@ describe('input budgets and authorized image assets', () => {
 });
 
 describe('generation state machine', () => {
+  test.each(['studio', 'launch', 'plain'])(
+    'installs the %s outline theme when create used the default',
+    async (theme) => {
+      const { service, store } = makeService();
+      const created = (await service.invoke(
+        actor,
+        'create',
+        JSON.stringify({ title: 'Theme selection', format: 'pptx' }),
+        'create-theme'
+      )) as { documentId: string };
+      const documentId = created.documentId;
+      await service.invoke(
+        actor,
+        'startgeneration',
+        JSON.stringify({
+          documentId,
+          outline: {
+            title: 'Theme selection',
+            designMode: 'newTheme',
+            theme,
+            replaceExisting: true,
+            pages: [{ title: 'First', purpose: 'Summary', layout: 'bullets' }]
+          }
+        }),
+        'start-theme'
+      );
+      await service.invoke(
+        actor,
+        'generatepage',
+        JSON.stringify({
+          documentId,
+          pageIndex: 1,
+          plan: { slides: [{ bullets: ['Saved fact 12'] }] }
+        }),
+        'generate-theme'
+      );
+      const saved = await store.readDocument(actor, documentId, 0);
+      const xml = new TextDecoder().decode(
+        new OoxmlPackage(saved.content).part('ppt/theme/theme1.xml')
+      );
+      const accents = { studio: 'E85D04', launch: '3DDCFF', plain: '444444' };
+      expect(xml).toContain(accents[theme as keyof typeof accents]);
+      expect((await inspectView({ service, documentId })).metadata.slides).toHaveLength(1);
+    }
+  );
+
+  test('retains a selected theme variant during generation in the same family', async () => {
+    const { service, store } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ title: 'Variant', format: 'pptx', theme: 'studio', variant: 'vibrant' }),
+      'create-variant'
+    )) as { documentId: string };
+    const documentId = created.documentId;
+    const before = new OoxmlPackage((await store.readDocument(actor, documentId, 0)).content).part(
+      'ppt/theme/theme1.xml'
+    );
+    await service.invoke(
+      actor,
+      'startgeneration',
+      JSON.stringify({
+        documentId,
+        outline: {
+          title: 'Variant',
+          designMode: 'newTheme',
+          theme: 'studio',
+          replaceExisting: true,
+          pages: [{ title: 'First', purpose: 'Summary', layout: 'bullets' }]
+        }
+      }),
+      'start-variant'
+    );
+    await service.invoke(
+      actor,
+      'generatepage',
+      JSON.stringify({ documentId, pageIndex: 1, plan: { slides: [{ bullets: ['Saved fact'] }] } }),
+      'page-variant'
+    );
+    expect(
+      new OoxmlPackage((await store.readDocument(actor, documentId, 0)).content).part(
+        'ppt/theme/theme1.xml'
+      )
+    ).toEqual(before);
+  });
+
+  test('replays outline and explicit page requests across different call keys without advancing the draft', async () => {
+    const context = await createdDeck();
+    const { service, documentId } = context;
+    const invoke = (operation: string, args: Record<string, unknown>, key: string) =>
+      service.invoke(actor, operation, JSON.stringify({ documentId, ...args }), key) as Promise<{
+        version: number;
+        digest: string;
+        metadata: { generation: GenerationState };
+      }>;
+    const outline = {
+      title: 'Draft <&> literal \\u003c',
+      designMode: 'newTheme',
+      theme: 'tech',
+      replaceExisting: true,
+      pages: [{ title: 'One', purpose: 'Summary', layout: 'bullets' }]
+    };
+    const started = await invoke('startgeneration', { outline }, 'start-one');
+    const again = await invoke('startgeneration', { outline }, 'start-two');
+    expect(again).toEqual(started);
+    const args = {
+      generationId: started.metadata.generation.id,
+      pageIndex: 1,
+      plan: { slides: [{ bullets: ['Saved content'] }] }
+    };
+    const first = await invoke('generatepage', args, 'page-one');
+    const replay = await invoke('generatepage', args, 'page-two');
+    expect(replay).toEqual(first);
+    expect((await inspectView(context)).metadata.slides).toHaveLength(1);
+    const changed = await invoke(
+      'generatepage',
+      { ...args, plan: { slides: [{ bullets: ['Revised content'] }] } },
+      'page-edit'
+    );
+    expect(changed.version).toBe(first.version + 1);
+    expect((await inspectView(context)).metadata.slides).toHaveLength(1);
+    await expect(
+      invoke('generatepage', { ...args, generationId: 'different' }, 'wrong-generation')
+    ).rejects.toThrow();
+  });
+
   test.each([
     {
       layout: 'agenda',
@@ -2273,9 +2567,16 @@ describe('generation state machine', () => {
       replaceExisting: true,
       completedPages: 0
     });
-    await expect(invoke('startgeneration', { outline }, 'duplicate-start')).rejects.toThrow(
-      /office.updateoutline/
+    await expect(invoke('startgeneration', { outline }, 'duplicate-start')).resolves.toEqual(
+      corrected
     );
+    await expect(
+      invoke(
+        'startgeneration',
+        { outline: { ...outline, title: 'Different task' } },
+        'different-start'
+      )
+    ).rejects.toThrow(/office.updateoutline/);
     const revived = makeService(context.store);
     for (const pageIndex of [1, 2]) {
       const result = (await revived.service.invoke(
@@ -2530,4 +2831,118 @@ describe('generation state machine', () => {
     expect(page2.metadata.generation.completedPages).toBe(2);
     expect(page2.metadata.generation.status).toBe('generating');
   });
+});
+
+test('fills a preserved template page in place, keeps its identity and resumes/retries without appending', async () => {
+  const context = await createdDeck();
+  const before = await inspectView(context);
+  const originalIds = before.metadata.slides.map((page) => page.slideId);
+  const sourceId = originalIds[0]!;
+  const start = (await context.service.invoke(
+    actor,
+    'startgeneration',
+    JSON.stringify({
+      documentId: context.documentId,
+      outline: {
+        title: '模板填写',
+        designMode: 'preserveTemplate',
+        pages: [{ title: '实际项目', purpose: '介绍', templateSlideId: sourceId }]
+      }
+    }),
+    'preserve-start'
+  )) as { metadata: { generation: GenerationState } };
+  const revived = makeService(context.store);
+  const args = {
+    documentId: context.documentId,
+    generationId: start.metadata.generation.id,
+    pageIndex: 1,
+    plan: { slides: [{}] }
+  };
+  const first = await revived.service.invoke(
+    actor,
+    'generatepage',
+    JSON.stringify(args),
+    'preserve-fill'
+  );
+  expect(
+    await revived.service.invoke(actor, 'generatepage', JSON.stringify(args), 'preserve-retry')
+  ).toEqual(first);
+  const after = await inspectView({ ...context, service: revived.service });
+  expect(after.metadata.slides.map((page) => page.slideId)).toEqual(originalIds);
+  expect(JSON.stringify(after.metadata.slides[0])).toContain('实际项目');
+});
+
+test('native model writes return compact receipts and explicit inspection still reads the saved workbook', async () => {
+  const { service } = makeService();
+  const made = (await service.invoke(
+    actor,
+    'create',
+    JSON.stringify({ format: 'xlsx', title: '财务核对' }),
+    'model-receipt-create'
+  )) as { documentId: string; version: number; digest: string };
+  const saved = (await service.invokeWithContext(
+    humanContext({ source: 'model' }),
+    'transact',
+    JSON.stringify({
+      documentId: made.documentId,
+      baseVersion: made.version,
+      baseDigest: made.digest,
+      commands: [{ type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '已保存的值' }]
+    }),
+    'model-receipt-write'
+  )) as { version: number; metadata: Record<string, unknown> };
+  expect(saved.version).toBe(made.version + 1);
+  expect(saved.metadata.inspectionRequired).toBe(true);
+  expect(saved.metadata).not.toHaveProperty('sheets');
+  expect(saved.metadata).not.toHaveProperty('inspect');
+  const inspected = await service.invokeWithContext(
+    humanContext({ source: 'model' }),
+    'inspect',
+    JSON.stringify({ documentId: made.documentId }),
+    ''
+  );
+  expect(JSON.stringify(inspected)).toContain('已保存的值');
+});
+
+test('pins ordinary previews to the selected saved revision without mutating it', async () => {
+  const { service, store } = makeService();
+  const doc = (await service.invoke(
+    actor,
+    'create',
+    JSON.stringify({ format: 'xlsx', title: 'Pinned preview' }),
+    'preview-pin-create'
+  )) as { documentId: string; version: number; digest: string };
+  await expect(
+    service.invoke(
+      actor,
+      'render',
+      JSON.stringify({
+        documentId: doc.documentId,
+        baseVersion: doc.version,
+        baseDigest: doc.digest
+      }),
+      ''
+    )
+  ).resolves.toMatchObject({ version: doc.version, digest: doc.digest });
+  await expect(
+    service.invoke(
+      actor,
+      'render',
+      JSON.stringify({
+        documentId: doc.documentId,
+        baseVersion: doc.version,
+        baseDigest: '0'.repeat(64)
+      }),
+      ''
+    )
+  ).rejects.toMatchObject({ code: 'version_conflict' });
+  await expect(
+    service.invoke(
+      actor,
+      'render',
+      JSON.stringify({ documentId: doc.documentId, baseVersion: doc.version }),
+      ''
+    )
+  ).rejects.toThrow('同时传入');
+  expect((await store.readDocument(actor, doc.documentId, 0)).version).toBe(doc.version);
 });

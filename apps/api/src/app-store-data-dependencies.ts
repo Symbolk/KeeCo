@@ -15,12 +15,10 @@ import { selectAppStoreDataDirectoryDependencies } from './app-store-data-direct
 import { withDataApplicationPolicy } from './data-application-policy.js';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { SqliteLocalOwnerStore } from '@keeco/identity';
-import type { StandardResourceContext } from '@keeco/plugin-platform';
 import {
   SqliteDataRepository,
   DataPublications,
   dataChatSchemas,
-  dataChatEntry,
   isDataSelection,
   resolveDataCollection,
   type DataDirectoryCompletion,
@@ -167,24 +165,12 @@ export function appStoreDataDependencies(
     const entry = run.binding.pluginComposition?.find((item) => isDataSelection(item.selection));
     if (!entry || !entry.selection.operations.includes(capability))
       throw new Error('application_dependency_source_unavailable');
-    const binding = await validateDataApplicationBinding(options.application, actor, entry, () => {
-      // Preserve the original Standard entry proof before following its migrated namespace.
-      const context = (entry.entry.config as { context?: StandardResourceContext } | undefined)
-        ?.context;
-      if (
-        !context ||
-        context.revisionDigest !== entry.version ||
-        dataChatEntry(context, []).entry.id !== entry.entry.id ||
-        dataChatEntry(context, []).entry.name !== entry.entry.name
-      )
-        throw new Error('data_binding_invalid');
-      return context.installationId;
-    });
+    const binding = await validateDataApplicationBinding(options.application, actor, entry);
     const inv: DataInvocation = {
       subjectId: owner.ownerId,
       sessionId,
       operationId: run.id,
-      installationId: binding.dataScopeInstallationId,
+      installationId: binding.installationId,
       releaseDigest: binding.artifactDigest,
       signal: new AbortController().signal
     };
@@ -515,7 +501,7 @@ export function appStoreDataDependencies(
     if (collectionId)
       guards.push({
         sql: 'SELECT 1 FROM data_collections WHERE id=? AND owner_id=? AND installation_id=?',
-        params: [collectionId, owner.ownerId, binding.dataScopeInstallationId],
+        params: [collectionId, owner.ownerId, binding.installationId],
         expectRows: 1,
         beforeCommit: true
       });

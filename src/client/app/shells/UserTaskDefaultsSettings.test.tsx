@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { UserTaskDefaultsSettingsPage } from './UserTaskDefaultsSettings';
 import { AppFrameProvider } from './AppFrame';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
+import { readDocumentOperationMode } from '@keeco/shared/systemAppearance/documentOperationMode';
 import {
   defaultUserTaskDefaults,
   readUserTaskDefaults,
@@ -15,7 +16,11 @@ import {
 
 const { persist } = vi.hoisted(() => ({ persist: vi.fn() }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { id: 'settings-fixture' }, logout: vi.fn() })
+  useAuth: () => ({
+    status: 'authenticated',
+    user: { id: 'settings-fixture', accountId: 'settings-fixture' },
+    logout: vi.fn()
+  })
 }));
 vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
@@ -23,7 +28,11 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 });
 
 vi.mock('../../shared/auth/useCurrentUser', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { id: 'settings-fixture' }, logout: vi.fn() })
+  useAuth: () => ({
+    status: 'authenticated',
+    user: { id: 'settings-fixture', accountId: 'settings-fixture' },
+    logout: vi.fn()
+  })
 }));
 vi.mock('@keeco/shared/hooks', () => ({
   useUserTaskDefaultsQuery: () => ({ data: undefined }),
@@ -39,6 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('keeco.document-operation-mode.v1:settings-fixture');
   vi.unstubAllGlobals();
   writeUserTaskDefaults(defaultUserTaskDefaults);
 });
@@ -47,6 +57,23 @@ function renderSettings(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
+
+it('saves document handling for the signed-in user and restores it when settings reopen', async () => {
+  const view = () => (
+    <MemoryRouter initialEntries={['/settings?section=preferences']}>
+      <UserTaskDefaultsSettingsPage />
+    </MemoryRouter>
+  );
+  const first = renderSettings(view());
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '文档操作方式' }));
+  fireEvent.click(
+    await screen.findByText('仅分析', { selector: '.ant-select-item-option-content' })
+  );
+  expect(readDocumentOperationMode('settings-fixture')).toBe('analyze');
+  first.unmount();
+  renderSettings(view());
+  expect(screen.getByText('AI 仅分析引用内容，不修改文档。')).toBeTruthy();
+});
 
 it('keeps native general preferences separate from model settings', () => {
   vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });

@@ -89,7 +89,11 @@ export function registerLocalHostAuth(
       (!forwarded ||
         (typeof forwarded === 'string' &&
           forwarded.split(',').every((ip) => loopback(ip.trim())))) &&
-      (!request.headers.origin || request.headers.origin === requestOrigin(request)?.origin)
+      (!request.headers.origin || request.headers.origin === requestOrigin(request)?.origin) &&
+      (!request.headers['sec-fetch-site'] ||
+        request.headers['sec-fetch-site'] === 'same-origin' ||
+        request.headers['sec-fetch-site'] === 'none' ||
+        (request.method === 'GET' && request.headers['sec-fetch-mode'] === 'navigate'))
     );
   };
   app.addHook('onRequest', async (request, reply) => {
@@ -107,12 +111,16 @@ export function registerLocalHostAuth(
         request.headers['x-keeco-local-bootstrap'] !== '1'
       )
         return reply.code(403).send({ error: { code: 'local_origin_required' } });
-      // Spend the proof synchronously, before session/storage awaits. All aliases
-      // share this pool. A live session may read its owner without minting a cookie.
+      // Both local UIs establish the same owner session. Admission is enforced
+      // by the loopback listener, exact Host/Origin and bootstrap request header.
+      // Consume proofs from older desktop clients without requiring their bridge.
       const proof = request.headers['x-keeco-local-proof'];
-      const proven = typeof proof === 'string' && options.bootstrapProofs?.consume(proof);
+      if (typeof proof === 'string') options.bootstrapProofs?.consume(proof);
       const existing = readSessionToken(request.headers.cookie, options.cookie.name);
-      if (existing) {
+      // Old browser grants used a split cookie at /api. Replace that retired
+      // transport with the shared session, without changing the persistent owner.
+      const legacyBrowser = existing?.startsWith('browser.');
+      if (existing && !legacyBrowser) {
         const active = await options.owners.resolve(existing);
         if (active) return options.owners.view(active.owner);
         if (!(await options.owners.canResume(existing)))
@@ -120,10 +128,6 @@ export function registerLocalHostAuth(
             error: { code: 'local_session_unavailable', message: '本机访问会话不可用。' }
           });
       }
-      if (!proven)
-        return reply.code(403).send({
-          error: { code: 'local_bootstrap_proof_required', message: '请从 KeeCo 桌面客户端打开。' }
-        });
       const result = await options.owners.bootstrap({
         ip: request.ip,
         userAgent: request.headers['user-agent'] ?? null
@@ -132,10 +136,14 @@ export function registerLocalHostAuth(
         0,
         Math.floor((Date.parse(result.session.expiresAt) - Date.now()) / 1000)
       );
-      reply.header(
-        'set-cookie',
+      reply.header('set-cookie', [
+        ...(legacyBrowser
+          ? [
+              `${options.cookie.name}=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0${options.cookie.secure ? '; Secure' : ''}`
+            ]
+          : []),
         `${options.cookie.name}=${result.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${options.cookie.secure ? '; Secure' : ''}`
-      );
+      ]);
       return options.owners.view(result.owner);
     });
   }

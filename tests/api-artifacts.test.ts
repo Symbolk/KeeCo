@@ -1,5 +1,5 @@
 import { accountWorld } from './helpers/account-world.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 
 import { resolve } from 'node:path';
@@ -42,15 +42,18 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
     cookie: () => Promise<string>;
     blobDir: string;
   }> {
-    const { app, identity, accounts, config } = await accountWorld(cleanup, 'api_contract');
+    const { app, accounts, config } = await accountWorld(cleanup, 'api_contract', {
+      secrets: { masterKey: randomBytes(32).toString('base64') }
+    });
     const built = { app };
     const blobDir = config.artifacts?.directory;
     if (!blobDir) throw new Error('Expected isolated attachment directory');
-    await identity.createUser({
-      email: 'member@example.com',
-      displayName: 'Member',
-      password: 'member-password-1'
+    const registration = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email: 'member@example.com', displayName: 'Member', password: 'member-password-1' }
     });
+    expect(registration.statusCode, registration.body).toBe(201);
 
     const cookie = async (): Promise<string> => {
       const login = await accounts.login({
@@ -130,7 +133,7 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
     expect((replay.json() as { artifactId: string }).artifactId).toBe(record.artifactId);
 
     const listed = await server.inject({ url: '/api/v1/artifacts', headers: { cookie: session } });
-    expect(listed.statusCode).toBe(200);
+    expect(listed.statusCode, listed.body).toBe(200);
     const rows = (listed.json() as { data: { artifactId: string }[] }).data;
     expect(rows.some((row) => row.artifactId === record.artifactId)).toBe(true);
 
@@ -149,6 +152,49 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
     expect(content.headers['x-content-sha256']).toBe(digest);
     expect(content.headers['content-type']).toBe('application/x-weights');
     expect(Buffer.compare(content.rawPayload, payload)).toBe(0);
+
+    // Canonical app.yaml intake and the resource route must share one policy.
+    const applications = await server.inject({
+      url: '/api/v1/applications',
+      headers: { cookie: session }
+    });
+    expect(applications.statusCode, applications.body).toBe(200);
+    const files = applications
+      .json()
+      .find((entry: { app: { key: string } }) => entry.app.key === 'keeco.files');
+    expect(files).toBeDefined();
+    const permissionPath = `/api/v1/applications/${files.app.id}/permissions`;
+    const setReadMode = async (mode: 'allow' | 'deny') => {
+      const snapshot = await server.inject({ url: permissionPath, headers: { cookie: session } });
+      expect(snapshot.statusCode, snapshot.body).toBe(200);
+      const setting = snapshot
+        .json()
+        .capabilities.find((entry: { id: string }) => entry.id === 'files.read');
+      const changed = await server.inject({
+        method: 'POST',
+        url: `${permissionPath}/mode`,
+        headers: { cookie: session, host: 'localhost', origin: 'http://localhost' },
+        payload: {
+          capability: 'files.read',
+          mode,
+          revision: setting.settingsRevision,
+          definitionDigest: setting.definitionDigest
+        }
+      });
+      expect(changed.statusCode, changed.body).toBe(200);
+    };
+    await setReadMode('deny');
+    for (const url of ['/api/v1/artifacts', `/api/v1/artifacts/${record.artifactId}/content`])
+      expect((await server.inject({ url, headers: { cookie: session } })).statusCode).toBe(403);
+    await setReadMode('allow');
+    expect(
+      (
+        await server.inject({
+          url: `/api/v1/artifacts/${record.artifactId}/content`,
+          headers: { cookie: session }
+        })
+      ).statusCode
+    ).toBe(200);
 
     const removed = await server.inject({
       method: 'DELETE',
@@ -199,7 +245,7 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
       url: '/api/v1/artifacts/art_missing',
       headers: { cookie: session }
     });
-    expect(missing.statusCode).toBe(404);
+    expect(missing.statusCode, missing.body).toBe(404);
     expect((missing.json() as { error: { code: string } }).error.code).toBe('artifact_not_found');
   });
 });

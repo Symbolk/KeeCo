@@ -14,8 +14,8 @@
 import {
   sessionDocumentReferenceSchema,
   sessionGoalOptionsSchema,
-  sessionPluginSelectionSchema,
-  type SessionPluginSelection,
+  appSessionSelectionSchema,
+  type AppSessionSelection,
   type SessionDocumentReference
 } from '@keeco/contracts';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
@@ -105,7 +105,7 @@ export function sessionDraftHasContent(snapshot: SessionDraftSnapshot): boolean 
         !!capabilities &&
         (capabilities.modelId !== 'auto' ||
           !!capabilities.goal ||
-          !!capabilities.plugins.length ||
+          !!capabilities.applications.length ||
           !!capabilities.knowledgeBaseIds.length ||
           !!capabilities.runtimeMode)
       );
@@ -463,7 +463,7 @@ export function saveSessionSkillSelections(
 
 /**
  * Refresh-recoverable capability selections (2026-10-01 handoff §1.2 group 5):
- * model, knowledge sources, plugins, execution options and the runtime mode
+ * model, knowledge sources, applications, execution options and the runtime mode
  * survive a reload in the same shape the submit schema accepts. Nothing here
  * authorizes anything — every value is re-verified by admission on send, so
  * a tampered draft only produces an honest refusal.
@@ -474,7 +474,7 @@ export interface SessionCapabilityDraft {
   goal?: import('@keeco/contracts').SessionGoalOptions;
   modelId: string;
   knowledgeBaseIds: string[];
-  plugins: SessionPluginSelection[];
+  applications: AppSessionSelection[];
   executionOptions: {
     taskMode?: 'ask' | 'plan' | 'execute';
     approvalMode?: 'always_ask' | 'on_demand' | 'full_access';
@@ -488,7 +488,7 @@ export interface SessionCapabilityDraft {
 const EMPTY_CAPABILITIES: SessionCapabilityDraft = {
   modelId: 'auto',
   knowledgeBaseIds: [],
-  plugins: [],
+  applications: [],
   executionOptions: {},
   runtimeMode: null
 };
@@ -538,19 +538,17 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
       : 'auto';
   const knowledgeBaseIds = boundedStringArray(record['knowledgeBaseIds'], 8);
   if (knowledgeBaseIds === null) return null;
-  if (!Array.isArray(record['plugins']) || record['plugins'].length > 32) return null;
-  const plugins: SessionCapabilityDraft['plugins'] = [];
-  for (const entry of record['plugins']) {
-    if (!entry || typeof entry !== 'object') return null;
-    const parsed = sessionPluginSelectionSchema.safeParse(entry);
-    if (
-      !parsed.success ||
-      parsed.data.operations.length > 128 ||
-      ('installationId' in parsed.data && parsed.data.installationId.length > 200)
-    )
-      return null;
-    plugins.push(parsed.data);
-  }
+  const parsedApplications = appSessionSelectionSchema
+    .array()
+    .max(32)
+    .safeParse(record['applications'] ?? []);
+  if (
+    !parsedApplications.success ||
+    new Set(parsedApplications.data.map((entry) => entry.installationId)).size !==
+      parsedApplications.data.length
+  )
+    return null;
+  const applications = parsedApplications.data;
   const options = record['executionOptions'];
   if (!options || typeof options !== 'object' || Array.isArray(options)) return null;
   const optionRecord = options as Record<string, unknown>;
@@ -609,7 +607,7 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
   return {
     modelId,
     knowledgeBaseIds,
-    plugins,
+    applications,
     ...(record['goal'] !== undefined && sessionGoalOptionsSchema.safeParse(record['goal']).success
       ? { goal: sessionGoalOptionsSchema.parse(record['goal']) }
       : {}),
@@ -674,7 +672,7 @@ export function saveSessionCapabilities(
     const empty =
       capabilities.modelId === 'auto' &&
       !capabilities.knowledgeBaseIds.length &&
-      !capabilities.plugins.length &&
+      !capabilities.applications.length &&
       !Object.keys(capabilities.executionOptions).length &&
       !capabilities.runtimeMode;
     if (empty) draftWrite(key, null);

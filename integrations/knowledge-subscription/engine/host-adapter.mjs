@@ -1,0 +1,299 @@
+// Trusted operator-installed adapter. It borrows only the per-call host ports;
+// provider endpoints, cookies, tokens and user data directories never enter Python.
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { dirname, join, isAbsolute } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createInterface } from 'node:readline';
+const exec = promisify(execFile);
+const root = fileURLToPath(new URL('../', import.meta.url));
+const digest = (data) => createHash('sha256').update(data).digest('hex');
+const errorCode = (error) => {
+  if (!(error instanceof Error)) return 'unknown';
+  const code = error.message.split(':', 1)[0];
+  return /^(?:knowledge|app_host)_[a-z_]+$/.test(code) ? code : error.name;
+};
+export async function createApplicationEngine({ configuration }) {
+  const python = configuration.python,
+    upstream = configuration.crawlerRoot;
+  if (!isAbsolute(python ?? '') || !isAbsolute(upstream ?? ''))
+    throw Error('knowledge_paths_required');
+  const lock = JSON.parse(await readFile(join(root, 'upstream.lock.json'), 'utf8'));
+  async function verify() {
+    const { stdout: revision } = await exec('/usr/bin/git', ['-C', upstream, 'rev-parse', 'HEAD']);
+    const { stdout: status } = await exec('/usr/bin/git', [
+      '-C',
+      upstream,
+      'status',
+      '--porcelain',
+      '--untracked-files=all'
+    ]);
+    if (revision.trim() !== lock.crawler.commit || status.trim())
+      throw Error('knowledge_upstream_changed');
+    if (configuration.videoRoot) {
+      const video = await exec('/usr/bin/git', [
+        '-C',
+        configuration.videoRoot,
+        'rev-parse',
+        'HEAD'
+      ]);
+      const state = await exec('/usr/bin/git', [
+        '-C',
+        configuration.videoRoot,
+        'status',
+        '--porcelain',
+        '--untracked-files=all'
+      ]);
+      if (video.stdout.trim() !== lock.video.commit || state.stdout.trim())
+        throw Error('knowledge_video_upstream_changed');
+      for (const [file, expected] of [
+        ['engine/video.mjs', configuration.videoAdapterSha256],
+        ['python/knowledge_subscription/video_worker.py', configuration.videoWorkerSha256],
+        ['patches/video-host-media.patch', configuration.videoPatchSha256]
+      ])
+        if (digest(await readFile(join(root, file))) !== expected)
+          throw Error('knowledge_video_adapter_changed');
+    }
+    for (const name of ['worker', 'adapter']) {
+      if (
+        digest(await readFile(join(root, 'python/knowledge_subscription', name + '.py'))) !==
+        configuration[name + 'Sha256']
+      )
+        throw Error('knowledge_adapter_changed');
+    }
+    if (
+      configuration.sourcesPath &&
+      digest(await readFile(configuration.sourcesPath)) !== configuration.sourcesSha256
+    )
+      throw Error('knowledge_sources_changed');
+  }
+  await verify();
+  const failures = new Map();
+  return {
+    async call({ host, toolName, arguments: args, signal: callerSignal, assertCurrent, runId }) {
+      if (!host || !['knowledge.brief', 'knowledge.video'].includes(toolName))
+        throw Error('knowledge_host_required');
+      await verify();
+      await assertCurrent();
+      callerSignal.throwIfAborted();
+      if (toolName === 'knowledge.video') {
+        if (!configuration.videoRoot) throw Error('knowledge_video_host_unavailable');
+        const key = runId + ':video';
+        if (failures.get(key)?.expires > Date.now()) return failures.get(key).result;
+        const { generateVideo } = await import('./video.mjs');
+        try {
+          return await generateVideo({ host, configuration, signal: callerSignal, assertCurrent });
+        } catch (error) {
+          if (callerSignal.aborted) throw error;
+          await assertCurrent();
+          const result = {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: '本次视频未完成。请检查当前对话是否已有图文简报及宿主语音、渲染能力。本轮不自动重试。'
+              }
+            ],
+            structuredContent: { status: 'incomplete', code: 'knowledge_video_incomplete' }
+          };
+          if (failures.size >= 128) failures.delete(failures.keys().next().value);
+          failures.set(key, { expires: Date.now() + 600000, result });
+          await host.call('progress.report', {
+            stage: 'failed',
+            message: '视频制作未完成，已停止本轮重试。'
+          });
+          // Preserve bounded diagnostics in the trusted host log, not user-visible provider output.
+          console.error('knowledge video failed:', errorCode(error));
+          return result;
+        }
+      }
+      for (const [key, value] of failures) if (value.expires < Date.now()) failures.delete(key);
+      if (failures.has(runId)) return failures.get(runId).result;
+      const signal = globalThis.AbortSignal.any([
+        callerSignal,
+        globalThis.AbortSignal.timeout(240000)
+      ]);
+      const artifacts = [];
+      const workspace = await mkdtemp(join(tmpdir(), 'keeco-knowledge-worker-'));
+      try {
+        const result = await new Promise((resolve, reject) => {
+          const child = spawn(python, ['-m', 'knowledge_subscription.worker'], {
+            cwd: workspace,
+            env: {
+              PATH: dirname(python) + ':/usr/bin:/bin',
+              HOME: workspace,
+              PYTHONPATH: upstream + ':' + join(root, 'python'),
+              PYTHONNOUSERSITE: '1',
+              PYTHONDONTWRITEBYTECODE: '1',
+              PYTHONUNBUFFERED: '1',
+              LANG: 'en_US.UTF-8'
+            },
+            stdio: ['pipe', 'pipe', 'pipe']
+          });
+          let final,
+            failed = false,
+            processing = false,
+            sequence = 0,
+            buffered = 0;
+          const abort = () => {
+            failed = true;
+            child.kill('SIGKILL');
+            reject(Error('knowledge_call_cancelled'));
+          };
+          signal.addEventListener('abort', abort, { once: true });
+          if (signal.aborted) abort();
+          const fail = (error) => {
+            if (!failed) {
+              failed = true;
+              child.kill('SIGKILL');
+              reject(error);
+            }
+          };
+          child.once('error', fail);
+          child.stdin.on('error', () => {});
+          child.stderr.on('data', (chunk) => {
+            buffered += chunk.length;
+            if (buffered > 128000) fail(Error('knowledge_worker_stderr_limit'));
+          });
+          // Bound a line before readline accumulates an unbounded frame.
+          let lineBytes = 0;
+          child.stdout.on('data', (chunk) => {
+            for (const byte of chunk) {
+              lineBytes = byte === 10 ? 0 : lineBytes + 1;
+              if (lineBytes > 6000000) {
+                fail(Error('knowledge_worker_frame_limit'));
+                break;
+              }
+            }
+          });
+          const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+          lines.on('line', async (line) => {
+            if (failed) return;
+            try {
+              if (processing || final) throw Error('knowledge_worker_protocol');
+              const message = JSON.parse(line);
+              if (message.error)
+                throw Error('knowledge_worker_failed: ' + String(message.error).slice(0, 240));
+              if (message.result) {
+                final = message.result;
+                return;
+              }
+              if (message.id !== ++sequence || typeof message.operation !== 'string')
+                throw Error('knowledge_worker_protocol');
+              processing = true;
+              try {
+                // The host port checks current authority and owns the original
+                // dispatch's commit fences for every operation.
+                const value = await host.call(message.operation, message.arguments);
+                if (message.operation === 'artifacts.write' && value?.id)
+                  artifacts.push({ id: value.id, name: message.arguments.name });
+                child.stdin.write(JSON.stringify({ id: message.id, value }) + '\n');
+              } catch (error) {
+                // Bounded public code only. Source HTML and provider diagnostics stay in host logs.
+                child.stdin.write(
+                  JSON.stringify({
+                    id: message.id,
+                    error:
+                      error instanceof Error && /^app_host_[a-z_]+$/.test(error.message)
+                        ? error.message
+                        : 'host_operation_failed'
+                  }) + '\n'
+                );
+              } finally {
+                processing = false;
+              }
+            } catch (error) {
+              fail(error);
+            }
+          });
+          child.once('close', (code) => {
+            signal.removeEventListener('abort', abort);
+            lines.close();
+            if (!failed) {
+              if (code === 0 && final) resolve(final);
+              else reject(Error('knowledge_worker_incomplete'));
+            }
+          });
+          child.stdin.write(
+            JSON.stringify({
+              arguments: args,
+              ...(configuration.defaultSources
+                ? { defaultSources: JSON.parse(configuration.defaultSources) }
+                : {}),
+              ...(configuration.sourcesPath ? { sourcesPath: configuration.sourcesPath } : {})
+            }) + '\n'
+          );
+        });
+        await assertCurrent();
+        const download = (artifact) =>
+          '/api/v1/agent-attachments/download?attachmentId=' + encodeURIComponent(artifact.id);
+        result.downloads = {
+          brief: download(result.markdown),
+          evidence: download(result.evidence)
+        };
+        await host.call('progress.report', {
+          stage: 'deliver',
+          message: '简报、配图和来源证据已保存，正在返回对话。'
+        });
+        await host.call('artifacts.deliver', {
+          artifactId: result.markdown.id,
+          evidenceId: result.evidence.id,
+          title: '知识订阅 · 图文简报',
+          partial: false
+        });
+        const delivery =
+          result.content +
+          '\n\n[下载图文简报](' +
+          result.downloads.brief +
+          ') · [查看来源证据](' +
+          result.downloads.evidence +
+          ')';
+        return {
+          content: [{ type: 'text', text: delivery }],
+          structuredContent: result,
+          isError: false
+        };
+      } catch (error) {
+        if (callerSignal.aborted) throw error;
+        console.error('knowledge brief failed:', errorCode(error));
+        await assertCurrent();
+        const code = signal.aborted ? 'knowledge_deadline' : 'knowledge_incomplete';
+        const reason = signal.aborted
+          ? '本次处理已达到四分钟上限。'
+          : '本次未能完成有可靠来源的图文简报，请检查来源可访问性或宿主模型状态。';
+        const downloads = artifacts
+          .filter((a) => a.name.endsWith('.md') || a.name.endsWith('.json'))
+          .map(
+            (a) =>
+              `[${a.name}](/api/v1/agent-attachments/download?attachmentId=${encodeURIComponent(a.id)})`
+          )
+          .join(' · ');
+        const message =
+          reason +
+          (downloads ? '\n已保存的部分结果：' + downloads : '\n未生成可交付简报。') +
+          '\n本轮不再自动重试；请向用户说明结果。';
+        const partial = artifacts.find((a) => a.name === 'brief.partial.md');
+        if (partial)
+          await host.call('artifacts.deliver', {
+            artifactId: partial.id,
+            title: '知识订阅 · 部分结果',
+            partial: true
+          });
+        await host.call('progress.report', { stage: 'failed', message: reason });
+        const result = {
+          isError: true,
+          content: [{ type: 'text', text: message }],
+          structuredContent: { status: 'incomplete', code, partialArtifacts: artifacts }
+        };
+        if (failures.size >= 128) failures.delete(failures.keys().next().value);
+        failures.set(runId, { expires: Date.now() + 600000, result });
+        return result;
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    }
+  };
+}

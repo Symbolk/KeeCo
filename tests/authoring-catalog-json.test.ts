@@ -7,7 +7,7 @@ import { createAuthoringInteractionExecution } from '../packages/execution-plane
 import { combineAuthoringExecutions } from '../packages/execution-plane/src/authoring-execution.js';
 import { isJsonValue } from '../packages/harness/src/runtime/values.js';
 
-it('delivers the packaged guide and actual compiler schemas across the native lossless JSON boundary', async () => {
+it('delivers browser schemas through the native JSON boundary without retired compiler tools', async () => {
   const registry = new CreatorRegistry();
   registry.register(skillCreatorContribution());
   const port = createAuthoringInteractionExecution({
@@ -33,11 +33,15 @@ it('delivers the packaged guide and actual compiler schemas across the native lo
   const result = await tools.find((tool) => tool.name === 'skill_creator_catalog')!.run(actor, {});
   expect(isJsonValue(result)).toBe(true);
   const wire = JSON.parse(JSON.stringify(result));
-  expect(wire.command.instruction).toContain('business_web_workflow');
+  expect(registry.match('/business-system retired')).toBeNull();
+  expect(
+    wire.resources.execution.tools.some((tool: { id: string }) =>
+      tool.id.startsWith('business_web_')
+    )
+  ).toBe(false);
   const schema = wire.resources.execution.tools.find(
-    (tool: { id: string }) => tool.id === 'business_web_workflow'
+    (tool: { id: string }) => tool.id === 'browser.open'
   ).inputSchema;
-  expect(schema.properties.operation.enum).toContain('guide');
   expect(schema.additionalProperties).toBe(false);
-  expect(schema.properties.contract.properties.steps).toBeDefined();
+  expect(schema.properties.url).toBeDefined();
 });

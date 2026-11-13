@@ -52,7 +52,15 @@ async function fixture() {
 }
 
 describe('cross-Run Office resource restoration', () => {
-  it.each(['open', 'export'] as const)(
+  it.each([
+    'open',
+    'export',
+    'render',
+    'startgeneration',
+    'generatepage',
+    'updateoutline',
+    'applybrand'
+  ] as const)(
     'refuses %s resources without the authorized historical source reference',
     async (operation) => {
       const f = await fixture();
@@ -71,7 +79,15 @@ describe('cross-Run Office resource restoration', () => {
     }
   );
 
-  it.each(['open', 'export'])(
+  it.each([
+    'open',
+    'export',
+    'render',
+    'startgeneration',
+    'generatepage',
+    'updateoutline',
+    'applybrand'
+  ])(
     'restores the authorized %s historical revision without invalidating working context',
     async (operation) => {
       const f = await fixture();

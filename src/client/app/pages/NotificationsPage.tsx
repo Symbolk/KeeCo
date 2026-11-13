@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { Alert, Button, Spin } from '@keeco/components/basic';
-import { Bell } from 'lucide-react';
+import { Alert, Button, ContentState } from '@keeco/components/basic';
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useRef, useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import type { AppNotificationView } from '@keeco/shared/api';
@@ -18,6 +18,7 @@ function NotificationsPage() {
   void interfaceLanguage;
   useTranslation();
   const embedded = useDesktopWindow()?.embedded;
+  const settingsLayout = useSettingsLayout();
   const signedIn = useSignedIn();
   const [params] = useSearchParams(),
     connectionId = params.get('todoConnectionId') ?? undefined;
@@ -55,16 +56,20 @@ function NotificationsPage() {
       data-control="notifications"
       aria-label={interfaceCopy('通知中心')}
     >
-      <WindowToolbar as="header" className="app-notifications-header">
-        <div>
-          {!embedded && <h1>{connectionId ? '账号待办通知' : interfaceCopy('通知中心')}</h1>}
-        </div>
-        {connectionId && (
-          <Link to={'/?homeView=todos&todoConnectionId=' + encodeURIComponent(connectionId)}>
-            返回待办
-          </Link>
-        )}
-      </WindowToolbar>
+      {((!embedded && !settingsLayout) || connectionId) && (
+        <WindowToolbar as="header" className="app-notifications-header">
+          <div>
+            {!embedded && !settingsLayout && (
+              <h1>{connectionId ? '账号待办通知' : interfaceCopy('通知中心')}</h1>
+            )}
+          </div>
+          {connectionId && (
+            <Link to={'/?homeView=todos&todoConnectionId=' + encodeURIComponent(connectionId)}>
+              返回待办
+            </Link>
+          )}
+        </WindowToolbar>
+      )}
       <NotificationList
         signedIn={signedIn}
         items={items}
@@ -106,41 +111,33 @@ function NotificationList({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  if (!signedIn) {
+  if (!signedIn)
     return (
-      <div className="app-notifications-empty-state">
-        <Bell size={20} aria-hidden />
-        <strong>{interfaceCopy('登录后查看通知')}</strong>
-      </div>
+      <ContentState
+        layout="fill"
+        title={interfaceCopy('登录后查看通知')}
+        actions={<Link to="/login">{interfaceCopy('前往登录')}</Link>}
+      />
     );
-  }
-  if (loading && items.length === 0) {
+  if (loading && items.length === 0)
+    return <ContentState layout="fill" busy title={interfaceCopy('正在加载通知')} />;
+  if (error && items.length === 0)
     return (
-      <div className="app-notifications-empty-state">
-        <Spin size="small" />
-        <strong>{interfaceCopy('正在加载通知')}</strong>
-      </div>
+      <ContentState
+        layout="fill"
+        tone="error"
+        title={interfaceCopy('通知加载失败')}
+        actions={<Button onClick={onRetry}>{interfaceCopy('重试')}</Button>}
+      />
     );
-  }
-  if (error && items.length === 0) {
+  if (items.length === 0)
     return (
-      <div className="app-notifications-empty-state">
-        <Bell size={20} aria-hidden />
-        <strong>{interfaceCopy('通知加载失败')}</strong>
-        <Button size="small" onClick={onRetry}>
-          {interfaceCopy('重试')}
-        </Button>
-      </div>
+      <ContentState
+        layout="fill"
+        title={interfaceCopy('暂无通知')}
+        description={interfaceCopy('任务进展和需要你处理的消息会显示在这里。')}
+      />
     );
-  }
-  if (items.length === 0) {
-    return (
-      <div className="app-notifications-empty-state">
-        <Bell size={20} aria-hidden />
-        <strong>{interfaceCopy('暂无通知')}</strong>
-      </div>
-    );
-  }
   return (
     <div className="app-notifications-list" aria-busy={loading}>
       {error ? (
@@ -157,7 +154,7 @@ function NotificationList({
       {items.map((item) => {
         const route = notificationRoute(item.actionRoute, connectionId);
         return (
-          <article className="app-notifications-row" key={item.id}>
+          <article className="app-notifications-row" key={item.id} data-read={Boolean(item.readAt)}>
             <span className={`app-notifications-dot is-${item.level}`} aria-hidden="true" />
             <strong>{item.title}</strong>
             {item.body ? <span>{item.body}</span> : null}

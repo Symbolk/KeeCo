@@ -1,3 +1,4 @@
+import { installationPredicates } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -204,9 +205,9 @@ it('publishes, installs and selects an actual native skill through the isolated 
     expect(first.body + second.body).not.toContain('private prompt');
     const currentImpact = await host.app.inject({ url: `${path}/uninstall-impact`, headers });
     expect(currentImpact.json().activeRunIds.sort()).toEqual([...runIds].sort());
-    const data = await host.runtime.context.appStore.filesHost!.admitted();
-    if (!data) throw new Error('Actual files host was not prepared');
-    const capability = 'files.list';
+    const data = await host.runtime.context.appStore.sessionsHost!.admitted();
+    if (!data) throw new Error('Actual sessions host was not prepared');
+    const capability = 'session.current';
     const definition = host.runtime.harness.capabilityCatalog
       .list()
       .find((entry) => entry.id === capability)!;
@@ -266,9 +267,12 @@ it('publishes, installs and selects an actual native skill through the isolated 
         revisionId: data.revision.id,
         versionId: data.plan.versionId,
         controlRevision: data.installation.controlRevision,
-        destination: '本机文件'
+        destination: '本机会话'
       }),
-      { ownerId: owner.ownerId, itemId: data.plan.itemId, domain: 'files' }
+      { ownerId: owner.ownerId, itemId: data.plan.itemId, domain: 'sessions' }
+    );
+    declarations.bindInstallationPredicates(
+      installationPredicates(host.runtime.context.appStore.installations)
     );
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
@@ -310,7 +314,7 @@ it('publishes, installs and selects an actual native skill through the isolated 
               data.plan.versionId
             ))!.label
           : null,
-        destination: '本机文件',
+        destination: '本机会话',
         navigation: null
       }
     });

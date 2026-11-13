@@ -1,4 +1,5 @@
 import type {
+  BrowserViewport,
   ActionReceipt,
   CloseReceipt,
   InteractionError,
@@ -116,6 +117,7 @@ export interface BrowserDriverProvider extends Provider {
     url: string,
     options?: { timeoutMs?: number }
   ): Promise<{ url: string; revision: number }>;
+  resizeViewport?(binding: ResourceBinding, viewport: BrowserViewport): Promise<void>;
   navigationInfo?(
     binding: ResourceBinding
   ): Promise<{ url: string; title: string; canGoBack: boolean; canGoForward: boolean }>;

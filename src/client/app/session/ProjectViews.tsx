@@ -1,3 +1,4 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -13,7 +14,8 @@ import { ApiError } from '@keeco/shared/api';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Modal, Button as TextButton } from '@keeco/components/basic';
-import { Archive, ArrowLeft, FileText, Folder, GitBranch, History, Pencil } from 'lucide-react';
+import { Archive, ArrowLeft, GitBranch, History, Pencil } from 'lucide-react';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useProjectOpen } from '../../shared/pluginUI/fileNavigation';
@@ -224,7 +226,7 @@ export function ProjectOverview({
             {item.title || interfaceCopy('未命名会话')}
             {item.lifecycle === 'archived' ? <small>{interfaceCopy(' · 已归档')}</small> : null}
           </span>
-          <NativeAgentBadge source={item.externalAgent} />
+          <NativeAgentBadge fallback="keeco" source={item.externalAgent} />
           <small>{new Date(item.updatedAt).toLocaleDateString(interfaceLocale())}</small>
         </Link>
       </SessionProjectMenu>
@@ -570,7 +572,7 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
   return (
     <section className="sess-project-files" aria-label={interfaceCopy('项目文件')}>
       <h3>
-        <FileText size={14} /> {interfaceCopy(' 项目文件')}
+        <spectrumIcons.folder size={24} /> {interfaceCopy(' 项目文件')}
       </h3>
       {error ? (
         <p role="alert">
@@ -644,7 +646,7 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
                       onClick={() => setPrefix(prefix ? `${prefix}/${entry.name}` : entry.name)}
                       type="text"
                     >
-                      <Folder size={14} /> {entry.name}/
+                      <FileTypeIcon name={entry.name} folder /> {entry.name}/
                     </TextButton>
                   ) : (
                     <TextButton
@@ -653,7 +655,7 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
                       onClick={() => void open(entry)}
                       type="text"
                     >
-                      <FileText size={14} /> {entry.name}
+                      <FileTypeIcon name={entry.name} /> {entry.name}
                       <small>
                         v{entry.version ?? '?'}
                         {entry.sizeBytes !== null

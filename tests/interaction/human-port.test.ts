@@ -157,6 +157,48 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
     expect(fresh.observationId).not.toBe(observation.observationId);
   });
 
+  it('types consecutive chunks into the focused browser surface using one observation', async () => {
+    observation = await humanPort.observeLive(resourceId, ['dom']);
+    const field = findNode('textbox', '姓名');
+    expect(field).toBeDefined();
+    const controllerToken = await port.controllerToken(resourceId);
+    const focused = await port.submitAction({
+      resourceId,
+      controllerToken,
+      action: {
+        kind: 'activate',
+        target: {
+          observationId: observation.observationId,
+          targetRef: field!.ref,
+          revision: observation.revision
+        }
+      }
+    });
+    expect(focused).toMatchObject({ receipt: { execution: 'completed' } });
+    for (const text of ['Kee', 'Co', '中文']) {
+      const typed = await port.submitAction({
+        resourceId,
+        controllerToken,
+        action: {
+          kind: 'set_text',
+          mode: 'append',
+          text,
+          target: {
+            observationId: observation.observationId,
+            targetRef: observation.targetRef,
+            revision: observation.revision
+          }
+        }
+      });
+      expect(typed).toMatchObject({ receipt: { execution: 'completed' } });
+    }
+    const observed = await humanPort.observeLive(resourceId, ['dom']);
+    const fieldAfter = observed.parts
+      .flatMap((part) => (part.mode === 'dom' ? part.nodes : []))
+      .find((node) => node.role === 'textbox' && node.name === '姓名');
+    expect(fieldAfter?.valuePreview).toBe('KeeCo中文');
+  });
+
   it('refuses agent INPUT during human control while observation stays available (A07)', async () => {
     const field = findNode('textbox', '姓名');
     expect(field).toBeDefined();

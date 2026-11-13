@@ -1,3 +1,4 @@
+import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { sessionTitle } from './sessionTitle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
@@ -100,8 +101,9 @@ export function PinnedSessions({
               aria-current={id === activeId ? 'page' : undefined}
             >
               <Pin size={14} />
-              <NativeAgentBadge iconOnly source={session.externalAgent} />
+              <NativeAgentBadge iconOnly fallback="keeco" source={session.externalAgent} />
               <span>{sessionTitle(session)}</span>
+              <SessionActivityIndicator sessionId={session.id} />
               {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
             </SidebarLink>
           </SessionProjectMenu>

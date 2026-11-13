@@ -106,10 +106,14 @@ export function automaticContextPressure(
     ...(request.instructions ? { instructions: request.instructions } : {}),
     tools: request.tools
   };
-  // A legacy character limit remains a character limit when no token capacity
-  // is known. Output tokens cannot be subtracted from that different unit.
+  // Transport/context size and model token capacity are independent pressure
+  // signals. A large model window must not disable the configured character
+  // budget and let replayed Office receipts exhaust the connected envelope.
+  // This only selects reversible projections; it never truncates messages.
+  if (JSON.stringify(input).length >= Math.floor(config.maxCharacters * 0.65)) return true;
+  // Output tokens cannot be subtracted from a character budget.
   if ((window === null || window === undefined) && config.maxInputTokens === undefined)
-    return JSON.stringify(input).length >= Math.floor(config.maxCharacters * 0.65);
+    return false;
   const ceiling =
     window === null || window === undefined
       ? config.maxInputTokens!

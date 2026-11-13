@@ -6,6 +6,7 @@ import {
   type SessionEvidenceLineagePorts
 } from './memory-evidence-lineage.js';
 import type { SessionEvidenceReader } from './session-evidence.js';
+import { isOfficeHistoryTool } from './office-history-tools.js';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -58,7 +59,7 @@ export function officeHistoryInputGuard(
       const sections = run.input.sessionContext.sections;
       const summaries = sections.filter((section) => section.role === 'summary');
       const historical = sessionToolEvidence(sections);
-      const selected = historical.filter((entry) => entry.tool === 'session.office');
+      const selected = historical.filter((entry) => isOfficeHistoryTool(entry.tool));
       const copies = historical.filter((entry) =>
         ['agent.result', 'session.evidence.read'].includes(entry.tool)
       );
@@ -78,7 +79,7 @@ export function officeHistoryInputGuard(
           record(wrapper) &&
           record(trace) &&
           typeof trace.tool === 'string' &&
-          (trace.tool === 'session.office' ||
+          (isOfficeHistoryTool(trace.tool) ||
             ['agent.result', 'session.evidence.read'].includes(trace.tool)) &&
           !historical.some(
             (entry) =>
@@ -107,7 +108,7 @@ export function officeHistoryInputGuard(
             run,
             summary,
             (tool) =>
-              tool === 'session.office' || ['agent.result', 'session.evidence.read'].includes(tool),
+              isOfficeHistoryTool(tool) || ['agent.result', 'session.evidence.read'].includes(tool),
             request.signal
           );
           if (history() !== reader) throw new Error('office_history_source_unavailable');
@@ -123,7 +124,7 @@ export function officeHistoryInputGuard(
           run,
           copy,
           lineage,
-          (tool) => tool === 'session.office',
+          isOfficeHistoryTool,
           request.signal
         );
         if (!Object.is(lineage.reader(), reader))

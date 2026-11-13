@@ -12,10 +12,13 @@ export function documentDeclarationScope(
       : capability.startsWith('office.')
         ? capability.slice(7)
         : null;
+  const generation = ['startgeneration', 'updateoutline', 'generatepage'].includes(
+    String(operation)
+  );
   const input = capability === 'session.office' || 'arguments' in args ? args.arguments : args;
   if (
     typeof operation !== 'string' ||
-    !['transact', 'compose', 'undo'].includes(operation) ||
+    (!generation && !['transact', 'compose', 'undo'].includes(operation)) ||
     !input ||
     typeof input !== 'object' ||
     Array.isArray(input) ||
@@ -31,11 +34,15 @@ export function documentDeclarationScope(
     !head ||
     baseline.documentId !== head.documentId ||
     baseline.documentId !== request.documentId ||
-    baseline.version !== request.baseVersion ||
-    baseline.digest !== request.baseDigest
+    (generation
+      ? declared.officeTask?.format !== 'pptx' || head.version < baseline.version
+      : baseline.version !== request.baseVersion || baseline.digest !== request.baseDigest)
   )
     return current;
-  // The original declaration and arguments pin this exact inspected revision.
+  // This comparison preserves a call declaration, not a task grant. The
+  // authoritative task permission check still requires committed lineage or
+  // the trusted completion receipt for the new head. Generation pins its
+  // saved workflow rather than accepting explicit document revision controls.
   // Office checks that explicit baseline under its document lock. A successful
   // mutation advances the head; it does not change this call's declared scope.
   // All other current policy/resource fields still participate in comparison.

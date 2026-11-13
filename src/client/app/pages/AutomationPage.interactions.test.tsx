@@ -2,7 +2,7 @@ import { renderWithApplicationUI } from '../test/applicationUI';
 const render = renderWithApplicationUI(['keeco.automation']);
 import { selectOption } from '../../shared/test/selectOption';
 import { App as AntdApp } from 'antd';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';
@@ -65,7 +65,23 @@ vi.mock('@keeco/shared/hooks', () => ({
   useCreateAutomationTask: () => ({
     mutateAsync: async (body: AutomationTaskRequest) => {
       tenant.created.push(body);
-      return body;
+      const created: AutomationTask = {
+        id: 'automation-created',
+        tenantId: 'tenant-1',
+        name: body.name,
+        prompt: body.prompt,
+        agentId: body.agentId,
+        modelId: body.modelId ?? 'auto',
+        permission: body.permission ?? 'request_approval',
+        schedule: body.schedule,
+        enabled: body.enabled ?? true,
+        source: body.source ?? 'manual',
+        createdAt: '2026-11-12T02:00:00.000Z',
+        updatedAt: '2026-11-12T02:00:00.000Z',
+        nextDueAt: '2026-11-13T01:00:00.000Z'
+      };
+      tenant.tasks.push(created);
+      return created;
     }
   }),
   useUpdateAutomationTask: () => ({
@@ -126,7 +142,23 @@ vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
   useCreateAutomationTask: () => ({
     mutateAsync: async (body: AutomationTaskRequest) => {
       tenant.created.push(body);
-      return body;
+      const created: AutomationTask = {
+        id: 'automation-created',
+        tenantId: 'tenant-1',
+        name: body.name,
+        prompt: body.prompt,
+        agentId: body.agentId,
+        modelId: body.modelId ?? 'auto',
+        permission: body.permission ?? 'request_approval',
+        schedule: body.schedule,
+        enabled: body.enabled ?? true,
+        source: body.source ?? 'manual',
+        createdAt: '2026-11-12T02:00:00.000Z',
+        updatedAt: '2026-11-12T02:00:00.000Z',
+        nextDueAt: '2026-11-13T01:00:00.000Z'
+      };
+      tenant.tasks.push(created);
+      return created;
     }
   }),
   useUpdateAutomationTask: () => ({
@@ -187,7 +219,23 @@ vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
   useCreateAutomationTask: () => ({
     mutateAsync: async (body: AutomationTaskRequest) => {
       tenant.created.push(body);
-      return body;
+      const created: AutomationTask = {
+        id: 'automation-created',
+        tenantId: 'tenant-1',
+        name: body.name,
+        prompt: body.prompt,
+        agentId: body.agentId,
+        modelId: body.modelId ?? 'auto',
+        permission: body.permission ?? 'request_approval',
+        schedule: body.schedule,
+        enabled: body.enabled ?? true,
+        source: body.source ?? 'manual',
+        createdAt: '2026-11-12T02:00:00.000Z',
+        updatedAt: '2026-11-12T02:00:00.000Z',
+        nextDueAt: '2026-11-13T01:00:00.000Z'
+      };
+      tenant.tasks.push(created);
+      return created;
     }
   }),
   useUpdateAutomationTask: () => ({
@@ -248,7 +296,23 @@ vi.mock('@keeco/plugins/builtin/automation/client/hooks', () => ({
   useCreateAutomationTask: () => ({
     mutateAsync: async (body: AutomationTaskRequest) => {
       tenant.created.push(body);
-      return body;
+      const created: AutomationTask = {
+        id: 'automation-created',
+        tenantId: 'tenant-1',
+        name: body.name,
+        prompt: body.prompt,
+        agentId: body.agentId,
+        modelId: body.modelId ?? 'auto',
+        permission: body.permission ?? 'request_approval',
+        schedule: body.schedule,
+        enabled: body.enabled ?? true,
+        source: body.source ?? 'manual',
+        createdAt: '2026-11-12T02:00:00.000Z',
+        updatedAt: '2026-11-12T02:00:00.000Z',
+        nextDueAt: '2026-11-13T01:00:00.000Z'
+      };
+      tenant.tasks.push(created);
+      return created;
     }
   }),
   useUpdateAutomationTask: () => ({
@@ -309,7 +373,23 @@ vi.mock('@keeco/plugins/builtin/automation/client/api', () => ({
   useCreateAutomationTask: () => ({
     mutateAsync: async (body: AutomationTaskRequest) => {
       tenant.created.push(body);
-      return body;
+      const created: AutomationTask = {
+        id: 'automation-created',
+        tenantId: 'tenant-1',
+        name: body.name,
+        prompt: body.prompt,
+        agentId: body.agentId,
+        modelId: body.modelId ?? 'auto',
+        permission: body.permission ?? 'request_approval',
+        schedule: body.schedule,
+        enabled: body.enabled ?? true,
+        source: body.source ?? 'manual',
+        createdAt: '2026-11-12T02:00:00.000Z',
+        updatedAt: '2026-11-12T02:00:00.000Z',
+        nextDueAt: '2026-11-13T01:00:00.000Z'
+      };
+      tenant.tasks.push(created);
+      return created;
     }
   }),
   useUpdateAutomationTask: () => ({
@@ -345,6 +425,7 @@ function LocationProbe() {
       {location.pathname}
       {location.search}
       {initialPrompt ? `|${initialPrompt}` : ''}
+      {location.state?.sessionReturnTo ? `|return:${location.state.sessionReturnTo}` : ''}
     </output>
   );
 }
@@ -360,7 +441,9 @@ async function renderAutomation(initialEntry = '/automations') {
             <Route path="/automations" element={<AutomationPage />} />
             <Route path="/automations/new" element={<AutomationPage />} />
             <Route path="/automations/edit" element={<AutomationPage />} />
+            <Route path="/automations/:taskId" element={<AutomationPage />} />
             <Route path="/" element={<LocationProbe />} />
+            <Route path="/session/:id" element={<LocationProbe />} />
           </Routes>
         </MemoryRouter>
       </AntdApp>
@@ -451,11 +534,11 @@ describe('AutomationPage interactions', () => {
     await renderAutomation('/automations?tab=runs');
     fireEvent.click(screen.getByRole('button', { name: '查看结果' }));
     expect(await screen.findByText('来自实际运行的报告')).toBeTruthy();
-    expect(screen.getByRole('dialog').textContent).toContain('每日简报 · 执行结果');
-    expect(screen.getByRole('link', { name: '打开报告：真实 HTML' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('dialog', { name: '运行结果' }).textContent).toContain('每日简报');
+    expect(screen.getByRole('link', { name: '真实 HTML' }).getAttribute('href')).toBe(
       '/api/v1/reports/report/preview'
     );
-    expect(screen.getByRole('link', { name: '下载 HTML' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: '下载报告' }).getAttribute('href')).toBe(
       '/api/v1/reports/report/download'
     );
   });
@@ -504,16 +587,20 @@ describe('AutomationPage interactions', () => {
     expect(created.schedule.timezone).toBeTruthy();
   });
 
-  it('filters paused tasks and edits an existing task in the same modal', async () => {
+  it('filters paused tasks, opens their detail page and edits from there', async () => {
     tenant.tasks = [task(), task({ id: 'automation-weekly', name: '每周回顾', enabled: false })];
     await renderAutomation();
 
     fireEvent.click(screen.getByRole('button', { name: '已暂停' }));
-    expect(screen.queryByRole('button', { name: '编辑 每日简报' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: '编辑 每周回顾' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: '查看 每日简报' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: '查看 每周回顾' })).toHaveLength(1);
 
-    fireEvent.click(screen.getAllByRole('button', { name: '编辑 每周回顾' })[0]);
-    expect(screen.getByRole('dialog', { name: '编辑自动化' })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: '查看 每周回顾' })[0]);
+    expect(await screen.findByRole('heading', { name: '每周回顾' })).toBeTruthy();
+    expect(screen.getByText('任务内容')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    expect(await screen.findByRole('dialog', { name: '编辑自动化' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('任务名称'), {
       target: { value: '周五项目回顾' }
     });
@@ -529,6 +616,107 @@ describe('AutomationPage interactions', () => {
       time: '09:00',
       timezone: expect.any(String)
     });
+  });
+
+  it('renders the task detail page with trigger condition and recent runs', async () => {
+    tenant.tasks = [task({ nextDueAt: '2026-11-13T00:00:00.000Z' })];
+    tenant.runs = [
+      {
+        id: 'run-1',
+        tenantId: 'tenant-1',
+        taskId: 'automation-daily',
+        taskName: '每日简报',
+        status: 'succeeded',
+        scheduledAt: '2026-11-12T01:00:00Z',
+        createdAt: '2026-11-12T01:00:00Z',
+        sessionId: 'session-1'
+      }
+    ];
+    await renderAutomation('/automations/automation-daily');
+
+    expect(await screen.findByRole('heading', { name: '每日简报' })).toBeTruthy();
+    // The status tag renders next to the task name (the sidebar also lists 已开启).
+    expect(screen.getAllByText('已开启').length).toBeGreaterThan(1);
+    expect(screen.getByText('每周一至周五 09:00')).toBeTruthy();
+    expect(screen.getByText(/UTC/)).toBeTruthy();
+    expect(screen.getByText('验收执行智能体')).toBeTruthy();
+    expect(screen.getByText('整理今日工作重点与风险。')).toBeTruthy();
+    // 最近运行 shows the run and its session link.
+    expect(screen.getByText('创建时间').nextElementSibling?.textContent).toBe('2026-08-23 09:00');
+    expect(screen.getByRole('button', { name: '打开会话' })).toBeTruthy();
+  });
+
+  it('pauses from the detail page through a designed confirmation', async () => {
+    tenant.tasks = [task({ version: 5, definitionDigest: 'sha256:detail' })];
+    await renderAutomation('/automations/automation-daily');
+
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('暂停「每日简报」？');
+    expect(dialog.textContent).toContain('已有运行记录会保留');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '暂停任务' }));
+    await waitFor(() => {
+      expect(tenant.enablement[0]).toMatchObject({
+        id: 'automation-daily',
+        enabled: false,
+        expectedVersion: 5,
+        expectedDefinitionDigest: 'sha256:detail'
+      });
+    });
+  });
+
+  it('restores a paused task from the detail page with the trigger restated', async () => {
+    tenant.tasks = [
+      task({ enabled: false, schedule: { ...task().schedule, timezone: 'Asia/Shanghai' } })
+    ];
+    await renderAutomation('/automations/automation-daily');
+
+    fireEvent.click(screen.getByRole('button', { name: '恢复' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('恢复「每日简报」？');
+    expect(dialog.textContent).toContain('每周一至周五 09:00');
+    expect(dialog.textContent).toContain('Asia/Shanghai');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '恢复任务' }));
+    await waitFor(() => {
+      expect(tenant.enablement[0]).toMatchObject({ id: 'automation-daily', enabled: true });
+    });
+  });
+
+  it('deletes a task from the detail page with the digest guard', async () => {
+    tenant.tasks = [task({ definitionDigest: 'sha256:gone' })];
+    await renderAutomation('/automations/automation-daily');
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('删除「每日简报」？');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除任务' }));
+    await waitFor(() => {
+      expect(tenant.deleted[0]).toMatchObject({
+        id: 'automation-daily',
+        expectedDefinitionDigest: 'sha256:gone'
+      });
+    });
+  });
+
+  it('lands on the created task detail after saving', async () => {
+    await renderAutomation('/automations/new');
+
+    fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '每周风险摘要' } });
+    fireEvent.change(screen.getByLabelText('任务描述'), {
+      target: { value: '整理本周风险与应对。' }
+    });
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '执行智能体' }));
+    fireEvent.click((await screen.findAllByText('验收执行智能体')).at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: '创建任务' }));
+
+    await waitFor(() => {
+      expect(tenant.created).toHaveLength(1);
+    });
+    expect(await screen.findByRole('heading', { name: '每周风险摘要' })).toBeTruthy();
+    expect(screen.getByText('任务内容')).toBeTruthy();
   });
 
   it('sorts scheduled tasks and switches their catalog layout', async () => {
@@ -682,3 +870,29 @@ describe('AutomationPage interactions', () => {
     );
   });
 });
+
+it.each(['/automations/automation-daily', '/automations?tab=runs'])(
+  'opens a pending request in its own session and preserves task context from %s',
+  async (origin) => {
+    tenant.tasks = [task()];
+    tenant.runs = [
+      {
+        id: 'run-pending',
+        tenantId: 'tenant-1',
+        taskId: 'automation-daily',
+        taskName: '每日简报',
+        status: 'running',
+        scheduledAt: '2026-11-12T01:00:00Z',
+        createdAt: '2026-11-12T01:00:00Z',
+        sessionId: 'session-pending',
+        pendingInteraction: true
+      }
+    ];
+    await renderAutomation(origin);
+    expect(await screen.findByText('待你处理')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '前往处理' }));
+    expect((await screen.findByTestId('location')).textContent).toBe(
+      `/session/session-pending|return:${origin}`
+    );
+  }
+);

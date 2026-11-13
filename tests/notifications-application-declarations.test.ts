@@ -22,6 +22,7 @@ import {
   createRunPrincipalReader
 } from '@keeco/execution-plane';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 
@@ -174,13 +175,17 @@ it.each([false, true])(
       };
       const apps = host.runtime.context.appStore;
       const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.management.browse(actor, { category: 'builtin-app' });
-      const row = catalog.find((row) => row.item.name === '通知')!;
-      await expect.poll(async () => !!(await apps.notificationsHost!.admitted())).toBe(true);
-      const ready = (await apps.notificationsHost!.admitted())!;
+      const catalog = await apps.applications.browse(actor);
+      const row = catalog.find((row) => row.app.key === 'keeco.notifications')!;
+      const scope = applicationPermissionScope(
+        apps.applications,
+        'keeco.notifications',
+        '本机通知'
+      );
+      await expect.poll(async () => !!(await scope.current(owner.ownerId, capability))).toBe(true);
+      const ready = (await apps.applications.admitted(actor, 'keeco.notifications'))!;
       const installed = { installation: ready.installation };
-      const policyKey = `application:${row.item.id}`;
+      const policyKey = `application:${row.app.id}`;
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -188,21 +193,10 @@ it.each([false, true])(
       const declarations = await SqliteApplicationPermissionDeclarations.open(
         db,
         store,
-        async () => {
-          const current = await apps.notificationsHost!.admitted();
-          return current
-            ? {
-                ownerId: owner.ownerId,
-                installationId: current.installation.id,
-                revisionId: current.revision.id,
-                versionId: current.plan.versionId,
-                controlRevision: current.installation.controlRevision,
-                destination: '本机通知'
-              }
-            : null;
-        },
-        { ownerId: owner.ownerId, itemId: row.item.id, domain: 'notifications' }
+        (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
+        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'notifications' }
       );
+      declarations.bindInstallationPredicates(scope.predicates);
       const args = {};
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),
@@ -215,6 +209,23 @@ it.each([false, true])(
       await expect(
         declarations.declare({ ...reference, writerFence: 'wrong' }, run, definition, args, offer)
       ).rejects.toThrow();
+      expect(await declarations.list(owner.ownerId, 'builtin:assistant')).toEqual([]);
+      const unguarded = await SqliteApplicationPermissionDeclarations.open(
+        db,
+        store,
+        (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
+        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'notifications' }
+      );
+      await expect(unguarded.declare(reference, run, definition, args, offer)).rejects.toThrow(
+        'application_installation_guard_unavailable'
+      );
+      unguarded.bindInstallationPredicates(async () => []);
+      await expect(unguarded.declare(reference, run, definition, args, offer)).rejects.toThrow(
+        'application_installation_guard_unavailable'
+      );
+      expect(() => unguarded.bindInstallationPredicates(scope.predicates)).toThrow(
+        'application_installation_guard_already_bound'
+      );
       expect(await declarations.list(owner.ownerId, 'builtin:assistant')).toEqual([]);
       const bridgeReference = { ...reference, callId: 'tool:agenda-bridge' };
       const approve = createRunToolApprovalPolicyCore(
@@ -384,12 +395,12 @@ it.each([false, true])(
       // The original Run, dispatch, declaration and SQLite authorization remain real.
       for (const field of ['kind', 'principal', 'context', 'guard'] as const) {
         const changing = await invocation.invocation(run, capability, args, native);
-        const notificationHost = apps.notificationsHost!;
+        const notificationHost = apps.applications;
         const admitted = notificationHost.admitted.bind(notificationHost);
         const intercepted = vi
           .spyOn(notificationHost, 'admitted')
-          .mockImplementationOnce(async () => {
-            const result = await admitted();
+          .mockImplementationOnce(async (...args) => {
+            const result = await admitted(...args);
             if (field === 'kind') Object.assign(changing.invocation, { kind: 'human' });
             if (field === 'principal')
               Object.assign(changing.invocation.principal.scope, { userId: newEntityId() });
@@ -525,12 +536,12 @@ it.each([false, true])(
         { id: boundaryEvent.id },
         changingMark
       );
-      const notificationHost = apps.notificationsHost!;
+      const notificationHost = apps.applications;
       const readyBeforeWrite = notificationHost.admitted.bind(notificationHost);
       const beforeWrite = vi
         .spyOn(notificationHost, 'admitted')
-        .mockImplementationOnce(async () => {
-          const result = await readyBeforeWrite();
+        .mockImplementationOnce(async (...args) => {
+          const result = await readyBeforeWrite(...args);
           Object.assign(changingAccess.invocation, { kind: 'human' });
           return result;
         });
@@ -639,10 +650,9 @@ it.each([false, true])(
         resume();
         intercepted.mockRestore();
       }
-      await apps.installations.control(actor, installed.installation.id, {
+      await apps.applications.controlInstallation(actor, installed.installation.id, {
         action: 'disable',
-        expectedRevision: installed.installation.controlRevision,
-        idempotencyKey: 'notification-stop'
+        expectedRevision: installed.installation.controlRevision
       });
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false

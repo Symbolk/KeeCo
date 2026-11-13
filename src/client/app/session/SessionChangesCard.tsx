@@ -1,8 +1,9 @@
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { FileText, FileDiff, X } from 'lucide-react';
+import { FileDiff, X } from 'lucide-react';
 import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
 import { ArtifactCard } from './ArtifactCard';
 import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
@@ -81,7 +82,7 @@ export function SessionChangesCard({
               onClose();
             }}
           >
-            <FileText size={17} aria-hidden />
+            <FileTypeIcon name={office.officeFile.name} size={24} />
             <span>{office.officeFile.name}</span>
           </ConversationContentButton>
         </div>

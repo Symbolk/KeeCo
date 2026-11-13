@@ -55,10 +55,26 @@
   flex: 1;
   min-height: 0;
 }
-.workspace-git-branch {
-  padding: 8px 12px;
-  font-size: 12px;
-  color: var(--app-text-secondary, #68758b);
+/* DSH changes view: file tree can move or hide while the diff keeps its width. */
+.workspace-git[data-tree='true'][data-tree-position='right'] {
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 28%);
+}
+.workspace-git[data-tree='true'][data-tree-position='right'] > .workspace-git-navigation {
+  order: 1;
+  border-right: 0;
+  border-left: 1px solid var(--app-border-soft);
+}
+.workspace-git-diff-tools .project-diff-toolbar {
+  padding: 0;
+  background: transparent;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.workspace-git-refreshing {
+  margin: 0;
+  padding: 4px 12px;
+  font-size: var(--keeco-font-caption);
+  color: var(--ant-color-text-secondary);
 }
 .workspace-git[data-tree='false'] {
   grid-template-columns: minmax(0, 1fr);
@@ -71,9 +87,14 @@
   list-style: none;
 }
 @container workspace (max-width: 480px) {
-  .workspace-git[data-tree='true'] {
+  .workspace-git[data-tree='true'],
+  .workspace-git[data-tree='true'][data-tree-position='right'] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(160px, 35%) minmax(0, 1fr);
+  }
+  .workspace-git[data-tree='true'][data-tree-position='right'] > .workspace-git-navigation {
+    order: 0;
+    border-left: 0;
   }
 }
 .files-workbench {
@@ -117,51 +138,6 @@
   right: 20px;
   bottom: 16px;
   cursor: pointer;
-}
-
-.workspace-executions {
-  padding: 16px;
-  overflow: auto;
-  height: 100%;
-}
-.workspace-executions article {
-  padding: 16px 0;
-  border-top: 1px solid var(--border-color, #e5e7eb);
-}
-.workspace-executions > nav {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding-block: 8px;
-  background: var(--app-surface, #fff);
-}
-.workspace-executions > nav > span {
-  flex: 1;
-  text-align: center;
-  color: var(--app-text-secondary);
-  font-size: 12px;
-}
-.workspace-executions h3 {
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-.workspace-executions pre {
-  max-block-size: 18rem;
-  overflow: auto;
-  overscroll-behavior: contain;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-}
-.workspace-executions details {
-  margin-block: 8px;
-}
-.workspace-executions code {
-  overflow-wrap: anywhere;
 }
 
 .workspace-git-commit-files {

@@ -163,7 +163,7 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
         {url ? (
           <img className="sess-attachment-thumb" src={url} alt="" />
         ) : (
-          <FileTypeIcon name={attachment?.name ?? ''} />
+          <FileTypeIcon name={attachment?.name ?? ''} mediaType={attachment?.mediaType} />
         )}
         <span className="sess-attachment-name" title={attachment?.name}>
           {attachment?.name ?? (failed ? '附件不可读取' : '正在读取附件…')}

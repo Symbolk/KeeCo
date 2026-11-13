@@ -195,6 +195,46 @@ describe('MCP owned resource lifecycle', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+  it('sends buffered JSON with exact UTF-8 Content-Length to gateways rejecting chunked POSTs', async () => {
+    const body = JSON.stringify({ query: '文档查询' });
+    const received: string[] = [];
+    const server = createServer(async (req, res) => {
+      if (
+        req.headers['transfer-encoding'] ||
+        req.headers['content-length'] !== String(Buffer.byteLength(body))
+      ) {
+        res.writeHead(411).end();
+        return;
+      }
+      for await (const chunk of req) received.push(String(chunk));
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No port');
+    const descriptor = connection(`http://127.0.0.1:${address.port}/mcp`);
+    if (descriptor.transport.kind !== 'http') throw new Error('HTTP');
+    const http = new McpPinnedHttp(
+      descriptor.transport,
+      DEFAULT_MCP_LIMITS,
+      async () => ({}),
+      new AbortController().signal
+    );
+    try {
+      const result = await http.fetch(descriptor.transport.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body
+      });
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ ok: true });
+      expect(received.join('')).toBe(body);
+    } finally {
+      await http.close();
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  });
   it('HTTP body line caps apply to complete newline-terminated frames and origin changes are refused', async () => {
     const server = createServer((_req, res) => {
       res.writeHead(200);

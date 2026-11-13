@@ -174,7 +174,17 @@ port.on(
                   (row as Record<string, unknown>)[key] = Number(value);
                 }
               }
-              bytes += Buffer.byteLength(JSON.stringify(row));
+              // Structured-clone transports BLOBs as bytes, not JSON arrays of
+              // decimal integers. Charging their JSON expansion rejects valid
+              // Office archives far below the bounded 16 MiB result budget.
+              bytes += 2;
+              for (const [key, value] of Object.entries(row)) {
+                bytes += Buffer.byteLength(JSON.stringify(key)) + 2;
+                bytes +=
+                  value instanceof Uint8Array
+                    ? value.byteLength
+                    : Buffer.byteLength(JSON.stringify(value));
+              }
               if (rows.length >= 10_000 || bytes > 16 * 1024 * 1024)
                 throw Error('sqlite_result_limit');
               rows.push(row);

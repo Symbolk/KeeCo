@@ -9,6 +9,7 @@ import {
   applicationDomain,
   rememberApplicationDeclaration,
   isApplicationPermission,
+  isApplicationDispatch,
   type ApplicationPermissionPort
 } from './application-permission-port.js';
 import {
@@ -44,6 +45,7 @@ import {
 } from './system-capability-catalog.js';
 import { workManagementIds } from '@keeco/plugins/builtin/work-management';
 import { z } from 'zod';
+import { parseInvocation } from '@keeco/office/portable';
 import { newEntityId } from '@keeco/ids';
 import type { AccountParticipationService, IdentityAuthentication } from '@keeco/identity';
 import { permissionDigest, permissionSource } from '@keeco/plugins/builtin/permissions';
@@ -71,6 +73,8 @@ export const permissionScopeSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('resources'),
     officeTask: officeTaskScopeSchema.optional(),
+    /** Previewing catalogue themes does not authorize reading a document. */
+    officeThemePreview: z.literal(true).optional(),
     contractDigests: z
       .array(z.string().regex(/^[a-f0-9]{64}$/))
       .max(200)
@@ -243,6 +247,10 @@ export type CapabilityId = (typeof capabilityDefinitions)[number]['id'];
 export function capabilityDefinition(id: string) {
   return capabilityDefinitions.find((entry) => entry.id === id);
 }
+/** User-owned permission for KeeCo as a system, distinct from the actual caller in audit. */
+export const SYSTEM_PERMISSION_KEY = 'system:keeco';
+export const taskPermissionKey = (executor: string, settingsKey?: string) =>
+  settingsKey === SYSTEM_PERMISSION_KEY ? `${SYSTEM_PERMISSION_KEY}/${executor}` : executor;
 export function permissionExecutor(run: RunRecord, capability?: string): string {
   const external = /^external\.([^.]+)\./.exec(capability ?? '')?.[1];
   if (external && externalAgentProviderSchema.safeParse(external).success)
@@ -257,6 +265,7 @@ export function scopeCovers(grant: PermissionScope, wanted: PermissionScope): bo
   if (grant.kind === 'resources' && wanted.kind === 'resources')
     return (
       !grant.officeTask &&
+      (!grant.officeThemePreview || wanted.officeThemePreview === true) &&
       (!wanted.contractDigests ||
         wanted.contractDigests.every((digest) => grant.contractDigests?.includes(digest))) &&
       grant.definitionDigest === wanted.definitionDigest &&
@@ -295,6 +304,8 @@ export interface PermissionOffer {
   confirmationRequired?: boolean;
   requiresConfirmation?: boolean;
   settingsRevision?: number;
+  /** Included in the approval digest so legacy and system revisions cannot be substituted. */
+  settingsPolicyKey?: string;
   accountAuthorized?: boolean;
 }
 
@@ -415,10 +426,10 @@ export interface CapabilityPermissionStorage {
     settingsTarget: (
       tool: string,
       args: Record<string, unknown>
-    ) => {
+    ) => Promise<{
       executorKey: string | undefined;
       capability: string;
-    };
+    }>;
     offer: (
       run: RunRecord,
       tool: string,
@@ -579,11 +590,12 @@ export class CapabilityPermissions {
   }
   private isApplicationCapability(capability: string) {
     return (
-      isApplicationPermission(capability) &&
-      (!['documents', 'meeting', 'sessions', 'computer'].includes(
-        applicationDomain(capability) ?? ''
-      ) ||
-        !!this.applicationPolicyKey(capability))
+      isApplicationDispatch(capability) ||
+      (isApplicationPermission(capability) &&
+        (!['documents', 'meeting', 'sessions', 'computer'].includes(
+          applicationDomain(capability) ?? ''
+        ) ||
+          !!this.applicationPolicyKey(capability)))
     );
   }
   private applicationPolicyDefinition(
@@ -1124,7 +1136,10 @@ export class CapabilityPermissions {
 
   async officeTaskConfirmations(source: IdentityAuthentication, executorKey: string) {
     const grants =
-      (await this.officeTasks()?.list((await this.identity(source)).contexts, executorKey)) ?? [];
+      (await this.officeTasks()?.list(
+        (await this.identity(source)).contexts,
+        executorKey === SYSTEM_PERMISSION_KEY ? null : executorKey
+      )) ?? [];
     return grants.map((grant) => ({
       id: grant.id,
       runId: grant.runId,
@@ -1323,8 +1338,8 @@ export class CapabilityPermissions {
     if (this.storage) return (await this.storage.records?.(subjectId, executorKey)) ?? [];
     const result = await this.pool.query(
       `SELECT id,run_id AS "runId",call_id AS "callId",capability,executor_key AS "executorKey",basis,revision,created_at AS "createdAt"
-      FROM capability_authorization_records WHERE account_id=$1 AND executor_key=$2 ORDER BY created_at DESC LIMIT 100`,
-      [subjectId, executorKey]
+      FROM capability_authorization_records WHERE account_id=$1 AND ($2::text IS NULL OR executor_key=$2) ORDER BY created_at DESC LIMIT 100`,
+      [subjectId, executorKey === SYSTEM_PERMISSION_KEY ? null : executorKey]
     );
     return result.rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
   }
@@ -1412,13 +1427,19 @@ export class CapabilityPermissions {
       capabilities,
       records: [
         ...(await this.records(actor, executorKey)),
-        ...((await this.applications?.list(identity.subjectId, executorKey)) ?? []).map(
-          (record) => ({ ...record, basis: 'application-declaration' as const, revision: 0 })
-        )
+        ...(
+          (await this.applications?.list(
+            identity.subjectId,
+            executorKey === SYSTEM_PERMISSION_KEY ? null : executorKey
+          )) ?? []
+        ).map((record) => ({ ...record, basis: 'application-declaration' as const, revision: 0 }))
       ],
       taskConfirmations: await this.officeTaskConfirmations(actor, executorKey),
       grants,
-      executorNames: Object.fromEntries(executors.map((e) => [e.key, e.name])),
+      executorNames: {
+        ...Object.fromEntries(executors.map((e) => [e.key, e.name])),
+        [SYSTEM_PERMISSION_KEY]: 'KeeCo 系统'
+      },
       executors: [...new Set([...executors.map((e) => e.key), ...grants.map((g) => g.executorKey)])]
     };
   }
@@ -1512,6 +1533,22 @@ export class CapabilityPermissions {
           [identity.subjectId, ids, executorKey]
         );
     const settingsById = new Map(settings.rows.map((r) => [r.capability, r]));
+    const systemIds = ids.filter((id) => !this.applicationPolicyKey(id));
+    const systemSettings =
+      executorKey === SYSTEM_PERMISSION_KEY
+        ? settings.rows
+        : systemIds.length
+          ? this.storage
+            ? await this.storage.settings(identity.subjectId, systemIds, SYSTEM_PERMISSION_KEY)
+            : (
+                await this.pool.query<(typeof settings.rows)[number]>(
+                  `SELECT capability,enabled,mode,revision,authorization_scope,migrated_from FROM account_capability_settings
+             WHERE account_id=$1 AND capability=ANY($2::text[]) AND executor_key=$3`,
+                  [identity.subjectId, systemIds, SYSTEM_PERMISSION_KEY]
+                )
+              ).rows
+          : [];
+    const systemById = new Map(systemSettings.map((row) => [row.capability, row]));
     const policiesById = new Map<string, Map<string, (typeof policies.rows)[number]>>();
     for (const policy of policies.rows) {
       const tenants = policiesById.get(policy.capability) ?? new Map();
@@ -1522,13 +1559,18 @@ export class CapabilityPermissions {
       identity,
       capabilities: new Map(
         ids.map((id) => {
-          const setting = settingsById.get(this.applicationPolicyCapability(id, args));
+          const systemSetting = !this.applicationPolicyKey(id) ? systemById.get(id) : undefined;
+          const setting =
+            systemSetting ?? settingsById.get(this.applicationPolicyCapability(id, args));
           const policies = policiesById.get(id);
           return [
             id,
             {
               enabled: setting?.enabled === true && !!setting.authorization_scope,
               configured: setting !== undefined,
+              settingsExecutorKey: systemSetting
+                ? SYSTEM_PERMISSION_KEY
+                : (this.applicationPolicyKey(id) ?? executorKey),
               mode: setting
                 ? (setting.mode ?? (setting.enabled ? 'allow' : 'deny'))
                 : ('unset' as CapabilitySettingMode),
@@ -1633,7 +1675,8 @@ export class CapabilityPermissions {
     if (
       application
         ? items.some((item) => !application.capabilities.includes(item.capability))
-        : !(await this.executors(source)).some((e) => e.key === executorKey)
+        : executorKey !== SYSTEM_PERMISSION_KEY &&
+          !(await this.executors(source)).some((e) => e.key === executorKey)
     )
       throw new Error('executor_authorization_required');
     if (
@@ -1649,6 +1692,13 @@ export class CapabilityPermissions {
       items.map((i) => i.capability),
       executorKey
     );
+    if (
+      executorKey !== SYSTEM_PERMISSION_KEY &&
+      [...current.capabilities.values()].some(
+        (value) => value.settingsExecutorKey === SYSTEM_PERMISSION_KEY
+      )
+    )
+      throw new Error('system_permission_required');
     const { subjectId, contexts } = current.identity;
     const definitions = new Map(
       this.definitionsFor(contexts).map((d) => [d.id, structuredClone(d)])
@@ -1713,9 +1763,17 @@ export class CapabilityPermissions {
               authority.identity.subjectId,
               executorKey.slice('application:'.length)
             )?.key !== executorKey
-          : !(await view.executors(source)).some((e) => e.key === executorKey))
+          : executorKey !== SYSTEM_PERMISSION_KEY &&
+            !(await view.executors(source)).some((e) => e.key === executorKey))
       )
         throw new Error('executor_authorization_required');
+      if (
+        [...authority.capabilities].some(
+          ([id, value]) =>
+            value.settingsExecutorKey !== current.capabilities.get(id)?.settingsExecutorKey
+        )
+      )
+        throw new Error('permission_scope_changed');
       const latest = new Map(
         view.definitionsFor(authority.identity.contexts).map((d) => [d.id, d])
       );
@@ -1899,6 +1957,29 @@ export class CapabilityPermissions {
       }
     }
     if (
+      offer?.scope.kind === 'resources' &&
+      !offer.requiresConfirmation &&
+      effectiveApprovalMode(run) === 'on_demand' &&
+      (capability === 'office.render' || capability === 'session.office') &&
+      (capability !== 'session.office' || args.operation === 'render')
+    ) {
+      try {
+        const preview = parseInvocation('render', JSON.stringify(officeArguments(args))).args;
+        if (preview.theme && !preview.documentId) {
+          offer.scope.officeThemePreview = true;
+          offer.taskScope = {
+            title: '浏览 Office 主题',
+            expiresAt: new Date(run.createdAt.getTime() + 24 * 60 * 60 * 1000).toISOString()
+          };
+          offer.scopeLabel =
+            '本次执行中预览主题封面；不含读取或修改已有文档、保存模板或修改默认主题。';
+          offer.canRemember = false;
+        }
+      } catch {
+        // Malformed calls never acquire a broader approval scope.
+      }
+    }
+    if (
       offer &&
       officeTaskOperation(capability, args) &&
       effectiveApprovalMode(run) === 'on_demand' &&
@@ -1982,7 +2063,7 @@ export class CapabilityPermissions {
     if (context.mode === 'deny' && !this.isSessionInternal(definition, args))
       return {
         code: 'CAPABILITY_DISABLED',
-        message: `「${definition.title}」已对当前智能体停用。可在授权页修改。`
+        message: `「${definition.title}」的访问权限已关闭。可在授权页修改。`
       };
     if (this.offerFromContext(run, capability, args, context))
       return {
@@ -2209,7 +2290,9 @@ export class CapabilityPermissions {
       scope,
       scopeLabel: definition.delegated
         ? relevant.map((c) => c.name).join('、') + '中当前有权读取的资源'
-        : '当前智能体在所列资源范围内使用这项能力；仍受资源权限和执行环境限制',
+        : context.settingsExecutorKey === SYSTEM_PERMISSION_KEY
+          ? 'KeeCo 在所列资源范围内使用这项能力；仍受资源权限和执行环境限制'
+          : '当前智能体在所列资源范围内使用这项能力；仍受资源权限和执行环境限制',
       canRemember:
         !this.isApplicationCapability(capability) &&
         relevant.every((c) => c.canRemember) &&
@@ -2217,6 +2300,9 @@ export class CapabilityPermissions {
       canAllowTask: true,
       requiresConfirmation: relevant.some((c) => c.requiresConfirmation),
       settingsRevision: context.settingsRevision,
+      ...(context.settingsExecutorKey === SYSTEM_PERMISSION_KEY
+        ? { settingsPolicyKey: SYSTEM_PERMISSION_KEY }
+        : {}),
       confirmationRequired:
         relevant.some((c) => c.requiresConfirmation) ||
         effectiveApprovalMode(run) === 'always_ask' ||
@@ -2306,12 +2392,8 @@ export class CapabilityPermissions {
     explicitOnly = false,
     callId?: string
   ): Promise<boolean> {
-    const { contexts, enabled, authorizationScope, mode } = await this.contexts(
-      source,
-      offer.capability,
-      offer.executorKey,
-      args
-    );
+    const { contexts, enabled, authorizationScope, mode, settingsExecutorKey } =
+      await this.contexts(source, offer.capability, offer.executorKey, args);
     const definition = this.definition(offer.capability, run);
     const scopeIds =
       offer.scope.kind === 'resources' ? offer.scope.contextIds : [offer.scope.contextId];
@@ -2353,25 +2435,47 @@ export class CapabilityPermissions {
     )
       return true;
     if (run) {
-      const grant = this.storage
-        ? await this.storage.taskGrant?.(run.id, offer.executorKey, offer.capability)
-        : (
-            await this.pool.query<{
-              scope: PermissionScope;
-              settingsRevision: number;
-              policyRevision: number;
-            }>(
-              `SELECT scope,settings_revision AS "settingsRevision",policy_revision AS "policyRevision" FROM capability_task_delegations WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND resource_key=''`,
-              [run.id, offer.executorKey, offer.capability]
+      const origins =
+        offer.scope.kind === 'resources' &&
+        offer.scope.officeThemePreview &&
+        !offer.requiresConfirmation &&
+        effectiveApprovalMode(run) === 'on_demand'
+          ? ((await this.officeTasks()?.lineage(run)) ?? [run])
+          : [run];
+      for (const origin of origins) {
+        const grant = this.storage
+          ? await this.storage.taskGrant?.(
+              origin.id,
+              taskPermissionKey(offer.executorKey, settingsExecutorKey),
+              offer.capability
             )
-          ).rows[0];
-      if (
-        grant &&
-        grant.settingsRevision === offer.settingsRevision &&
-        grant.policyRevision === (run.approvalPolicy?.revision ?? 0) &&
-        scopeCovers(grant.scope, offer.scope)
-      )
-        return true;
+          : (
+              await this.pool.query<{
+                scope: PermissionScope;
+                settingsRevision: number;
+                policyRevision: number;
+              }>(
+                `SELECT scope,settings_revision AS "settingsRevision",policy_revision AS "policyRevision" FROM capability_task_delegations WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND resource_key=''`,
+                [
+                  origin.id,
+                  taskPermissionKey(offer.executorKey, settingsExecutorKey),
+                  offer.capability
+                ]
+              )
+            ).rows[0];
+        if (
+          grant &&
+          !(
+            grant.scope.kind === 'resources' &&
+            grant.scope.officeThemePreview &&
+            Date.now() >= origin.createdAt.getTime() + 24 * 60 * 60 * 1000
+          ) &&
+          grant.settingsRevision === offer.settingsRevision &&
+          grant.policyRevision === (run.approvalPolicy?.revision ?? 0) &&
+          scopeCovers(grant.scope, offer.scope)
+        )
+          return true;
+      }
     }
     if (!explicitOnly && definition?.registered && this.isSessionInternal(definition, args))
       return !!run && contexts.some((context) => context.tenantId === run.tenantId);
@@ -2529,12 +2633,13 @@ export class CapabilityPermissions {
           subjectId: state.subjectId,
           definition,
           contexts: selected.map(contextGrantAuthority).sort((a, b) => a.id.localeCompare(b.id)),
-          executorKey: offer.executorKey
+          executorKey: offer.executorKey,
+          settingsExecutorKey: state.settingsExecutorKey
         })
       };
     };
     const authority = await inspect(this);
-    const { subjectId, settingsRevision } = authority.state;
+    const { subjectId, settingsRevision, settingsExecutorKey } = authority.state;
     if (offer.settingsRevision !== undefined && offer.settingsRevision !== settingsRevision)
       throw new Error('capability_setting_conflict');
     const client = connection ?? (await this.pool.connect());
@@ -2573,7 +2678,7 @@ export class CapabilityPermissions {
       // Save and revoke take this lock before either setting or grant rows.
       // Their inverse row order would otherwise deadlock under replacement.
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-        `${subjectId}:${offer.executorKey}:${offer.capability}`
+        `${subjectId}:${settingsExecutorKey}:${offer.capability}`
       ]);
       const setting = await client.query(
         `INSERT INTO account_capability_settings
@@ -2581,7 +2686,7 @@ export class CapabilityPermissions {
         VALUES($1,$2,$3,true,$4,$5,'allow') ON CONFLICT(account_id,executor_key,capability)
         DO UPDATE SET enabled=true,revision=EXCLUDED.revision,authorization_scope=EXCLUDED.authorization_scope,mode='allow',migrated_from=NULL,updated_at=now()
         WHERE account_capability_settings.revision=$4-1 RETURNING revision`,
-        [subjectId, offer.executorKey, offer.capability, settingsRevision + 1, scope]
+        [subjectId, settingsExecutorKey, offer.capability, settingsRevision + 1, scope]
       );
       if (!setting.rowCount) throw new Error('capability_setting_conflict');
       await client.query(
@@ -2591,7 +2696,7 @@ export class CapabilityPermissions {
         [
           settingEventId,
           subjectId,
-          offer.executorKey,
+          settingsExecutorKey,
           offer.capability,
           settingsRevision + 1,
           scope,
@@ -2606,7 +2711,7 @@ export class CapabilityPermissions {
           WHERE account_id=$1 AND executor_key=$2 AND capability=$3 AND revoked_at IS NULL
             AND scope_digest<>$4 RETURNING id,revision,setting_event_id
         ) SELECT id,revision,setting_event_id FROM changed`,
-            [subjectId, offer.executorKey, offer.capability, permissionDigest(offer.scope)]
+            [subjectId, settingsExecutorKey, offer.capability, permissionDigest(offer.scope)]
           )
           .then(async (changed) => {
             for (const row of changed.rows)
@@ -2623,7 +2728,7 @@ export class CapabilityPermissions {
         [
           newEntityId(),
           subjectId,
-          offer.executorKey,
+          settingsExecutorKey,
           offer.capability,
           offer.scope,
           permissionDigest(offer.scope),
@@ -2649,7 +2754,7 @@ export class CapabilityPermissions {
         ) !== permissionDigest(policyBasis)
       )
         throw new Error('policy_evidence_changed');
-      await this.verifyPolicyEvents(client, subjectId, offer.executorKey, [
+      await this.verifyPolicyEvents(client, subjectId, settingsExecutorKey, [
         { id: settingEventId, capability: offer.capability, basis: policyBasis }
       ]);
       if (!connection) await client.query('COMMIT');
@@ -2728,6 +2833,11 @@ export class CapabilityPermissions {
     offer: PermissionOffer,
     callId: string
   ) {
+    const state = await this.transactionView(client).contexts(
+      permissionSource(run.input.principal!),
+      offer.capability,
+      offer.executorKey
+    );
     const result = await client.query(
       `INSERT INTO capability_task_delegations
       (id,run_id,executor_key,capability,scope,settings_revision,policy_revision,source_call_id,resource_key)
@@ -2736,7 +2846,7 @@ export class CapabilityPermissions {
       [
         newEntityId(),
         run.id,
-        offer.executorKey,
+        taskPermissionKey(offer.executorKey, state.settingsExecutorKey),
         offer.scope.kind === 'resources' && offer.scope.officeTask
           ? 'office.create'
           : offer.capability,
@@ -2790,8 +2900,9 @@ export class CapabilityPermissions {
         principal,
         offerDigest,
         taskOnly,
-        settingsTarget: (tool, args) => ({
-          executorKey: this.applicationPolicyKey(tool),
+        settingsTarget: async (tool, args) => ({
+          executorKey: (await this.contexts(source, tool, permissionExecutor(run, tool), args))
+            .settingsExecutorKey,
           capability: this.applicationPolicyCapability(tool, args)
         }),
         offer: (current, tool, args) => this.offer(current, tool, args)

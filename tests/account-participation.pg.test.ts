@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -28,7 +29,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
     const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `account_context_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
     let app: FastifyInstance | undefined;
     try {

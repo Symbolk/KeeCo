@@ -6,7 +6,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { localizedAsset } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 /** Durable call facts presented as quiet summaries and bounded execution cards. */
-import { useState, type JSX } from 'react';
+import { useState, type JSX, type ReactNode } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import type { SessionItemView } from './types';
 import {
@@ -20,7 +20,7 @@ import {
   parallelDelegations
 } from './callPresentation';
 import { callFile, callOutputText } from './callFilePresentation';
-import ToolSummaryRow from './tool-presentation/ToolSummaryRow';
+import HostToolRow from './dsh/HostToolRow';
 import ToolResult from './tool-presentation/ToolResult';
 import ToolFileLink from './tool-presentation/ToolFileLink';
 import { ToolPluginLink } from './ToolPluginLink';
@@ -30,6 +30,7 @@ import './tool-presentation/tool.css';
 
 interface RunTreeProps {
   executionRelation?: boolean;
+  renderInteraction?: (itemId: string) => ReactNode;
   item: SessionItemView;
   children?: readonly SessionItemView[];
   descendants?: readonly SessionItemView[];
@@ -39,6 +40,7 @@ interface RunTreeProps {
 }
 
 export default function RunTree(props: RunTreeProps): JSX.Element | null {
+  const interaction = props.renderInteraction?.(props.item.itemId);
   const payload = record(props.item.payload);
   const view = presentCall(payload);
   // Recorded model calls are trace data, not steps to display. Keep unresolved
@@ -53,6 +55,7 @@ export default function RunTree(props: RunTreeProps): JSX.Element | null {
     const descendants = props.descendants ?? [];
     return (
       <BranchEvidence item={props.item} calls={callFamily(props.children ?? [], descendants)}>
+        {interaction}
         {props.children?.map((child) => (
           <RunTree
             {...props}
@@ -68,8 +71,10 @@ export default function RunTree(props: RunTreeProps): JSX.Element | null {
   }
   return (
     <>
-      <ApprovalResult item={props.item} items={props.descendants ?? []} />
-      <ToolCallTree {...props} />
+      <div hidden={hasPendingApproval(props.item.payload) && interaction != null}>
+        <ToolCallTree {...props} />
+      </div>
+      {interaction}
     </>
   );
 }
@@ -79,6 +84,7 @@ function ToolCallTree({
   children = [],
   descendants = [],
   parallel,
+  renderInteraction,
   executionRelation,
   onOpenArtifact
 }: RunTreeProps): JSX.Element | null {
@@ -127,17 +133,14 @@ function ToolCallTree({
     if (view.role === 'skill-context')
       return (
         <div className="sess-tool-call" aria-label={interfaceCopy('本轮技能')}>
-          <ToolSummaryRow
+          <HostToolRow
             enterpriseProvided={enterpriseProvided}
             label={`${status}${typeof name === 'string' ? `：${name}` : ''}`}
             category="read"
             running={false}
             open={expanded}
             onToggle={() => setExpanded(!expanded)}
-          >
-            {status}
-            {typeof name === 'string' ? `：${name}` : ''}
-          </ToolSummaryRow>
+          />
           {expanded ? (
             <div className="sess-tool-content">
               {view.activity?.description ? (
@@ -203,15 +206,13 @@ function ToolCallTree({
         view.activity?.result ??
         (view.identity === 'session.office' && record(view.technical)?.error === 'invalid_request'
           ? interfaceCopy('文档调用参数不符合工具要求。')
-          : interfaceCopy('工具调用未完成，请检查操作后重试。')))
+          : view.category === 'model'
+            ? interfaceCopy('模型回复未完成，已保存的内容仍然保留。')
+            : interfaceCopy('工具调用未完成，请检查操作后重试。')))
     : view.error == null
       ? undefined
       : formatCallValue(view.error);
-  const outputText = summaryOnly
-    ? activity?.result
-    : view.hasOutput
-      ? callOutputText(view.output)
-      : undefined;
+  const outputText = activity?.result ?? (view.hasOutput ? callOutputText(view.output) : undefined);
   const inputFields = record(view.input);
   const command =
     !summaryOnly && view.category === 'command'
@@ -222,26 +223,21 @@ function ToolCallTree({
   const inputText = summaryOnly
     ? (activity?.target ??
       activity?.query ??
-      localizedAssetField(activity, 'description', i18n.language))
+      (localizedAssetField(activity, 'description', i18n.language) ||
+        (hasInput ? formatCallValue(view.inputPresentation) : undefined)))
     : typeof command === 'string'
       ? command
       : hasInput
         ? formatCallValue(view.inputPresentation)
         : undefined;
   const exceptional = ['failed', 'waiting', 'unknown', 'cancelled'].includes(view.status);
-  const preparing = summaryOnly && view.identity === 'agent.capabilities';
-  const operationLabel = preparing
-    ? interfaceCopy('准备执行')
-    : view.provider && view.label.startsWith(`${view.provider} · `)
+  const operationLabel =
+    view.provider && view.label.startsWith(`${view.provider} · `)
       ? view.label.slice(view.provider.length + 3)
       : view.label;
   return (
-    <div
-      className="sess-tool-call"
-      data-status={view.status}
-      data-preparation={preparing || undefined}
-    >
-      <ToolSummaryRow
+    <div className="sess-tool-call" data-status={view.status}>
+      <HostToolRow
         providerLink={
           !summaryOnly && view.provider ? (
             <ToolPluginLink name={view.provider} identity={view.identity} />
@@ -249,18 +245,13 @@ function ToolCallTree({
         }
         enterpriseProvided={enterpriseProvided && view.category !== 'model'}
         label={`${operationLabel}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}`}
-        title={errorText ?? operationLabel}
-        category={preparing ? 'search' : view.category}
+        title={operationLabel}
+        hint={errorText}
+        category={view.category}
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={
-          preparing && !exceptional && view.status !== 'running'
-            ? undefined
-            : executionRelation || exceptional || view.status === 'completed'
-              ? statusLabel
-              : undefined
-        }
+        status={exceptional || view.status === 'completed' ? statusLabel : undefined}
         fileLink={
           file ? (
             <ToolFileLink
@@ -271,7 +262,6 @@ function ToolCallTree({
           ) : undefined
         }
       >
-        {operationLabel}
         {!file && subject ? <span className="sess-tool-subject"> {subject}</span> : null}
         {!subject && typeof command === 'string' ? (
           <span className="sess-tool-outcome"> {command}</span>
@@ -279,15 +269,20 @@ function ToolCallTree({
         {view.resultSummary && view.resultSummary !== subject ? (
           <span className="sess-tool-outcome"> · {view.resultSummary}</span>
         ) : null}
-      </ToolSummaryRow>
-      {applicationDeclaration && typeof applicationDeclaration.destination === 'string' && (
-        <p className="sess-notice-item">已申报 · {applicationDeclaration.destination}</p>
-      )}
+      </HostToolRow>
+      {expanded &&
+        applicationDeclaration &&
+        typeof applicationDeclaration.destination === 'string' && (
+          <p className="sess-notice-item">已申报 · {applicationDeclaration.destination}</p>
+        )}
       {exceptional && errorText ? (
         <p className="sess-tool-error-summary" title={errorText}>
           {errorText.length > 180 ? `${errorText.slice(0, 180)}…` : errorText}
         </p>
       ) : null}
+      <div hidden={!expanded}>
+        <ApprovalResult item={item} items={descendants} />
+      </div>
       {expanded ? (
         <div className="sess-tool-content">
           {summaryOnly && view.provider ? (
@@ -361,7 +356,7 @@ function ToolCallTree({
               !view.surfaceStreams?.length ? (
                 <p className="sess-tool-empty">
                   {pending
-                    ? interfaceCopy('等待你在输入框上方确认')
+                    ? interfaceCopy('等待确认后继续执行')
                     : view.status === 'succeeded'
                       ? interfaceCopy(summaryOnly ? '已完成' : '执行完成，无输出')
                       : statusLabel}
@@ -390,6 +385,7 @@ function ToolCallTree({
                 (candidate) => candidate.kind === 'call' && candidate.parentItemId === child.itemId
               )}
               descendants={descendants}
+              renderInteraction={renderInteraction}
               executionRelation={executionRelation}
               parallel={parallel}
               onOpenArtifact={onOpenArtifact}

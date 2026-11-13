@@ -4,10 +4,10 @@ import type {
   ModelGenerateRequest,
   ModelStreamDelta
 } from '@keeco/agent-protocol';
-import { providerError } from './errors.js';
+import { providerError, isProviderHttpError } from './errors.js';
 
 /**
- * Compatibility entry point. Dispatch once: a timeout or interrupted response
+ * Compatibility entry point. By default dispatch once: a timeout or interrupted response
  * does not prove that the supplier stopped or did not bill the request.
  * A new attempt requires an explicit caller action. Tool fragments remain
  * buffered until the provider confirms a complete, valid response, unless a
@@ -16,37 +16,71 @@ import { providerError } from './errors.js';
 export async function generateWithEmptyCompletionRetry(
   generate: (request: ModelGenerateRequest) => Promise<ModelResponse>,
   request: ModelGenerateRequest,
-  _wait?: (attempt: number, signal?: AbortSignal) => Promise<void>
+  wait?: (attempt: number, signal?: AbortSignal) => Promise<void>,
+  policy?: { transientHttpRetries: 0 | 1 | 2 }
 ): Promise<ModelResponse> {
   if (request.signal?.aborted)
     throw providerError('provider_cancelled', 0, 'model provider call cancelled');
-  const toolDeltas: ModelStreamDelta[] = [];
-  let previewed = false;
-  const onDelta = request.onDelta
-    ? (delta: ModelStreamDelta) => {
-        if (delta.toolCall) {
-          if (request.streamToolArguments) {
+  for (let attempt = 0; ; attempt++) {
+    const toolDeltas: ModelStreamDelta[] = [];
+    let previewed = false;
+    const onDelta = request.onDelta
+      ? (delta: ModelStreamDelta) => {
+          if (delta.toolCall) {
+            if (request.streamToolArguments) {
+              previewed = true;
+              request.onDelta!({ toolCall: delta.toolCall });
+            } else toolDeltas.push({ toolCall: delta.toolCall });
+          }
+          if (delta.text || delta.reasoning) {
             previewed = true;
-            request.onDelta!({ toolCall: delta.toolCall });
-          } else toolDeltas.push({ toolCall: delta.toolCall });
+            request.onDelta!({
+              ...(delta.text ? { text: delta.text } : {}),
+              ...(delta.reasoning ? { reasoning: delta.reasoning } : {})
+            });
+          }
         }
-        if (delta.text || delta.reasoning) {
-          previewed = true;
-          request.onDelta!({
-            ...(delta.text ? { text: delta.text } : {}),
-            ...(delta.reasoning ? { reasoning: delta.reasoning } : {})
+      : undefined;
+    try {
+      const response = await generate({ ...request, ...(onDelta ? { onDelta } : {}) });
+      for (const delta of toolDeltas) request.onDelta?.(delta);
+      return response;
+    } catch (error) {
+      if (previewed) request.onDelta?.({ reset: true });
+      // Only a definite HTTP refusal without reported inference usage may be
+      // retried by an explicitly configured host. Timeouts, partial streams,
+      // truncated tools, and unknown outcomes require caller recovery instead.
+      if (
+        attempt < (policy?.transientHttpRetries ?? 0) &&
+        isProviderHttpError(error) &&
+        error.code === 'provider_http_error' &&
+        [429, 502, 503, 504].includes(error.status) &&
+        !error.usage &&
+        !request.signal?.aborted
+      ) {
+        if (wait) await wait(attempt + 1, request.signal);
+        else
+          await new Promise<void>((resolve, reject) => {
+            const abort = () => {
+              clearTimeout(timer);
+              reject(request.signal?.reason);
+            };
+            const timer = setTimeout(
+              () => {
+                request.signal?.removeEventListener('abort', abort);
+                resolve();
+              },
+              500 * 2 ** attempt
+            );
+            request.signal?.addEventListener('abort', abort, { once: true });
+            if (request.signal?.aborted) abort();
           });
-        }
+        request.signal?.throwIfAborted();
+        continue;
       }
-    : undefined;
-  try {
-    const response = await generate({ ...request, ...(onDelta ? { onDelta } : {}) });
-    for (const delta of toolDeltas) request.onDelta?.(delta);
-    return response;
-  } catch (error) {
-    if (previewed) request.onDelta?.({ reset: true });
-    // Keep the original failure and any spent usage for reconciliation.
-    throw error;
+      // Keep the original failure and any spent usage for reconciliation.
+      throw error;
+    }
   }
 }
 

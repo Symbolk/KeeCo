@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=../../../contracts/schemas/app.schema.json
+schemaVersion: 1
+key: keeco.http-service
+version: 1.0.0
+kind: external
+meta:
+  name: HTTP 服务
+  summary: 向已授权的 HTTPS 服务发送请求。
+  tags: []
+  categories:
+    - development
+  publisher:
+    name: KeeCo
+components:
+  - key: main
+    driver: host
+    service: keeco.http-service
+capabilities:
+  - key: get
+    title: 读取服务数据
+    description: HTTP 服务：读取服务数据（get）
+    implementation:
+      component: main
+      export: get
+    permissionKeys:
+      - http-service.get
+    kind: action
+  - key: post
+    title: 提交服务请求
+    description: HTTP 服务：提交服务请求（post）
+    implementation:
+      component: main
+      export: post
+    permissionKeys:
+      - http-service.post
+    kind: action
+entrypoints:
+  - key: session
+    title: 在会话中使用
+    action: use-in-session
+    capabilityKeys:
+      - get
+      - post
+  - key: settings
+    title: 设置
+    action: configure
+    target:
+      kind: connection
+      key: service
+requirements:
+  hosts:
+    - desktop
+  connections:
+    - key: service
+      adapter: http-request
+      required: true
+      configurationSchema:
+        type: object
+        additionalProperties: false
+  configurationSchema:
+    type: object
+    additionalProperties: false
+permissions:
+  - key: http-service.get
+    operation: http-service.get
+    resourceType: http-service
+    required: false
+    reason: 读取服务数据所需的资源访问权限
+  - key: http-service.post
+    operation: http-service.post
+    resourceType: http-service
+    required: false
+    reason: 提交服务请求所需的资源访问权限
+dependencies: []

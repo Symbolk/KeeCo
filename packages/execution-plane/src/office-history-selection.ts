@@ -235,7 +235,7 @@ export async function officeHistorySelectionProof(
     principal.peerAccess ||
     originalPrincipal.peerAccess ||
     !isDeepStrictEqual(originalPrincipal, origin.binding?.principal) ||
-    !origin.binding?.tools.some((tool) => tool.capability === 'session.office') ||
+    !origin.binding?.tools.some((tool) => tool.capability === entry.tool) ||
     ((principal.localOwnerAuthentication || originalPrincipal.localOwnerAuthentication) &&
       !sameLocalOwnerExecutionAuthority(
         principal.localOwnerAuthentication,

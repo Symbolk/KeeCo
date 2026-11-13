@@ -1,5 +1,6 @@
 import { Ajv } from 'ajv';
 import { describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import { modelFacingToolSchema } from '@keeco/agent-runtime';
 
 const ajv = new Ajv({ strict: false });
@@ -11,6 +12,33 @@ const branch = (operation: string) => ({
 });
 
 describe('sealed model-facing tool schema', () => {
+  it('keeps fixed App export arguments identical to their executable contract', () => {
+    const schema = {
+      type: 'object',
+      properties: { projectId: { type: 'string' } },
+      additionalProperties: false
+    };
+    const projected = modelFacingToolSchema(schema, {
+      capability: `app.${newEntityId()}`,
+      operations: ['klein.inspect'],
+      application: { kind: 'invocation' }
+    });
+    expect(projected).toEqual(schema);
+    expect(ajv.compile(projected)({})).toBe(true);
+    expect(ajv.compile(projected)({ operation: 'klein.inspect' })).toBe(false);
+    const businessArgument = {
+      ...schema,
+      properties: { operation: { type: 'string', enum: ['business-value'] } }
+    };
+    expect(
+      modelFacingToolSchema(businessArgument, {
+        capability: `app.${newEntityId()}`,
+        operations: ['export-name'],
+        application: { kind: 'invocation' }
+      })
+    ).toEqual(businessArgument);
+  });
+
   it('preserves operation constraints and original definitions', () => {
     const schema = {
       type: 'object',
@@ -117,7 +145,7 @@ describe('sealed model-facing tool schema', () => {
     expect(modelFacingToolSchema(schema, { operations: [] })).toBe(schema);
     expect(modelFacingToolSchema(undefined, { operations: ['read', 'read'] })).toEqual({
       type: 'object',
-      properties: { operation: { type: 'string', enum: ['read'] } }
+      properties: {}
     });
   });
 });

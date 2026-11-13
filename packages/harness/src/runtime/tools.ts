@@ -1400,7 +1400,7 @@ export interface ToolOutputDefinition {
 export interface CapabilityProvider {
   readonly id: string;
   readonly name: string;
-  readonly kind: 'builtin' | 'plugin';
+  readonly kind: 'builtin' | 'plugin' | 'application';
 }
 
 /** A registered tool: its schema plus the execution function. */
@@ -2549,10 +2549,14 @@ export class ToolRuntime extends Service {
     const capturedFinalizer = visible?.finalizeContent?.bind(visible);
     const capturedProjector = visible?.projectContent?.bind(visible);
     const finalizerFor = () => capturedFinalizer;
+    let rejectedArguments: unknown;
     try {
       const detached = snapshotJsonValue(exec.arguments);
       if (detached === undefined)
         throw new TypeError('tool execution arguments must be losslessly JSON-serializable');
+      // A schema refusal still needs the exact, detached invocation in its durable receipt.
+      // Otherwise a later Session cannot authenticate the failed call's history.
+      rejectedArguments = deepFreeze(detached);
       const registeredInput = visible ? this.inputValidators.get(visible) : undefined;
       const argumentsValue = registeredInput
         ? coerceJsonSchemaValue(registeredInput.schema, detached)
@@ -2587,7 +2591,7 @@ export class ToolRuntime extends Service {
     } catch (error) {
       const execution = {
         ...base,
-        arguments: undefined
+        arguments: rejectedArguments
       } as unknown as ToolRunContext;
       this.contentFinalizers.set(execution, finalizerFor());
       return { kind: 'final-result', exec: execution, result: toolErrorResult(error) };
@@ -2779,7 +2783,17 @@ export class ToolRuntime extends Service {
         )
           current = (await this.serviceAsk(exec, current, true)).decision;
         if (current?.kind === 'deny')
-          return { kind: 'post-result', result: toolErrorResult(new Error(current.reason)) };
+          return {
+            kind: 'post-result',
+            result: this.materializeFinalResult({
+              content: [{ type: 'text', text: `Error: ${current.reason}` }],
+              isError: true,
+              error: {
+                message: current.reason,
+                ...(current.info ? { info: current.info } : {})
+              }
+            } as ToolExecutionFailure)
+          };
         if (current?.kind === 'cancel' || this.callerCancelled(exec))
           return { kind: 'post-result', result: toolAbortedBeforeDispatchResult() };
       }

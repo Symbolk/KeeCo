@@ -1,0 +1,283 @@
+"""Explore upstream reuse with capabilities supplied by a trusted KeeCo host.
+
+This is an injected adapter kernel, not a composed host or an MCP server.
+Host methods must enforce current invocation/installation/resource authority and
+audit at dispatch and commit. A Python object or capability name is not authority.
+"""
+from __future__ import annotations
+
+import json
+from tempfile import TemporaryDirectory
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Protocol
+from uuid import UUID
+from urllib.parse import urlsplit
+
+from tech_news.agent import run_agent
+from tech_news.cli import render, save_images
+from tech_news.web import Source, Web, ZONE, public_url
+
+
+class CapabilityUnavailable(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class FetchResult:
+    url: str
+    mime: str
+    charset: str | None
+    body: bytes
+
+
+@dataclass(frozen=True)
+class Artifact:
+    """An owned host artifact reference, never a local path or a public URL."""
+    id: str
+    mime: str
+
+
+class Host(Protocol):
+    def require(self, *capabilities: str) -> None:
+        """Check support and current authority; fail without fallback."""
+        ...
+
+    def fetch_public(self, url: str, *, limit: int, hosts: set[str] | None,
+                     robots: bool) -> FetchResult:
+        """Enforce robots, DNS pinning, redirect scopes, limits and cancellation."""
+        ...
+
+    def chat(self, messages: list[dict], max_tokens: int, **options: Any) -> dict:
+        """Use the bound host model gateway; return one assistant message."""
+        ...
+
+    def put_artifact(self, name: str, mime: str, data: bytes) -> Artifact: ...
+
+    def read_artifact(self, artifact: Artifact, *, limit: int) -> bytes: ...
+
+    def synthesize(self, text: str) -> Artifact:
+        """Return MP3 from an authorized host speech provider."""
+        ...
+
+    def align_subtitles(self, audio: Artifact, text: str) -> Artifact:
+        """Return UTF-8 SRT with real timings from a host alignment provider."""
+        ...
+
+
+class HostModel:
+    def __init__(self, host: Host):
+        self.host = host
+
+    def chat(self, messages, max_tokens, **options):
+        progress(self.host, "analyze", "正在使用宿主模型筛选新闻并核对来源。")
+        self.host.require("model.chat")
+        return self.host.chat(messages, max_tokens, **options)
+
+
+class HostWeb(Web):
+    """Reuse discovery and extraction; replace every public HTTP operation.
+
+    Disable the upstream environment-selected Brave path. Listing discovery
+    still works through the host. A host search port can be added separately;
+    this adapter never reads a search credential into an outbound request.
+    """
+    def __init__(self, host: Host, sources: list[Source], max_fetches: int,
+                 days: int, now: datetime):
+        super().__init__(sources, max_fetches, days, now)
+        self.host_port = host
+        self.brave_key = None
+
+    def request(self, url, limit, hosts=None, check_robots=True):
+        url = public_url(url)
+        progress(self.host_port, "fetch", f"正在读取 {urlsplit(url).hostname} 的公开资料。")
+        self.host_port.require("network.public-fetch")
+        result = self.host_port.fetch_public(
+            url, limit=limit, hosts=hosts, robots=check_robots,
+        )
+        final = public_url(result.url)
+        if hosts is not None and urlsplit(final).hostname not in hosts:
+            raise ValueError("宿主抓取结果超出订阅域名")
+        if len(result.body) > limit:
+            raise ValueError("宿主抓取结果超出大小上限")
+        return final, result.mime, result.charset, result.body
+
+
+@dataclass(frozen=True)
+class Brief:
+    report: dict
+    articles: list[dict]
+    markdown: Artifact
+    evidence: Artifact
+    warnings: tuple[str, ...]
+    content: str = ""
+
+
+def progress(host, stage, message):
+    callback = getattr(host, "progress", None)
+    if callback:
+        callback(stage, message)
+
+
+def generate_brief(host: Host, sources: list[Source], request: str, *,
+                   now: datetime, mode: str = "brief", slot: str = "日报",
+                   rounds: int = 4, max_fetches: int = 6, days: int = 3) -> Brief:
+    if now.tzinfo is None or not 3 <= rounds <= 6 or not 1 <= max_fetches <= 12:
+        raise ValueError("需要带时区的时间及有效的执行预算")
+    if not 1 <= days <= 30 or not 1 <= len(sources) <= 12:
+        raise ValueError("订阅数量或时间窗口超限")
+    if mode not in {"brief", "rewrite", "merge"} or not request.strip():
+        raise ValueError("无效的简报请求")
+    # Preflight avoids paying for a report that cannot be retained. Every
+    # subsequent host call must still recheck authority at its actual effect.
+    host.require("model.chat", "network.public-fetch", "artifacts.write")
+    now = now.astimezone(ZONE)
+    web = HostWeb(host, sources, max_fetches, days, now)
+    progress(host, "discover", "正在从已配置的订阅来源查找近期新闻。")
+    report = run_agent(HostModel(host), web, request, mode, slot, rounds)
+    articles = list(web.articles.values())
+    # Keep a truthful text checkpoint before optional image I/O. A later image
+    # or final publication failure must not discard already validated sources.
+    if getattr(host, "progress", None):
+        host.put_artifact("brief.partial.md", "text/markdown",
+                          ("> 图片尚在处理中；这是文字阶段的部分结果。\n\n" + render(report, articles)).encode())
+        progress(host, "images", "文字简报已保存，正在处理配图。")
+    # Preserve upstream image selection/downloading; publish its temporary files
+    # through the host and replace only the output references before rendering.
+    with TemporaryDirectory(prefix="keeco-brief-images-") as folder:
+        progress(host, "images", "新闻分析已完成，正在下载并保存来源配图。")
+        save_images(web, articles, Path(folder))
+        published = {}
+        for article in articles:
+            for image in article["images"]:
+                name = image.get("file")
+                if not name:
+                    continue
+                path = Path(folder) / name
+                mime = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}.get(path.suffix)
+                if not mime:
+                    image.pop("file", None)
+                    web.warnings.append("配图格式暂不支持宿主保存")
+                    continue
+                if name not in published:
+                    published[name] = host.put_artifact(path.name, mime, path.read_bytes())
+                image["artifact_id"] = published[name].id
+                image["file"] = "/api/v1/agent-attachments/download?attachmentId=" + published[name].id
+    content = render(report, articles)
+    if web.warnings:
+        content += "\n\n## 抓取说明\n\n" + "\n".join("- " + w for w in dict.fromkeys(web.warnings))
+    progress(host, "deliver", "正在保存简报和来源证据，准备交付到当前对话。")
+    evidence = {
+        "collected_at": now.isoformat(), "report": report,
+        "articles": articles, "warnings": web.warnings,
+    }
+    host.require("artifacts.write")
+    evidence_ref = host.put_artifact(
+        "evidence.json", "application/json",
+        (json.dumps(evidence, ensure_ascii=False, indent=2) + "\n").encode(),
+    )
+    host.require("artifacts.write")
+    brief_ref = host.put_artifact(
+        "brief.md", "text/markdown", content.encode(),
+    )
+    return Brief(report, articles, brief_ref, evidence_ref, tuple(web.warnings), content)
+
+
+@dataclass(frozen=True)
+class Video:
+    media: Artifact
+    evidence: Artifact
+    title: str
+
+
+def _write_input(host: Host, artifact: Artifact, target: Path, *,
+                 mimes: set[str], limit: int):
+    if artifact.mime not in mimes:
+        raise ValueError("宿主产物格式与视频输入不匹配")
+    host.require("artifacts.read")
+    data = host.read_artifact(artifact, limit=limit)
+    if not data or len(data) > limit:
+        raise ValueError("宿主产物为空或超出大小上限")
+    target.write_bytes(data)
+
+
+def generate_video(host: Host, brief: Brief, images: list[Artifact], *,
+                   work_id: str, workspace: Path,
+                   renderer: Callable[..., dict], vertical: bool = False) -> Video:
+    """Trusted runner supplies a fresh private workspace, UUID v7 and renderer.
+
+    These arguments are not model-facing tool parameters. The renderer must be
+    the pinned patched upstream in a network-denied worker, with output rooted
+    at workspace. Only host-owned, explicitly selected images are accepted.
+    """
+    identity = UUID(work_id)
+    if identity.version != 7 or str(identity) != work_id:
+        raise ValueError("视频工作 ID 必须由可信宿主分配小写 UUID v7")
+    if not 1 <= len(images) <= 20:
+        raise ValueError("视频需要 1 至 20 张已授权配图")
+    if workspace.is_symlink() or not workspace.is_dir() or any(workspace.iterdir()):
+        raise ValueError("需要宿主分配的空隔离工作目录")
+    host.require("speech.synthesize", "speech.align", "artifacts.read", "artifacts.write",
+                 "video.render")
+    script = "\n\n".join(item["text"] for item in brief.report["items"])
+    if not script.strip() or len(script) > 20000:
+        raise ValueError("视频文案为空或超出上游限制")
+    image_paths = []
+    suffixes = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+    for index, artifact in enumerate(images):
+        path = workspace / f"image-{index}{suffixes.get(artifact.mime, '.invalid')}"
+        _write_input(host, artifact, path, mimes=set(suffixes), limit=4_000_000)
+        image_paths.append(str(path))
+    host.require("speech.synthesize")
+    audio = host.synthesize(script)
+    host.require("speech.align")
+    subtitles = host.align_subtitles(audio, script)
+    audio_path, subtitle_path = workspace / "voice.mp3", workspace / "captions.srt"
+    _write_input(host, audio, audio_path, mimes={"audio/mpeg"}, limit=64_000_000)
+    _write_input(host, subtitles, subtitle_path,
+                 mimes={"application/x-subrip"}, limit=1_000_000)
+    host.require("video.render")
+    result = renderer(
+        unique_id=work_id, image_paths=image_paths, copywriting=script,
+        vertical_short=vertical,
+        prepared_media={
+            "audio_path": str(audio_path), "subtitle_path": str(subtitle_path),
+            "title": brief.report["title"], "tags": [],
+        },
+    )
+    # Worker outputs may only be read through the host's import boundary.
+    # The trusted renderer adapter returns bytes; upstream filenames stay private.
+    data = result.get("video_bytes")
+    if not isinstance(data, bytes) or not data or len(data) > 256_000_000:
+        raise ValueError("视频执行器未返回有效且大小受限的成片")
+    host.require("artifacts.write")
+    media = host.put_artifact("brief.mp4", "video/mp4", data)
+    return Video(media, brief.evidence, brief.report["title"])
+
+
+def upstream_renderer(kernel: Callable[..., dict], output_root: Path):
+    """Wrap the patched kernel inside a host-isolated, network-denied worker.
+
+    output_root is the worker's private app/static/videos, configured by its
+    trusted launcher before upstream imports. It is never a tool argument.
+    """
+    root = output_root.resolve(strict=True)
+
+    def render_video(**arguments):
+        result = kernel(**arguments)
+        name = result.get("filename")
+        if not isinstance(name, str) or Path(name).name != name or not name.endswith(".mp4"):
+            raise ValueError("上游返回了无效的成片文件名")
+        target = root / name
+        if target.is_symlink() or target.resolve(strict=True).parent != root:
+            raise ValueError("上游成片超出隔离产物目录")
+        if not target.is_file() or not 0 < target.stat().st_size <= 256_000_000:
+            raise ValueError("上游成片为空或大小超限")
+        with target.open("rb") as stream:
+            data = stream.read(256_000_001)
+        if len(data) > 256_000_000:
+            raise ValueError("上游成片大小超限")
+        return {"video_bytes": data}
+
+    return render_video

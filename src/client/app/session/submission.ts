@@ -214,7 +214,8 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         objective: body.text.trim(),
         sourceInput: { inputId: accepted.inputId, inputSeq: accepted.inputSeq },
         execution: {
-          plugins: body.plugins ?? [],
+          ...(body.applications ? { applications: body.applications } : {}),
+          plugins: [],
           connectors: body.connectors ?? [],
           attachmentVersionIds: body.attachmentVersionIds ?? [],
           ...(body.modelId ? { modelId: body.modelId } : {}),

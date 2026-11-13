@@ -111,7 +111,13 @@ it('filters disabled results before search ranking and exact-name loading, inclu
       hasMore: false
     });
     expect(f.storage.identity).toHaveBeenCalledTimes(1);
-    expect(f.storage.settings).toHaveBeenCalledTimes(1);
+    // Discovery reads both executor settings and the shared system policy.
+    expect(f.storage.settings).toHaveBeenCalledTimes(2);
+    expect(f.storage.settings).toHaveBeenCalledWith(
+      'account',
+      ['project.files.read', 'files.read'],
+      'system:keeco'
+    );
     await expect(f.discover({ names: ['files.read'] })).rejects.toThrow(
       'Only tools currently available'
     );
@@ -123,6 +129,21 @@ it('filters disabled results before search ranking and exact-name loading, inclu
     expect(
       await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' })
     ).toBeNull();
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('accepts purpose text with exact names without broadening authorization or discovery', async () => {
+  const f = await fixture();
+  try {
+    expect(await f.discover({ names: ['project.files.read'], query: 'read files' })).toMatchObject({
+      loadedTools: ['project.files.read'],
+      hasMore: false
+    });
+    await expect(f.discover({ names: ['files.read'], query: 'read files' })).rejects.toThrow(
+      'Only tools currently available'
+    );
   } finally {
     await f.native.close();
   }

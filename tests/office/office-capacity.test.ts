@@ -7,6 +7,11 @@ import {
   displayList,
   assertOfficeControlBudget,
   standardizeCommands,
+  parseZip,
+  readPartBytes,
+  parseXml,
+  directChildren,
+  attr,
   type DeckPlan
 } from '@keeco/office-kernel';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
@@ -22,6 +27,45 @@ import { parseInvocation } from '../../packages/plugins/src/builtin/office/servi
 const host = createNodeHost();
 const title =
   'Resource-aware presentation generation preserves complete titles beyond sixty-four characters';
+
+test('generation bookkeeping is referenced once and safely round-trips XML text and literal JSON escapes', () => {
+  const title = 'R&D <strategy> </keecoGeneration> literal \\u003c';
+  const state = newGenerationState(
+    {
+      title,
+      designMode: 'newTheme',
+      pages: [{ title, purpose: 'A & B', layout: 'cover' }]
+    },
+    []
+  );
+  let content = writeGeneration(createPresentation('Working draft'), state);
+  content = writeGeneration(content, state);
+  const zip = parseZip(content);
+  const xml = (name: string) =>
+    parseXml(
+      readPartBytes(
+        zip.entries.find((item) => item.name === name)!,
+        host
+      )
+    );
+  expect(() => xml('docProps/keecoGeneration.xml')).not.toThrow();
+  expect(readGeneration(content)).toEqual(state);
+  expect(
+    directChildren(
+      xml('_rels/.rels'),
+      'http://schemas.openxmlformats.org/package/2006/relationships',
+      'Relationship'
+    ).filter((node) => attr(node, 'Target') === 'docProps/keecoGeneration.xml')
+  ).toHaveLength(1);
+  expect(
+    directChildren(
+      xml('[Content_Types].xml'),
+      'http://schemas.openxmlformats.org/package/2006/content-types',
+      'Override'
+    ).filter((node) => attr(node, 'PartName') === '/docProps/keecoGeneration.xml')
+  ).toHaveLength(1);
+  expect(openDocument(content, host).model.slides).toHaveLength(1);
+});
 
 test('61 pages with notes compose, reopen and retain every title without a command-count ceiling', () => {
   const source = openDocument(createPresentation('容量验收'), host);

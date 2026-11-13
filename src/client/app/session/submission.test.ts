@@ -104,7 +104,7 @@ describe('shared desktop / Session admission', () => {
       kind: 'advance' as const,
       text: '整理资料',
       attachmentVersionIds: ['upload-1'],
-      plugins: []
+      applications: []
     };
     await expect(sendSessionInput('retry-user:new', body)).rejects.toThrow('connection lost');
     const first = api.submit.mock.calls.at(-1)![0];

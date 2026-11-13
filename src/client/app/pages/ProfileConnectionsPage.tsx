@@ -5,6 +5,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  ContentState,
   Modal,
   PrimaryActionButton,
   Skeleton
@@ -170,7 +171,10 @@ export default function ProfileConnectionsPage() {
           !customCatalog.data?.connectors.length &&
           (!customCatalog.isError ||
             (customCatalog.error instanceof ApiError && customCatalog.error.status === 404)) ? (
-            <p className="profile-connections-empty">{interfaceCopy('暂无连接')}</p>
+            <ContentState
+              title={interfaceCopy('暂无连接')}
+              description={interfaceCopy('选择下方的服务，连接你已使用的账号。')}
+            />
           ) : null
         ) : (
           <ul className="profile-connections-list">
@@ -454,41 +458,51 @@ export default function ProfileConnectionsPage() {
       <Modal
         title={interfaceCopy('断开服务连接')}
         open={pendingDisconnect !== null}
-        overlaySize="standard"
-        footer={null}
+        overlaySize="compact"
+        okText={interfaceCopy('确认断开')}
+        cancelText={interfaceCopy('取消')}
+        okButtonProps={{ danger: true, 'aria-label': interfaceCopy('确认断开') }}
+        confirmLoading={saving}
+        cancelButtonProps={{ disabled: saving }}
+        closable={!saving}
+        keyboard={!saving}
+        mask={{ closable: !saving }}
         onCancel={() => {
           if (!saving) setPendingDisconnect(null);
         }}
+        onOk={async () => {
+          if (!pendingDisconnect || mutationLock.current) return;
+          mutationLock.current = true;
+          setSaving(true);
+          setDisconnectError('');
+          try {
+            await disconnectConnection(pendingDisconnect);
+            setPendingDisconnect(null);
+            setNotice('断开请求已提交');
+            await refresh();
+          } catch {
+            setDisconnectError('断开失败，请重试。');
+          } finally {
+            mutationLock.current = false;
+            setSaving(false);
+          }
+        }}
       >
-        <p>{interfaceCopy('断开后，KeeCo 将无法通过此连接访问服务。已保存的本机数据不变。')}</p>
-        {disconnectError && <Alert type="error" title={interfaceCopy(disconnectError)} />}
-        <Button type="text" disabled={saving} onClick={() => setPendingDisconnect(null)}>
-          {interfaceCopy('取消')}
-        </Button>
-        <Button
-          variant="solid"
-          danger
-          loading={saving}
-          onClick={async () => {
-            if (!pendingDisconnect || mutationLock.current) return;
-            mutationLock.current = true;
-            setSaving(true);
-            setDisconnectError('');
-            try {
-              await disconnectConnection(pendingDisconnect);
-              setPendingDisconnect(null);
-              setNotice('断开请求已提交');
-              await refresh();
-            } catch {
-              setDisconnectError('断开失败，请重试。');
-            } finally {
-              mutationLock.current = false;
-              setSaving(false);
-            }
-          }}
-        >
-          {interfaceCopy('确认断开')}
-        </Button>
+        <div className="profile-disconnect-confirm">
+          <strong>
+            {(() => {
+              const row = rows.find((entry) => entry.connectionId === pendingDisconnect);
+              return (
+                row?.displayLabel ||
+                providers.data?.providers.find((entry) => entry.providerId === row?.providerId)
+                  ?.title ||
+                interfaceCopy('此服务')
+              );
+            })()}
+          </strong>
+          <p>{interfaceCopy('断开后，KeeCo 将无法通过此连接访问服务。已保存的本机数据不变。')}</p>
+          {disconnectError && <Alert type="error" title={interfaceCopy(disconnectError)} />}
+        </div>
       </Modal>
 
       {selection ? (

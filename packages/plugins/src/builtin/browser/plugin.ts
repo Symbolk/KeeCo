@@ -80,7 +80,9 @@ export interface BrowserUsePlugin {
    * BrowserFrameSource on it, so it must carry the screencast surface too
    * (PlaywrightProvider satisfies both).
    */
-  readonly provider: BrowserDriverProvider & ScreencastCapableProvider;
+  readonly provider: BrowserDriverProvider &
+    ScreencastCapableProvider &
+    Pick<import('@keeco/browser-use-playwright').PlaywrightProvider, 'borrowApplicationPage'>;
   /**
    * The routing seam over the local driver (WP11 remote-provider slice):
    * remote-node providers register here under their pairing aliases as their

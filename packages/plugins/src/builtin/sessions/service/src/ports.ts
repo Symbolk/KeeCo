@@ -268,6 +268,14 @@ export interface SessionStore {
     options: { afterSeq?: number; limit?: number }
   ): Promise<{ events: SessionEventRow[]; lastSeq: number }>;
 
+  /** Immutable events for the admitted item window, bounded by its read watermark. */
+  listItemEvents(
+    scope: SessionTenantScope,
+    sessionId: string,
+    itemIds: readonly string[],
+    throughSeq: number
+  ): Promise<SessionEventRow[]>;
+
   /** Current event head (for cursor construction and gap detection). */
   eventHead(scope: SessionTenantScope, sessionId: string): Promise<number>;
 }

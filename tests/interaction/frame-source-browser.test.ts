@@ -176,7 +176,7 @@ describe.skipIf(!chromiumReady)('WP07 slice B: CDP screencast frames into a real
 
     await until(() => (hub.ring(resourceId)?.latest() ?? null) !== null, 10_000, 'first frame');
     const first = hub.ring(resourceId)!.latest()!;
-    expect(first.mimeType).toBe('image/jpeg');
+    expect(first.mimeType).toBe('image/png');
     expect(first.frameRef).toMatch(new RegExp(`^cdp:${resourceId}:\\d+$`));
     expect(first.revision).toBeGreaterThan(0);
     expect(first.transform.transformRevision).toBe(first.revision);
@@ -193,8 +193,7 @@ describe.skipIf(!chromiumReady)('WP07 slice B: CDP screencast frames into a real
     if (!('refused' in openedAttachment)) {
       const bytes = Buffer.from(openedAttachment.bytes);
       expect(bytes.length).toBe(first.byteSize);
-      expect(bytes[0]).toBe(0xff); // JPEG SOI
-      expect(bytes[1]).toBe(0xd8);
+      expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     }
 
     // -- mutations: DOM change keeps the ring moving, gated ≥ interval --------

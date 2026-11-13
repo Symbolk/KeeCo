@@ -1042,17 +1042,6 @@ describe('builtin authoring command bindings', () => {
     ]);
     expect(agentCreatorTools(creatorOptions([]))).toEqual([]);
     expect(skillCreatorTools(creatorOptions([]))).toEqual([]);
-    expect(skillCreatorTools(creatorOptions(['business-system'])).map((entry) => entry.id)).toEqual(
-      [
-        'business_system_catalog',
-        'business_system_create',
-        'business_system_read',
-        'business_system_record_requirements',
-        'business_system_revise',
-        'business_system_test',
-        'business_system_prepare_publication'
-      ]
-    );
   });
 
   it('refuses a creator draft outside a Session before reaching the registry', async () => {

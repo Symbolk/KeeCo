@@ -27,7 +27,7 @@ it('preserves tabs, split ratio and local edits when the first message creates a
   );
   localStorage.setItem(editorDraftKey('tenant:other:session:new', 'office:other'), 'private');
   adoptSessionWorkspace('tenant:owner', '', 'created');
-  expect(readWorkspaceLayout(to)).toEqual(layout);
+  expect(readWorkspaceLayout(to)).toEqual({ ...layout, dismissed: [] });
   expect(localStorage.getItem(editorDraftKey(to, 'office:word'))).toContain('手工输入');
   expect(localStorage.getItem(editorDraftKey(to, 'office:other'))).toBeNull();
   writeWorkspaceLayout(to, { ...layout, full: true });

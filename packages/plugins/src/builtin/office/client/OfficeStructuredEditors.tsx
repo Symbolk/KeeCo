@@ -569,7 +569,8 @@ export function OfficeTextEditor({
     const block = [
       ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
     ].find((node) => node.dataset.officeBlock === focus.blockId);
-    block?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    block?.scrollIntoView?.({ block: 'nearest' });
+    if (focusRequest?.preview) return;
     const start = focus.startCharacter;
     const end = focus.endCharacter;
     const editors = [...(block?.querySelectorAll<HTMLElement>('[role="textbox"]') ?? [])];
@@ -2879,7 +2880,8 @@ export function OfficeSheetEditor({
       (focus.range ? sheetReferenceRange(focus.range)?.address.split(':')[0] : undefined);
     const position = cell ? sheetCellPosition(cell) : undefined;
     if (cell && !position) return;
-    setEditingCell(undefined);
+    if (focusRequest?.preview && editingCell) return;
+    if (!focusRequest?.preview) setEditingCell(undefined);
     rangeExtent.current = undefined;
     setReading((current) => ({
       ...current,
@@ -2924,7 +2926,7 @@ export function OfficeSheetEditor({
     if (!target) return;
     target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     // Focus the grid cell, not its editor: focusing the input would collapse a range.
-    target.focus({ preventScroll: true });
+    if (!focusRequest?.preview) target.focus({ preventScroll: true });
     focusedRequest.current = focusRequest?.id;
   }, [active, focusRequest?.id, sheet?.sheetId, activeCell, selectedRange, sheetWindow.sheet]);
   useLayoutEffect(() => {
@@ -3181,7 +3183,11 @@ export function OfficeSheetEditor({
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
   return (
-    <div className="office-grid-editor office-content-surface" ref={gridRoot}>
+    <div
+      className="office-grid-editor office-content-surface"
+      ref={gridRoot}
+      data-office-sheet={sheet?.sheetId}
+    >
       <OfficeSheetTools
         session={session}
         sheet={sheetWindow.sheet ?? sheet}

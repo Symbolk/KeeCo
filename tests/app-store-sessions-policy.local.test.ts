@@ -56,7 +56,7 @@ it('enforces the four sessions application permissions on the original HTTP rout
     const rows = (await get('/api/v1/app-store/items?category=builtin-app')).json();
     const sessions = rows.find((r: { item: { name: string } }) => r.item.name === '会话与消息');
     expect(sessions, 'builtin sessions item is listed').toBeTruthy();
-    const permissionPath = `/api/v1/app-store/items/${sessions.item.id}/permissions`;
+    const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
     const settings = async () =>
       (
         (await get(permissionPath)).json() as {

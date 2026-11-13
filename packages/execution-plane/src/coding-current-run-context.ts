@@ -236,5 +236,8 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
   };
 }
 
-export const automaticCodingContextStrategy = (runs: Runs): AgentContextStrategy =>
-  workingSetStrategy([codingCurrentRunStrategy(runs)], { id: 'automatic-history-v1' });
+export const automaticCodingContextStrategy = (
+  runs: Runs,
+  domains: readonly AgentContextStrategy[] = []
+): AgentContextStrategy =>
+  workingSetStrategy([codingCurrentRunStrategy(runs), ...domains], { id: 'automatic-history-v1' });

@@ -1676,7 +1676,7 @@ describe('AgentInputComposer', () => {
           value=""
           onValueChange={vi.fn()}
           onSubmit={vi.fn()}
-          pluginControl={{ count: 3, onOpen }}
+          applicationControl={{ count: 3, onOpen }}
           usageMeter={
             <span role="meter" aria-label="用量">
               用量
@@ -1695,11 +1695,11 @@ describe('AgentInputComposer', () => {
     );
 
     const usage = screen.getByRole('meter', { name: '用量' });
-    const control = screen.getByRole('button', { name: '插件，当前 3 项' });
+    const control = screen.getByRole('button', { name: '应用，当前 3 项' });
     const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
     expect(control.closest('.agent-home-composer-actions')).toBeTruthy();
     expect(control.querySelector('.lucide-blocks')).toBeTruthy();
-    expect(control.textContent).not.toContain('插件');
+    expect(control.textContent).not.toContain('应用');
     expect(usage.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(control.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(control);
@@ -1713,7 +1713,7 @@ describe('AgentInputComposer', () => {
           value=""
           onValueChange={vi.fn()}
           onSubmit={vi.fn()}
-          pluginControl={{ count: 2, onOpen: vi.fn() }}
+          applicationControl={{ count: 2, onOpen: vi.fn() }}
           modelId="model-1"
           models={[
             {
@@ -1729,7 +1729,7 @@ describe('AgentInputComposer', () => {
     const composer = screen.getByRole('region', { name: '消息输入区' });
     const plus = within(composer).getByRole('button', { name: '打开扩展菜单' });
     const permission = within(composer).getByRole('button', { name: '选择执行权限' });
-    const plugin = within(composer).getByRole('button', { name: '插件，当前 2 项' });
+    const plugin = within(composer).getByRole('button', { name: '应用，当前 2 项' });
     const model = within(composer).getByRole('button', { name: '配置模型与执行偏好' });
     const voice = within(composer).getByRole('button', { name: /语音输入/ });
     const send = within(composer).getByRole('button', { name: '发送消息' });
@@ -1886,7 +1886,7 @@ function CapabilityHarness({ onOpen }: { onOpen: () => void }) {
         onValueChange={setValue}
         onSubmit={vi.fn()}
         features={{ quickCommands: false }}
-        pluginControl={{
+        applicationControl={{
           count: selected.filter((id) => id.includes('|')).length,
           capabilityGroupId: 'tool'
         }}
@@ -1921,16 +1921,16 @@ describe('AgentInputComposer capabilities', () => {
     const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '保留这段草稿' } });
     expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '插件，当前 0 项' }));
-    const picker = await screen.findByRole('listbox', { name: '本轮插件工具' });
+    fireEvent.click(screen.getByRole('button', { name: '应用，当前 0 项' }));
+    const picker = await screen.findByRole('listbox', { name: '本轮应用工具' });
     expect(onOpen).toHaveBeenCalledTimes(1);
     fireEvent.click(within(picker).getByRole('option', { name: '转换为大写' }));
     expect(input.value).toBe('保留这段草稿');
-    expect(screen.getByRole('button', { name: '插件，当前 1 项' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '应用，当前 1 项' })).toBeTruthy();
     expect(
       within(picker).getByRole('option', { name: '转换为大写' }).getAttribute('aria-selected')
     ).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: '插件，当前 1 项' }));
+    fireEvent.click(screen.getByRole('button', { name: '应用，当前 1 项' }));
     fireEvent.change(input, { target: { value: '保留这段草稿 /大写' } });
     const slash = screen.getByRole('listbox', { name: '选择快捷指令' });
     const selected = within(slash).getByRole('option', { name: '转换为大写' });

@@ -68,6 +68,8 @@ export interface RunOrchestratorOptions {
    * preview.
    */
   readonly preview?: SessionPreviewPort;
+  /** Awaited after the model receipt commit, before its tools may run. */
+  readonly committedModel?: (runId: string, callId: string) => Promise<void>;
 }
 
 /**
@@ -617,7 +619,8 @@ export class AgentRunOrchestrator {
         this.options.preview,
         this.options.sessionPlugins,
         this.options.decisionSetup,
-        this.options.preparation
+        this.options.preparation,
+        this.options.committedModel
       )
     };
     // Detach the previous generation's dispatch listener eagerly; its

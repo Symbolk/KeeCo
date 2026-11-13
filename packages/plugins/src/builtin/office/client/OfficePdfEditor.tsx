@@ -377,8 +377,9 @@ export default function OfficePdfEditor({
           : frame.current;
     if (!node) return;
     node.scrollIntoView?.({ block: 'center', inline: 'nearest' });
-    (target.annotationId ? node : frame.current)?.focus({ preventScroll: true });
-    if (textRange) {
+    if (!focusRequest?.preview)
+      (target.annotationId ? node : frame.current)?.focus({ preventScroll: true });
+    if (textRange && !focusRequest?.preview) {
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(textRange);
@@ -387,6 +388,36 @@ export default function OfficePdfEditor({
   }, [focusRequest?.id, currentPage, viewport, rendering, selectedNote, selectedRegion, textIndex]);
 
   const onSelectionRef = useRef(onSelection);
+  useEffect(() => {
+    const target = focusRequest?.selection;
+    if (!focusRequest?.preview || !target || target.page !== currentPage || rendering) return;
+    const id = focusRequest.id;
+    let nodes: HTMLElement[] = [];
+    if (target.endCharacter && textIndex) {
+      const range = restorePdfTextRange(textIndex, {
+        startCharacter: target.startCharacter ?? 0,
+        endCharacter: target.endCharacter
+      });
+      if (range)
+        nodes = [
+          ...(frame.current?.querySelectorAll<HTMLElement>('.office-pdf-text-layer span') ?? [])
+        ].filter((node) => range.intersectsNode(node));
+    } else if (target.annotationId) {
+      nodes = [
+        ...(frame.current?.querySelectorAll<HTMLElement>('[data-pdf-annotation]') ?? [])
+      ].filter((node) => node.dataset.pdfAnnotation === target.annotationId);
+    } else if (target.region) {
+      const region = frame.current?.querySelector<HTMLElement>('.office-pdf-selected-region');
+      if (region) nodes = [region];
+    }
+    nodes.forEach((node) => {
+      node.dataset.officeReferenceTarget = id;
+    });
+    return () =>
+      nodes.forEach((node) => {
+        if (node.dataset.officeReferenceTarget === id) delete node.dataset.officeReferenceTarget;
+      });
+  }, [focusRequest, currentPage, rendering, textIndex, selectedRegion, selectedNote]);
   onSelectionRef.current = onSelection;
   useEffect(() => {
     if (!active || !textIndex || selectingRegion || placing) return;
@@ -689,6 +720,7 @@ export default function OfficePdfEditor({
       ) : null}
       <div
         className="office-pdf-page-frame"
+        data-office-page={!rendering && viewport ? currentPage : undefined}
         ref={frame}
         tabIndex={-1}
         aria-label={interfaceCopy('PDF 第 {{v0}} 页阅读区', { v0: currentPage })}

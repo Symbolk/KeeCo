@@ -6,6 +6,7 @@ export class NativeToolVisibility {
   private readonly names = new Set([
     'agent.capabilities',
     'agent.result',
+    'session.evidence.read',
     'agent.plan',
     'agent.finish',
     'session.question'

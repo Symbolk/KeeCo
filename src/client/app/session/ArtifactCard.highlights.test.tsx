@@ -45,7 +45,7 @@ it('opens the delivered version without a favorites action or mutation', () => {
   expect(open).toHaveBeenCalledWith('server-issued-resource', 'revision-2');
   expect(mocks.create).not.toHaveBeenCalled();
 });
-it('offers an explicit version menu separately from the ordinary file open', async () => {
+it('opens Office files without displaying a separate version menu', () => {
   resource.description = {
     name: '报告.docx',
     mediaType: '',
@@ -55,9 +55,8 @@ it('offers an explicit version menu separately from the ordinary file open', asy
   };
   const open = vi.fn();
   render(<ArtifactCard item={item} onOpen={open} />);
+  expect(screen.queryByRole('button', { name: '报告.docx 的版本操作' })).toBeNull();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
   fireEvent.click(screen.getByTitle('打开文件内容'));
   expect(open).toHaveBeenLastCalledWith('server-issued-resource', 'revision-2');
-  fireEvent.click(screen.getByRole('button', { name: '报告.docx 的版本操作' }));
-  fireEvent.click(await screen.findByText('查看生成时版本 v2'));
-  expect(open).toHaveBeenLastCalledWith('server-issued-resource', 'revision-2', 'snapshot');
 });

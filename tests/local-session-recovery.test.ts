@@ -31,20 +31,6 @@ it.each(['expiry', 'revoked', 'inactive-owner', 'foreign-token'])(
         owners,
         cookie: { name: 'isolated_recovery', secure: false }
       });
-      if (scenario === 'expiry') {
-        const refused = await app.inject({
-          method: 'POST',
-          url: '/api/v1/auth/local-default',
-          headers: {
-            host: '127.0.0.1:4310',
-            origin: 'http://127.0.0.1:4310',
-            'x-keeco-local-bootstrap': '1',
-            cookie: `isolated_recovery=${token}`
-          }
-        });
-        expect(refused.statusCode).toBe(403);
-        expect(refused.headers['set-cookie']).toBeUndefined();
-      }
       const response = await app.inject({
         method: 'POST',
         url: '/api/v1/auth/local-host',
@@ -53,7 +39,6 @@ it.each(['expiry', 'revoked', 'inactive-owner', 'foreign-token'])(
           host: '127.0.0.1:4310',
           origin: 'http://127.0.0.1:4310',
           'x-keeco-local-bootstrap': '1',
-          'x-keeco-local-proof': bootstrapProofs.issue(),
           cookie: `isolated_recovery=${token}`
         }
       });

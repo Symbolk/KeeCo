@@ -1,7 +1,4 @@
-// Hosted push notifications and authorized localhost requests share one root registration.
-if (self.location && ['127.0.0.1', '[::1]', 'localhost'].includes(self.location.hostname)) {
-  importScripts('/keeco-local-browser-worker.js');
-}
+// Push notifications share the application session in Web and desktop.
 self.addEventListener('push', event => {
   let value;
   try { value = event.data?.json(); } catch { /* Show only a generic reminder. */ }

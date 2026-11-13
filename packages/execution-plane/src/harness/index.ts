@@ -188,3 +188,5 @@ export {
   type GraphWaitFacts,
   type GraphWaitState
 } from './graph-waits.js';
+
+export { nativeToolDispatchOf } from './tool-dispatch-reference.js';

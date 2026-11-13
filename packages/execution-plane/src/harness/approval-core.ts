@@ -1,3 +1,5 @@
+import { SYSTEM_PERMISSION_KEY } from '../capability-permissions-core.js';
+import { parseInvocation } from '@keeco/office/portable';
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
 import { operationRisk } from '../operation-risk.js';
 import {
@@ -50,7 +52,11 @@ export function createRunToolApprovalPolicyCore(
     if (!run || run.tenantId !== input.tenantId || run.status !== 'running' || run.barrier.active)
       return { kind: 'deny', reason: 'approval_run_unavailable' };
     if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok)
-      return { kind: 'deny', reason: 'session_authorization_revoked' };
+      return {
+        kind: 'deny',
+        reason: 'session_authorization_revoked',
+        info: { name: 'CapabilityPolicyError', code: 'SESSION_AUTHORIZATION_REVOKED' }
+      };
     const operation = run.binding?.goalOperation;
     const chosenOperation =
       operation && (input.toolName ?? input.capabilityId) === operation.capability;
@@ -95,19 +101,47 @@ export function createRunToolApprovalPolicyCore(
         kind: 'deny',
         reason: `capability_unavailable${'unavailableReason' in definition && definition.unavailableReason ? `: ${definition.unavailableReason}` : ''}`
       };
-    const waiver = input.capabilityId
-      ? await waivers
-          .waiver({
-            runId: run.id,
-            tenantId: run.tenantId,
-            mode,
-            capabilityId: input.capabilityId,
-            arguments: input.arguments
-          })
-          .catch(() => null)
-      : null;
+    // The JSON schema covers structure; run the same domain parser BEFORE
+    // creating a declaration or asking a person about an impossible request.
+    const toolName = input.toolName ?? input.capabilityId ?? '';
+    if (toolName.startsWith('office.') || toolName === 'session.office') {
+      const args = input.toolArguments ?? input.arguments;
+      const operation = toolName === 'session.office' ? args.operation : toolName.slice(7);
+      try {
+        if (typeof operation !== 'string') throw new Error('office: operation is required');
+        parseInvocation(operation, JSON.stringify(args.arguments));
+      } catch (error) {
+        return {
+          kind: 'deny',
+          reason: error instanceof Error ? error.message : 'office: invalid arguments',
+          info: { name: 'ToolArgsError', code: 'INVALID_ARGS' }
+        };
+      }
+    }
+    let waiver: Awaited<ReturnType<ToolApprovalPolicy['waiver']>> = null;
+    try {
+      if (input.capabilityId)
+        waiver = await waivers.waiver({
+          runId: run.id,
+          tenantId: run.tenantId,
+          mode,
+          capabilityId: input.capabilityId,
+          arguments: input.arguments
+        });
+    } catch {
+      input.signal.throwIfAborted();
+      return {
+        kind: 'deny',
+        reason: 'tool_authorization_unavailable',
+        info: { name: 'CapabilityPolicyError', code: 'AUTHORIZATION_UNAVAILABLE' }
+      };
+    }
     if (waiver === 'authorization-denied')
-      return { kind: 'deny', reason: 'capability_permission_denied' };
+      return {
+        kind: 'deny',
+        reason: 'capability_permission_denied',
+        info: { name: 'CapabilityPolicyError', code: 'CAPABILITY_POLICY_DENIED' }
+      };
     let mandatory = !!chosenOperation || waiver === 'confirmation-required';
     if (permissions && definition && run.input.principal) {
       const offer = await permissions.offer(
@@ -163,7 +197,10 @@ export function createRunToolApprovalPolicyCore(
           requiresAuthorization: true,
           approvalReason: mandatory ? 'mandatory-confirmation' : 'delegation-required',
           approvalRevision: run.approvalPolicy?.revision ?? 0,
-          reason: `「${offer.title}」尚未授权给当前智能体。`
+          reason:
+            offer.settingsPolicyKey === SYSTEM_PERMISSION_KEY
+              ? `尚未授权 KeeCo 使用「${offer.title}」。`
+              : `「${offer.title}」尚未授权给当前智能体。`
         };
       if (input.callId)
         await permissions.recordDelegation?.(

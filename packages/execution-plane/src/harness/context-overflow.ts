@@ -130,6 +130,27 @@ export function reducedContextRecoveryInput(
   const digests = new Set(
     before.map((message) => sealModelDispatchInput({ message }).requestDigest)
   );
+  // The journal retains old host snapshots while the model request includes
+  // only the latest one. Compaction may span those old journal nodes. Prove
+  // their supersession against the exact snapshot in the rejected request;
+  // ordinary user/tool facts still have to occur in that sealed request.
+  const latestContext = events.findLast(
+    (event) =>
+      event.seq < summary.seq &&
+      event.type === 'user/message' &&
+      event.data.source.kind === 'runtime-context' &&
+      digests.has(sealModelDispatchInput({ message: event.data }).requestDigest)
+  );
+  if (latestContext) {
+    for (const event of events) {
+      if (
+        event.seq < latestContext.seq &&
+        event.type === 'user/message' &&
+        event.data.source.kind === 'runtime-context'
+      )
+        digests.add(sealModelDispatchInput({ message: event.data }).requestDigest);
+    }
+  }
   if (
     source.some(
       (message) => !message || !digests.has(sealModelDispatchInput({ message }).requestDigest)

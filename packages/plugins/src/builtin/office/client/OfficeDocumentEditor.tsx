@@ -37,6 +37,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { FileTabActions } from './FileTabActions';
+import {
+  OfficeReferenceSettings,
+  useOfficeReferenceCount,
+  useOfficeReferencePreview,
+  useOfficeReferenceHighlight
+} from './OfficeReferenceSettings';
 import { useFileEditingState } from './FileEditingState';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
@@ -329,7 +335,7 @@ interface Props extends OfficeSource {
     selections: OfficeSelection[],
     annotations?: OfficeModificationAnnotation[]
   ) => void;
-  focusRequest?: { id: string; selection: OfficeSelection };
+  focusRequest?: { id: string; selection: OfficeSelection; preview?: boolean };
   collaborationId?: string;
   annotations?: OfficeModificationAnnotation[];
   submittedAnnotationIds?: string[];
@@ -461,14 +467,28 @@ function EditableOfficeDocument({
   const reviewFocusSequence = useRef(0);
   const [reviewFocus, setReviewFocus] = useState<{
     externalRequestId?: string;
-    request: { id: string; selection: OfficeSelection };
+    request: { id: string; selection: OfficeSelection; preview?: boolean };
     proposalId: string;
     changeKey?: string;
   }>();
-  const currentFocusRequest =
+  const referenceSurface = useRef<HTMLElement>(null);
+  const referenceCount = useOfficeReferenceCount(document?.documentId);
+  const { request: referencePreview } = useOfficeReferencePreview();
+  useOfficeReferenceHighlight(referenceSurface, document);
+  const explicitFocusRequest =
     reviewFocus && reviewFocus.externalRequestId === focusRequest?.id
       ? reviewFocus.request
       : focusRequest;
+  const previousFocusBeforePreview = useRef<string | undefined>(undefined);
+  const documentPreview =
+    referencePreview?.selection.documentId === document?.documentId ? referencePreview : undefined;
+  if (documentPreview) previousFocusBeforePreview.current = explicitFocusRequest?.id;
+  // Leaving a hover must not replay an older click and steal focus from the card.
+  const currentFocusRequest =
+    documentPreview ??
+    (explicitFocusRequest?.id === previousFocusBeforePreview.current
+      ? undefined
+      : explicitFocusRequest);
   const [proposalDecision, setProposalDecision] = useState('');
   const [historyDocumentId, setHistoryDocumentId] = useState<string>();
   const historyButton = useRef<HTMLButtonElement>(null);
@@ -704,6 +724,7 @@ function EditableOfficeDocument({
     const requested = currentFocusRequest?.selection;
     if (!requested || !document || requested.documentId !== document.documentId) return;
     if (requested.version !== document.version || requested.digest !== document.digest) {
+      if (currentFocusRequest?.preview) return;
       // Keep the stale scope unavailable until the user selects again. Clearing
       // it would make the AI action silently refer to the whole document.
       setSelectedTarget({ version: requested.version, digest: requested.digest, value: requested });
@@ -713,6 +734,7 @@ function EditableOfficeDocument({
       const requestedIndex = slides.findIndex((item) => item.slideId === requested.slideId);
       if (requestedIndex >= 0) setSlideIndex(requestedIndex);
     }
+    if (currentFocusRequest?.preview) return;
     setSelectedTarget({
       version: document.version,
       digest: document.digest,
@@ -1116,8 +1138,8 @@ function EditableOfficeDocument({
           ref={historyButton}
           type="text"
           size="small"
-          aria-label={interfaceCopy('查看文档版本')}
-          title={interfaceCopy('查看文档版本 v{{v0}}', { v0: document.version })}
+          aria-label={interfaceCopy('查看保存记录')}
+          title={interfaceCopy('查看保存记录 #{{v0}}', { v0: document.version })}
           aria-expanded={historyVisible}
           onClick={() => setHistoryDocumentId(historyVisible ? undefined : document.documentId)}
           icon={<History size={14} />}
@@ -1168,6 +1190,7 @@ function EditableOfficeDocument({
   );
   return (
     <section
+      ref={referenceSurface}
       className={`office-preview-surface${docked ? ' is-docked' : ' is-inline'} office-document-editor`}
       aria-label={interfaceCopy('文档预览：{{v0}}', { v0: document?.name ?? source.name })}
       data-format={format}
@@ -1384,7 +1407,7 @@ function EditableOfficeDocument({
           action={
             !hideVersionInfo && staleFocusedSelection.version < document.version ? (
               <Button size="small" onClick={() => setHistoryDocumentId(document.documentId)}>
-                {interfaceCopy('查看版本对比')}
+                {interfaceCopy('比较保存记录')}
               </Button>
             ) : undefined
           }
@@ -1762,10 +1785,10 @@ function EditableOfficeDocument({
           />
         ) : null}
       </div>
-      {document && !sourceFormat && format !== 'pdf' ? (
+      {document && ((!sourceFormat && format !== 'pdf') || referenceCount > 0) ? (
         <footer className="office-document-statusbar" aria-label={interfaceCopy('文档状态栏')}>
           <span ref={setStatusActions} className="office-document-status-actions" />
-          {format !== 'pptx' ? (
+          {format === 'docx' || format === 'xlsx' ? (
             <span>
               {format === 'docx'
                 ? interfaceCopy('{{v0}} 字', {
@@ -1777,6 +1800,7 @@ function EditableOfficeDocument({
                 : interfaceCopy('工作表')}
             </span>
           ) : null}
+          <OfficeReferenceSettings documentId={document.documentId} />
           {format === 'pptx' && slides.length > 0 ? (
             <div className="office-slide-view-controls">
               <ControlButton
@@ -1833,20 +1857,22 @@ function EditableOfficeDocument({
               onClick={() => setPresenting(true)}
             />
           ) : null}
-          <OfficeSuiteToolbar
-            section="view"
-            session={session}
-            zoom={zoom}
-            presentation={format === 'pptx'}
-            fitWidth={fitWordWidth}
-            onFitWidth={
-              format === 'docx' ? () => setManualWordZoomDocumentId(undefined) : undefined
-            }
-            onZoom={(value) => {
-              setZoom(value);
-              if (format === 'docx') setManualWordZoomDocumentId(document.documentId);
-            }}
-          />
+          {!sourceFormat && format !== 'pdf' ? (
+            <OfficeSuiteToolbar
+              section="view"
+              session={session}
+              zoom={zoom}
+              presentation={format === 'pptx'}
+              fitWidth={fitWordWidth}
+              onFitWidth={
+                format === 'docx' ? () => setManualWordZoomDocumentId(undefined) : undefined
+              }
+              onZoom={(value) => {
+                setZoom(value);
+                if (format === 'docx') setManualWordZoomDocumentId(document.documentId);
+              }}
+            />
+          ) : null}
         </footer>
       ) : null}
       <Modal

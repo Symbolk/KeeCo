@@ -16,7 +16,7 @@ import { useWorkspaceTabs } from './useWorkspaceTabs';
 it('keeps the workspace interactive after memo invalidation without reviving old async actions', () => {
   const { result, rerender } = renderHook(() => useWorkspaceTabs('refresh'));
   act(() => {
-    result.current.open({ key: 'changes', kind: 'changes', title: '产物与变更' }, true);
+    result.current.open({ key: 'changes', kind: 'changes', title: '产物与变更' }, { full: true });
     result.current.newTab();
     result.current.setRatio(0.65);
   });

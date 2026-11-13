@@ -2,6 +2,7 @@ import './PickerControls.css';
 import './foundations.css';
 import { ConfigProvider, type ConfigProviderProps } from 'antd';
 import { themeForeground } from '@keeco/shared/theme';
+import { createInterfaceTypeScale } from '@keeco/shared/appearanceTypography';
 
 export interface ComponentsProviderProps extends ConfigProviderProps {
   density?: 'comfortable' | 'compact' | 'management';
@@ -14,8 +15,9 @@ export function ComponentsProvider({
   ...props
 }: ComponentsProviderProps) {
   const fontSize = theme?.token?.fontSize ?? 14;
-  const titleSize = fontSize + 6;
-  const sectionSize = fontSize + 2;
+  const type = createInterfaceTypeScale(fontSize);
+  const titleSize = type.title;
+  const sectionSize = type.body;
   const compact = density === 'compact';
   const typeGrowth = Math.max(0, (theme?.token?.fontSize ?? 14) - 14) * 2;
   const solidInk = theme?.token?.colorPrimary
@@ -72,6 +74,9 @@ export function ComponentsProvider({
           ...theme?.token,
           ...(solidInk ? { colorTextLightSolid: solidInk } : {}),
           ...controls,
+          fontWeightStrong: 500,
+          fontSizeSM: type.caption,
+          fontSizeLG: type.body,
           fontSizeHeading1: titleSize,
           fontSizeHeading2: sectionSize,
           fontSizeHeading3: sectionSize,
@@ -82,7 +87,8 @@ export function ComponentsProvider({
           ...theme?.components,
           Card: {
             headerBg: theme?.token?.colorBgContainer,
-            headerFontSize: sectionSize
+            headerFontSize: sectionSize,
+            headerFontSizeSM: sectionSize
           },
           Table: {
             borderColor: theme?.token?.colorSplit,
@@ -91,6 +97,13 @@ export function ComponentsProvider({
             rowSelectedBg: theme?.token?.colorPrimaryBg
           },
           Menu: { ...theme?.components?.Menu, itemHeight: 40 + typeGrowth },
+          Tabs: {
+            ...theme?.components?.Tabs,
+            titleFontSize: type.body,
+            titleFontSizeSM: type.body,
+            titleFontSizeLG: type.body
+          },
+          Modal: { ...theme?.components?.Modal, titleFontSize: sectionSize },
           Radio: { ...theme?.components?.Radio, ...(solidInk ? { colorWhite: solidInk } : {}) },
           Checkbox: {
             ...theme?.components?.Checkbox,
@@ -106,7 +119,7 @@ export function ComponentsProvider({
           Mentions: fields,
           Button: {
             ...controls,
-            fontWeight: 500,
+            fontWeight: 400,
             defaultBg: 'transparent',
             primaryShadow: 'none',
             defaultShadow: 'none',

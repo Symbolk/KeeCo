@@ -1,13 +1,13 @@
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Dropdown, Input, Modal, type MenuProps } from '@keeco/components/basic';
 import {
   ChevronRight,
   Copy,
   Download,
   FilePlus,
-  Folder,
   FolderPlus,
   Home,
   LayoutGrid,
@@ -26,11 +26,14 @@ export interface FileSystemItem {
   id: string;
   name: string;
   folder?: boolean;
+  mediaType?: string;
   icon?: ReactNode;
   modified?: string;
   type?: string;
   source?: string;
   size?: string;
+  /** Values for page-specific columns passed via `columns`/`columnLabels`. */
+  cells?: Record<string, ReactNode>;
 }
 export type FileSystemAction =
   'create-folder' | 'create-file' | 'rename' | 'copy' | 'move' | 'delete';
@@ -59,7 +62,13 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   compact?: boolean;
   showItemCount?: boolean;
   browse?: boolean;
+  /** Render the shared window toolbar above the list; catalog-style pages pass false. */
+  chrome?: boolean;
   emptyText?: string;
+  /** List columns after the name. Defaults to source, modified time and size. */
+  columns?: ReadonlyArray<string>;
+  /** Headers for columns beyond the builtin type/source/modified/size. */
+  columnLabels?: Record<string, string>;
 }
 
 /** Shared desktop file interactions; adapters own persistence and authorization. */
@@ -82,8 +91,11 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   children,
   compact = false,
   browse = false,
+  chrome = true,
   emptyText,
-  showItemCount = !compact
+  showItemCount = !compact,
+  columns,
+  columnLabels
 }: FileSystemExplorerProps<T>) {
   useInterfaceLanguage();
   const readOnly = useFileReadOnlyPresentation();
@@ -125,6 +137,24 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     return () => node.removeEventListener('scroll', remember);
   }, [label, location]);
   const selection = items.filter((item) => selected.includes(item.id));
+  const fields = [...(columns ?? ['source', 'modified', 'size'])];
+  const fieldLabel: Record<string, string> = {
+    type: interfaceCopy('类型'),
+    source: interfaceCopy('来源'),
+    modified: interfaceCopy('修改时间'),
+    size: interfaceCopy('大小'),
+    ...columnLabels
+  };
+  const fieldWidth: Record<string, string> = {
+    type: '88px',
+    source: '176px',
+    modified: '116px',
+    size: '88px',
+    content: '88px',
+    status: '96px',
+    flag: '88px'
+  };
+  const listGrid = fields.map((field) => fieldWidth[field] ?? '96px').join(' ');
   function view(next: 'grid' | 'list') {
     setLocalLayout(next);
     onLayoutChange?.(next);
@@ -322,75 +352,81 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   }
   return (
     <div className={`file-system-explorer${compact ? ' is-compact' : ''}`}>
-      <WindowToolbar disabled={compact || browse} className="file-system-toolbar">
-        {leading ??
-          (onNavigate && (!compact || path.length > 0) && (
-            <nav className="file-system-path" aria-label={interfaceCopy('文件夹路径')}>
+      {chrome && (
+        <WindowToolbar disabled={compact || browse} className="file-system-toolbar">
+          {leading ??
+            (onNavigate && (!compact || path.length > 0) && (
+              <nav className="file-system-path" aria-label={interfaceCopy('文件夹路径')}>
+                <ControlButton
+                  htmlType="button"
+                  onClick={() => onNavigate?.('')}
+                  aria-current={!path.length ? 'page' : undefined}
+                >
+                  <Home size={16} />
+                  <span>{label}</span>
+                </ControlButton>
+                {path.map((part, index) => (
+                  <span className="file-system-crumb" key={part.id}>
+                    <ChevronRight size={14} />
+                    <ControlButton
+                      htmlType="button"
+                      onClick={() => onNavigate?.(part.id)}
+                      aria-current={index === path.length - 1 ? 'page' : undefined}
+                      title={part.name}
+                    >
+                      {part.name}
+                    </ControlButton>
+                  </span>
+                ))}
+              </nav>
+            ))}
+          <div
+            className="file-system-tools"
+            role="group"
+            aria-label={interfaceCopy('文件显示方式')}
+          >
+            <ControlButton
+              htmlType="button"
+              aria-label={interfaceCopy('卡片视图')}
+              title={interfaceCopy('卡片视图')}
+              aria-pressed={layout === 'grid'}
+              onClick={() => view('grid')}
+            >
+              <LayoutGrid size={17} />
+            </ControlButton>
+            <ControlButton
+              htmlType="button"
+              aria-label={interfaceCopy('列表视图')}
+              title={interfaceCopy('列表视图')}
+              aria-pressed={layout === 'list'}
+              onClick={() => view('list')}
+            >
+              <List size={17} />
+            </ControlButton>
+            {onRefresh && (
               <ControlButton
                 htmlType="button"
-                onClick={() => onNavigate?.('')}
-                aria-current={!path.length ? 'page' : undefined}
+                aria-label={interfaceCopy('刷新文件列表')}
+                title={interfaceCopy('刷新')}
+                disabled={busy || loading}
+                onClick={() => void refresh()}
               >
-                <Home size={16} />
-                <span>{label}</span>
+                <RefreshCw size={17} />
               </ControlButton>
-              {path.map((part, index) => (
-                <span className="file-system-crumb" key={part.id}>
-                  <ChevronRight size={14} />
-                  <ControlButton
-                    htmlType="button"
-                    onClick={() => onNavigate?.(part.id)}
-                    aria-current={index === path.length - 1 ? 'page' : undefined}
-                    title={part.name}
-                  >
-                    {part.name}
-                  </ControlButton>
-                </span>
-              ))}
-            </nav>
-          ))}
-        <div className="file-system-tools" role="group" aria-label={interfaceCopy('文件显示方式')}>
-          <ControlButton
-            htmlType="button"
-            aria-label={interfaceCopy('卡片视图')}
-            title={interfaceCopy('卡片视图')}
-            aria-pressed={layout === 'grid'}
-            onClick={() => view('grid')}
-          >
-            <LayoutGrid size={17} />
-          </ControlButton>
-          <ControlButton
-            htmlType="button"
-            aria-label={interfaceCopy('列表视图')}
-            title={interfaceCopy('列表视图')}
-            aria-pressed={layout === 'list'}
-            onClick={() => view('list')}
-          >
-            <List size={17} />
-          </ControlButton>
-          {onRefresh && (
-            <ControlButton
-              htmlType="button"
-              aria-label={interfaceCopy('刷新文件列表')}
-              title={interfaceCopy('刷新')}
-              disabled={busy || loading}
-              onClick={() => void refresh()}
-            >
-              <RefreshCw size={17} />
-            </ControlButton>
-          )}
-          <Dropdown menu={menu(selection)} trigger={['click']}>
-            <ControlButton
-              htmlType="button"
-              aria-label={interfaceCopy('文件操作')}
-              title={interfaceCopy('文件操作')}
-            >
-              <MoreHorizontal size={18} />
-            </ControlButton>
-          </Dropdown>
-          {toolbar}
-        </div>
-      </WindowToolbar>
+            )}
+            <Dropdown menu={menu(selection)} trigger={['click']}>
+              <ControlButton
+                htmlType="button"
+                aria-label={interfaceCopy('文件操作')}
+                title={interfaceCopy('文件操作')}
+              >
+                <MoreHorizontal size={18} />
+              </ControlButton>
+            </Dropdown>
+            {toolbar}
+          </div>
+        </WindowToolbar>
+      )}
       {error && (
         <p className="file-system-notice" role="alert">
           {error}
@@ -454,15 +490,18 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             <div
               className="file-system-entries"
               data-layout={layout}
+              data-columns={fields.join(' ')}
               role="list"
               aria-label={interfaceCopy('文件列表')}
+              style={{ '--materials-grid': listGrid } as CSSProperties}
             >
               {layout === 'list' && (
                 <div className="file-system-columns" aria-hidden>
                   <span>{interfaceCopy('名称')}</span>
-                  <span>{interfaceCopy('来源')}</span>
-                  <span>{interfaceCopy('修改时间')}</span>
-                  <span>{interfaceCopy('大小')}</span>
+                  {fields.map((field) => (
+                    <span key={field}>{fieldLabel[field]}</span>
+                  ))}
+                  <span className="file-system-columns-menu" />
                 </div>
               )}
               {items.map((item, index) => (
@@ -480,6 +519,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                     }}
                   >
                     <ControlButton
+                      className="file-system-entry-open"
                       htmlType="button"
                       title={item.name}
                       aria-label={item.name}
@@ -512,18 +552,61 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                       onDoubleClick={browse || readOnly ? undefined : () => onOpen(item)}
                     >
                       <span className="file-system-artwork">
-                        {item.icon ?? <Folder size={36} />}
+                        {item.icon ?? (
+                          <FileTypeIcon
+                            name={item.name}
+                            mediaType={item.mediaType}
+                            folder={item.folder}
+                            size={layout === 'grid' ? 48 : 24}
+                          />
+                        )}
                       </span>
                       <span className="file-system-name">
                         {item.name}
-                        {item.type && (compact || (browse && layout === 'list')) && (
-                          <small className="file-system-type">{item.type}</small>
-                        )}
+                        {item.type &&
+                          !fields.includes('type') &&
+                          (compact || (browse && layout === 'list')) && (
+                            <small className="file-system-type">{item.type}</small>
+                          )}
                       </span>
-                      <small className="file-system-source">{item.source || '—'}</small>
-                      <time>{item.modified || '—'}</time>
-                      <small>{item.size || '—'}</small>
+                      {fields.map((field) =>
+                        field === 'modified' ? (
+                          <time key={field}>{item.modified || '—'}</time>
+                        ) : (
+                          <small
+                            key={field}
+                            className={
+                              field === 'source'
+                                ? 'file-system-source'
+                                : field === 'type'
+                                  ? 'file-system-type'
+                                  : undefined
+                            }
+                          >
+                            {(field === 'source'
+                              ? item.source
+                              : field === 'type'
+                                ? item.type
+                                : field === 'size'
+                                  ? item.size
+                                  : item.cells?.[field]) || '—'}
+                          </small>
+                        )
+                      )}
                     </ControlButton>
+                    <Dropdown
+                      trigger={['click']}
+                      menu={menu(selected.includes(item.id) ? selection : [item])}
+                    >
+                      <ControlButton
+                        className="file-system-entry-menu"
+                        htmlType="button"
+                        aria-label={interfaceCopy('更多操作')}
+                        title={interfaceCopy('更多操作')}
+                      >
+                        <MoreHorizontal size={16} />
+                      </ControlButton>
+                    </Dropdown>
                   </div>
                 </Dropdown>
               ))}

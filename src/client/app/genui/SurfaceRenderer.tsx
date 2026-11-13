@@ -310,7 +310,7 @@ function SurfaceContents({
     })[0];
     const answered = view.actions.some((action) => action.state === 'accepted');
     return (
-      <section className="sess-question-receipt" aria-label={interfaceCopy('历史提问')}>
+      <section className="sess-notice" aria-label={interfaceCopy('历史提问')}>
         <span>{answered ? interfaceCopy('已回应') : interfaceCopy('历史提问')}</span>
         {question && <p>{question}</p>}
         {!answered && (

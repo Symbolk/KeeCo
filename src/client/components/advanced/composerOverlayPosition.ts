@@ -4,7 +4,8 @@ import { useLayoutEffect, type RefObject } from 'react';
 export function useComposerOverlayPosition(
   ref: RefObject<HTMLElement | null>,
   open: boolean,
-  anchor?: RefObject<HTMLElement | null>
+  anchor?: RefObject<HTMLElement | null>,
+  placement: 'cover' | 'above' = 'cover'
 ) {
   useLayoutEffect(() => {
     const element = ref.current;
@@ -22,12 +23,19 @@ export function useComposerOverlayPosition(
         const right = left + (viewport?.width ?? window.innerWidth) - inset * 2;
         const bottom = top + (viewport?.height ?? window.innerHeight) - inset * 2;
         const trigger = anchor.current.getBoundingClientRect();
-        // Cover the left of the input while keeping the send control exposed.
-        const edge = Math.max(top, Math.min(trigger.bottom, bottom));
+        // + may cover the left of the toolbar; typed @ and / suggestions must
+        // remain above the input so users can keep editing their query.
+        const edge = Math.max(
+          top,
+          Math.min(placement === 'above' ? trigger.top - inset : trigger.bottom, bottom)
+        );
         element.style.maxHeight = `${Math.max(0, edge - top)}px`;
-        element.style.left = `${Math.max(left, Math.min(trigger.left - inset, right - element.offsetWidth))}px`;
+        element.style.left =
+          placement === 'above'
+            ? `${left}px`
+            : `${Math.max(left, Math.min(trigger.left - inset, right - element.offsetWidth))}px`;
+        element.style.right = placement === 'above' ? `${window.innerWidth - right}px` : 'auto';
         element.style.top = `${Math.max(top, edge - element.offsetHeight)}px`;
-        element.style.right = 'auto';
         element.style.bottom = 'auto';
         element.style.removeProperty('translate');
         return;
@@ -75,5 +83,5 @@ export function useComposerOverlayPosition(
         for (const name of ['left', 'top', 'right', 'bottom', 'max-height'])
           element.style.removeProperty(name);
     };
-  }, [ref, open, anchor]);
+  }, [ref, open, anchor, placement]);
 }

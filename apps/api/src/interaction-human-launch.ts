@@ -11,8 +11,9 @@ import type { SessionPrincipal } from './session-auth.js';
 import type { InteractionIdentityDirectory } from './interaction-compose.js';
 import { computerGrantMessage, type KeeCoComputerGrant } from './interaction-availability.js';
 
-export type HumanLaunchInput =
-  { kind: 'browser'; url: string } | { kind: 'computer'; appRef: string };
+export type HumanLaunchInput = (
+  { kind: 'browser'; url: string } | { kind: 'computer'; appRef: string }
+) & { sessionId?: string | undefined };
 export type HumanInteractionPrincipal =
   | Pick<SessionPrincipal, 'accountId' | 'accountAuthentication'>
   | { kind: 'local-owner'; ownerId: string; tenantId: string; userId: string };
@@ -24,6 +25,7 @@ export interface HumanLaunchProvider {
 /** Explicit human provisioning has session authority, never a fabricated agent run. */
 export function createHumanInteractionLauncher(input: {
   store: InteractionStore;
+  assertSession?(principal: HumanInteractionPrincipal, sessionId: string): Promise<void>;
   directory: InteractionIdentityDirectory;
   workspaceId: string;
   browser: HumanLaunchProvider | null;
@@ -58,6 +60,11 @@ export function createHumanInteractionLauncher(input: {
       return owner;
     };
     const owner = await requireOwner();
+    if (request.sessionId) {
+      if (!input.assertSession)
+        throw new ClientPortError('not_implemented', '此主机尚未配置会话资源绑定。');
+      await input.assertSession(principal, request.sessionId);
+    }
     const selected = request.kind === 'browser' ? input.browser : input.computer;
     if (!selected) throw new ClientPortError('not_implemented', '此主机尚未配置该功能。');
     if (request.kind === 'computer') {
@@ -76,11 +83,13 @@ export function createHumanInteractionLauncher(input: {
     } catch {
       throw new ClientPortError('view_not_negotiable', '执行设备当前不可达。');
     }
-    if (
-      !caps.available ||
-      caps.permissionStates.some((p) => !['granted', 'not_applicable'].includes(p.state))
-    )
+    if (caps.permissionStates.some((p) => !['granted', 'not_applicable'].includes(p.state)))
       throw new ClientPortError('view_not_negotiable', '请先完成此主机的系统权限设置。');
+    if (!caps.available)
+      throw new ClientPortError(
+        'view_not_negotiable',
+        caps.availabilityReason || '此主机的执行环境暂不可用。'
+      );
     const live = await input.store.countResourcesByNode(selected.nodeId, [
       'provisioning',
       'ready',
@@ -122,7 +131,15 @@ export function createHumanInteractionLauncher(input: {
           activationId: provisioned.binding.activationId,
           generation: provisioned.binding.generation
         });
-        await browser.navigate(provisioned.binding, request.url, { timeoutMs: 30_000 });
+        try {
+          await browser.navigate(provisioned.binding, request.url, { timeoutMs: 30_000 });
+        } catch (error) {
+          if (error instanceof ClientPortError) throw error;
+          throw new ClientPortError(
+            'view_not_negotiable',
+            '无法打开此网页，请检查网址、网络或访问权限后重试。'
+          );
+        }
       }
       await requireOwner();
       const takeover = await new LeaseManager({ store: input.store }).takeover({
@@ -132,6 +149,15 @@ export function createHumanInteractionLauncher(input: {
       });
       if ('refused' in takeover)
         throw new ClientPortError('already_human_controlled', '未能取得该资源的控制权。');
+      if (request.sessionId) {
+        await input.assertSession!(principal, request.sessionId);
+        await input.store.associateSessionResource({
+          sessionId: request.sessionId,
+          resourceId,
+          ownerSubjectId: subjectId!,
+          now: new Date()
+        });
+      }
       return {
         resourceId,
         kind: request.kind,

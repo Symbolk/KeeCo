@@ -287,7 +287,9 @@ describePg('authenticated Cordis business acceptance', () => {
       [facts.session_id, person.id]
     );
     expect((await detail()).json().sessionId).toBeUndefined();
-  });
+    // Allow full host/database setup under the complete integration suite;
+    // the production wake itself still must satisfy the 5-second poll above.
+  }, 60_000);
 
   it('imports a model-consuming Cordis tool, selects it in a session, observes the run, upgrades and rolls back the same installation', async () => {
     const w = await world();

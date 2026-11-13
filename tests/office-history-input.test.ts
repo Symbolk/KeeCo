@@ -2,6 +2,7 @@ import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import {
   nativeSessionHistoryContext,
+  officeEvidenceAuthorizer,
   SessionEvidenceReader,
   withCoreMemoryEvidence
 } from '@keeco/execution-plane';
@@ -19,11 +20,19 @@ import { withDataHistoryEvidence } from '../apps/api/src/local-data-history-evid
 
 // Session and source-authority protocol tests; the native host suite covers
 // actual Office document bytes, permissions, cropper and production assembly.
-async function world() {
+async function world(tool = 'session.office') {
   const f = await evidenceFixture();
   const trace = {
     ...f.trace,
-    tool: 'session.office',
+    tool,
+    invocation: {
+      ...f.trace.invocation,
+      name: tool,
+      arguments:
+        tool === 'session.office'
+          ? f.trace.invocation.arguments
+          : JSON.stringify({ arguments: JSON.parse(f.trace.invocation.arguments).arguments })
+    },
     result: { ...f.trace.result, metadata: { text: 'Original protected Office content' } }
   };
   f.getCall.mockResolvedValue(trace);
@@ -33,7 +42,7 @@ async function world() {
   await f.store.foldItemEvent(f.scope, 'session', {
     ...f.fold,
     throughSeq: 1,
-    payload: { ...f.fold.payload, tool: 'session.office' }
+    payload: { ...f.fold.payload, tool }
   });
   const runs = {
     getRun: vi.fn(async () => f.run),
@@ -67,6 +76,64 @@ it('rejects original Office history before native text assembly when its source 
   const w = await world();
   w.authorizeSource.mockResolvedValue(false);
   await expect(w.assemble()).rejects.toThrow('session_evidence_source_denied');
+});
+
+it.each(['office.create', 'office.inspect', 'office.export', 'office.capabilities'])(
+  'checks historical %s through the same source authority as session.office',
+  async (tool) => {
+    const w = await world(tool);
+    w.authorizeSource.mockResolvedValue(false);
+    await expect(w.assemble()).rejects.toThrow('session_evidence_source_denied');
+    expect(w.authorizeSource).toHaveBeenCalled();
+  }
+);
+
+it('assembles and revalidates native history containing an original capabilities receipt', async () => {
+  const w = await world();
+  const value = { handler: 'keeco.office.v1', format: 'pptx', themes: {}, commands: ['old'] };
+  const arguments_ = JSON.stringify({ operation: 'capabilities', arguments: {} });
+  const trace = {
+    ...w.trace,
+    invocation: { ...w.trace.invocation, arguments: arguments_ },
+    result: { isError: false, value, content: [{ type: 'text', text: JSON.stringify(value) }] }
+  };
+  w.getCall.mockResolvedValue(trace);
+  w.run.input.sessionContext!.sections[0]!.text = JSON.stringify({
+    traceReference: w.fold.itemId,
+    trace
+  });
+  const source = { ...w.run, id: trace.runId };
+  const receipt: RunToolEvidence = {
+    callId: trace.callId,
+    tool: trace.tool,
+    arguments: { encoding: 'recorded-json', content: arguments_ },
+    result: { encoding: 'stored-json', content: JSON.stringify(value) }
+  };
+  const readToolEvidence = vi.fn(async () => receipt);
+  const authorize = vi.fn(async () => []);
+  const sourceAuthority = officeEvidenceAuthorizer(
+    null,
+    { readRevisionMetadata: vi.fn() },
+    authorize,
+    undefined,
+    { getHistorySource: async () => source, readToolEvidence }
+  );
+  w.authorizeSource.mockImplementation(
+    async (run, entry) => (await sourceAuthority(run, [entry]))[0]!
+  );
+  const projected = await w.assemble();
+  expect(projected.text).toContain('keeco.office.v1');
+  await projected.validate();
+  // The same snapshot must stop passing if its original source is revoked.
+  authorize.mockResolvedValue(null as never);
+  await expect(projected.validate()).rejects.toThrow('session_evidence_source_denied');
+  authorize.mockResolvedValue([]);
+  await projected.validate();
+  readToolEvidence.mockResolvedValue({
+    ...receipt,
+    result: { encoding: 'stored-json', content: '{}' }
+  });
+  await expect(projected.validate()).rejects.toThrow('office_preference_history_receipt_changed');
 });
 
 it('revalidates the original receipt on dispatch and permits restoration without replacing historical content', async () => {
@@ -164,7 +231,13 @@ it('delegates summary-only input to the original summary source reader before di
     { role: 'summary', text: 'Derived private summary', inputId: null }
   ];
   // Protocol routing test; original Session item/ledger verification belongs to the real reader suites.
-  const check = vi.fn(async () => {});
+  const check = vi.fn(
+    async (_run: unknown, _summary: unknown, accepts: (tool: string) => boolean) => {
+      expect(accepts('session.office')).toBe(true);
+      expect(accepts('office.inspect')).toBe(true);
+      expect(accepts('data.read')).toBe(false);
+    }
+  );
   Object.assign(w.reader, { readSummarySources: check });
   const projected = await w.assemble();
   expect(check).toHaveBeenCalledTimes(2);

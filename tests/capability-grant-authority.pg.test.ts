@@ -8,6 +8,7 @@ import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import {
   CapabilityPermissions,
   permissionDigest,
+  SYSTEM_PERMISSION_KEY,
   type PermissionOffer
 } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
@@ -89,6 +90,55 @@ async function world(throughVersion?: string) {
 describe.skipIf(!existsSync('.local/test-database.yaml'))(
   'capability grant authority in isolated PostgreSQL',
   () => {
+    it('keeps system permissions owner-scoped across callers and revokes their exact persisted grant', async () => {
+      const w = await world();
+      try {
+        const definition = w.permissions.definition('knowledge.search')!;
+        await w.permissions.setMode(
+          w.auth,
+          {
+            capability: 'knowledge.search',
+            revision: 0,
+            definitionDigest: permissionDigest(definition)
+          },
+          'unset',
+          SYSTEM_PERMISSION_KEY
+        );
+        const saved = await w.permissions.save(w.auth, { ...w.offer, settingsRevision: 1 });
+        for (const executor of [
+          'builtin:assistant',
+          'agent:another:installation',
+          'external:codex'
+        ]) {
+          const state = await w.permissions.contexts(w.auth, 'knowledge.search', executor);
+          expect(state).toMatchObject({
+            mode: 'allow',
+            settingsExecutorKey: SYSTEM_PERMISSION_KEY
+          });
+          expect(state.authorizationScope?.contextIds).toEqual([w.personal.id]);
+          expect(await w.permissions.allows(w.auth, { ...w.offer, executorKey: executor })).toBe(
+            true
+          );
+        }
+        if (w.offer.scope.kind !== 'resources') throw new Error('Expected resource grant fixture');
+        // A personal grant cannot silently include the linked enterprise membership.
+        expect(
+          await w.permissions.allows(w.auth, {
+            ...w.offer,
+            scope: { ...w.offer.scope, contextIds: [w.member] }
+          })
+        ).toBe(false);
+        await w.permissions.revoke(w.auth, saved.id, saved.revision);
+        expect(
+          (await w.permissions.contexts(w.auth, 'knowledge.search', 'external:codex')).mode
+        ).toBe('unset');
+        expect(
+          await w.permissions.allows(w.auth, { ...w.offer, executorKey: 'external:codex' })
+        ).toBe(false);
+      } finally {
+        await w.close();
+      }
+    });
     it('requires an explicit enterprise policy while keeping personal authorization independent', async () => {
       const w = await world();
       try {

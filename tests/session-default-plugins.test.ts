@@ -106,3 +106,29 @@ it('carries host-attested owner evidence into the shared session binding admissi
   });
   expect(h.prepare.mock.calls[0]?.[1]?.principal).not.toHaveProperty('accountAuthentication');
 });
+
+const application = {
+  installationId: newEntityId(),
+  revisionId: newEntityId(),
+  capabilityIds: [newEntityId()]
+};
+it('passes explicit canonical app selections to Run admission without converting them into plugins', async () => {
+  const h = harness();
+  await h.port.preflight({ ...input, applications: [application] });
+  expect(h.prepare.mock.calls[0]?.[1]?.applications).toEqual([application]);
+  expect(h.prepare.mock.calls[0]?.[1]?.plugins).toEqual([core]);
+});
+for (const lane of ['external', 'companion', 'service'] as const) {
+  it(`refuses canonical app grants on the ${lane} lane before Run admission`, async () => {
+    const h = harness(lane === 'companion');
+    const result = await h.port.preflight({
+      ...input,
+      applications: [application],
+      ...(lane === 'external' ? { externalAgent: 'codex' as const } : {}),
+      ...(lane === 'companion' ? { sessionId: newEntityId() } : {}),
+      ...(lane === 'service' ? { actor: { ...actor, type: 'service' as const } } : {})
+    });
+    expect(result.ok).toBe(false);
+    expect(h.prepare).not.toHaveBeenCalled();
+  });
+}

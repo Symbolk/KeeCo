@@ -1,3 +1,5 @@
+import { projectSessionFixture } from '../../shared/test/session-process';
+import { projectSessionProcess } from '@keeco/session/process-projection';
 import { externalAgentNames } from '@keeco/contracts';
 import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 import { describe, expect, it } from 'vitest';
@@ -24,11 +26,14 @@ const item = (
   sessionId: 's',
   revision: 1,
   throughCursor: 'c',
-  audience: 'members'
+  audience: 'members',
+  get process() {
+    return projectSessionProcess(this);
+  }
 });
 const state = (items: SessionItemView[]): SessionViewState => ({
   ...initialSessionViewState,
-  items: Object.fromEntries(items.map((i) => [i.itemId, i])),
+  items: Object.fromEntries(projectSessionFixture(items).map((i) => [i.itemId, i])),
   itemOrder: items.map((i) => i.itemId)
 });
 const call = (id: string, runId = 'r1') =>
@@ -39,7 +44,7 @@ const call = (id: string, runId = 'r1') =>
     timelineAt: '2026-10-02T00:00:00Z'
   });
 const message = (id: string, runId = 'r1') =>
-  item(id, 'agent_message', { runId, callId: id, text: id });
+  item(id, 'agent_message', { runId, callId: id, text: id, phase: 'final_answer' });
 const end = (runId = 'r1', status = 'succeeded') =>
   item(`run:${runId}`, 'notice', {
     runId,
@@ -58,6 +63,25 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
   if (turn?.kind !== 'turn') throw new Error('Missing turn');
   return turn;
 };
+
+it('keeps a host-delivered application document visible beside the model summary', () => {
+  const delivery = item('app-delivery', 'agent_message', {
+    runId: 'r1',
+    text: '# 图文简报',
+    lastEventType: 'application.delivery',
+    conversation: {
+      version: 1,
+      kind: 'document',
+      role: 'result',
+      status: 'succeeded',
+      title: '知识订阅',
+      runId: 'r1'
+    }
+  });
+  const turn = onlyTurn(presentationEntries(state([delivery, message('summary'), end()])));
+  expect(idOf(turn.answer!)).toBe('summary');
+  expect(ids(turn.surfaces)).toContain('app-delivery');
+});
 
 it('shows only an unresolved blocking question as waiting activity for its own run', () => {
   const question = item('question:q', 'question', {
@@ -319,7 +343,11 @@ describe('turn grouping', () => {
   );
 
   it('does not promote earlier prose while later work is still running', () => {
-    const reply = message('Earlier progress');
+    const reply = item('Earlier progress', 'agent_message', {
+      runId: 'r1',
+      text: 'Earlier progress',
+      phase: 'commentary'
+    });
     const work = item('work', 'call', { runId: 'r1', tool: 'web.search', status: 'running' });
     const turn = onlyTurn(presentationEntries(state([reply, work])));
     expect(turn.answer).toBeUndefined();
@@ -377,7 +405,7 @@ describe('turn grouping', () => {
       const turn = onlyTurn(presentationEntries(input));
       expect(turn.running).toBe(false);
       expect(turn.plan).toBeUndefined();
-      expect(ids(turn.inline)).toEqual(['new-plan', 'goal']);
+      expect(ids(turn.process?.entries ?? turn.inline)).toEqual(['new-plan', 'goal']);
       expect(input.itemOrder).toContain('old-plan');
     }
   );
@@ -397,8 +425,8 @@ describe('turn grouping', () => {
       )
     );
     expect(entries).toHaveLength(2);
-    expect(ids(entries[0]!.inline)).toEqual(['first-plan']);
-    expect(ids(entries[1]!.inline)).toEqual(['second-plan']);
+    expect(ids(entries[0]!.process?.entries ?? entries[0]!.inline)).toEqual(['first-plan']);
+    expect(ids(entries[1]!.process?.entries ?? entries[1]!.inline)).toEqual(['second-plan']);
   });
 
   it('keeps an unfinished old plan on its own turn when the new request has no plan', () => {
@@ -412,7 +440,7 @@ describe('turn grouping', () => {
     );
     const grouped = turns(entries);
     expect(grouped).toHaveLength(2);
-    expect(ids(grouped[0]!.inline)).toContain('old-plan');
+    expect(ids(grouped[0]!.process?.entries ?? grouped[0]!.inline)).toContain('old-plan');
     expect(grouped[1]!.running).toBe(true);
     expect(grouped[1]!.plan).toBeUndefined();
   });
@@ -453,11 +481,12 @@ describe('turn grouping', () => {
       true
     );
   });
-  it('keeps legacy Office mutations and mirrored file updates in one execution', () => {
+  it('keeps explicitly attributed Office mutations and mirrored file updates in one execution', () => {
     const digest = 'a'.repeat(64);
     const saved = (version: number) =>
       item(`write-${version}`, 'call', {
         runId: 'r1',
+        answeringInputSeq: 1,
         tool: 'session.office',
         status: 'succeeded',
         detail: JSON.stringify({
@@ -467,6 +496,7 @@ describe('turn grouping', () => {
       });
     const file = (version: number) =>
       item(`file-${version}`, 'artifact_version', {
+        runId: 'r1',
         resourceId: 'document:doc',
         versionRef: `v${version}`,
         digest: `sha256:${digest}`,
@@ -474,6 +504,7 @@ describe('turn grouping', () => {
         sourceRef: 'document-version:mirror'
       });
     const mirror = item('mirror', 'resource_notice', {
+      runId: 'r1',
       resourceId: 'document:doc',
       versionRef: 'v3',
       digest: `sha256:${digest}`,
@@ -487,7 +518,11 @@ describe('turn grouping', () => {
           saved(2),
           file(2),
           mirror,
-          message('keep-writing'),
+          item('keep-writing', 'agent_message', {
+            runId: 'r1',
+            phase: 'commentary',
+            text: '继续整理'
+          }),
           saved(3),
           file(3),
           end('r1', 'failed')
@@ -495,7 +530,7 @@ describe('turn grouping', () => {
       )
     );
     expect(turn.running).toBe(false);
-    expect(ids(turn.files)).toEqual(['file-3']);
+    expect(ids(turn.files)).toEqual(['file-3', 'mirror']);
     expect(ids(turn.process?.entries)).toEqual(['write-2', 'keep-writing', 'write-3']);
   });
 
@@ -581,11 +616,11 @@ describe('turn grouping', () => {
       )
     );
     expect(turn.process).toMatchObject({ kind: 'process', settled: true });
-    expect(ids(turn.process?.entries)).toEqual(['skill', 'actual-tool']);
+    expect(ids(turn.process?.entries)).toEqual(['plugin', 'skill', 'actual-tool']);
     expect(turn.answer && idOf(turn.answer)).toBe('answer');
-    expect(ids(turn.notices)).toEqual(['run:r1']);
+    expect(ids(turn.notices)).toEqual([]);
   });
-  it('does not fabricate an activity group from context loading alone', () => {
+  it('shows actual skill loading in the shared process', () => {
     const turn = onlyTurn(
       presentationEntries(
         state([
@@ -604,8 +639,8 @@ describe('turn grouping', () => {
         ])
       )
     );
-    expect(turn.process).toBeUndefined();
-    expect(ids(turn.inline)).toEqual(['skill']);
+    expect(turn.process?.settled).toBe(true);
+    expect(ids(turn.process?.entries)).toEqual(['skill']);
     expect(turn.answer && idOf(turn.answer)).toBe('answer');
   });
   it('retains the actual model start in duration after removing its duplicate call row', () => {
@@ -644,7 +679,12 @@ describe('turn grouping', () => {
             callId: 'reply',
             status: 'succeeded'
           }),
-          message('reply'),
+          item('reply', 'agent_message', {
+            runId: 'r1',
+            callId: 'reply',
+            text: 'reply',
+            phase: 'commentary'
+          }),
           call('tool'),
           item('orphan', 'call', {
             tool: 'model.generate',
@@ -658,10 +698,10 @@ describe('turn grouping', () => {
     );
     expect(ids(turn.process?.entries)).toEqual(['reply', 'tool', 'orphan']);
     expect(turn.answer).toBeUndefined();
-    expect(ids(turn.notices)).toEqual(['run:r1']);
+    expect(ids(turn.notices)).toEqual([]);
   });
-  it('hides a running model dispatch before its message arrives', () => {
-    expect(
+  it('reports an active analysis process without inventing a reply', () => {
+    const turn = onlyTurn(
       presentationEntries(
         state([
           item('model', 'call', {
@@ -672,7 +712,10 @@ describe('turn grouping', () => {
           })
         ])
       )
-    ).toEqual([]);
+    );
+    expect(turn.running).toBe(true);
+    expect(turn.answer).toBeUndefined();
+    expect(turn.process?.entries).toEqual([]);
   });
   it('keeps the final answer outside a process when adoption metadata arrives after the model call', () => {
     const turn = onlyTurn(
@@ -690,7 +733,7 @@ describe('turn grouping', () => {
       )
     );
     expect(turn.process).toMatchObject({ settled: true });
-    expect(ids(turn.process?.entries)).toEqual(['c1']);
+    expect(ids(turn.process?.entries)).toEqual(['c1', 'plugin']);
     expect(turn.answer && idOf(turn.answer)).toBe('answer');
   });
   it('keeps intermediate prose in order and places the final answer outside the finished process', () => {
@@ -962,6 +1005,7 @@ describe('turn grouping', () => {
     ]);
     input.previews = {
       draft: {
+        processRole: 'control',
         runId: 'r1',
         anchorItemId: 'model',
         attemptId: 'a',
@@ -1088,6 +1132,7 @@ describe('turn grouping', () => {
         call('earlier'),
         item('message', 'agent_message', {
           runId: 'r1',
+          phase: 'commentary',
           [kind]: '检查资料。'
         })
       ]);
@@ -1221,6 +1266,31 @@ describe('durable question continuation turns', () => {
     expect(onlyTurn(presentationEntries(reloaded)).runIds).toHaveLength(2);
   });
 
+  it.each(['running', 'failed'])(
+    'keeps the earlier question reply in order during a %s continuation',
+    (status) => {
+      const value = continuationState();
+      value.items['question-prose'] = message('question-prose', 'original');
+      value.itemOrder.splice(1, 0, 'question-prose');
+      value.items['run:original'] = item('run:original', 'notice', {
+        runId: 'original',
+        status: 'succeeded',
+        lastEventType: 'run.settled',
+        modelMessageProjection: true,
+        resultItemId: 'question-prose'
+      });
+      if (status === 'failed') {
+        value.items['run:continued'] = end('continued', 'failed');
+        value.itemOrder.push('run:continued');
+      }
+      const turn = onlyTurn(presentationEntries(value));
+      expect(turn.answer).toBeUndefined();
+      const ordered = ids(turn.process?.entries);
+      expect(ordered.indexOf('question-prose')).toBeLessThan(ordered.indexOf('question:q'));
+      expect(ordered.indexOf('question:q')).toBeLessThan(ordered.indexOf('current'));
+    }
+  );
+
   it('replaces the checklist across an answered question before and after reload', () => {
     const value = continuationState();
     value.items['old-plan'] = item('old-plan', 'plan', {
@@ -1315,7 +1385,7 @@ it.each(Object.entries(externalAgentNames))(
     const turn = onlyTurn(entries);
     expect(turnAgentProfile(turn, [])?.name).toBe(name);
     expect(turn.answer && idOf(turn.answer)).toBe('answer');
-    expect(ids(turn.process?.entries)).toEqual(['commentary', 'plan', 'command']);
+    expect(ids(turn.process?.entries)).toEqual(['commentary', 'plan', 'command', 'dispatch']);
   }
 );
 

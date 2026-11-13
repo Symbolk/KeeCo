@@ -27,4 +27,7 @@ export { nativeReferenceRequest, registerReferenceComposer } from './harness/con
 export { createSqliteLedgerNativeRunResolver } from './harness/native-tool-bridge.js';
 
 export { SqliteApplicationPermissionDeclarations } from './application-permission-declarations-core.js';
-export type { ApplicationPermissionScope } from './application-permission-declarations-core.js';
+export type {
+  ApplicationPermissionScope,
+  ApplicationInstallationPredicates
+} from './application-permission-declarations-core.js';

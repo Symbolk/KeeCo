@@ -1,3 +1,4 @@
+import { readSqliteRuntimeEvents } from './sqlite-runtime-events.js';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { RUNTIME_SESSION_SCHEMA } from './runtime-session-schema.js';
 import { uncommittedSessionSuffix } from './session-append-replay.js';
@@ -176,13 +177,18 @@ export class SqliteSessionPersistence extends SessionPersistence {
           length > 10_000
         )
           throw Error('session_read_budget_exceeded');
-        const result = await db.query(
-          'SELECT event FROM runtime_session_events WHERE session_id=? AND seq>=? ORDER BY seq LIMIT ?',
-          [id, offset, length]
+        const snapshot = (
+          await db.query('SELECT event_count FROM runtime_sessions WHERE id=?', [id])
+        ).rows[0];
+        const rows = await readSqliteRuntimeEvents(
+          db,
+          id,
+          offset,
+          Math.min(offset + length, Number(snapshot?.['event_count'] ?? 0))
         );
         const events = validateStoredEvents(
           header,
-          result.rows.map((r) => JSON.parse(String(r['event'])) as SessionEvent)
+          rows.map((r) => JSON.parse(String(r['event'])) as SessionEvent)
         );
         assertContiguous(id, events, offset);
         return { events, eventState: 'detached' };
@@ -199,11 +205,13 @@ export class SqliteSessionPersistence extends SessionPersistence {
           const stored =
             batch.length && Number(batch[0]!.seq) < count
               ? (
-                  await db.query(
-                    'SELECT event FROM runtime_session_events WHERE session_id=? AND seq>=? AND seq<? ORDER BY seq',
-                    [id, Number(batch[0]!.seq), Math.min(count, Number(batch.at(-1)!.seq) + 1)]
+                  await readSqliteRuntimeEvents(
+                    db,
+                    id,
+                    Number(batch[0]!.seq),
+                    Math.min(count, Number(batch.at(-1)!.seq) + 1)
                   )
-                ).rows.map((row) => JSON.parse(String(row['event'])) as SessionEvent)
+                ).map((row) => JSON.parse(row.event) as SessionEvent)
               : [];
           const suffix = uncommittedSessionSuffix(id, batch, count, stored);
           validateStoredEvents(header, [...batch]);

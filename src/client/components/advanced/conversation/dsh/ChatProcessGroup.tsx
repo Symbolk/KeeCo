@@ -1,0 +1,160 @@
+/** Source port of DSH ui-chat/chat/ChatGroupSeat.tsx. The host supplies the
+ * already assembled group and authorized children; disclosure, title stability
+ * and capped scrolling follow the upstream Chat seat. */
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Brain,
+  FileSearch,
+  Search,
+  Pencil,
+  Terminal,
+  Code,
+  Globe,
+  Users,
+  ListChecks,
+  MessageCircle,
+  Sparkles,
+  Layers
+} from 'lucide-react';
+import { TextShimmer } from './TextShimmer';
+import { useProcessScroll } from './use-process-scroll';
+import css from './ChatProcessGroup.module.css';
+
+const PROCESS_TITLE_MINIMUM_MS = 150;
+const icons: Record<string, ReactNode> = {
+  thinking: <Brain />,
+  read: <FileSearch />,
+  readImage: <FileSearch />,
+  search: <Search />,
+  edit: <Pencil />,
+  write: <Pencil />,
+  commands: <Terminal />,
+  code: <Code />,
+  webSearch: <Globe />,
+  webFetch: <FileSearch />,
+  subagents: <Users />,
+  plan: <ListChecks />,
+  questions: <MessageCircle />,
+  tools: <Sparkles />,
+  context: <Layers />
+};
+interface LiveTitle {
+  activity: string;
+  title: string;
+}
+function useStableLiveTitle(desired: LiveTitle, active: boolean): LiveTitle {
+  const [displayed, setDisplayed] = useState(desired);
+  const displayedRef = useRef(displayed);
+  const desiredRef = useRef(desired);
+  const displayedAtRef = useRef(Date.now());
+  useEffect(() => {
+    desiredRef.current = desired;
+    if (
+      !active ||
+      (displayedRef.current.activity === desired.activity &&
+        displayedRef.current.title === desired.title)
+    )
+      return;
+    const remaining = PROCESS_TITLE_MINIMUM_MS - (Date.now() - displayedAtRef.current);
+    const commit = () => {
+      const next = desiredRef.current;
+      displayedRef.current = next;
+      displayedAtRef.current = Date.now();
+      setDisplayed(next);
+    };
+    if (remaining <= 0) {
+      commit();
+      return;
+    }
+    const timer = setTimeout(commit, remaining);
+    return () => clearTimeout(timer);
+  }, [active, desired.activity, desired.title]);
+  return active ? displayed : desired;
+}
+
+export function ChatProcessGroup({
+  groupKey,
+  closed,
+  title,
+  activity,
+  label,
+  visible,
+  children
+}: {
+  groupKey: string;
+  closed: boolean;
+  title: string;
+  activity: string;
+  label: string;
+  visible: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const bodyId = useId();
+  const { edges, events, initialize } = useProcessScroll(bodyRef, contentRef, open, true);
+  const live = useStableLiveTitle({ activity, title }, !closed);
+  const toggle = useCallback(() => {
+    if (!open) initialize(closed ? 'top' : 'bottom');
+    setOpen(!open);
+  }, [closed, initialize, open]);
+  useEffect(() => {
+    if (!visible) setOpen(false);
+  }, [visible]);
+  return (
+    <div
+      className={`sess-dsh ${css.root}`}
+      hidden={!visible}
+      data-chat-group-key={groupKey}
+      data-chat-flow-key={groupKey}
+      data-chat-anchor-key={`group:${groupKey}`}
+      data-step-process
+    >
+      <button
+        type="button"
+        className={css.title}
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={bodyId}
+        data-process-activity={live.activity}
+        onClick={(event) => {
+          event.currentTarget.focus();
+          toggle();
+        }}
+      >
+        <span className={css.leading} aria-hidden="true">
+          <span className={css.activityIcon} data-step-process-icon>
+            {icons[live.activity] ?? icons.tools}
+          </span>
+          <span className={css.chevron} data-step-process-chevron>
+            {open ? <ChevronUp /> : <ChevronDown />}
+          </span>
+        </span>
+        <TextShimmer active={!closed}>
+          <TextShimmer className={css.label}>{live.title}</TextShimmer>
+        </TextShimmer>
+      </button>
+      <div
+        ref={bodyRef}
+        id={bodyId}
+        hidden={!open}
+        className={[
+          css.body,
+          edges.canScrollUp ? css.fadeTop : '',
+          edges.canScrollDown ? css.fadeBottom : ''
+        ].join(' ')}
+        data-step-process-body
+        data-scroll-up={edges.canScrollUp || undefined}
+        data-scroll-down={edges.canScrollDown || undefined}
+        {...events}
+      >
+        <div ref={contentRef} className={css.content} data-step-process-content data-chat-flow="">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}

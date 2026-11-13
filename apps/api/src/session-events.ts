@@ -499,6 +499,18 @@ export function registerSessionEventRoutes(
       const items = await measure('hydrate', () =>
         options.hydrateItems ? options.hydrateItems(scope, page.items) : Promise.resolve(page.items)
       );
+      const conversationEvents =
+        query['conversation'] === '1'
+          ? await measure('conversation', () =>
+              reader.conversationWindow(
+                scope,
+                sessionId,
+                probed.access,
+                items,
+                Math.max(projected.throughSeq, ...items.map((item) => Number(item.throughCursor)))
+              )
+            )
+          : undefined;
       const current = await accessFor(scope, principal.userId, sessionId);
       if (!('ok' in current)) return failure(request, reply, current);
       if (
@@ -513,6 +525,12 @@ export function registerSessionEventRoutes(
       // D14: finish the complete projection and its metadata/cursor first, then
       // check the current permission at the final disclosure seam.
       const finalPolicyRevision = (await store.getSession(scope, sessionId))?.policyRevision;
+      if (conversationEvents && finalPolicyRevision !== probed.policyRevision)
+        return failure(request, reply, {
+          status: 409,
+          code: 'policy_changed',
+          message: '会话权限已变化，请重新读取。'
+        });
       const finalCursor = await reader.cursorAt(
         scope,
         sessionId,
@@ -527,6 +545,7 @@ export function registerSessionEventRoutes(
           ? { through: Math.max(page.through, projected.throughSeq) }
           : {}),
         items: items.map(withSessionActivity),
+        ...(conversationEvents ? { conversationEvents } : {}),
         policyRevision: finalPolicyRevision,
         cursor: finalCursor
       });

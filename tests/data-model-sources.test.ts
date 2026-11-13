@@ -431,3 +431,80 @@ it('accepts authenticated empty directory facts and rejects coverage or result s
     'data_model_source_provenance_unavailable'
   );
 });
+
+it('resolves App results through their owner while retaining the original ledger capability', async () => {
+  const capability = `app.${newEntityId()}`;
+  const original = source();
+  const w = fixture(capability, { version: original, text: 'original App result' });
+  const resolveOperation = vi.fn(async () => 'data.read' as const);
+  const validate = createLocalDataModelSourceValidator({
+    readToolEvidence: w.read,
+    consume: w.consume,
+    resolveOperation
+  });
+  await validate(w.run, w.messages);
+  expect(resolveOperation).toHaveBeenCalledWith(w.run, capability);
+  expect(w.consume).toHaveBeenCalledWith(
+    w.run,
+    'data.read',
+    w.args,
+    [original],
+    undefined,
+    undefined,
+    w.evidence
+  );
+  expect(w.evidence.tool).toBe(capability);
+});
+
+it('refuses an App result without a source resolver instead of skipping it as another domain', async () => {
+  const w = fixture(`app.${newEntityId()}`);
+  await expect(w.validate(w.run, w.messages)).rejects.toThrow(
+    'data_application_source_resolver_required'
+  );
+  expect(w.consume).not.toHaveBeenCalled();
+});
+
+it('skips Data consumption only after the owner classifies a different App', async () => {
+  const w = fixture(`app.${newEntityId()}`);
+  const resolveOperation = vi.fn(async () => null);
+  const validate = createLocalDataModelSourceValidator({
+    readToolEvidence: w.read,
+    consume: w.consume,
+    resolveOperation
+  });
+  await validate(w.run, w.messages);
+  expect(resolveOperation).toHaveBeenCalledWith(w.run, w.evidence.tool);
+  expect(w.consume).not.toHaveBeenCalled();
+});
+
+it.each(['binding', 'operation', 'receipt'] as const)(
+  'refuses changed canonical source %s',
+  async (change) => {
+    const w = fixture(`app.${newEntityId()}`, { version: source(), text: 'protected' });
+    const resolveOperation = vi.fn(async (): Promise<'data.read' | null> => 'data.read');
+    if (change === 'binding')
+      resolveOperation.mockRejectedValueOnce(new Error('application_installation_stale'));
+    if (change === 'operation')
+      resolveOperation.mockResolvedValueOnce('data.read').mockResolvedValueOnce(null);
+    if (change === 'receipt')
+      w.read.mockResolvedValueOnce({ ...w.evidence, tool: `app.${newEntityId()}` });
+    const validate = createLocalDataModelSourceValidator({
+      readToolEvidence: w.read,
+      consume: w.consume,
+      resolveOperation
+    });
+    await expect(validate(w.run, w.messages)).rejects.toThrow();
+    if (change !== 'operation') expect(w.consume).not.toHaveBeenCalled();
+  }
+);
+
+it('rejects duplicate tool IDs even when a later non-Data name tries to replace an App call', async () => {
+  const w = fixture(`app.${newEntityId()}`);
+  w.messages.splice(1, 0, {
+    role: 'assistant',
+    source: { kind: 'model' },
+    content: [{ type: 'tool-call', id: w.callId, name: 'another.tool', arguments: '{}' }]
+  });
+  await expect(w.validate(w.run, w.messages)).rejects.toThrow('data_model_evidence_invalid');
+  expect(w.consume).not.toHaveBeenCalled();
+});

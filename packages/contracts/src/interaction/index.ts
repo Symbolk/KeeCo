@@ -18,3 +18,4 @@ export * from './capabilities.js';
 export * from './receipts.js';
 export * from './protocol.js';
 export * from './node.js';
+export * from './browser-viewport.js';

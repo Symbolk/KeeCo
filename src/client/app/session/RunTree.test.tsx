@@ -35,7 +35,7 @@ it('leads with the action and keeps the internal provider in expanded details', 
   expect(screen.getByLabelText('工具来源').textContent).toContain('项目文件与执行环境');
   expect(screen.getByLabelText('调用工具').textContent).toContain('project.files.list');
 });
-it('presents discovery as preparation while preserving its inspectable tool identity', () => {
+it('presents the actual discovery operation without relabeling a completed call as preparation', () => {
   render(
     <RunTree
       executionRelation
@@ -47,8 +47,8 @@ it('presents discovery as preparation while preserving its inspectable tool iden
     />
   );
   expect(screen.queryByText('会话与任务协作')).toBeNull();
-  expect(screen.queryByText('发现可用工具')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /准备执行/ }));
+  expect(screen.queryByText('准备执行')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /发现可用工具/ }));
   expect(screen.getByLabelText('调用工具').textContent).toContain('agent.capabilities');
 });
 it.each([
@@ -600,7 +600,7 @@ describe('RunTree approval affordance', () => {
     expect(screen.queryByText(/private-document|private-digest/)).toBeNull();
   });
 
-  it('keeps a pending call folded and points to the card above the composer', () => {
+  it('keeps a pending call folded and explains that confirmation is required', () => {
     render(
       <RunTree
         item={callItem({
@@ -615,7 +615,7 @@ describe('RunTree approval affordance', () => {
     );
     expect(screen.queryByRole('region', { name: '输入' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /等待确认/ }));
-    expect(screen.getByText('等待你在输入框上方确认')).toBeTruthy();
+    expect(screen.getByText('等待确认后继续执行')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /调用详情/ })).toBeNull();
     expect(screen.getByRole('region', { name: '输入' }).textContent).toContain('Review this input');
     expect(screen.queryByText('已完成')).toBeNull();
@@ -790,6 +790,8 @@ it('shows the actual application declaration destination in the existing tool ca
       })}
     />
   );
+  expect(screen.queryByText('已申报 · 本机个人日程')).toBeNull();
+  fireEvent.click(screen.getByRole('button'));
   expect(screen.getByText('已申报 · 本机个人日程')).toBeTruthy();
   expect(screen.queryByText('declaration-reference')).toBeNull();
 });

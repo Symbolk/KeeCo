@@ -1,3 +1,4 @@
+import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -186,10 +187,13 @@ it.each([undefined, 'result', 'arguments'] as const)(
       };
       const apps = host.runtime.context.appStore;
       const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.management.browse(actor, { category: 'builtin-app' });
-      const row = catalog.find((row) => row.item.name === '文档')!;
-      await expect.poll(async () => !!(await apps.documentsHost!.admitted())).toBe(true);
+      const catalog = await apps.applications.browse(actor);
+      const row = catalog.find((row) => row.app.key === 'keeco.documents')!;
+      const scope = applicationPermissionScope(
+        apps.applications,
+        'keeco.documents',
+        '本机个人文档与模板'
+      );
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -197,21 +201,10 @@ it.each([undefined, 'result', 'arguments'] as const)(
       const declarations = await SqliteApplicationPermissionDeclarations.open(
         db,
         store,
-        async (_run, capability) => {
-          const current = await apps.documentsHost!.admitted(capability);
-          return current
-            ? {
-                ownerId: owner.ownerId,
-                installationId: current.installation.id,
-                revisionId: current.revision.id,
-                versionId: current.plan.versionId,
-                controlRevision: current.installation.controlRevision,
-                destination: '本机个人文档与模板'
-              }
-            : null;
-        },
-        { ownerId: owner.ownerId, itemId: row.item.id, domain: 'documents' }
+        async (_run, capability) => scope.current(owner.ownerId, capability),
+        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'documents' }
       );
+      declarations.bindInstallationPredicates(scope.predicates);
       const args = {
         ...(capability === 'session.office' ? { operation: 'create' } : {}),
         arguments: { title: 'Native note', format: 'text' }
@@ -667,7 +660,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
       };
       const grant = async (enabled: boolean) => {
         const response = await host.app.inject({
-          url: `/api/v1/app-store/items/${row.item.id}/permissions`,
+          url: `/api/v1/applications/${row.app.id}/permissions`,
           headers
         });
         expect(response.statusCode, response.body).toBe(200);
@@ -681,7 +674,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
         expect(setting).toBeDefined();
         const saved = await host.app.inject({
           method: 'POST',
-          url: `/api/v1/app-store/items/${row.item.id}/permissions/batch`,
+          url: `/api/v1/applications/${row.app.id}/permissions/batch`,
           headers,
           payload: {
             enabled,

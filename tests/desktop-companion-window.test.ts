@@ -8,24 +8,39 @@ import { CompanionWindow } from '../apps/desktop/src/companion-window.js';
 vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events');
   const screen = Object.assign(new EventEmitter(), {
+    getCursorScreenPoint: vi.fn(() => ({ x: 0, y: 0 })),
     getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1200, height: 800 } }),
     getDisplayNearestPoint: () => screen.getPrimaryDisplay(),
     getDisplayMatching: () => screen.getPrimaryDisplay()
   });
   class BrowserWindow extends EventEmitter {
-    webContents = Object.assign(new EventEmitter(), { send: vi.fn(), isCrashed: () => false });
+    webContents = Object.assign(new EventEmitter(), {
+      send: vi.fn(),
+      isCrashed: () => false,
+      getZoomFactor: vi.fn(() => 1)
+    });
     bounds = { x: 0, y: 0, width: 336, height: 156 };
     destroyed = false;
     visible = false;
     showInactive = vi.fn(() => {
       this.visible = true;
+      this.emit('show');
     });
     show = vi.fn(() => {
       this.visible = true;
+      this.emit('show');
     });
     focus = vi.fn();
+    setIgnoreMouseEvents = vi.fn();
+    isVisible() {
+      return this.visible;
+    }
+    getContentBounds() {
+      return this.bounds;
+    }
     hide = vi.fn(() => {
       this.visible = false;
+      this.emit('hide');
     });
     loadURL = vi.fn(async () => {});
     getBounds() {
@@ -297,4 +312,88 @@ it('dismisses a pending native menu when its window is disposed', async () => {
   controller.dispose();
   expect(await choice).toBeNull();
   expect(menu.closePopup).toHaveBeenCalledOnce();
+});
+
+it('passes clicks through empty and hidden regions and recovers when the pointer returns', async () => {
+  vi.useFakeTimers();
+  const { controller } = world();
+  await controller.start();
+  const window = controller.window!;
+  const bounds = window.getContentBounds();
+  const cursor = vi.mocked(screen.getCursorScreenPoint);
+  const character = { x: 200, y: 12, width: 132, height: 132 };
+  const panel = { x: 6, y: 8, width: 186, height: 76 };
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
+  controller.setHitRegions([character]);
+  cursor.mockReturnValue({ x: bounds.x + 210, y: bounds.y + 30 });
+  await vi.advanceTimersByTimeAsync(50);
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
+  controller.setHitRegions([character, panel]);
+  cursor.mockReturnValue({ x: bounds.x + 40, y: bounds.y + 30 });
+  await vi.advanceTimersByTimeAsync(50);
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
+  controller.setHitRegions([character]);
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
+  cursor.mockReturnValue({ x: bounds.x + 196, y: bounds.y + 30 });
+  await vi.advanceTimersByTimeAsync(50);
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
+  cursor.mockReturnValue({ x: bounds.x + 210, y: bounds.y + 30 });
+  await vi.advanceTimersByTimeAsync(50);
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
+  window.webContents.emit('did-start-loading');
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
+});
+
+it('preserves drag and native menu interaction outside visible regions', async () => {
+  vi.useFakeTimers();
+  const { controller } = world();
+  await controller.start();
+  const window = controller.window!;
+  vi.mocked(screen.getCursorScreenPoint).mockReturnValue({ x: -2000, y: -2000 });
+  await controller.command({ action: 'drag', phase: 'start', x: 1000, y: 700 });
+  await vi.advanceTimersByTimeAsync(50);
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
+  await controller.command({ action: 'drag', phase: 'end', x: 1000, y: 700 });
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
+  const choice = controller.showMenu();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
+  const menu = vi.mocked(Menu.buildFromTemplate).mock.results.at(-1)!.value;
+  vi.mocked(menu.popup).mock.calls[0]![0]!.callback?.();
+  await choice;
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
+});
+
+it('uses display-independent coordinates with zoom and stops polling hidden or disposed windows', async () => {
+  vi.useFakeTimers();
+  const { controller } = world();
+  await controller.start();
+  const window = controller.window!;
+  window.setBounds({ x: -1200, y: -400, width: 336, height: 156 });
+  vi.mocked(window.webContents.getZoomFactor).mockReturnValue(1.5);
+  vi.mocked(screen.getCursorScreenPoint).mockReturnValue({ x: -1035, y: -355 });
+  controller.setHitRegions([{ x: 100, y: 20, width: 20, height: 20 }]);
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
+  await controller.command({ action: 'hide' });
+  vi.mocked(screen.getCursorScreenPoint).mockClear();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(screen.getCursorScreenPoint).not.toHaveBeenCalled();
+  await controller.command({ action: 'show' });
+  expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
+  controller.dispose();
+  vi.mocked(screen.getCursorScreenPoint).mockClear();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(screen.getCursorScreenPoint).not.toHaveBeenCalled();
+});
+
+it('rejects malformed or excessive hit regions', () => {
+  const { controller } = world();
+  for (const value of [
+    null,
+    [{ x: NaN, y: 0, width: 10, height: 10 }],
+    [{ x: 0, y: 0, width: -1, height: 10 }],
+    Array.from({ length: 17 }, () => ({ x: 0, y: 0, width: 1, height: 1 }))
+  ]) {
+    expect(() => controller.setHitRegions(value)).toThrow();
+  }
 });

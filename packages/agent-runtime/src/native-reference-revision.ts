@@ -57,6 +57,21 @@ export function validNativeReferenceRevision(
     const old = unpack(previous),
       fresh = unpack(next);
     const changed = old.references.references.find((entry) => entry.id === sourceId);
+    // New durable inputs use the same latest-snapshot view as the adapter.
+    // Older intents keep their append-only sequence. Both forms retain every
+    // execution fact and validate the complete latest snapshot below.
+    const projected =
+      fresh.contexts.length === 1 &&
+      old.contexts.length >= 1 &&
+      fresh.messages.at(-1)?.role === 'user' &&
+      fresh.messages.at(-1)?.source?.kind === 'runtime-context';
+    const appended =
+      fresh.contexts.length > old.contexts.length &&
+      isDeepStrictEqual(old.contexts, fresh.contexts.slice(0, old.contexts.length)) &&
+      isDeepStrictEqual(old.messages, fresh.messages.slice(0, old.messages.length)) &&
+      fresh.messages
+        .slice(old.messages.length)
+        .every((message) => message.role === 'user' && message.source?.kind === 'runtime-context');
     if (
       !changed?.content ||
       isDeepStrictEqual(
@@ -67,12 +82,7 @@ export function validNativeReferenceRevision(
       !isDeepStrictEqual(old.facts, fresh.facts) ||
       !isDeepStrictEqual(old.evidence, fresh.evidence) ||
       !isDeepStrictEqual(old.references.request, fresh.references.request) ||
-      fresh.contexts.length <= old.contexts.length ||
-      !isDeepStrictEqual(old.contexts, fresh.contexts.slice(0, old.contexts.length)) ||
-      !isDeepStrictEqual(old.messages, fresh.messages.slice(0, old.messages.length)) ||
-      fresh.messages
-        .slice(old.messages.length)
-        .some((message) => message.role !== 'user' || message.source?.kind !== 'runtime-context')
+      (!projected && !appended)
     )
       return false;
     const sectionName = 'keeco-context:references';

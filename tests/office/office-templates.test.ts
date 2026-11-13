@@ -1120,7 +1120,7 @@ it('uses the same theme file for another format when that theme is the default',
     const named = (await service.invoke(
       person,
       'setdefaults',
-      JSON.stringify({ themeId: 'briefing' }),
+      JSON.stringify({ themeId: 'briefing', format: 'pptx' }),
       'default-theme-name'
     )) as { themeId: string | null };
     expect(named.themeId).toBe(deck.templateId);

@@ -36,7 +36,7 @@ async function readRevision(document: OfficeDocument, version: number): Promise<
     !view.result?.inspect ||
     (document.format && view.format !== document.format)
   ) {
-    throw new Error('版本内容无法核对，请重新载入文档。');
+    throw new Error('保存记录内容无法核对，请重新载入文档。');
   }
   return view;
 }
@@ -81,7 +81,8 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
         if (active) setComparison({ key: requestKey, before, after });
       })
       .catch(() => {
-        if (active) setComparison({ key: requestKey, error: '暂时无法读取这两个版本，请重试。' });
+        if (active)
+          setComparison({ key: requestKey, error: '暂时无法读取这两条保存记录，请重试。' });
       });
     return () => {
       active = false;
@@ -100,7 +101,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
   return (
     <section
       className="office-document-history"
-      aria-label={interfaceCopy('文档版本对比')}
+      aria-label={interfaceCopy('文档保存记录对比')}
       aria-busy={loading}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -111,14 +112,14 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
     >
       <header>
         <div>
-          <strong>{interfaceCopy('版本对比')}</strong>
+          <strong>{interfaceCopy('保存记录对比')}</strong>
           <small>
-            {interfaceCopy('当前 v')}
+            {interfaceCopy('当前保存记录 #')}
             {document.version}
           </small>
         </div>
         <ControlButton htmlType="button" onClick={onClose}>
-          {interfaceCopy('收起版本对比')}
+          {interfaceCopy('收起保存记录对比')}
         </ControlButton>
       </header>
       {hasHistory ? (
@@ -136,7 +137,9 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
                 after > document.version ||
                 before >= after
               ) {
-                setFormError(`请选择 1 到 ${document.version} 之间的两个版本，原版本应更早。`);
+                setFormError(
+                  `请选择 1 到 ${document.version} 之间的两条保存记录，较早记录应更早。`
+                );
                 return;
               }
               setFormError('');
@@ -145,7 +148,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
             }}
           >
             <label>
-              {interfaceCopy('原版本')}
+              {interfaceCopy('较早记录')}
               <TextInput
                 ref={beforeField}
                 type="number"
@@ -159,7 +162,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
             </label>
             <span aria-hidden>→</span>
             <label>
-              {interfaceCopy('对照版本')}
+              {interfaceCopy('较晚记录')}
               <TextInput
                 type="number"
                 min={2}
@@ -173,13 +176,17 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
             <ControlButton htmlType="submit">{interfaceCopy('比较')}</ControlButton>
             {pair.after < document.version ? (
               <ControlButton htmlType="button" onClick={compareLatest}>
-                {interfaceCopy('比较最新两版')}
+                {interfaceCopy('比较最新两次保存')}
               </ControlButton>
             ) : null}
           </form>
           {formError ? <p role="alert">{formError}</p> : null}
           {dirty ? (
-            <p>{interfaceCopy('这里比较已保存的版本；正在编辑的修改仍保留在文档中。')}</p>
+            <p>
+              {interfaceCopy(
+                '这里比较工作稿的自动保存记录，不代表发布新版本；正在编辑的修改仍保留在文档中。'
+              )}
+            </p>
           ) : null}
           {loading ? (
             <p role="status">
@@ -193,15 +200,15 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
             <div role="alert">
               <p>{visible.error}</p>
               <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
-                {interfaceCopy('重试版本对比')}
+                {interfaceCopy('重试保存记录对比')}
               </ControlButton>
             </div>
           ) : null}
           {visible?.before && visible.after ? (
             <div className="office-document-history-content">
               <p>
-                {interfaceCopy('已保存版本 v')}
-                {visible.before.version} → v{visible.after.version}
+                {interfaceCopy('保存记录 #')}
+                {visible.before.version} → #{visible.after.version}
               </p>
               <OfficeProposalChanges
                 before={visible.before.result?.inspect}
@@ -213,7 +220,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
           ) : null}
         </>
       ) : (
-        <p>{interfaceCopy('当前只有一个保存版本。')}</p>
+        <p>{interfaceCopy('当前只有一条保存记录。')}</p>
       )}
     </section>
   );

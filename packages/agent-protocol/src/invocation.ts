@@ -260,6 +260,7 @@ export interface InvocationContext {
   readonly tool: {
     readonly capability: string;
     readonly capabilityVersion: string;
+    readonly application?: import('@keeco/contracts').AppInvocationReference;
     readonly plugin: {
       readonly installationId: string;
       readonly installationControlVersion: number;

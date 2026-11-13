@@ -87,7 +87,7 @@ function SettingsGroup({
       <div className="mobile-settings-card">
         {rows.map(({ href, label, Icon }) => (
           <Link key={href} to={href} state={location.state}>
-            <Icon size={21} aria-hidden />
+            <Icon size={24} aria-hidden />
             <span>{label}</span>
             <ChevronRight size={17} aria-hidden />
           </Link>

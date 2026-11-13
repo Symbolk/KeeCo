@@ -106,7 +106,8 @@ export function loopDecisionEvidence(
   return {
     evidence,
     omittedEvents: relevant.length - evidence.length,
-    repeatedFailureSteps: repeatedToolFailureSteps(session, turn, beforeSeq)
+    repeatedFailureSteps: repeatedToolFailureSteps(session, turn, beforeSeq),
+    unresolvedFailureSteps: unresolvedToolFailureSteps(session, turn, beforeSeq)
   };
 }
 
@@ -149,7 +150,7 @@ export function repeatedToolFailureSteps(
       step.results.set(message.toolCallId, {
         isError: !!message.isError,
         content: message.content,
-        ...(authorizationFailure(event.data.error?.code)
+        ...(authorizationFailure(event.data.error)
           ? { authorizationCode: event.data.error!.code }
           : {})
       });
@@ -188,8 +189,72 @@ export function repeatedToolFailureSteps(
   return count;
 }
 
-function authorizationFailure(code: string | undefined): boolean {
-  return code === 'CAPABILITY_POLICY_DENIED' || code === 'TOOL_APPROVAL_REJECTED';
+/** A successful diagnostic call does not repair a failing action. Bound attempts
+ * per tool operation even when arguments/errors change between attempts. Only
+ * a successful call to that operation or a new user instruction resets it.
+ * This is a recovery budget, not a claim that the task is impossible. */
+export function unresolvedToolFailureSteps(
+  session: Session,
+  turn: number,
+  beforeSeq = Infinity
+): number {
+  const calls = new Map<string, string>();
+  const steps = new Map<number, Map<string, { failed: boolean; succeeded: boolean }>>();
+  for (const event of session
+    .workingEvents()
+    .filter((e) => e.seq < beforeSeq)
+    .slice(-512)) {
+    if (event.type === 'user/message' && event.data.source.kind === 'user') {
+      calls.clear();
+      steps.clear();
+    }
+    if (event.type === 'assistant/message' && event.data.turn === turn) {
+      for (const block of event.data.message.content) {
+        if (block.type !== 'tool-call') continue;
+        let operation = '';
+        try {
+          const args: unknown = JSON.parse(block.arguments);
+          if (
+            args &&
+            typeof args === 'object' &&
+            'operation' in args &&
+            typeof args.operation === 'string'
+          )
+            operation = args.operation;
+        } catch {
+          /* Invalid arguments still consume the tool's recovery budget. */
+        }
+        calls.set(block.id, JSON.stringify([block.name, operation]));
+      }
+    }
+    if (event.type !== 'tool/result' || event.data.turn !== turn) continue;
+    const key = calls.get(event.data.message.toolCallId);
+    if (!key) continue; // Never infer a tool identity from an orphan receipt.
+    const step = steps.get(event.data.step) ?? new Map();
+    const outcome = step.get(key) ?? { failed: false, succeeded: false };
+    if (event.data.message.isError) outcome.failed = true;
+    else outcome.succeeded = true;
+    step.set(key, outcome);
+    steps.set(event.data.step, step);
+  }
+  const counts = new Map<string, number>();
+  for (const [, step] of [...steps].sort(([a], [b]) => a - b)) {
+    for (const [key, outcome] of step) {
+      if (outcome.succeeded) counts.delete(key);
+      else if (outcome.failed) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return Math.max(0, ...counts.values());
+}
+
+function authorizationFailure(error: { name?: string; code: string } | undefined): boolean {
+  // Owner adapters preserve specific denial codes (disabled, scope, identity,
+  // task refusal). They share a trusted error class, not model-facing prose.
+  return (
+    error?.name === 'CapabilityPolicyError' ||
+    error?.code === 'CAPABILITY_POLICY_DENIED' ||
+    error?.code === 'TOOL_APPROVAL_REJECTED'
+  );
 }
 
 /** Replaying a boundary uses its original evidence head. Later user inputs
@@ -254,7 +319,13 @@ export async function decideLoopBoundary(
   if (record.outcome?.status !== 'resolved')
     throw new DecisionBlockedError(record.id, record.outcome?.status ?? 'unresolved');
   const choice = record.outcome.choice;
-  if (choice === 'block') throw new DecisionBlockedError(record.id, 'provider_blocked');
+  if (choice === 'block')
+    throw new DecisionBlockedError(
+      record.id,
+      input.point === AGENT_RECOVERY_DECISION && input.fallback === 'block'
+        ? 'tool_recovery_exhausted'
+        : 'provider_blocked'
+    );
   // The compatibility provider preserves the host's existing retry budget.
   // Additional policies may only narrow that authority, never add a retry candidate.
   if (
@@ -376,15 +447,15 @@ export async function reviewAgentToolFailures(
     `turn:${turn}:step:${step}:tool-failure`
   );
   const repeated = (facts as { repeatedFailureSteps?: number }).repeatedFailureSteps ?? 0;
+  const unresolved = (facts as { unresolvedFailureSteps?: number }).unresolvedFailureSteps ?? 0;
   // A refusal is not a transient execution failure. Let the model explain the
   // actual denial or take an independently authorized action; do not fabricate
   // an automatic recovery decision. Changing query text cannot reset its loop.
   if (
-    results.every(
-      (event) => event.type === 'tool/result' && authorizationFailure(event.data.error?.code)
-    )
+    results.every((event) => event.type === 'tool/result' && authorizationFailure(event.data.error))
   ) {
-    if (repeated >= 3) throw new DecisionBlockedError(null, 'repeated_authorization_denial');
+    if (repeated >= 3 || unresolved >= 6)
+      throw new DecisionBlockedError(null, 'repeated_authorization_denial');
     return;
   }
   const recovery = await decideLoopBoundary(
@@ -397,11 +468,13 @@ export async function reviewAgentToolFailures(
       occurrence: `turn:${turn}:step:${step}:tool-failure`,
       state: facts,
       candidates: ['replan', 'block'],
-      fallback: repeated >= 3 ? 'block' : 'replan'
+      fallback: repeated >= 3 || unresolved >= 6 ? 'block' : 'replan'
     },
     signal
   );
   signal.throwIfAborted();
+  if (recovery.choice === 'block')
+    throw new DecisionBlockedError(recovery.record?.id ?? null, 'tool_recovery_exhausted');
   await applyLoopDecision(ctx, agent.session, recovery.record, recovery.choice);
 }
 

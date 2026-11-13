@@ -1,0 +1,27 @@
+diff --git a/tracer-db/src/adapters/postgres/connection.ts b/tracer-db/src/adapters/postgres/connection.ts
+index 02b44bd..5c37da5 100644
+--- a/tracer-db/src/adapters/postgres/connection.ts
++++ b/tracer-db/src/adapters/postgres/connection.ts
+@@ -33,7 +33,7 @@ export function parsePgUrl(url: string): PgParams {
+     password: decodeURIComponent(u.password || ""),
+     database: u.pathname.replace(/^\//, "") || null,
+     connectTimeoutMs: 8000,
+-    statementTimeoutMs: 0,
++    statementTimeoutMs: 8000,
+   };
+ }
+ 
+diff --git a/tracer-db/src/tasks/ai-view.ts b/tracer-db/src/tasks/ai-view.ts
+index ff2bf47..a3ce881 100644
+--- a/tracer-db/src/tasks/ai-view.ts
++++ b/tracer-db/src/tasks/ai-view.ts
+@@ -34,6 +34,9 @@ export function writeAiView(
+   profile: DataProfile | null,
+   samples: SampleTables | null,
+ ): void {
++  for (const table of schema.schemas) for (const name of [table.schema_name, table.table_name]) {
++    if (!name || name === "." || name === ".." || /[\\/\x00-\x1f]/.test(name)) throw new Error("invalid view path segment");
++  }
+   // 三源索引：profile 列统计按 schema.table.column，样例按 schema.table
+   const statsByCol = new Map<string, Map<string, NonNullable<DataProfile["columns"]>[number]>>();
+   if (profile) {

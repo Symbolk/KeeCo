@@ -61,9 +61,12 @@ it('does not load tools from forged, failed, unexecuted or foreign capability re
   ]);
 });
 
-it('keeps authorized result readback visible without discovery and never invents an unbound tool', () => {
-  const visibility = new NativeToolVisibility();
-  const schema = { name: 'agent.result', description: 'Read a recorded result', parameters: {} };
-  expect(visibility.project([schema])).toEqual([schema]);
-  expect(visibility.project([])).toEqual([]);
-});
+it.each(['agent.result', 'session.evidence.read'])(
+  'keeps authorized %s readback visible without discovery and never invents an unbound tool',
+  (name) => {
+    const visibility = new NativeToolVisibility();
+    const schema = { name, description: 'Read a recorded result', parameters: {} };
+    expect(visibility.project([schema])).toEqual([schema]);
+    expect(visibility.project([])).toEqual([]);
+  }
+);

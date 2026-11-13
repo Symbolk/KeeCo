@@ -32,15 +32,10 @@
   user-select: none;
   flex-shrink: 0;
 }
-.keeco-editor-tab[data-active='true'] {
-  background: transparent;
-  position: relative;
-  z-index: 1;
-}
 .keeco-editor-tab .keeco-editor-tab-select.ant-btn {
   display: flex;
   flex: 1;
-  gap: 7px;
+  gap: var(--keeco-space-2);
   min-width: 0;
   height: 100%;
   border: 0;
@@ -48,14 +43,13 @@
   box-shadow: none;
   background: transparent;
   color: var(--ant-color-text-secondary);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   padding: 0;
 }
 .keeco-editor-tab .keeco-editor-tab-select.ant-btn[aria-selected='true'] {
   color: var(--ant-color-text);
-  font-weight: 600;
 }
-/* Selection uses the shared text-width underline. */
 .keeco-editor-tab[data-active] .keeco-editor-tab-select.ant-btn[role='tab'] {
   border: 0;
   box-shadow: none;
@@ -64,26 +58,20 @@
 .keeco-editor-tab-select > svg {
   flex-shrink: 0;
 }
-.keeco-editor-tab-select > span {
+.keeco-editor-tab-name {
+  min-width: 0;
+  width: 140px;
+  font-size: var(--keeco-font-body);
+}
+.keeco-editor-tab-select > .keeco-editor-tab-label {
   --keeco-tab-decoration: none;
   position: relative;
-  padding-bottom: 8px;
-  margin-bottom: -8px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 html button.keeco-editor-tab-select[role='tab'] {
   text-decoration-line: none;
-}
-/* Keep the complete visible label underlined when the filename is ellipsized. */
-.keeco-editor-tab-select[aria-selected='true'] > span::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 1px;
-  height: 2px;
-  background: var(--ant-color-primary, var(--app-primary, #3264d6));
-  pointer-events: none;
 }
 .keeco-editor-tab-action.ant-btn {
   flex: 0 0 32px;
@@ -99,24 +87,6 @@ html button.keeco-editor-tab-select[role='tab'] {
 }
 .keeco-editor-tab:is(:hover, :focus-within, [data-active='true']) .keeco-editor-tab-close {
   opacity: 1;
-}
-.keeco-editor-tab:hover {
-  background: transparent;
-}
-.keeco-editor-tab[data-active='true']:hover {
-  background: transparent;
-}
-.keeco-editor-tab[data-file-type='word'] .keeco-editor-tab-select > svg {
-  color: #2878d4;
-}
-.keeco-editor-tab[data-file-type='sheet'] .keeco-editor-tab-select > svg {
-  color: #24815b;
-}
-.keeco-editor-tab[data-file-type='slides'] .keeco-editor-tab-select > svg {
-  color: #c96532;
-}
-.keeco-editor-tab[data-file-type='pdf'] .keeco-editor-tab-select > svg {
-  color: #ca4949;
 }
 .keeco-editor-tab-menu .ant-dropdown-menu {
   max-height: min(560px, calc(100dvh - 100px));
@@ -188,36 +158,80 @@ html button.keeco-editor-tab-select[role='tab'] {
   display: none;
 }
 
-/* Management pages use the card variant; document/view tabs keep their underline. */
+/* Card chrome owns its geometry; no page-level tab sizing or underline reset. */
+.keeco-editor-tab-header[data-variant='card'] {
+  --keeco-tab-active-color: var(--keeco-color-text-body);
+  position: relative;
+  align-items: center;
+  padding: var(--keeco-space-1) var(--keeco-space-2) 0;
+  border-bottom: 0;
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-editor-tab-header[data-variant='card']::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-bottom: 1px solid var(--keeco-color-split);
+  pointer-events: none;
+}
 .keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list {
-  gap: var(--keeco-space-2);
+  position: relative;
+  flex: 0 1 auto;
+  container-type: normal;
+  align-items: stretch;
+  gap: var(--keeco-space-1);
 }
 .keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab {
-  min-width: calc(var(--keeco-space-12) + var(--keeco-space-8));
-  height: calc(var(--keeco-space-8) + var(--keeco-space-2));
-  padding-inline: var(--keeco-space-3);
-  border: 1px solid var(--keeco-color-split);
-  border-bottom: 0;
+  flex: 0 0 auto;
+  min-width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-4));
+  max-width: 220px;
+  padding-inline: var(--keeco-space-2) var(--keeco-space-1);
+  border: 1px solid transparent;
   border-radius: var(--keeco-radius-md) var(--keeco-radius-md) 0 0;
-  background: var(--keeco-color-bg-fill);
+  background: transparent;
 }
 .keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab[data-active='true'] {
   background: var(--keeco-color-bg-container);
-  border-color: var(--keeco-color-border);
+  border-color: var(--keeco-color-split);
+  border-bottom-color: var(--keeco-color-bg-container);
 }
-.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-select[role='tab'] {
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-regular);
+.keeco-editor-tab-header[data-variant='card'] > .keeco-editor-tab-action {
+  position: relative;
+  align-self: center;
 }
-.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-select[aria-selected='true'] {
-  color: var(--keeco-color-primary);
+.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-close {
+  flex-basis: var(--keeco-space-6);
+  width: var(--keeco-space-6);
+  min-width: var(--keeco-space-6);
+  height: var(--keeco-space-6);
+  min-height: var(--keeco-space-6);
+  opacity: 0;
+  pointer-events: none;
 }
-.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-select > span {
-  padding-bottom: 0;
-  margin-bottom: 0;
+.keeco-editor-tab-header[data-variant='card']
+  .keeco-editor-tab:is([data-active='true'], [data-dirty='true'], :focus-within)
+  .keeco-editor-tab-close {
+  opacity: 1;
+  pointer-events: auto;
 }
-.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-select > span::after {
-  content: none;
+@media (hover: hover) {
+  .keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab:not([data-active='true']):hover {
+    background: var(--ant-color-fill-secondary);
+  }
+  .keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab:hover .keeco-editor-tab-close {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-close {
+    flex-basis: var(--keeco-space-8);
+    width: var(--keeco-space-8);
+    min-width: var(--keeco-space-8);
+    height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+    min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+    pointer-events: auto;
+  }
 }
 
 /* Management navigation follows the same text-width selection rule as view tabs. */
@@ -242,13 +256,21 @@ html button.keeco-editor-tab-select[role='tab'] {
 .keeco-editor-tab-header[data-variant='management'] .keeco-editor-tab-select[aria-selected='true'] {
   color: var(--keeco-color-primary);
 }
-.keeco-editor-tab-header[data-variant='management'] .keeco-editor-tab-select > span {
+.keeco-editor-tab-header[data-variant='management']
+  .keeco-editor-tab-select
+  > .keeco-editor-tab-label {
   padding-bottom: 2px;
   margin-bottom: -2px;
 }
-.keeco-editor-tab-header[data-variant='management'] .keeco-editor-tab-select > span::after {
-  bottom: 0;
+.keeco-editor-tab-header[data-variant='management']
+  .keeco-editor-tab-select[aria-selected='true']
+  > .keeco-editor-tab-label::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
   background: var(--keeco-color-primary);
+  pointer-events: none;
 }
 .keeco-editor-tab-header[data-variant='management'] .keeco-editor-tab-close {
   flex-basis: var(--keeco-space-6);

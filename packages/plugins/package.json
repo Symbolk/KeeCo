@@ -168,6 +168,11 @@
       "browser": "./src/builtin/office/client/OfficePreview.tsx",
       "import": "./src/builtin/office/client/OfficePreview.tsx"
     },
+    "./builtin/office/client/OfficeReferenceSettings": {
+      "types": "./src/builtin/office/client/OfficeReferenceSettings.tsx",
+      "browser": "./src/builtin/office/client/OfficeReferenceSettings.tsx",
+      "import": "./src/builtin/office/client/OfficeReferenceSettings.tsx"
+    },
     "./builtin/office/client/openOfficeDocument": {
       "types": "./src/builtin/office/client/openOfficeDocument.ts",
       "browser": "./src/builtin/office/client/openOfficeDocument.ts",
@@ -563,6 +568,11 @@
       "browser": "./src/builtin/knowledge/client/KnowledgeBaseDetail.tsx",
       "import": "./src/builtin/knowledge/client/KnowledgeBaseDetail.tsx"
     },
+    "./builtin/knowledge/client/KnowledgeBaseFormModal": {
+      "types": "./src/builtin/knowledge/client/KnowledgeBaseFormModal.tsx",
+      "browser": "./src/builtin/knowledge/client/KnowledgeBaseFormModal.tsx",
+      "import": "./src/builtin/knowledge/client/KnowledgeBaseFormModal.tsx"
+    },
     "./builtin/personal-todos/client": {
       "types": "./src/builtin/personal-todos/client/index.ts",
       "browser": "./src/builtin/personal-todos/client/index.ts",
@@ -842,6 +852,21 @@
       "types": "./src/builtin/memory/client/api/scopedMemory.ts",
       "browser": "./src/builtin/memory/client/api/scopedMemory.ts",
       "import": "./src/builtin/memory/client/api/scopedMemory.ts"
+    },
+    "./builtin/memory/client/sections": {
+      "types": "./src/builtin/memory/client/sections.tsx",
+      "browser": "./src/builtin/memory/client/sections.tsx",
+      "import": "./src/builtin/memory/client/sections.tsx"
+    },
+    "./builtin/memory/client/MemoryDocument": {
+      "types": "./src/builtin/memory/client/MemoryDocument.tsx",
+      "browser": "./src/builtin/memory/client/MemoryDocument.tsx",
+      "import": "./src/builtin/memory/client/MemoryDocument.tsx"
+    },
+    "./builtin/memory/client/MemoryRecallPreview": {
+      "types": "./src/builtin/memory/client/MemoryRecallPreview.tsx",
+      "browser": "./src/builtin/memory/client/MemoryRecallPreview.tsx",
+      "import": "./src/builtin/memory/client/MemoryRecallPreview.tsx"
     },
     "./builtin/personal-todos/client/api/personalTodoLinks": {
       "types": "./src/builtin/personal-todos/client/api/personalTodoLinks.ts",

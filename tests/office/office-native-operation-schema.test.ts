@@ -22,6 +22,91 @@ const outline = {
 };
 const tool = (name: string) => tools.find((t) => t.id === `office.${name}`)!;
 
+it('rejects a mistyped digest as an argument error before authorization or concurrency checks', () => {
+  const args = {
+    documentId: 'document',
+    baseVersion: 4,
+    baseDigest: 'a'.repeat(63),
+    commands: [{ type: 'setTextBody', blockId: 'p1', text: '保存内容' }]
+  };
+  expect(tool('transact').schema.safeParse({ arguments: args }).success).toBe(false);
+  expect(() => parseInvocation('transact', JSON.stringify(args))).toThrow('received 63');
+  expect(
+    tool('transact').schema.safeParse({ arguments: { ...args, baseDigest: 'a'.repeat(64) } })
+      .success
+  ).toBe(true);
+});
+
+it('publishes and validates the same command discriminator for theme previews and writes', () => {
+  const base = { documentId: 'document', baseVersion: 5, baseDigest: 'a'.repeat(64) };
+  const commands = [{ type: 'rearrangeTheme', theme: 'civic', variant: 'government' }];
+  for (const operation of ['render', 'transact'] as const) {
+    const args = { ...base, ...(operation === 'render' ? { slideId: 'slide' } : {}), commands };
+    expect(tool(operation).schema.safeParse({ arguments: args }).success).toBe(true);
+    expect(() => parseInvocation(operation, JSON.stringify(args))).not.toThrow();
+    const schema = officeOperationArgumentSchema(operation, {
+      documentId: { type: 'string' },
+      targetVersion: { type: 'integer' },
+      baseVersion: { type: 'integer' },
+      baseDigest: { type: 'string' },
+      title: { type: 'string' },
+      format: { type: 'string' }
+    });
+    const property = (schema.properties as Record<string, { items: { required: string[] } }>)
+      .commands!;
+    expect(property.items.required).toEqual(['type']);
+    const wrong = { ...args, commands: [{ command: 'rearrangeTheme', theme: 'civic' }] };
+    expect(tool(operation).schema.safeParse({ arguments: wrong }).success).toBe(false);
+    expect(() => parseInvocation(operation, JSON.stringify(wrong))).toThrow('commands[0].type');
+  }
+  expect(
+    tool('render').schema.safeParse({
+      arguments: {
+        ...base,
+        slideId: 'slide',
+        commands: [{ type: 'deleteSlide', slideId: 'slide' }]
+      }
+    }).success
+  ).toBe(false);
+});
+
+it('exposes explicit multi-frame text mapping through the native generatepage contract', () => {
+  const arguments_ = {
+    documentId: 'document',
+    generationId: 'generation',
+    pageIndex: 1,
+    plan: {
+      slides: [
+        {
+          title: '目录',
+          textBodies: [
+            { elementId: 'body-one', paragraphs: ['01 当前进度', '02 数据'] },
+            { elementId: 'body-two', paragraphs: ['03 下一步'] }
+          ]
+        }
+      ]
+    }
+  };
+  expect(tool('generatepage').schema.safeParse({ arguments: arguments_ }).success).toBe(true);
+  expect(() => parseInvocation('generatepage', JSON.stringify(arguments_))).not.toThrow();
+  expect(
+    tool('generatepage').schema.safeParse({
+      arguments: {
+        ...arguments_,
+        plan: { slides: [{ textBodies: [{ elementId: 'body-one', paragraphs: [1] }] }] }
+      }
+    }).success
+  ).toBe(false);
+});
+
+it('offers theme-cover previews before a document exists through the native render tool', () => {
+  for (const arguments_ of [{ theme: 'briefing', title: '季度汇报' }, { documentId: 'document' }]) {
+    expect(tool('render').schema.safeParse({ arguments: arguments_ }).success).toBe(true);
+    expect(() => parseInvocation('render', JSON.stringify(arguments_))).not.toThrow();
+  }
+  expect(tool('render').schema.safeParse({ arguments: { title: '缺少目标' } }).success).toBe(false);
+});
+
 it('native schemas admit more than 30 pages, page 31 and titles beyond 64 characters', () => {
   const title =
     'Resource-aware presentation generation preserves complete titles beyond sixty-four characters';
@@ -97,6 +182,13 @@ it('all native operations publish closed operation-specific controls and preserv
     arguments: { documentId: id }
   });
   expect(tool('capabilities').schema.safeParse({ arguments: {} }).success).toBe(true);
+  expect(tool('capabilities').schema.safeParse({ arguments: { format: 'docx' } }).success).toBe(
+    true
+  );
+  expect(tool('create').schema.safeParse({ arguments: { title: 'Report' } }).success).toBe(false);
+  expect(
+    tool('create').schema.safeParse({ arguments: { title: 'Report', format: 'docx' } }).success
+  ).toBe(true);
   expect(tool('capabilities').schema.safeParse({ arguments: { documentId: id } }).success).toBe(
     false
   );
@@ -157,12 +249,13 @@ it('publishes the formal deck plan and rejects the failed slides-as-outline shap
   ).toBe(false);
 });
 
-it('generatepage inherits title and addressing from the saved outline without redundant required fields', () => {
+it('generatepage requires stable task and page addressing while inheriting title from the outline', () => {
   expect(
     tool('generatepage').schema.safeParse({
       arguments: {
         documentId: 'document',
         pageIndex: 2,
+        generationId: 'generation',
         plan: { slides: [{ bullets: ['目录内容'] }] }
       }
     }).success
@@ -178,3 +271,48 @@ it('generatepage inherits title and addressing from the saved outline without re
     }).success
   ).toBe(false);
 });
+
+it('rejects implicit next-page addressing and per-slide theme before dispatch', () => {
+  const valid = {
+    documentId: 'document',
+    generationId: 'generation',
+    pageIndex: 1,
+    plan: { slides: [{ bullets: ['Content'] }] }
+  };
+  expect(tool('generatepage').schema.safeParse({ arguments: valid }).success).toBe(true);
+  for (const field of ['generationId', 'pageIndex']) {
+    const invalid: Record<string, unknown> = { ...valid };
+    delete invalid[field];
+    expect(tool('generatepage').schema.safeParse({ arguments: invalid }).success).toBe(false);
+  }
+  expect(
+    tool('generatepage').schema.safeParse({
+      arguments: { ...valid, plan: { slides: [{ theme: 'tech' }] } }
+    }).success
+  ).toBe(false);
+});
+
+it('refuses a catalog key in create.theme instead of silently generating an unthemed document', () => {
+  for (const format of ['docx', 'xlsx', 'pptx']) {
+    const invalid = {
+      format,
+      title: 'Theme contract',
+      theme: `builtin.office.theme.briefing.${format}`
+    };
+    expect(() => parseInvocation('create', JSON.stringify(invalid))).toThrow('short theme id');
+    expect(tool('create').schema.safeParse({ arguments: invalid }).success).toBe(false);
+    expect(() =>
+      parseInvocation('create', JSON.stringify({ ...invalid, theme: 'briefing' }))
+    ).not.toThrow();
+  }
+});
+
+it.each(['briefing', 'launch', 'defense', 'civic', 'studio', 'plain'])(
+  'keeps native outline theme %s consistent with the parser',
+  (theme) => {
+    const args = { documentId: 'document', outline: { ...outline, theme } };
+    expect(tool('startgeneration').schema.safeParse({ arguments: args }).success).toBe(true);
+    expect(tool('updateoutline').schema.safeParse({ arguments: args }).success).toBe(true);
+    expect(() => parseInvocation('startgeneration', JSON.stringify(args))).not.toThrow();
+  }
+);

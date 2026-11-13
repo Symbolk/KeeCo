@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 /**
  * Isolated acceptance for Highlights (重点) — docs/plans/2026-10-11-highlights-design.md.
  *
@@ -34,7 +35,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const config = await loadConfig('.local/test-database.yaml');
     const schema = 'highlights_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-highlights-'));
-    const database = { ...config.database!, schema };
+    const database = boundedTestDatabase(config.database!, schema);
     let organizationId = newEntityId();
     // Same logical execution authority as the app's pool: the agent_runs
     // admission trigger rejects rows whose session belongs to another scope.

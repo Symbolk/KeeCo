@@ -101,3 +101,12 @@
   background: var(--ant-color-bg-container-disabled);
   border-color: var(--ant-color-border);
 }
+
+.keeco-range-input {
+  min-height: 44px;
+  accent-color: var(--keeco-color-primary);
+}
+.keeco-range-input:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}

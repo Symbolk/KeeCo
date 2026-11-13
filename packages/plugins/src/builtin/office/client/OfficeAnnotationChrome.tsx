@@ -53,7 +53,7 @@ export type OfficeCollaborationProps = {
     annotations?: OfficeModificationAnnotation[]
   ) => void;
   focus?: Partial<OfficeSelection>;
-  focusRequest?: { id: string; selection: OfficeSelection };
+  focusRequest?: { id: string; selection: OfficeSelection; preview?: boolean };
 };
 
 export function OfficeAnnotationChrome({

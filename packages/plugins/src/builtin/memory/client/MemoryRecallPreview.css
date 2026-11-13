@@ -1,0 +1,44 @@
+.memory-recall-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+}
+.memory-recall-controls {
+  display: flex;
+  gap: var(--keeco-space-2);
+  align-items: center;
+}
+.memory-recall-controls > input {
+  flex: 1;
+  min-width: 0;
+}
+.memory-recall-controls > button {
+  flex: none;
+}
+.memory-recall-hint {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.memory-recall-result {
+  margin-top: var(--keeco-space-6);
+  padding-top: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.memory-recall-result h2 {
+  margin: 0;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.memory-recall-result > p {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  margin-block: var(--keeco-space-1) var(--keeco-space-3);
+}
+.memory-recall-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}

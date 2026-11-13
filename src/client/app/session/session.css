@@ -49,6 +49,24 @@
   flex: 1;
   min-height: 0;
 }
+/* Supporting conversation labels follow the project label scale. */
+.sess-history-content
+  :is(
+    .sess-history-group h2,
+    .sess-history-line > small,
+    .sess-history-entry > small,
+    .sess-project-subheading,
+    .sess-project-empty,
+    .sess-muted
+  ) {
+  font-size: var(--keeco-font-body);
+}
+@media (min-width: 768px) and (pointer: fine) {
+  .sess-history-content .keeco-sidebar-link--entry {
+    min-height: 36px;
+    padding: var(--keeco-space-1) var(--keeco-space-2);
+  }
+}
 .sess-history-tools {
   display: flex;
   align-items: center;
@@ -62,13 +80,11 @@
   min-width: 0;
   align-items: center;
   gap: 8px;
-  min-height: 34px;
   margin: 0 2px;
   text-decoration: none;
 }
 .sess-new-session > svg {
   flex-shrink: 0;
-  color: var(--sess-accent);
 }
 .sess-companion-session {
   flex: 0 0 auto;
@@ -98,9 +114,9 @@
   padding: 4px 0 18px;
 }
 .sess-history-group h2 {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
-  font-weight: 400;
+  font-weight: var(--keeco-weight-regular);
   margin: 13px 8px 5px;
 }
 .sess-history-group ul {
@@ -121,7 +137,7 @@
   opacity: 0.55;
 }
 .sess-history-entry > small {
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
 }
 .sess-main {
@@ -153,19 +169,12 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
   margin: 0;
   animation: sess-title-in 260ms ease-out both;
 }
 
-.sess-title-placeholder {
-  display: inline-block;
-  width: 8em;
-  max-width: 100%;
-  height: 1em;
-  background: var(--ant-color-fill-tertiary, rgba(128, 128, 128, 0.12));
-}
 @keyframes sess-title-in {
   from {
     opacity: 0;
@@ -180,8 +189,6 @@
 .sess-contribution-action {
   gap: 10px;
 }
-@media (max-width: 950px) {
-}
 .sess-header-actions {
   display: flex;
   align-items: center;
@@ -194,7 +201,7 @@
   gap: 5px;
   white-space: nowrap;
   color: var(--sess-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-workspace {
   flex: 1;
@@ -238,15 +245,15 @@
   top: 6px;
   inset-inline: 0;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-empty {
   padding: clamp(36px, 8vh, 96px) 0 32px;
   color: var(--sess-muted);
 }
 .sess-empty h2 {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-regular);
   color: var(--sess-text);
   margin: 0 0 8px;
 }
@@ -271,7 +278,7 @@
   color: #806328;
   background: #fff9ed;
   border-bottom: 1px solid #f2e5c8;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-composer-context {
   width: min(100%, calc(var(--sess-column) + 2 * var(--sess-timeline-inset, 0px)));
@@ -325,8 +332,8 @@
 .sess-start-greeting h2 {
   margin: 0;
   color: var(--sess-text);
-  font-size: clamp(22px, 3cqi, 26px);
-  font-weight: 600;
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-medium);
   line-height: 1.35;
   letter-spacing: -0.02em;
 }
@@ -360,14 +367,14 @@
 }
 .sess-start-scenario strong {
   display: block;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-start-scenario small {
   display: block;
   margin-top: 4px;
   color: var(--sess-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   line-height: 1.6;
 }
 .sess-start-icon {
@@ -409,8 +416,8 @@
   border-radius: 8px;
   background: var(--sess-subtle);
   color: var(--sess-accent);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-reference-chip > span {
   min-width: 0;
@@ -449,7 +456,7 @@
   align-items: center;
   gap: 6px;
   color: var(--sess-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   padding-top: 8px;
 }
 .sess-side {
@@ -472,8 +479,8 @@
 }
 .sess-side-head h2 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-side-content {
   min-height: 0;
@@ -482,8 +489,8 @@
   padding: 18px 16px;
 }
 .sess-side h3 {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   margin: 0 0 12px;
 }
 .sess-side section > h3:first-child {
@@ -492,7 +499,7 @@
 .sess-muted {
   margin: 10px 8px;
   color: var(--sess-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-message {
   display: flex;
@@ -503,7 +510,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
 }
 .sess-message-bubble,
@@ -528,8 +535,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   line-height: 1.6;
 }
 .sess-failure-heading > svg {
@@ -539,7 +546,7 @@
 .sess-failure-description,
 .sess-failure-hint {
   margin: 7px 0 0 24px;
-  font-size: 14px;
+  font-size: var(--keeco-font-body);
   line-height: 1.75;
   color: var(--sess-muted);
   overflow-wrap: anywhere;
@@ -652,7 +659,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 7px 12px;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
   background: var(--sess-subtle);
   border-bottom: 1px solid var(--sess-border);
@@ -714,7 +721,7 @@
   border: 1px solid var(--sess-border);
   border-radius: 9px;
   background: var(--sess-subtle);
-  font-size: 14px;
+  font-size: var(--keeco-font-body);
 }
 .sess-activity-head {
   display: flex;
@@ -726,7 +733,7 @@
 }
 .sess-notice,
 .sess-notice-item {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   line-height: 1.6;
   margin: 6px 0;
   color: var(--sess-muted);
@@ -924,7 +931,7 @@
   gap: 12px;
   margin: 16px 0;
   color: var(--sess-accent);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-fork-origin::before,
 .sess-fork-origin::after {
@@ -973,14 +980,14 @@
   margin: 0;
   padding: 0 6px 2px;
   color: var(--sess-text);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-input-queue h3 small {
   margin-left: auto;
   color: var(--sess-muted);
-  font-size: 11px;
-  font-weight: 400;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-input-queue ol {
   display: grid;
@@ -995,7 +1002,7 @@
   gap: 8px;
   padding: 6px 6px 6px 8px;
   border-radius: 9px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   flex-wrap: wrap;
   transition: background-color 0.15s ease;
 }
@@ -1015,7 +1022,7 @@
   background: var(--sess-surface);
   border: 1px solid var(--sess-border);
   color: var(--sess-muted);
-  font-size: 10px;
+  font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
 }
 .sess-queue-body {
@@ -1038,7 +1045,7 @@
   align-items: center;
   gap: 3px;
   color: var(--sess-muted);
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-queue-actions {
   display: flex;
@@ -1101,7 +1108,7 @@
   gap: 2px;
   margin: -2px -6px 0 auto;
   color: var(--sess-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
 }
 .sess-dock-pager span {
@@ -1117,10 +1124,6 @@
   background: transparent;
   color: var(--sess-accent);
 }
-.sess-dock-page[data-kind='question'] .sess-dock-icon {
-  background: var(--keeco-color-warning-soft);
-  color: var(--keeco-color-warning-on-soft);
-}
 .sess-dock-title {
   display: flex;
   flex: 1;
@@ -1132,7 +1135,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
 }
 .sess-dock-mode {
@@ -1141,28 +1144,26 @@
   border-radius: 999px;
   background: var(--sess-subtle);
   color: var(--sess-muted);
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
   line-height: 18px;
 }
 .sess-dock-title strong {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   color: var(--sess-text);
   overflow-wrap: anywhere;
 }
 .sess-dock-target {
-  font-weight: 500;
+  font-weight: var(--keeco-weight-regular);
   color: var(--sess-text);
 }
 .sess-dock-reason,
 .sess-dock-changes,
-.sess-dock-error,
-.sess-dock-options,
-.sess-dock-reply {
+.sess-dock-error {
   margin: 12px 0 0;
 }
 .sess-dock-reason {
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   line-height: 1.6;
   color: var(--sess-muted);
 }
@@ -1174,7 +1175,7 @@
   border-radius: 10px;
   background: var(--sess-subtle);
   color: var(--sess-text);
-  font-size: 12.5px;
+  font-size: var(--keeco-font-caption);
   line-height: 1.55;
 }
 .sess-dock-changes li {
@@ -1200,7 +1201,7 @@
   display: none;
 }
 .sess-dock-error {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: #b4372f;
 }
 .sess-dock-actions {
@@ -1219,27 +1220,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.sess-dock-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.sess-dock-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-.sess-dock-option-index {
-  flex: none;
-  color: var(--sess-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.sess-dock-reply {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 @keyframes sess-dock-in {
   from {
@@ -1281,7 +1261,7 @@
 .sess-participant-self,
 .sess-participant-none,
 .sess-item-flag {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
   margin: 6px 0;
 }
@@ -1298,7 +1278,7 @@
   align-items: center;
   gap: 8px;
   min-height: 22px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
 }
 .sess-turn-mark {
   display: block;
@@ -1309,7 +1289,7 @@
   object-fit: contain;
 }
 .sess-turn-name {
-  font-weight: 600;
+  font-weight: var(--keeco-weight-regular);
   color: var(--sess-text);
 }
 .sess-turn-files {
@@ -1320,30 +1300,27 @@
 
 /* Plan: a quiet checklist inside the turn. */
 .sess-plan {
-  padding: 12px 14px 10px;
-  border: 1px solid var(--sess-border);
-  border-radius: 10px;
-  background: var(--sess-surface);
+  padding: var(--keeco-space-2) 0;
 }
 .sess-plan-head {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   color: var(--sess-muted);
 }
 .sess-plan-head strong {
   color: var(--sess-text);
-  font-weight: 600;
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-plan-progress {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
 }
 .sess-plan-objective {
   margin: 8px 0 0;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   color: var(--sess-text);
 }
 .sess-plan-steps {
@@ -1352,7 +1329,7 @@
   padding: 0;
   display: grid;
   gap: 2px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
 }
 .sess-plan-steps li {
   display: flex;
@@ -1391,7 +1368,7 @@
   background: var(--sess-accent);
 }
 .sess-plan-steps li[data-status='in_progress'] .sess-plan-text {
-  font-weight: 500;
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-plan-steps li,
 .sess-plan-mark {
@@ -1415,10 +1392,7 @@
   transform-origin: left center;
   transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.sess-plan[data-live] {
-  border-color: var(--sess-border);
-  box-shadow: 0 1px 8px #0000000d;
-}
+
 .sess-plan[data-live] li[data-status='in_progress'] .sess-plan-mark {
   border-color: transparent;
   background: transparent;
@@ -1440,7 +1414,7 @@
   gap: 8px;
   min-width: 0;
   min-height: 24px;
-  font-size: 14px;
+  font-size: var(--keeco-font-body);
   color: #898b8e;
 }
 .sess-draft-head > svg {
@@ -1458,7 +1432,7 @@
 .sess-draft-meta {
   flex-shrink: 0;
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
   color: var(--sess-muted);
 }
@@ -1519,7 +1493,7 @@
   gap: 9px;
   min-width: 0;
   min-height: 24px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   color: var(--sess-muted);
   animation: sess-rise 220ms ease-out;
 }
@@ -1562,7 +1536,7 @@
 }
 .sess-live-label {
   flex-shrink: 0;
-  font-weight: 500;
+  font-weight: var(--keeco-weight-regular);
   color: transparent;
   background: linear-gradient(
       90deg,
@@ -1589,7 +1563,7 @@
 .sess-live-model,
 .sess-live-tokens {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
 }
 .sess-live-model {
@@ -1721,11 +1695,11 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-file-meta {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
 }
 .sess-file-chevron {
@@ -1794,13 +1768,13 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-attachment-title-text small {
   color: #737981;
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-attachment-download {
   display: inline-flex;
@@ -1850,13 +1824,13 @@
   margin: 0;
   padding: 40px 16px;
   color: #737981;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   text-align: center;
 }
 .sess-attachment-error {
   margin: 10px 0 0;
   color: #a13d43;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 
 /* Artifact panel: list, then a preview that fills the panel. */
@@ -1902,11 +1876,11 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-artifact-row-meta {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
 }
 .sess-artifact-row-chevron {
@@ -1938,8 +1912,8 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   line-height: 1.45;
 }
 .sess-artifact-actions {
@@ -1950,7 +1924,7 @@
 }
 .sess-artifact-inline-error {
   margin: 12px 12px 0;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: #a13d43;
 }
 .sess-artifact-stage {
@@ -1975,7 +1949,7 @@
   padding: 7px 12px;
   background: #fdf3f3;
   color: #9a3b41;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-artifact-frame iframe {
   flex: 1;
@@ -2022,7 +1996,7 @@
   min-height: 0;
   padding: 20px 24px;
   overflow: auto;
-  font-size: 14px;
+  font-size: var(--keeco-font-body);
   line-height: 1.75;
 }
 .sess-artifact-office {
@@ -2045,7 +2019,7 @@
   margin: 0;
   padding: 32px 24px;
   color: var(--sess-muted);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   text-align: center;
 }
 .sess-artifact-placeholder[data-tone='error'] {
@@ -2061,8 +2035,8 @@
   max-width: 100%;
   overflow-wrap: anywhere;
   color: var(--sess-text);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-artifact-primary {
   margin-top: 8px;
@@ -2071,7 +2045,7 @@
   border-radius: 8px;
   background: var(--sess-accent);
   color: var(--keeco-color-on-primary);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   cursor: pointer;
 }
 .sess-artifact-primary:hover {
@@ -2096,7 +2070,7 @@
 }
 .sess-branch-list h4 {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
 }
 .sess-branch-list ul {
   list-style: none;
@@ -2143,7 +2117,7 @@
 .sess-surface-table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-surface-table th,
 .sess-surface-table td {
@@ -2166,7 +2140,7 @@
   flex-wrap: wrap;
 }
 .sess-surface-unknown {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2219,9 +2193,7 @@
   }
   .sess-dock-reason,
   .sess-dock-changes,
-  .sess-dock-error,
-  .sess-dock-options,
-  .sess-dock-reply {
+  .sess-dock-error {
     margin-left: 0;
   }
 }
@@ -2244,7 +2216,7 @@
 }
 .sess-surface-status {
   color: var(--sess-muted);
-  font-size: 14px;
+  font-size: var(--keeco-font-body);
   margin: 8px 0 0;
 }
 
@@ -2261,7 +2233,7 @@
 }
 .sess-document-sync {
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 
 /* Compact presentation of the SAME session history: the shared Drawer owns
@@ -2294,7 +2266,7 @@
 .sess-document-references {
   width: 100%;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-document-reference-summary {
   display: flex;
@@ -2302,23 +2274,25 @@
   justify-content: space-between;
   gap: 8px;
   color: var(--sess-muted);
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
   padding: 0 2px 6px;
 }
 .sess-document-reference-rows {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
   max-height: 200px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 .sess-document-reference-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
   min-width: 0;
-  border-radius: 6px;
-  padding: 3px 0;
+  max-width: 100%;
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
 }
 .sess-document-reference-row.is-active {
   background: color-mix(in srgb, var(--app-primary, #3264d6) 4%, transparent);
@@ -2344,7 +2318,7 @@
   color: #b65f67;
 }
 .sess-document-reference-idea {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   padding: 3px 0;
   color: var(--sess-text);
@@ -2361,24 +2335,11 @@
   white-space: nowrap;
   color: var(--sess-muted);
 }
-.sess-document-reference-row .sess-document-reference-mode {
-  flex: 0 0 auto;
-  min-height: 24px;
-  height: 24px;
-  gap: 2px;
-}
-.sess-document-reference-row .sess-document-reference-remove {
-  flex: 0 0 24px;
-  min-height: 24px;
-  width: 24px;
-  height: 24px;
-}
-.sess-document-source-preview,
-.sess-document-reference-options {
+.sess-document-source-preview {
   display: grid;
-  gap: 8px;
+  gap: var(--keeco-space-2);
   max-width: min(300px, calc(100vw - 48px));
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   overflow-wrap: anywhere;
 }
 .sess-document-source-preview strong {
@@ -2386,27 +2347,10 @@
   align-items: center;
   gap: 6px;
 }
-.sess-document-reference-options small {
-  color: var(--app-muted, #697386);
-  font-size: 11px;
-}
-.sess-document-reference-options label {
-  display: grid;
-  gap: 6px;
-}
-.sess-document-reference-options select {
-  min-height: 32px;
-}
-.sess-document-reference-options > button {
-  justify-self: start;
-}
+
 .sess-composer-wrap > .office-conversation-review {
   margin: 8px 16px;
   flex-wrap: wrap;
-}
-
-.sess-dock-option[aria-pressed='true'] {
-  text-underline-offset: 6px;
 }
 
 .keeco-agent-draft-brief {
@@ -2440,12 +2384,12 @@
   margin: 0;
   padding: 4px 24px 10px;
   color: var(--sess-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
 }
 /* History entries were styled for anchors; the debug rail uses buttons. */
 .sess-history-empty {
   margin: 12px 8px;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
 }
 
@@ -2513,8 +2457,8 @@
 }
 .sess-changes-card > header h2 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-changes-working-file,
 .sess-changes-files {
@@ -2526,7 +2470,7 @@
 .sess-changes-files > p,
 .sess-changes-card > .sess-muted {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
 }
 .sess-changes-card .sess-file-card {
@@ -2550,8 +2494,8 @@
   --a2ui-textfield-padding: 10px;
   --a2ui-textfield-border: 1px solid var(--sess-border);
   --a2ui-textfield-border-radius: 6px;
-  --a2ui-textfield-label-font-weight: 400;
-  --a2ui-textfield-label-font-size: 12px;
+  --a2ui-textfield-label-font-weight: var(--keeco-weight-regular);
+  --a2ui-textfield-label-font-size: var(--keeco-font-caption);
 }
 .sess-surface:is([data-renderer='companion.prompt'], [data-renderer='genui:user.prompt@1.0.0'])
   [inert] {
@@ -2618,53 +2562,13 @@
 }
 .sess-document-reference-group-note small {
   color: var(--ant-color-text-secondary, #71717a);
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
 }
 .sess-document-reference-group-note p {
   margin: 3px 0 0;
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .sess-header[data-mobile-detail] {
-    min-height: 60px;
-    gap: 4px;
-    padding: max(8px, env(safe-area-inset-top, 0px)) 8px 8px;
-  }
-  .sess-header[data-mobile-detail] .sess-header-main {
-    gap: 4px;
-    flex-wrap: wrap;
-  }
-  .sess-header[data-mobile-detail] .sess-header-main .sess-status {
-    display: inline-flex;
-    flex-basis: 100%;
-  }
-  .sess-header[data-mobile-detail] .sess-header-actions {
-    gap: 0;
-  }
-  .sess-header[data-mobile-detail] .sess-icon-button {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .sess-header[data-mobile-detail] .sess-project-breadcrumb {
-    flex-wrap: wrap;
-    gap: 0 4px;
-  }
-  .sess-header[data-mobile-detail] .sess-project-breadcrumb-link {
-    order: 1;
-    max-width: 100%;
-    font-size: 12px;
-    color: var(--sess-muted, var(--app-muted));
-  }
-  .sess-header[data-mobile-detail] .sess-project-session-trigger {
-    flex: 1 1 100%;
-    justify-content: flex-start;
-  }
-  .sess-header[data-mobile-detail] .sess-project-breadcrumb-separator {
-    display: none;
-  }
 }
 
 /* The assistant entry is a presentation of the same session, with one current exchange. */
@@ -2697,7 +2601,7 @@
 .sess-memory-event {
   color: var(--ant-color-text-secondary);
   margin: 8px 0;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   min-width: 0;
 }
 .sess-memory-event > summary {
@@ -2711,4 +2615,17 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--ant-color-text);
+}
+
+.sess-list-activity {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  color: var(--keeco-color-primary);
+}
+.sess-list-activity[data-state='waiting'] {
+  color: var(--keeco-color-warning);
+}
+.sess-list-activity[data-state='queued'] {
+  color: var(--keeco-color-text-secondary);
 }

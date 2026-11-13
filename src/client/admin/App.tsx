@@ -219,7 +219,7 @@ export default function AdminApp() {
         : createThemePackageCssVars(
             themePackageId,
             resolvedThemeMode,
-            themePackageId === defaultThemePackageId ? branding.themeColor : undefined
+            themePackageId === 'default' ? branding.themeColor : undefined
           ),
     [branding.themeColor, resolvedThemeMode, themePackageId, customThemeColor]
   );
@@ -253,7 +253,7 @@ export default function AdminApp() {
       themePackageId === 'custom'
         ? customThemePalette(customThemeColor, resolvedThemeMode)
         : themePackagePalette(themePackageId, resolvedThemeMode);
-    if (themePackageId !== defaultThemePackageId) return palette;
+    if (themePackageId !== 'default') return palette;
     const primary = resolveBrandAccent(branding.themeColor, palette.primary);
     return primary === palette.primary ? palette : { ...palette, primary, info: primary };
   }, [branding.themeColor, customThemeColor, resolvedThemeMode, themePackageId]);

@@ -1,3 +1,4 @@
+import { installationPredicates } from './helpers/local-application-permissions.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -179,6 +180,7 @@ it('persists a builtin application declaration only for the original live prepar
       },
       { ownerId: owner.ownerId, itemId: row.item.id }
     );
+    declarations.bindInstallationPredicates(installationPredicates(apps.installations));
     const args = { from: '2026-12-01T00:00:00+08:00', until: '2026-12-02T00:00:00+08:00' };
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),

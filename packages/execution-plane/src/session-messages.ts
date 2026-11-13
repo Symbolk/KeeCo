@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import {
   readNativeFinalization,
   type CallRecord,
+  type RunRecord,
   type SessionModelDelta
 } from '@keeco/agent-runtime';
 import type { SessionPreviewFrame } from '@keeco/contracts';
@@ -183,6 +184,26 @@ export class SessionModelMessages {
     >,
     private readonly store: SessionStore
   ) {}
+
+  /** Explicit recovery cannot replay tools whose external effect is unknown. */
+  async recoverableEffects(runId: string): Promise<boolean> {
+    const [native, legacy] = await Promise.all([
+      this.ledger.loadCorrelations(runId),
+      this.evidence.loadLegacyCalls(runId)
+    ]);
+    return (
+      native.every(
+        (call) =>
+          call.kind !== 'tool' ||
+          (call.dispatchState === 'completed' &&
+            !!call.receipt &&
+            call.receipt.outcome !== 'external-unknown')
+      ) &&
+      legacy.every(
+        (call) => call.kind !== 'tool' || ['succeeded', 'failed', 'canceled'].includes(call.status)
+      )
+    );
+  }
 
   /** The lifetime is one context build. Fresh builds observe new receipts and authority. */
   createContextReader(
@@ -439,6 +460,9 @@ export function sessionModelDeltaToPreviewFrame(frame: SessionModelDelta): Sessi
     chunkIndex: frame.chunkIndex,
     contentKind: frame.contentKind,
     ...(frame.toolCall?.name ? { toolName: frame.toolCall.name.slice(0, 200) } : {}),
+    ...(frame.contentKind === 'tool' && frame.toolCall?.name === 'agent.plan'
+      ? { processRole: 'control' as const }
+      : {}),
     delta: frame.contentKind === 'tool' || frame.contentKind === 'reasoning' ? '' : frame.delta
   };
 }
@@ -581,4 +605,37 @@ export async function projectSessionModelMessage(
       occurredAt: new Date(call.receiptRecordedAt)
     }
   ]);
+}
+
+/** Commit the public message before the loop may dispatch tools from that reply.
+ * Scheduler/HTTP reconciliation repeats the same event id after a crash; it
+ * never invokes the provider or tool again. Read only the committed ledger row.
+ */
+export function createSessionModelReceiptProjector(
+  store: SessionStore,
+  runs: { getRun(id: string): Promise<RunRecord | null> },
+  ledger: Pick<import('@keeco/harness').RunLedgerPort, 'loadCorrelations'>
+): (runId: string, callId: string) => Promise<void> {
+  return async (runId, callId) => {
+    const run = await runs.getRun(runId);
+    const context = run?.input.sessionContext;
+    if (!run || !context || run.runRole === 'child') return;
+    const call = (await ledger.loadCorrelations(runId, [callId])).find(
+      (row) => row.callId === callId
+    );
+    if (!call || call.kind !== 'model' || call.dispatchState !== 'completed' || !call.receipt)
+      throw new Error('session_model_receipt_unavailable');
+    await projectSessionModelMessage(
+      store,
+      { tenantId: run.tenantId },
+      context.sessionId,
+      {
+        runId,
+        runRole: run.runRole ?? 'main',
+        ...(context.sourceInputSeq ? { sourceInputSeq: context.sourceInputSeq } : {}),
+        ...(context.answeringInputSeq ? { answeringInputSeq: context.answeringInputSeq } : {})
+      },
+      call
+    );
+  };
 }

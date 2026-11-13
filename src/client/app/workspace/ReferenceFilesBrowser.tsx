@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { FileText, Folder } from 'lucide-react';
+
 import { useState } from 'react';
 import type { CollaborationReferenceItem } from '../pages/collaborationSideItems';
 import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
@@ -41,8 +41,7 @@ export function ReferenceFilesBrowser({
         id: `folder:${path}`,
         name: parent[parts.length]!,
         folder: true,
-        folderPath: path,
-        icon: <Folder size={40} />
+        folderPath: path
       });
       continue;
     }
@@ -57,8 +56,8 @@ export function ReferenceFilesBrowser({
     files.push({
       id: item.id,
       name: item.title,
+      mediaType: item.mediaType,
       reference: item,
-      icon: <FileText size={34} />,
       modified: item.updatedAt
         ? new Date(item.updatedAt).toLocaleDateString(interfaceLocale())
         : undefined,

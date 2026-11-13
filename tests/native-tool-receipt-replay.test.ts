@@ -6,7 +6,7 @@ import {
   HarnessBootstrap,
   defineNativeToolDefinitions
 } from '@keeco/execution-plane';
-import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
+import { createUserMessage, ToolCallId, HarnessError } from '@keeco/harness/runtime/types';
 import { assembleContextFor } from '@keeco/harness/runtime/agent';
 import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
 import { buildExecutionBinding } from '@keeco/agent-runtime';
@@ -829,6 +829,36 @@ describe('native tools use durable intent and receipt under the held writer', ()
       }
     }
   );
+
+  it('settles a proven pre-dispatch refusal as failed and replays it without dispatching again', async () => {
+    const h = await fixture();
+    let attempts = 0;
+    h.tools.register(
+      definition(async () => {
+        attempts++;
+        throw new HarnessError('mcp_refused:http_transport_failure', 'DISPATCH_REFUSED');
+      }, 'external-unknown')
+    );
+    const call = {
+      callId: 'refused-call' as never,
+      name: 'write.document',
+      arguments: {},
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    try {
+      const result = await h.tools.execute(call);
+      expect(result.isError).toBe(true);
+      expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
+        dispatchState: 'completed',
+        receipt: { outcome: 'failed' }
+      });
+      expect(await h.tools.execute(call)).toEqual(result);
+      expect(attempts).toBe(1);
+    } finally {
+      await h.close();
+    }
+  });
 
   it('keeps an uncertain external effect unresolved and never repeats it', async () => {
     const h = await fixture();

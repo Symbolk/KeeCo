@@ -790,7 +790,7 @@ describe('ProfilePage', () => {
       expect(screen.queryByRole('link', { name })).toBeNull();
   });
 
-  it('keeps the Web download entry available for local and connected accounts, and hides it in the desktop host', () => {
+  it('keeps downloads available for local and connected accounts on Web and desktop', () => {
     try {
       vi.stubGlobal('keecoHost', undefined);
       for (const mode of ['cloud', 'local']) {
@@ -803,7 +803,9 @@ describe('ProfilePage', () => {
       }
       vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
       renderProfile();
-      expect(screen.queryByRole('link', { name: '下载应用' })).toBeNull();
+      expect(screen.getByRole('link', { name: '下载应用' }).getAttribute('href')).toBe(
+        '/profile/downloads'
+      );
     } finally {
       vi.unstubAllGlobals();
     }

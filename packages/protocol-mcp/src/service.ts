@@ -1,3 +1,4 @@
+import { appInvocationReferenceSchema } from '@keeco/contracts';
 import { randomUUID } from 'node:crypto';
 import { defaultMcpProfile, mcpProfiles } from '@keeco/contracts';
 import {
@@ -47,6 +48,8 @@ export interface McpCall {
   readonly toolName: string;
   readonly arguments: Record<string, unknown>;
   readonly signal?: AbortSignal;
+  /** Ephemeral host-owned transport context. Never model arguments or persisted intent data. */
+  readonly hostMetadata?: Readonly<Record<string, Json>>;
   /** A synchronous notification consumer; throwing or exceeding the cap fails the call closed. */
   readonly onProgress?: (progress: Json) => void;
   /**
@@ -254,6 +257,12 @@ export class McpClientRuntime {
     )
       throw new McpBoundaryError('invalid_invocation');
     if (signal.aborted) throw new McpBoundaryError('canceled');
+    const application = invocation.tool?.application;
+    if (
+      application &&
+      (invocation.tool?.plugin || !appInvocationReferenceSchema.safeParse(application).success)
+    )
+      throw new McpBoundaryError('invalid_application_reference');
     let approved: ApprovedMcpConnection | null;
     try {
       approved = await abortable(
@@ -270,11 +279,14 @@ export class McpClientRuntime {
       if (error instanceof McpBoundaryError) throw error;
       throw new McpBoundaryError('authority_unavailable');
     }
+    const installationId = application
+      ? application.installationId
+      : invocation.tool?.plugin?.installationId;
     if (
       !approved ||
       approved.id !== connectionId ||
       !approved.revision ||
-      invocation.tool?.plugin?.installationId !== approved.installationId
+      installationId !== approved.installationId
     )
       throw new McpBoundaryError('not_authorized');
     if (approved.profile !== undefined && !mcpProfiles.includes(approved.profile))
@@ -692,7 +704,7 @@ export class McpClientRuntime {
     session: Session,
     invocation: InvocationContext,
     approved: ApprovedMcpConnection,
-    input: Pick<McpCall, 'toolName' | 'onProgress' | 'onCatalog'>,
+    input: Pick<McpCall, 'toolName' | 'onProgress' | 'onCatalog' | 'hostMetadata'>,
     args: Json,
     claimed: McpIntent,
     signal: AbortSignal
@@ -727,6 +739,7 @@ export class McpClientRuntime {
             params: {
               name: tool.name,
               arguments: args,
+              ...(input.hostMetadata ? { _meta: input.hostMetadata } : {}),
               ...(responses ? { inputResponses: responses } : {}),
               ...(requestState === undefined ? {} : { requestState })
             }

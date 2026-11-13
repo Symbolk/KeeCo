@@ -41,7 +41,8 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 });
 
 vi.mock('./sessionApi', () => ({
-  listSessions: async () => {
+  listSessions: async (options?: { runningOnly?: boolean }) => {
+    if (options?.runningOnly) return { sessions: [] };
     historyData.reads++;
     if (historyData.error) throw historyData.error;
     return {
@@ -272,10 +273,10 @@ it('opens a fresh conversation on plain K from the sidebar surface, not from inp
     </MemoryRouter>
   );
   await screen.findByRole('link', { name: '测试会话' });
-  // The advertised hint sits beside the entry link without polluting its name.
+  // The shortcut remains available without a visible K badge.
   expect(
     screen.getByRole('link', { name: '新会话' }).querySelector('.sess-new-session-key')
-  ).toBeTruthy();
+  ).toBeNull();
   fireEvent.keyDown(screen.getByRole('textbox', { name: '局部编辑器' }), { key: 'k' });
   expect(locationProbe.where).toBe('/session/one');
   fireEvent.keyDown(screen.getByText('打开历史'), { key: 'k' });

@@ -59,8 +59,11 @@ export async function webApplicationMode(pool: Pool, run: RunRecord, capability:
     `SELECT COALESCE(s.mode,CASE WHEN s.enabled THEN 'allow' WHEN NOT s.enabled THEN 'deny' END) AS mode FROM unnest($2::text[],$3::text[]) AS required(domain,permission)
      LEFT JOIN store_source_items i ON i.owner_kind='account' AND i.owner_id=$1
        AND i.source_identity='keeco.native-descriptions' AND i.source_key=required.domain
-     LEFT JOIN account_capability_settings s ON s.account_id=i.owner_id
-       AND s.executor_key='application:'||i.item_id AND s.capability=required.permission`,
+     LEFT JOIN applications a ON a.owner_kind='account' AND a.owner_id=$1
+       AND a.kind='builtin' AND a.app_key='keeco.'||required.domain
+       AND required.domain IN ('files','documents')
+     LEFT JOIN account_capability_settings s ON s.account_id=$1
+       AND s.executor_key='application:'||COALESCE(i.item_id,a.id) AND s.capability=required.permission`,
     [
       auth.accountId,
       required.map(([domain]) => domain),

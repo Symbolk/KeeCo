@@ -3,7 +3,7 @@ import { migratedSettingsHref } from './SettingsPage';
 
 describe('migratedSettingsHref', () => {
   it.each([
-    ['?section=authorizations', '/authorizations'],
+    ['?section=authorizations', '/settings/capabilities/applications'],
     ['?section=external-agents', '/market/agents?tab=local'],
     ['?section=models', '/settings/models'],
     ['?section=model-access', '/settings/models'],

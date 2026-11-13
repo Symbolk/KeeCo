@@ -132,11 +132,18 @@ async function fixture(omitRunId = false) {
     workerId: 'worker',
     resolver
   });
+  let recoverable = true;
   const realPort = createAgentRunSessionExecutionPort({
     runs,
     workspaceId: scope.workspaceId,
     nativeTools: ['different.default'],
     session: { store, admission },
+    messages: {
+      reconcile: async () => {},
+      getMessage: async () => null,
+      getCall: async () => null,
+      recoverableEffects: async () => recoverable
+    },
     runStore: {
       getRun: async (id) => (id === source.id ? source : null),
       reserveChildBudget: async () => ({ budget: sealed.budget, deadlineAt: Date.now() + 60_000 }),
@@ -183,6 +190,10 @@ async function fixture(omitRunId = false) {
     store,
     core,
     admission,
+    sessions,
+    unknownEffect: () => {
+      recoverable = false;
+    },
     revoke: () => {
       authorized = false;
     },
@@ -196,6 +207,78 @@ async function fixture(omitRunId = false) {
 }
 
 describe('question continuation preserves the original capability ceiling', () => {
+  it.each(['finished', 'barrier', 'tenant', 'workspace', 'session', 'child', 'revoked', 'binding'])(
+    'refuses explicit recovery when %s invalidates the original execution',
+    async (condition) => {
+      const h = await fixture();
+      h.changeSource({
+        status: 'failed',
+        workspaceId: scope.workspaceId,
+        barrier: { active: false } as RunRecord['barrier']
+      });
+      if (condition === 'finished') h.changeSource({ status: 'succeeded' });
+      if (condition === 'barrier')
+        h.changeSource({ barrier: { active: true } as RunRecord['barrier'] });
+      if (condition === 'tenant') h.changeSource({ tenantId: 'another-tenant' });
+      if (condition === 'workspace') h.changeSource({ workspaceId: 'another-workspace' });
+      if (condition === 'session' || condition === 'child')
+        h.changeSource({
+          input: {
+            ...h.source().input,
+            sessionContext: {
+              ...h.source().input.sessionContext!,
+              ...(condition === 'session'
+                ? { sessionId: 'another-session' }
+                : { parentRunId: 'parent' })
+            }
+          }
+        });
+      if (condition === 'revoked') h.revoke();
+      if (condition === 'binding') h.revokeBinding();
+      expect(
+        await h.realPort.preflight({
+          kind: 'advance',
+          idempotencyKey: 'retry',
+          prompt: 'continue saved work',
+          actor: { type: 'human', id: 'owner', authorityCeiling: scope },
+          sessionId: 'session',
+          retryRunId: 'source',
+          plugins: []
+        })
+      ).toMatchObject({ ok: false });
+      expect(h.submitted).toHaveLength(0);
+    }
+  );
+  it('seals an explicit owner retry of a failed task and refuses unknown effects or other owners', async () => {
+    const h = await fixture();
+    h.changeSource({
+      status: 'failed',
+      workspaceId: scope.workspaceId,
+      barrier: { active: false } as RunRecord['barrier']
+    });
+    const body = {
+      kind: 'advance' as const,
+      idempotencyKey: 'retry',
+      prompt: 'continue saved work',
+      actor: { type: 'human' as const, id: 'owner', authorityCeiling: scope },
+      sessionId: 'session',
+      retryRunId: 'source',
+      plugins: []
+    };
+    expect(await h.realPort.preflight(body)).toMatchObject({
+      ok: true,
+      recoveryRunId: 'source',
+      executionBinding: h.sealed
+    });
+    expect(
+      await h.realPort.preflight({ ...body, actor: { ...body.actor, id: 'reviewer' } })
+    ).toMatchObject({ ok: false });
+    h.unknownEffect();
+    expect(await h.realPort.preflight(body)).toMatchObject({
+      ok: false,
+      reason: 'recovery_not_authorized'
+    });
+  });
   it('preserves the original account authentication through answer admission and dispatch', async () => {
     const h = await fixture();
     const accountAuthentication = {

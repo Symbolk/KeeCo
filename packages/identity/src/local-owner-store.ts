@@ -274,32 +274,8 @@ export class SqliteLocalOwnerStore {
     ip: string | null;
     userAgent: string | null;
   }): Promise<LocalOwnerSession & { token: string }> {
-    return this.createAccessSession(metadata, false);
-  }
-
-  issueBrowserSession(metadata: { ip: string | null; userAgent: string | null }) {
-    return this.db.coordinate('local-browser-access', () =>
-      this.createAccessSession(metadata, true)
-    );
-  }
-
-  revokeBrowserSessions() {
-    return this.db.coordinate('local-browser-access', async () => {
-      await this.db.query(
-        "UPDATE host_access_sessions SET revoked_at=? WHERE owner_id=(SELECT owner_id FROM host_owners WHERE singleton=1) AND token_hash GLOB 'browser:*' AND revoked_at IS NULL",
-        [this.now().toISOString()]
-      );
-    });
-  }
-
-  private async createAccessSession(
-    metadata: { ip: string | null; userAgent: string | null },
-    browser: boolean
-  ): Promise<LocalOwnerSession & { token: string }> {
     const owner = await this.ensure();
-    const secret = this.crypto.randomUrlSafeToken();
-    // SQLite stores the hash of both halves. Neither the cookie nor the origin proof is a session.
-    const token = browser ? `browser.${secret}.${this.crypto.randomUrlSafeToken()}` : secret;
+    const token = this.crypto.randomUrlSafeToken();
     const now = this.now();
     const session = {
       id: newEntityId(),

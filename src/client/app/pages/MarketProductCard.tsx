@@ -1,13 +1,14 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { localizedAssetTags } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { BookOpen, Plug, type LucideIcon } from 'lucide-react';
+import { type LucideIcon } from 'lucide-react';
 import type { TenantSkillView } from '@keeco/shared/api';
 import { CatalogItem } from '@keeco/components/advanced';
 
 const KIND_ICON: Record<'skill' | 'plugin', LucideIcon> = {
-  skill: BookOpen,
-  plugin: Plug
+  skill: spectrumIcons.skill,
+  plugin: spectrumIcons.plugin
 };
 
 export function marketProductStatus(
@@ -64,7 +65,7 @@ export function MarketProductCard({
         title: product.name,
         enterpriseProvided: product.enterpriseProvided,
         description: product.description,
-        icon: <Icon size={22} strokeWidth={1.75} />,
+        icon: <Icon size={24} strokeWidth={1.75} />,
         source: openSkillSource ?? '',
         tags: localizedAssetTags(product, i18n.language).map((tag) => tag.label),
         status: status.label

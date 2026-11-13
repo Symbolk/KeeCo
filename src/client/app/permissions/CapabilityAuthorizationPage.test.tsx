@@ -54,6 +54,24 @@ const catalog = {
   grants: []
 };
 describe('capability authorization management', () => {
+  it('keeps real permission controls in compact plugin settings without global catalog filters', async () => {
+    get.mockResolvedValue(catalog);
+    render(
+      <CapabilityAuthorizationPage
+        embedded
+        compact
+        systemScope
+        capabilityIds={['knowledge.search']}
+        descriptions={{ 'knowledge.search': 'Search the connected documentation service.' }}
+      />
+    );
+    expect(await screen.findByText('Search the connected documentation service.')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: '执行主体' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: '检索知识的授权方式' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: '授权记录范围' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '搜索系统能力' })).toBeNull();
+    expect(command).not.toHaveBeenCalled();
+  });
   it('renders bilingual API descriptions in the catalog and batch confirmation', async () => {
     get.mockResolvedValue({
       ...catalog,
@@ -162,7 +180,7 @@ describe('capability authorization management', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /close/i }));
     const control = screen.getByRole('combobox', { name: '检索知识的授权方式' });
     expect(control.closest('.ant-select')?.textContent).toContain('持续允许');
-    await selectPermission(control, '停用');
+    await selectPermission(control, '撤销授权');
     expect(command.mock.calls[1]?.[1].revision).toBe(5);
   });
   it('keeps a failed detail write visible and reads back before a retry', async () => {
@@ -357,7 +375,7 @@ it('uses executor capability settings without manufacturing a grant, restores se
   render(<CapabilityAuthorizationPage />);
   const toggle = await screen.findByRole('combobox', { name: '检索知识的授权方式' });
   expect(screen.queryByRole('combobox', { name: '当前管理的智能体' })).toBeNull();
-  await selectPermission(toggle, '停用');
+  await selectPermission(toggle, '撤销授权');
   await screen.findByText('保存失败或权限已变化，请刷新后核对。');
   expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/mode', {
     executorKey: 'builtin:assistant',
@@ -381,7 +399,7 @@ it('shows enabled capabilities in My authorizations and revokes through the same
   fireEvent.click(await screen.findByRole('tab', { name: /我的授权/ }));
   await selectPermission(
     await screen.findByRole('combobox', { name: '检索知识的授权方式' }),
-    '停用'
+    '撤销授权'
   );
   await waitFor(() =>
     expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/mode', {
@@ -684,7 +702,7 @@ it.each([
 
 it('manages the actual application context without an executor selector or executor payload', async () => {
   const applicationId = '01900000-0000-7000-8000-000000000001';
-  const path = `/api/v1/app-store/items/${applicationId}/permissions`;
+  const path = `/api/v1/applications/${applicationId}/permissions`;
   get.mockResolvedValue({
     ...catalog,
     capabilities: [
@@ -726,4 +744,81 @@ it('manages the actual application context without an executor selector or execu
       definitionDigest: 'a'.repeat(64)
     })
   );
+});
+
+it('reads and writes KeeCo system permissions without inheriting an executor from the URL', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/settings/capabilities/plugins?executorKey=external:codex'
+  );
+  get.mockResolvedValue(catalog);
+  command.mockResolvedValue({
+    changes: [{ capability: 'knowledge.search', enabled: true, revision: 1, mode: 'allow' }]
+  });
+  render(
+    <CapabilityAuthorizationPage
+      embedded
+      compact
+      systemScope
+      capabilityIds={['knowledge.search']}
+    />
+  );
+  const control = await screen.findByRole('combobox', { name: '检索知识的授权方式' });
+  expect(screen.queryByRole('combobox', { name: '执行主体' })).toBeNull();
+  expect(get).toHaveBeenCalledWith('/api/v1/account/capability-authorizations', {
+    query: { scope: 'system' }
+  });
+  await selectPermission(control, '持续允许');
+  await waitFor(() =>
+    expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/mode', {
+      scope: 'system',
+      capability: 'knowledge.search',
+      mode: 'allow',
+      revision: 0,
+      definitionDigest: 'a'.repeat(64)
+    })
+  );
+  window.history.replaceState(null, '', '/');
+});
+
+it('can revoke a saved grant while its capability is unavailable, without allowing a new grant', async () => {
+  get.mockResolvedValue({
+    ...catalog,
+    capabilities: [
+      {
+        ...catalog.capabilities[0],
+        registered: false,
+        canAuthorize: false,
+        enabled: false,
+        configured: true,
+        mode: 'allow',
+        settingsRevision: 4
+      }
+    ]
+  });
+  command.mockResolvedValue({
+    changes: [{ capability: 'knowledge.search', enabled: false, mode: 'deny', revision: 5 }]
+  });
+  render(
+    <CapabilityAuthorizationPage
+      embedded
+      compact
+      systemScope
+      capabilityIds={['knowledge.search']}
+    />
+  );
+  const control = await screen.findByRole('combobox', { name: '检索知识的授权方式' });
+  expect(control.getAttribute('disabled')).toBeNull();
+  await selectPermission(control, '撤销授权');
+  await waitFor(() =>
+    expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/mode', {
+      scope: 'system',
+      capability: 'knowledge.search',
+      mode: 'deny',
+      revision: 4,
+      definitionDigest: 'a'.repeat(64)
+    })
+  );
+  expect(await screen.findByText('已撤销授权。')).toBeTruthy();
 });

@@ -35,6 +35,7 @@ import {
   type SystemCapabilityCatalog
 } from '@keeco/execution-plane/harness-portable';
 import {
+  createSessionModelReceiptProjector,
   createPersonalLocalSessionPreviewPort,
   SESSION_INTERNAL_TOOLS,
   type PortableSessionTools
@@ -173,6 +174,11 @@ export async function openMobileHarness(input: {
   const orchestrator = new AgentRunOrchestrator({
     bootstrap: { activeGeneration: generation },
     ledger: input.ledger,
+    committedModel: createSessionModelReceiptProjector(
+      input.stores.sessions,
+      input.stores.runs,
+      input.ledger
+    ),
     decisionSetup: (agent, runId) => decisions.setup(agent, runId),
     decisionIdle: async (agent, runId) => {
       await decisions.sync(agent);

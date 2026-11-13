@@ -20,7 +20,7 @@ import { NativeAppStoreSource } from '../../packages/plugins/dist/composition/ap
 import {
   AppStoreBuiltinHost,
   findNativeTodosApplication,
-  dataHostDefinition
+  projectsHostDefinition
 } from '../../packages/plugins/dist/composition/app-store-agenda-host.js';
 import {
   nativeAppStoreDescriptions,
@@ -118,7 +118,9 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
   );
   it('verifies a host version from one fresh atomic source snapshot without retaining a decision', () =>
     world(async (f, owner, source) => {
-      const definition = nativeAppStoreDescriptions().find((entry) => entry.sourceKey === 'data')!;
+      const definition = nativeAppStoreDescriptions().find(
+        (entry) => entry.sourceKey === 'projects'
+      )!;
       const { item, version } = await f.catalog.reserveSource(owner, definition);
       const reads = [
         vi.spyOn(f.catalog, 'getSource'),
@@ -145,7 +147,9 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
     }));
   it('reads exact source ownership and visible item/version facts in one catalog snapshot', () =>
     world(async (f, owner) => {
-      const definition = nativeAppStoreDescriptions().find((entry) => entry.sourceKey === 'data')!;
+      const definition = nativeAppStoreDescriptions().find(
+        (entry) => entry.sourceKey === 'projects'
+      )!;
       const { item, version } = await f.catalog.reserveSource(owner, definition);
       const expected = async () => ({
         source: await f.catalog.getSource(owner, item.id, version.id),
@@ -251,7 +255,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
     (change) =>
       world(async (f, owner, source) => {
         const definition = nativeAppStoreDescriptions().find(
-          (entry) => entry.sourceKey === 'data'
+          (entry) => entry.sourceKey === 'projects'
         )!;
         const { item, version } = await f.catalog.reserveSource(owner, definition);
         expect(await source.verifyHostVersion(owner, item.id, version.id, true)).toEqual(version);
@@ -273,7 +277,9 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
   );
   it('preserves missing-version and revoked-version errors at the original host admission boundary', () =>
     world(async (f, owner, source) => {
-      const definition = nativeAppStoreDescriptions().find((entry) => entry.sourceKey === 'data')!;
+      const definition = nativeAppStoreDescriptions().find(
+        (entry) => entry.sourceKey === 'projects'
+      )!;
       const { item, version } = await f.catalog.reserveSource(owner, definition);
       const host = new AppStoreBuiltinHost(
         f.catalog,
@@ -286,7 +292,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
             throw new Error('must reject before host probing');
           }
         },
-        dataHostDefinition
+        projectsHostDefinition
       );
       const input = { itemId: item.id, versionId: version.id, host: testHost.host };
       // An incomplete catalog adapter must retain the original missing-record contract.
@@ -314,7 +320,9 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
     }));
   it('keeps installed native bytes independent of current presentation while publication still verifies it', () =>
     world(async (f, owner, source) => {
-      const definition = nativeAppStoreDescriptions().find((entry) => entry.sourceKey === 'data')!;
+      const definition = nativeAppStoreDescriptions().find(
+        (entry) => entry.sourceKey === 'projects'
+      )!;
       const { item, version } = await f.catalog.reserveSource(owner, definition);
       await f.sql(`UPDATE store_items SET name='New presentation' WHERE id='${item.id}'`);
       expect(await source.verifyHostVersion(owner, item.id, version.id)).toBeNull();
@@ -389,7 +397,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         }))
       );
       const builtin = await management.browse(owner, { category: 'builtin-app', limit: 100 });
-      expect(builtin).toHaveLength(11);
+      expect(builtin).toHaveLength(8);
       expect(builtin.every(({ item }) => item.kind === 'system-app')).toBe(true);
       expect(await management.browse(owner, { kind: 'system-app', limit: 100 })).toEqual(builtin);
       const osApps = await management.browse(owner, { category: 'os-app' });
@@ -430,7 +438,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
       });
       expect(await management.browse(owner, { search: 'HTTP' })).toEqual([]);
       const page = await management.browse(owner, { limit: 16 });
-      expect(page).toHaveLength(16);
+      expect(page).toHaveLength(13);
       expect(page.some((entry) => entry.item.id === http.item.id)).toBe(false);
       expect(await management.browse(owner, { after: page.at(-1)!.item.id })).toEqual([]);
       expect(await source.initialize(owner)).toEqual(initialized);
@@ -449,10 +457,10 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
       }
       expect(await f.installations.list(owner)).toEqual([]);
     }));
-  it('publishes 11 domains, four OS sources and two external applications with exact immutable data proof and no installations', () =>
+  it('publishes eight remaining domains, four OS sources and two external applications with exact immutable data proof and no installations', () =>
     world(async (f, owner, source) => {
       const result = await source.initialize(owner);
-      expect(result.items).toHaveLength(17);
+      expect(result.items).toHaveLength(14);
       expect(
         result.items.filter((r) => r.item.kind === 'system-app').map((r) => r.item.name)
       ).toEqual([
@@ -460,9 +468,6 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         '会议',
         '会话与消息',
         '待办',
-        '文档',
-        '文件',
-        '数据',
         '白板',
         '项目与代码',
         '成员与通讯录',
@@ -543,7 +548,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
       expect(ids(await new NativeAppStoreSource(f.peer).initialize(owner))).toEqual(
         ids(results[0]!)
       );
-      expect((await f.catalog.listItems(owner)).length).toBe(17);
+      expect((await f.catalog.listItems(owner)).length).toBe(14);
       for (const { item } of results[0]!.items)
         expect((await f.catalog.getItem(owner, item.id))?.head.revision).toBe(1);
     }));
@@ -645,7 +650,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
           status: 'withdrawn'
         }
       ]);
-      expect(withdrawn.items).toHaveLength(16);
+      expect(withdrawn.items).toHaveLength(13);
       expect((await f.catalog.getItem(owner, first.item.id))?.head.versionId).toBeNull();
       const other = { kind: 'account' as const, id: newEntityId() },
         initialized = await source.initialize(other),
@@ -664,7 +669,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
           status: 'revoked'
         }
       ]);
-      expect(revoked.items).toHaveLength(16);
+      expect(revoked.items).toHaveLength(13);
       expect(
         (await f.catalog.getVersion(other, target.item.id, target.version.id))?.revokedAt
       ).not.toBeNull();

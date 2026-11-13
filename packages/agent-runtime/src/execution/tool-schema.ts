@@ -7,28 +7,22 @@ function object(value: unknown): Record<string, unknown> | undefined {
 /**
  * Project a multiplexed tool onto a Run's sealed operation vocabulary. This is
  * presentation, not execution authority: dispatch must still enforce the binding.
- * Empty operation lists retain the existing non-multiplexed-tool convention.
+ * Only a declared dispatcher is projected; fixed tools retain their original schema.
  * Never mutate the target's schema or discard its validation constraints.
  */
 export function modelFacingToolSchema(
   schema: Record<string, unknown> | undefined,
-  sealed: { capability?: string; operations: readonly string[] } | null
+  sealed: { capability?: string; operations: readonly string[]; application?: object | null } | null
 ): Record<string, unknown> {
   const base = schema ?? { type: 'object', properties: {} };
   if (!sealed?.operations.length) return base;
   const allowed = [...new Set(sealed.operations)];
   const properties = { ...object(base['properties']) };
-  // Fixed connector capabilities already select the operation outside their input.
-  // Do not advertise an extra argument rejected by the connector's original schema.
-  // Multiplexed tools and explicitly declared discriminators keep the existing rules.
-  const fixed = /^connector\.([a-z][a-z0-9-]*)\.([a-z][a-z0-9-]*)$/.exec(sealed.capability ?? '');
-  if (
-    fixed &&
-    allowed.length === 1 &&
-    allowed[0] === fixed[2] &&
-    !Object.hasOwn(properties, 'operation')
-  )
-    return base;
+  // The executable owns its argument vocabulary. A sealed operation grant is
+  // authority, not a reason to invent a model-facing dispatcher argument.
+  // App capabilities already select an exact export outside the input object;
+  // even a business argument named operation must retain its original meaning.
+  if (sealed.application || !Object.hasOwn(properties, 'operation')) return base;
   const declared = properties['operation'];
   const constraint = object(declared);
   const values = Array.isArray(constraint?.['enum'])

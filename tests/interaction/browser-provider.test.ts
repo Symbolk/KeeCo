@@ -2,7 +2,11 @@ import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium } from 'playwright';
 import { newEntityId } from '@keeco/ids';
-import { InMemoryInteractionStore, InteractionAuthority } from '@keeco/interaction-runtime';
+import {
+  imageDimensions,
+  InMemoryInteractionStore,
+  InteractionAuthority
+} from '@keeco/interaction-runtime';
 import type { Observation } from '@keeco/interaction-contracts';
 import { pinnedPlaywrightVersion, PlaywrightProvider } from '@keeco/browser-use-playwright';
 import { BrowserUseService, type RunContext } from '@keeco/browser-use';
@@ -91,6 +95,95 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
     expect(capabilities.protocolVersion).toEqual({ major: 1, minor: 0 });
     expect(capabilities.actions).toContain('set_text');
     expect(capabilities.fileTransfer).toEqual({ download: true, upload: true });
+  });
+
+  it('resizes a live page to a narrow tall viewport with lossless HiDPI frames and invalidates old coordinates', async () => {
+    const context = runContext();
+    const opened = await service.open({
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      context,
+      url: `${site.baseUrl}/`
+    });
+    expect(opened.opened).toBe(true);
+    if (!opened.opened) return;
+    const frames: import('@keeco/browser-use-playwright').ScreencastCapture[] = [];
+    const cast = await provider.startScreencast(opened.resourceId, (frame) => frames.push(frame));
+    try {
+      const revision = provider.surfaceRevision(opened.resourceId)!;
+      await provider.resizeViewport(opened.binding, {
+        width: 700,
+        height: 900,
+        deviceScaleFactor: 2
+      });
+      expect(provider.surfaceRevision(opened.resourceId)).toBeGreaterThan(revision);
+      await expect
+        .poll(
+          () =>
+            frames.some((frame) => {
+              const size = imageDimensions(frame.mimeType, frame.bytes);
+              return (
+                frame.mimeType === 'image/png' &&
+                frame.deviceWidth === 700 &&
+                frame.deviceHeight === 900 &&
+                size?.width === 1400 &&
+                size.height === 1800
+              );
+            }),
+          { timeout: 10_000 }
+        )
+        .toBe(true);
+      const resizedRevision = provider.surfaceRevision(opened.resourceId);
+      await provider.resizeViewport(opened.binding, {
+        width: 700,
+        height: 900,
+        deviceScaleFactor: 2
+      });
+      expect(provider.surfaceRevision(opened.resourceId)).toBe(resizedRevision);
+      const stale = await service.act({
+        context,
+        resourceId: opened.resourceId,
+        invocationId: newEntityId(),
+        action: {
+          kind: 'pointer',
+          action: 'click',
+          frameRef: 'before-resize',
+          target: {
+            observationId: opened.observation.observationId,
+            targetRef: opened.observation.targetRef,
+            revision: opened.observation.revision
+          },
+          transformRevision: revision,
+          x: 20,
+          y: 20
+        }
+      });
+      expect(stale).toMatchObject({
+        receipt: { execution: 'rejected', effect: 'none', errorCode: 'observation_stale' }
+      });
+      await provider.resizeViewport(opened.binding, {
+        width: 1100,
+        height: 600,
+        deviceScaleFactor: 1
+      });
+      await expect
+        .poll(
+          () =>
+            frames.some((frame) => {
+              const size = imageDimensions(frame.mimeType, frame.bytes);
+              return (
+                frame.deviceWidth === 1100 &&
+                frame.deviceHeight === 600 &&
+                size?.width === 1100 &&
+                size.height === 600
+              );
+            }),
+          { timeout: 10_000 }
+        )
+        .toBe(true);
+    } finally {
+      await cast?.stop();
+      await provider.close(opened.binding, 'test_complete');
+    }
   });
 
   it('open → observe → act: a real set_text/select/activate sequence with verified effects', async () => {

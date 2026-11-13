@@ -209,6 +209,7 @@ function WorkspaceSearchPanel({
     if (category !== 'all' && category !== 'other') return [];
     const needle = query.trim().toLowerCase();
     const accessContext = {
+      localOwner: user?.kind === 'local-owner',
       managementScopes: management.scopes,
       managementEnabled: hasManagementSurface(user),
       signedIn,

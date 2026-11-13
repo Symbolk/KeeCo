@@ -12,8 +12,20 @@ export function toolFailureText(error: unknown): string | undefined {
           typeof error.message === 'string'
         ? error.message
         : '';
+  if (/^生成已启动（generationId=/.test(message))
+    return interfaceCopy('此文档已启动生成。请继续生成页面或修改大纲，无需重新创建文档。');
+  if (message.includes('的占位符放不下这段内容。请改版式或拆页，不要删掉内容。'))
+    return interfaceCopy('当前版式容纳不下内容。请调整版式或拆页，并保留原有内容。');
+  if (message === 'Error: Native tool owner closed')
+    return interfaceCopy('文档服务已关闭。请恢复服务并检查文档当前状态后继续。');
   const code = message.split(':', 1)[0]?.trim();
   switch (code) {
+    case 'office_history_source_unavailable':
+    case 'office_history_evidence_unverifiable':
+    case 'office_preference_history_ledger_unavailable':
+      return interfaceCopy(
+        '历史文档操作记录未通过校验，执行已暂停。已保存的文档仍保留，请复制问题信息供排查。'
+      );
     case 'application_call_declaration_required':
     case 'application_dependency_declaration_required':
     case 'application_execution_subject_unavailable':
@@ -25,6 +37,12 @@ export function toolFailureText(error: unknown): string | undefined {
       return interfaceCopy('项目文件服务当前不可用，此操作尚未执行。');
     case 'capability_permission_denied':
       return interfaceCopy('当前授权不允许此操作。请检查对应能力及资源的授权设置。');
+    case '此文档或来源文件权限已关闭。':
+      return interfaceCopy(
+        '文档或来源文件的授权校验未通过。请先查看文档当前状态，避免重复创建或重复写入。'
+      );
+    case 'invalid arguments':
+    case 'INVALID_ARGS':
     case 'invalid_request':
       return interfaceCopy('工具调用参数不符合要求，未能完成此操作。');
     default:
@@ -256,8 +274,15 @@ export function providerFailure(payload: FailurePayload) {
 }
 
 export function failureText(payload: FailurePayload, enterpriseProvided?: boolean): string {
+  if (payload.failure?.message?.includes('decision_blocked:tool_recovery_exhausted'))
+    return interfaceCopy(
+      '同一操作多次失败，已停止自动重试。请查看最后一条错误，检查已保存内容后继续。'
+    );
   if (payload.failure?.code === 'task_blocked')
     return interfaceCopy('任务仍有未完成事项，请查看回复中的具体原因。已有内容已保留。');
+  const executionFailure =
+    toolFailureText(payload.failure?.message) ?? toolFailureText(payload.failure?.code);
+  if (executionFailure) return executionFailure;
   const known = providerFailure(payload);
   if (known?.code === 'provider_authentication_failed' && enterpriseProvided !== undefined)
     return enterpriseProvided

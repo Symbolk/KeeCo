@@ -394,30 +394,18 @@ describe('local owner authority (isolated SQLite)', () => {
           })
         ).statusCode
       ).toBe(403);
-      for (const url of ['/api/v1/auth/local-host', '/api/v1/auth/local-default']) {
-        for (const supplied of [{}, { 'x-keeco-local-proof': 'forged' }]) {
-          const denied = await app.inject({
-            method: 'POST',
-            url,
-            headers: { ...headers, ...supplied }
-          });
-          expect(denied.statusCode).toBe(403);
-          expect(denied.headers['set-cookie']).toBeUndefined();
-        }
-      }
-      const proof = bootstrapProofs.issue();
       const results = await Promise.all(
         ['/api/v1/auth/local-host', '/api/v1/auth/local-default'].map((url) =>
-          app.inject({ method: 'POST', url, headers: { ...headers, 'x-keeco-local-proof': proof } })
+          app.inject({ method: 'POST', url, headers })
         )
       );
-      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 403]);
-      expect(results.find((r) => r.statusCode === 403)!.headers['set-cookie']).toBeUndefined();
-      const response = results.find((r) => r.statusCode === 200)!;
+      expect(results.map((r) => r.statusCode)).toEqual([200, 200]);
+      expect(results[0]!.json()).toEqual(results[1]!.json());
+      const response = results[0]!;
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({ kind: 'local-owner' });
       expect(response.json()).not.toHaveProperty('accountId');
-      expect(response.headers['set-cookie']).toContain('HttpOnly; SameSite=Strict');
+      expect(String(response.headers['set-cookie'])).toContain('HttpOnly; SameSite=Strict');
       const cookie = String(response.headers['set-cookie']).split(';')[0]!;
       const token = cookie.slice(cookie.indexOf('=') + 1);
       expect(await owners.resolve(token)).not.toBeNull();
@@ -438,7 +426,7 @@ describe('local owner authority (isolated SQLite)', () => {
       expect(alias.json()).toEqual(response.json());
       expect((await db.query('SELECT * FROM identity_accounts')).rows).toEqual([]);
       expect((await db.query('SELECT * FROM identity_account_sessions')).rows).toEqual([]);
-      expect((await db.query('SELECT * FROM host_access_sessions')).rows).toHaveLength(1);
+      expect((await db.query('SELECT * FROM host_access_sessions')).rows).toHaveLength(2);
     } finally {
       await app.close();
     }

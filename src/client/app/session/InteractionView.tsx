@@ -1,4 +1,3 @@
-import { TextInput } from '@keeco/components/basic/TextFields';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -11,7 +10,8 @@ import {
 } from 'react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, KeyboardCapture } from '@keeco/components/basic';
-import { MoreHorizontal, Globe, ArrowLeft, ArrowRight, RotateCw } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
+import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
 import { overlayWidth, type OverlaySize } from '@keeco/components/basic/Overlays';
 import {
   InteractionLaneClient,
@@ -30,9 +30,9 @@ import {
 import { ApiError } from '@keeco/shared/api';
 import type { SessionTargetAnnotationMark } from './types';
 import { InteractionSteps, interactionStatusLabel } from './InteractionSteps';
-import { InteractionOperationHistory } from './InteractionOperationHistory';
 import { InteractionTargetPicker, type PendingImagePoint } from './InteractionTargetPicker';
 import './InteractionView.css';
+import { useBrowserViewport } from './useBrowserViewport';
 
 /**
  * 交互控制面（WP06+WP07）：state → 观看协商 → WSS 三 lane → 帧像素渲染。
@@ -53,7 +53,11 @@ const actionRefusalText = (error: { code: string; message: string }) =>
     target_changed: '应用窗口暂未就绪，请稍后重试。',
     permission_required: '请先开启 KeeComputerUse 的系统权限。',
     authorization_revoked: '此资源的使用权限已撤销。',
-    node_offline: '设备已断开，请等待重新连接。'
+    node_offline: '设备已断开，请等待重新连接。',
+    handoff_pending: '正在等待先前操作结束，请稍后重试。',
+    not_controller: '控制权已改变，请重新接管。',
+    fence_stale: '控制权已改变，请重新接管。',
+    token_unknown: '控制权已失效，请重新接管。'
   })[error.code] ?? error.message;
 
 type LaneStatus = 'idle' | 'connecting' | 'watching' | 'closed' | 'unavailable';
@@ -64,6 +68,10 @@ export interface InteractionViewProps {
   layout?: 'panel' | 'workspace';
   active?: boolean;
   resourceKind?: 'browser' | 'computer';
+  onTitle?: (title: string) => void;
+  initialAddress?: string;
+  onLocation?: (url: string) => void;
+  onReopen?: (url: string) => Promise<void>;
   /** 资源被停止（用户 stop/Esc）后的通知；宿主面板借此退出选择态。 */
   onStopped?: () => void;
   /** 标注已记录：上抛宿主（Session 页把它挂到待发列表随 steer 发送）。 */
@@ -75,12 +83,25 @@ const frameOutcomeText = (outcome: InteractionActionOutcome): string =>
     ? `已执行：${outcome.receipt.execution}`
     : `被拒绝：${outcome.refused.code} ${outcome.refused.message}`;
 
+const actionFailure = (outcome: InteractionActionOutcome): string | null => {
+  if ('refused' in outcome) return actionRefusalText(outcome.refused);
+  if (outcome.receipt.execution === 'completed') return null;
+  return actionRefusalText({
+    code: outcome.receipt.errorCode ?? 'action_unconfirmed',
+    message: outcome.receipt.errorDetail ?? '操作未确认完成，请检查画面后重试。'
+  });
+};
+
 export function InteractionView({
   resourceId,
   overlaySize = 'wide',
   layout = 'panel',
   active = true,
   resourceKind,
+  onTitle,
+  initialAddress,
+  onLocation,
+  onReopen,
   onStopped,
   onAnnotate
 }: InteractionViewProps) {
@@ -88,16 +109,26 @@ export function InteractionView({
   void interfaceLanguage;
   const [facts, setFacts] = useState<InteractionStateFacts | null>(null);
   const [takeover, setTakeover] = useState<InteractionTakeoverResult | null>(null);
-  const [address, setAddress] = useState('');
+  const [address, setAddress] = useState(initialAddress ?? '');
   const [history, setHistory] = useState({ canGoBack: false, canGoForward: false });
   const [controllerToken, setControllerToken] = useState<string | null>(null);
   const [laneStatus, setLaneStatus] = useState<LaneStatus>('idle');
   const [laneNotice, setLaneNotice] = useState<string | null>(null);
   const [frame, setFrame] = useState<InteractionFrameMessage | null>(null);
+  const [frameFresh, setFrameFresh] = useState(false);
+  const frameResource = useRef(resourceId);
+  const titleCallback = useRef(onTitle);
+  titleCallback.current = onTitle;
+  const locationCallback = useRef(onLocation);
+  locationCallback.current = onLocation;
   const [frameCount, setFrameCount] = useState(0);
   const [observation, setObservation] = useState<InteractionObservation | null>(null);
+  const latestObservation = useRef(observation);
+  latestObservation.current = observation;
   const [lastOutcome, setLastOutcome] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [operationError, setError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const error = operationError ?? pageError;
   const [busy, setBusy] = useState(false);
   const [reconnectTick, setReconnectTick] = useState(0);
   const [annotating, setAnnotating] = useState(false);
@@ -112,17 +143,28 @@ export function InteractionView({
   const reconnectAttempts = useRef(0);
   const stopRequested = useRef(false);
   const [stopped, setStopped] = useState(false);
+  const inputQueue = useRef(Promise.resolve());
+  const pendingText = useRef<{ epoch: number; text: string } | null>(null);
+  const inputEpoch = useRef(0);
+  const transferring = useRef(false);
 
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    inputEpoch.current++;
     laneRef.current?.close();
     laneRef.current = null;
     setFacts(null);
     setTakeover(null);
     setControllerToken(null);
-    setFrame(null);
+    // Retain the last rendered frame while reauthorizing this same resource.
+    // It is display-only until the newly negotiated lane supplies a fresh frame.
+    if (frameResource.current !== resourceId) {
+      frameResource.current = resourceId;
+      setFrame(null);
+    }
+    setFrameFresh(false);
     setFrameCount(0);
     setObservation(null);
     setLastOutcome(null);
@@ -141,19 +183,27 @@ export function InteractionView({
           if (cancelled) return;
           reconnectAttempts.current = 0;
           setFrame(incoming);
+          setFrameFresh(true);
           setFrameCount((count) => count + 1);
           lane.ack(incoming.frameId);
         },
         onClose: (code, reason) => {
           if (cancelled) return;
-          if (layout === 'workspace') {
+          inputEpoch.current++;
+          setFrameFresh(false);
+          if (/revoked|forbidden|unauthorized/i.test(reason)) {
             setFrame(null);
+            setControllerToken(null);
+          }
+          if (layout === 'workspace') {
             if (
               !stopRequested.current &&
               !/revoked|forbidden|unauthorized/i.test(reason) &&
               reconnectAttempts.current < 5
             ) {
-              const delay = Math.min(1000 * 2 ** reconnectAttempts.current++, 16000);
+              const delay = /fence moved/i.test(reason)
+                ? 0
+                : Math.min(1000 * 2 ** reconnectAttempts.current++, 16000);
               retryTimer = setTimeout(() => {
                 if (!cancelled) setReconnectTick((tick) => tick + 1);
               }, delay);
@@ -207,13 +257,23 @@ export function InteractionView({
         await negotiateLane(session);
       } catch (cause) {
         if (cancelled) return;
+        const accessLost =
+          (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) ||
+          (cause instanceof Error && /revoked|forbidden|unauthorized/i.test(cause.message));
+        if (accessLost) {
+          setFrame(null);
+          setControllerToken(null);
+        }
         setLaneStatus('idle');
         setError(cause instanceof Error ? cause.message : String(cause));
         if (
           layout === 'workspace' &&
           !stopRequested.current &&
+          !accessLost &&
           reconnectAttempts.current < 5 &&
-          (!(cause instanceof ApiError) || cause.status === 0 || cause.status >= 500)
+          (!(cause instanceof ApiError) ||
+            [0, 408, 429].includes(cause.status) ||
+            cause.status >= 500)
         ) {
           const delay = Math.min(1000 * 2 ** reconnectAttempts.current++, 16000);
           retryTimer = setTimeout(() => {
@@ -225,11 +285,40 @@ export function InteractionView({
 
     return () => {
       cancelled = true;
+      inputEpoch.current++;
       clearTimeout(retryTimer);
       laneRef.current?.close();
       laneRef.current = null;
     };
   }, [resourceId, reconnectTick, active, layout, resourceKind]);
+
+  // Transfer completion is a server fact. Never leave the initial takeover
+  // response frozen while an interrupted provider operation finishes.
+  useEffect(() => {
+    if (!active || !controllerToken) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const state = await interactionsApi.state(resourceId);
+        if (cancelled) return;
+        setFacts(state);
+        if (state.controlMode !== 'human') {
+          inputEpoch.current++;
+          setControllerToken(null);
+        }
+      } catch {
+        // Existing control token remains subject to the server boundary.
+      } finally {
+        if (!cancelled) timer = setTimeout(() => void poll(), 1500);
+      }
+    };
+    timer = setTimeout(() => void poll(), 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [active, controllerToken, resourceId]);
 
   useEffect(() => {
     if (!active || !controllerToken) return;
@@ -262,14 +351,19 @@ export function InteractionView({
         .pageInfo(resourceId)
         .then((info) => {
           if (!cancelled) {
+            setPageError(null);
             if (!editingAddress.current) setAddress(info.url);
+            titleCallback.current?.(info.title.trim() || info.url || interfaceCopy('浏览器'));
+            locationCallback.current?.(info.url);
             setHistory({
               canGoBack: info.canGoBack === true,
               canGoForward: info.canGoForward === true
             });
           }
         })
-        .catch(() => {});
+        .catch((cause) => {
+          if (!cancelled) setPageError(cause instanceof Error ? cause.message : String(cause));
+        });
     update();
     const timer = window.setInterval(update, 1500);
     return () => {
@@ -316,11 +410,18 @@ export function InteractionView({
   }, [refreshDeliveries]);
 
   const handleTakeover = useCallback(async () => {
+    if (transferring.current) return;
+    transferring.current = true;
+    inputEpoch.current++;
     setBusy(true);
     setError(null);
     try {
-      const result = await interactionsApi.takeover(resourceId);
-      setTakeover(result);
+      // A reconnect may lose the token response while this account still owns
+      // the human lease. Recover its token instead of competing with itself.
+      if (facts?.controlMode !== 'human') {
+        const result = await interactionsApi.takeover(resourceId);
+        setTakeover(result);
+      }
       const token = await interactionsApi.controllerToken(resourceId);
       setControllerToken(token.controllerToken);
       await refreshState();
@@ -328,14 +429,21 @@ export function InteractionView({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      transferring.current = false;
       setBusy(false);
     }
-  }, [resourceId, refreshState, refreshObservation]);
+  }, [resourceId, refreshState, refreshObservation, facts?.controlMode]);
 
   const handleResume = useCallback(async () => {
+    if (transferring.current) return;
+    transferring.current = true;
+    inputEpoch.current++;
     setBusy(true);
     setError(null);
     try {
+      // Drop unsent input, then let the already submitted human action finish
+      // before returning the page to the agent. Never replay unknown effects.
+      await inputQueue.current;
       await interactionsApi.resume(resourceId);
       setTakeover(null);
       setControllerToken(null);
@@ -345,11 +453,13 @@ export function InteractionView({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      transferring.current = false;
       setBusy(false);
     }
   }, [resourceId, refreshState, refreshObservation]);
 
   const handleStop = useCallback(async () => {
+    inputEpoch.current++;
     setBusy(true);
     setError(null);
     try {
@@ -374,17 +484,22 @@ export function InteractionView({
 
   const handleSubmit = useCallback(
     async (action: InteractionSemanticAction) => {
-      if (!controllerToken) return;
+      if (!controllerToken || transferring.current) return;
+      const epoch = inputEpoch.current;
       setBusy(true);
       setError(null);
       try {
         const outcome = await interactionsApi.action(resourceId, { action, controllerToken });
+        if (epoch !== inputEpoch.current) return;
         setLastOutcome(frameOutcomeText(outcome));
-        if (layout === 'workspace' && 'refused' in outcome) {
+        const failure = actionFailure(outcome);
+        if (layout === 'workspace' && failure) {
           inputEpoch.current++;
-          setError(actionRefusalText(outcome.refused));
+          setError(failure);
         }
       } catch (cause) {
+        if (epoch !== inputEpoch.current) return;
+        inputEpoch.current++;
         setError(cause instanceof Error ? cause.message : String(cause));
       } finally {
         setBusy(false);
@@ -521,8 +636,10 @@ export function InteractionView({
       }
       if (!controllerToken) {
         setLastOutcome('未接管：点击操作需要先人工接管。');
+        if (layout === 'workspace') setError('请先点击“接管”，再操作网页。');
         return;
       }
+      if (transferring.current || facts?.waitingOn === 'agent_step') return;
       const observed = observation;
       if (!current || !observed || !current.logicalWidth || !current.logicalHeight) {
         setLastOutcome('暂不可点击：等待画面帧与观察就绪。');
@@ -545,24 +662,24 @@ export function InteractionView({
         action: 'click'
       };
       if (layout !== 'workspace') return handleSubmit(action);
+      pendingText.current = null;
       const epoch = inputEpoch.current;
       inputQueue.current = inputQueue.current.then(async () => {
         if (inputEpoch.current === epoch) await handleSubmit(action);
       });
       return inputQueue.current;
     },
-    [controllerToken, frame, observation, handleSubmit, imageAnnotateMode, layout]
+    [controllerToken, frame, observation, handleSubmit, imageAnnotateMode, layout, facts?.waitingOn]
   );
 
   const humanMode = facts?.controlMode === 'human' && Boolean(controllerToken);
-  const inputQueue = useRef(Promise.resolve());
-  const inputEpoch = useRef(0);
+  const handoffPending = humanMode && facts?.waitingOn === 'agent_step';
   useEffect(() => {
     inputEpoch.current++;
     return () => {
       inputEpoch.current++;
     };
-  }, [active, resourceId, controllerToken]);
+  }, [active, resourceId, controllerToken, frameFresh]);
   const sendFocusedInput = (
     value:
       | { text: string }
@@ -573,41 +690,85 @@ export function InteractionView({
           at?: { frameRef: string; transformRevision: number; x: number; y: number };
         }
   ) => {
-    if (!active || !controllerToken || imageAnnotateMode) return;
+    if (
+      !active ||
+      !controllerToken ||
+      !frameFresh ||
+      imageAnnotateMode ||
+      transferring.current ||
+      handoffPending
+    )
+      return;
     if ('text' in value && value.text.length > 20_000) {
       setError('一次输入不能超过 20,000 个字符。');
       return;
     }
     const epoch = inputEpoch.current;
+    // Send the first edit immediately. While a request is in flight, merge only
+    // consecutive text input; pointer/key events remain ordering boundaries.
+    if (
+      'text' in value &&
+      pendingText.current?.epoch === epoch &&
+      pendingText.current.text.length + value.text.length <= 20_000
+    ) {
+      pendingText.current.text += value.text;
+      return;
+    }
+    const batch = 'text' in value ? { epoch, text: value.text } : null;
+    pendingText.current = batch;
     inputQueue.current = inputQueue.current
       .then(async () => {
+        if (pendingText.current === batch) pendingText.current = null;
         if (inputEpoch.current !== epoch) return;
-        const fresh = await interactionsApi.observe(
+        // Browser keyboard input targets the focused surface, not a DOM
+        // element. Reuse its observation until the provider rejects it as
+        // stale; collecting the entire DOM before every key creates a backlog.
+        let fresh = resourceKind === 'browser' ? latestObservation.current : null;
+        fresh ??= await interactionsApi.observe(
           resourceId,
           resourceKind === 'computer' ? ['image'] : ['dom']
         );
         if (inputEpoch.current !== epoch || !fresh.targetRef) return;
-        const target = {
-          observationId: fresh.observationId,
-          targetRef: fresh.targetRef,
-          revision: fresh.revision
+        const submit = (observed: InteractionObservation) => {
+          const target = {
+            observationId: observed.observationId,
+            targetRef: observed.targetRef!,
+            revision: observed.revision
+          };
+          return interactionsApi.action(resourceId, {
+            controllerToken,
+            action:
+              'text' in value
+                ? { kind: 'set_text', target, text: batch!.text, mode: 'append' }
+                : 'keys' in value
+                  ? { kind: 'key', target, keys: value.keys }
+                  : { kind: 'scroll', target, ...value }
+          });
         };
-        const outcome = await interactionsApi.action(resourceId, {
-          controllerToken,
-          action:
-            'text' in value
-              ? { kind: 'set_text', target, text: value.text, mode: 'append' }
-              : 'keys' in value
-                ? { kind: 'key', target, keys: value.keys }
-                : { kind: 'scroll', target, ...value }
-        });
+        let outcome = await submit(fresh);
+        // Retry only a proven no-effect stale observation rejection, never a
+        // timeout or an ambiguous result that may already have typed the text.
+        if (
+          resourceKind === 'browser' &&
+          inputEpoch.current === epoch &&
+          'receipt' in outcome &&
+          outcome.receipt.execution === 'rejected' &&
+          outcome.receipt.effect === 'none' &&
+          outcome.receipt.errorCode === 'observation_stale'
+        ) {
+          fresh = await interactionsApi.observe(resourceId, ['dom']);
+          if (inputEpoch.current !== epoch || !fresh.targetRef) return;
+          outcome = await submit(fresh);
+        }
         if (inputEpoch.current === epoch) {
+          latestObservation.current = fresh;
           setObservation(fresh);
           setLastOutcome(frameOutcomeText(outcome));
         }
-        if ('refused' in outcome) {
+        const failure = actionFailure(outcome);
+        if (inputEpoch.current === epoch && failure) {
           inputEpoch.current++;
-          setError(actionRefusalText(outcome.refused));
+          setError(failure);
         }
       })
       .catch((cause) => {
@@ -619,6 +780,18 @@ export function InteractionView({
   };
 
   const surfaceCanvas = useRef<HTMLDivElement>(null);
+  useBrowserViewport(
+    surfaceCanvas,
+    resourceId,
+    controllerToken,
+    layout === 'workspace' &&
+      resourceKind === 'browser' &&
+      active &&
+      !stopped &&
+      !handoffPending &&
+      laneStatus === 'watching',
+    setError
+  );
   const focusedInput = useRef(sendFocusedInput);
   focusedInput.current = sendFocusedInput;
   const liveFrame = useRef(frame);
@@ -669,33 +842,93 @@ export function InteractionView({
     };
   }, [active, controllerToken, resourceKind]);
 
-  const navigateBrowser = async (command: 'back' | 'forward' | 'reload' | { url: string }) => {
-    if (!controllerToken || busy || stopped) return;
+  const navigateBrowser = (command: 'back' | 'forward' | 'reload' | { url: string }) => {
+    if (!controllerToken || busy || stopped || transferring.current || handoffPending) return;
+    const epoch = ++inputEpoch.current;
     setBusy(true);
     setError(null);
-    try {
-      if (typeof command === 'string')
-        await interactionsApi.navigateHistory(resourceId, command, controllerToken);
-      else await interactionsApi.navigate(resourceId, command.url, controllerToken);
-      const info = await interactionsApi.pageInfo(resourceId);
-      setAddress(info.url);
-      setHistory({ canGoBack: info.canGoBack === true, canGoForward: info.canGoForward === true });
-      await refreshObservation();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
+    inputQueue.current = inputQueue.current.then(async () => {
+      if (epoch !== inputEpoch.current) return;
+      try {
+        if (typeof command === 'string')
+          await interactionsApi.navigateHistory(resourceId, command, controllerToken);
+        else await interactionsApi.navigate(resourceId, command.url, controllerToken);
+        if (epoch !== inputEpoch.current) return;
+        const info = await interactionsApi.pageInfo(resourceId);
+        if (epoch !== inputEpoch.current) return;
+        titleCallback.current?.(info.title.trim() || info.url || interfaceCopy('浏览器'));
+        locationCallback.current?.(info.url);
+        setAddress(info.url);
+        setHistory({
+          canGoBack: info.canGoBack === true,
+          canGoForward: info.canGoForward === true
+        });
+        await refreshObservation();
+      } catch (cause) {
+        if (epoch === inputEpoch.current) {
+          inputEpoch.current++;
+          setError(cause instanceof Error ? cause.message : String(cause));
+        }
+      } finally {
+        setBusy(false);
+      }
+    });
+    return inputQueue.current;
   };
 
-  const statusText = facts
-    ? interactionStatusLabel({
-        mode: facts.controlMode,
-        waitingOn: facts.waitingOn,
-        nodeConfirmed: takeover ? takeover.nodeConfirmed : true,
-        inFlightCount: takeover ? takeover.inFlightUnknown.length : 0
-      })
-    : '正在读取交互状态…';
+  const statusText = handoffPending
+    ? '正在等待先前操作结束，暂不可输入'
+    : facts
+      ? interactionStatusLabel({
+          mode: facts.controlMode,
+          waitingOn: facts.waitingOn,
+          nodeConfirmed: facts.waitingOn !== 'agent_step' || facts.controlMode !== 'human',
+          inFlightCount: takeover ? takeover.inFlightUnknown.length : 0
+        })
+      : '正在读取交互状态…';
+
+  const resourceControls = (
+    <>
+      {!controllerToken && !stopped && facts ? (
+        <ControlButton
+          variant="text"
+          size="small"
+          disabled={busy}
+          onClick={() => void handleTakeover()}
+        >
+          {interfaceCopy('接管')}
+        </ControlButton>
+      ) : null}
+      {!stopped ? (
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: [
+              ...(humanMode
+                ? [{ key: 'release', label: interfaceCopy('结束接管'), disabled: handoffPending }]
+                : []),
+              {
+                key: 'stop',
+                label:
+                  resourceKind === 'computer'
+                    ? interfaceCopy('停止应用')
+                    : interfaceCopy('停止浏览器'),
+                danger: true
+              }
+            ],
+            onClick: ({ key }) => {
+              if (key === 'stop') void handleStop();
+              else void handleResume();
+            }
+          }}
+        >
+          <ControlButton variant="text" size="small" aria-label={interfaceCopy('更多操作')}>
+            <MoreHorizontal size={18} />
+          </ControlButton>
+        </Dropdown>
+      ) : null}
+    </>
+  );
 
   if (layout === 'workspace')
     return (
@@ -705,109 +938,77 @@ export function InteractionView({
           resourceKind === 'computer' ? interfaceCopy('应用窗口') : interfaceCopy('浏览器窗口')
         }
       >
-        <div className="ix-surface-chrome">
-          {resourceKind === 'browser' ? (
-            <nav className="ix-browser-navigation" aria-label={interfaceCopy('浏览器导航')}>
-              <ControlButton
-                variant="text"
-                size="small"
-                aria-label={interfaceCopy('后退')}
-                title={interfaceCopy('后退')}
-                disabled={!controllerToken || busy || stopped || !history.canGoBack}
-                onClick={() => void navigateBrowser('back')}
-              >
-                <ArrowLeft size={18} />
-              </ControlButton>
-              <ControlButton
-                variant="text"
-                size="small"
-                aria-label={interfaceCopy('前进')}
-                title={interfaceCopy('前进')}
-                disabled={!controllerToken || busy || stopped || !history.canGoForward}
-                onClick={() => void navigateBrowser('forward')}
-              >
-                <ArrowRight size={18} />
-              </ControlButton>
-              <ControlButton
-                variant="text"
-                size="small"
-                aria-label={interfaceCopy('刷新')}
-                title={interfaceCopy('刷新')}
-                disabled={!controllerToken || busy || stopped}
-                onClick={() => void navigateBrowser('reload')}
-              >
-                <RotateCw size={17} />
-              </ControlButton>
-            </nav>
-          ) : null}
-          {resourceKind === 'browser' ? (
-            <form
-              className="ix-browser-location"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!controllerToken || busy || !address.trim()) return;
-                const url = /^https?:\/\//i.test(address.trim())
+        {resourceKind === 'browser' ? (
+          <BrowserToolbar
+            address={address}
+            onAddress={setAddress}
+            onNavigate={() =>
+              void navigateBrowser({
+                url: /^https?:\/\//i.test(address.trim())
                   ? address.trim()
-                  : `https://${address.trim()}`;
-                void navigateBrowser({ url });
-              }}
-            >
-              <Globe size={15} aria-hidden />
-              <TextInput
-                aria-label={interfaceCopy('浏览器地址')}
-                placeholder={interfaceCopy('输入网址')}
-                value={address}
-                onFocus={() => {
-                  editingAddress.current = true;
+                  : `https://${address.trim()}`
+              })
+            }
+            onBack={() => void navigateBrowser('back')}
+            onForward={() => void navigateBrowser('forward')}
+            onReload={() => void navigateBrowser('reload')}
+            canGoBack={history.canGoBack}
+            canGoForward={history.canGoForward}
+            disabled={busy || stopped}
+            readOnly={!controllerToken || handoffPending}
+            onEditing={(editing) => {
+              editingAddress.current = editing;
+            }}
+          >
+            {resourceControls}
+          </BrowserToolbar>
+        ) : (
+          <div className="ix-surface-chrome">{resourceControls}</div>
+        )}
+
+        {(!humanMode ||
+          handoffPending ||
+          !frameFresh ||
+          stopped ||
+          error ||
+          laneStatus !== 'watching') && (
+          <div className="ix-workspace-status" role="status">
+            <span>{stopped ? interfaceCopy('已停止') : statusText}</span>
+            {frame && !frameFresh && !stopped ? (
+              <span>{interfaceCopy('正在恢复画面，暂不可操作')}</span>
+            ) : null}
+            {!stopped &&
+            (error || !frameFresh || laneStatus === 'closed' || laneStatus === 'unavailable') ? (
+              <ControlButton
+                variant="text"
+                size="small"
+                onClick={() => {
+                  reconnectAttempts.current = 0;
+                  setReconnectTick((tick) => tick + 1);
                 }}
-                onBlur={() => {
-                  editingAddress.current = false;
-                }}
-                onChange={(event) => setAddress(event.target.value)}
-                readOnly={!controllerToken}
-                disabled={stopped}
-              />
-            </form>
-          ) : (
-            <span className="ix-surface-space" />
-          )}
-          {!controllerToken && !stopped && facts ? (
-            <ControlButton
-              variant="text"
-              size="small"
-              disabled={busy}
-              onClick={() => void handleTakeover()}
-            >
-              {interfaceCopy('接管')}
-            </ControlButton>
-          ) : null}
-          {!stopped ? (
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  ...(humanMode ? [{ key: 'release', label: interfaceCopy('结束接管') }] : []),
-                  {
-                    key: 'stop',
-                    label:
-                      resourceKind === 'computer'
-                        ? interfaceCopy('停止应用')
-                        : interfaceCopy('停止浏览器'),
-                    danger: true
-                  }
-                ],
-                onClick: ({ key }) => {
-                  if (key === 'stop') void handleStop();
-                  else void handleResume();
-                }
-              }}
-            >
-              <ControlButton variant="text" size="small" aria-label={interfaceCopy('更多操作')}>
-                <MoreHorizontal size={18} />
+              >
+                {interfaceCopy('重新连接')}
               </ControlButton>
-            </Dropdown>
-          ) : null}
-        </div>
+            ) : null}
+            {onReopen &&
+              /^https?:\/\//i.test(address) &&
+              (stopped || error || laneStatus === 'unavailable') && (
+                <ControlButton
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void onReopen(address)
+                      .catch((cause) =>
+                        setError(cause instanceof Error ? cause.message : String(cause))
+                      )
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  {interfaceCopy('重新打开网页')}
+                </ControlButton>
+              )}
+          </div>
+        )}
         <div ref={surfaceCanvas} className="ix-surface-canvas" aria-label={interfaceCopy('画面')}>
           {frame && !stopped ? (
             <>
@@ -816,12 +1017,14 @@ export function InteractionView({
                 src={interactionFrameUrl(resourceId, frame.dataRef)}
                 alt={resourceKind === 'computer' ? '应用实时画面' : '网页实时画面'}
                 draggable={false}
-                tabIndex={controllerToken ? 0 : -1}
+                tabIndex={active && controllerToken && frameFresh && !handoffPending ? 0 : -1}
                 onFocus={() => {
-                  if (controllerToken) keyboardInput.current?.focus({ preventScroll: true });
+                  if (controllerToken && frameFresh)
+                    keyboardInput.current?.focus({ preventScroll: true });
                 }}
-                onClick={async (event) => {
-                  await handleFrameClick(event);
+                onClick={(event) => {
+                  if (!active || !frameFresh || handoffPending || transferring.current) return;
+                  void handleFrameClick(event);
                   if (controllerToken) keyboardInput.current?.focus({ preventScroll: true });
                 }}
               />
@@ -908,9 +1111,6 @@ export function InteractionView({
             </div>
           )}
         </div>
-        {resourceKind === 'browser' ? (
-          <InteractionOperationHistory key={resourceId} resourceId={resourceId} active={active} />
-        ) : null}
         {error ? (
           <p className="ix-surface-error" role="alert">
             {error}
@@ -940,7 +1140,7 @@ export function InteractionView({
           facts={{
             mode: facts.controlMode,
             waitingOn: facts.waitingOn,
-            nodeConfirmed: takeover ? takeover.nodeConfirmed : true,
+            nodeConfirmed: !handoffPending,
             inFlightCount: takeover ? takeover.inFlightUnknown.length : 0
           }}
         />

@@ -1,3 +1,5 @@
+import { parseAppPackage, decodeAppPackageUpload } from '@keeco/app-store';
+import { builtInApplicationPackages } from '../packages/plugins/src/composition/application-packages.js';
 import { expect, it } from 'vitest';
 import { DATA_APPLICATION_PERMISSIONS } from '../packages/plugins/src/builtin/data/application.js';
 import {
@@ -9,23 +11,22 @@ import {
   nativeAppStoreDescriptionHistory
 } from '../packages/plugins/src/composition/app-store-native-definitions.js';
 
-it('retains every data operation identity in the application policy and native release', () => {
-  const current = nativeAppStoreDescriptions().find((entry) => entry.sourceKey === 'data')!;
+it('declares every data policy in app.yaml without retired release definitions', () => {
+  const current = builtInApplicationPackages()
+    .map((entry) => parseAppPackage(decodeAppPackageUpload(entry)).definition)
+    .find((entry) => entry.key === 'keeco.data')!;
   for (const capability of DATA_APPLICATION_PERMISSIONS) {
     expect(applicationDomain(capability), capability).toBe('data');
     expect(applicationPolicyCapability(capability)).toBe(capability);
   }
   expect(applicationDomain('data.unknown')).toBeUndefined();
-  expect(current.version.manifest.permissions).toEqual([...DATA_APPLICATION_PERMISSIONS]);
-  expect(current.predecessor).toBe('2026.10.31.1');
-  const original = nativeAppStoreDescriptionHistory().find(
-    (entry) => entry.sourceKey === 'data' && entry.revision === current.predecessor
-  )!;
-  expect(current.version.manifest.hosts).toEqual(
-    expect.arrayContaining(original.version.manifest.hosts)
-  );
-  expect(current.version.manifest.capabilities[0]!.operations).toEqual(
-    expect.arrayContaining(original.version.manifest.capabilities[0]!.operations)
+  expect(current.permissions.map((entry) => entry.operation)).toEqual([
+    ...DATA_APPLICATION_PERMISSIONS
+  ]);
+  expect(current.capabilities.map((entry) => entry.key)).toEqual([...DATA_APPLICATION_PERMISSIONS]);
+  expect(nativeAppStoreDescriptions().some((entry) => entry.sourceKey === 'data')).toBe(false);
+  expect(nativeAppStoreDescriptionHistory().some((entry) => entry.sourceKey === 'data')).toBe(
+    false
   );
 });
 

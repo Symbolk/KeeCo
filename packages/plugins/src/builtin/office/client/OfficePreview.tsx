@@ -39,6 +39,7 @@ import {
   type OfficeProposalReviewState
 } from './OfficeDocumentEditor';
 import { OfficeProposalChanges, officeProposalChanges } from './OfficeProposalChanges';
+import { OfficeReferenceSettingsProvider } from './OfficeReferenceSettings';
 import './OfficePreview.css';
 
 export interface PreviewFile {
@@ -53,6 +54,7 @@ export interface OfficeAgentRequest {
   references: { selection: OfficeSelection; annotations: OfficeModificationAnnotation[] }[];
 }
 export interface OfficeFocusRequest {
+  preview?: boolean;
   id: string;
   selection: OfficeSelection;
 }
@@ -874,7 +876,11 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
       focusOfficeProposalChange
     ]
   );
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  return (
+    <OfficeReferenceSettingsProvider>
+      <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
+    </OfficeReferenceSettingsProvider>
+  );
 }
 
 /** The parent grid owns the split. No component floats over the conversation. */

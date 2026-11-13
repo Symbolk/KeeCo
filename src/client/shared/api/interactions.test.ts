@@ -414,3 +414,22 @@ describe('native observation presentation', () => {
     });
   });
 });
+
+it('bounds a stalled watch handshake and closes the old socket before retry', async () => {
+  vi.useFakeTimers();
+  try {
+    const client = new InteractionLaneClient('r1', {});
+    const opening = expect(client.open('ticket-1')).rejects.toThrow('连接交互画面超时');
+    await vi.advanceTimersByTimeAsync(15000);
+    await opening;
+    expect(FakeWebSocket.instances[0]!.readyState).toBe(FakeWebSocket.CLOSED);
+    const retry = client.open('ticket-2');
+    const socket = FakeWebSocket.instances[1]!;
+    socket.serverOpen();
+    socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    await retry;
+    client.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -41,7 +41,7 @@ describePg('personal and shared Document execution through production assemblies
     const requests: Record<string, unknown>[] = [];
     const createOperation = {
       operation: 'create',
-      arguments: { title: 'Generated research', theme: 'business' }
+      arguments: { format: 'pptx', title: 'Generated research', theme: 'business' }
     };
     let officeOperation: { operation: string; arguments: Record<string, unknown> } =
       createOperation;

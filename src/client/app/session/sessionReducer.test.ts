@@ -25,10 +25,16 @@ import {
   previewPhase,
   queuedInputs,
   sessionViewReducer,
-  timelineEntries,
   toolDraftActive,
   type SessionViewState
 } from './sessionReducer';
+import { assembleSessionConversation } from './timelinePresentation';
+const conversationEntries = (state: SessionViewState) =>
+  assembleSessionConversation(state).nodes.map((node) =>
+    node.item
+      ? { kind: 'item' as const, item: node.item }
+      : { kind: 'preview' as const, itemId: node.key }
+  );
 import type { SessionDetail, SessionItemView } from './types';
 
 const detail = (inputs: SessionDetail['inputs']): SessionDetail => ({
@@ -87,19 +93,19 @@ it('replaces a finalization preview with its saved answer and hides rejected att
     { type: 'envelope', envelope: { kind: 'preview', frame } }
   ]);
   expect(previewText(state, id)).toBe('预览正文');
-  expect(timelineEntries(state)).toContainEqual({ kind: 'preview', itemId: id });
+  expect(conversationEntries(state)).toContainEqual({ kind: 'preview', itemId: id });
   const rejected = sessionViewReducer(state, {
     type: 'itemsLoaded',
     items: [item(anchor, 'call', { tool: 'agent.finish', runId: 'r1', status: 'failed' })]
   });
-  expect(timelineEntries(rejected)).not.toContainEqual({ kind: 'preview', itemId: id });
+  expect(conversationEntries(rejected)).not.toContainEqual({ kind: 'preview', itemId: id });
   state = sessionViewReducer(state, {
     type: 'itemsLoaded',
     items: [item(id, 'agent_message', { runId: 'r1', text: '最终正文' })]
   });
   expect(state.previews[id]).toBeUndefined();
   expect(
-    timelineEntries(state).filter((entry) => entry.kind === 'item' && entry.item.itemId === id)
+    conversationEntries(state).filter((entry) => entry.kind === 'item' && entry.item.itemId === id)
   ).toHaveLength(1);
 });
 
@@ -126,9 +132,9 @@ it('deduplicates receipts for identical artifact bytes without moving historical
     'latest',
     'conflicting'
   ]);
-  expect(timelineEntries(state).map((entry) => entry.kind === 'item' && entry.item.itemId)).toEqual(
-    ['legacy', 'latest', 'conflicting']
-  );
+  expect(
+    conversationEntries(state).map((entry) => entry.kind === 'item' && entry.item.itemId)
+  ).toEqual(['legacy', 'latest', 'repaired', 'conflicting']);
 });
 
 it('drops preview content from the previous grant when the authoritative policy changes', () => {
@@ -222,7 +228,7 @@ describe('unified session view store', () => {
       envelope: { kind: 'preview', frame: { ...frame, chunkIndex: 2, delta: '！' } }
     });
     expect(state.previews[frame.itemId]).toBeUndefined();
-    expect(timelineEntries(state)).toHaveLength(1);
+    expect(conversationEntries(state)).toHaveLength(1);
   });
 
   it('keeps newer item revisions and the event watermark when an older refetch arrives', () => {
@@ -253,7 +259,7 @@ describe('unified session view store', () => {
     ).toBe('revoked');
   });
 
-  it('keeps model replies around tools after reload and ignores a duplicated aggregate message', () => {
+  it('retains all authoritative items in order without text-based deduplication', () => {
     const entries = [
       item('message:r1:c2', 'agent_message', {
         runId: 'r1',
@@ -275,18 +281,19 @@ describe('unified session view store', () => {
     expect(orderedItems(state).map((entry) => entry.itemId)).toEqual([
       'message:r1:c1',
       'tool',
-      'message:r1:c2'
+      'message:r1:c2',
+      'run:r1'
     ]);
   });
 
-  it('suppresses an identical single-answer graph envelope but preserves distinct or richer results', () => {
+  it('preserves settlement facts regardless of answer text equality', () => {
     const reply = item('message:r1:c1', 'agent_message', {
       runId: 'r1',
       callId: 'c1',
       text: '最终答复'
     });
     for (const [output, visible] of [
-      [{ answer: '最终答复' }, false],
+      [{ answer: '最终答复' }, true],
       [{ answer: '新的结论' }, true],
       [{ answer: '最终答复', citations: ['source'] }, true]
     ] as const) {
@@ -322,7 +329,7 @@ describe('unified session view store', () => {
     };
     state = sessionViewReducer(state, { type: 'envelope', envelope: { kind: 'preview', frame } });
     expect(
-      timelineEntries(state).map((entry) =>
+      conversationEntries(state).map((entry) =>
         entry.kind === 'item' ? entry.item.itemId : entry.itemId
       )
     ).toEqual(['native-call:r1:c1', 'message:r1:c1', 'later-tool']);
@@ -340,7 +347,7 @@ describe('unified session view store', () => {
       items: [item(frame.itemId, 'agent_message', { text: 'Committed', firstSeq: '2' })]
     });
     expect(state.previews[frame.itemId]).toBeUndefined();
-    expect(timelineEntries(state).filter((entry) => entry.kind === 'preview')).toHaveLength(0);
+    expect(conversationEntries(state).filter((entry) => entry.kind === 'preview')).toHaveLength(0);
   });
 
   it('stopping a waiting turn closes its old interaction without inventing an answer', () => {
@@ -525,7 +532,7 @@ describe('unified session view store', () => {
     expect(previewText(state, 'native-call:r1:tool:t1', 'tool')).toBe('{"title":"a.html"}');
     expect(previewText(state, 'native-call:r1:tool:t1')).toBe('');
     expect(toolDraftActive(state, 'native-call:r1:tool:t1')).toBe(true);
-    const order = timelineEntries(state).map((entry) =>
+    const order = conversationEntries(state).map((entry) =>
       entry.kind === 'item' ? entry.item.itemId : entry.itemId
     );
     expect(order).toEqual([model.itemId, 'native-call:r1:tool:t1', 'later']);
@@ -535,7 +542,7 @@ describe('unified session view store', () => {
       items: [{ ...model, revision: 2, payload: { status: 'succeeded' } }]
     });
     expect(toolDraftActive(finished, 'native-call:r1:tool:t1')).toBe(false);
-    expect(timelineEntries(finished)).toHaveLength(2);
+    expect(conversationEntries(finished)).toHaveLength(2);
     // The recorded call replaces the draft and later frames are dropped.
     state = sessionViewReducer(state, {
       type: 'itemsLoaded',
@@ -794,7 +801,7 @@ it('follows a live rename without a detail reload and ignores an older one', () 
 });
 
 // Host-generated greeting triggers stay in the ledger, never as fabricated user messages.
-it('hides a companion trigger while preserving the real assistant reply', () => {
+it('retains companion trigger facts for the process projection to classify', () => {
   const state = reduce([
     {
       type: 'detailLoaded',
@@ -805,7 +812,7 @@ it('hides a companion trigger while preserving the real assistant reply', () => 
       ]
     }
   ]);
-  expect(orderedItems(state).map((entry) => entry.itemId)).toEqual(['reply']);
+  expect(orderedItems(state).map((entry) => entry.itemId)).toEqual(['input:trigger', 'reply']);
   expect(state.items['input:trigger']).toBeTruthy();
 });
 
@@ -869,4 +876,32 @@ describe('answer continuation queue presentation', () => {
     });
     expect(inputQueuePresentation(marked)).toEqual({ queued: [manual], continuationPending: true });
   });
+});
+
+it('keeps a producer preview role within its epoch and clears it when the stream restarts', () => {
+  const frame = {
+    sessionId: 's1',
+    runId: 'run',
+    itemId: 'draft',
+    attemptId: 'attempt',
+    streamEpoch: 'first',
+    chunkIndex: 0,
+    delta: '{',
+    processRole: 'control' as const
+  };
+  let current = sessionViewReducer(initialSessionViewState, {
+    type: 'envelope',
+    envelope: { kind: 'preview', frame }
+  });
+  const { processRole: _role, ...next } = frame;
+  current = sessionViewReducer(current, {
+    type: 'envelope',
+    envelope: { kind: 'preview', frame: { ...next, chunkIndex: 1, delta: '}' } }
+  });
+  expect(current.previews.draft?.processRole).toBe('control');
+  current = sessionViewReducer(current, {
+    type: 'envelope',
+    envelope: { kind: 'preview', frame: { ...next, streamEpoch: 'second' } }
+  });
+  expect(current.previews.draft?.processRole).toBeUndefined();
 });

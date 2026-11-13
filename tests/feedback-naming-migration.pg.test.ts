@@ -84,7 +84,7 @@ suite('feedback naming cutover (isolated PostgreSQL)', () => {
       expect(
         (
           await pool.query(
-            "SELECT conname FROM pg_constraint WHERE conrelid='feedback_records'::regclass"
+            "SELECT conname FROM pg_constraint WHERE conrelid='feedback_records'::regclass AND contype IN ('p', 'c')"
           )
         ).rows
           .map((row) => row.conname)

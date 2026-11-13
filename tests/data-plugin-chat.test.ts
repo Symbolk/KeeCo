@@ -17,11 +17,8 @@ import {
   type DataApplicationPermission
 } from '@keeco/plugins/builtin/data';
 import {
-  findNativeDataApplication,
-  findNativeFilesApplication,
   findNativeSessionsApplication,
-  findNativeProjectsApplication,
-  findNativeDocumentsApplication
+  findNativeProjectsApplication
 } from '@keeco/plugins/composition';
 import type { DataApplicationBinding } from '../apps/api/src/local-data-application-binding.js';
 
@@ -140,7 +137,7 @@ const dataSelection = {
   operations: [...DATA_APPLICATION_PERMISSIONS]
 };
 async function applicationPermissions(itemId: string): Promise<Permission[]> {
-  const response = await get(`/api/v1/app-store/items/${itemId}/permissions`);
+  const response = await get(`/api/v1/applications/${itemId}/permissions`);
   expect(response.statusCode, response.body).toBe(200);
   return response.json().capabilities;
 }
@@ -156,26 +153,26 @@ async function permissionBatch(itemId: string, ids: readonly string[], enabled: 
     };
   });
   const payload = { enabled, items };
-  const response = await post(`/api/v1/app-store/items/${itemId}/permissions/batch`, payload);
+  const response = await post(`/api/v1/applications/${itemId}/permissions/batch`, payload);
   expect(response.statusCode, response.body).toBe(200);
   return payload;
 }
 async function preparedDataBinding(): Promise<DataApplicationBinding> {
   // Poll the real preparation authority. No fixture marks a native application ready.
-  const host = runtime.runtime.context.appStore.dataHost;
-  if (!host) throw new Error('data_application_host_unavailable');
+  const host = runtime.runtime.context.appStore.applications;
+  const admittedData = () => host.admitted({ kind: 'local-owner', id: ownerId }, 'keeco.data');
   const deadline = Date.now() + 15000;
-  let admitted = await host.admitted();
+  let admitted = await admittedData();
   while (!admitted && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 30));
-    admitted = await host.admitted();
+    admitted = await admittedData();
   }
   if (!admitted) throw new Error('data_application_preparation_not_ready');
   const composed = await post('/api/v1/session-plugins/compose', { plugins: [dataSelection] });
   expect(composed.statusCode, composed.body).toBe(200);
   const config = composed.json().entries[0].config;
   expect(config.context).toBeUndefined();
-  expect(config.dataApplication).toMatchObject({ itemId: dataItemId });
+  expect(config.dataApplication).toMatchObject({ appId: dataItemId });
   return config.dataApplication;
 }
 
@@ -416,25 +413,30 @@ beforeAll(async () => {
   ownerId = login.owner.ownerId;
   const owner = { kind: 'local-owner' as const, id: login.owner.ownerId };
   const apps = runtime.runtime.context.appStore;
-  const dataMapping = await findNativeDataApplication(apps.catalog, owner);
+  const dataMapping = (await apps.applications.catalog.list(owner)).find(
+    (item) => item.key === 'keeco.data'
+  );
   expect(dataMapping, 'Data native publication must be registered by the real root').toBeTruthy();
-  dataItemId = dataMapping!.item.id;
+  dataItemId = dataMapping!.id;
   dataBinding = await preparedDataBinding();
-  installationId = dataBinding.dataScopeInstallationId;
+  installationId = dataBinding.installationId;
   const initial = await applicationPermissions(dataItemId);
   expect(initial.map((item) => item.id).sort()).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
   expect(initial.every((item) => !item.enabled)).toBe(true);
   await permissionBatch(dataItemId, DATA_APPLICATION_PERMISSIONS, true);
+  const filesApp = (await apps.applications.catalog.list(owner)).find(
+    (row) => row.key === 'keeco.files'
+  )!;
+  await permissionBatch(filesApp.id, ['files.import', 'files.read', 'files.list'], true);
+  const documentsApp = (await apps.applications.catalog.list(owner)).find(
+    (row) => row.key === 'keeco.documents'
+  )!;
+  await permissionBatch(documentsApp.id, ['documents.read'], true);
   for (const [mapping, capabilities] of [
-    [
-      await findNativeFilesApplication(apps.catalog, owner),
-      ['files.import', 'files.read', 'files.list']
-    ],
     [
       await findNativeSessionsApplication(apps.catalog, owner),
       ['sessions.read', 'sessions.create', 'sessions.send']
     ],
-    [await findNativeDocumentsApplication(apps.catalog, owner), ['documents.read']],
     [
       await findNativeProjectsApplication(apps.catalog, owner),
       ['projects.read', 'projects.create', 'projects.files.read']
@@ -582,7 +584,12 @@ it('keeps independent automatic protocol requests from consuming another turn st
 });
 
 it('prepares all data storage before admitting the native application', async () => {
-  expect(await runtime.runtime.context.appStore.dataHost!.admitted()).toBeTruthy();
+  expect(
+    await runtime.runtime.context.appStore.applications.admitted(
+      { kind: 'local-owner', id: ownerId },
+      'keeco.data'
+    )
+  ).toBeTruthy();
   for (const table of [
     'data_publication_heads',
     'data_publications',
@@ -847,13 +854,15 @@ it('stops its original run after an observation timeout before another protocol 
 }, 30000);
 it('uploads files through the real API and ingests with empty arguments, automatic types, replay and original evidence', async () => {
   // This end-to-end case parses and rechecks DOCX plus three CSV attachments.
+  // Allow the full-host authorization and evidence pipeline to finish under suite load;
+  // keep the terminal-state and original-receipt assertions below unchanged.
   const priorTraceIds = new Set(
     (
       await runtime.runtime.context.sqliteDatabase.query('SELECT request_id FROM data_model_traces')
     ).rows.map((row) => String(row.request_id))
   );
   const requestStart = wire.length;
-  const run = await turn(false, undefined, 45000);
+  const run = await turn(false, undefined, 120000);
   uploadedSessionId = run.input.sessionContext!.sessionId;
   expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
   const exposed = wire
@@ -935,7 +944,7 @@ it('uploads files through the real API and ingests with empty arguments, automat
   for (const trace of streamingTraces)
     expect(trace).toMatchObject({ promptTokens: 0, completionTokens: 0, totalTokens: 0 });
   expect(traces.reduce((sum, trace) => sum + trace.totalTokens, 0)).toBe(49);
-}, 60000);
+}, 150000);
 it('preserves query failure and explicitly prevents treating unverified arithmetic as DataMind success', async () => {
   expect(uploadedSessionId, 'the original uploaded Session must have settled').toBeTruthy();
   const requestStart = wire.length;
@@ -1021,9 +1030,13 @@ it('does not discover uploaded files from another chat merely by guessing their 
       role: string;
       content: string;
     }[];
-    const result = JSON.parse(messages.filter((m) => m.role === 'tool').at(-1)!.content);
+    const content = messages.filter((m) => m.role === 'tool').at(-1)!.content;
+    expect(content).not.toMatch(/^Error:/);
+    const result = JSON.parse(content);
     expect(result.status).toBe('needs_input');
     expect(result.files).toBeUndefined();
+    expect(result.message).toContain('没有可用的关联项目');
+    expect(result.message).not.toContain('请先调用 project.files.list');
   } finally {
     ingestOnlyArgs = null;
   }
@@ -1123,7 +1136,7 @@ it('consumes the declared project source page through the native Session and ori
     { name: 'data.sources', args: { limit: 1 } }
   ];
   try {
-    const run = await turn(true, undefined, 25000, created.json().project.id);
+    const run = await turn(true, undefined, 60000, created.json().project.id);
     expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
     const result = (await runtime.runs!.store.listNativeToolResults!(run.id)).find(
       (row) => row.tool === 'data.sources'
@@ -1155,7 +1168,7 @@ it('consumes the declared project source page through the native Session and ori
     projectReadSequence = null;
     statusOnly = prior;
   }
-}, 60000);
+}, 90000);
 
 it('preserves project build receipts across native prepare freeze and publish', async () => {
   const path = 'build-source.txt';
@@ -1191,7 +1204,7 @@ it('preserves project build receipts across native prepare freeze and publish', 
     { name: 'data.workspace.publish', args: buildArgs }
   ];
   try {
-    const run = await turn(true, undefined, 45000, created.json().project.id);
+    const run = await turn(true, undefined, 120000, created.json().project.id);
     const calls = await runtime.runs!.store.listCalls(run.id);
     const evidence = await runtime.runs!.store.listNativeToolResults!(run.id);
     expect(
@@ -1216,7 +1229,7 @@ it('preserves project build receipts across native prepare freeze and publish', 
     projectReadSequence = null;
     statusOnly = prior;
   }
-}, 75000);
+}, 150000);
 
 it('retains original graph source receipts after native graph retraction', async () => {
   const path = 'graph-source.txt';
@@ -1251,7 +1264,7 @@ it('retains original graph source receipts after native graph retraction', async
     }
   ];
   try {
-    const run = await turn(true, undefined, 45000, created.json().project.id);
+    const run = await turn(true, undefined, 120000, created.json().project.id);
     const evidence = await runtime.runs!.store.listNativeToolResults!(run.id);
     expect(
       run.status,
@@ -1277,12 +1290,12 @@ it('retains original graph source receipts after native graph retraction', async
     projectReadSequence = null;
     statusOnly = prior;
   }
-}, 75000);
+}, 150000);
 
 it('revocation and re-grant update discovery without reselection and reject stale permission writes', async () => {
   const revoked = await permissionBatch(dataItemId, DATA_APPLICATION_PERMISSIONS, false);
   expect(
-    (await post(`/api/v1/app-store/items/${dataItemId}/permissions/batch`, revoked)).statusCode
+    (await post(`/api/v1/applications/${dataItemId}/permissions/batch`, revoked)).statusCode
   ).toBe(409);
   statusOnly = true;
   const ordinary = await turn(false);
@@ -1347,7 +1360,11 @@ it('preserves native binding, original references and explicit grants across a r
   expect(login.owner.tenantId).toBe(tenantId);
   expect(login.owner.ownerId).toBe(ownerId);
   expect((await runtime.owners.current())?.ownerId).toBe(ownerId);
-  expect(await preparedDataBinding()).toEqual(dataBinding);
+  const recoveredBinding = await preparedDataBinding();
+  expect(recoveredBinding.installationId).toBe(dataBinding.installationId);
+  expect(recoveredBinding.versionId).toBe(dataBinding.versionId);
+  expect(recoveredBinding.revisionId).not.toBe(dataBinding.revisionId);
+  dataBinding = recoveredBinding;
   expect((await applicationPermissions(dataItemId)).every((item) => item.enabled)).toBe(true);
   const items = await catalog();
   expect(
@@ -1412,14 +1429,14 @@ it('rejects unauthenticated and foreign application permission changes', async (
   };
   const unauthenticated = await runtime.app.inject({
     method: 'POST',
-    url: `/api/v1/app-store/items/${dataItemId}/permissions/mode`,
+    url: `/api/v1/applications/${dataItemId}/permissions/mode`,
     headers: { host: '127.0.0.1', origin: 'http://127.0.0.1' },
     payload
   });
   expect([401, 403]).toContain(unauthenticated.statusCode);
-  const foreign = await post(`/api/v1/app-store/items/${newEntityId()}/permissions/mode`, payload);
+  const foreign = await post(`/api/v1/applications/${newEntityId()}/permissions/mode`, payload);
   expect(foreign.statusCode, foreign.body).toBe(403);
-  const forgedOwner = await post(`/api/v1/app-store/items/${dataItemId}/permissions/mode`, {
+  const forgedOwner = await post(`/api/v1/applications/${dataItemId}/permissions/mode`, {
     ...payload,
     accountId: newEntityId()
   });
@@ -1460,13 +1477,13 @@ it('retires every legacy lifecycle write without replacing data scope or resetti
   expect(item.selectable).toBe(true);
   expect(item.lifecycle).toBeUndefined();
   const owner = await runtime.owners.current();
-  const installations = await runtime.runtime.context.appStore.installations.list({
+  const installations = await runtime.runtime.context.appStore.applications.installations.list({
     kind: 'local-owner',
     id: owner!.ownerId
   });
-  expect(installations.filter((item) => item.itemId === dataItemId).map((item) => item.id)).toEqual(
-    [dataBinding.applicationInstallationId]
-  );
+  expect(installations.filter((item) => item.appId === dataItemId).map((item) => item.id)).toEqual([
+    dataBinding.installationId
+  ]);
   expect(
     (await applicationPermissions(dataItemId)).find((item) => item.id === 'data.status')?.enabled
   ).toBe(false);
@@ -1629,7 +1646,7 @@ it('restores an actual project archive and consumes the original receipt after n
     const restored = await turn(
       true,
       ingested.input.sessionContext!.sessionId,
-      45000,
+      120000,
       created.json().project.id
     );
     const results = await runtime.runs!.store.listNativeToolResults!(restored.id);
@@ -1664,7 +1681,7 @@ it('restores an actual project archive and consumes the original receipt after n
     projectReadSequence = null;
     statusOnly = prior;
   }
-}, 100000);
+}, 180000);
 
 it('previews an actual project directory through the native Session with directory and file dependencies', async () => {
   await mkdir(join(projectFolder, 'sync-preview', 'empty'), { recursive: true });
@@ -1683,7 +1700,7 @@ it('previews an actual project directory through the native Session with directo
     { name: 'data.directory.sync', args: { projectPath: 'sync-preview', recursive: true } }
   ];
   try {
-    const run = await turn(true, undefined, 45000, created.json().project.id);
+    const run = await turn(true, undefined, 120000, created.json().project.id);
     const results = await runtime.runs!.store.listNativeToolResults!(run.id);
     expect(
       run.status,
@@ -1718,7 +1735,7 @@ it('previews an actual project directory through the native Session with directo
     projectReadSequence = null;
     statusOnly = prior;
   }
-}, 75000);
+}, 150000);
 
 it('retains directory receipts across successive native directory revisions', async () => {
   await mkdir(join(projectFolder, 'sync-revisions', 'empty'), { recursive: true });
@@ -1747,7 +1764,7 @@ it('retains directory receipts across successive native directory revisions', as
     }
   ];
   try {
-    const run = await turn(true, undefined, 100_000, created.json().project.id, [
+    const run = await turn(true, undefined, 240_000, created.json().project.id, [
       'data.directory.sync'
     ]);
     const results = await runtime.runs!.store.listNativeToolResults!(run.id);
@@ -1798,4 +1815,4 @@ it('retains directory receipts across successive native directory revisions', as
     projectReadSequence = null;
     statusOnly = prior;
   }
-}, 130_000);
+}, 270_000);

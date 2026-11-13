@@ -55,43 +55,8 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.compact-files-grid .files-folder-artwork {
-  width: 42px;
-  height: 42px;
-}
-.compact-files-grid .files-document-artwork {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 34px;
-  height: 42px;
-  background: linear-gradient(135deg, var(--keeco-color-bg-container, #fff) 85%, #e3e9f6);
-  border: 1px solid #ced8e9;
-  border-radius: 3px 8px 3px 3px;
-  box-shadow: 0 2px 3px #213a6814;
-  color: #88a3ce;
-}
-.compact-files-grid .files-document-artwork > span {
-  display: block;
-  font-size: 7px;
-  font-weight: 700;
-  color: #5478b5;
-}
 .compact-files-list {
   gap: 2px;
-}
-.compact-files-list .files-folder-artwork {
-  width: 22px;
-  height: 22px;
-}
-.compact-files-list .files-document-artwork {
-  display: inline-flex;
-  color: #88a3ce;
-}
-.compact-files-list .files-document-artwork > span {
-  display: none;
 }
 .compact-files-more {
   border: 0;

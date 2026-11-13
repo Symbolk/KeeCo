@@ -24,7 +24,7 @@ import { apiQuery } from '@keeco/shared/api';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import type { FileEntry } from './FileEntries';
 import { WorkspaceTabs } from './WorkspaceTabs';
-import { FilePreviewTab } from './FilePreviewTab';
+import { FilePreviewFailure, FilePreviewTab } from './FilePreviewTab';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 import { ChevronLeft } from 'lucide-react';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
@@ -66,6 +66,8 @@ export function FilesWorkbench({
   const remember = history?.remember;
   const forget = history?.forget;
   const browser = useRef<HTMLDivElement>(null);
+  // The phone reader hosts the preview toolbar inline instead of the page titlebar.
+  const [phoneActions, setPhoneActions] = useState<HTMLDivElement | null>(null);
   const origin = useRef<{
     trigger: HTMLElement | null;
     area: HTMLElement | null;
@@ -174,15 +176,14 @@ export function FilesWorkbench({
     return (
       <>
         {failed && (
-          <div className="file-preview-failure">
-            <p role="alert">{access?.error}</p>
-            <ControlButton onClick={tabs.hide}>{interfaceCopy('返回列表')}</ControlButton>
+          <FilePreviewFailure denied={access?.denied} message={access?.error ?? ''}>
             {!access?.denied && (
               <ControlButton onClick={() => setAttempt((n) => n + 1)}>
                 {interfaceCopy('重试文件预览')}
               </ControlButton>
             )}
-          </div>
+            <ControlButton onClick={tabs.hide}>{interfaceCopy('返回列表')}</ControlButton>
+          </FilePreviewFailure>
         )}
         {active && !checked && <p role="status">{interfaceCopy('正在读取文件…')}</p>}
         {verified.has(tab.key) && (
@@ -297,8 +298,9 @@ export function FilesWorkbench({
                         {interfaceCopy('返回')}
                       </ControlButton>
                       <strong>{activeTab.title}</strong>
+                      <div className="material-phone-actions" ref={setPhoneActions} />
                     </header>
-                    {renderFile(activeTab, null)}
+                    {renderFile(activeTab, phoneActions)}
                   </section>
                 )
               ) : (

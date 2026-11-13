@@ -56,7 +56,7 @@ it('keeps independent contact mutation permissions and original revisions across
     const directory = rows.find(
       (entry: { item: { name: string } }) => entry.item.name === '成员与通讯录'
     );
-    const permissions = `/api/v1/app-store/items/${directory.item.id}/permissions`;
+    const permissions = `/api/v1/applications/${directory.item.id}/permissions`;
     const set = async (capability: string, mode: 'deny' | 'allow') => {
       const current = (await get(permissions))
         .json()

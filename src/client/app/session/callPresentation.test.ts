@@ -1,5 +1,21 @@
 import { expect, it } from 'vitest';
 
+it.each(['running', 'succeeded', 'failed'] as const)(
+  'presents a canonical application name and operation with the original %s state',
+  (status) => {
+    const tool = 'app.01900000-0000-7000-8000-000000000007';
+    const view = presentCall({
+      tool,
+      status,
+      toolDisplay: { provider: '数据', operation: '搜索资料' }
+    });
+    expect(view.provider).toBe('数据');
+    expect(view.label).toBe('数据 · 搜索资料');
+    expect(view.identity).toBe(tool);
+    expect(view.status).toBe(status);
+  }
+);
+
 it('presents a nonzero command exit without claiming success or an execution exception', () => {
   const view = presentCall({
     status: 'failed',
@@ -690,7 +706,7 @@ it('presents a federated model call as generation even with a generic tool activ
   expect(view.category).toBe('model');
 });
 
-it('keeps capability search text in arguments instead of presenting it as an asset name', () => {
+it('shows capability search text as a quoted query and retains the exact arguments', () => {
   const view = presentCall({
     tool: 'capabilities.search',
     status: 'failed',
@@ -706,7 +722,8 @@ it('keeps capability search text in arguments instead of presenting it as an ass
       parameters: JSON.stringify({ query: 'PowerPoint PPT presentation create' })
     })
   });
-  expect(view.subject).not.toContain('PowerPoint PPT presentation create');
+  expect(view.subject).toContain('“PowerPoint PPT presentation create”');
+  expect(view.category).toBe('discovery');
   expect(view.input).toMatchObject({ query: 'PowerPoint PPT presentation create' });
 });
 
@@ -717,4 +734,15 @@ it('names external memory operations without exposing protocol identifiers as ac
   expect(presentCall({ tool: 'external.claude-code.memory.write', status: 'intended' }).label).toBe(
     'Claude Code · 更新记忆'
   );
+});
+
+it('uses the declared operation instead of a callable identifier as the user-facing label', () => {
+  const view = presentCall({
+    tool: 'knowledge.brief',
+    status: 'failed',
+    toolDisplay: { provider: '知识订阅', operation: '生成新闻简报', name: 'knowledge.brief' }
+  });
+  expect(view.label).toContain('生成新闻简报');
+  expect(view.label).not.toContain('knowledge.brief');
+  expect(view.identity).toBe('knowledge.brief');
 });

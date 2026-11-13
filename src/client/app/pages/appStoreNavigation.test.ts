@@ -10,8 +10,8 @@ import {
 import { isMarketFocusedSurfacePath } from '../../shared/menu/marketRoutes';
 
 describe('unified app-store navigation', () => {
-  it('defaults to built-in apps and keeps only the three application categories', () => {
-    expect(storeCategory('/market', new URLSearchParams())).toBe('builtin-app');
+  it('defaults to all apps and keeps only the three application categories', () => {
+    expect(storeCategory('/market', new URLSearchParams())).toBe('all');
     expect(storeCategories).toHaveLength(3);
     for (const category of storeCategories) {
       expect(storeCategory(`/market/${category.path}`, new URLSearchParams())).toBe(category.key);
@@ -37,7 +37,7 @@ describe('unified app-store navigation', () => {
     ]) {
       expect(storeCategory(path!, new URLSearchParams())).toBe(category);
     }
-    expect(storeCategory('/market/models-extra/detail', new URLSearchParams())).toBe('builtin-app');
+    expect(storeCategory('/market/models-extra/detail', new URLSearchParams())).toBe('all');
     expect(storeCategory('/market/models/detail', new URLSearchParams('category=os-app'))).toBe(
       'os-app'
     );

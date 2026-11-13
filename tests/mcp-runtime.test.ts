@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -59,6 +60,58 @@ describe('MCP runtime boundary', () => {
       await client.close();
     }
     expect(peer.wire).toHaveLength(0);
+  });
+  it('accepts only an exact canonical application pin and rejects ambiguous references before authority', async () => {
+    const application = {
+      kind: 'invocation' as const,
+      installationId: newEntityId(),
+      versionId: newEntityId(),
+      componentKey: 'fixture',
+      controlRevision: 1,
+      revisionId: newEntityId(),
+      capabilityId: newEntityId()
+    };
+    const scoped = { ...invocation, tool: { ...invocation.tool!, plugin: null, application } };
+    const descriptor = { ...connection(peer.url), installationId: application.installationId };
+    const client = runtime(descriptor);
+    try {
+      expect((await client.listTools(scoped, 'connection')).length).toBeGreaterThan(0);
+    } finally {
+      await client.close();
+    }
+    const before = peer.wire.length;
+    for (const invalid of [
+      { ...scoped, tool: { ...scoped.tool, plugin: invocation.tool!.plugin } },
+      {
+        ...scoped,
+        tool: { ...scoped.tool, application: { ...application, installationId: 'untrusted-id' } }
+      }
+    ]) {
+      let checks = 0;
+      const denied = runtime(descriptor, {
+        authority: {
+          authorize: async () => {
+            checks++;
+            return descriptor;
+          }
+        }
+      });
+      try {
+        await expect(denied.listTools(invalid, 'connection')).rejects.toThrow(
+          'invalid_application_reference'
+        );
+        expect(checks).toBe(0);
+      } finally {
+        await denied.close();
+      }
+    }
+    const mismatched = runtime({ ...descriptor, installationId: newEntityId() });
+    try {
+      await expect(mismatched.listTools(scoped, 'connection')).rejects.toThrow('not_authorized');
+    } finally {
+      await mismatched.close();
+    }
+    expect(peer.wire).toHaveLength(before);
   });
   it('redacts credentials from actual remote output and persistent replay', async () => {
     const client = runtime(connection(peer.url), {

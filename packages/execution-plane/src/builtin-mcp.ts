@@ -2,7 +2,7 @@ import { localizedAssetField } from '@keeco/contracts';
 
 import { McpServer, InMemoryTransport } from '@modelcontextprotocol/server';
 import { Client } from '@modelcontextprotocol/client';
-import type { NativeAgentToolContribution } from './native-agent-tools.js';
+import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
 
 export type BuiltinToolDispatch = (
   name: string,
@@ -13,7 +13,7 @@ export type BuiltinToolDispatch = (
 /** A host-bound connection. There is deliberately no model-supplied actor,
  * run ID, confirmation flag, or direct domain-service execution entry. */
 export function createBuiltinMcpServer(
-  definitions: readonly NativeAgentToolContribution[],
+  definitions: readonly BuiltinToolContribution[],
   dispatch: BuiltinToolDispatch
 ): McpServer {
   const server = new McpServer({ name: 'keeco-system', version: '1.0.0' });
@@ -44,7 +44,7 @@ export function createBuiltinMcpServer(
  * Each connection is bound to one dispatch, so concurrent users cannot exchange
  * principals through mutable shared connection context. */
 export async function callBuiltinMcp(
-  tool: NativeAgentToolContribution,
+  tool: BuiltinToolContribution,
   args: Record<string, unknown>,
   dispatch: BuiltinToolDispatch,
   signal?: AbortSignal

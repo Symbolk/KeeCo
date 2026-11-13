@@ -10,7 +10,12 @@
  */
 
 import type { SessionItemKind, SessionItemView } from '@keeco/contracts';
-import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.js';
+import type {
+  AppendEventInput,
+  SessionEventRow,
+  SessionStore,
+  SessionTenantScope
+} from './ports.js';
 
 /** How far the item fold has advanced: source is the session's own event log. */
 export const ITEM_PROJECTION_KIND = 'items';
@@ -108,6 +113,7 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'history.user_message': 'user_message',
   'history.agent_message': 'agent_message',
   'agent.message.committed': 'agent_message',
+  'application.delivery': 'agent_message',
   'agent.message.interrupted': 'agent_message',
   'external.message.updated': 'agent_message',
   'external.turn.updated': 'notice',
@@ -151,7 +157,7 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
  * (UX §5) — `run.settled` creates the run's agent_message item. */
 const NOTICE_EVENT_TYPES = new Set(['goal.created', 'goal.woken', 'goal.stopped']);
 
-const runItemPayload = (row: SessionEventRow): Record<string, unknown> => {
+const runItemPayload = (row: AppendEventInput): Record<string, unknown> => {
   const payload = (row.payload ?? {}) as Record<string, unknown>;
   return {
     ...payload,
@@ -163,7 +169,7 @@ const runItemPayload = (row: SessionEventRow): Record<string, unknown> => {
   };
 };
 
-const inputItemPayload = (row: SessionEventRow): Record<string, unknown> => {
+const inputItemPayload = (row: AppendEventInput): Record<string, unknown> => {
   const payload = (row.payload ?? {}) as Record<string, unknown>;
   if (row.actor.type === 'service' && row.actor.id === 'meeting-organizer')
     return {
@@ -183,9 +189,36 @@ const inputItemPayload = (row: SessionEventRow): Record<string, unknown> => {
       origin: 'goal-continuation',
       ...(row.type === 'input.rejected' ? { rejected: true } : {})
     };
-  if (row.type === 'input.rejected') return { ...payload, rejected: true };
+  if (row.type === 'input.rejected') return { ...payload, rejected: true, retrying: false };
+  if (row.type === 'input.delivered') return { ...payload, retrying: false };
   return payload;
 };
+
+/** One host interpretation shared by event checkpoints and rebuilt items.
+ * Identity, input origins and run references must agree at both boundaries. */
+export function sessionEventItemShape(row: AppendEventInput): {
+  kind: SessionItemKind;
+  payload: Record<string, unknown>;
+} | null {
+  if (row.itemId === null || row.itemId === undefined) return null;
+  const kind =
+    row.itemId.startsWith('input:') &&
+    row.actor.type === 'service' &&
+    row.actor.id === 'meeting-organizer'
+      ? 'notice'
+      : row.type === 'control.acknowledged' && row.itemId.startsWith('input:')
+        ? 'user_message'
+        : row.type === 'run.settled' &&
+            (row.payload as { modelMessageProjection?: boolean } | null)?.modelMessageProjection
+          ? 'notice'
+          : (ITEM_EVENT_KIND[row.type] ?? 'notice');
+  const payload = {
+    ...(row.itemId.startsWith('input:') ? inputItemPayload(row) : runItemPayload(row))
+  };
+  if (row.source.kind === 'run' && payload['runId'] === undefined) payload['runId'] = row.source.id;
+  if (payload['timelineAt'] === undefined) payload['timelineAt'] = row.occurredAt.toISOString();
+  return { kind, payload };
+}
 
 /** Old event logs may embed the entire model transcript. Keep its ledger
  * references in the timeline, just as current model call events do. */
@@ -276,21 +309,7 @@ export class SessionItemProjection {
   private foldOf(row: SessionEventRow): Omit<ItemFoldInput, 'now'> | null {
     const audience = row.audience ?? 'members';
     if (row.itemId !== null && row.itemId !== undefined) {
-      const kind =
-        row.itemId.startsWith('input:') &&
-        row.actor.type === 'service' &&
-        row.actor.id === 'meeting-organizer'
-          ? 'notice'
-          : row.type === 'control.acknowledged' && row.itemId.startsWith('input:')
-            ? 'user_message'
-            : row.type === 'run.settled' &&
-                (row.payload as { modelMessageProjection?: boolean } | null)?.modelMessageProjection
-              ? 'notice'
-              : (ITEM_EVENT_KIND[row.type] ?? 'notice');
-      const payload = row.itemId.startsWith('input:') ? inputItemPayload(row) : runItemPayload(row);
-      if (row.source.kind === 'run' && payload['runId'] === undefined)
-        payload['runId'] = row.source.id;
-      if (payload['timelineAt'] === undefined) payload['timelineAt'] = row.occurredAt.toISOString();
+      const { kind, payload } = sessionEventItemShape(row)!;
       return {
         itemId: row.itemId,
         kind,

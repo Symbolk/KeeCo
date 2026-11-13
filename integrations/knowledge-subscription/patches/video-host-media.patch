@@ -1,0 +1,81 @@
+--- a/app/creater/toutiao.py
++++ b/app/creater/toutiao.py
+@@ -603,6 +603,8 @@
+     voice_index=1,
+     username="",
+     vertical_short=False,
++    *,
++    prepared_media=None,
+ ):
+     """由一组图片和文案生成带配音、字幕及封面的视频。
+ 
+@@ -626,15 +628,30 @@
+     with open(reference_txt, "w", encoding="utf-8") as file:
+         file.write(copywriting)
+ 
+-    _synthesize_voice(work_dir, copywriting, voice_index)
+     audio_path = os.path.join(work_dir, "test.mp3")
+-    request_subtitle(
+-        audio_path,
+-        work_dir,
+-        ["srt"],
+-        reference_txt=reference_txt,
+-    )
+     subtitle_path = os.path.join(work_dir, "test.srt")
++    if prepared_media is None:
++        _synthesize_voice(work_dir, copywriting, voice_index)
++        request_subtitle(
++            audio_path,
++            work_dir,
++            ["srt"],
++            reference_txt=reference_txt,
++        )
++    else:
++        # Trusted host supplies media. Never fall back to local providers on error.
++        if not isinstance(prepared_media, dict) or set(prepared_media) != {
++            "audio_path", "subtitle_path", "title", "tags"
++        }:
++            raise ValueError("Invalid host-prepared media")
++        if not isinstance(prepared_media["title"], str) or not prepared_media["title"].strip():
++            raise ValueError("Host title is required")
++        if not isinstance(prepared_media["tags"], list) or any(
++            not isinstance(tag, str) for tag in prepared_media["tags"]
++        ):
++            raise ValueError("Invalid host tags")
++        shutil.copyfile(prepared_media["audio_path"], audio_path)
++        shutil.copyfile(prepared_media["subtitle_path"], subtitle_path)
+     if not os.path.isfile(subtitle_path):
+         raise RuntimeError("字幕服务返回成功但未生成 SRT 文件")
+     print(f"头条字幕生成成功: {subtitle_path}")
+@@ -646,7 +663,10 @@
+     if not total_duration or not math.isfinite(total_duration):
+         raise ValueError("无法获取有效的配音时长")
+ 
+-    title, tags = _normalize_title_tags(copywriting)
++    if prepared_media is None:
++        title, tags = _normalize_title_tags(copywriting)
++    else:
++        title, tags = prepared_media["title"], prepared_media["tags"]
+     if vertical_short:
+         image_names = _materialize_vertical_frames(
+             image_names,
+@@ -662,11 +682,14 @@
+     )
+     make_file_list(clips, "", work_dir)
+ 
+-    try:
+-        cover_text = _generate_cover_text(copywriting, title)
+-    except Exception as exc:
+-        print(f"生成头条封面文字失败，跳过封面: {exc}")
+-        cover_text = None
++    # Cover-Maker has its own model calls. Host mode skips that subprocess;
++    # any cover is generated and retained separately by the host.
++    cover_text = None
++    if prepared_media is None:
++        try:
++            cover_text = _generate_cover_text(copywriting, title)
++        except Exception as exc:
++            print(f"生成头条封面文字失败，跳过封面: {exc}")
+ 
+     final_stem = f"{unique_id}_tou"
+     cover_name = final_stem

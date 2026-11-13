@@ -11,6 +11,7 @@ export interface WorkspaceResourcePolicy {
   id: string;
   validateId: (id: string) => boolean;
   close: (id: string) => Promise<void>;
+  rename?: (id: string, title: string) => Promise<void>;
 }
 const policies = new Map<string, WorkspaceResourcePolicy>();
 export function registerWorkspaceResource(policy: WorkspaceResourcePolicy) {

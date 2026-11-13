@@ -1,0 +1,222 @@
+// Protocol/storage tests only; real-provider writing acceptance is separate.
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
+import { SqliteDatabase } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import { createLocalOfficePublicationReview } from '../apps/api/src/local-office-publication-review.js';
+
+const { dispatch } = vi.hoisted(() => ({ dispatch: vi.fn() }));
+vi.mock('../apps/api/src/local-data-models.js', () => ({
+  localDataGateway: async () => dispatch,
+  dataGenerationBody: (input: { body: unknown }) => input.body
+}));
+const cleanups: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  dispatch.mockReset();
+  for (const close of cleanups.splice(0).reverse()) await close();
+});
+const response = (body: unknown) =>
+  new Response(
+    JSON.stringify({
+      choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(body) } }]
+    })
+  );
+const supported = () => ({
+  checks: [{ claimId: 'p1/0', verdict: 'supported', sourceQuotes: ['完成12篇'] }]
+});
+const related = (ids = ['p1/0']) => ({
+  checks: ids.map((claimId) => ({
+    claimId,
+    verdict: 'supported',
+    sourceQuotes: ['完成12篇'],
+    reason: '来源明确给出完成篇数'
+  }))
+});
+async function world(text = '完成12篇') {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-office-review-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
+  cleanups.push(() => db.close());
+  const userId = newEntityId(),
+    tenantId = newEntityId(),
+    runId = newEntityId();
+  const run = {
+    id: runId,
+    tenantId,
+    status: 'running',
+    barrier: { active: false },
+    input: { prompt: '完成12篇', principal: { subject: { id: userId } } },
+    binding: { model: { identifier: 'real-bound-model', routeProtocol: 'openai.chat' } }
+  };
+  const options = {
+    db,
+    runs: { getRun: async () => run },
+    gateway: async () => ({ catalog: {}, credentials: {} }),
+    sources: async () => ['原始材料：完成12篇'],
+    guard: async (_run: unknown, action: () => Promise<unknown>) => action()
+  };
+  const open = () => createLocalOfficePublicationReview(options as never);
+  const review = await open();
+  const context = {
+    source: 'model',
+    actor: { tenantId, userId },
+    application: { kind: 'agent', principal: { runId } }
+  };
+  const document = {
+    id: newEntityId(),
+    version: 2,
+    digest: 'saved-bytes-digest',
+    format: 'docx',
+    metadata: { blocks: [{ blockId: 'p1', text }] }
+  };
+  const invoke = (callback = review) =>
+    callback(context as never, document as never, new AbortController().signal);
+  return { db, run, options, document, open, invoke };
+}
+
+it('persists a verdict for the exact bytes and revalidates the run before cache reuse', async () => {
+  const w = await world();
+  dispatch.mockResolvedValueOnce(response(supported())).mockResolvedValueOnce(response(related()));
+  const first = await w.invoke();
+  expect(first).toMatchObject({ documentDigest: w.document.digest });
+  expect(await w.invoke(await w.open())).toEqual(first);
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  w.run.status = 'failed';
+  await expect(w.invoke()).rejects.toThrow('身份已失效');
+  expect(dispatch).toHaveBeenCalledTimes(2);
+});
+
+it('preserves trusted model-less workflow exports without acquiring a model', async () => {
+  const w = await world();
+  Object.assign(w.run.binding, { model: null });
+  await expect(w.invoke()).resolves.toBeUndefined();
+  expect(dispatch).not.toHaveBeenCalled();
+  w.run.status = 'failed';
+  await expect(w.invoke()).rejects.toThrow('身份已失效');
+});
+
+it('repairs missing reviewer coverage without asking the writer to change valid content', async () => {
+  const w = await world('完成12篇，日期待确认');
+  dispatch
+    .mockResolvedValueOnce(response(supported()))
+    .mockResolvedValueOnce(
+      response({ checks: [{ claimId: 'p1/1', verdict: 'explicitly-pending' }] })
+    )
+    .mockResolvedValueOnce(response(related(['p1/0', 'p1/1'])));
+  await expect(w.invoke()).resolves.toMatchObject({ documentDigest: w.document.digest });
+  expect(dispatch).toHaveBeenCalledTimes(3);
+  const retry = dispatch.mock.calls[1]![0].request.body.messages[1].content;
+  expect(JSON.parse(retry).claims).toEqual([
+    { claimId: 'p1/1', blockId: 'p1', text: '日期待确认' }
+  ]);
+});
+
+it('blocks an unsupported clause and caches the specific correction on the same bytes', async () => {
+  const w = await world('完成12篇，须在20日前交付剩余工作');
+  dispatch.mockResolvedValue(
+    response({
+      checks: [
+        ...supported().checks,
+        { claimId: 'p1/1', verdict: 'unsupported', reason: '剩余工作的期限没有来源' }
+      ]
+    })
+  );
+  await expect(w.invoke()).rejects.toThrow('剩余工作的期限没有来源');
+  await expect(w.invoke(await w.open())).rejects.toThrow('剩余工作的期限没有来源');
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+it('rejects invented source quotes and records an actionable failure category', async () => {
+  const w = await world();
+  const bad = supported();
+  bad.checks[0]!.sourceQuotes = ['编造的原始材料'];
+  dispatch.mockImplementation(async () => response(bad));
+  await expect(w.invoke()).rejects.toThrow('草稿已保存');
+  const row = (await w.db.query('SELECT state,result FROM office_publication_reviews')).rows[0]!;
+  expect(row.state).toBe('interrupted');
+  expect(JSON.parse(String(row.result))).toMatchObject({
+    failure: 'office_review_evidence_invalid'
+  });
+});
+
+it('requires the independent relationship check even when all quotes and numbers match', async () => {
+  const w = await world();
+  dispatch.mockResolvedValueOnce(response(supported())).mockResolvedValueOnce(
+    response({
+      checks: [{ claimId: 'p1/0', verdict: 'unsupported', reason: '此处角色不符' }]
+    })
+  );
+  await expect(w.invoke()).rejects.toThrow('此处角色不符');
+  expect(dispatch).toHaveBeenCalledTimes(2);
+});
+
+it('does not reuse a verdict after the saved digest or original source changes', async () => {
+  const w = await world();
+  dispatch.mockImplementation(async () =>
+    response(dispatch.mock.calls.length % 2 ? supported() : related())
+  );
+  const first = await w.invoke();
+  w.document.digest = 'new-saved-bytes';
+  const second = await w.invoke();
+  w.options.sources = async () => ['新材料：完成12篇'];
+  const third = await w.invoke();
+  expect(first).not.toEqual(second);
+  expect(second).not.toEqual(third);
+  expect(dispatch).toHaveBeenCalledTimes(6);
+});
+
+it('resumes completed clause batches after a provider interruption and a service restart', async () => {
+  const w = await world(Array.from({ length: 25 }, () => '完成12篇').join('，'));
+  let unavailable = true;
+  dispatch.mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    if (payload.candidateEvidence)
+      return response(related(payload.claims.map((claim: { claimId: string }) => claim.claimId)));
+    if (payload.claims[0].claimId === 'p1/20' && unavailable) throw new Error('transport_down');
+    return response({
+      checks: payload.claims.map((claim: { claimId: string }) => ({
+        claimId: claim.claimId,
+        verdict: 'supported',
+        sourceQuotes: ['完成12篇']
+      }))
+    });
+  });
+  await expect(w.invoke()).rejects.toThrow('草稿已保存');
+  const row = (await w.db.query('SELECT state,result FROM office_publication_reviews')).rows[0]!;
+  expect(row.state).toBe('interrupted');
+  expect(JSON.parse(String(row.result)).checks).toHaveLength(20);
+  unavailable = false;
+  dispatch.mockClear();
+  await expect(w.invoke(await w.open())).resolves.toMatchObject({
+    documentDigest: w.document.digest
+  });
+  const payloads = dispatch.mock.calls.map((call) =>
+    JSON.parse(call[0].request.body.messages[1].content)
+  );
+  expect(
+    payloads.filter((payload) => !payload.candidateEvidence).flatMap((payload) => payload.claims)
+  ).toHaveLength(5);
+  expect(dispatch).toHaveBeenCalledTimes(3);
+});
+
+it('stops repeated infrastructure retries of unchanged bytes after three durable attempts', async () => {
+  const w = await world();
+  dispatch.mockRejectedValue(new Error('transport_down'));
+  for (let attempt = 0; attempt < 3; attempt++)
+    await expect(w.invoke(await w.open())).rejects.toThrow('草稿已保存');
+  await expect(w.invoke(await w.open())).rejects.toThrow('本次任务不再自动重试');
+  expect(dispatch).toHaveBeenCalledTimes(3);
+});
+
+it('refuses empty relationship coverage even after the first reviewer accepts every clause', async () => {
+  const w = await world();
+  dispatch
+    .mockResolvedValueOnce(response(supported()))
+    .mockResolvedValueOnce(response({ checks: [] }));
+  await expect(w.invoke()).rejects.toThrow('草稿已保存');
+  const row = (await w.db.query('SELECT state,result FROM office_publication_reviews')).rows[0]!;
+  expect(row.state).toBe('interrupted');
+  expect(JSON.parse(String(row.result)).failure).toBe('office_review_relation_coverage_invalid');
+});

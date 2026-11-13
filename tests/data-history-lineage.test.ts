@@ -144,11 +144,13 @@ async function world(
     entries.forEach((entry) => assertSessionMaintenanceEvidenceScope(sourceScope, current, entry));
     return Promise.all(entries.map(() => source()));
   });
-  const maintenanceRouter = withDataMaintenanceEvidence(
-    async (_request, entries) => entries.map(() => 'unsupported'),
-    maintenanceData,
-    { runs, reader: () => reader }
-  );
+  const maintenanceFallback = vi.fn<
+    import('@keeco/execution-plane').SessionMaintenanceSourceAuthorizer
+  >(async (_request, entries) => entries.map(() => 'unsupported'));
+  const maintenanceRouter = withDataMaintenanceEvidence(maintenanceFallback, maintenanceData, {
+    runs,
+    reader: () => reader
+  });
   const historyFallback = vi.fn<SessionEvidenceOptions['authorizeSources']>(async (_run, entries) =>
     entries.map(() => 'unsupported')
   );
@@ -190,6 +192,7 @@ async function world(
     request,
     maintenanceData,
     maintenanceRouter,
+    maintenanceFallback,
     historyFallback,
     readMaintenance: (signal?: AbortSignal) => reader.validateMaintenance(request, signal),
     source,
@@ -589,8 +592,84 @@ it('leaves a verified other-domain copy to its original domain guard', async () 
   expect(w.source).not.toHaveBeenCalled();
 });
 
+it('leaves an authenticated non-Data App receipt to its owner without suppressing denials', async () => {
+  const w = await world(true, 'result', `app.${newEntityId()}`);
+  w.run.input.sessionContext!.sections = [
+    {
+      role: 'notice',
+      inputId: null,
+      text: JSON.stringify({
+        traceReference: w.itemId(w.root.callId),
+        trace: w.rootTrace,
+        truncated: false
+      })
+    }
+  ];
+  w.source.mockResolvedValue('unsupported');
+  const assemble = await projection(w);
+  const projected = await assemble();
+  expect(w.source).toHaveBeenCalled();
+  await projected.validate();
+  w.source.mockResolvedValue(false);
+  await expect(projected.validate()).rejects.toThrow('session_evidence_source_denied');
+  w.source.mockResolvedValue('unsupported');
+  w.traces.delete(w.root.callId);
+  await expect(projected.validate()).rejects.toThrow();
+});
+
+it('still refuses unsupported legacy Data receipts', async () => {
+  const w = await world(true);
+  w.run.input.sessionContext!.sections = [
+    {
+      role: 'notice',
+      inputId: null,
+      text: JSON.stringify({
+        traceReference: w.itemId(w.root.callId),
+        trace: w.rootTrace,
+        truncated: false
+      })
+    }
+  ];
+  w.source.mockResolvedValue('unsupported');
+  await expect((await projection(w))()).rejects.toThrow('data_history_source_unavailable');
+});
+
 it('rejects a Data copy that claims to be from another domain in native history', async () => {
   const w = await world(true);
   replaceCopy(w, { ...w.copyValue, tool: 'session.office' });
   await expect((await projection(w))()).rejects.toThrow('memory_lineage_copy_mismatch');
 });
+
+it.each(['history', 'maintenance'] as const)(
+  'routes original App copies through source owners during %s',
+  async (kind) => {
+    const w = await world(true, 'result', `app.${newEntityId()}`, kind === 'maintenance');
+    if (kind === 'history') await w.read();
+    else await w.readMaintenance();
+    expect(w.source).toHaveBeenCalled();
+    w.source.mockResolvedValue(false);
+    if (kind === 'history') await expect(w.read()).rejects.toThrow();
+    else await expect(w.readMaintenance()).rejects.toThrow();
+  }
+);
+
+it.each(['history', 'maintenance'] as const)(
+  'delegates an App classified outside Data to its actual %s owner',
+  async (kind) => {
+    const capability = `app.${newEntityId()}`;
+    const w = await world(true, 'result', capability, kind === 'maintenance');
+    w.source.mockResolvedValue('unsupported');
+    w.historyFallback.mockImplementation(async (_run, entries) => entries.map(() => true));
+    w.maintenanceFallback.mockImplementation(async (_request, entries) => entries.map(() => true));
+    if (kind === 'history') await w.read();
+    else await w.readMaintenance();
+    const fallback = kind === 'history' ? w.historyFallback : w.maintenanceFallback;
+    expect(
+      fallback.mock.calls.some((call) => call[1].some((entry) => entry.tool === capability))
+    ).toBe(true);
+    w.historyFallback.mockImplementation(async (_run, entries) => entries.map(() => false));
+    w.maintenanceFallback.mockImplementation(async (_request, entries) => entries.map(() => false));
+    if (kind === 'history') await expect(w.read()).rejects.toThrow();
+    else await expect(w.readMaintenance()).rejects.toThrow();
+  }
+);

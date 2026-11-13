@@ -526,9 +526,9 @@ it('separates file actions, editing commands and bottom reading controls', async
       name: '撤销'
     })
   ).toBeTruthy();
-  const versions = within(header).getByRole('button', { name: '查看文档版本' });
+  const versions = within(header).getByRole('button', { name: '查看保存记录' });
   expect(versions.textContent).toBe('');
-  expect(versions.getAttribute('title')).toContain('v1');
+  expect(versions.getAttribute('title')).toContain('#1');
 });
 
 it('moves the caret between adjacent DOCX paragraphs without a block-box interruption', async () => {
@@ -1274,8 +1274,8 @@ it('starts another Word document in fit mode while preserving manual zoom throug
   view = { ...view, version: 2, digest: 'word-2' };
   fireEvent.click(screen.getByRole('button', { name: '刷新文档' }));
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: '查看文档版本' }).getAttribute('title')).toContain(
-      'v2'
+    expect(screen.getByRole('button', { name: '查看保存记录' }).getAttribute('title')).toContain(
+      '#2'
     )
   );
   expect(selectedOption(screen.getByRole('combobox', { name: '文档缩放' }))).toBe('125%');
@@ -1317,15 +1317,15 @@ it('compares saved versions without replacing the editable document and returns 
   );
   render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
-  expect(screen.queryByRole('region', { name: '文档版本对比' })).toBeNull();
-  const versions = screen.getByRole('button', { name: '查看文档版本' });
+  expect(screen.queryByRole('region', { name: '文档保存记录对比' })).toBeNull();
+  const versions = screen.getByRole('button', { name: '查看保存记录' });
   fireEvent.click(versions);
-  expect(await screen.findByText('已保存版本 v2 → v3')).toBeTruthy();
+  expect(await screen.findByText('保存记录 #2 → #3')).toBeTruthy();
   expect(screen.getByRole('textbox', { name: '编辑第 1 段' })).toBe(editor);
   expect(editor.textContent).toBe('正文');
-  expect(versions.getAttribute('title')).toContain('v3');
-  fireEvent.keyDown(screen.getByRole('spinbutton', { name: '原版本' }), { key: 'Escape' });
-  expect(screen.queryByRole('region', { name: '文档版本对比' })).toBeNull();
+  expect(versions.getAttribute('title')).toContain('#3');
+  fireEvent.keyDown(screen.getByRole('spinbutton', { name: '较早记录' }), { key: 'Escape' });
+  expect(screen.queryByRole('region', { name: '文档保存记录对比' })).toBeNull();
   expect(document.activeElement).toBe(versions);
   expect(screen.getByRole('textbox', { name: '编辑第 1 段' })).toBe(editor);
   expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
@@ -3638,7 +3638,13 @@ it('applies strike, script and highlight to exactly the selected Unicode range t
       expect.objectContaining({
         commands: expect.arrayContaining([
           { type: 'setRunStyle', blockId: 'p1', start: 1, count: 1, strike: true },
-          { type: 'setRunStyle', blockId: 'p1', start: 1, count: 1, verticalAlign: 'superscript' },
+          {
+            type: 'setRunStyle',
+            blockId: 'p1',
+            start: 1,
+            count: 1,
+            verticalAlign: 'superscript'
+          },
           { type: 'setRunStyle', blockId: 'p1', start: 1, count: 1, highlight: 'yellow' }
         ])
       }),

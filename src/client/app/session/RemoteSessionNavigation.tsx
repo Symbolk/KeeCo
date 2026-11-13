@@ -1,3 +1,4 @@
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
@@ -108,7 +109,8 @@ export function RemoteSessionNavigation({
                         if (beforeNavigate?.() === false) event.preventDefault();
                       }}
                     >
-                      {session.title || interfaceCopy('新会话')}
+                      <NativeAgentBadge iconOnly source={undefined} fallback="agent" />
+                      <span>{session.title || interfaceCopy('新会话')}</span>
                       {!session.actions.includes('input.submit') && (
                         <span>{interfaceCopy('只读')}</span>
                       )}

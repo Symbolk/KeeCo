@@ -19,16 +19,24 @@ describe('desktop application menu', () => {
       const navigate = vi.fn();
       const quit = vi.fn();
       const checkUpdate = vi.fn();
+      const openBrowser = vi.fn();
       const menu = applicationMenu({
         platform,
         packaged: true,
         navigate,
         quit,
         show: vi.fn(),
-        browserAccess: vi.fn(),
+        openBrowser,
         checkUpdate
       });
       const items = flatten(menu);
+      items
+        .find((item) => item.id === 'browser-open')!
+        .click?.({} as never, {} as never, {} as never);
+      expect(openBrowser).toHaveBeenCalledOnce();
+      expect(
+        items.some((item) => ['browser-authorize', 'browser-revoke'].includes(item.id ?? ''))
+      ).toBe(false);
       items
         .find((item) => item.id === 'check-update')!
         .click?.({} as never, {} as never, {} as never);
@@ -71,7 +79,7 @@ describe('desktop application menu', () => {
       navigate: vi.fn(),
       quit: vi.fn(),
       show: vi.fn(),
-      browserAccess: vi.fn(),
+      openBrowser: vi.fn(),
       checkUpdate: vi.fn()
     });
     expect(flatten(menu).map((item) => item.role)).toContain('toggleDevTools');
@@ -119,7 +127,7 @@ it('switches every native destination and command while retaining routes and acc
     navigate,
     quit: vi.fn(),
     show: vi.fn(),
-    browserAccess: vi.fn(),
+    openBrowser: vi.fn(),
     checkUpdate: vi.fn()
   };
   const english = flatten(applicationMenu({ ...options, language: 'en-US' }));

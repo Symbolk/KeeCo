@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import type { ProjectMaterialView } from '@keeco/contracts';
 import { listProjectMaterials } from '@keeco/plugins/builtin/projects/client/projectApi';
 import { projectMessage } from './ProjectControls';
@@ -72,8 +72,8 @@ export function ProjectHomeMaterials({
             className="sess-project-home-material"
             onClick={onBrowse}
           >
-            <FileText size={16} />
-            <span>{item.title}</span>
+            <FileTypeIcon name={item.title} extension={item.format} />
+            <span className="sess-project-home-material-title">{item.title}</span>
             <small>
               {item.source === 'missing'
                 ? interfaceCopy('来源已不可用')

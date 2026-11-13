@@ -1,7 +1,8 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { ArrowUpRight, Clock3, FileText } from 'lucide-react';
+import { ArrowUpRight, Clock3 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { CollaborationRunStatus } from '@keeco/shared/api';
 import {
@@ -150,7 +151,7 @@ export function CollaborationHomeContinuation({
               }}
             >
               <span className="collaboration-home-task-title">
-                <FileText size={20} aria-hidden />
+                <spectrumIcons.chat size={24} aria-hidden />
                 <strong>{item.title}</strong>
                 <ArrowUpRight size={14} aria-hidden />
               </span>

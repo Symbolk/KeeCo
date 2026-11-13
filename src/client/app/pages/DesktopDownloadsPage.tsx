@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useId, useState } from 'react';
 import { AndroidFilled, AppleFilled, LinuxOutlined } from '@ant-design/icons';
 import { ArrowDown } from 'lucide-react';
-import { Button, QRCode } from '@keeco/components/basic';
+import { Button, ContentState, QRCode } from '@keeco/components/basic';
 import {
   desktopCatalogUrl,
   desktopDownloadRoot,
@@ -10,22 +10,12 @@ import {
   downloadPublisherSchema,
   type DownloadPublisher
 } from '@keeco/contracts/download-publisher';
-import { Navigate } from 'react-router-dom';
-import { readHostBridge } from '../../shared/host/hostBridge';
 import { parseDesktopDownloads, type DesktopDownload } from '../../shared/host/desktopDownloads';
+import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import './DesktopDownloadsPage.css';
 
 export default function DesktopDownloadsPage() {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return readHostBridge() ? (
-    <Navigate to="/settings?section=about" replace />
-  ) : (
-    <WebDownloadsPage />
-  );
-}
-
-function WebDownloadsPage() {
+  const settingsLayout = useSettingsLayout();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [publisher, setPublisher] = useState<DownloadPublisher | null>(null);
@@ -72,32 +62,35 @@ function WebDownloadsPage() {
 
   return (
     <section className="desktop-downloads" aria-label={interfaceCopy('下载应用')}>
-      <header>
-        <h1>{interfaceCopy('下载应用')}</h1>
-      </header>
+      {!settingsLayout && (
+        <header>
+          <h1>{interfaceCopy('下载应用')}</h1>
+        </header>
+      )}
       {loading ? (
-        <p role="status">{interfaceCopy('正在获取可用版本…')}</p>
+        <ContentState busy title={interfaceCopy('正在获取可用版本…')} />
       ) : failed ? (
-        <div role="alert">
-          <p>{interfaceCopy('暂时无法获取下载链接。')}</p>
-          <Button type="text" onClick={() => setAttempt((value) => value + 1)}>
-            {interfaceCopy('重试')}
-          </Button>
-          {publisher && (
-            <a
-              className="desktop-downloads-link"
-              href={desktopDownloadRoot(publisher)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {interfaceCopy('下载目录')}
-            </a>
-          )}
-        </div>
-      ) : !publisher ? (
-        <p role="status">{interfaceCopy('此服务未配置应用下载。')}</p>
-      ) : downloads.length === 0 ? (
-        <p role="status">{interfaceCopy('暂未发布安装包。')}</p>
+        <ContentState
+          tone="error"
+          title={interfaceCopy('暂时无法获取下载链接。')}
+          actions={
+            <>
+              <Button onClick={() => setAttempt((value) => value + 1)}>
+                {interfaceCopy('重试')}
+              </Button>
+              {publisher && (
+                <a href={desktopDownloadRoot(publisher)} target="_blank" rel="noreferrer">
+                  {interfaceCopy('下载目录')}
+                </a>
+              )}
+            </>
+          }
+        />
+      ) : !publisher || downloads.length === 0 ? (
+        <ContentState
+          title={interfaceCopy('暂无可下载版本')}
+          description={interfaceCopy('你可以继续使用当前应用，安装包发布后会显示在这里。')}
+        />
       ) : (
         <div className="desktop-downloads-list">
           {(['win32', 'darwin', 'linux'] as const).map((platform) => (

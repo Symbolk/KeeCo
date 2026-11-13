@@ -314,7 +314,8 @@ describePg('published automation through API and independent worker', () => {
       actor: userId
     });
     await lifecycle.install({ tenantId, agentId, releaseId: release.id, actor: userId });
-  });
+    // Full migrations, API composition and publication precede every case.
+  }, 30_000);
   afterEach(async () => {
     releaseModel?.();
     await worker?.close();

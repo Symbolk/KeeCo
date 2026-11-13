@@ -293,12 +293,7 @@ export function CompanionSettingsForm({
           />
           <AppearanceRow
             title={interfaceCopy('委托工具')}
-            description={
-              <>
-                {interfaceCopy('仅使用已授权的工具和资源；撤销委托后停止后续调用。')}{' '}
-                <Link to="/authorizations">{interfaceCopy('工具授权')}</Link>
-              </>
-            }
+            description={interfaceCopy('仅使用已授权的工具和资源；撤销委托后停止后续调用。')}
           >
             <Select
               {...appearanceSelectProps}
@@ -345,7 +340,7 @@ export function CompanionSettingsForm({
               query.data?.systemNotificationFailed
                 ? interfaceCopy('系统未确认显示通知，请检查系统通知权限。')
                 : !query.data?.notificationChannels?.includes('system')
-                  ? interfaceCopy('当前服务未接通系统通知。')
+                  ? interfaceCopy('当前暂不支持系统通知。')
                   : interfaceCopy('系统弹窗不显示任务正文。')
             }
           >

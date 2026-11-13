@@ -26,6 +26,7 @@ import { MaterialPreviewLayout } from '../../components/advanced/resourceDocumen
 import { resultPage, ResultPreview, type Result } from './WorkResultsBrowser';
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { FILE_CATALOG_CHANGED } from './fileCatalogOperations';
+import { MaterialsHeadingTools } from './MaterialsCatalog';
 
 type Row = FileSystemItem & { date?: string; open: () => void };
 const views = [
@@ -265,26 +266,23 @@ export function MaterialsLibrary() {
   const closePreview = () => setSelected(undefined);
   const loading = sources.some(([, q]) => q.isEnabled && q.isLoading);
   return (
-    <div className="materials-library">
-      <header className="materials-library-heading">
-        <h1>{interfaceCopy('全部')}</h1>
-        <div className="materials-library-search">
-          <UnifiedSearchInput
-            type="search"
-            aria-label={interfaceCopy('搜索资料')}
-            placeholder={interfaceCopy('搜索资料')}
-            value={term}
-            onChange={(q) => {
-              closePreview();
-              setOption('q', q);
-            }}
-            allowClear
-          />
-          {files.data?.pages[0]?.access?.manage && (
-            <NewDocumentButton onOpen={(entry) => openFile?.(entry) ?? false} />
-          )}
-        </div>
-      </header>
+    <div className="materials-library materials-library-all">
+      <MaterialsHeadingTools>
+        <UnifiedSearchInput
+          type="search"
+          aria-label={interfaceCopy('搜索资料')}
+          placeholder={interfaceCopy('搜索资料')}
+          value={term}
+          onChange={(q) => {
+            closePreview();
+            setOption('q', q);
+          }}
+          allowClear
+        />
+        {files.data?.pages[0]?.access?.manage && (
+          <NewDocumentButton onOpen={(entry) => openFile?.(entry) ?? false} />
+        )}
+      </MaterialsHeadingTools>
       <MaterialPreviewLayout
         onReturn={closePreview}
         preview={
@@ -335,6 +333,7 @@ export function MaterialsLibrary() {
           }
           label={interfaceCopy('全部资料')}
           items={entries}
+          columns={['source', 'modified']}
           onOpen={(row) => {
             closePreview();
             browser?.showDirectory();

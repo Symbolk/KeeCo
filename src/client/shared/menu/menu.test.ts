@@ -19,26 +19,35 @@ const adminRoles = ['system_admin'];
 const tenantAdminRoles = ['tenant_admin'];
 const memberRoles = ['member'];
 
-it('keeps downloads, usage and billing on Web and removes retired personal-center entries', () => {
-  const application = menuApplicationById('personal.center')!;
-  const access = { signedIn: true, roles: [] };
-  try {
-    vi.stubGlobal('keecoHost', undefined);
-    expect(visiblePages(application, access).some((page) => page.id === 'billing')).toBe(true);
-    expect(visiblePages(application, access).find((page) => page.id === 'downloads')?.path).toBe(
-      '/profile/downloads'
-    );
-    expect(application.pages.some((page) => ['delegations', 'exit'].includes(page.id))).toBe(false);
-    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-    expect(
-      visiblePages(application, access).some((page) =>
-        ['downloads', 'token', 'billing'].includes(page.id)
-      )
-    ).toBe(false);
-  } finally {
-    vi.unstubAllGlobals();
+it.each(['web', 'desktop'])(
+  'selects account pages by identity rather than the %s UI',
+  (surface) => {
+    const application = menuApplicationById('personal.center')!;
+    const access = { signedIn: true, roles: [] };
+    try {
+      vi.stubGlobal(
+        'keecoHost',
+        surface === 'desktop' ? { version: 1, getStatus: vi.fn(), onStatus: vi.fn() } : undefined
+      );
+      expect(visiblePages(application, access).some((page) => page.id === 'billing')).toBe(true);
+      expect(
+        visiblePages(application, { ...access, localOwner: true }).some((page) =>
+          ['token', 'billing'].includes(page.id)
+        )
+      ).toBe(false);
+      expect(
+        visiblePages(application, { ...access, localOwner: true }).find(
+          (page) => page.id === 'downloads'
+        )?.path
+      ).toBe('/profile/downloads');
+      expect(application.pages.some((page) => ['delegations', 'exit'].includes(page.id))).toBe(
+        false
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   }
-});
+);
 
 function context(roles: string[], tenantId = 'tenant-0001') {
   return { signedIn: true, roles, tenantId, managementEnabled: true };

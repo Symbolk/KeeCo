@@ -16,7 +16,11 @@ type ExecutorSource = (tenants: string[]) => Promise<{ key: string; name: string
 type RememberInput = Parameters<NonNullable<CapabilityPermissionStorage['remember']>>[0];
 type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'> &
   Partial<Pick<import('@keeco/storage').SqliteDatabase, 'withCommitGuard'>>;
-import { requireApplicationPolicy } from './capability-permissions-core.js';
+import {
+  requireApplicationPolicy,
+  taskPermissionKey,
+  SYSTEM_PERMISSION_KEY
+} from './capability-permissions-core.js';
 import type {
   CapabilityPermissionStorage,
   CapabilityAuthorizationScope,
@@ -480,8 +484,8 @@ export class SqliteCapabilityPermissionStorage
   async records(ownerId: string, executorKey: string): Promise<CapabilityAuthorizationRecord[]> {
     const result = await this.db.query(
       `SELECT id,run_id AS runId,call_id AS callId,capability,executor_key AS executorKey,basis,revision,created_at AS createdAt
-      FROM capability_authorization_records WHERE owner_id=? AND executor_key=? ORDER BY created_at DESC LIMIT 100`,
-      [ownerId, executorKey]
+      FROM capability_authorization_records WHERE owner_id=? AND (? IS NULL OR executor_key=?) ORDER BY created_at DESC LIMIT 100`,
+      [ownerId, executorKey === SYSTEM_PERMISSION_KEY ? null : executorKey, executorKey]
     );
     return result.rows as unknown as CapabilityAuthorizationRecord[];
   }
@@ -572,11 +576,13 @@ export class SqliteCapabilityPermissionStorage
     const resourceKey = officeTaskResourceKey(offer.scope, callId);
     const identity = await this.identity(permissionSource(principal));
     const revision = (offer.settingsRevision ?? 0) + 1;
+    const settingsTarget = await input.settingsTarget(tool, args);
+    const taskExecutor = taskPermissionKey(offer.executorKey, settingsTarget.executorKey);
     const existing = taskOnly
       ? (
           await this.db.query(
             'SELECT id FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=? AND resource_key=?',
-            [run.id, offer.executorKey, taskCapability, resourceKey]
+            [run.id, taskExecutor, taskCapability, resourceKey]
           )
         ).rows[0]
       : undefined;
@@ -584,7 +590,6 @@ export class SqliteCapabilityPermissionStorage
     const statements: SqliteStatement[] = [];
     // The offer revision comes from the application's policy when present,
     // while the task delegation remains bound to its actual executor/tool.
-    const settingsTarget = input.settingsTarget(tool, args);
     if (taskOnly)
       statements.push(
         {
@@ -594,7 +599,7 @@ export class SqliteCapabilityPermissionStorage
           params: [
             id,
             run.id,
-            offer.executorKey,
+            taskExecutor,
             taskCapability,
             JSON.stringify(offer.scope),
             offer.settingsRevision ?? 0,
@@ -629,13 +634,28 @@ export class SqliteCapabilityPermissionStorage
             VALUES(?,?,?,1,?,?,'allow',?) ON CONFLICT(owner_id,executor_key,capability) DO UPDATE SET
             enabled=1,revision=excluded.revision,authorization_scope=excluded.authorization_scope,mode='allow',migrated_from=NULL,updated_at=excluded.updated_at
             WHERE account_capability_settings.revision=excluded.revision-1 RETURNING revision`,
-          params: [identity.ownerId, offer.executorKey, offer.capability, revision, scope, now],
+          params: [
+            identity.ownerId,
+            settingsTarget.executorKey ?? offer.executorKey,
+            settingsTarget.capability,
+            revision,
+            scope,
+            now
+          ],
           expectRows: 1
         },
         {
           sql: `INSERT INTO account_capability_setting_events(id,owner_id,executor_key,capability,enabled,revision,authorization_scope,mode,created_at)
             VALUES(?,?,?,?,1,?,?,'allow',?)`,
-          params: [id, identity.ownerId, offer.executorKey, offer.capability, revision, scope, now]
+          params: [
+            id,
+            identity.ownerId,
+            settingsTarget.executorKey ?? offer.executorKey,
+            settingsTarget.capability,
+            revision,
+            scope,
+            now
+          ]
         }
       );
     }

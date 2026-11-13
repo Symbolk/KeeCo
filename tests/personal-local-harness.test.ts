@@ -658,6 +658,11 @@ describe('personal-local harness ledger (SQLite owner)', () => {
               data: { turn: 1, reason: { kind: ending } }
             })
           ]
+        },
+        {
+          // Raw fixture inserts must advance the same authoritative cursor as
+          // the real Session append transaction; readers page only committed events.
+          sql: "UPDATE runtime_sessions SET event_count=5 WHERE id='rs-in'"
         }
       ]);
       expect(
@@ -899,6 +904,60 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       code: 'bridge_settled_failed',
       message: 'provider_authentication_failed'
     });
+  });
+
+  it('settles a fenced controller failure while retaining unprocessed input and refusing unknown effects', async () => {
+    const run = await seed();
+    const { ownership } = await claimRun(run.id);
+    await database.query(
+      `INSERT INTO agent_run_inputs
+      (run_id,input_id,role,content,input_seq,session_event_seq,accepted_at,created_at)
+      VALUES (?,'pending','user','unfinished writing',1,0,?,?)`,
+      [run.id, iso(T0), iso(T0)]
+    );
+    await database.query(
+      `INSERT INTO agent_call_correlations
+      (run_id,call_id,attempt_id,provider_or_tool,kind,dispatch_state,writer_fence,intent_recorded_at)
+      VALUES (?,'edit','attempt','office.transact','tool','external-unknown',?,?)`,
+      [run.id, ownership.writerFence, iso(T0)]
+    );
+    const failure = {
+      output: null,
+      forceFailure: true,
+      failureMessage: 'decision_blocked:tool_recovery_exhausted',
+      writerFence: ownership.writerFence
+    };
+    expect(await ledger.settleBridgedRun(run.id, failure)).toMatchObject({
+      settled: false,
+      blocked: 'external-unknown'
+    });
+    await database.query(
+      "UPDATE agent_call_correlations SET dispatch_state='completed',receipt=?,receipt_recorded_at=? WHERE run_id=?",
+      [JSON.stringify({ outcome: 'failed', reason: 'invalid digest' }), iso(T0), run.id]
+    );
+    expect(
+      await ledger.settleBridgedRun(run.id, {
+        output: failure.output,
+        forceFailure: failure.forceFailure,
+        failureMessage: failure.failureMessage
+      })
+    ).toMatchObject({ settled: false, blocked: 'input-pending' });
+    expect(await ledger.settleBridgedRun(run.id, failure)).toEqual({
+      settled: true,
+      outcome: 'failed'
+    });
+    const input = (
+      await database.query(
+        'SELECT processed_at,processed_event_seq FROM agent_run_inputs WHERE run_id=?',
+        [run.id]
+      )
+    ).rows[0];
+    expect(input).toMatchObject({ processed_at: null, processed_event_seq: null });
+    const saved = (
+      await database.query('SELECT status,failure FROM agent_runs WHERE id=?', [run.id])
+    ).rows[0]!;
+    expect(saved.status).toBe('failed');
+    expect(JSON.parse(String(saved.failure)).message).toBe(failure.failureMessage);
   });
 
   it.each(['completed', 'blocked', 'forced'] as const)(

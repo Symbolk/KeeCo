@@ -1,0 +1,255 @@
+diff --git a/analyzer/src/frontend_contracts.mjs b/analyzer/src/frontend_contracts.mjs
+index 9ecaaaa..f6474c4 100644
+--- a/analyzer/src/frontend_contracts.mjs
++++ b/analyzer/src/frontend_contracts.mjs
+@@ -149,7 +149,7 @@ export function analyzeFrontend(sources, settings = {}) {
+     }
+     return globalPrefixes.has(key)?{kind:'global_namespace',parts}:unknown('Unresolved global: '+key);
+   }
+-  const resolveModule=createResolver(sources,modules,diagnostics);
++  const resolveModule=createResolver(sources,modules,diagnostics,settings.moduleBindings);
+   function inputSchema(n){
+     if(!n||!n.typeAnnotation)return {};
+     if(!schemaHints.has(n))schemaHints.set(n,typeSchema(n.typeAnnotation,n,{owner,paths:nodePaths,resolveModule}));
+@@ -256,13 +256,39 @@ export function analyzeFrontend(sources, settings = {}) {
+     }
+     return evaluate(item,next);
+   }
++  function classChain(node,ctx) {
++    const chain=[],seen=new Set();
++    while(node&&!seen.has(node)&&chain.length<12) {
++      seen.add(node);chain.push(node);
++      const parent=node.superClass?evaluate(node.superClass,ctx):null;
++      node=parent?.kind==='class'?parent.node:null;
++    }
++    return chain;
++  }
++  function initializeClass(node,args,instance,ctx,site) {
++    if((ctx.constructing||[]).includes(node)||(ctx.constructing||[]).length>=12)return;
++    const next={...ctx,thisValue:instance,currentClass:node,constructing:[...(ctx.constructing||[]),node]};
++    const ctor=node.body.body.find(m=>m.kind==='constructor');
++    if(node.superClass&&ctor&&node.body.body.some(m=>m.type==='ClassProperty'&&!m.static&&m.value)) { instance.invalidConstruction=true; return; }
++    if(!ctor&&node.superClass) {
++      const parent=evaluate(node.superClass,next);
++      if(parent?.kind==='class')initializeClass(parent.node,args,instance,next,site);
++    }
++    const fields=()=>{for(const field of node.body.body)if(field.type==='ClassProperty'&&!field.static&&field.value&&keyName(field))instance.fields[keyName(field)]=evaluate(field.value,next);};
++    if(!node.superClass)fields();
++    if(ctor)invoke(ctor,args,next,site);
++    if(node.superClass)fields();
++  }
+   function member(v,key,n,ctx) {
+     if(key===undefined)return unknown('Computed property is not statically known');
+     if(v?.kind==='instance') {
++      if(v.invalidConstruction)return unknown('Derived field initializer ordering requires analysis');
+       if(!Object.hasOwn(v.fields,key))v.fields[key]=undefined;
+-      const method=v.class_node?.body?.body?.find(m=>(m.type==='ClassMethod'||m.type==='ClassPrivateMethod')&&(m.key?.name||m.key?.value)===key);
+-      if(method)return {kind:'instance_method',node:method,instance:v,key};
+       if(v.fields[key]!==undefined)return v.fields[key];
++      for(const klass of classChain(v.class_node,ctx)) {
++        const method=klass.body.body.find(m=>m.type==='ClassMethod'&&!m.static&&keyName(m)===key);
++        if(method)return {kind:'instance_method',node:method,instance:v,key,klass};
++      }
+       return unknown('Unresolved instance member: '+key);
+     }
+     if(v.kind==='mutation'&&['mutate','mutateAsync'].includes(key))return {kind:'mutation_call',spec:v,async:key==='mutateAsync'};
+@@ -327,11 +353,18 @@ export function analyzeFrontend(sources, settings = {}) {
+       }
+       case 'LogicalExpression': {
+         const left=evaluate(n.left,ctx);
++        if(left.kind==='literal') {
++          if(n.operator==='||')return left.value?left:evaluate(n.right,ctx);
++          if(n.operator==='&&')return left.value?evaluate(n.right,ctx):left;
++          if(n.operator==='??')return left.value==null?evaluate(n.right,ctx):left;
++        }
+         if(settings.inventory&&n.operator==='||'&&left.kind==='injected_json'&&n.right.type==='Identifier'&&n.right.name==='undefined'&&!bindingFor(n.right,'undefined'))return {...left,falsy_absent:true};
+         ctx.notes.push({code:'conditional_flow',evidence:evidence(n),message:text(n.left)});
+         return {kind:'choice',condition:text(n.left),operator:n.operator,values:[left,evaluate(n.right,ctx)]};
+       }
+-      case 'MemberExpression':case 'OptionalMemberExpression':return member(evaluate(n.object,ctx),n.computed?valueOf(evaluate(n.property,ctx)):propName(n),n,ctx);
++      case 'MemberExpression':case 'OptionalMemberExpression':
++        if(n.object?.type==='MemberExpression'&&n.object.object?.type==='Identifier'&&n.object.object.name==='process'&&!bindingFor(n,'process')&&propName(n.object)==='env'&&Object.hasOwn(settings.defines||{},propName(n)))return literal(settings.defines[propName(n)]);
++        return member(evaluate(n.object,ctx),n.computed?valueOf(evaluate(n.property,ctx)):propName(n),n,ctx);
+       case 'CallExpression':case 'OptionalCallExpression':return call(n,ctx);
+       case 'ClassExpression':return {kind:'class',node:n};
+       case 'NewExpression': {
+@@ -345,15 +378,7 @@ export function analyzeFrontend(sources, settings = {}) {
+         const targetClass=evaluate(n.callee,ctx);
+         if(targetClass?.kind==='class') {
+           const instance={kind:'instance',class_node:targetClass.node,fields:{},base:object({})};
+-          const args=n.arguments.map(a=>evaluate(a,ctx));
+-          for(const memberNode of targetClass.node.body.body) {
+-            if(memberNode.type==='ClassProperty'&&memberNode.key?.name) {
+-              try {instance.fields[memberNode.key.name]=memberNode.value?evaluate(memberNode.value,{...ctx,thisValue:instance}):literal(null);} catch {}
+-            }
+-            if(memberNode.kind==='constructor') {
+-              try {invoke(memberNode,args,{...ctx,thisValue:instance},n);} catch {}
+-            }
+-          }
++          initializeClass(targetClass.node,n.arguments.map(a=>evaluate(a,ctx)),instance,ctx,n);
+           return instance;
+         }
+         return unknown('Unsupported constructor: '+text(n.callee));
+@@ -385,7 +410,7 @@ export function analyzeFrontend(sources, settings = {}) {
+       if(p.type==='ObjectProperty')bind(p.value,member(val,keyName(p),p,ctx),env,ctx);
+     }
+     else if(pattern.type==='ArrayPattern')pattern.elements.forEach((p,i)=>bind(p,member(val,String(i),p,ctx),env,ctx));
+-    else if(pattern.type==='AssignmentPattern')bind(pattern.left,{kind:'choice',condition:'argument absent',values:[val,unknown('Default expression requires evaluation')]},env,ctx);
++    else if(pattern.type==='AssignmentPattern')bind(pattern.left,val?.kind==='absent'?evaluate(pattern.right,{...ctx,env}):val,env,ctx);
+   }
+   // Contract recovery: payload objects are often built outside the request site
+   // (a local initializer, a shared-state write, or a caller argument). Keep only
+@@ -719,7 +744,7 @@ export function analyzeFrontend(sources, settings = {}) {
+     if(ctx.calls.includes(fn)||ctx.calls.length>=12)return unknown('Recursive/deep call chain');
+     const env=new Map(ctx.env),chain=[...ctx.chain,{...evidence(fn),name:fn.id?.name||keyName(fn)||'anonymous'}];
+     fn.params.forEach((p,i)=>{
+-      const arg=args[i]??input('parameter',p.name||'arg'+i,p,typeOf(p));
++      const arg=args[i]??(p.type==='AssignmentPattern'?{kind:'absent'}:input('parameter',p.name||'arg'+i,p,typeOf(p)));
+       if(p.type==='Identifier'&&['deferred_value','promise_resolved'].includes(arg?.kind)) {
+         if(!promiseParamHints.has(p.name))promiseParamHints.set(p.name,[]);
+         promiseParamHints.get(p.name).push(arg);
+@@ -809,6 +834,9 @@ export function analyzeFrontend(sources, settings = {}) {
+     const mod=owner.get(client.node);
+     if(!mod)return summary;
+     function identity(n,seen=new Set()) {
++      if(n?.type==='MemberExpression'&&n.object?.type==='ThisExpression') {
++        const client=evaluate(n,ctx);return client?.kind==='axios_client'?client.node:null;
++      }
+       if(n?.type!=='Identifier')return null;
+       const b=bindingFor(n,n.name);if(!b||seen.has(b.identifier))return null;seen.add(b.identifier);
+       const p=b.path,ownerModule=owner.get(n);
+@@ -828,7 +856,7 @@ export function analyzeFrontend(sources, settings = {}) {
+       const n=p.node,c=n.type==='CallExpression'?n.callee:null;
+       if(c?.type!=='MemberExpression'||propName(c)!=='use')continue;
+       const type=c.object,interceptors=type?.object,base=interceptors?.object;
+-      if(interceptors?.type!=='MemberExpression'||propName(interceptors)!=='interceptors'||base?.type!=='Identifier')continue;
++      if(interceptors?.type!=='MemberExpression'||propName(interceptors)!=='interceptors'||!['Identifier','MemberExpression'].includes(base?.type))continue;
+       if(identity(base)!==wanted)continue;
+       const kind=propName(type);
+       function identityHandler(handler) {
+@@ -871,6 +899,10 @@ export function analyzeFrontend(sources, settings = {}) {
+     let target,receiver,key;
+     if(c.type==='MemberExpression'||c.type==='OptionalMemberExpression') {
+       receiver=evaluate(c.object,ctx);key=c.computed?valueOf(evaluate(c.property,ctx)):propName(c);target=['then','json',...(settings.inventory?['map','forEach','done','fail','always']:[])].includes(key)&&['response','axios_response','fetch_response','promise'].includes(receiver.kind)?unknown('Promise method'):member(receiver,key,c,ctx);
++    } else if(c.type==='Super'&&ctx.currentClass?.superClass&&ctx.thisValue?.kind==='instance') {
++      const parent=evaluate(ctx.currentClass.superClass,ctx);
++      if(parent?.kind==='class')initializeClass(parent.node,args,ctx.thisValue,ctx,n);
++      return ctx.thisValue;
+     } else target=evaluate(c,ctx);
+     const ext=(module,name)=>target.kind==='external'&&target.module===module&&target.name===name;
+     const builtin=name=>target.kind==='builtin'&&target.name===name;
+@@ -881,12 +913,12 @@ export function analyzeFrontend(sources, settings = {}) {
+       if(args[0]?.kind==='function')invoke(args[0].node,[{kind:'function',builtin:'promise_resolve',capture}],ctx);
+       return promise({kind:'promise_resolved',values:capture});
+     }
+-    if(target?.kind==='instance_method'){const result=invoke(target.node,args,{...ctx,thisValue:target.instance},n);return target.node.async?promise(result):result;}
++    if(target?.kind==='instance_method'){const result=invoke(target.node,args,{...ctx,thisValue:target.instance,currentClass:target.klass},n);return target.node.async?promise(result):result;}
+     if(builtin('fetch')) {
+       const cfg=args[1]||object({}),fields=cfg.fields||{};
+       return promise(makeRequest(n,ctx,'fetch',fields.method||(cfg.kind==='object'?literal('GET'):unknown('Unresolved request method')),args[0]||unknown('Missing URL'),fields.body||(cfg.kind==='object'?literal(null):unknown('Unresolved request body')),object({}),fields.body?.kind==='json'?'json':fields.body?'unknown':'none',cfg));
+     }
+-    if((receiver?.kind==='external'&&receiver.module==='axios'&&receiver.name==='default'&&key==='create'))return {kind:'axios_client',config:args[0]||object({}),node:n,evidence:evidence(n),interceptors:owner.get(n)?.interceptors};
++    if(ext('axios','create')||(receiver?.kind==='external'&&receiver.module==='axios'&&receiver.name==='default'&&key==='create'))return {kind:'axios_client',config:args[0]||object({}),node:n,evidence:evidence(n),interceptors:owner.get(n)?.interceptors};
+     if(receiver?.kind==='axios_client'||receiver?.kind==='external'&&receiver.module==='axios'&&receiver.name==='default') {
+       if(['get','post','put','patch','delete','head','options','request'].includes(key)) {
+         if(receiver.interceptors)ctx.notes.push({code:'interceptor_or_defaults',evidence:receiver.evidence,message:'Imported client has interceptors or mutable defaults.'});
+@@ -1131,6 +1163,15 @@ export function analyzeFrontend(sources, settings = {}) {
+           }
+         }
+       }
++      // Exported public service methods are candidate roots. Preserve constructor
++      // semantics and inherited clients; unresolved bases remain non-callable.
++      for(const p of mod.paths)if(p.isClassDeclaration()&&p.parentPath?.isExportNamedDeclaration()&&!p.node.abstract) {
++        const klass=p.node,ctx=context({...evidence(klass),kind:'class_candidate'},mod.framework);
++        const instance={kind:'instance',class_node:klass,fields:{},base:object({})};
++        initializeClass(klass,[],instance,ctx);
++        for(const method of klass.body.body)if(method.type==='ClassMethod'&&!method.static&&method.kind==='method'&&!['private','protected'].includes(method.accessibility))
++          invoke(method,[],{...ctx,thisValue:instance,currentClass:klass});
++      }
+       // Function roots include wrappers/orchestrators, not just direct HTTP callers.
+       for(const fn of mod.functions) {
+         const parent=nodePaths.get(fn)?.parentPath;
+@@ -1168,11 +1209,13 @@ export function analyzeFrontend(sources, settings = {}) {
+       diagnostics.push({code:'unanalyzed_request_candidate',...evidence(n),message:'Request-like call was not resolved in the supported flow subset: '+text(n.callee).slice(0,120)});
+     }
+   }
+-  function clean(v) {
++  function clean(v, ancestors = new Set()) {
+     if(!v||typeof v!=='object')return v;
+     if(['function','builtin','external','axios_client','jquery_selection','state_setter','module_namespace','global_namespace','mutation','mutation_call','query_client'].includes(v.kind))return unknown('Non-data value: '+v.kind);
+-    if(Array.isArray(v))return v.map(clean);
+-    return Object.fromEntries(Object.entries(v).filter(([k])=>k!=='node').map(([k,x])=>[k,clean(x)]));
++    if(ancestors.has(v))return unknown('Cyclic abstract value');
++    const next = new Set([...ancestors, v]);
++    if(Array.isArray(v))return v.map(x=>clean(x,next));
++    return Object.fromEntries(Object.entries(v).filter(([k])=>!['node','class_node'].includes(k)).map(([k,x])=>[k,clean(x,next)]));
+   }
+   if(settings.inventory)recoverContractSchemas(operations,callEdges,stateWrites);
+   for(const op of operations) {
+@@ -1180,7 +1223,7 @@ export function analyzeFrontend(sources, settings = {}) {
+     const inputs=[],unknowns=[];
+     function scan(v){if(!v||typeof v!=='object')return;if(v.kind==='input')inputs.push(v);if(v.kind==='unknown')unknowns.push(v.reason);for(const x of Object.values(v))if(Array.isArray(x))x.forEach(scan);else scan(x);}
+     scan(op.request);op.inputs=unique(inputs);op.unresolved=unique(unknowns);
+-    op.controls=controls.filter(c=>op.inputs.some(i=>c.binding?.kind==='input'&&c.binding.source===i.source&&c.binding.name===i.name&&c.binding.evidence.path===i.evidence.path||i.source==='dom_value'&&c.selector===i.name&&c.evidence.path===i.evidence.path)).map(clean);
++    op.controls=controls.filter(c=>op.inputs.some(i=>c.binding?.kind==='input'&&c.binding.source===i.source&&c.binding.name===i.name&&c.binding.evidence.path===i.evidence.path||i.source==='dom_value'&&c.selector===i.name&&c.evidence.path===i.evidence.path)).map(v=>clean(v));
+     const method=valueOf(op.request.method)?.toUpperCase?.();
+     op.endpoint_resolved=!!routeTemplate(op.request.url)&&['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'].includes(method);
+     op.route_template=routeTemplate(op.request.url);op.http_method=method||null;
+diff --git a/analyzer/src/module_resolver.mjs b/analyzer/src/module_resolver.mjs
+index d127624..9a95c98 100644
+--- a/analyzer/src/module_resolver.mjs
++++ b/analyzer/src/module_resolver.mjs
+@@ -13,7 +13,7 @@ function literalJSON(node) {
+   throw Error('Nonliteral configuration');
+ }
+ 
+-export function createResolver(sources, modules, diagnostics) {
++export function createResolver(sources, modules, diagnostics, moduleBindings = {}) {
+   const configs=new Map(), packages=new Map();
+   for(const file of sources) {
+     if(!file.path.endsWith('.json'))continue;
+@@ -39,6 +39,7 @@ export function createResolver(sources, modules, diagnostics) {
+       paths:own.paths||inherited.paths||{},pathsBase:own.paths?(own.baseUrl!==undefined?path.posix.join(dir,own.baseUrl):inherited.base||dir):inherited.pathsBase||dir};
+   }
+   function resolve(mod,name) {
++    if(Object.hasOwn(moduleBindings,name))return modules.get(moduleBindings[name])||null;
+     if(name.startsWith('.'))return locate(path.posix.join(path.posix.dirname(mod.path),name));
+     const ancestors=[...configs.keys()].filter(p=>['tsconfig.json','jsconfig.json'].includes(path.posix.basename(p))&&
+       (path.posix.dirname(p)==='.'||mod.path.startsWith(path.posix.dirname(p)+'/'))).sort((a,b)=>b.length-a.length);
+diff --git a/fcompiler/frontend.py b/fcompiler/frontend.py
+index f6157de..aa167e4 100644
+--- a/fcompiler/frontend.py
++++ b/fcompiler/frontend.py
+@@ -11,13 +11,13 @@ SUFFIXES = {'.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.html', '.htm
+ EXCLUDED = {'.git', 'node_modules', 'vendor', '.venv', '__pycache__', 'dist', 'build'}
+ 
+ 
+-def analyze_sources(sources, *, inventory=False):
++def analyze_sources(sources, *, inventory=False, defines=None, module_bindings=None):
+     if not sources:
+         return {'schema': 'fcompiler.frontend-contracts/1', 'operations': [], 'controls': [], 'events': [], 'diagnostics': []}
+     if not shutil.which('node'):
+         raise ValueError('Frontend contract analysis requires Node.js and npm ci --prefix analyzer')
+     entry = Path(__file__).resolve().parent.parent / 'analyzer/src/frontend_contracts.mjs'
+-    result = subprocess.run(['node', str(entry)], input=json.dumps({'sources': sources, 'options': {'inventory': True, 'maxOperations': 10000}} if inventory else sources), text=True,
++    result = subprocess.run(['node', str(entry)], input=json.dumps({'sources': sources, 'options': {'inventory': True, 'maxOperations': 10000, 'defines': defines or {}, 'moduleBindings': module_bindings or {}}} if inventory else sources), text=True,
+                             capture_output=True, timeout=90)
+     if result.returncode:
+         raise ValueError('Frontend analyzer failed: ' + result.stderr[-1500:])
+diff --git a/fcompiler/interfaces.py b/fcompiler/interfaces.py
+index 2860c50..5751e6e 100644
+--- a/fcompiler/interfaces.py
++++ b/fcompiler/interfaces.py
+@@ -529,8 +529,11 @@ def main(argv=None):
+     parser.add_argument('--route-map',help='JSON named-route mapping (path strings or uri/methods declarations); no backend code is executed')
+     parser.add_argument('--descriptor-base',help='Explicit HTTP dispatcher binding for SDK declarations: join path under this same-origin base, send body/params unchanged')
+     parser.add_argument('--origin',help='Explicit application origin for matching absolute source URLs')
++    parser.add_argument('--defines',help='JSON object of explicit primitive process.env build definitions; never ambient environment')
+     args=parser.parse_args(argv)
+-    sources,skipped=collect_sources(args.source);report=analyze_sources(sources,inventory=True);report['skipped_files']=skipped
++    defines=json.loads(args.defines) if args.defines else {}
++    if not isinstance(defines,dict) or any(not isinstance(k,str) or not isinstance(v,(str,bool,int,float,type(None))) for k,v in defines.items()):raise ValueError('Build definitions must be primitive JSON values')
++    sources,skipped=collect_sources(args.source);report=analyze_sources(sources,inventory=True,defines=defines);report['skipped_files']=skipped
+     routes=json.loads(Path(args.route_map).read_text()) if args.route_map else None
+     if routes and 'routes' in routes:routes=routes['routes']
+     inventory,graph,catalog=compile_interfaces(report,origin=args.origin,descriptor_base=args.descriptor_base,route_map=routes)

@@ -1,3 +1,5 @@
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { DocumentOperationSettings } from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { changeInterfaceLanguage } from '@keeco/shared/i18n';
@@ -161,6 +163,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
     const anchors: Record<string, string> = {
       appearance: 'appearance',
       preferences: 'task-preferences',
+      documents: 'document-operations',
       collaboration: 'task-preferences',
       decisions: 'decisions',
       about: 'about',
@@ -302,6 +305,13 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                   )}
                 </>
               )}
+            </div>
+          </SettingsSection>
+        )}
+        {(show('general') || show('preferences')) && (
+          <SettingsSection title={interfaceCopy('文档')} className="general-settings-card">
+            <div id="settings-document-operations">
+              <DocumentOperationSettings subjectId={authSubjectId(user)} />
             </div>
           </SettingsSection>
         )}

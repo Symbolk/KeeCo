@@ -229,3 +229,52 @@ export function formatFrequency(frequency: AutomationFrequency): string {
   }
   return `每月${frequency.dayOfMonth ?? 1}日 ${time}`;
 }
+
+const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六'] as const;
+
+/**
+ * Task-detail phrasing for the trigger condition, matching the automation
+ * design: 每周一至周五 08:00 / 每天 09:00 / 每月 1 日 09:00 / 单次 / 记忆变化时.
+ */
+export function formatScheduleCondition(frequency: AutomationFrequency): string {
+  if (frequency.kind === 'change') return '记忆变化时';
+  const time = frequency.time || '09:00';
+  if (frequency.kind === 'once') {
+    return frequency.runAt ? dayjs(frequency.runAt).format('YYYY-MM-DD HH:mm') : '待设置';
+  }
+  const weekdays = frequency.weekdays?.length ? frequency.weekdays : [1, 2, 3, 4, 5];
+  if (frequency.kind === 'daily') {
+    return weekdays.length === 5 && [1, 2, 3, 4, 5].every((day) => weekdays.includes(day))
+      ? `每周一至周五 ${time}`
+      : `每天 ${time}`;
+  }
+  if (frequency.kind === 'weekly') {
+    if (weekdays.length === 5 && [1, 2, 3, 4, 5].every((day) => weekdays.includes(day)))
+      return `每周一至周五 ${time}`;
+    const days = [...weekdays].sort((left, right) => left - right);
+    return `每周${days.map((day) => weekdayLabels[day]).join('、')} ${time}`;
+  }
+  return `每月 ${frequency.dayOfMonth ?? 1} 日 ${time}`;
+}
+
+/** `Asia/Shanghai (UTC+08:00)` for the detail page; falls back to the raw id. */
+export function timezoneLabel(timezone?: string): string {
+  const zone = timezone?.trim() || currentTimezone();
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      timeZoneName: 'longOffset'
+    }).formatToParts();
+    const name = parts.find((part) => part.type === 'timeZoneName')?.value ?? '';
+    const match = name.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+    if (match) {
+      const sign = match[1];
+      const hours = match[2]!.padStart(2, '0');
+      const minutes = match[3] ?? '00';
+      return `${zone} (UTC${sign}${hours}:${minutes})`;
+    }
+  } catch {
+    /* Fall through to the bare zone id for invalid zones. */
+  }
+  return zone;
+}

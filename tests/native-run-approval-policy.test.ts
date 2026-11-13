@@ -157,6 +157,7 @@ async function fixture(
   return {
     record,
     store,
+    waivers,
     port,
     ledger,
     generation,
@@ -369,6 +370,34 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
       h.port.decide('approved');
       expect((await dispatched).result.isError).toBe(false);
       expect(tool.body).toHaveBeenCalledTimes(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('retains the authorization refusal code when a queued tool loses permission', async () => {
+    const h = await fixture('full_access');
+    try {
+      const tool = native(h);
+      const scheduler = h.tools[TOOL_RUNTIME_SCHEDULER];
+      const prepared = await scheduler.prepare({
+        name: tool.name,
+        arguments: {},
+        signal: new AbortController().signal,
+        callId: 'queued-revoked' as never,
+        agent: h.run.agent
+      });
+      if (prepared.kind !== 'dispatch') throw new Error('expected queued execution');
+      vi.spyOn(h.waivers, 'waiver').mockResolvedValue('authorization-denied');
+      const result = await scheduler.dispatch(prepared.exec);
+      expect(tool.body).not.toHaveBeenCalled();
+      expect(result.result).toMatchObject({
+        isError: true,
+        error: {
+          message: 'capability_permission_denied',
+          info: { code: 'CAPABILITY_POLICY_DENIED' }
+        }
+      });
     } finally {
       await h.close();
     }

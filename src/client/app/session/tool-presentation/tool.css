@@ -9,29 +9,10 @@
   flex-direction: column;
   width: 100%;
 }
-.sess-tool-call[data-preparation='true'] .sess-tool-primary {
-  color: var(--keeco-color-text-secondary);
-  font-weight: var(--keeco-weight-regular);
-}
 .sess-tool-report-links {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.sess-tool-summary {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  align-self: flex-start;
-  max-width: 100%;
-  min-height: 24px;
-  font-size: var(--keeco-font-process, 13px);
-  font-weight: 400;
-  line-height: var(--keeco-leading-process, 24px);
-  text-align: left;
-  color: var(--keeco-color-text-secondary, #5c5c5c);
-  cursor: pointer;
 }
 .sess-tool-provider {
   min-width: 0;
@@ -65,51 +46,11 @@ a.sess-tool-provider:focus-visible {
   outline-offset: 3px;
   border-radius: 2px;
 }
-.sess-tool-summary > svg {
-  flex-shrink: 0;
-}
-.sess-tool-kind {
-  font-weight: 500;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.sess-tool-primary {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.sess-tool-separator,
-.sess-tool-status {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.sess-tool-status {
-  font-size: 12px;
-}
-.sess-tool-chevron {
-  position: static;
-  align-self: center;
-  flex: none;
-  opacity: 0;
-  transition:
-    transform 200ms ease-out,
-    opacity 200ms ease-out;
-}
-.sess-tool-summary:hover .sess-tool-chevron,
-.sess-tool-summary:focus-within .sess-tool-chevron,
-.sess-tool-summary[data-open='true'] .sess-tool-chevron {
-  opacity: 1;
-}
-.sess-tool-summary[data-open='true'] .sess-tool-chevron {
-  transform: rotate(90deg);
-}
 .sess-tool-content {
   padding-top: 8px;
   margin-bottom: 8px;
   display: grid;
   gap: 12px;
-}
-.sess-tool-call[data-status='failed'] > .sess-tool-summary .sess-tool-status {
-  color: #b43b45;
 }
 .sess-tool-empty {
   color: #898b8e;
@@ -127,20 +68,9 @@ a.sess-tool-provider:focus-visible {
   padding-left: 16px;
   border-left: 1px solid var(--sess-border);
 }
-.sess-tool-primary[data-running] {
-  animation: sess-tool-sweep 1.5s ease-in-out infinite;
-}
 @keyframes sess-tool-sweep {
   50% {
     opacity: 0.4;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sess-tool-primary[data-running] {
-    animation: none;
-  }
-  .sess-tool-chevron {
-    transition: none;
   }
 }
 
@@ -207,32 +137,8 @@ a.sess-tool-provider:focus-visible {
 .sess-tool-outcome {
   color: var(--sess-muted);
 }
-.sess-tool-primary {
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 
 /* The native disclosure button and file link are siblings, with separate focus targets. */
-.sess-tool-summary-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 24px;
-  flex-shrink: 1;
-  text-align: left;
-}
-.sess-tool-summary-toggle > svg {
-  flex-shrink: 0;
-}
-.sess-tool-summary > svg,
-.sess-tool-primary,
-.sess-tool-status,
-.sess-tool-separator {
-  pointer-events: none;
-}
 .sess-tool-file-link {
   position: relative;
   min-width: 0;

@@ -15,7 +15,7 @@
   width: 100%;
   min-height: 37px;
   padding: 8px;
-  font-size: 12px;
+  font-size: var(--keeco-font-body);
 }
 .keeco-sidebar-link--entry:hover,
 .keeco-sidebar-link--shortcut:hover,
@@ -29,12 +29,12 @@
 .keeco-sidebar-link--project {
   flex: 1;
   min-height: 36px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
 }
 .keeco-sidebar-link--shortcut {
   min-height: 34px;
   padding: 0 8px;
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   font-weight: 500;
 }
 .keeco-sidebar-link--shortcut > svg {
@@ -71,7 +71,7 @@
 .keeco-sidebar-section.keeco-button.ant-btn {
   min-height: 30px;
   padding: 2px 0;
-  font-size: 12px;
+  font-size: var(--keeco-font-body);
   font-weight: 500;
   color: var(--ant-color-text-secondary);
 }
@@ -167,4 +167,61 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
+}
+
+.keeco-sidebar-link.keeco-sidebar-link--create {
+  min-height: 40px;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  justify-content: center;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-on-primary);
+  background: var(--keeco-color-primary);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  line-height: var(--keeco-leading-body);
+}
+.keeco-sidebar-link--create:hover {
+  background: var(--keeco-color-primary-hover);
+}
+.keeco-sidebar-link--create:focus-visible {
+  outline-color: var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+.keeco-sidebar-link--create > svg {
+  flex-shrink: 0;
+  color: inherit;
+}
+.keeco-sidebar-link.keeco-sidebar-link--menu,
+.keeco-sidebar-menu-button.keeco-button.ant-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-radius: var(--keeco-radius-sm);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-regular);
+  text-align: left;
+}
+.keeco-sidebar-link--menu:hover,
+.keeco-sidebar-menu-button.keeco-button.ant-btn:hover {
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-heading);
+}
+.keeco-sidebar-menu-button.keeco-button.ant-btn-dangerous,
+.keeco-sidebar-menu-button.keeco-button.ant-btn-dangerous:hover {
+  color: var(--keeco-color-error);
+}
+.keeco-sidebar-link--menu > svg,
+.keeco-sidebar-menu-button > svg {
+  flex: 0 0 24px;
+}
+.keeco-sidebar-rail-button.keeco-button.ant-btn[aria-expanded='true'] {
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
 }

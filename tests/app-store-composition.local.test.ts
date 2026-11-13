@@ -60,7 +60,14 @@ it('composes the store over the host database, authenticates its owner and survi
       host!.app.inject({ url: '/api/v1/app-store/items?kind=system-app', headers: authorized });
     const native = await browseNative();
     expect(native.statusCode, native.body).toBe(200);
-    expect(native.json()).toHaveLength(11);
+    expect(
+      native
+        .json()
+        .map((row: { item: { name: string } }) => row.item.name)
+        .sort()
+    ).toEqual(
+      ['日程', '会议', '会话与消息', '待办', '白板', '项目与代码', '成员与通讯录', '通知'].sort()
+    );
     expect(native.json().map((r: { item: { name: string } }) => r.item.name)).toContain(
       '成员与通讯录'
     );
@@ -221,7 +228,7 @@ it('composes the store over the host database, authenticates its owner and survi
     host = await startPersonalLocal(config, options);
     const remaining = await browseNative();
     expect(remaining.statusCode, remaining.body).toBe(200);
-    expect(remaining.json()).toHaveLength(10);
+    expect(remaining.json()).toHaveLength(nativeIds.length - 1);
     expect(remaining.json().map((r: { item: { id: string } }) => r.item.id)).not.toContain(
       revoked.item.id
     );

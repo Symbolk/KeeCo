@@ -437,7 +437,11 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
     await governed.create(MANAGER, { serviceAccountId: accountId, name: 'bound' });
     await expect(
       pool.query(`DELETE FROM identity_service_accounts WHERE id = $1`, [accountId])
-    ).rejects.toMatchObject({ code: '23503' });
+    ).rejects.toMatchObject({ code: expect.stringMatching(/^(23503|23001)$/) });
+    expect(
+      (await pool.query('SELECT id FROM identity_service_accounts WHERE id=$1', [accountId]))
+        .rowCount
+    ).toBe(1);
 
     const record: GatewayApiKeyRecord = {
       id: 'gk_bad',

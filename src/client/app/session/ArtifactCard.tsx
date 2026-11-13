@@ -6,13 +6,11 @@ import {
 /**
  * 统一 Session — a file produced in the conversation, as it appears in the
  * timeline. The card shows the revision delivered in its turn; images and SVG
- * show themselves; ordinary Office opens use the current document, while the
- * version menu explicitly opens the delivered snapshot. Names come from
+ * show themselves; ordinary Office opens use the current document. Names come from
  * the authorized description, never prose.
  */
 
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
-import { Dropdown } from '@keeco/components/basic';
+import { ChevronRight } from 'lucide-react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { OpenSessionArtifact } from './useOpenSessionArtifact';
 import {
@@ -114,28 +112,6 @@ export function ArtifactCard({
       >
         {content}
       </ConversationContentButton>
-      {description?.documentId && description.documentVersion ? (
-        <Dropdown
-          trigger={['click']}
-          menu={{
-            items: [
-              {
-                key: 'snapshot',
-                label: interfaceCopy('查看生成时版本 v{{v0}}', { v0: description.documentVersion })
-              }
-            ],
-            onClick: () => onOpen(resourceId, versionRef, 'snapshot')
-          }}
-        >
-          <ControlButton
-            htmlType="button"
-            className="sess-icon-button"
-            aria-label={interfaceCopy('{{v0}} 的版本操作', { v0: name })}
-          >
-            <MoreHorizontal size={16} />
-          </ControlButton>
-        </Dropdown>
-      ) : null}
     </div>
   );
 }

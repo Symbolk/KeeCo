@@ -133,3 +133,22 @@ it('rebinds blobs and can execute again after early iterator close or a paramete
     f.close();
   }
 });
+
+it('budgets binary Office archives by transported bytes and still rejects oversized results', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-blob-budget-'));
+  const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
+  try {
+    const result = await db.query('SELECT zeroblob(?) AS content', [6 * 1024 * 1024]);
+    expect((result.rows[0]?.['content'] as Uint8Array).byteLength).toBe(6 * 1024 * 1024);
+    await expect(db.query('SELECT zeroblob(?) AS content', [17 * 1024 * 1024])).rejects.toThrow(
+      'sqlite_result_limit'
+    );
+    await expect(
+      db.query('SELECT zeroblob(?) AS a, zeroblob(?) AS b', [9 * 1024 * 1024, 9 * 1024 * 1024])
+    ).rejects.toThrow('sqlite_result_limit');
+    expect((await db.query('SELECT 1 AS ok')).rows[0]?.['ok']).toBe(1);
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -12,7 +12,6 @@ import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackInten
 import { isDesktopHome } from '../desktop/isDesktopHome';
 import { isSettingsManagedPath, settingsPageTitle } from '../settings/settingsNavigation';
 import '../workspace/MobileNavigation.css';
-import { MeetingAgendaNavigation } from '@keeco/plugins/builtin/meeting-agenda/client';
 /**
  * 统一 Session — layout shell (US10): history sidebar + the session surface.
  * The application host retains one history sidebar, shown within the home area.
@@ -49,6 +48,11 @@ import type { SessionSummary } from './types';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionProjectMenu } from './SessionProjectMenu';
 import { PinnedSessions } from './PinnedSessions';
+import {
+  SessionActivityProvider,
+  SessionActivityIndicator,
+  type ActiveSessionActivity
+} from './SessionActivityIndicator';
 
 export interface SessionLayoutContext {
   setProjectFilesOpener?: (open: ((id: string, name: string) => void) | undefined) => void;
@@ -65,7 +69,7 @@ export interface SessionLayoutContext {
   historyOpen: boolean;
   refreshHistory: () => void;
   setDraftNavigationGuard?: (guard: (() => boolean) | undefined) => void;
-  reportActiveSession?: (session: { id: string; projectId?: string | null } | null) => void;
+  reportActiveSession?: (session: ActiveSessionActivity | null) => void;
 }
 
 const SharedSessionLayout = createContext<SessionLayoutContext | undefined>(undefined);
@@ -127,10 +131,7 @@ function SessionLayoutHost({
     ? location.pathname.split('/')[2]
     : null;
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [activeSession, reportActiveSession] = useState<{
-    id: string;
-    projectId?: string | null;
-  } | null>(null);
+  const [activeSession, reportActiveSession] = useState<ActiveSessionActivity | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
   const historyVisible = (mobile || historyAvailable) && historyOpen;
   const mobileHome = mobile && Boolean(navigation) && isDesktopHome(location);
@@ -483,13 +484,14 @@ function SessionLayoutHost({
                         if (mobile) closeHistory();
                       }}
                     >
-                      <NativeAgentBadge iconOnly source={entry.externalAgent} />
+                      <NativeAgentBadge iconOnly fallback="keeco" source={entry.externalAgent} />
                       <span className="sess-history-line">
                         <span>{sessionTitle(entry)}</span>
                         {projectNames(entry.projectId) ? (
                           <small>{projectNames(entry.projectId)}</small>
                         ) : null}
                       </span>
+                      <SessionActivityIndicator sessionId={entry.id} />
                       {entry.lifecycle === 'archived' ? (
                         <small>{interfaceCopy('归档')}</small>
                       ) : null}
@@ -524,7 +526,7 @@ function SessionLayoutHost({
     <div className="sess-history-content">
       <div className="sess-history-tools">
         <SidebarLink
-          kind="shortcut"
+          kind="create"
           to={navigation ? '/' : '/session'}
           state={navigation ? { newConversation: true } : undefined}
           className="sess-new-session"
@@ -534,9 +536,6 @@ function SessionLayoutHost({
         >
           <Plus size={15} />
           {interfaceCopy('新会话')}
-          <kbd className="sess-new-session-key" aria-hidden="true">
-            K
-          </kbd>
         </SidebarLink>
         {(!navigation || mobile) && (
           <SidebarIconButton
@@ -559,7 +558,6 @@ function SessionLayoutHost({
           <PanelLeft size={16} />
         </SidebarIconButton>
       </div>
-      <MeetingAgendaNavigation />
       <div className="sess-history-scroll">
         {status === 'authenticated' ? (
           <PinnedSessions
@@ -619,120 +617,126 @@ function SessionLayoutHost({
         mobileSidebarHistory: mobile && historyAvailable ? historyContent : undefined
       }}
     >
-      <div
-        className={`sess-root${navigation ? ' unified-workspace' : ''}`}
-        data-history-open={historyVisible}
-        onClickCapture={(event) => {
-          const anchor = (event.target as Element).closest('a');
-          if (
-            (anchor?.getAttribute('href')?.startsWith('/session') ||
-              anchor?.classList.contains('sess-new-session')) &&
-            !(mobile && anchor?.hasAttribute('aria-expanded')) &&
-            navigationGuard.current &&
-            !navigationGuard.current()
-          ) {
-            event.preventDefault();
-            event.stopPropagation();
-          }
-        }}
+      <SessionActivityProvider
+        key={identity}
+        active={activeSession}
+        enabled={status === 'authenticated' && historyAvailable}
       >
-        {!mobile && navigation}
-        {mobile ? (
-          <aside
-            ref={sidebarRef}
-            className="workspace-mobile-sidebar"
-            aria-label={interfaceCopy('主导航')}
-            inert={!historyVisible}
-            aria-hidden={!historyVisible}
-          >
-            {navigation}
-            {!navigation && historyAvailable && (
-              <nav
-                className="sess-history sess-history-sheet"
-                aria-label={interfaceCopy('会话历史')}
-              >
-                {historyContent}
-              </nav>
-            )}
-          </aside>
-        ) : (
-          <nav
-            className="sess-history"
-            aria-label={interfaceCopy('会话历史')}
-            hidden={!historyVisible}
-          >
-            {historyContent}
-          </nav>
-        )}
-        <WorkspaceSearch
-          open={historyAvailable && searchOpen}
-          signedIn={status === 'authenticated'}
-          initialCategory="sessions"
-          onClose={() => setSearchOpen(false)}
-          onLogin={() => {
-            setSearchOpen(false);
-            requestLogin('manual');
+        <div
+          className={`sess-root${navigation ? ' unified-workspace' : ''}`}
+          data-history-open={historyVisible}
+          onClickCapture={(event) => {
+            const anchor = (event.target as Element).closest('a');
+            if (
+              (anchor?.getAttribute('href')?.startsWith('/session') ||
+                anchor?.classList.contains('sess-new-session')) &&
+              !(mobile && anchor?.hasAttribute('aria-expanded')) &&
+              navigationGuard.current &&
+              !navigationGuard.current()
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
           }}
-          beforeNavigate={() => {
-            if (navigationGuard.current && !navigationGuard.current()) return false;
-            if (mobile) closeHistory();
-            return true;
-          }}
-        />
-        <main
-          key={identity}
-          className="sess-main"
-          inert={mobile && historyVisible ? true : undefined}
         >
-          {mobile && navigation && !mobileHome && (
-            <header className="mobile-page-header">
-              <Button
-                htmlType="button"
-                aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
-                className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
-                aria-expanded={settingsDetail ? undefined : historyVisible}
-                onClick={() => {
-                  if (!settingsDetail) context.toggleHistory();
-                  else if (context.beforeNavigate?.())
-                    navigate('/settings', { state: location.state });
-                }}
-              >
-                {settingsDetail ? (
-                  <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
-                ) : (
-                  <NavigationMenuIcon />
-                )}
-              </Button>
-              <h1>
-                {settingsSurface
-                  ? settingsPageTitle(location.pathname, location.search, location.hash)
-                  : 'KeeCo'}
-              </h1>
-              <Button
-                htmlType="button"
-                aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
-                onClick={() => {
-                  if (settingsSurface) {
-                    closeSettings();
-                    return;
-                  }
-                  if (context.beforeNavigate?.()) navigate('/');
-                }}
-              >
-                <X size={22} />
-              </Button>
-            </header>
+          {!mobile && navigation}
+          {mobile ? (
+            <aside
+              ref={sidebarRef}
+              className="workspace-mobile-sidebar"
+              aria-label={interfaceCopy('主导航')}
+              inert={!historyVisible}
+              aria-hidden={!historyVisible}
+            >
+              {navigation}
+              {!navigation && historyAvailable && (
+                <nav
+                  className="sess-history sess-history-sheet"
+                  aria-label={interfaceCopy('会话历史')}
+                >
+                  {historyContent}
+                </nav>
+              )}
+            </aside>
+          ) : (
+            <nav
+              className="sess-history"
+              aria-label={interfaceCopy('会话历史')}
+              hidden={!historyVisible}
+            >
+              {historyContent}
+            </nav>
           )}
-          {children ?? <Outlet context={context} />}
-        </main>
-        {mobile && historyVisible && (
-          <Button
-            className="mobile-navigation-dismiss"
-            aria-label={interfaceCopy('收起导航')}
-            onClick={() => closeHistory()}
+          <WorkspaceSearch
+            open={historyAvailable && searchOpen}
+            signedIn={status === 'authenticated'}
+            initialCategory="sessions"
+            onClose={() => setSearchOpen(false)}
+            onLogin={() => {
+              setSearchOpen(false);
+              requestLogin('manual');
+            }}
+            beforeNavigate={() => {
+              if (navigationGuard.current && !navigationGuard.current()) return false;
+              if (mobile) closeHistory();
+              return true;
+            }}
           />
-        )}
-      </div>
+          <main
+            key={identity}
+            className="sess-main"
+            inert={mobile && historyVisible ? true : undefined}
+          >
+            {mobile && navigation && !mobileHome && (
+              <header className="mobile-page-header">
+                <Button
+                  htmlType="button"
+                  aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
+                  className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
+                  aria-expanded={settingsDetail ? undefined : historyVisible}
+                  onClick={() => {
+                    if (!settingsDetail) context.toggleHistory();
+                    else if (context.beforeNavigate?.())
+                      navigate('/settings', { state: location.state });
+                  }}
+                >
+                  {settingsDetail ? (
+                    <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
+                  ) : (
+                    <NavigationMenuIcon />
+                  )}
+                </Button>
+                <h1>
+                  {settingsSurface
+                    ? settingsPageTitle(location.pathname, location.search, location.hash)
+                    : 'KeeCo'}
+                </h1>
+                <Button
+                  htmlType="button"
+                  aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
+                  onClick={() => {
+                    if (settingsSurface) {
+                      closeSettings();
+                      return;
+                    }
+                    if (context.beforeNavigate?.()) navigate('/');
+                  }}
+                >
+                  <X size={22} />
+                </Button>
+              </header>
+            )}
+            {children ?? <Outlet context={context} />}
+          </main>
+          {mobile && historyVisible && (
+            <Button
+              className="mobile-navigation-dismiss"
+              aria-label={interfaceCopy('收起导航')}
+              onClick={() => closeHistory()}
+            />
+          )}
+        </div>
+      </SessionActivityProvider>
     </SharedSessionLayout.Provider>
   );
 }

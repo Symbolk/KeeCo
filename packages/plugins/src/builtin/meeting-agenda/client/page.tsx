@@ -1,3 +1,4 @@
+import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { PersonalEventDialog } from './personal-event';
 import { ManualEventDialog } from './manual-event';
 import { ScheduleDetail } from './schedule-detail';
@@ -495,7 +496,7 @@ export default function AgendaPage({
                           .filter((provider): provider is AgendaProvider => !!provider);
                         const ended = hasEnded(event);
                         return (
-                          <button
+                          <ListItemButton
                             id={'agenda-event-' + event.id}
                             key={event.id}
                             type="button"
@@ -535,7 +536,7 @@ export default function AgendaPage({
                                   <AgendaSourceStatus source={source} />
                                 )}
                             </span>
-                          </button>
+                          </ListItemButton>
                         );
                       })}
                     </section>

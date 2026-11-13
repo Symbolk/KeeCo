@@ -1,6 +1,7 @@
 import './node-platform.js';
 export {
   OfficeService,
+  withThemeVariants,
   HANDLER_ID,
   OPERATIONS,
   isMutation,

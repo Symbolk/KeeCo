@@ -85,6 +85,7 @@ export * from './session-messages-sqlite.js';
 export * from './session-evidence.js';
 export * from './session-maintenance-evidence.js';
 export * from './office-history-context.js';
+export type { OfficeCatalogHistoryReader } from './office-preference-history.js';
 export * from './office-history-input.js';
 export * from './office-history-evidence.js';
 export * from './domain-history-evidence.js';
@@ -191,11 +192,13 @@ export * from './creator-native-provenance.js';
 export {
   SqliteApplicationPermissionDeclarations,
   type ApplicationCallDeclaration,
-  type ApplicationPermissionScope
+  type ApplicationPermissionScope,
+  type ApplicationInstallationPredicates
 } from './application-permission-declarations.js';
 export { SqliteApplicationInvocation } from './application-invocation.js';
 export {
   applicationDomain,
+  applicationPolicyCapability,
   applicationCallDependencies,
   type ApplicationPermissionPort,
   type ApplicationDependencyParent,

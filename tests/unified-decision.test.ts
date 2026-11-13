@@ -491,6 +491,60 @@ describe('real AgentLoop decision boundaries', () => {
     ).toBe(true);
   });
 
+  it.each([false, true])(
+    'bounds changing failures despite successful diagnostics (repaired=%s)',
+    async (repaired) => {
+      const h = await fixture();
+      let writes = 0;
+      const execute = vi.fn(async (args: { operation: string }) => {
+        if (args.operation === 'inspect') return {};
+        writes++;
+        if (repaired && writes === 4) return {};
+        throw new Error(`write attempt ${writes} failed`);
+      });
+      h.ctx.tools.register({
+        name: 'effect',
+        description: 'document operation',
+        sideEffect: 'none',
+        parameters: {
+          type: 'object',
+          properties: { operation: { type: 'string' }, attempt: { type: 'number' } }
+        },
+        output: { schema: { type: 'object' }, render: () => [] },
+        execute
+      });
+      const model = new ScriptedAdapter((call) =>
+        call > 13
+          ? answer()
+          : tool(
+              `attempt-${call}`,
+              JSON.stringify({
+                operation: call % 2 ? 'write' : 'inspect',
+                attempt: call
+              })
+            )
+      );
+      h.ctx.llm.registerAdapter(['fixture'], model);
+      const a = await h.create();
+      a.agent.followup(
+        createUserMessage({
+          source: { kind: 'user', inputId: 'recovery-budget-input' },
+          content: [{ type: 'text', text: 'write and verify' }]
+        })
+      );
+      await a.agent.whenIdle();
+      expect(writes).toBe(repaired ? 7 : 6);
+      expect(model.calls).toBe(repaired ? 14 : 11);
+      expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
+        type: 'turn/end',
+        data: { reason: { kind: repaired ? 'completed' : 'blocked' } }
+      });
+      expect(
+        foldInputProcessing(a.agent.session.workingEvents()).unresolved.has('recovery-budget-input')
+      ).toBe(!repaired);
+    }
+  );
+
   it('does not ask a decision provider to recover a model failure without an authorized retry', async () => {
     const h = await fixture();
     const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'block' }));
@@ -716,39 +770,52 @@ describe('SQLite decision durability', () => {
   });
 });
 
-it('does not treat authorization refusal as recoverable execution or reset its loop by changing search words', async () => {
-  const h = await fixture();
-  const execute = vi.fn(async () => ({}));
-  h.ctx.tools.register({
-    name: 'effect',
-    description: 'Discover tools',
-    sideEffect: 'none',
-    parameters: { type: 'object', properties: { query: { type: 'string' } } },
-    output: { schema: { type: 'object' }, render: () => [] },
-    execute
-  });
-  h.ctx.on('tools/pre-execute', async () => ({
-    kind: 'deny',
-    reason: 'Disabled by the owner',
-    info: { name: 'CapabilityPolicyError', code: 'CAPABILITY_POLICY_DENIED' }
-  }));
-  const model = new ScriptedAdapter((call) =>
-    call <= 5 ? tool(`blocked-${call}`, JSON.stringify({ query: `PowerPoint ${call}` })) : answer()
-  );
-  h.ctx.llm.registerAdapter(['fixture'], model);
-  const a = await h.create();
-  a.agent.followup(
-    createUserMessage({
-      source: { kind: 'user' },
-      content: [{ type: 'text', text: 'create a presentation' }]
-    })
-  );
-  await a.agent.whenIdle();
-  expect(execute).not.toHaveBeenCalled();
-  expect(model.calls).toBe(3);
-  expect(h.ctx.decision.records(a.agent.session)).toEqual([]);
-  expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
-    type: 'turn/end',
-    data: { reason: { kind: 'blocked' } }
-  });
-});
+it.each([
+  'CAPABILITY_POLICY_DENIED',
+  'CAPABILITY_DISABLED',
+  'CAPABILITY_IDENTITY_REQUIRED',
+  'CAPABILITY_TASK_REFUSED',
+  'CAPABILITY_RESOURCE_SCOPE_DENIED',
+  'AUTHORIZATION_UNAVAILABLE',
+  'SESSION_AUTHORIZATION_REVOKED'
+])(
+  'does not retry authorization refusal %s as execution failure or reset its loop by changing search words',
+  async (code) => {
+    const h = await fixture();
+    const execute = vi.fn(async () => ({}));
+    h.ctx.tools.register({
+      name: 'effect',
+      description: 'Discover tools',
+      sideEffect: 'none',
+      parameters: { type: 'object', properties: { query: { type: 'string' } } },
+      output: { schema: { type: 'object' }, render: () => [] },
+      execute
+    });
+    h.ctx.on('tools/pre-execute', async () => ({
+      kind: 'deny',
+      reason: 'Disabled by the owner',
+      info: { name: 'CapabilityPolicyError', code }
+    }));
+    const model = new ScriptedAdapter((call) =>
+      call <= 5
+        ? tool(`blocked-${call}`, JSON.stringify({ query: `PowerPoint ${call}` }))
+        : answer()
+    );
+    h.ctx.llm.registerAdapter(['fixture'], model);
+    const a = await h.create();
+    a.agent.followup(
+      createUserMessage({
+        source: { kind: 'user' },
+        content: [{ type: 'text', text: 'create a presentation' }]
+      })
+    );
+    await a.agent.whenIdle();
+    expect(execute).not.toHaveBeenCalled();
+    expect(model.calls).toBe(3);
+    expect(h.ctx.decision.records(a.agent.session)).toEqual([]);
+    expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
+      type: 'turn/end',
+      data: { reason: { kind: 'blocked' } }
+    });
+  }
+);

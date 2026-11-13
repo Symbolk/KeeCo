@@ -1,0 +1,37 @@
+schemaVersion: 1
+key: keeco.documents
+version: 1.0.0
+kind: builtin
+meta:
+  name: 文档
+  summary: 浏览和编辑文档
+  publisher: { name: KeeCo }
+  tags: []
+  categories: [creation]
+components:
+  - key: documents
+    driver: host
+    service: keeco.documents
+capabilities:
+  - key: read-document
+    kind: resource
+    title: 读取文档
+    description: 读取当前授权范围内的文档内容
+    implementation: { component: documents, export: read }
+    permissionKeys: [document-read]
+entrypoints:
+  - key: open
+    action: open
+    title: 打开
+    view: { component: documents, export: workspace }
+requirements:
+  hosts: [desktop]
+  connections: []
+  configurationSchema: { type: object, additionalProperties: false }
+permissions:
+  - key: document-read
+    operation: read
+    resourceType: file
+    required: true
+    reason: 读取用户选择的文档
+dependencies: []

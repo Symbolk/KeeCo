@@ -1,7 +1,15 @@
+import {
+  FilePicker,
+  ColorInput,
+  ColorSwatch,
+  ColorSwatchRow,
+  RangeInput
+} from '@keeco/components/basic/SpecialFields';
+import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useWhiteboardLibrary, type WhiteboardLibraryPosition } from './library';
-import { Button, Dropdown } from '@keeco/components/basic';
+import { Alert, Button, ContentState, Dropdown } from '@keeco/components/basic';
 import { drawingHistory } from './history';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
@@ -506,10 +514,10 @@ export default function WhiteboardEditor({
             >
               导入备份
             </Button>
-            <input
+            <FilePicker
               ref={backupInput}
               hidden
-              type="file"
+
               accept="application/json,.json"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -520,26 +528,37 @@ export default function WhiteboardEditor({
           </div>
         </header>
         {(error || library.error) && (
-          <p role="alert">
-            {error || library.error}
-            <Button
-              type="text"
-              onClick={() => {
-                setError('');
-                void library.retry();
-              }}
-            >
-              重试
-            </Button>
-          </p>
+          <Alert
+            type="error"
+            title="白板暂时无法加载"
+            description={error || library.error}
+            action={
+              <Button
+                onClick={() => {
+                  setError('');
+                  void library.retry();
+                }}
+              >
+                重试
+              </Button>
+            }
+          />
         )}
-        {library.loading && !library.items.length && <p role="status">正在读取白板…</p>}
+        {library.loading && !library.items.length && <ContentState busy title="正在读取白板…" />}
         {!library.loading && !error && !library.error && !library.items.length && (
-          <p role="status">暂无白板</p>
+          <ContentState
+            title="暂无白板"
+            description="用白板整理想法、绘制流程，或与会话一起推敲方案。"
+            actions={
+              <Button onClick={() => act(create)} loading={saving}>
+                创建白板
+              </Button>
+            }
+          />
         )}
         <div className="wb-library-list">
           {library.items.map((row) => (
-            <button
+            <ListItemButton
               key={row.id}
               data-board-id={row.id}
               onClick={() => {
@@ -550,7 +569,7 @@ export default function WhiteboardEditor({
               <Frame size={22} />
               <strong>{row.title}</strong>
               <span>{new Date(row.updatedAt).toLocaleString()}</span>
-            </button>
+            </ListItemButton>
           ))}
         </div>
         {library.nextCursor && (
@@ -935,10 +954,10 @@ export default function WhiteboardEditor({
               </Button>
             </Dropdown>
           </div>
-          <input
+          <FilePicker
             ref={upload}
             hidden
-            type="file"
+
             accept="image/png,image/jpeg,image/webp"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -946,30 +965,29 @@ export default function WhiteboardEditor({
               act(() => importImage(file));
             }}
           />
-          <div className="wb-colors" role="toolbar" aria-label="画笔颜色">
-            <label className="wb-custom-color" title="自定义颜色">
-              <input
-                type="color"
-                aria-label="自定义颜色"
-                value={color}
-                onChange={(e) => setColor(e.target.value)}
-              />
-            </label>
-            {colors.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-label={'颜色 ' + value}
-                aria-pressed={color === value}
-                style={{ '--wb-swatch': value } as import('react').CSSProperties}
-                onClick={() => setColor(value)}
-              />
-            ))}
+          <div className="wb-colors">
+            <ColorInput
+              aria-label="自定义颜色"
+              value={color}
+              onChange={setColor}
+              disabled={blocked}
+            />
+            <ColorSwatchRow>
+              {colors.map((value) => (
+                <ColorSwatch
+                  key={value}
+                  color={value}
+                  label={'颜色 ' + value}
+                  active={color === value}
+                  onPick={() => setColor(value)}
+                  disabled={blocked}
+                />
+              ))}
+            </ColorSwatchRow>
           </div>
           {tool === 'stroke' && (
             <div className="wb-line-width">
-              <input
-                type="range"
+              <RangeInput
                 aria-label="画笔粗细"
                 title={lineWidth + ' px'}
                 min="1"
@@ -1086,7 +1104,7 @@ export default function WhiteboardEditor({
           {objectsMenu && (
             <aside className="wb-object-list" aria-label="对象清单">
               {board.objects.map((o) => (
-                <button
+                <ListItemButton
                   key={o.id}
                   aria-pressed={selected.includes(o.id)}
                   onClick={() => select([o.id])}
@@ -1094,7 +1112,7 @@ export default function WhiteboardEditor({
                 >
                   {o.locked ? '锁定 · ' : ''}
                   {o.text || tools.find((t) => t.key === o.kind)?.label || o.kind}
-                </button>
+                </ListItemButton>
               ))}
             </aside>
           )}

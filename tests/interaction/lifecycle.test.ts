@@ -185,6 +185,36 @@ describe('WP03 resource lifecycle', () => {
     expect(await store.currentActivation(provisioned.resource.id)).toBeNull();
   });
 
+  it.each(['clean', 'leftovers'] as const)(
+    'closes an unavailable activation only after provider cleanup: %s',
+    async (cleanup) => {
+      const { provider, resources, store } = await setup();
+      const spec = makeSpec();
+      const provisioned = await resources.provision({
+        scope: testScope(),
+        ownerSubjectId: spec.nodeId,
+        spec,
+        exclusivityKey: null
+      });
+      if (provisioned.status !== 'ready') throw new Error('provision failed');
+      await store.transitionResource(
+        provisioned.resource.id,
+        provisioned.resource.version,
+        { status: 'unavailable', statusReason: 'local_host_restarted' },
+        new Date()
+      );
+      if (cleanup === 'leftovers')
+        provider.closeScript = { behavior: 'leftovers', refs: ['chrome:1234'] };
+      const result = await resources.close({
+        resourceId: provisioned.resource.id,
+        reason: 'user_stop'
+      });
+      expect(provider.closeCalls).toBe(1);
+      expect(result.status).toBe(cleanup === 'clean' ? 'closed' : 'quarantined');
+      expect((await store.getResource(provisioned.resource.id))?.status).toBe(result.status);
+    }
+  );
+
   it('cleanup leftovers quarantine the resource instead of freeing it (A20)', async () => {
     const { provider, resources, store } = await setup();
     const scope = testScope();

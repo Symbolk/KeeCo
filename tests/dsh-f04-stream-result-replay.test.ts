@@ -82,10 +82,14 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'f04-owner' });
   const previews: Parameters<import('@keeco/execution-plane').SessionPreviewPort['publish']>[0][] =
     [];
+  let projection: ((runId: string, callId: string) => Promise<void>) | undefined;
   const orchestrator = new AgentRunOrchestrator({
     bootstrap,
     ledger,
-    preview: { publish: (frame) => previews.push(frame) }
+    preview: { publish: (frame) => previews.push(frame) },
+    committedModel: async (runId, callId) => {
+      await projection?.(runId, callId);
+    }
   });
   const backends: MemorySessionPersistence[] = [];
   let generation!: HarnessGeneration;
@@ -299,6 +303,7 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
   });
 
   afterEach(async () => {
+    projection = undefined;
     // Keep the recorded ledger for replay while disposing each case's live
     // loop, as the production settlement owner does.
     for (const runId of orchestrator.bridgedRunIds()) await orchestrator.release(runId);
@@ -363,6 +368,33 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     expect(rowOf('input-conflict', dispatchCallId(options))?.receipt?.result).toMatchObject({
       text: 'original'
     });
+  });
+
+  it('withholds finish until the committed public message is projected and retries projection without another model call', async () => {
+    const suffix = 'projection-recovery';
+    client.script = {
+      kind: 'stream',
+      deltas: [],
+      response: { content: 'Question follows this message', toolCalls: [] }
+    };
+    await bridgeRun(suffix);
+    const options = streamOptions(suffix);
+    let projected = 0;
+    projection = async (runId, callId) => {
+      expect(runId).toBe(`run-f04${suffix}`);
+      expect(rowOf(suffix, callId)?.receipt?.outcome).toBe('succeeded');
+      projected++;
+      if (projected === 1) throw new Error('projection temporarily unavailable');
+    };
+    const interrupted = await collect(options);
+    expect(String(interrupted.error)).toContain('projection temporarily unavailable');
+    expect(interrupted.chunks.some((chunk) => chunk.type === 'finish')).toBe(false);
+    const modelCalls = client.calls.length;
+    const replayed = await collect(options);
+    expect(replayed.error).toBeUndefined();
+    expect(replayed.chunks.some((chunk) => chunk.type === 'finish')).toBe(true);
+    expect(projected).toBe(2);
+    expect(client.calls.length).toBe(modelCalls);
   });
 
   it('refuses source mutation after persistence even across adapter projection', async () => {

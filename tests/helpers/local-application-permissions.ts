@@ -1,10 +1,10 @@
+import type { AppStoreInstallations } from '@keeco/app-store';
+import type { ApplicationInstallationPredicates } from '@keeco/execution-plane';
 import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
 import { expect } from 'vitest';
 import {
   findNativeMeetingApplication,
   findNativeProjectsApplication,
-  findNativeDocumentsApplication,
-  findNativeFilesApplication,
   findNativeSessionsApplication
 } from '@keeco/plugins/composition';
 import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
@@ -22,15 +22,18 @@ export async function grantLocalApplicationPermissions(
     meeting: findNativeMeetingApplication,
     projects: findNativeProjectsApplication,
     sessions: findNativeSessionsApplication,
-    documents: findNativeDocumentsApplication,
-    files: findNativeFilesApplication
+    documents: undefined,
+    files: undefined
   }[domain];
-  const row = await find(host.runtime.context.appStore.catalog, {
-    kind: 'local-owner',
-    id: ownerId
-  });
-  expect(row).toBeTruthy();
-  const path = `/api/v1/app-store/items/${row!.item.id}/permissions`;
+  const owner = { kind: 'local-owner' as const, id: ownerId };
+  const itemId =
+    domain === 'files' || domain === 'documents'
+      ? (await host.runtime.context.appStore.applications.catalog.list(owner)).find(
+          (row) => row.key === `keeco.${domain}`
+        )?.id
+      : (await find!(host.runtime.context.appStore.catalog, owner))?.item.id;
+  expect(itemId).toBeTruthy();
+  const path = `/api/v1/applications/${itemId}/permissions`;
   const response = await host.app.inject({ headers, url: path });
   expect(response.statusCode, response.body).toBe(200);
   const available = response.json().capabilities as {
@@ -75,4 +78,29 @@ export async function approveLocalToolCall(
     });
     expect(response.statusCode, response.body).toBe(200);
   }
+}
+
+/** Bind declarations to the fixture's actual installation owner, without table knowledge. */
+export function installationPredicates(
+  storage: AppStoreInstallations
+): ApplicationInstallationPredicates {
+  return async (_capability, scope) => {
+    const owner = { kind: 'local-owner' as const, id: scope.ownerId };
+    const record = await storage.get(owner, scope.installationId);
+    if (
+      !record?.target ||
+      record.controlRevision !== scope.controlRevision ||
+      !storage.useCommitGuards
+    )
+      throw new Error('application_installation_stale');
+    return storage.useCommitGuards(
+      record,
+      {
+        owner,
+        target: record.target,
+        supported: [{ itemId: record.itemId, versionId: scope.versionId }]
+      },
+      scope.revisionId
+    );
+  };
 }

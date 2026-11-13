@@ -1,16 +1,7 @@
 .workspace-account-menu {
   display: grid;
-  min-width: 220px;
-  gap: 4px;
-  padding: 4px;
-}
-.workspace-account-menu > :is(a, button) {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  justify-content: flex-start;
-  min-height: 42px;
-  text-decoration: none;
+  width: min(280px, calc(100vw - 32px));
+  gap: var(--keeco-space-1);
 }
 .workspace-account-menu > .workspace-account-item {
   padding: 0;
@@ -28,24 +19,29 @@
   color: inherit;
 }
 .workspace-account-menu > .workspace-account-identity {
-  padding-block: 12px;
-  margin-bottom: 8px;
-  border-bottom: 1px solid var(--app-border-soft);
+  margin-bottom: var(--keeco-space-2);
+}
+.workspace-account-identity strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--keeco-weight-medium);
 }
 .workspace-account-trigger {
   position: relative;
 }
 .workspace-account-unread-dot {
   position: absolute;
-  top: 4px;
-  right: 6px;
+  top: var(--keeco-space-1);
+  right: var(--keeco-space-2);
   width: 7px;
   height: 7px;
-  border-radius: 50%;
-  background: var(--app-primary);
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-primary);
 }
 .workspace-account-unread-label {
   margin-left: auto;
-  font-size: 12px;
-  color: var(--app-primary);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
 }

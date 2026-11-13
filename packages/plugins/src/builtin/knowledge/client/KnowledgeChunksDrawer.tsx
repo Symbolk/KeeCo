@@ -5,7 +5,7 @@ import {
   Drawer,
   Empty,
   Input,
-  List,
+  Popconfirm,
   Modal,
   QueryState,
   Space,
@@ -13,7 +13,7 @@ import {
   Typography
 } from '@keeco/components/basic';
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type {
   KnowledgeChunk,
   KnowledgeDocument,
@@ -25,7 +25,7 @@ import {
   useKnowledgeChunks,
   useUpdateKnowledgeChunk
 } from '@keeco/plugins/builtin/knowledge/client/hooks';
-import { documentTypeLabel } from './knowledgePresentation';
+import { documentTypeLabel, documentStatusLabels } from './knowledgePresentation';
 
 /**
  * Chunk editor for one document. Chunks live in the retrieval engine; this
@@ -50,6 +50,7 @@ export function KnowledgeChunksDrawer({
 
   const [editing, setEditing] = useState<KnowledgeChunk | 'new' | null>(null);
   const [draft, setDraft] = useState('');
+  const editorId = useId();
 
   const chunksQuery = useKnowledgeChunks(scope, knowledgeBaseId, document.id, {
     enabled: true,
@@ -69,13 +70,13 @@ export function KnowledgeChunksDrawer({
   async function submitDraft() {
     const content = draft.trim();
     if (!content) {
-      message.warning('切片内容不能为空');
+      message.warning('请输入内容');
       return;
     }
     try {
       if (editing === 'new') {
         await addChunk.mutateAsync({ knowledgeBaseId, documentId: document.id, content });
-        message.success('切片已添加');
+        message.success('内容已添加');
       } else if (editing) {
         await updateChunk.mutateAsync({
           knowledgeBaseId,
@@ -83,7 +84,7 @@ export function KnowledgeChunksDrawer({
           chunkId: editing.id,
           content
         });
-        message.success('切片已更新');
+        message.success('内容已更新');
       }
       setEditing(null);
     } catch (error) {
@@ -98,7 +99,7 @@ export function KnowledgeChunksDrawer({
         documentId: document.id,
         chunkId: chunk.id
       });
-      message.success('切片已删除');
+      message.success('内容已删除');
     } catch (error) {
       message.error(error instanceof Error ? error.message : '删除失败');
     }
@@ -108,10 +109,7 @@ export function KnowledgeChunksDrawer({
     <Drawer
       title={
         <Space wrap>
-          <span>
-            {document.name}
-            {interfaceCopy(' · 切片')}
-          </span>
+          <span>{document.name}</span>
           <Tag variant="filled">{documentTypeLabel(document.mimeType)}</Tag>
         </Space>
       }
@@ -122,17 +120,17 @@ export function KnowledgeChunksDrawer({
       extra={
         editable ? (
           <Button color="primary" icon={<Plus size={14} />} onClick={() => openEdit('new')}>
-            {interfaceCopy('新增切片')}
+            {interfaceCopy('添加内容')}
           </Button>
         ) : null
       }
     >
       {document.status !== 'indexed' ? (
         <Typography.Paragraph type="secondary">
-          {interfaceCopy('文档完成解析并索引后，才能查看和编辑切片。当前状态：')}
+          {interfaceCopy('文档完成解析并索引后，才能查看和编辑内容。当前状态：')}
           {document.status === 'parsing'
             ? interfaceCopy('解析中（{{v0}}%）', { v0: document.parseProgress })
-            : document.status}
+            : documentStatusLabels[document.status]}
         </Typography.Paragraph>
       ) : null}
       <QueryState
@@ -141,48 +139,39 @@ export function KnowledgeChunksDrawer({
         data={chunksQuery.data}
         isEmpty={(data) => data.length === 0}
         onRetry={() => chunksQuery.refetch()}
-        empty={<Empty description={interfaceCopy('这个文档还没有切片。')} />}
+        empty={<Empty description={interfaceCopy('暂无可查看的内容。')} />}
       >
         {(data) => (
-          <List
-            dataSource={data}
-            rowKey={(chunk) => chunk.id}
-            renderItem={(chunk) => (
-              <List.Item
-                actions={
-                  editable
-                    ? [
-                        <Button key="edit" size="small" onClick={() => openEdit(chunk)}>
-                          {interfaceCopy('编辑')}
-                        </Button>,
-                        <Button
-                          key="delete"
-                          size="small"
-                          danger
-                          onClick={() => void confirmDelete(chunk)}
-                        >
-                          {interfaceCopy('删除')}
-                        </Button>
-                      ]
-                    : undefined
-                }
-              >
-                <List.Item.Meta
-                  title={<Typography.Text type="secondary">{chunk.id}</Typography.Text>}
-                  description={
-                    <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>
-                      {chunk.content}
-                    </Typography.Paragraph>
-                  }
-                />
-              </List.Item>
-            )}
-          />
+          <ul className="knowledge-content-list">
+            {data.map((chunk) => (
+              <li key={chunk.id}>
+                <p className="knowledge-content-text">{chunk.content}</p>
+                {editable && (
+                  <div className="knowledge-content-actions">
+                    <Button type="text" onClick={() => openEdit(chunk)}>
+                      {interfaceCopy('编辑')}
+                    </Button>
+                    <Popconfirm
+                      title={interfaceCopy('删除这段内容？')}
+                      okText={interfaceCopy('删除')}
+                      cancelText={interfaceCopy('取消')}
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => confirmDelete(chunk)}
+                    >
+                      <Button type="text" danger>
+                        {interfaceCopy('删除')}
+                      </Button>
+                    </Popconfirm>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </QueryState>
 
       <Modal
-        title={editing === 'new' ? interfaceCopy('新增切片') : interfaceCopy('编辑切片')}
+        title={editing === 'new' ? interfaceCopy('添加内容') : interfaceCopy('编辑内容')}
         open={editing !== null}
         onCancel={() => setEditing(null)}
         onOk={() => void submitDraft()}
@@ -191,14 +180,18 @@ export function KnowledgeChunksDrawer({
         cancelText={interfaceCopy('取消')}
         destroyOnHidden
       >
-        <Input.TextArea
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          rows={10}
-          maxLength={65536}
-          showCount
-          placeholder={interfaceCopy('切片内容')}
-        />
+        <label className="knowledge-content-editor" htmlFor={editorId}>
+          {interfaceCopy('内容')}
+          <Input.TextArea
+            id={editorId}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            rows={10}
+            maxLength={65536}
+            showCount
+            placeholder={interfaceCopy('内容')}
+          />
+        </label>
       </Modal>
     </Drawer>
   );

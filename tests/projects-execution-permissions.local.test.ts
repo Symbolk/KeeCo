@@ -24,7 +24,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       host.app.inject({ url, headers, ...(payload ? { method: 'POST' as const, payload } : {}) });
     const mode = async (value: 'allow' | 'deny', capability = 'projects.execute') => {
       const ready = await host.runtime.context.appStore.projectsHost!.admitted();
-      const path = `/api/v1/app-store/items/${ready!.plan.itemId}/permissions`;
+      const path = `/api/v1/applications/${ready!.plan.itemId}/permissions`;
       const response = await request(path);
       expect(response.statusCode, response.body).toBe(200);
       const permission = response

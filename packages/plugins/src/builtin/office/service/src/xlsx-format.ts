@@ -348,7 +348,10 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           ([...command['value']].length > 32_767 || !validCellText(command['value']))) ||
         (typeof command['number'] === 'number' && !Number.isFinite(command['number']))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet cell value is invalid.');
+        throw new OfficeError(
+          'operationInvalid',
+          'Spreadsheet setTableCell requires exactly one cell value (text value or numeric number), with type, sheetId and cell only. Example: {type:"setTableCell",sheetId:"s1",cell:"B2",number:120}; omit valueType.'
+        );
     } else if (
       Object.keys(command).some((key) => !['type', 'sheetId', 'cell', 'formula'].includes(key)) ||
       typeof command['formula'] !== 'string' ||
@@ -2788,13 +2791,13 @@ function placeExcelChart(
       ? ''
       : '<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
   const title = command.title
-    ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr lang="zh-CN" sz="1400"/><a:t>${escapeXmlText(command.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
+    ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr lang="zh-CN" sz="1400"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:rPr><a:t>${escapeXmlText(command.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
     : '';
   const chart =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${REL}">` +
-    `<c:roundedCorners val="0"/><c:chart>${title}<c:autoTitleDeleted val="${command.title ? 0 : 1}"/>` +
-    `<c:plotArea><c:layout/>${plot}${axes}</c:plotArea><c:plotVisOnly val="1"/></c:chart><c:style val="${excelChartStyle(archive) ?? 10}"/></c:chartSpace>`;
+    `<c:roundedCorners val="0"/><c:style val="${excelChartStyle(archive) ?? 10}"/><c:chart>${title}<c:autoTitleDeleted val="${command.title ? 0 : 1}"/>` +
+    `<c:plotArea><c:layout/>${plot}${axes}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea><c:plotVisOnly val="1"/></c:chart><c:spPr><a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="zh-CN"/></a:p></c:txPr></c:chartSpace>`;
   const anchor =
     `<xdr:twoCellAnchor><xdr:from><xdr:col>${bounds.right}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${bounds.top - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
     `<xdr:to><xdr:col>${bounds.right + 6}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${bounds.top + 11}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +

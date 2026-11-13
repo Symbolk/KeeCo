@@ -1,3 +1,4 @@
+import { deviceModelConversationSchema, DEVICE_MODEL_CONVERSATION_BYTES } from '@keeco/contracts';
 import { assetLocalization } from '@keeco/contracts';
 import { registerAsrStreamRoute, type AsrActor } from './asr.js';
 import type { SpeechModelResources } from './speech-models.js';
@@ -59,47 +60,7 @@ const modelInput = resourceInput.extend({
     .min(1)
     .max(20)
 });
-const toolCall = z.strictObject({
-  id: reference,
-  name: reference,
-  arguments: z.string().max(128_000)
-});
-const conversationInput = resourceInput.extend({
-  transcript: z
-    .array(
-      z.strictObject({
-        role: z.enum(['user', 'assistant', 'tool']),
-        content: z.string().max(256_000),
-        reasoning: z.string().max(256_000).optional(),
-        toolCallId: reference.optional(),
-        toolName: reference.optional(),
-        toolCalls: z.array(toolCall).max(64).optional()
-      })
-    )
-    .min(1)
-    .max(200),
-  tools: z
-    .array(
-      z.strictObject({
-        id: reference,
-        description: z.string().max(32_000).optional(),
-        inputSchema: z.record(z.string(), z.unknown()).optional()
-      })
-    )
-    .max(128),
-  instructions: z.array(z.string().max(128_000)).max(32).default([]),
-  responseFormat: z.literal('json_object').optional(),
-  outputContinuationProtocol: z.literal('durable-output-v1').optional(),
-  inferenceBudget: z
-    .strictObject({
-      protocol: z.literal('single-inference-v1'),
-      maxInputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-      maxOutputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-      inputAccounting: z.literal('capacity-reservation'),
-      outputReservationTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
-    })
-    .optional()
-});
+const conversationInput = deviceModelConversationSchema;
 const agentInput = resourceInput.extend({ prompt: z.string().min(1).max(12000) });
 class ResourceError extends Error {
   constructor(
@@ -658,7 +619,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
   ] as const)
     app.post(
       `/api/v1/device-resources/${action}`,
-      { bodyLimit: action === 'conversation' ? 1_048_576 : 65_536 },
+      { bodyLimit: action === 'conversation' ? DEVICE_MODEL_CONVERSATION_BYTES : 65_536 },
       async (request, reply) => {
         try {
           return action === 'conversation'

@@ -1,4 +1,3 @@
-import { findNativeMeetingApplication } from '@keeco/plugins/composition';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -174,12 +173,9 @@ export async function runMeetingQuality(
     let skills: PublishedSkill[] = [];
     {
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-      const meeting = await findNativeMeetingApplication(host.runtime.context.appStore.catalog, {
-        kind: 'local-owner',
-        id: boot.owner.ownerId
-      });
+      const meeting = await host.runtime.context.appStore.meetingHost?.admitted();
       assert.ok(meeting);
-      const path = `/api/v1/app-store/items/${meeting.item.id}/permissions`;
+      const path = `/api/v1/applications/${meeting.plan.itemId}/permissions`;
       const { capabilities } = await call<{
         capabilities: Array<{ id: string; settingsRevision: number; definitionDigest: string }>;
       }>('GET', path);

@@ -6,7 +6,7 @@ import { Modal } from './Overlays';
 
 export interface ConfirmActionButtonProps extends Omit<
   ComponentProps<typeof Button>,
-  'onClick' | 'danger' | 'ref'
+  'onClick' | 'ref'
 > {
   onConfirm: () => void | Promise<unknown>;
   confirmTitle?: ReactNode;
@@ -24,6 +24,7 @@ export function ConfirmActionButton({
   type = 'text',
   disabled,
   loading,
+  danger = true,
   ...props
 }: ConfirmActionButtonProps) {
   useInterfaceLanguage();
@@ -37,7 +38,7 @@ export function ConfirmActionButton({
         autoInsertSpace={false}
         {...props}
         type={type}
-        danger
+        danger={danger}
         disabled={disabled}
         loading={loading || pending}
         onClick={(event) => {
@@ -60,7 +61,7 @@ export function ConfirmActionButton({
         }
         okText={interfaceCopy('确认')}
         cancelText={interfaceCopy('取消')}
-        okButtonProps={{ danger: true }}
+        okButtonProps={{ danger }}
         cancelButtonProps={{ type: 'text', disabled: pending }}
         confirmLoading={pending}
         closable={!pending}

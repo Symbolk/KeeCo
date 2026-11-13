@@ -38,7 +38,7 @@ const snapshot = (over: Partial<ProjectContextSnapshot> = {}): ProjectContextSna
 });
 
 describe('project context contributor', () => {
-  it('carries the owner snapshot and skips sessions without projects or user principals', async () => {
+  it('carries owner context, reports unavailable projects and skips non-user principals', async () => {
     const source: ProjectContextSource = vi.fn(async (_actor, sessionId) =>
       sessionId === 'linked' ? snapshot() : null
     );
@@ -55,9 +55,14 @@ describe('project context contributor', () => {
       'linked',
       undefined
     );
-    expect(
-      await contributor.contribute({ runId: 'run', principal, scope, sessionId: 'plain' })
-    ).toBeNull();
+    const plainRequest = { runId: 'run', principal, scope, sessionId: 'plain' };
+    const plain = await contributor.contribute(plainRequest);
+    expect(JSON.parse(plain!)).toMatchObject({ projectId: null });
+    expect(plain).toContain('不要调用 project.files');
+    await expect(contributor.validate!(plainRequest, plain!)).resolves.toBeUndefined();
+    await expect(
+      contributor.validate!({ ...plainRequest, sessionId: 'linked' }, plain!)
+    ).rejects.toThrow('project_context_changed_during_assembly');
     expect(await contributor.contribute({ runId: 'run', principal: null, scope })).toBeNull();
     expect(
       await contributor.contribute({

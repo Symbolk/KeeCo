@@ -73,7 +73,6 @@ import {
 } from './AppUsageCharts';
 import ProfileAPIKeysSection from './ProfileAPIKeysSection';
 import DesktopDownloadsPage from './DesktopDownloadsPage';
-import { readHostBridge } from '../../shared/host/hostBridge';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useAuth } from '@keeco/shared/auth';
 
@@ -94,7 +93,6 @@ interface NavItem {
   label: string;
   icon: IconComponent;
   to: string;
-  webOnly?: boolean;
 }
 
 interface NavGroup {
@@ -165,8 +163,7 @@ const sideNavItems: NavItem[] = [
       return interfaceCopy('下载应用');
     },
     icon: Download,
-    to: '/profile/downloads',
-    webOnly: true
+    to: '/profile/downloads'
   }
 ];
 
@@ -1081,7 +1078,6 @@ function ProfilePageLayout({
                   <div>
                     {group.items
                       .filter((item) => !local || !['token', 'billing'].includes(item.key))
-                      .filter((item) => !item.webOnly || !readHostBridge())
                       .map((item) => (
                         <Link
                           className={`profile-side-nav-item${item.key === (currentSection === 'insights' ? 'token' : currentSection) ? ' profile-side-nav-item-active' : ''}`}

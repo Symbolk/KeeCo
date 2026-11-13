@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { type TabCloseAction } from './workspaceTabActions';
+import { tabCloseMenu, type TabCloseAction } from './workspaceTabActions';
 import { EditorTabAction, EditorTabMenu } from '@keeco/components/advanced';
 import { Plus, ChevronDown } from 'lucide-react';
 export function WorkspaceNewTabButton({
@@ -8,6 +8,10 @@ export function WorkspaceNewTabButton({
   active,
   onSelect,
   onReopen,
+  onOpen,
+  onClose,
+  onNewResource,
+  allTabs = tabs,
   dirtyTabs,
   showMenu = true
 }: {
@@ -20,7 +24,7 @@ export function WorkspaceNewTabButton({
   onClose?: (action: TabCloseAction) => void;
   onReopen?: () => void;
   dirtyTabs?: ReadonlySet<string>;
-  allTabs?: { key: string; title: string }[];
+  allTabs?: { key: string; title: string; kind?: string }[];
   showMenu?: boolean;
 }) {
   useInterfaceLanguage();
@@ -42,6 +46,13 @@ export function WorkspaceNewTabButton({
           placement="bottomRight"
           menu={{
             items: [
+              ...(onNewResource
+                ? [
+                    { key: 'browser', label: interfaceCopy('打开浏览器') },
+                    { key: 'computer', label: interfaceCopy('电脑操作') }
+                  ]
+                : []),
+              ...(onOpen ? [{ key: 'open', label: interfaceCopy('打开文件…') }] : []),
               ...(tabs.length
                 ? [
                     {
@@ -59,15 +70,20 @@ export function WorkspaceNewTabButton({
                 : []),
               ...(onReopen
                 ? [{ key: 'reopen', label: interfaceCopy('重新打开已关闭的标签页') }]
-                : [])
+                : []),
+              ...(onClose && active ? tabCloseMenu(allTabs, active) : [])
             ],
             selectedKeys: active ? [`tab:${active}`] : [],
             onClick: ({ key }) =>
-              key.startsWith('tab:')
-                ? onSelect?.(key.slice(4))
-                : key === 'reopen'
-                  ? onReopen?.()
-                  : undefined
+              key === 'browser' || key === 'computer'
+                ? onNewResource?.(key)
+                : key === 'open'
+                  ? onOpen?.()
+                  : key.startsWith('tab:')
+                    ? onSelect?.(key.slice(4))
+                    : key === 'reopen'
+                      ? onReopen?.()
+                      : onClose?.(key as TabCloseAction)
           }}
         >
           <EditorTabAction

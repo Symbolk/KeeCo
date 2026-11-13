@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { HostControlServer } from '../apps/desktop/src/host-control.js';
@@ -11,7 +11,7 @@ it.skipIf(process.platform === 'win32').each([false, true])(
     const root = await mkdtemp(join(tmpdir(), 'keeco-terminal-channel-'));
     const socketPath = join(root, 'host.sock'),
       handshakePath = join(root, 'nonce');
-    const server = await HostControlServer.start({
+    const options: Parameters<typeof HostControlServer.start>[0] = {
       socketPath,
       noncePath: handshakePath,
       platform: process.platform,
@@ -34,10 +34,14 @@ it.skipIf(process.platform === 'win32').each([false, true])(
         protocol: 1,
         ...(enabled ? { userTerminals: true } : {})
       }
-    });
+    };
+    const server = await HostControlServer.start(options);
     const transport = new SocketHostControlTransport({ socketPath, handshakePath });
     const provider = new HostKeyProvider({ transport });
     try {
+      const nonce = await readFile(handshakePath, 'utf8');
+      await expect(HostControlServer.start(options)).rejects.toMatchObject({ code: 'EADDRINUSE' });
+      expect(await readFile(handshakePath, 'utf8')).toBe(nonce);
       expect(await provider.userTerminalsAvailable()).toBe(enabled);
       await expect(
         transport.request('terminal.spawn', { command: 'unused' }, 1000)

@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -21,7 +22,7 @@ it.skipIf(!existsSync(configPath))(
     const loaded = await loadConfig(configPath);
     if (!loaded.database) throw new Error('Missing database');
     const schema = `task_continuation_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {

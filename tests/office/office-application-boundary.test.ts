@@ -272,7 +272,7 @@ it('saves a shipped theme default on a cold SQLite catalog and consumes it on cr
     const defaults = (await service.invoke(
       actor,
       'setdefaults',
-      JSON.stringify({ themeId: 'plain' }),
+      JSON.stringify({ themeId: 'plain', format: 'pptx' }),
       'theme-default'
     )) as { themeId: string };
     expect(defaults.themeId).toBeTruthy();

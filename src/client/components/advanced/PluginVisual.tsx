@@ -1,25 +1,7 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import {
-  BadgeCheck,
-  BookOpen,
-  Bot,
-  Box,
-  Brain,
-  Compass,
-  FileText,
-  GitBranch,
-  Layers,
-  MessageCircle,
-  PanelTop,
-  Plug,
-  RotateCcw,
-  Search,
-  Sparkles,
-  Workflow,
-  Wrench,
-  Zap
-} from 'lucide-react';
+
 import { useState, type ReactNode } from 'react';
 import './pluginVisual.css';
 
@@ -90,27 +72,27 @@ const categories: Record<string, string> = {
 };
 
 const glyphs = {
-  runtime: Layers,
-  model: Sparkles,
-  planner: Compass,
-  agent: Bot,
-  tool: Wrench,
-  skill: Zap,
-  memory: Brain,
-  knowledge: BookOpen,
-  workflow: Workflow,
-  sandbox: Box,
-  artifact: FileText,
-  loop: RotateCcw,
-  orchestrator: GitBranch,
-  compaction: Layers,
-  contextbudget: Layers,
-  evaluation: BadgeCheck,
-  interaction: MessageCircle,
-  presentation: PanelTop,
-  channel: MessageCircle,
-  search: Search,
-  office: FileText
+  runtime: spectrumIcons.workspace,
+  model: spectrumIcons.model,
+  planner: spectrumIcons.task,
+  agent: spectrumIcons.agent,
+  tool: spectrumIcons.plugin,
+  skill: spectrumIcons.skill,
+  memory: spectrumIcons.memory,
+  knowledge: spectrumIcons.knowledge,
+  workflow: spectrumIcons.workflow,
+  sandbox: spectrumIcons.desktop,
+  artifact: spectrumIcons.document,
+  loop: spectrumIcons.run,
+  orchestrator: spectrumIcons.workflow,
+  compaction: spectrumIcons.collection,
+  contextbudget: spectrumIcons.collection,
+  evaluation: spectrumIcons.audit,
+  interaction: spectrumIcons.chat,
+  presentation: spectrumIcons.whiteboard,
+  channel: spectrumIcons.chat,
+  search: spectrumIcons.search,
+  office: spectrumIcons.office
 };
 
 export interface PluginVisualIdentity {
@@ -151,7 +133,7 @@ export function PluginAvatar({
     [declaredGlyph, category, categoryKey(plugin.contract)].find((value) =>
       Object.hasOwn(glyphs, value)
     ) ?? 'plugin';
-  const Icon = glyphs[kind as keyof typeof glyphs] ?? Plug;
+  const Icon = glyphs[kind as keyof typeof glyphs] ?? spectrumIcons.plugin;
   const source = /^(https?:\/\/|\/(?!\/))/.test(declaredGlyph) ? declaredGlyph : '';
   return (
     <span className={`plugin-avatar ${className}`} data-kind={kind} aria-hidden="true">

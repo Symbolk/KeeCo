@@ -76,7 +76,7 @@ interface Props {
   onRejectProposal?: () => void;
   onSelection?: (selection: Partial<OfficeSelection>) => void;
   onReference?: (selection: Partial<OfficeSelection>) => void;
-  focusRequest?: { id: string; selection: OfficeSelection };
+  focusRequest?: { id: string; selection: OfficeSelection; preview?: boolean };
 }
 
 export function OfficeSourceEditor({
@@ -98,6 +98,9 @@ export function OfficeSourceEditor({
   const focusSequence = useRef(0);
   const [codeFocus, setCodeFocus] = useState<
     CodeEditorFocus & { documentId: string; version: number; windowStart: number }
+  >();
+  const [codePreview, setCodePreview] = useState<
+    CodeEditorFocus & { requestId: string; windowStart: number }
   >();
   const [offsets, setOffsets] = useState([0]);
   const offset = offsets[offsets.length - 1] ?? 0;
@@ -209,11 +212,11 @@ export function OfficeSourceEditor({
       !windowView ||
       selection.documentId !== windowView.documentId ||
       selection.version !== windowView.version ||
-      selection.digest !== windowView.digest ||
-      selection.startCharacter === undefined ||
-      selection.endCharacter === undefined
+      selection.digest !== windowView.digest
     )
       return;
+    setPreview(false);
+    if (selection.startCharacter === undefined || selection.endCharacter === undefined) return;
     if (selection.startCharacter < windowView.start || selection.endCharacter > windowView.next) {
       setOffsets(selection.startCharacter === 0 ? [0] : [0, selection.startCharacter]);
       return;
@@ -225,6 +228,16 @@ export function OfficeSourceEditor({
     const end = sourceEditorText(
       raw.slice(0, selection.endCharacter - windowView.start).join('')
     ).length;
+    if (focusRequest?.preview) {
+      setCodePreview({
+        start,
+        end,
+        sequence: ++focusSequence.current,
+        requestId: focusRequest.id,
+        windowStart: windowView.start
+      });
+      return;
+    }
     setCodeFocus({
       documentId: windowView.documentId,
       version: windowView.version,
@@ -501,7 +514,12 @@ export function OfficeSourceEditor({
       ) : null}
       {windowView ? (
         <>
-          <div className="office-source-content" hidden={preview}>
+          <div
+            className="office-source-content"
+            hidden={preview}
+            data-office-source-start={windowView?.start}
+            data-office-source-end={windowView?.next}
+          >
             <Suspense
               fallback={
                 <div className="office-code-editor-loading">
@@ -517,6 +535,13 @@ export function OfficeSourceEditor({
                 name={document?.name ?? 'source.txt'}
                 value={draft}
                 readOnly={loading || locked}
+                previewRange={
+                  focusRequest?.preview &&
+                  codePreview?.requestId === focusRequest.id &&
+                  codePreview.windowStart === windowView.start
+                    ? codePreview
+                    : undefined
+                }
                 focusRange={
                   codeFocus?.documentId === windowView.documentId &&
                   codeFocus.version === windowView.version &&

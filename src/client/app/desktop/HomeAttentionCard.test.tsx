@@ -164,7 +164,7 @@ it('submits a real question identity through the shared answer form and keeps in
   expect(screen.queryByText(/这是系统主动问候触发/)).toBeNull();
   expect(screen.getByRole('link', { name: /来源/ })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '去回答' }));
-  const input = await screen.findByRole('textbox', { name: '回答' });
+  const input = await screen.findByRole('textbox', { name: '输入你的答案' });
   fireEvent.change(input, { target: { value: '产品团队' } });
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
   await screen.findByText('回答未送达');

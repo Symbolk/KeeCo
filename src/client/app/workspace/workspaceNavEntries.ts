@@ -1,14 +1,6 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import {
-  CalendarClock,
-  Folder,
-  LayoutGrid,
-  MessageSquare,
-  Shield,
-  Sparkles,
-  UserRound,
-  type LucideIcon
-} from 'lucide-react';
+import { type LucideIcon } from 'lucide-react';
 
 /**
  * Shared workspace navigation config (phone bottom navigation design,
@@ -39,7 +31,7 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('会话');
     },
     href: '/',
-    Icon: MessageSquare,
+    Icon: spectrumIcons.chat,
     matches: homeMatches
   },
   {
@@ -51,7 +43,7 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('资料');
     },
     href: '/files',
-    Icon: Folder,
+    Icon: spectrumIcons.folder,
     matches: (path: string) => /^\/(files|highlights|memory|knowledge)(\/|$)/.test(path)
   },
   {
@@ -62,8 +54,8 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
     get title() {
       return interfaceCopy('能力');
     },
-    href: '/market',
-    Icon: Sparkles,
+    href: '/market/protocols',
+    Icon: spectrumIcons.application,
     matches: (path: string) =>
       /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
   },
@@ -76,20 +68,8 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('自动化任务');
     },
     href: '/automations',
-    Icon: CalendarClock,
+    Icon: spectrumIcons.calendar,
     matches: (path: string) => path.startsWith('/automations')
-  },
-  {
-    key: 'authorizations',
-    get label() {
-      return interfaceCopy('授权');
-    },
-    get title() {
-      return interfaceCopy('授权');
-    },
-    href: '/authorizations',
-    Icon: Shield,
-    matches: (path: string) => path === '/authorizations'
   }
 ];
 
@@ -111,7 +91,7 @@ export const workspaceMobileNav = {
     get title() {
       return interfaceCopy('会话');
     },
-    Icon: MessageSquare,
+    Icon: spectrumIcons.chat,
     matches: homeMatches
   },
   applications: {
@@ -121,7 +101,7 @@ export const workspaceMobileNav = {
     get title() {
       return interfaceCopy('全部应用');
     },
-    Icon: LayoutGrid
+    Icon: spectrumIcons.application
   },
   account: {
     get label() {
@@ -130,7 +110,7 @@ export const workspaceMobileNav = {
     get title() {
       return interfaceCopy('个人中心');
     },
-    Icon: UserRound
+    Icon: spectrumIcons.profile
   }
 } as const;
 

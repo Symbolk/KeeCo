@@ -1,3 +1,4 @@
+import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import { z } from 'zod';
 import type { SqliteDriverPort as SqliteDatabase } from '@keeco/storage/driver';
 import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
@@ -65,8 +66,10 @@ export function localSessionOfficeTool(
     native: NativeToolDispatchReference | undefined
   ) => Promise<Extract<ApplicationInvocation, { kind: 'agent' }>>
 ): BuiltinToolContribution {
+  const committedEdits = (runId: string) => new SqliteRunLedgerPort(db).loadCorrelations(runId);
   const target = createSessionOfficeTarget({
     invoke,
+    committedEdits,
     authorize: createSqliteSessionOfficeAuthorizer(db)
   });
   const capability = target.describeCapability!('session.office')!;
@@ -77,6 +80,9 @@ export function localSessionOfficeTool(
   return {
     id: capability.id,
     description: capability.description!,
+    ...(capability.executionTimeoutMs !== undefined
+      ? { executionTimeoutMs: capability.executionTimeoutMs }
+      : {}),
     schema,
     sideEffect: 'idempotent',
     async run(input, run, signal, dispatch) {
@@ -94,6 +100,7 @@ export function localSessionOfficeTool(
       );
       const actualTarget = application
         ? createSessionOfficeTarget({
+            committedEdits,
             authorize: createSqliteSessionOfficeAuthorizer(db),
             invoke: (context, operation, body, key, report) =>
               invoke(

@@ -53,7 +53,12 @@ export function WorkspaceNavigation({
       }
     };
     document.addEventListener('keydown', shortcut);
-    return () => document.removeEventListener('keydown', shortcut);
+    const openSearch = () => setSearchOpen(true);
+    window.addEventListener('keeco:open-search', openSearch);
+    return () => {
+      document.removeEventListener('keydown', shortcut);
+      window.removeEventListener('keeco:open-search', openSearch);
+    };
   }, []);
 
   if (mobile)
@@ -107,6 +112,8 @@ export function WorkspaceNavigation({
                 <WorkspaceCapabilityMenu
                   key={key}
                   active={active}
+                  to={retained?.location ?? href}
+                  state={retained?.location.state}
                   updateCount={updates.data?.itemIds.length ?? 0}
                 />
               );
@@ -120,7 +127,7 @@ export function WorkspaceNavigation({
                 aria-label={title}
                 aria-current={active ? 'page' : undefined}
               >
-                <Icon size={22} aria-hidden />
+                <Icon size={24} aria-hidden />
                 <span>{label}</span>
               </SidebarLink>
             );
@@ -141,7 +148,7 @@ export function WorkspaceNavigation({
             aria-label={interfaceCopy('搜索全部内容')}
             onClick={() => setSearchOpen(true)}
           >
-            <Search size={20} aria-hidden />
+            <Search size={24} aria-hidden />
             <span>{interfaceCopy('搜索')}</span>
           </SidebarRailButton>
           <WorkspaceAccountMenu rail />

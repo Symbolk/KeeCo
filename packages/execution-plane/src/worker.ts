@@ -968,6 +968,7 @@ async function composeExecutionWorkerWithPool(
   const collaborationOfficeTarget = officeOptions
     ? createSessionOfficeTarget({
         pool,
+        committedEdits: (runId) => new PgRunLedgerPort(pool).loadCorrelations(runId),
         // B05/V87: the business failure propagates as the call's error; the
         // per-call scope's release is REPORTED with its actual outcome — a
         // release failure never rewrites the settled business receipt.
@@ -1615,10 +1616,8 @@ async function composeExecutionWorkerWithPool(
   const contributions = (contextFiber?.ctx ?? contextScope).plugin({
     name: 'worker-context-contributions',
     apply(ctx) {
-      ctx.effect(
-        () => agentContextService.addStrategy(automaticCodingContextStrategy(runStore)),
-        'worker-automatic-history'
-      );
+      // Domain history sources are registered after their owners below.
+      void ctx;
     }
   });
   const releaseContributions = {
@@ -2152,6 +2151,7 @@ async function composeExecutionWorkerWithPool(
     'office-combined-v2'
   );
   for (const strategy of [
+    automaticCodingContextStrategy(runStore, [combinedInspections]),
     officeHistoryStrategy(runStore, sessionEvidence),
     officeHistoryFactsStrategy(runStore, sessionEvidence),
     officeHistoryInspectionStrategy(runStore, sessionEvidence),

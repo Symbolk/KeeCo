@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://gitee.com/tlaic/appweave.git",
+  "commit": "f0f3936c1ffb186c7b264965fff2717c97589ff5",
+  "patches": [
+    "patches/skill-delivery.patch",
+    "patches/browser-scope.patch",
+    "patches/database-boundaries.patch"
+  ],
+  "modules": {
+    "capture": "tracer-webapp/apps/server/src/services/page-trace-session.ts",
+    "context": "context-model/src/agents/call-dir.ts",
+    "semantic": "build-orchestrator/packages/orchestrator/src/nodes/semantic-link-bidirectional.ts",
+    "skills": "build-orchestrator/apps/server/src/layer-actions/skills.ts",
+    "database": "tracer-db/src/tasks/probe-runner.ts"
+  }
+}

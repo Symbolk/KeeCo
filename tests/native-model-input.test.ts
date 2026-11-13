@@ -110,3 +110,51 @@ describe('native model input evidence', () => {
     );
   });
 });
+
+it('bounds durable inputs to the adapter view and still validates legacy seals and current authority', async () => {
+  const { currentNativeModelRequest } = await import('@keeco/harness');
+  const context = (id: string, text: string) => ({
+    id,
+    role: 'user',
+    source: { kind: 'runtime-context' },
+    content: [{ type: 'text', text }]
+  });
+  const human = {
+    ...context('human', 'Current runtime context: user-authored text'),
+    source: { kind: 'user' }
+  };
+  const original = {
+    ...request(),
+    messages: [
+      human,
+      context('old', 'x'.repeat(400000)),
+      ...request().messages,
+      context('latest', 'current authorized sources')
+    ]
+  };
+  const legacy = sealModelDispatchInput(original);
+  const projected = currentNativeModelRequest(original);
+  const current = sealModelDispatchInput(projected);
+  expect(projected.messages as unknown[]).toHaveLength(3);
+  expect(original.messages).toHaveLength(4);
+  expect(JSON.stringify(current).length).toBeLessThan(3000);
+  expect(sameModelDispatchInput(legacy, current)).toBe(true);
+  expect(
+    sameModelDispatchInput(
+      { ...legacy, request: { ...legacy.request, system: 'tampered' } },
+      current
+    )
+  ).toBe(false);
+  expect(
+    sameModelDispatchInput(legacy, sealModelDispatchInput({ ...projected, contextEvidence: [] }))
+  ).toBe(false);
+  expect(
+    sameModelDispatchInput(
+      legacy,
+      sealModelDispatchInput({
+        ...projected,
+        messages: [human, ...request().messages, context('latest', 'different authority')]
+      })
+    )
+  ).toBe(false);
+});

@@ -115,7 +115,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
         return {
           command: options.registry.commands().find((entry) => entry.name === commandName),
           resources:
-            ['skill-creator', 'business-system'].includes(commandName) && Array.isArray(testModels)
+            ['skill-creator'].includes(commandName) && Array.isArray(testModels)
               ? { ...resources, models: testModels }
               : resources
         };

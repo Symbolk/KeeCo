@@ -1,6 +1,6 @@
-import {PgAdminDirectory} from '../apps/api/src/storage/admin-directory-store-pg.js';
-import {PgMonthlyQuotaAdmin} from '../apps/api/src/storage/monthly-quota-admin-store-pg.js';
-import {PgUsageStatisticsStore} from '../apps/api/src/storage/usage-statistics-store-pg.js';
+import { PgAdminDirectory } from '../apps/api/src/storage/admin-directory-store-pg.js';
+import { PgMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store-pg.js';
+import { PgUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store-pg.js';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -222,11 +222,13 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
       code: 'billing_legacy_policy_conflict'
     });
     expect(
-      (await listOrganizationMembers(new PgAdminDirectory(pool), tenant, now())).members.find((row) => row.id === user)
+      (await listOrganizationMembers(new PgAdminDirectory(pool), tenant, now())).members.find(
+        (row) => row.id === user
+      )
     ).toMatchObject({ quotaStatus: 'unavailable' });
     const app = Fastify();
     registerMonthlyQuotaAdmin(app, {
-      monthly:new PgMonthlyQuotaAdmin(pool),
+      monthly: new PgMonthlyQuotaAdmin(pool),
       resolveActor: () => ({ tenantId: tenant, userId: user }),
       authorize: async () => true
     });
@@ -388,7 +390,12 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
         }
       };
     });
-    registerUsageStatisticsRoutes(app, {store:new PgUsageStatisticsStore(pool),resolveActor:request=>request.sessionPrincipal?.user??null,authorize:async()=>true,authorizePlatform:async()=>false});
+    registerUsageStatisticsRoutes(app, {
+      store: new PgUsageStatisticsStore(pool),
+      resolveActor: (request) => request.sessionPrincipal?.user ?? null,
+      authorize: async () => true,
+      authorizePlatform: async () => false
+    });
     try {
       const response = await app.inject(
         `/api/self/v1/usage/statistics?from=2026-10-01T00:00:00Z&to=2026-11-01T00:00:00Z&accountId=${stranger}&userId=${strangerMember}`

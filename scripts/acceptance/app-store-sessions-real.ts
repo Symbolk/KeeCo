@@ -97,12 +97,9 @@ try {
     }
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.data.id });
-  const items = await api<{ item: { id: string; name: string } }[]>(
-    '/api/v1/app-store/items?category=builtin-app'
-  );
-  const sessionItem = items.find((row) => row.item.name === '会话与消息');
+  const sessionItem = await host.runtime.context.appStore.sessionsHost?.admitted();
   assert(sessionItem);
-  const permissions = `/api/v1/app-store/items/${sessionItem.item.id}/permissions`;
+  const permissions = `/api/v1/applications/${sessionItem.plan.itemId}/permissions`;
   const mode = async (capability: string, next: 'allow' | 'deny') => {
     const snapshot = await api<{
       capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];

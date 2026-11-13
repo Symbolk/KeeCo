@@ -1,6 +1,8 @@
 import { BrowserWindow, Menu, screen } from 'electron';
 import {
   desktopCompanionCommandSchema,
+  desktopCompanionHitRegionsSchema,
+  type DesktopCompanionHitRegions,
   type DesktopCompanionPreferences,
   type DesktopCompanionMenuAction,
   type DesktopCompanionState
@@ -12,6 +14,41 @@ import { HOST_IPC } from './protocol.js';
 export class CompanionWindow {
   window: BrowserWindow | null = null;
   private disposed = false;
+  private hitRegions: DesktopCompanionHitRegions = [];
+  private mouseCheck: ReturnType<typeof setInterval> | undefined;
+  private ignoringMouse = true;
+  setHitRegions(value: unknown) {
+    this.hitRegions = desktopCompanionHitRegionsSchema.parse(value);
+    this.updateMousePassthrough();
+  }
+  private updateMousePassthrough = () => {
+    const window = this.window;
+    if (this.disposed || !window || window.isDestroyed() || !window.isVisible()) return;
+    const bounds = window.getContentBounds();
+    const cursor = screen.getCursorScreenPoint();
+    // Browser zoom changes CSS pixels; native coordinates are display-independent pixels.
+    const zoom = window.webContents.getZoomFactor();
+    const x = (cursor.x - bounds.x) / zoom;
+    const y = (cursor.y - bounds.y) / zoom;
+    const interactive =
+      this.drag ||
+      this.dismissMenu ||
+      this.hitRegions.some(
+        (region) =>
+          x >= region.x &&
+          x < region.x + region.width &&
+          y >= region.y &&
+          y < region.y + region.height
+      );
+    const ignore = !interactive;
+    if (ignore === this.ignoringMouse) return;
+    this.ignoringMouse = ignore;
+    window.setIgnoreMouseEvents(ignore, { forward: true });
+  };
+  private stopMouseChecks = () => {
+    if (this.mouseCheck) clearInterval(this.mouseCheck);
+    this.mouseCheck = undefined;
+  };
   private quiet = true;
   private placementRevision = 0;
   private moved?: ReturnType<typeof setTimeout>;
@@ -69,10 +106,12 @@ export class CompanionWindow {
         resolve(null);
       };
       this.dismissMenu = dismiss;
+      this.updateMousePassthrough();
       menu.popup({
         window,
         callback: () => {
           if (this.dismissMenu === dismiss) this.dismissMenu = undefined;
+          this.updateMousePassthrough();
           resolve(selected);
         }
       });
@@ -158,6 +197,22 @@ export class CompanionWindow {
         }
       });
       this.window = window;
+      this.hitRegions = [];
+      this.ignoringMouse = true;
+      window.setIgnoreMouseEvents(true, { forward: true });
+      window.on('show', () => {
+        this.stopMouseChecks();
+        // Poll even while click-through: recovery must not depend on renderer mouse events.
+        this.mouseCheck = setInterval(this.updateMousePassthrough, 50);
+        this.mouseCheck.unref();
+        this.updateMousePassthrough();
+      });
+      window.on('hide', this.stopMouseChecks);
+      window.on('closed', this.stopMouseChecks);
+      window.webContents.on('did-start-loading', () => {
+        this.hitRegions = [];
+        this.updateMousePassthrough();
+      });
       window.on('close', (event) => {
         if (this.disposed) return;
         event.preventDefault();
@@ -211,6 +266,7 @@ export class CompanionWindow {
           this.placementRevision++;
           if (this.moved) clearTimeout(this.moved);
           this.drag = { x: command.x, y: command.y, bounds: window.getBounds() };
+          this.updateMousePassthrough();
           return this.snapshot();
         }
         const drag = this.drag;
@@ -218,6 +274,7 @@ export class CompanionWindow {
         if (command.phase === 'cancel') {
           this.drag = undefined;
           window.setBounds(drag.bounds, false);
+          this.updateMousePassthrough();
           return this.snapshot();
         }
         const area = screen.getDisplayNearestPoint({
@@ -245,6 +302,7 @@ export class CompanionWindow {
         window.setBounds(bounds, false);
         if (command.phase === 'end') {
           this.drag = undefined;
+          this.updateMousePassthrough();
           try {
             await this.persist({ anchor: companionAnchor(bounds, area) });
           } catch (error) {
@@ -286,6 +344,7 @@ export class CompanionWindow {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.stopMouseChecks();
     this.dismissMenu?.();
     this.dismissMenu = undefined;
     if (this.moved) clearTimeout(this.moved);

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import type { UserTerminalInfo } from '@keeco/contracts';
@@ -11,6 +11,7 @@ import type {
   ThemeSelectionId
 } from '@keeco/shared/theme';
 import { readTerminal, terminalCommand } from './terminalApi';
+import { ApiError } from '@keeco/shared/api/errors';
 import { resolveAppearanceFontSizePx } from '@keeco/shared/appearanceTypography';
 import '@xterm/xterm/css/xterm.css';
 import './TerminalPanel.css';
@@ -42,9 +43,8 @@ export default function TerminalPanel({
   const [info, setInfo] = useState<UserTerminalInfo>();
   const [writable, setWritable] = useState(false);
   const [error, setError] = useState('');
+  const [unavailable, setUnavailable] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState('');
   const onTitleRef = useRef(onTitle);
   onTitleRef.current = onTitle;
   const visibleRef = useRef(visible);
@@ -56,6 +56,7 @@ export default function TerminalPanel({
     control.current = false;
     if (screen.current) screen.current.options.disableStdin = true;
     setWritable(false);
+    setUnavailable(e instanceof ApiError && e.status === 404);
     setError(e instanceof Error ? e.message : interfaceCopy('终端连接中断。'));
   };
   const resize = async () => {
@@ -91,6 +92,7 @@ export default function TerminalPanel({
       fontSize: 13,
       fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
       scrollback: 500,
+      cursorBlink: true,
       minimumContrastRatio: 4.5,
       allowProposedApi: false,
       disableStdin: true
@@ -98,6 +100,7 @@ export default function TerminalPanel({
     const addon = new FitAddon();
     term.loadAddon(addon);
     term.open(root.current!);
+    term.textarea?.setAttribute('aria-label', interfaceCopy('终端输入'));
     screen.current = term;
     fit.current = addon;
     sequence.current = undefined;
@@ -191,8 +194,8 @@ export default function TerminalPanel({
         }
         sequence.current = frame.sequence;
         if (frame.info.state === 'close-failed')
-          setError(interfaceCopy('结束进程尚未确认，可再次关闭标签页重试。'));
-        if (!canceled) timer = setTimeout(() => void poll(), 200);
+          setError(interfaceCopy('结束进程尚未确认，请重试关闭标签页。'));
+        if (!canceled && frame.info.state !== 'closed') timer = setTimeout(() => void poll(), 200);
       } catch (e) {
         if (!canceled) fail(e);
       }
@@ -234,6 +237,9 @@ export default function TerminalPanel({
       }
     };
   }, [id, visible, retry]);
+  useEffect(() => {
+    if (visible && writable) screen.current?.focus();
+  }, [visible, writable]);
   const takeover = async () => {
     try {
       const result = await terminalCommand<{ lease: string | null }>(id, {
@@ -250,81 +256,40 @@ export default function TerminalPanel({
       fail(e);
     }
   };
-  const rename = async () => {
-    try {
-      const result = await terminalCommand(id, { action: 'rename', title: name.trim() });
-      setInfo(result.info);
-      onTitleRef.current(result.info.title);
-      setRenaming(false);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : interfaceCopy('重命名失败。'));
-    }
-  };
+  const status =
+    !info && !error
+      ? interfaceCopy('连接中')
+      : info?.state === 'exited'
+        ? interfaceCopy('已退出 ({{v0}})', { v0: info.exitCode })
+        : info?.state === 'closed'
+          ? interfaceCopy('已结束')
+          : info?.state === 'closing'
+            ? interfaceCopy('结束中')
+            : info?.state === 'running' && !writable
+              ? interfaceCopy('只读')
+              : undefined;
   return (
     <section className="workspace-terminal" aria-label={interfaceCopy('终端工作区')}>
-      <div className="workspace-terminal-toolbar">
-        <span title={info?.directory}>
-          {interfaceCopy('本机 ·')} {info?.title ?? interfaceCopy('终端')} ·{' '}
-          {info?.state === 'running'
-            ? writable
-              ? interfaceCopy('运行中')
-              : interfaceCopy('只读')
-            : info?.state === 'exited'
-              ? interfaceCopy('已退出 ({{v0}})', { v0: info.exitCode })
-              : info?.state === 'closed'
-                ? interfaceCopy('已结束')
-                : info?.state === 'closing'
-                  ? interfaceCopy('结束中')
-                  : interfaceCopy('连接中')}
-        </span>
-        {renaming ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void rename();
-            }}
-          >
-            <Input
-              aria-label={interfaceCopy('终端名称')}
-              value={name}
-              maxLength={80}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <Button type="text" htmlType="submit" disabled={!name.trim()}>
-              {interfaceCopy('保存')}
+      {status && (
+        <div className="workspace-terminal-status" role="status">
+          {status}
+          {!writable && info?.state === 'running' && (
+            <Button type="text" onClick={() => void takeover()}>
+              {interfaceCopy('接管输入')}
             </Button>
-            <Button type="text" onClick={() => setRenaming(false)}>
-              {interfaceCopy('取消')}
-            </Button>
-          </form>
-        ) : (
-          <Button
-            type="text"
-            onClick={() => {
-              setName(info?.title ?? interfaceCopy('终端'));
-              setRenaming(true);
-            }}
-          >
-            {interfaceCopy('重命名')}
-          </Button>
-        )}
-        {!writable && info?.state === 'running' && (
-          <Button type="text" onClick={() => void takeover()}>
-            {interfaceCopy('接管输入')}
-          </Button>
-        )}
-      </div>
-      <small className="workspace-terminal-directory">
-        {interfaceCopy('启动目录：')}
-        {info?.directory ?? interfaceCopy('正在读取')}{' '}
-        {interfaceCopy('· 关闭标签将结束进程，收起则继续运行')}
-      </small>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert">
           {error}{' '}
-          <Button type="text" onClick={() => setRetry((n) => n + 1)}>
-            {interfaceCopy('重新连接')}
-          </Button>
+          {unavailable ? (
+            interfaceCopy('请从新标签页新建终端。')
+          ) : (
+            <Button type="text" onClick={() => setRetry((n) => n + 1)}>
+              {interfaceCopy('重新连接')}
+            </Button>
+          )}
         </p>
       )}
       <div

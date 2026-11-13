@@ -10,8 +10,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import McpInputRequests from '../genui/McpInputRequests';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
-import type { SessionPluginSelection } from '@keeco/contracts';
+import { useSessionApplications } from './applications/useSessionApplications';
+import type { AppSessionSelection } from '@keeco/contracts';
 import { useRef, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -99,8 +99,8 @@ export default function SessionAgentDebugConversation({
   });
   const localInput = useState('');
   const [value, setValue] = inputState ?? localInput;
-  const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
-  const sessionPlugins = useSessionPlugins(plugins, setPlugins);
+  const [applications, setApplications] = useState<AppSessionSelection[]>([]);
+  const sessionApplications = useSessionApplications(applications, setApplications);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string>();
   const [stopPending, setStopPending] = useState(false);
@@ -170,6 +170,7 @@ export default function SessionAgentDebugConversation({
     setPreparing(true);
     setError(undefined);
     try {
+      const currentApplications = await sessionApplications.validate();
       const key = JSON.stringify([text, spec, boundWorkflowId]);
       if (intent.current?.key !== key) {
         const pluginSelections = spec.pluginBindings.length
@@ -184,7 +185,7 @@ export default function SessionAgentDebugConversation({
       const result = await session.submit({
         text,
         attachments: submitRefs,
-        plugins: sessionPlugins.current,
+        applications: currentApplications,
         agentDebug: intent.current.reference
       });
       if (!result.ok) {
@@ -424,7 +425,7 @@ export default function SessionAgentDebugConversation({
                 }
                 value={value}
                 onValueChange={setValue}
-                pluginControl={sessionPlugins.control}
+                applicationControl={sessionApplications.control}
                 onSubmit={submit}
                 submitPending={busy}
                 placeholder={interfaceCopy('输入消息，调试当前草稿…')}

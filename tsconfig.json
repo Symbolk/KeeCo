@@ -2,6 +2,9 @@
   "files": [],
   "references": [
     {
+      "path": "./packages/dsh-conversation-core"
+    },
+    {
       "path": "./packages/app-store"
     },
     {

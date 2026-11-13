@@ -1,3 +1,5 @@
+import './MeetingRecordsPage.css';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -144,13 +146,13 @@ export default function MeetingRecordsPage() {
         </p>
       )}
       {query.isPending && !invalidDates && (
-        <ProductStatus domain="load" value="loading" layout="section" />
+        <ProductStatus domain="load" value="loading" layout="fill" />
       )}
       {query.isError && (
         <ProductStatus
           domain="load"
           value="failed"
-          layout="section"
+          layout="fill"
           description={
             query.error instanceof ApiError
               ? queryErrorPresentation(query.error).description
@@ -167,18 +169,25 @@ export default function MeetingRecordsPage() {
         {items.map((item) => (
           <li key={item.sessionId}>
             <Link to={`/session/${encodeURIComponent(item.sessionId)}?meeting=1`}>
-              <strong>{item.title}</strong>
+              <spectrumIcons.meeting size={24} aria-hidden />
+              <span className="meeting-record-copy">
+                <strong>{item.title}</strong>
+                <time dateTime={item.createdAt}>
+                  {new Date(item.createdAt).toLocaleString(interfaceLocale())}
+                </time>
+                {item.projectId &&
+                  projects.data?.projects.find((project) => project.id === item.projectId)
+                    ?.name && (
+                    <span>
+                      {
+                        projects.data.projects.find((project) => project.id === item.projectId)!
+                          .name
+                      }
+                    </span>
+                  )}
+                {item.error && <span role="status">{item.error}</span>}
+              </span>
               <ProductStatus domain="meeting" value={item.status} />
-              <time dateTime={item.createdAt}>
-                {new Date(item.createdAt).toLocaleString(interfaceLocale())}
-              </time>
-              {item.projectId &&
-                projects.data?.projects.find((project) => project.id === item.projectId)?.name && (
-                  <span>
-                    {projects.data.projects.find((project) => project.id === item.projectId)!.name}
-                  </span>
-                )}
-              {item.error && <span role="status">{item.error}</span>}
             </Link>
           </li>
         ))}
@@ -191,7 +200,7 @@ export default function MeetingRecordsPage() {
           <ProductStatus
             domain="load"
             value="empty"
-            layout="section"
+            layout="fill"
             title={interfaceCopy('没有会议记录')}
           />
         )}

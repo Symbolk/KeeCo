@@ -30,7 +30,7 @@ const snapshot = () =>
     capabilities: {
       modelId: 'chosen-model',
       knowledgeBaseIds: ['kb'],
-      plugins: [],
+      applications: [],
       executionOptions: { approvalMode: 'always_ask' },
       runtimeMode: null
     },

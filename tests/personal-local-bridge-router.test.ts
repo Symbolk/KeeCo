@@ -633,6 +633,61 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     ]);
   });
 
+  it.each([false, true])(
+    'loads application-only instructions or refuses without authority (authority=%s)',
+    async (available) => {
+      const run = await harnessSeed();
+      const pin = {
+        application: {
+          kind: 'invocation' as const,
+          installationId: newEntityId(),
+          versionId: newEntityId(),
+          revisionId: newEntityId(),
+          capabilityId: newEntityId(),
+          componentKey: 'review',
+          controlRevision: 1
+        },
+        artifactDigest: 'a'.repeat(64),
+        entry: 'skills/review/SKILL.md',
+        entryDigest: 'b'.repeat(64)
+      };
+      await database.query('UPDATE agent_runs SET binding = ? WHERE id = ?', [
+        JSON.stringify({ ...sealedBinding, skills: [], applicationInstructions: [pin] }),
+        run.id
+      ]);
+      const documents = [
+        {
+          revisionId: pin.application.capabilityId,
+          text: 'APPLICATION SKILL',
+          sourceTrust: 'external' as const
+        }
+      ];
+      const { router } = makeRouter(
+        available
+          ? {
+              instructions: {
+                instructionsFor: async (binding) => {
+                  expect(binding.applicationInstructions).toEqual([pin]);
+                  return { ok: true as const, instructions: documents };
+                }
+              }
+            }
+          : {}
+      );
+      await expect(router.route(run.id)).resolves.toBe(available ? 'bridge' : 'unrouted');
+      if (available) {
+        const input = fake.log.inputs[0]!;
+        expect(input.skills?.pinned).toEqual([]);
+        await expect(input.skills!.load()).resolves.toEqual(documents);
+      } else {
+        expect((await store.getRun(run.id))?.failure?.message).toContain(
+          'Skill instruction authority unavailable'
+        );
+        expect(fake.log.inputs).toHaveLength(0);
+      }
+    }
+  );
+
   // ---- F01.5 adoption: the bridge-side recovery scan ----
 
   it('scanBridgeRecoverableRunIds finds pending and dead-lease harness runs, never legacy or live-lease holds, with the seal filter honored', async () => {

@@ -4,18 +4,20 @@ import {
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
   type HTMLAttributes,
   type ReactNode
 } from 'react';
 import { X } from 'lucide-react';
 import { Dropdown, type ButtonProps, type DropdownProps } from '../basic';
 import { Button } from '../basic/Controls';
+import { Input } from '../basic';
 import './EditorTabStrip.css';
 
 export const EditorTabHeader = forwardRef<
   HTMLElement,
-  HTMLAttributes<HTMLElement> & { variant?: 'underline' | 'card' | 'management' }
->(function EditorTabHeader({ className, variant = 'underline', ...props }, ref) {
+  HTMLAttributes<HTMLElement> & { variant?: 'card' | 'management' }
+>(function EditorTabHeader({ className, variant = 'card', ...props }, ref) {
   useInterfaceLanguage();
   return (
     <header
@@ -86,6 +88,7 @@ export const EditorTab = forwardRef<
     dirty?: boolean;
     tabProps: Omit<ButtonProps, 'children' | 'className' | 'style' | 'styles' | 'role'>;
     onClose?: () => void;
+    onRename?: (title: string) => Promise<void>;
   }
 >(function EditorTab(
   {
@@ -96,6 +99,7 @@ export const EditorTab = forwardRef<
     dirty,
     tabProps,
     onClose,
+    onRename,
     onMouseDown,
     onAuxClick,
     className,
@@ -104,6 +108,28 @@ export const EditorTab = forwardRef<
   ref
 ) {
   useInterfaceLanguage();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(title);
+  const [renameError, setRenameError] = useState('');
+  const saving = useRef(false);
+  const finishRename = async () => {
+    if (saving.current) return;
+    const next = name.trim();
+    if (!next || next === title) {
+      setEditing(false);
+      return;
+    }
+    saving.current = true;
+    try {
+      await onRename?.(next);
+      setEditing(false);
+      setRenameError('');
+    } catch (error) {
+      setRenameError(error instanceof Error ? error.message : interfaceCopy('重命名失败。'));
+    } finally {
+      saving.current = false;
+    }
+  };
   return (
     <div
       {...props}
@@ -123,21 +149,61 @@ export const EditorTab = forwardRef<
         onClose?.();
       }}
     >
-      <Button
-        {...tabProps}
-        className="keeco-editor-tab-select"
-        role="tab"
-        aria-selected={selected}
-        title={
-          dirty
-            ? interfaceCopy('{{v0}} · 未保存', { v0: description ?? title })
-            : (description ?? title)
-        }
-        aria-label={dirty ? interfaceCopy('{{v0}} · 未保存', { v0: title }) : title}
-      >
-        {icon}
-        <span>{title}</span>
-      </Button>
+      {editing ? (
+        <Input
+          className="keeco-editor-tab-name"
+          aria-label={interfaceCopy('重命名标签页')}
+          aria-invalid={Boolean(renameError)}
+          title={renameError || undefined}
+          value={name}
+          maxLength={80}
+          autoFocus
+          onFocus={(event) => event.target.select()}
+          onChange={(event) => setName(event.target.value)}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onBlur={() => void finishRename()}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              setEditing(false);
+            }
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              void finishRename();
+            }
+          }}
+        />
+      ) : (
+        <Button
+          {...tabProps}
+          onDoubleClick={(event) => {
+            if (!onRename) {
+              tabProps.onDoubleClick?.(event);
+              return;
+            }
+            event.stopPropagation();
+            setName(title);
+            setRenameError('');
+            setEditing(true);
+          }}
+          className="keeco-editor-tab-select"
+          role="tab"
+          aria-selected={selected}
+          title={
+            dirty
+              ? interfaceCopy('{{v0}} · 未保存', { v0: description ?? title })
+              : (description ?? title)
+          }
+          aria-label={dirty ? interfaceCopy('{{v0}} · 未保存', { v0: title }) : title}
+        >
+          {icon}
+          <span className="keeco-editor-tab-label">{title}</span>
+        </Button>
+      )}
       {onClose && (
         <EditorTabAction
           className="keeco-editor-tab-close"

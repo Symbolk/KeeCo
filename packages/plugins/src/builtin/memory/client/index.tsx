@@ -26,15 +26,6 @@ export function createMemoryUIPlugin(host: MemoryUIHost): Plugin.Object {
     },
     {
       ...common,
-      id: 'memory.directory',
-      slot: 'resource.page',
-      load: async () => {
-        const { default: Page } = await import('./MemoryPage');
-        return () => <Page {...host} />;
-      }
-    },
-    {
-      ...common,
       id: 'memory.project',
       slot: 'project.panel',
       load: async () => {

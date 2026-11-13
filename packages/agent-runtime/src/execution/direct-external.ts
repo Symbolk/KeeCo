@@ -12,6 +12,7 @@ export function directExternalCapability(
     binding.agentDebug ||
     !Array.isArray(binding.skills) ||
     binding.skills.length ||
+    binding.applicationInstructions?.length ||
     !Array.isArray(binding.tools) ||
     binding.tools.length !== 1
   )

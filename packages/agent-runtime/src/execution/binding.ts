@@ -1,4 +1,12 @@
-import { localizedAssetField } from '@keeco/contracts';
+import {
+  localizedAssetField,
+  appInvocationReferenceSchema,
+  appCapabilityDisplaySchema,
+  appPackagePathSchema,
+  externalAgentProviderSchema,
+  type AppCapabilityDisplay,
+  type AppInvocationCapabilityReference
+} from '@keeco/contracts';
 import {
   assetLocalization,
   assetLocalizationSchema,
@@ -321,6 +329,13 @@ export function assertBoundApplicationSources(sources: readonly BoundApplication
 }
 
 export interface BoundTool {
+  /** A canonical application may select the existing native agent capability.
+   * This is a server-resolved adapter identity, not a second executor. */
+  readonly applicationAgent?: import('@keeco/contracts').ExternalAgentProvider;
+  /** Canonical app capability selected from a prepared installation. This is
+   * never projected into the retired plugin installation record. */
+  readonly application?: AppInvocationCapabilityReference;
+  readonly applicationDisplay?: AppCapabilityDisplay;
   /** Absent on historical bindings. An explicit empty array seals no sources;
    * a later installation must not silently expand an accepted task. */
   readonly applicationSources?: readonly BoundApplicationSource[];
@@ -381,6 +396,13 @@ export interface BoundTool {
  *   v2 SKILL.md asset bytes read from artifacts — the entry document only,
  *   NOT the full closure.
  */
+export interface BoundApplicationInstruction {
+  readonly application: AppInvocationCapabilityReference;
+  readonly artifactDigest: string;
+  readonly entry: string;
+  readonly entryDigest: string;
+}
+
 export interface BoundSkill extends AssetLocalization {
   /** Absent on historical/domain-only pins; never inferred from revision identity. */
   readonly storeInstallation?: {
@@ -477,6 +499,8 @@ export interface ExecutionBinding {
   /** Cordis composition is independent of its optional model-facing tools. */
   readonly pluginComposition?: readonly BoundSessionPlugin[];
   readonly skills: readonly BoundSkill[];
+  /** App-owned instruction bytes, separate from executable tool capabilities. */
+  readonly applicationInstructions?: readonly BoundApplicationInstruction[];
   readonly budget: RunBudget;
   readonly targetRequirements: TargetRequirements;
   readonly compilerVersion: string;
@@ -491,9 +515,10 @@ export function requiresBindingCommitGuard(
   return (
     !!binding &&
     (!!binding.agent?.storeInstallation ||
+      !!binding.applicationInstructions?.length ||
       binding.tools.some(
         (tool) =>
-          tool.applicationSources !== undefined &&
+          (tool.applicationSources !== undefined || tool.application !== undefined) &&
           (capabilityId === undefined || tool.capability === capabilityId)
       ))
   );
@@ -651,6 +676,23 @@ export function buildExecutionBinding(
 ): ExecutionBinding {
   // Deep copy first: validation and sealing must observe a private snapshot.
   const source = structuredClone(input as object) as typeof input;
+  if (source.applicationInstructions !== undefined) {
+    if (
+      !Array.isArray(source.applicationInstructions) ||
+      source.applicationInstructions.length > 128
+    )
+      throw new Error('execution binding: invalid application instructions');
+    const seen = new Set<string>();
+    for (const instruction of source.applicationInstructions) {
+      const reference = appInvocationReferenceSchema.parse(instruction.application);
+      if (reference.kind !== 'invocation' || seen.has(reference.capabilityId))
+        throw new Error('execution binding: invalid application instruction identity');
+      seen.add(reference.capabilityId);
+      appPackagePathSchema.parse(instruction.entry);
+      assertDigest(instruction.artifactDigest, 'application instruction artifactDigest');
+      assertDigest(instruction.entryDigest, 'application instruction entryDigest');
+    }
+  }
   const principal = source.principal;
   // Exact reuse of the contracts schema objects — the same bounds the wire
   // contract and the runtime config ('local'/'default' defaults) live by.
@@ -823,6 +865,40 @@ export function buildExecutionBinding(
   }
   const seen = new Set<string>();
   for (const tool of source.tools) {
+    if (tool.application !== undefined) {
+      appCapabilityDisplaySchema.parse(tool.applicationDisplay);
+      const reference = appInvocationReferenceSchema.parse(tool.application);
+      if (tool.applicationAgent !== undefined)
+        externalAgentProviderSchema.parse(tool.applicationAgent);
+      const expectedCapability = tool.applicationAgent
+        ? tool.operations.length === 1 &&
+          ['run', 'status', 'reconcile'].some(
+            (operation) => tool.capability === `external.${tool.applicationAgent}.${operation}`
+          ) &&
+          tool.operations[0] === tool.capability
+        : tool.capability ===
+          `app.${reference.kind === 'invocation' ? reference.capabilityId : ''}`;
+      if (reference.kind !== 'invocation' || !expectedCapability)
+        throw new Error('execution binding: invalid application capability');
+      if (
+        tool.plugin !== null ||
+        tool.cordis ||
+        tool.sessionPlugin ||
+        tool.workflow ||
+        tool.connector ||
+        tool.applicationSources !== undefined
+      )
+        throw new Error('execution binding: application capability cannot carry another source');
+      if (tool.operations.length !== 1 || !tool.schemaDigest)
+        throw new Error(
+          'execution binding: application capability requires an exact operation and schema'
+        );
+    }
+
+    if (tool.applicationDisplay !== undefined && tool.application === undefined)
+      throw new Error('execution binding: application display requires an application capability');
+    if (tool.applicationAgent !== undefined && tool.application === undefined)
+      throw new Error('execution binding: application agent requires an application capability');
     if (tool.applicationSources !== undefined)
       assertBoundApplicationSources(tool.applicationSources);
     // contracts capabilitySchema id / runSubmit tools: opaque 1..120
@@ -1037,6 +1113,7 @@ export function buildExecutionBinding(
       source.agent ||
       source.agentDebug ||
       source.skills.length ||
+      source.applicationInstructions?.length ||
       source.pluginComposition?.length)
   )
     throw new Error('invalid_goal_operation_binding');
@@ -1055,6 +1132,9 @@ export function buildExecutionBinding(
       ? { pluginComposition: source.pluginComposition }
       : {}),
     skills: source.skills,
+    ...(source.applicationInstructions !== undefined
+      ? { applicationInstructions: source.applicationInstructions }
+      : {}),
     budget,
     targetRequirements: source.targetRequirements,
     compilerVersion: source.graph ? GRAPH_BINDING_COMPILER_VERSION : BINDING_COMPILER_VERSION
@@ -1142,6 +1222,9 @@ export function invocationOf(
           capability: sealedTool.capability,
           capabilityVersion: sealedTool.capabilityVersion,
           plugin: sealedTool.plugin,
+          ...(sealedTool.application
+            ? { application: structuredClone(sealedTool.application) }
+            : {}),
           operations: [...sealedTool.operations],
           ...(sealedTool.executorEpoch !== undefined
             ? { executorEpoch: sealedTool.executorEpoch }

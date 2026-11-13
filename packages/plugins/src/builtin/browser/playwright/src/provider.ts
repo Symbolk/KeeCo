@@ -21,9 +21,12 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { arch as osArch, platform as osPlatform } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type Download, type Locator } from 'playwright';
+import { chromium, type CDPSession, type Download, type Locator } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 import {
+  BROWSER_FRAME_MAX_EDGE_PX,
+  browserViewportSchema,
+  type BrowserViewport,
   interactionError,
   PROTOCOL_MAJOR,
   PROTOCOL_MINOR,
@@ -86,6 +89,9 @@ interface DriverSession {
   /** Revision of the last successful observation for this session. */
   lastObservationRevision: number;
   readonly downloadQueue: Download[];
+  viewportCdp?: CDPSession;
+  screencast?: ScreencastHandle;
+  viewport?: BrowserViewport;
 }
 
 /** Live-session lifecycle the frame source subscribes to (§12.1). */
@@ -93,11 +99,10 @@ export type SessionChange = { resourceId: string; kind: 'started' | 'stopped' };
 
 export class PlaywrightProvider implements BrowserDriverProvider {
   private readonly sessions = new Map<string, DriverSession>();
-  private readonly described: ProviderCapabilities;
+  private readonly described: Omit<ProviderCapabilities, 'available' | 'availabilityReason'>;
   private readonly sessionListeners = new Set<(change: SessionChange) => void>();
 
   constructor(private readonly options: PlaywrightProviderOptions) {
-    const executable = chromium.executablePath();
     this.described = {
       protocolVersion: { major: PROTOCOL_MAJOR, minor: PROTOCOL_MINOR },
       providerId: PLAYWRIGHT_PROVIDER_ID,
@@ -115,16 +120,19 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         arch: osArch() === 'arm64' ? 'arm64' : 'x64'
       },
       // An owned headless browser needs no OS permission grants.
-      permissionStates: [{ permission: 'screen_capture', state: 'not_applicable' }],
-      available: existsSync(executable),
-      ...(existsSync(executable)
-        ? {}
-        : { availabilityReason: `pinned chromium not installed at ${executable}` })
+      permissionStates: [{ permission: 'screen_capture', state: 'not_applicable' }]
     };
   }
 
   describe(): Promise<ProviderCapabilities> {
-    return Promise.resolve(this.described);
+    const available = existsSync(chromium.executablePath());
+    return Promise.resolve({
+      ...this.described,
+      available,
+      ...(available
+        ? {}
+        : { availabilityReason: '浏览器运行环境尚未安装，请在当前主机安装 Chromium 后重试。' })
+    });
   }
 
   async open(
@@ -375,6 +383,37 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     return { url: driver.session.page.url(), revision: driver.registry.revision };
   }
 
+  async resizeViewport(binding: ResourceBinding, requested: BrowserViewport): Promise<void> {
+    const viewport = browserViewportSchema.parse(requested);
+    const driver = this.requireSession(binding);
+    if (
+      driver.viewport &&
+      Object.keys(viewport).every(
+        (key) =>
+          viewport[key as keyof BrowserViewport] === driver.viewport?.[key as keyof BrowserViewport]
+      )
+    )
+      return;
+    const page = driver.session.page;
+    driver.viewportCdp ??= await page.context().newCDPSession(page);
+    // Invalidate old click coordinates before changing the layout, including failure paths.
+    driver.registry.noteViewportChanged();
+    delete driver.viewport;
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await driver.viewportCdp.send('Emulation.setDeviceMetricsOverride', {
+      width: viewport.width,
+      height: viewport.height,
+      deviceScaleFactor: Math.min(
+        viewport.deviceScaleFactor,
+        BROWSER_FRAME_MAX_EDGE_PX / Math.max(viewport.width, viewport.height)
+      ),
+      mobile: false
+    });
+    driver.viewport = viewport;
+    driver.registry.noteViewportChanged();
+    await driver.screencast?.refresh?.();
+  }
+
   async navigationInfo(binding: ResourceBinding) {
     const page = this.requireSession(binding).session.page;
     const cdp = await page.context().newCDPSession(page);
@@ -605,11 +644,45 @@ export class PlaywrightProvider implements BrowserDriverProvider {
   ): Promise<ScreencastHandle | null> {
     const driver = this.sessions.get(resourceId);
     if (!driver) return null;
-    return startScreencast(driver.session.page, {}, onCapture);
+    driver.viewportCdp ??= await driver.session.page.context().newCDPSession(driver.session.page);
+    const handle = await startScreencast(
+      driver.session.page,
+      {
+        cdpSession: driver.viewportCdp,
+        surfaceRevision: () => driver.registry.revision,
+        deviceScaleFactor: () => driver.viewport?.deviceScaleFactor ?? 1
+      },
+      onCapture
+    );
+    driver.screencast = handle;
+    return handle;
   }
 
   artifactsDir(resourceId: string): string {
     return join(this.options.launch.rootDir, 'artifacts', resourceId);
+  }
+
+  /** Trusted desktop composition only. Never exposed as a browser tool or CDP endpoint. */
+  async borrowApplicationPage<T>(
+    binding: ResourceBinding,
+    assertCurrent: () => Promise<void>,
+    consume: (page: unknown) => Promise<T>
+  ): Promise<T> {
+    const driver = this.requireSession(binding);
+    const check = async () => {
+      await assertCurrent();
+      if (
+        this.sessions.get(binding.resourceId) !== driver ||
+        driver.session.page.isClosed() ||
+        driver.binding?.activationId !== binding.activationId ||
+        driver.binding?.generation !== binding.generation
+      )
+        throw new Error('target_changed: application browser binding expired');
+    };
+    await check();
+    const result = await consume(driver.session.page);
+    await check();
+    return result;
   }
 
   private requireSession(binding: ResourceBinding): DriverSession {

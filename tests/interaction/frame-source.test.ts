@@ -259,7 +259,31 @@ describe('WP07 slice B: BrowserFrameSource capture runner', () => {
     await h.source.stop();
   });
 
-  it('rate-gates frames: a capture inside the interval is dropped, not queued', async () => {
+  it('skips repeated static paints but republishes changed geometry or control epochs', async () => {
+    const h = await harness({ minFrameIntervalMs: 0 });
+    const resourceId = await seedResource(h.store);
+    h.provider.sessions.add(resourceId);
+    h.provider.emit({ resourceId, kind: 'started' });
+    await until(() => h.provider.attached.includes(resourceId));
+    h.provider.deliver(resourceId, captureOf(100, 100, 100, 100));
+    await until(() => h.ingested.length === 1);
+    h.provider.deliver(resourceId, captureOf(100, 100, 100, 100));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(h.ingested).toHaveLength(1);
+    h.provider.deliver(resourceId, captureOf(100, 100, 200, 100));
+    await until(() => h.ingested.length === 2);
+    await h.store.writeTombstone({
+      tombstoneId: newEntityId(),
+      resourceId,
+      reason: 'transfer',
+      now: new Date()
+    });
+    h.provider.deliver(resourceId, captureOf(100, 100, 200, 100));
+    await until(() => h.ingested.length === 3);
+    await h.source.stop();
+  });
+
+  it('rate-gates frames but delivers the newest trailing paint without another invalidation', async () => {
     const h = await harness({ minFrameIntervalMs: 150 });
     const resourceId = await seedResource(h.store);
     h.provider.sessions.add(resourceId);
@@ -268,16 +292,37 @@ describe('WP07 slice B: BrowserFrameSource capture runner', () => {
 
     h.provider.deliver(resourceId, captureOf(100, 100, 100, 100));
     await until(() => h.ingested.length === 1);
-    // Inside the gate: dropped silently — no backlog accumulates.
+    // Inside the gate: keep only the newest pending paint.
     h.provider.deliver(resourceId, captureOf(110, 110, 100, 100));
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(h.ingested).toHaveLength(1);
-    // Past the gate: the NEXT capture flows (sequence proves no queue replay).
-    await new Promise((resolve) => setTimeout(resolve, 120));
     h.provider.deliver(resourceId, captureOf(120, 120, 100, 100));
     await until(() => h.ingested.length === 2);
     expect(h.ingested[1]!.frame.frameRef).toBe(`cdp:${resourceId}:2`);
+    expect(h.ingested[1]!.frame.transform.capturedWidthPx).toBe(120);
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    expect(h.ingested).toHaveLength(2);
 
+    await h.source.stop();
+  });
+
+  it('admits HiDPI live frames above the model image budget and rejects stale or oversized captures', async () => {
+    const h = await harness({ minFrameIntervalMs: 0 });
+    const resourceId = await seedResource(h.store);
+    h.provider.sessions.add(resourceId);
+    h.provider.setRevision(resourceId, 5);
+    h.provider.emit({ resourceId, kind: 'started' });
+    await until(() => h.provider.attached.includes(resourceId));
+    h.provider.deliver(resourceId, { ...captureOf(2800, 1800, 1400, 900), surfaceRevision: 5 });
+    await until(() => h.ingested.length === 1);
+    expect(h.ingested[0]!.frame.transform.scale).toBe(2);
+    expect(h.ingested[0]!.frame.transform.logicalWidth).toBe(1400);
+    h.provider.setRevision(resourceId, 6);
+    h.provider.deliver(resourceId, { ...captureOf(2800, 1800, 1400, 900), surfaceRevision: 5 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    h.provider.deliver(resourceId, { ...captureOf(4097, 1800, 1400, 900), surfaceRevision: 6 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(h.ingested).toHaveLength(1);
     await h.source.stop();
   });
 
@@ -434,6 +479,7 @@ describe('WP07 slice B: BrowserFrameSource capture runner', () => {
     // cursor still finds its frame; the two oldest slide out and are removed.
     for (let i = 0; i < 18; i += 1) {
       h.provider.deliver(resourceId, captureOf(100 + i, 100 + i, 800, 600));
+      await until(() => h.ingested.length === i + 1);
     }
     await until(() => h.ingested.length === 18);
     const dataRefs = h.ingested.map((row) => row.frame.dataRef);
@@ -454,10 +500,9 @@ describe('WP07 slice B: BrowserFrameSource capture runner', () => {
       expect('refused' in opened).toBe(false);
     }
 
-    // A repeated digest keeps ONE id (content addressing): no window slot is
-    // consumed and nothing extra is reaped — replaying a reaped frame later
-    // re-writes it content-addressedly under the same identity.
-    h.provider.deliver(resourceId, captureOf(117, 117, 800, 600));
+    // A changed transform can reuse the same pixels: content addressing keeps
+    // ONE id, consumes no extra window slot and reaps nothing else.
+    h.provider.deliver(resourceId, captureOf(117, 117, 801, 600));
     await until(() => h.ingested.length === 19);
     expect(h.ingested[18]!.frame.dataRef).toBe(dataRefs[17]);
     expect((await h.artifacts.get('tenant', dataRefs[2]!)).status).toBe('available');

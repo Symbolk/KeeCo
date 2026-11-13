@@ -1,0 +1,62 @@
+{
+  'schemaVersion': 1,
+  'key': 'lingji.klein',
+  'version': '0.1.0',
+  'kind': 'external',
+  'meta':
+    {
+      'name': '灵玑•Klein',
+      'summary': '从授权项目源码生成并安装独立的网站 App，在当前标签中供 Agent 使用。',
+      'publisher': { 'name': 'KeeCo' },
+      'tags': ['源码编译', 'Klein'],
+      'categories': ['development']
+    },
+  'components':
+    [
+      { 'key': 'engine', 'driver': 'mcp', 'connection': 'klein-engine' },
+      { 'key': 'guide', 'driver': 'skill', 'entry': 'skills/klein-compile/SKILL.md' }
+    ],
+  'capabilities':
+    [
+      {
+        'key': 'tools',
+        'kind': 'discovery',
+        'component': 'engine',
+        'exports':
+          { 'mode': 'allowlist', 'names': ['klein.inspect', 'klein.compile', 'klein.install'] }
+      },
+      {
+        'key': 'guide',
+        'kind': 'instruction',
+        'title': '编译和安装网站应用',
+        'description': '在当前项目中整理源码，编译并安装独立业务应用。',
+        'implementation': { 'component': 'guide', 'export': 'instruction' },
+        'permissionKeys': []
+      }
+    ],
+  'entrypoints':
+    [
+      {
+        'key': 'develop',
+        'action': 'use-in-session',
+        'title': '编译网站应用',
+        'capabilityKeys': ['tools', 'guide']
+      }
+    ],
+  'requirements':
+    {
+      'hosts': ['desktop'],
+      'connections':
+        [
+          {
+            'key': 'klein-engine',
+            'adapter': 'mcp',
+            'required': true,
+            'configurationSchema': { 'type': 'object', 'additionalProperties': false }
+          }
+        ],
+      'configurationSchema': { 'type': 'object', 'additionalProperties': false }
+    },
+  'permissions': [],
+  'dependencies': []
+}

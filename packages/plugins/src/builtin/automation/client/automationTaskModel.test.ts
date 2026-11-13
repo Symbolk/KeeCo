@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatFrequency,
+  formatScheduleCondition,
   fromAutomationTaskWire,
   normalizeClockTime,
+  timezoneLabel,
   toAutomationTaskRequest,
   type AutomationTask
 } from '@keeco/plugins/builtin/automation/client/automationTaskModel';
@@ -87,5 +89,30 @@ describe('schedule presentation', () => {
     expect(normalizeClockTime('18:45')).toBe('18:45');
     expect(normalizeClockTime('Invalid Date')).toBe('09:00');
     expect(normalizeClockTime('24:00')).toBe('09:00');
+  });
+});
+
+describe('task detail presentation', () => {
+  it('phrases trigger conditions for the detail page', () => {
+    expect(
+      formatScheduleCondition({ kind: 'daily', time: '08:00', weekdays: [1, 2, 3, 4, 5] })
+    ).toBe('每周一至周五 08:00');
+    expect(
+      formatScheduleCondition({ kind: 'daily', time: '09:00', weekdays: [0, 1, 2, 3, 4, 5, 6] })
+    ).toBe('每天 09:00');
+    expect(formatScheduleCondition({ kind: 'weekly', time: '08:00', weekdays: [1, 3] })).toBe(
+      '每周一、三 08:00'
+    );
+    expect(formatScheduleCondition({ kind: 'monthly', time: '09:00', dayOfMonth: 1 })).toBe(
+      '每月 1 日 09:00'
+    );
+    expect(formatScheduleCondition({ kind: 'change', time: '' })).toBe('记忆变化时');
+  });
+
+  it('labels the timezone with its UTC offset', () => {
+    expect(timezoneLabel('Asia/Shanghai')).toMatch(/^Asia\/Shanghai \(UTC[+-]\d{2}:\d{2}\)$/);
+    expect(timezoneLabel('UTC')).toBe('UTC (UTC+00:00)');
+    expect(timezoneLabel('Not/AZone')).toBe('Not/AZone');
+    expect(timezoneLabel(undefined)).toBeTruthy();
   });
 });

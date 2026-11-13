@@ -1,6 +1,7 @@
 import type { SessionEvidenceLineagePorts } from './memory-evidence-lineage.js';
 import type { SessionEvidenceOptions } from './session-evidence.js';
 import { withDomainHistoryEvidence } from './domain-history-evidence.js';
+import { isOfficeHistoryTool } from './office-history-tools.js';
 
 /** Copies retain their original Office document authorization and ledger proof.
  * Wrap the existing multi-domain fallback: a nested fallback cannot receive
@@ -13,7 +14,7 @@ export function withOfficeHistoryEvidence(
     fallback,
     fallback,
     lineage,
-    (tool) => tool === 'session.office',
+    isOfficeHistoryTool,
     'office_history'
   );
 }

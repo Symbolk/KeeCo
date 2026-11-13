@@ -2,7 +2,7 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
@@ -141,6 +141,64 @@ describe('local plugin durable owners', () => {
       provision.activation.id
     );
   });
+  it('reuses read projections only at the durable revision and isolates returned records', async () => {
+    const store = await openSqliteInteractionStore(db);
+    const other = await openSqliteInteractionStore(db);
+    const resources = new ResourceManager({ store, provider: new DeterministicProvider() });
+    const provision = await resources.provision({
+      scope: testScope(),
+      ownerSubjectId: newEntityId(),
+      spec: makeSpec(),
+      exclusivityKey: null
+    });
+    if (provision.status !== 'ready') throw new Error('provision failed');
+    const id = provision.resource.id;
+    const first = await store.getResource(id);
+    Reflect.set(first!, 'status', 'closed');
+    Reflect.set(first!.scope, 'tenantId', 'mutated');
+    const queries = vi.spyOn(db, 'query');
+    try {
+      for (let i = 0; i < 10; i++) {
+        expect(await store.getResource(id)).toMatchObject({
+          status: 'ready',
+          scope: provision.resource.scope
+        });
+        expect(await store.listActiveLeases()).toEqual([]);
+      }
+      expect(
+        queries.mock.calls.every(
+          ([sql]) => sql === 'SELECT revision FROM interaction_state WHERE id=1'
+        )
+      ).toBe(true);
+      const before = (await store.getResource(id))!.fence;
+      await other.writeTombstone({
+        tombstoneId: newEntityId(),
+        resourceId: id,
+        reason: 'revoked-elsewhere',
+        now: new Date()
+      });
+      expect((await store.getResource(id))!.fence).toBe(before + 1n);
+      const transaction = vi
+        .spyOn(db, 'transaction')
+        .mockRejectedValueOnce(new Error('failed commit'));
+      try {
+        await expect(
+          store.writeTombstone({
+            tombstoneId: newEntityId(),
+            resourceId: id,
+            reason: 'failed',
+            now: new Date()
+          })
+        ).rejects.toThrow('failed commit');
+        expect((await store.getResource(id))!.fence).toBe(before + 1n);
+      } finally {
+        transaction.mockRestore();
+      }
+    } finally {
+      queries.mockRestore();
+    }
+  });
+
   it('persists owner-scoped session resource association without leaking to another account', async () => {
     const store = await openSqliteInteractionStore(db);
     const owner = newEntityId(),

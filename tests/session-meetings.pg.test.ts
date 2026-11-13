@@ -167,7 +167,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   const page = await context.newPage();
   inspectedPage = page;
   page.setDefaultTimeout(15000);
-  await page.goto(`${origin}/settings?section=voice`);
+  await page.goto(`${origin}/settings/models?tab=voice`);
   expect(await page.evaluate(() => typeof (globalThis as { keecoHost?: unknown }).keecoHost)).toBe(
     'undefined'
   );
@@ -182,6 +182,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await page.locator('input[aria-label="API Key"]').fill('isolated-speech-test');
   await page.getByRole('button', { name: '保存语音服务' }).click();
   await page.getByText('个人语音服务已保存', { exact: true }).waitFor();
+  await page.goto(`${origin}/settings`);
   await page.getByRole('combobox', { name: '消息追加方式', exact: true }).click();
   await page.getByRole('option', { name: '立即追加', exact: true }).click();
   await page.goto(origin);
@@ -239,6 +240,15 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     expect(
       (await get(`/api/self/v1/agent-attachments/download?attachmentId=${id}`)).statusCode
     ).toBe(200);
+  await mkdir(evidence, { recursive: true });
+  await writeFile(
+    resolve(evidence, 'conversation-window.json'),
+    (
+      await get(
+        `/api/v1/sessions/${sessionId}/items?conversation=1&before=9007199254740991&limit=100`
+      )
+    ).body
+  );
   await page.reload();
   await page
     .locator('.sess-meeting-pane')

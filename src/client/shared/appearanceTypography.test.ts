@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import postcss from 'postcss';
 import { appearanceTypographyCss } from './appearanceTypographyCss';
-import { applyTypographyToDocument, createTypographyCssVars } from './appearanceTypography';
+import {
+  applyTypographyToDocument,
+  appearanceFontSizeLevels,
+  createInterfaceTypeScale,
+  createTypographyCssVars,
+  resolveAppearanceFontSizePx
+} from './appearanceTypography';
 
 const compile = (css: string, file = '/repo/src/client/app/shells/shell.css') =>
   postcss([appearanceTypographyCss()])
@@ -9,6 +15,18 @@ const compile = (css: string, file = '/repo/src/client/app/shells/shell.css') =>
     .then((result) => result.css);
 
 describe('global typography', () => {
+  it.each(appearanceFontSizeLevels)('keeps UI roles aligned at font level %s', (level) => {
+    const vars = createTypographyCssVars('yahei', level) as Record<string, string>;
+    const type = createInterfaceTypeScale(resolveAppearanceFontSizePx(level));
+    for (const role of ['body', 'label', 'section', 'control']) {
+      expect(vars[`--keeco-font-${role}`]).toBe(`${type.body}px`);
+    }
+    expect(vars['--keeco-font-title']).toBe(`${type.title}px`);
+    expect(vars['--keeco-font-process']).toBe(vars['--keeco-font-caption']);
+    expect(parseFloat(vars['--keeco-font-caption'])).toBeGreaterThanOrEqual(12);
+    expect(vars['--keeco-font-content']).toBe(`${type.body + 1}px`);
+  });
+
   it('publishes preferences for portals and rem text, then restores previous document styles', () => {
     const doc = document.implementation.createHTMLDocument();
     doc.documentElement.style.fontSize = '16px';

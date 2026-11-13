@@ -1,3 +1,4 @@
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { useSessionApi } from './SessionAccess';
 /**
  * 统一 Session — shows a pinned file revision in the page. Every read goes
@@ -6,7 +7,7 @@ import { useSessionApi } from './SessionAccess';
  */
 
 import { useCallback, useEffect, useState, type JSX } from 'react';
-import { File, FileCode2, FileImage, FileSpreadsheet, FileText, Presentation } from 'lucide-react';
+
 import {
   FileMediaPreview,
   FileTextPreview,
@@ -111,20 +112,9 @@ export function useResourceObjectUrl(
   return state;
 }
 
-export function ArtifactIcon({ kind, size = 18 }: { kind: ArtifactKind; size?: number }) {
-  const Icon =
-    kind === 'html'
-      ? FileCode2
-      : kind === 'svg' || kind === 'image'
-        ? FileImage
-        : kind === 'sheet'
-          ? FileSpreadsheet
-          : kind === 'slides'
-            ? Presentation
-            : kind === 'other'
-              ? File
-              : FileText;
-  return <Icon size={size} strokeWidth={1.6} aria-hidden />;
+export function ArtifactIcon({ kind, size = 24 }: { kind: ArtifactKind; size?: number }) {
+  const format = kind === 'svg' ? 'vector' : kind === 'other' ? 'unknown' : kind;
+  return <SpectrumIcon name={`file-${format}`} size={size} />;
 }
 
 /** Whether a source view exists beside the rendered view. */

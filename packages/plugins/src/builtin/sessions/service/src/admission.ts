@@ -32,9 +32,25 @@ export function inputQuotaOwner(actor: SessionActorRef, tenantId: string): strin
 export function deliveryFailureEvidence(previous: string | null, reason: string) {
   const attempts = Number(/^delivery_attempt_(\d+):/.exec(previous ?? '')?.[1] ?? 0) + 1;
   return {
-    status: attempts >= 5 ? ('rejected' as const) : ('queued' as const),
+    status:
+      attempts >= 5 && reason !== 'delivery_unavailable'
+        ? ('rejected' as const)
+        : ('queued' as const),
     blockedReason: `delivery_attempt_${attempts}:${reason}`
   };
+}
+
+/** Unknown delivery failures are not refusals. Back off the original durable input;
+ * a restart cannot reset the delay or turn transport uncertainty into rejection. */
+export function deliveryRetryReady(
+  blockedReason: string | null,
+  updatedAt: Date,
+  now: Date
+): boolean {
+  const retry = /^delivery_attempt_(\d+):delivery_unavailable$/.exec(blockedReason ?? '');
+  if (!retry) return true;
+  const delay = Math.min(60_000, 1_000 * 2 ** Math.min(6, Number(retry[1]) - 1));
+  return now.getTime() >= updatedAt.getTime() + delay;
 }
 
 /** Internal continuation lane: automatic wakes wait for idle admission;

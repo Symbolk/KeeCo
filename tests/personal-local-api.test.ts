@@ -6,10 +6,9 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
 import { SessionContextService, SqliteSessionAdmission, SqliteSessionStore } from '@keeco/session';
@@ -115,139 +114,55 @@ describe('personal-local HTTP base', () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
-  it('authorizes the browser on the host origin and still requires its proof', async () => {
-    // Use actual sockets: revocation closes authenticated browser connections.
-    const address = await app.listen({ host: HOST, port: 0 });
-    const request = (options: { method: string; url: string; headers: Record<string, string> }) =>
-      new Promise<{
-        statusCode: number;
-        headers: IncomingHttpHeaders;
-        body: string;
-        json: () => Record<string, string>;
-      }>((resolve, reject) => {
-        const req = httpRequest(
-          new URL(options.url, address),
-          { method: options.method, headers: options.headers, agent: false },
-          (response) => {
-            let body = '';
-            response.setEncoding('utf8');
-            response.on('data', (chunk) => {
-              body += chunk;
-            });
-            response.on('end', () =>
-              resolve({
-                statusCode: response.statusCode!,
-                headers: response.headers,
-                body,
-                json: () => JSON.parse(body)
-              })
-            );
-          }
-        );
-        req.on('error', reject);
-        req.end();
-      });
-    const authorization = await request({
+  it('opens local Web directly with the same owner and session contract as desktop', async () => {
+    const bootstrap = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/browser/authorize',
-      headers: {
-        host: HOST,
-        origin: ORIGIN,
-        'x-keeco-local-proof': bootstrapProofs.issue('authorize-browser')
-      }
+      url: '/api/v1/auth/local-host',
+      headers: { host: HOST, origin: ORIGIN, 'x-keeco-local-bootstrap': '1' }
     });
-    expect(authorization.statusCode).toBe(200);
-    const exchange = await request({
-      method: 'POST',
-      url: '/api/v1/auth/browser/exchange',
-      headers: {
-        host: HOST,
-        origin: ORIGIN,
-        'x-keeco-browser-ticket': authorization.json().ticket!
-      }
-    });
-    expect(exchange.statusCode).toBe(200);
-    const cookie = String(exchange.headers['set-cookie']).split(';')[0]!;
+    expect(bootstrap.statusCode).toBe(200);
+    expect(bootstrap.json()).toMatchObject({ kind: 'local-owner', ownerId: OWNER });
+    const cookie = String(bootstrap.headers['set-cookie']).split(';')[0]!;
     const headers = { host: HOST, origin: ORIGIN, cookie };
-    const sessions = (proof?: string) =>
-      request({
-        method: 'GET',
-        url: '/api/v1/sessions',
-        headers: { ...headers, ...(proof ? { 'x-keeco-browser-proof': proof } : {}) }
-      });
-    expect((await sessions()).statusCode).toBe(401);
-    const proof = exchange.json().proof as string;
-    const authorized = await sessions(proof);
-    expect(authorized.statusCode).toBe(200);
-    const revoke = await request({
+    expect((await app.inject({ url: '/api/v1/sessions', headers })).statusCode).toBe(200);
+    const resumed = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/browser/revoke',
-      headers: {
-        host: HOST,
-        origin: ORIGIN,
-        'x-keeco-local-proof': bootstrapProofs.issue('revoke-browser')
-      }
+      url: '/api/v1/auth/local-host',
+      headers: { ...headers, 'x-keeco-local-bootstrap': '1' }
     });
-    expect(revoke.statusCode, revoke.body).toBe(204);
-    expect((await sessions(proof)).statusCode).toBe(401);
-    const desktop = await request({
-      method: 'GET',
-      url: '/api/v1/sessions',
-      headers: { host: HOST, cookie: `${COOKIE}=${TOKEN}` }
-    });
-    expect(desktop.statusCode).toBe(200);
+    expect(resumed.json()).toEqual(bootstrap.json());
+    expect(resumed.headers['set-cookie']).toBeUndefined();
+    // No desktop-issued tickets or approval endpoints remain.
+    for (const action of ['authorize', 'exchange', 'revoke']) {
+      expect(
+        (await app.inject({ method: 'POST', url: `/api/v1/auth/browser/${action}`, headers }))
+          .statusCode
+      ).toBe(404);
+    }
   });
 
-  it('replaces unspent browser tickets and denies expired tickets without setting a cookie', async () => {
-    const authorize = async () => {
-      const result = await app.inject({
-        method: 'POST',
-        url: '/api/v1/auth/browser/authorize',
-        headers: {
-          host: HOST,
-          origin: ORIGIN,
-          'x-keeco-local-proof': bootstrapProofs.issue('authorize-browser')
-        }
-      });
-      expect(result.statusCode).toBe(200);
-      return result.json().ticket as string;
-    };
-    const exchange = (ticket: string) =>
-      app.inject({
-        method: 'POST',
-        url: '/api/v1/auth/browser/exchange',
-        headers: {
-          host: HOST,
-          origin: ORIGIN,
-          'x-keeco-browser-ticket': ticket
-        }
-      });
-    for (const purpose of ['desktop-session', 'revoke-browser'] as const) {
-      const denied = await app.inject({
-        method: 'POST',
-        url: '/api/v1/auth/browser/authorize',
-        headers: {
-          host: HOST,
-          origin: ORIGIN,
-          'x-keeco-local-proof': bootstrapProofs.issue(purpose)
-        }
-      });
-      expect(denied.statusCode).toBe(403);
-    }
-    const first = await authorize();
-    const second = await authorize();
-    const replaced = await exchange(first);
-    expect(replaced.statusCode).toBe(403);
-    expect(replaced.headers['set-cookie']).toBeUndefined();
-    const later = Date.now() + 90_001;
-    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
-    try {
-      const expired = await exchange(second);
-      expect(expired.statusCode).toBe(403);
-      expect(expired.headers['set-cookie']).toBeUndefined();
-    } finally {
-      now.mockRestore();
-    }
+  it('migrates a retired browser cookie without changing the owner or requiring desktop approval', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/local-host',
+      headers: {
+        host: HOST,
+        origin: ORIGIN,
+        'x-keeco-local-bootstrap': '1',
+        cookie: `${COOKIE}=browser.legacy-split-cookie`
+      }
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ kind: 'local-owner', ownerId: OWNER });
+    const cookies = response.headers['set-cookie'] as string[];
+    expect(cookies).toHaveLength(2);
+    expect(cookies[0]).toContain('Path=/api; HttpOnly; SameSite=Strict; Max-Age=0');
+    expect(cookies[1]).toContain('Path=/; HttpOnly; SameSite=Strict');
+    const cookie = cookies[1]!.split(';')[0]!;
+    expect(cookie).not.toContain('browser.');
+    expect(
+      (await app.inject({ url: '/api/v1/sessions', headers: { host: HOST, cookie } })).statusCode
+    ).toBe(200);
   });
 
   it('mounts context compaction over SQLite, retains history and rejects unauthorized or stale ranges', async () => {

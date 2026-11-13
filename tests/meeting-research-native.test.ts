@@ -223,7 +223,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
     }
     const ready = await host.runtime.context.appStore.meetingHost!.admitted();
     expect(ready, 'the original host must prepare the meeting application').toBeTruthy();
-    const permissions = `/api/v1/app-store/items/${ready!.plan.itemId}/permissions`;
+    const permissions = `/api/v1/applications/${ready!.plan.itemId}/permissions`;
     for (const capability of [
       'meeting.read',
       'meeting.capture',

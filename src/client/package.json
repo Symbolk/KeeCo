@@ -30,6 +30,7 @@
     "@jsonforms/core": "^3.8.0",
     "@jsonforms/react": "^3.8.0",
     "@keeco/contracts": "0.1.0",
+    "@keeco/session": "0.1.0",
     "@keeco/cordis": "0.1.0",
     "@monaco-editor/react": "^4.7.0",
     "@noble/hashes": "2.4.0",

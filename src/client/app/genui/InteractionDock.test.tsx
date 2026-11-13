@@ -21,6 +21,7 @@ vi.mock('@keeco/shared/api', async (original) => ({
   apiGet: api.get
 }));
 beforeEach(() => {
+  sessionStorage.clear();
   api.get.mockReset().mockResolvedValue({ offer: null, offerDigest: null });
 });
 afterEach(() => {
@@ -53,7 +54,7 @@ const question = (payload: unknown): SessionItemView => ({
 });
 
 describe('InteractionDock', () => {
-  it('preserves a skipped question draft on failure and skips only the current question in a group', async () => {
+  it('keeps a skipped draft local until the DSH batch is submitted and retries the complete batch', async () => {
     const onAnswer = vi
       .fn()
       .mockRejectedValueOnce(new Error('暂时无法提交'))
@@ -76,17 +77,18 @@ describe('InteractionDock', () => {
         onDecideApproval={vi.fn()}
       />
     );
-    fireEvent.change(screen.getByRole('textbox', { name: '其他' }), {
-      target: { value: '尚在考虑' }
-    });
     fireEvent.click(screen.getByRole('button', { name: '跳过' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('暂时无法提交');
-    expect((screen.getByRole('textbox', { name: '其他' }) as HTMLTextAreaElement).value).toBe(
-      '尚在考虑'
-    );
-    fireEvent.click(screen.getByRole('button', { name: '跳过' }));
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '团队' } });
+    fireEvent.click(screen.getByRole('button', { name: '回答' }));
+    await screen.findByText('暂时无法提交');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('团队');
+    fireEvent.click(screen.getByRole('button', { name: '回答' }));
     await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(2));
-    expect(onAnswer).toHaveBeenLastCalledWith([{ item: first, answer: SKIPPED_QUESTION_ANSWER }]);
+    expect(onAnswer).toHaveBeenLastCalledWith([
+      { item: first, answer: SKIPPED_QUESTION_ANSWER },
+      { item: second, answer: '团队' }
+    ]);
   });
 
   it('renders legacy question formatting without executable HTML or embedded media', () => {
@@ -103,8 +105,7 @@ describe('InteractionDock', () => {
         onDecideApproval={vi.fn()}
       />
     );
-    expect(container.querySelector('.sess-question-text strong')?.textContent).toBe('方向');
-    expect(container.querySelectorAll('.sess-question-text li')).toHaveLength(2);
+    expect(container.querySelector('h2')?.textContent).toContain('**方向**');
     expect(
       container.querySelector('.sess-question-text script, .sess-question-text img')
     ).toBeNull();
@@ -279,10 +280,10 @@ describe('InteractionDock', () => {
       />
     );
     expect(screen.getByText('影响行程安排')).toBeTruthy();
-    fireEvent.change(screen.getByRole('textbox', { name: '回答' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: '输入你的答案' }), {
       target: { value: '上午九点' }
     });
-    fireEvent.keyDown(screen.getByRole('textbox', { name: '回答' }), {
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '输入你的答案' }), {
       key: 'Enter',
       ctrlKey: true
     });
@@ -301,8 +302,8 @@ describe('InteractionDock', () => {
         onDecideApproval={vi.fn()}
       />
     );
-    const other = screen.getByRole('textbox', { name: '其他' });
-    expect(other.getAttribute('placeholder')).toBe('其他');
+    const other = screen.getByRole('textbox', { name: '输入你的答案' });
+    expect(other.getAttribute('placeholder')).toBe('输入你的答案');
     fireEvent.change(other, { target: { value: '两个都用' } });
     fireEvent.click(screen.getByRole('button', { name: '回答' }));
     expect(onAnswer).toHaveBeenCalledWith([
@@ -343,25 +344,21 @@ describe('InteractionDock', () => {
     );
     fireEvent.click(screen.getByRole('radio', { name: '团队' }));
     expect(onAnswer).not.toHaveBeenCalled();
-    expect(
-      (screen.getByRole('button', { name: '提交全部回答' }) as HTMLButtonElement).disabled
-    ).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '下一项' }));
+    // DSH single-choice flow advances to the next question without submitting.
     fireEvent.click(screen.getByRole('radio', { name: '没有' }));
-    fireEvent.click(screen.getByRole('button', { name: '上一项' }));
-    expect((screen.getByRole('radio', { name: '团队' }) as HTMLInputElement).checked).toBe(true);
-    expect(onAnswer).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '提交全部回答' }));
-    fireEvent.click(screen.getByRole('button', { name: '下一项' }));
-    fireEvent.click(screen.getByRole('button', { name: '提交全部回答' }));
+    fireEvent.click(screen.getByRole('button', { name: '上一题' }));
+    expect(screen.getByRole('radio', { name: '团队' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getAllByRole('button', { name: '下一题' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: '回答' }));
+    fireEvent.click(screen.getByRole('button', { name: '正在提交' }));
     expect(onAnswer).toHaveBeenCalledTimes(1);
     expect(onAnswer).toHaveBeenCalledWith([
       { item: first, answer: '团队' },
       { item: second, answer: '没有' }
     ]);
     reject(new Error('提交失败'));
-    expect((await screen.findByRole('alert')).textContent).toBe('提交失败');
-    expect((screen.getByRole('radio', { name: '没有' }) as HTMLInputElement).checked).toBe(true);
+    await screen.findByText('提交失败');
+    expect(screen.getByRole('radio', { name: '没有' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('pages through everything that waits, one item at a time', () => {
@@ -388,7 +385,7 @@ describe('InteractionDock', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一项' }));
     expect(screen.getByRole('article', { name: '需要确认：运行命令' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '下一项' }));
-    expect(screen.getByRole('article', { name: '待回应问题' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '使用哪个数据源？' })).toBeTruthy();
     expect((screen.getByRole('button', { name: '下一项' }) as HTMLButtonElement).disabled).toBe(
       true
     );
@@ -402,7 +399,7 @@ describe('InteractionDock', () => {
         onDecideApproval={vi.fn()}
       />
     );
-    expect(screen.getByRole('article', { name: '待回应问题' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '使用哪个数据源？' })).toBeTruthy();
     expect(screen.getByText('2 / 2')).toBeTruthy();
     rerender(
       <InteractionDock
@@ -428,13 +425,15 @@ it('keeps multiline Enter as a newline and locks a successful answer until proje
     />
   );
   expect(screen.queryByRole('button', { name: '详细回答' })).toBeNull();
-  const input = screen.getByRole('textbox', { name: '回答' });
+  const input = screen.getByRole('textbox', { name: '输入你的答案' });
   expect(input.tagName).toBe('TEXTAREA');
   fireEvent.change(input, { target: { value: '第一行\n第二行' } });
-  fireEvent.keyDown(input, { key: 'Enter' });
+  fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
   expect(onAnswer).not.toHaveBeenCalled();
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
-  await screen.findByText('已提交，正在继续…');
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '回答' }) as HTMLButtonElement).disabled).toBe(true)
+  );
   fireEvent.click(screen.getByRole('button', { name: '回答' }));
   expect(onAnswer).toHaveBeenCalledTimes(1);
   expect(onAnswer.mock.calls[0][0][0].answer).toBe('第一行\n第二行');

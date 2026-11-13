@@ -1,12 +1,13 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Users } from 'lucide-react';
+
 import type { KnowledgeBase } from '@keeco/shared/api/types/knowledge';
 import { useAuth } from '@keeco/shared/auth';
 import { useKnowledgeBases } from './hooks';
-import { ApplicationIcon } from '@keeco/components/advanced/ApplicationIcon';
+
 import type { KnowledgeUIHost, KnowledgeSection } from './host';
 export const knowledgeSections: KnowledgeSection[] = [
   {
@@ -14,14 +15,14 @@ export const knowledgeSections: KnowledgeSection[] = [
     get label() {
       return interfaceCopy('我的知识库');
     },
-    icon: BookOpen
+    icon: spectrumIcons.knowledge
   },
   {
     value: 'tenant',
     get label() {
       return interfaceCopy('团队知识库');
     },
-    icon: Users
+    icon: spectrumIcons.team
   }
 ];
 export function KnowledgeEntries({
@@ -45,7 +46,7 @@ export function KnowledgeEntries({
             htmlType="button"
             onClick={() => onOpen(item)}
           >
-            <ApplicationIcon index={1} />
+            <spectrumIcons.knowledge size={layout === 'grid' ? 48 : 24} />
             <span className="knowledge-entry-copy">
               <strong>{item.name}</strong>
               <small>

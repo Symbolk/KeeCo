@@ -182,10 +182,33 @@ export function validModelDispatchInput(value: unknown): value is ModelDispatchI
   }
 }
 
+/** Matches the governed adapter's effective message view. The append-only
+ * journal retains every snapshot; a dispatch carries only the latest one. */
+export function currentNativeModelRequest(
+  request: Readonly<Record<string, unknown>>
+): Readonly<Record<string, unknown>> {
+  if (!Array.isArray(request.messages)) return request;
+  const runtime = (message: unknown): boolean =>
+    !!message &&
+    typeof message === 'object' &&
+    (message as { role?: unknown }).role === 'user' &&
+    (message as { source?: { kind?: unknown } }).source?.kind === 'runtime-context';
+  const last = request.messages.findLastIndex(runtime);
+  if (last < 0) return request;
+  return {
+    ...request,
+    messages: request.messages.filter((message, index) => index >= last || !runtime(message))
+  };
+}
+
 export function sameModelDispatchInput(saved: unknown, incoming: ModelDispatchInput): boolean {
+  if (!validModelDispatchInput(saved) || !validModelDispatchInput(incoming)) return false;
+  if (saved.requestDigest === incoming.requestDigest) return true;
+  // Older durable intents include superseded Context snapshots that the
+  // adapter already omitted. Validate both original seals before comparing
+  // this one exact projection; user/tool facts and the latest snapshot remain.
   return (
-    validModelDispatchInput(saved) &&
-    validModelDispatchInput(incoming) &&
-    saved.requestDigest === incoming.requestDigest
+    digest(currentNativeModelRequest(saved.request)) ===
+    digest(currentNativeModelRequest(incoming.request))
   );
 }

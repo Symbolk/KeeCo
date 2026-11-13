@@ -38,6 +38,7 @@ export { SESSION_INTERNAL_TOOLS } from './session-internal-tools.js';
 // Node-free: its only non-type imports are the portable agent-runtime barrel
 // and the authoring creator-receipt module).
 export {
+  createSessionModelReceiptProjector,
   sessionModelDeltaToPreviewFrame,
   sessionModelMessageItemId,
   SessionModelMessages

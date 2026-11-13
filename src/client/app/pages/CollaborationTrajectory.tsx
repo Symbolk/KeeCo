@@ -1,8 +1,9 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Bot, ChevronRight, FileText, ListChecks, MessageSquare, Users } from 'lucide-react';
+import { ChevronRight, MessageSquare } from 'lucide-react';
 import type { CollaborationRunView } from '@keeco/shared/api';
 import { AgentMessageContent } from '@keeco/plugins/builtin/sessions/client';
 import {
@@ -38,23 +39,23 @@ export function CollaborationTrajectory({
         </div>
         <nav aria-label={interfaceCopy('会话资源')} className="collaboration-trajectory__resources">
           <ControlButton htmlType="button" onClick={() => onOpen('matters')}>
-            <ListChecks size={14} aria-hidden />
+            <spectrumIcons.task size={24} aria-hidden />
             {interfaceCopy('事项')}
           </ControlButton>
           <ControlButton htmlType="button" onClick={() => onOpen('artifacts')}>
-            <FileText size={14} aria-hidden />
+            <spectrumIcons.office size={24} aria-hidden />
             {interfaceCopy('成果')}
           </ControlButton>
           <ControlButton htmlType="button" onClick={() => onOpen('memory')}>
-            <Bot size={14} aria-hidden />
+            <spectrumIcons.memory size={24} aria-hidden />
             {interfaceCopy('记忆')}
           </ControlButton>
           <ControlButton htmlType="button" onClick={() => onOpen('materials')}>
-            <FileText size={14} aria-hidden />
+            <spectrumIcons.folder size={24} aria-hidden />
             {interfaceCopy('资料')}
           </ControlButton>
           <ControlButton htmlType="button" onClick={() => onOpen('members')}>
-            <Users size={14} aria-hidden />
+            <spectrumIcons.team size={24} aria-hidden />
             {interfaceCopy('成员')}
           </ControlButton>
         </nav>
@@ -96,7 +97,7 @@ export function CollaborationTrajectory({
                     return (
                       <li key={message.id} className="collaboration-trajectory__event is-decision">
                         <span className="collaboration-trajectory__marker">
-                          <Users size={14} aria-hidden />
+                          <spectrumIcons.team size={24} aria-hidden />
                         </span>
                         <div>
                           <strong>{interfaceCopy('人工确认')}</strong>
@@ -143,7 +144,7 @@ export function CollaborationTrajectory({
                   return (
                     <li key={message.id} className="collaboration-trajectory__event is-agent">
                       <span className="collaboration-trajectory__marker">
-                        <Bot size={14} aria-hidden />
+                        <spectrumIcons.memory size={24} aria-hidden />
                       </span>
                       <div className="collaboration-trajectory__event-body">
                         <strong>{author}</strong>

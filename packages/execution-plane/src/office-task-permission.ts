@@ -146,13 +146,13 @@ export class OfficeTaskPermissionEvidence {
       )
     ).rows.map((row) => this.decode(row));
   }
-  async list(owners: { id: string; tenantId: string }[], executorKey: string) {
+  async list(owners: { id: string; tenantId: string }[], executorKey: string | null) {
     const result: OfficeTaskGrant[] = [];
     for (const owner of owners) {
       const rows = (
         await this.query(
           `SELECT d.* FROM capability_task_delegations d JOIN agent_runs r ON r.id=d.run_id
-        WHERE r.tenant_id=$1 AND d.executor_key=$2 AND d.capability='office.create'`,
+        WHERE r.tenant_id=$1 AND (CAST($2 AS TEXT) IS NULL OR d.executor_key=$2) AND d.capability='office.create'`,
           [owner.tenantId, executorKey]
         )
       ).rows;
@@ -207,6 +207,7 @@ export class OfficeTaskPermissionEvidence {
     const result: RunRecord[] = [],
       seen = new Set<string>();
     let run: RunRecord | null = destination;
+    const recovered = new Set<string>();
     while (run && result.length < 64) {
       const current = run.input.sessionContext;
       if (
@@ -221,7 +222,9 @@ export class OfficeTaskPermissionEvidence {
         run.input.principal?.subject.id !== principal.subject.id ||
         run.input.principal?.subject.kind !== 'user' ||
         run.input.principal?.delegatedBy ||
-        (run.id !== destination.id && run.status !== 'succeeded') ||
+        (run.id !== destination.id &&
+          run.status !== 'succeeded' &&
+          !(run.status === 'failed' && recovered.has(run.id))) ||
         !(await this.runs.revalidateSessionRun?.(run.id))?.ok
       )
         return [];
@@ -238,7 +241,24 @@ export class OfficeTaskPermissionEvidence {
         AND ${this.json('i.claim', 'claimedByRun')}=$4`,
         [context.sessionId, destination.tenantId, current.continuationRunId, run.id]
       );
-      if (proof.rows.length !== 1) return [];
+      if (proof.rows.length !== 1) {
+        const recovery = await this.query(
+          `SELECT i.id FROM session_inputs i WHERE i.session_id=$1 AND i.tenant_id=$2
+          AND i.actor_type='human' AND i.actor_id=$5
+          AND ${this.json('i.authority_ceiling', 'recoveryRunId')}=$3
+          AND ${this.json('i.authority_ceiling', 'continuationRunId')}=$3
+          AND ${this.json('i.claim', 'claimedByRun')}=$4`,
+          [
+            context.sessionId,
+            destination.tenantId,
+            current.continuationRunId,
+            run.id,
+            principal.subject.id
+          ]
+        );
+        if (recovery.rows.length !== 1) return [];
+        recovered.add(current.continuationRunId);
+      }
       const prior: RunRecord | null = await this.runs.getRun(current.continuationRunId);
       if (
         !prior ||

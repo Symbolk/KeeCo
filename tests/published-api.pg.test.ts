@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { webCompositionPatches } from '../apps/api/src/web-composition-patches.js';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -42,7 +43,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
     const config = configSchema.parse({
       ...loaded,
       logging: { level: 'silent' },
-      database: { ...loaded.database, schema },
+      database: boundedTestDatabase(loaded.database, schema),
       // The published composition is an exact contract over the api profile,
       // which promises the workflow graph lane (P14/F06) — and that lane
       // composes only over the database-backed model catalog, which requires

@@ -89,7 +89,9 @@ export function creatorModelJob(job: CreatorJob, full = false) {
   };
 }
 
-/** Apply the same host/model boundary when replaying older saved tool receipts. */
+/** Apply the same host/model boundary when replaying older saved tool receipts.
+ * The retired business_system prefix remains only for historical redaction;
+ * it does not register an executable capability or revive its Creator. */
 export function creatorModelReceipt(tool: string, receipt: unknown, full = false): unknown {
   if (!/^(?:(agent|skill)_(creator|optimizer)|business_system)_/.test(tool)) return receipt;
   const record = (value: unknown): value is Record<string, unknown> =>

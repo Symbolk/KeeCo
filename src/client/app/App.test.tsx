@@ -103,7 +103,7 @@ describe('AppRoot site preferences', () => {
 
     renderRoot();
 
-    await waitFor(() => expect(screen.getByText('system:default:#3264d6:yahei:2')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('system:black:#3264d6:yahei:2')).toBeTruthy());
     expect(window.localStorage.getItem('tlaic.app.themePalette')).toBeNull();
     expect(window.localStorage.getItem('tlaic.app.themePaletteVersion')).toBeNull();
 
@@ -122,8 +122,8 @@ describe('AppRoot site preferences', () => {
 
     renderRoot();
 
-    await waitFor(() => expect(screen.getByText('system:default:#3264d6:yahei:2')).toBeTruthy());
-    expect(window.localStorage.getItem('tlaic.app.themePackageId')).toBe('default');
+    await waitFor(() => expect(screen.getByText('system:black:#3264d6:yahei:2')).toBeTruthy());
+    expect(window.localStorage.getItem('tlaic.app.themePackageId')).toBe('black');
 
     cleanup();
     window.localStorage.setItem('tlaic.app.themePackageId', 'forest');

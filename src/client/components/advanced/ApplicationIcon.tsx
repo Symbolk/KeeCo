@@ -24,7 +24,7 @@ export function ApplicationIcon({
   index: number;
   className?: string;
   icon?: LucideIcon;
-  /** @deprecated Application icons use the current surface color. */
+  /** @deprecated Application artwork retains its designed colors. */
   tone?: string;
 }) {
   const Icon = icon ?? applicationCatalog[applicationSymbols[index] ?? 'applications'].icon;

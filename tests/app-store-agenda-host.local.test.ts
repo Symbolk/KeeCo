@@ -184,7 +184,7 @@ it('prepares the actual agenda service on this device and rejects unsupported do
     } finally {
       await unavailableHost.dispose();
     }
-    const other = rows.find((r: { item: { name: string } }) => r.item.name === '文档');
+    const other = rows.find((r: { item: { name: string } }) => r.item.name === '白板');
     const before = await host.runtime.context.sqliteDatabase.query(
       'SELECT id FROM store_install_plans'
     );

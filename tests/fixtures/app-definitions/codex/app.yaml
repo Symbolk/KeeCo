@@ -1,0 +1,42 @@
+schemaVersion: 1
+key: example.codex
+version: 1.0.0
+kind: external
+meta:
+  name: Codex
+  summary: 在已授权的项目范围内执行编码任务
+  publisher: { name: Example }
+  tags: [智能体]
+  categories: [development]
+components:
+  - key: executor
+    driver: agent-adapter
+    adapter: codex
+    connection: local-codex
+capabilities:
+  - key: task
+    kind: action
+    title: 执行编码任务
+    description: 使用已经连接和授权的 Codex 执行用户任务
+    implementation: { component: executor, export: run }
+    permissionKeys: [delegate]
+entrypoints:
+  - key: use
+    action: use-in-session
+    title: 在会话中使用
+    capabilityKeys: [task]
+requirements:
+  hosts: [desktop]
+  connections:
+    - key: local-codex
+      adapter: codex
+      required: true
+      configurationSchema: { type: object, additionalProperties: false }
+  configurationSchema: { type: object, additionalProperties: false }
+permissions:
+  - key: delegate
+    operation: execute
+    resourceType: external-agent
+    required: true
+    reason: 委托已连接的程序执行任务；项目目录权限在使用时另行确认
+dependencies: []

@@ -1,0 +1,150 @@
+.application-management .capability-detail-header {
+  align-items: center;
+  margin-block: var(--keeco-space-4) var(--keeco-space-8);
+}
+.application-management .capability-detail-logo img {
+  width: calc(var(--keeco-space-8) * 2);
+  height: calc(var(--keeco-space-8) * 2);
+}
+.application-management .capability-detail-identity {
+  align-items: center;
+}
+.application-management .capability-detail-identity p {
+  max-width: 65ch;
+}
+.application-section-count {
+  margin-inline-start: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-regular);
+}
+.application-settings-panel,
+.application-management .application-connection-panel,
+.capability-permission-section .capability-permissions--compact .cap-directory-list {
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  padding-inline: var(--keeco-space-4);
+}
+.application-skill + .application-skill {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.application-skill-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-4);
+  padding-block: var(--keeco-space-1);
+}
+.application-skill-copy {
+  flex: 1;
+  min-width: 0;
+}
+.application-skill h3 {
+  margin: 0 0 var(--keeco-space-1);
+  color: var(--keeco-color-text);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.application-skill-copy p,
+.capability-permission-section .cap-row-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.application-skill-state {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  white-space: nowrap;
+}
+.application-skill-description {
+  display: grid;
+  gap: var(--keeco-space-3);
+  padding-block-end: var(--keeco-space-4);
+}
+.application-about {
+  margin: 0;
+}
+.application-about > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: var(--keeco-space-6);
+  padding-block: var(--keeco-space-5);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.application-about > div + div {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.application-about dt {
+  color: var(--keeco-color-text-secondary);
+}
+.application-about dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.application-management .application-management-connections {
+  margin-block: var(--keeco-space-8);
+}
+.application-management .application-connection-panel {
+  padding-block: var(--keeco-space-4);
+  margin-block-start: var(--keeco-space-3);
+}
+.application-management .application-connection-panel h2 {
+  margin: 0;
+  font-size: var(--keeco-font-body);
+}
+.application-management .application-connection-panel .application-section-heading {
+  margin-block-end: var(--keeco-space-2);
+}
+.application-management .application-connection-panel .application-actions {
+  margin-block-end: 0;
+}
+.capability-permission-section .capability-permissions--compact {
+  padding: 0;
+}
+.capability-permission-section .capability-permissions--compact .cap-catalog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+  margin-block-end: var(--keeco-space-3);
+}
+.capability-permission-section .capability-permissions--compact .cap-directory-list {
+  max-height: none;
+}
+.capability-permission-section .capability-permissions--compact .cap-group {
+  margin: 0;
+}
+.capability-permission-section .capability-permissions--compact .cap-row {
+  padding: var(--keeco-space-4) 0;
+}
+.capability-permission-section .capability-permissions--compact .cap-row:last-child {
+  border-block-end: 0;
+}
+.application-management .application-permission-notice {
+  margin-block-end: var(--keeco-space-3);
+  color: var(--keeco-color-text);
+}
+@container capability-page (min-width: 560px) {
+  .capability-permission-section
+    .capability-permissions--compact
+    .cap-row:has(.cap-permission-mode) {
+    grid-template-columns: minmax(0, 1fr) calc(var(--keeco-space-12) * 3);
+    align-items: center;
+  }
+  .capability-permission-section .capability-permissions--compact .cap-permission-mode {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+}
+@container (max-width: 560px) {
+  .application-management .capability-detail-header {
+    align-items: stretch;
+  }
+  .application-about > div {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: var(--keeco-space-3);
+  }
+  .application-skill-heading {
+    gap: var(--keeco-space-2);
+  }
+}

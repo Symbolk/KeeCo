@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
-import { Button } from '@keeco/components/basic';
+import { Button, ContentState } from '@keeco/components/basic';
 import { personalCompanionApi } from '../session/personalCompanionApi';
 import GoalPane from '../session/GoalPane';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -40,16 +40,18 @@ export function CompanionGoals({
           <p role="status">{interfaceCopy('请先保存并启用持续推进。已有目标仍可暂停或停止。')}</p>
         )}
         {open && query.isError && (
-          <p role="alert">
-            {interfaceCopy('持续目标读取失败')}{' '}
-            <Button type="text" onClick={() => void query.refetch()}>
-              {interfaceCopy('重试')}
-            </Button>
-          </p>
+          <ContentState
+            tone="error"
+            title={interfaceCopy('持续目标读取失败')}
+            actions={<Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>}
+          />
         )}
-        {open && query.isLoading && <p role="status">{interfaceCopy('正在读取…')}</p>}
+        {open && query.isLoading && <ContentState busy title={interfaceCopy('正在读取…')} />}
         {open && query.data && !query.data.companion && (
-          <p role="status">{interfaceCopy('暂无常驻会话')}</p>
+          <ContentState
+            title={interfaceCopy('暂无持续目标')}
+            description={interfaceCopy('在陪伴会话中告诉我你想持续推进的事情。')}
+          />
         )}
         {open && query.data?.companion && (
           <GoalPane

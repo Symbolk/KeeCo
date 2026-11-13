@@ -215,3 +215,18 @@ export function ColorSwatchRow({ children }: { children: import('react').ReactNo
   useInterfaceLanguage();
   return <div className="keeco-color-swatch-row">{children}</div>;
 }
+
+/** Native range semantics, with appearance owned by the component library. */
+export const RangeInput = forwardRef<
+  HTMLInputElement,
+  Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>
+>(function RangeInput({ className, ...props }, ref) {
+  return (
+    <input
+      {...props}
+      ref={ref}
+      type="range"
+      className={['keeco-range-input', className].filter(Boolean).join(' ')}
+    />
+  );
+});

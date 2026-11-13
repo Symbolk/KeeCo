@@ -257,7 +257,7 @@ describe('desktop-style file browser', () => {
     await screen.findByText('没有此文件的读取权限');
     expect(screen.queryByLabelText('文档渲染器')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^返回列表$/ }));
-    expect(screen.getByRole('searchbox', { name: '搜索文件' })).toHaveProperty('value', '评审');
+    expect(screen.getByRole('searchbox', { name: '搜索资料' })).toHaveProperty('value', '评审');
   });
   it('opens attachments with their attachment identity and returns to the same folder', async () => {
     request.mockImplementation(async (path) =>
@@ -320,5 +320,5 @@ it('keeps the original files workspace while requesting the document filter', as
       expect.objectContaining({ query: expect.objectContaining({ type: 'document' }) })
     )
   );
-  expect(screen.getByRole('button', { name: '新建文档' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '新建' })).toBeTruthy();
 });

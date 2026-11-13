@@ -33,6 +33,7 @@ import {
   PgSessionArtifacts,
   recordSessionSkillAdoption,
   recordSessionDecisions,
+  createSessionModelReceiptProjector,
   describeSessionSkills,
   SessionScheduler,
   archivedWorkerCapabilitySources,
@@ -430,6 +431,11 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           ),
           bootstrap: harness,
           ledger: workerRunLedger,
+          committedModel: createSessionModelReceiptProjector(
+            new PgSessionStore(bootstrapPool!),
+            workerDecisionRuns!,
+            workerRunLedger
+          ),
           decisionSetup: (agent, runId) => workerDecisions!.setup(agent, runId),
           decisionIdle: async (agent, runId) => {
             await workerDecisions!.sync(agent);

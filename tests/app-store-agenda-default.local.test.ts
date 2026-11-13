@@ -74,10 +74,8 @@ it('prepares builtin agenda without user installation and consumes one owner/app
         })
       ).statusCode
     ).toBe(409);
-    const permissions = `/api/v1/app-store/items/${agenda.item.id}/permissions`;
-    expect((await get(`/api/v1/app-store/items/${newEntityId()}/permissions`)).statusCode).toBe(
-      403
-    );
+    const permissions = `/api/v1/applications/${agenda.item.id}/permissions`;
+    expect((await get(`/api/v1/applications/${newEntityId()}/permissions`)).statusCode).toBe(403);
     const general = await get('/api/v1/account/capability-authorizations');
     expect(
       general.json().capabilities.some((item: { id: string }) => item.id.startsWith('agenda.'))

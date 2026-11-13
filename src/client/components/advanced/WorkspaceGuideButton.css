@@ -1,0 +1,40 @@
+.workspace-guide-entry.keeco-button,
+.workspace-guide-split {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  height: auto;
+  gap: 14px;
+  padding: 14px 20px;
+  text-align: left;
+  font-size: var(--keeco-font-body);
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+}
+.workspace-guide-entry.keeco-button:hover,
+.workspace-guide-split:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+.workspace-guide-entry.keeco-button > svg {
+  flex: none;
+  width: 26px;
+  color: var(--ant-color-text-secondary);
+}
+.workspace-guide-split {
+  padding: 0;
+  gap: 0;
+}
+.workspace-guide-split > .workspace-guide-entry.keeco-button {
+  flex: 1;
+  min-height: 54px;
+  border: 0;
+  background: transparent;
+}
+.workspace-guide-split > .keeco-button:last-child {
+  margin-right: 8px;
+}

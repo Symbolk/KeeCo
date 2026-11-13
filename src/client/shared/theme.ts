@@ -79,6 +79,7 @@ export const themeColorRoles: Array<{ labelKey: string; role: ThemeColorRole }> 
 ];
 
 export const themePackageIds: ThemePackageId[] = [
+  'black',
   'default',
   'deepsea',
   'sunshine',
@@ -90,8 +91,7 @@ export const themePackageIds: ThemePackageId[] = [
   'amber',
   'cyan',
   'pink',
-  'bluegray',
-  'black'
+  'bluegray'
 ];
 
 /** Keep surfaces neutral while shared controls and resource avatars use the theme accent. */
@@ -389,15 +389,9 @@ export const adminThemePackages: Record<ThemePackageId, ThemePackage> = {
   )
 };
 
-export const defaultThemePackageId: ThemePackageId = 'default';
+export const defaultThemePackageId: ThemePackageId = 'black';
 
-export const defaultThemePalette: ThemePalette = {
-  primary: defaultSemanticBases.primary,
-  info: defaultSemanticBases.info,
-  success: defaultSemanticBases.success,
-  warning: defaultSemanticBases.warning,
-  error: defaultSemanticBases.error
-};
+export const defaultThemePalette: ThemePalette = themePackagePalette(defaultThemePackageId);
 
 /** @deprecated Prefer theme package surfaces; kept for Ant Design / legacy callers. */
 export const adminThemeTokens: Record<ResolvedThemeMode, ThemeSurfaceTokens> = {
@@ -406,7 +400,7 @@ export const adminThemeTokens: Record<ResolvedThemeMode, ThemeSurfaceTokens> = {
 };
 
 const defaultPrimaryScale = deriveSemanticScale(
-  defaultSemanticBases.primary,
+  defaultThemePalette.primary,
   'light',
   defaultLightSurfaces
 );
@@ -416,8 +410,8 @@ export const adminSemanticColors = {
   primaryMuted: defaultPrimaryScale.muted,
   primaryBorder: defaultPrimaryScale.border,
   primarySoft: defaultPrimaryScale.soft,
-  model: defaultSemanticBases.model,
-  runtime: defaultSemanticBases.runtime
+  model: defaultThemePalette.primary,
+  runtime: defaultThemePalette.primary
 };
 
 export const auroraTokens = {

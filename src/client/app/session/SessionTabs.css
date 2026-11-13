@@ -76,166 +76,41 @@
 .sess-tab-document .office-preview-surface {
   height: 100%;
 }
+/* DSH GuideBody: one centred 380px column; the guide is replaced on selection. */
 .sess-tab-start {
   box-sizing: border-box;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   min-height: 100%;
-  padding: 32px;
+  padding: 24px;
   color: var(--sess-text);
+}
+.sess-tab-start::after {
+  content: '';
+  flex: 0 1 10%;
 }
 .sess-tab-start-content {
-  width: 100%;
-  max-width: 600px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 380px;
+  max-width: 100%;
+}
+.sess-tab-start-compass {
+  flex: none;
+  margin-bottom: 16px;
+  color: var(--ant-color-text-quaternary);
 }
 .sess-tab-start-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
-}
-.sess-tab-start-grid > .keeco-button {
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  height: 46px;
-  gap: 10px;
-  text-align: left;
-}
-.sess-tab-start-grid > .keeco-button > svg {
-  flex-shrink: 0;
-  color: var(--sess-muted);
-}
-.sess-tab-start-grid > .keeco-button:disabled > svg {
-  color: inherit;
-}
-.sess-start-artifacts {
-  margin-top: 32px;
-}
-.sess-start-artifacts > header {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 12px;
-  color: var(--sess-muted);
-  font-size: 12px;
-}
-.sess-start-artifacts h2 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--sess-text);
-}
-.sess-start-artifact-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.sess-start-artifact-grid > li {
-  min-width: 0;
-}
-.sess-start-artifact.keeco-button {
-  display: flex;
-  width: 100%;
-  height: auto;
-  min-height: 76px;
-  gap: 12px;
-  text-align: left;
-}
-.sess-start-artifact-icon {
-  display: flex;
-  flex-shrink: 0;
-  color: var(--sess-muted);
-}
-.sess-start-artifact-icon[data-kind='word'] {
-  color: #2878d4;
-}
-.sess-start-artifact-icon[data-kind='sheet'] {
-  color: #24815b;
-}
-.sess-start-artifact-icon[data-kind='slides'] {
-  color: #c96532;
-}
-.sess-start-artifact-icon[data-kind='pdf'] {
-  color: #ca4949;
-}
-.sess-start-artifact-copy {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-.sess-start-artifact-copy strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 500;
-}
-.sess-start-artifact-copy small {
-  color: var(--sess-muted);
-  font-size: 11px;
-}
-.sess-start-artifact-open {
-  flex-shrink: 0;
-  color: var(--sess-muted);
-  opacity: 0;
-}
-.sess-start-artifact:is(:hover, :focus-visible) .sess-start-artifact-open {
-  opacity: 1;
-}
-.sess-start-empty {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 56px 12px;
-  text-align: center;
-  color: var(--sess-muted);
+  gap: 14px;
+  width: 100%;
 }
-.sess-start-empty p {
-  margin: 16px 0 6px;
-  font-size: 13px;
-  color: var(--sess-text);
-}
-.sess-start-empty > span {
-  font-size: 12px;
-  line-height: 1.7;
-}
-.sess-start-error,
-.sess-start-artifact-error {
-  font-size: 12px;
-  color: var(--ant-color-error);
-}
-.sess-start-artifact-error {
-  display: flex;
-  min-height: 76px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 12px;
-}
-@container workspace (max-width: 420px) {
-  .sess-tab-start {
-    padding: 24px 16px;
-  }
-  .sess-tab-start-grid {
-    gap: 8px;
-  }
-  .sess-tab-start-grid > .keeco-button {
-    gap: 8px;
-  }
-}
-@container workspace (max-width: 300px) {
-  .sess-tab-start-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .sess-tabs .sess-tab-panel[hidden] {
   display: none;
 }
@@ -244,19 +119,10 @@
   pointer-events: none !important;
 }
 
-/* Document tabs and their add action form one group; layout controls stay at the edge. */
-.sess-tabs > .keeco-editor-tab-header > .keeco-editor-tab-list {
-  flex: 0 1 auto;
-  container-type: normal;
-}
+/* Layout controls stay at the edge; shared tab chrome owns the tab geometry. */
 .workspace-tab-controls-spacer {
   flex: 1 1 0;
   min-width: 0;
-}
-.sess-tabs .keeco-editor-tab {
-  flex: 0 1 auto;
-  min-width: 112px;
-  max-width: 220px;
 }
 
 .sess-tab-workspace {

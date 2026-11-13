@@ -1,27 +1,6 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import {
-  Bell,
-  BookOpen,
-  Bot,
-  Brain,
-  CalendarClock,
-  Folder,
-  House,
-  LayoutGrid,
-  ListTodo,
-  MessageSquare,
-  Puzzle,
-  Search,
-  Settings2,
-  Shield,
-  Sparkles,
-  Star,
-  Store,
-  UserRound,
-  Workflow,
-  Boxes,
-  type LucideIcon
-} from 'lucide-react';
+import { type LucideIcon } from 'lucide-react';
 
 export interface ApplicationIdentity {
   name: string;
@@ -37,7 +16,7 @@ export const applicationCatalog = {
       return interfaceCopy('日程');
     },
     description: '',
-    icon: CalendarClock,
+    icon: spectrumIcons.calendar,
     href: '/session/agenda'
   },
   todos: {
@@ -45,7 +24,7 @@ export const applicationCatalog = {
       return interfaceCopy('待办');
     },
     description: '',
-    icon: ListTodo,
+    icon: spectrumIcons.task,
     href: '/?homeView=todos'
   },
   whiteboard: {
@@ -53,7 +32,7 @@ export const applicationCatalog = {
       return interfaceCopy('白板');
     },
     description: '',
-    icon: LayoutGrid,
+    icon: spectrumIcons.whiteboard,
     href: '/whiteboards'
   },
   desktop: {
@@ -63,7 +42,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('查看应用与最近工作');
     },
-    icon: House,
+    icon: spectrumIcons.home,
     href: '/'
   },
   files: {
@@ -73,7 +52,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('浏览、整理和使用工作资料');
     },
-    icon: Folder,
+    icon: spectrumIcons.folder,
     href: '/files'
   },
   knowledge: {
@@ -83,7 +62,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('整理知识，支持检索与引用');
     },
-    icon: BookOpen,
+    icon: spectrumIcons.knowledge,
     href: '/knowledge'
   },
   memory: {
@@ -93,7 +72,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('管理个人偏好与长期记忆');
     },
-    icon: Brain,
+    icon: spectrumIcons.memory,
     href: '/memory/personal'
   },
   highlights: {
@@ -103,7 +82,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('汇总你标记的和系统发现的收藏内容');
     },
-    icon: Star,
+    icon: spectrumIcons.favorite,
     href: '/highlights'
   },
   agents: {
@@ -113,7 +92,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('发现、创建和使用智能体');
     },
-    icon: Bot,
+    icon: spectrumIcons.agent,
     href: '/market/agents'
   },
   matters: {
@@ -123,7 +102,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('跟进工作目标、进展与成果');
     },
-    icon: ListTodo,
+    icon: spectrumIcons.task,
     href: '/matters'
   },
   market: {
@@ -133,7 +112,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('发现智能体、模型、插件、技能与工作流');
     },
-    icon: Store,
+    icon: spectrumIcons.application,
     href: '/market'
   },
   session: {
@@ -143,7 +122,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('通过对话推进工作');
     },
-    icon: MessageSquare,
+    icon: spectrumIcons.chat,
     href: '/session'
   },
   automation: {
@@ -153,7 +132,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('按计划执行任务并查看运行记录');
     },
-    icon: CalendarClock,
+    icon: spectrumIcons.calendar,
     href: '/automations'
   },
   conversion: {
@@ -163,7 +142,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('将已有经验与材料转化为可复用能力');
     },
-    icon: Workflow,
+    icon: spectrumIcons.convert,
     href: '/?purpose=conversion'
   },
   notifications: {
@@ -173,18 +152,8 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('查看与你相关的消息与提醒');
     },
-    icon: Bell,
+    icon: spectrumIcons.notification,
     href: '/notifications'
-  },
-  authorizations: {
-    get name() {
-      return interfaceCopy('授权');
-    },
-    get description() {
-      return interfaceCopy('管理授予智能体的系统能力、文件与命令权限');
-    },
-    icon: Shield,
-    href: '/authorizations'
   },
   settings: {
     get name() {
@@ -193,7 +162,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('管理外观、任务偏好、语音与应用设置');
     },
-    icon: Settings2,
+    icon: spectrumIcons.settings,
     href: '/settings'
   },
   applications: {
@@ -203,7 +172,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('浏览全部应用与管理功能');
     },
-    icon: LayoutGrid,
+    icon: spectrumIcons.application,
     href: '/applications'
   },
   search: {
@@ -213,7 +182,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('查找应用与工作资料');
     },
-    icon: Search,
+    icon: spectrumIcons.search,
     href: '/'
   },
   profile: {
@@ -223,7 +192,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('管理个人资料与账号服务');
     },
-    icon: UserRound,
+    icon: spectrumIcons.profile,
     href: '/profile'
   },
   plugins: {
@@ -233,7 +202,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('连接工具与外部服务');
     },
-    icon: Puzzle,
+    icon: spectrumIcons.plugin,
     href: '/market/plugins'
   },
   skills: {
@@ -243,7 +212,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('复用知识与工作方法');
     },
-    icon: Sparkles,
+    icon: spectrumIcons.skill,
     href: '/market/skills'
   },
   models: {
@@ -253,7 +222,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('选择适合工作的 AI 模型');
     },
-    icon: Boxes,
+    icon: spectrumIcons.model,
     href: '/market/models'
   },
   workflows: {
@@ -263,7 +232,7 @@ export const applicationCatalog = {
     get description() {
       return interfaceCopy('编排和执行工作流程');
     },
-    icon: Workflow,
+    icon: spectrumIcons.workflow,
     href: '/market/workflows'
   }
 } satisfies Record<string, ApplicationIdentity>;

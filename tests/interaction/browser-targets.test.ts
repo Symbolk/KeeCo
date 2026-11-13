@@ -165,9 +165,17 @@ describe.skipIf(!chromiumReady)('WP05 target registry revisions (real browser)',
   });
 
   it('iframes join the snapshot as their own surfaces', async () => {
-    await session.page.goto(`${site.baseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await session.page.goto(`${site.baseUrl}/upload`, { waitUntil: 'load' });
     const before = registry.revision;
-    await session.page.waitForSelector('#inner-iframe');
+    // Attach after capturing the revision; a static iframe can finish before
+    // goto(domcontentloaded) returns, which is not a missing topology event.
+    await session.page.evaluate(() => {
+      const frame = document.createElement('iframe');
+      frame.id = 'inner-iframe';
+      frame.src = '/inner';
+      document.body.append(frame);
+    });
+    await session.page.frameLocator('#inner-iframe').locator('body').waitFor();
     registry.snapshotFrames();
     // Main frame + the iframe are both surfaces.
     expect(registry.listSurfaces().length).toBeGreaterThanOrEqual(2);

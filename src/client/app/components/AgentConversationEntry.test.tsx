@@ -97,7 +97,7 @@ describe('homepage entry handoff', () => {
       'grant-b'
     ]);
     expect(location.state.files[0].name).toBe('test.txt');
-    expect(location.state.sessionPlugins).toEqual([]);
+    expect(location.state.sessionApplications).toEqual([]);
   });
   it('hands attachment-only input to the same upload and send flow', async () => {
     open();

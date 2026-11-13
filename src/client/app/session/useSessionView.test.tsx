@@ -1,3 +1,4 @@
+import { applicationSessionSelectionFixture as applicationPin } from '@keeco/shared/test/application-fixtures';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionDetail, SessionItemView } from './types';
@@ -270,7 +271,7 @@ describe('bounded Session history loading', () => {
     } as never);
     saveSessionCapabilities('owner', 'session:companion', {
       modelId: 'saved-model',
-      plugins: [],
+      applications: [],
       knowledgeBaseIds: [],
       executionOptions: {},
       runtimeMode: null
@@ -759,7 +760,7 @@ describe('bounded Session history loading', () => {
     const preferences = {
       modelId: 'qwen-catalog',
       knowledgeBaseIds: ['knowledge'],
-      plugins: [{ installationId: 'installed', controlVersion: 2, operations: ['text.normalize'] }],
+      applications: [applicationPin],
       executionOptions: { approvalMode: 'on_demand' as const, modelParameters: { temperature: 0 } },
       runtimeMode: { id: 'react', revision: 'r1' }
     };

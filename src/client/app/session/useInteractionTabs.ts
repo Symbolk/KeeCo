@@ -8,7 +8,8 @@ export function interactionResourceTab(resource: InteractionResourceSummary): Se
     kind: 'interaction-resource',
     resourceId: resource.resourceId,
     resourceKind: resource.kind,
-    title: resource.kind === 'browser' ? '浏览器' : 'Computer Use'
+    ...(resource.kind === 'browser' && resource.url ? { url: resource.url } : {}),
+    title: resource.title || (resource.kind === 'browser' ? '浏览器' : '电脑操作')
   };
 }
 
@@ -18,8 +19,9 @@ export function useInteractionTabs(input: {
   enabled: boolean;
   isCurrent: () => boolean;
   open: (tab: SessionTab) => void;
+  attach: (tab: SessionTab, options: { background: true }) => void;
 }) {
-  const { sessionId, enabled, isCurrent, open } = input;
+  const { sessionId, enabled, isCurrent, open, attach } = input;
   const openResource = useCallback(
     (resource: InteractionResourceSummary) => {
       if (isCurrent()) open(interactionResourceTab(resource));
@@ -37,7 +39,8 @@ export function useInteractionTabs(input: {
         if (cancelled || !isCurrent()) return;
         const fresh = page.resources.filter((row) => !seen?.has(row.resourceId));
         seen = new Set([...(seen ?? []), ...page.resources.map((row) => row.resourceId)]);
-        for (const resource of fresh.reverse()) openResource(resource);
+        for (const resource of fresh.reverse())
+          attach(interactionResourceTab(resource), { background: true });
       } catch {
         /* The resource chooser exposes retry and errors; background discovery stays quiet. */
       }
@@ -48,6 +51,6 @@ export function useInteractionTabs(input: {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, sessionId, isCurrent, openResource]);
+  }, [enabled, sessionId, isCurrent, attach]);
   return openResource;
 }

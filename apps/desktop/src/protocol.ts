@@ -1,5 +1,6 @@
 import type {
   DesktopCompanionCommand,
+  DesktopCompanionHitRegions,
   DesktopCompanionState,
   DesktopCompanionMenuAction
 } from '@keeco/contracts';
@@ -21,6 +22,7 @@ export const HOST_IPC = {
   getCompanion: 'keeco-host:get-companion',
   controlCompanion: 'keeco-host:control-companion',
   showCompanionMenu: 'keeco-host:show-companion-menu',
+  setCompanionHitRegions: 'keeco-host:set-companion-hit-regions',
   companionChanged: 'keeco-host:companion-changed',
   getLanguage: 'keeco-host:get-language',
   setLanguage: 'keeco-host:set-language',
@@ -144,6 +146,7 @@ export interface DesktopHostBridge {
   getCompanion(): Promise<DesktopCompanionState>;
   controlCompanion(command: DesktopCompanionCommand): Promise<DesktopCompanionState>;
   showCompanionMenu(): Promise<DesktopCompanionMenuAction | null>;
+  setCompanionHitRegions(regions: DesktopCompanionHitRegions): Promise<void>;
   onCompanion(listener: (state: DesktopCompanionState) => void): () => void;
   getLanguage?(): Promise<'zh-CN' | 'en-US'>;
   setLanguage?(language: 'zh-CN' | 'en-US'): Promise<void>;

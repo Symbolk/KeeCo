@@ -1,7 +1,8 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import type { ReactNode } from 'react';
 import type { ProjectView } from '@keeco/contracts';
 import { Button, Card, SystemCard } from '@keeco/components/basic';
-import { ArrowUpRight, Bookmark, Brain, Folder, MessageSquare, Settings } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ProjectFolderSettings } from './ProjectFolderSettings';
 
@@ -31,7 +32,7 @@ export function ProjectHomeCards({
       <SystemCard
         className="sess-project-home-sessions"
         title={interfaceCopy('会话')}
-        icon={<MessageSquare size={17} aria-hidden />}
+        icon={<spectrumIcons.chat size={24} aria-hidden />}
         action={
           <Button type="text" onClick={() => onOpen('sessions')} data-project-entry="sessions">
             {interfaceCopy('查看全部会话')}
@@ -58,7 +59,10 @@ export function ProjectHomeCards({
         ) : null}
         <div className="sess-project-sessions">{sessions}</div>
       </SystemCard>
-      <SystemCard title={interfaceCopy('文件')} icon={<Folder size={17} aria-hidden />}>
+      <SystemCard
+        title={interfaceCopy('文件')}
+        icon={<spectrumIcons.folder size={24} aria-hidden />}
+      >
         <ProjectFolderSettings
           key={project.id}
           project={project}
@@ -69,19 +73,23 @@ export function ProjectHomeCards({
       </SystemCard>
       <div className="sess-project-home-shortcuts">
         {[
-          { key: 'memory', label: interfaceCopy('记忆'), icon: <Brain size={19} aria-hidden /> },
+          {
+            key: 'memory',
+            label: interfaceCopy('记忆'),
+            icon: <spectrumIcons.memory size={24} aria-hidden />
+          },
           {
             key: 'highlights',
             label: interfaceCopy('收藏夹'),
-            icon: <Bookmark size={19} aria-hidden />
+            icon: <spectrumIcons.favorite size={24} aria-hidden />
           },
           {
             key: 'settings',
             label: interfaceCopy('项目设置'),
-            icon: <Settings size={19} aria-hidden />
+            icon: <spectrumIcons.settings size={24} aria-hidden />
           },
           ...(contribution
-            ? [{ ...contribution, icon: <MessageSquare size={19} aria-hidden /> }]
+            ? [{ ...contribution, icon: <spectrumIcons.chat size={24} aria-hidden /> }]
             : [])
         ].map(({ key, label, icon }) => (
           <Card key={key} bodySpacing="none">

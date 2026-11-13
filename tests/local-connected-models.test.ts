@@ -833,3 +833,64 @@ it.each([
   },
   30000
 );
+
+it('charges application auxiliary inference to the parent goal with independent audit requests', async () => {
+  const w = world('organization', 'single-inference-v1');
+  const request = await requestOf(w);
+  const reservations = new MemoryBudgetReservations();
+  const goalId = newEntityId();
+  const governance = {
+    quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
+    usageMeter: null,
+    traceSink: null,
+    goalBudget: async () => ({ tenantId: w.principal.tenantId, goalId, maxTokens: 75 })
+  };
+  const call = () =>
+    w.service.generateAuxiliary(
+      w.principal,
+      request.invocation.modelIdentifier,
+      request.invocation.modelSemanticDigest,
+      { transcript: request.transcript, tools: [], auditRequestId: newEntityId() },
+      request.invocation,
+      governance
+    );
+  expect((await call()).content).toBe('blue');
+  await call();
+  await expect(call()).rejects.toMatchObject({ code: 'goal_token_budget_exhausted' });
+  expect(w.calls.filter((row) => row.action === 'conversation')).toHaveLength(2);
+  expect(await reservations.pending()).toEqual([]);
+});
+
+it('refuses an application auxiliary call after model identity changes or authority is revoked', async () => {
+  const w = world();
+  const request = await requestOf(w);
+  const governance = {
+    quotaGuard: new QuotaGuard({ forTenant: () => new InMemoryRateWindow() }),
+    usageMeter: null,
+    traceSink: null
+  };
+  await expect(
+    w.service.generateAuxiliary(
+      w.principal,
+      request.invocation.modelIdentifier,
+      'stale-fingerprint',
+      { transcript: [], tools: [], auditRequestId: newEntityId() },
+      request.invocation,
+      governance
+    )
+  ).rejects.toThrow();
+  const guard = vi.fn(async () => {
+    throw Error('application revoked');
+  });
+  await expect(
+    w.service.generateAuxiliary(
+      w.principal,
+      request.invocation.modelIdentifier,
+      request.invocation.modelSemanticDigest,
+      { transcript: [], tools: [], auditRequestId: newEntityId(), beforeDispatch: guard },
+      request.invocation,
+      governance
+    )
+  ).rejects.toThrow('application revoked');
+  expect(w.calls.filter((row) => row.action === 'conversation')).toHaveLength(0);
+});

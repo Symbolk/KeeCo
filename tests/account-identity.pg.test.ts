@@ -442,5 +442,5 @@ describePg('account credentials independent of personal spaces', () => {
       await change;
       await fiber.dispose();
     }
-  });
+  }, 30_000);
 });

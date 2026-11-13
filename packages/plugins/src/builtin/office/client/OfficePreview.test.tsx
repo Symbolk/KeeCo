@@ -1,5 +1,10 @@
 import { App } from '@keeco/components/basic';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
+import {
+  OfficeReferenceSettingsProvider,
+  useOfficeReferencePreview,
+  useOfficeReferenceSettings
+} from './OfficeReferenceSettings';
 import type { OfficeSelection } from '@keeco/shared/api/types/office';
 import {
   act,
@@ -12,7 +17,7 @@ import {
   within
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileEditingProvider } from './FileEditingState';
 import { ApiError } from '@keeco/shared/api/errors';
 import type { EditorScopeContinuation } from './editorDraftStorage';
@@ -2193,7 +2198,33 @@ it('shares a document action row without covering content or duplicating documen
       />
     )
   };
-  const { rerender } = render(<SessionTabs {...props} />);
+  const onReferenceFocus = vi.fn();
+  const references = [
+    {
+      selection: {
+        documentId: 'deck',
+        version: 1,
+        digest: 'a'.repeat(64),
+        format: 'pptx' as const,
+        name: '交接培训.pptx',
+        label: '第 1 页：封面',
+        slideId: 'slide-1'
+      },
+      annotations: []
+    }
+  ];
+  function RegisterReferences() {
+    useOfficeReferenceSettings({ references, onFocus: onReferenceFocus });
+    return null;
+  }
+  const { rerender } = render(<SessionTabs {...props} />, {
+    wrapper: ({ children }) => (
+      <OfficeReferenceSettingsProvider>
+        <RegisterReferences />
+        {children}
+      </OfficeReferenceSettingsProvider>
+    )
+  });
   await screen.findByRole('img', { name: '第 1 页：封面' });
   const editor = screen.getByRole('region', { name: '文档预览：交接培训.pptx' });
   expect(editor.querySelector('.office-preview-head')).toBeTruthy();
@@ -2211,6 +2242,11 @@ it('shares a document action row without covering content or duplicating documen
   ).toBe(true);
   expect(actions.closest('.keeco-editor-tab-header')).toBeNull();
   expect(actions.classList.contains('office-preview-head')).toBe(true);
+  const statusbar = screen.getByLabelText('文档状态栏');
+  fireEvent.click(within(statusbar).getByRole('button', { name: '查看 1 处引用' }));
+  const card = await screen.findByRole('region', { name: '文档引用' });
+  fireEvent.click(within(card).getByRole('button', { name: '交接培训.pptx 第 1 页：封面' }));
+  expect(onReferenceFocus).toHaveBeenCalledExactlyOnceWith(references[0]!.selection);
   fireEvent.click(screen.getByRole('button', { name: '更多文件操作' }));
   await screen.findByRole('button', { name: '刷新文档' });
   fireEvent.click(screen.getByRole('button', { name: '下载 交接培训.pptx' }));
@@ -2466,6 +2502,73 @@ it('repeatedly focuses the exact Word review scope and lets a later conversation
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
 });
 
+it('previews a Word reference without stealing focus or replaying an older citation when hover ends', async () => {
+  const word: OfficeDocument = {
+    documentId: 'hover-word',
+    version: 1,
+    digest: 'word-1',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一段原文' },
+          { blockId: 'p2', type: 'paragraph', text: '第二段原文' }
+        ]
+      }
+    }
+  };
+  vi.mocked(invokeOffice).mockResolvedValue(word);
+  const selection: OfficeSelection = {
+    documentId: word.documentId,
+    version: 1,
+    digest: word.digest,
+    format: 'docx',
+    name: '引用.docx',
+    label: '第一段',
+    blockId: 'p1',
+    startCharacter: 0,
+    endCharacter: 2
+  };
+  function PreviewControl() {
+    const { show } = useOfficeReferencePreview();
+    return (
+      <button
+        onMouseEnter={() => show({ ...selection, blockId: 'p2' })}
+        onMouseLeave={() => show()}
+      >
+        预览第二段
+      </button>
+    );
+  }
+  render(
+    <OfficeReferenceSettingsProvider>
+      <PreviewControl />
+      <OfficeDocumentEditor
+        documentId={word.documentId}
+        name="引用.docx"
+        onClose={() => {}}
+        focusRequest={{ id: 'initial-citation', selection }}
+      />
+    </OfficeReferenceSettingsProvider>
+  );
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  await waitFor(() => expect(document.activeElement).toBe(first));
+  const control = screen.getByRole('button', { name: '预览第二段' });
+  act(() => control.focus());
+  fireEvent.mouseEnter(control);
+  await waitFor(() =>
+    expect(
+      screen.getByRole('textbox', { name: '编辑第 2 段' }).closest('.office-reference-pulse')
+    ).not.toBeNull()
+  );
+  expect(document.activeElement).toBe(control);
+  fireEvent.mouseLeave(control);
+  await waitFor(() => expect(document.querySelector('.office-reference-pulse')).toBeNull());
+  expect(document.activeElement).toBe(control);
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+});
+
 it('moves a review into a different worksheet and offscreen row without collapsing its scope', async () => {
   const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
   const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
@@ -2565,5 +2668,153 @@ it.each(['resolve', 'reject'])(
     expect(result.current.officeFile?.documentId).toBe('current');
     expect(result.current.officePreviewOpen).toBe(true);
     expect(result.current.officeOpenError).toBe('');
+  }
+);
+
+function DocumentWithReference({ selection }: { selection: OfficeSelection }) {
+  const [request, setRequest] = useState<{ id: string; selection: OfficeSelection }>();
+  const references = useMemo(() => [{ selection, annotations: [] }], [selection]);
+  const focus = useCallback(
+    (selection: OfficeSelection) => setRequest({ id: 'card-click', selection }),
+    []
+  );
+  useOfficeReferenceSettings({ references, onFocus: focus });
+  return (
+    <OfficeDocumentEditor
+      documentId={selection.documentId}
+      name={selection.name}
+      onClose={() => {}}
+      focusRequest={request}
+    />
+  );
+}
+
+it.each(['markdown', 'text', 'code'] as const)(
+  'keeps the reference badge, hover and click locator available for %s documents',
+  async (format) => {
+    vi.mocked(invokeOffice).mockResolvedValue({
+      documentId: 'source',
+      name: '说明',
+      format,
+      version: 1,
+      digest: 'source',
+      result: {
+        inspect: {
+          kind: format,
+          text: '说明正文',
+          encoding: 'utf-8',
+          characterCount: 4,
+          startCharacter: 0,
+          nextCharacter: 4,
+          lineCount: 1,
+          partial: false
+        }
+      }
+    });
+    const selection: OfficeSelection = {
+      documentId: 'source',
+      name: '说明',
+      format,
+      version: 1,
+      digest: 'source',
+      label: '原文',
+      startCharacter: 1,
+      endCharacter: 3
+    };
+    render(
+      <OfficeReferenceSettingsProvider>
+        <DocumentWithReference selection={selection} />
+      </OfficeReferenceSettingsProvider>
+    );
+    const input = await screen.findByRole('textbox', { name: '编辑文档原文' });
+    const badge = screen.getByRole('button', { name: '查看 1 处引用' });
+    expect(badge.closest('footer')?.getAttribute('aria-label')).toBe('文档状态栏');
+    fireEvent.click(badge);
+    const item = await screen.findByRole('button', { name: '说明 原文' });
+    act(() => item.focus());
+    await waitFor(() => expect(input.closest('.office-reference-pulse')).toBeTruthy());
+    expect(document.activeElement).toBe(item);
+    fireEvent.click(item);
+    await waitFor(() => expect((input as HTMLTextAreaElement).selectionStart).toBe(1));
+    expect((input as HTMLTextAreaElement).selectionEnd).toBe(3);
+    expect(document.querySelector('.office-reference-pulse')).toBeNull();
+  }
+);
+
+it.each(['whole-word', 'sheet-range', 'whole-sheet', 'slide-object', 'whole-slide'] as const)(
+  'locates and highlights %s from the shared reference card',
+  async (kind) => {
+    const isSheet = kind.includes('sheet'),
+      isSlide = kind.includes('slide');
+    if (isSheet) {
+      vi.mocked(invokeOffice).mockResolvedValue({
+        documentId: 'book',
+        version: 2,
+        digest: 'sheet-2',
+        format: 'xlsx',
+        result: {
+          inspect: {
+            kind: 'xlsx',
+            sheets: [
+              { sheetId: 's1', name: '首页', rowCount: 2, cells: [] },
+              { sheetId: 's2', name: '明细', rowCount: 100, cells: [{ cell: 'B55', value: '10' }] }
+            ]
+          }
+        }
+      });
+    } else if (!isSlide) {
+      vi.mocked(invokeOffice).mockResolvedValue({
+        documentId: 'word',
+        version: 2,
+        digest: 'word-2',
+        format: 'docx',
+        result: {
+          inspect: { kind: 'docx', blocks: [{ blockId: 'p1', type: 'paragraph', text: '原文' }] }
+        }
+      });
+    }
+    const selection: OfficeSelection = {
+      documentId: isSheet ? 'book' : isSlide ? 'deck' : 'word',
+      version: 2,
+      digest: isSheet ? 'sheet-2' : isSlide ? 'sha256:deck' : 'word-2',
+      format: isSheet ? 'xlsx' : isSlide ? 'pptx' : 'docx',
+      name: '文档',
+      label: kind,
+      ...(isSheet
+        ? { sheetId: 's2', ...(kind === 'sheet-range' ? { range: 'B55:C56' } : {}) }
+        : {}),
+      ...(isSlide
+        ? { slideId: 'slide-2', ...(kind === 'slide-object' ? { elementId: 'title-1' } : {}) }
+        : {})
+    };
+    render(
+      <OfficeReferenceSettingsProvider>
+        <DocumentWithReference selection={selection} />
+      </OfficeReferenceSettingsProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '查看 1 处引用' }));
+    const item = await screen.findByRole('button', { name: `文档 ${kind}` });
+    act(() => item.focus());
+    const target =
+      kind === 'whole-word'
+        ? '.office-word-pages'
+        : kind === 'sheet-range'
+          ? '[data-focus-cell]'
+          : kind === 'whole-sheet'
+            ? '.office-grid-table'
+            : kind === 'whole-slide'
+              ? '.office-ppt-board'
+              : '[data-office-element="title-1"]';
+    await waitFor(() =>
+      expect(document.querySelectorAll(`${target}.office-reference-pulse`)).toHaveLength(
+        kind === 'sheet-range' ? 4 : 1
+      )
+    );
+    if (isSheet) expect(document.querySelector('[data-office-sheet="s2"]')).toBeTruthy();
+    if (isSlide) expect(document.querySelector('[data-office-slide="slide-2"]')).toBeTruthy();
+    expect(document.activeElement).toBe(item);
+    fireEvent.click(item);
+    await waitFor(() => expect(document.querySelector('.office-reference-pulse')).toBeNull());
+    expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
   }
 );

@@ -129,3 +129,17 @@ it('does not show an internal answer as a queued message and retains paused reco
   expect(screen.getByRole('button', { name: '删除排队消息 2' })).toBeTruthy();
   expect(screen.getByText('排队中 · 1')).toBeTruthy();
 });
+
+it('shows durable delivery backoff in the queue before a run exists', () => {
+  const props = { onEdit: vi.fn(), onWithdraw: vi.fn() };
+  const view = render(
+    <InputQueue
+      {...props}
+      queued={[{ ...input, blockedReason: 'delivery_attempt_6:delivery_unavailable' }]}
+    />
+  );
+  expect(screen.getByRole('status').textContent).toBe('服务暂时不可用，消息已保留，正在等待重试。');
+  expect(screen.queryByText('多次投递未完成，请重试。')).toBeNull();
+  view.rerender(<InputQueue {...props} queued={[]} />);
+  expect(screen.queryByRole('status')).toBeNull();
+});

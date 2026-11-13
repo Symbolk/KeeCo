@@ -1,3 +1,4 @@
+import { isDataSourceCandidate } from './local-data-model-sources.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { AgentInputGuard } from '@keeco/agent-context';
 import { sessionToolEvidence, type RunStore, type RunRecord } from '@keeco/agent-runtime';
@@ -59,7 +60,7 @@ export function dataHistoryInputGuard(
       const sections = run.input.sessionContext.sections;
       const summaries = sections.filter((section) => section.role === 'summary');
       const historical = sessionToolEvidence(sections);
-      const selected = historical.filter((entry) => entry.tool.startsWith('data.'));
+      const selected = historical.filter((entry) => isDataSourceCandidate(entry.tool));
       const copies = historical.filter((entry) =>
         ['agent.result', 'session.evidence.read'].includes(entry.tool)
       );
@@ -79,7 +80,7 @@ export function dataHistoryInputGuard(
           record(wrapper) &&
           record(trace) &&
           typeof trace.tool === 'string' &&
-          (trace.tool.startsWith('data.') ||
+          (isDataSourceCandidate(trace.tool) ||
             ['agent.result', 'session.evidence.read'].includes(trace.tool)) &&
           !historical.some(
             (entry) =>
@@ -107,7 +108,8 @@ export function dataHistoryInputGuard(
             run,
             summary,
             (tool) =>
-              tool.startsWith('data.') || ['agent.result', 'session.evidence.read'].includes(tool),
+              isDataSourceCandidate(tool) ||
+              ['agent.result', 'session.evidence.read'].includes(tool),
             request.signal
           );
           if (history() !== reader) throw new Error('data_history_source_unavailable');
@@ -123,7 +125,7 @@ export function dataHistoryInputGuard(
           run,
           copy,
           lineage,
-          (tool) => tool.startsWith('data.'),
+          (tool) => isDataSourceCandidate(tool),
           request.signal
         );
         if (!Object.is(lineage.reader(), reader))
@@ -139,9 +141,18 @@ export function dataHistoryInputGuard(
       if (
         history() !== reader ||
         checked.length !== selected.length ||
-        checked.some((entry, index) => !entry || !isDeepStrictEqual(entry, selected[index]))
+        checked.some((entry, index) =>
+          entry
+            ? !isDeepStrictEqual(entry, selected[index])
+            : !selected[index]!.tool.startsWith('app.')
+        )
       )
         throw new Error('data_history_source_unavailable');
+      // app.* is only a routing candidate. The original reader authenticates
+      // its ledger and asks Data's package owner to classify it. A null result
+      // means unsupported by the source owners, not a denied Data read (which
+      // throws). Leave another App's history to its own guard, just as for the
+      // unsupported copied receipts above. Never do this for legacy data.*.
       // Later source reads must not leave an earlier derived summary authorized
       // only by its initial check. A lone summary has no later source to cross.
       if (summaries.length && (selected.length || copies.length || summaries.length > 1))

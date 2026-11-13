@@ -13,3 +13,5 @@ export * from './executor.js';
 
 export * from './input-decisions.js';
 export { createStandardStdioHost } from './standard-stdio-host.js';
+
+export * from './application-approvals.js';

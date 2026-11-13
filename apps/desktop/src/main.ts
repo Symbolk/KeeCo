@@ -1,8 +1,3 @@
-import {
-  localBrowserAccessPage,
-  browserAuthorize,
-  browserRevoke
-} from '@keeco/contracts/local-browser-access';
 import { CompanionWindow } from './companion-window.js';
 import { desktopCompanionPreferencesSchema } from '@keeco/contracts';
 import { CompanionSystemNotifications } from './companion-notifications.js';
@@ -41,7 +36,8 @@ import {
   shell,
   Tray,
   type Event as ElectronEvent,
-  type IpcMainInvokeEvent
+  type IpcMainInvokeEvent,
+  type OpenDialogOptions
 } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -88,7 +84,6 @@ import { OsKeyVault, VaultError } from './vault.js';
 import { SecurityScopedFolders } from './security-scoped-folders.js';
 import {
   createSenderGuard,
-  installLocalBootstrapBroker,
   installSessionGuards,
   installWebContentsGuards
 } from './window-security.js';
@@ -278,16 +273,6 @@ class DesktopHost {
         )
     );
     installSessionGuards(session.defaultSession, () => this.origin, systemAudio);
-    installLocalBootstrapBroker(session.defaultSession, {
-      origin: () => this.origin,
-      trustedWindow: (contents) =>
-        contents === this.window?.webContents ||
-        contents === this.companionWindow?.window?.webContents,
-      issue: async () => {
-        if (!this.supervisor) throw new Error('local_bootstrap_unavailable');
-        return this.supervisor.requestLocalBootstrapProof();
-      }
-    });
     this.registerIpc();
 
     this.updates = await createDesktopUpdates({
@@ -321,7 +306,7 @@ class DesktopHost {
       if (this.args.devBrowser) {
         if (!this.args.withDesktopWindow) app.dock?.hide();
         if (this.args.devBrowser === 'open') {
-          await this.applyBrowserAccess('authorize');
+          await this.openInBrowser();
           this.log('browser_opened');
         }
         if (!this.args.withDesktopWindow) {
@@ -520,13 +505,15 @@ class DesktopHost {
       syncCompanionNotifications: async (batch) => companionNotifications.sync(batch),
       syncAgendaReminders: async (batch) => agendaNotifications.sync(batch),
       chooseProject: async () => {
-        if (!this.window) return null;
-        const result = await dialog.showOpenDialog(this.window, {
+        const options: OpenDialogOptions = {
           title: desktopText('选择本地项目文件夹', this.language),
           buttonLabel: desktopText('选择项目', this.language),
           securityScopedBookmarks: process.mas === true,
           properties: ['openDirectory']
-        });
+        };
+        const result = this.window
+          ? await dialog.showOpenDialog(this.window, options)
+          : await dialog.showOpenDialog(options);
         const path = result.canceled ? null : (result.filePaths[0] ?? null);
         if (path && this.folderGrants)
           await this.folderGrants.remember(path, result.bookmarks?.[0]);
@@ -605,7 +592,6 @@ class DesktopHost {
       args: [
         '--config',
         config.configPath,
-        ...(this.args.devBrowser ? ['--dev-browser'] : []),
         '--host-control',
         control.socketPath,
         '--host-control-handshake',
@@ -872,68 +858,23 @@ class DesktopHost {
           },
           show: () => this.show(),
           checkUpdate: () => void this.checkUpdateFromMenu(),
-          browserAccess: (action) => void this.changeBrowserAccess(action),
+          openBrowser: () => void this.openInBrowser(),
           quit: () => this.requestQuit('menu-quit')
         })
       )
     );
   }
 
-  private changingBrowserAccess = false;
-
-  private async changeBrowserAccess(action: 'authorize' | 'revoke'): Promise<void> {
-    if (this.changingBrowserAccess || this.quitting) return;
-    this.changingBrowserAccess = true;
+  private async openInBrowser(): Promise<void> {
     const t = (source: string) => desktopText(source, this.language);
-    const authorize = action === 'authorize';
-    const label = t(authorize ? '授权并在浏览器打开' : '撤销所有浏览器访问');
     try {
-      const { response } = await dialog.showMessageBox({
-        type: 'question',
-        message: label,
-        detail: t(
-          authorize
-            ? '默认浏览器将以本机所有者身份读取和修改 KeeCo 数据，直到授权到期或被撤销。'
-            : '所有已授权浏览器将失去本机访问权限。桌面应用和已保存的数据不受影响。'
-        ),
-        buttons: [label, t('取消')],
-        defaultId: 1,
-        cancelId: 1
-      });
-      if (response !== 0 || this.quitting) return;
-      await this.applyBrowserAccess(action);
-      if (!authorize) {
-        await dialog.showMessageBox({ type: 'info', message: t('已撤销所有浏览器访问') });
-      }
+      if (!this.origin || this.quitting) return;
+      await shell.openExternal(this.origin);
     } catch {
       await dialog.showMessageBox({
         type: 'warning',
         message: t('操作未完成，请确认本机服务可用后重试。')
       });
-    } finally {
-      this.changingBrowserAccess = false;
-    }
-  }
-
-  private async applyBrowserAccess(action: 'authorize' | 'revoke'): Promise<void> {
-    const authorize = action === 'authorize';
-    const origin = this.origin;
-    if (!origin || !this.supervisor) throw new Error('host_unavailable');
-    const proof = await this.supervisor.requestLocalBootstrapProof(
-      authorize ? 'authorize-browser' : 'revoke-browser'
-    );
-    const result = await fetch(origin + (authorize ? browserAuthorize : browserRevoke), {
-      method: 'POST',
-      headers: { origin, 'x-keeco-local-proof': proof },
-      redirect: 'error',
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!result.ok) throw new Error('host_request_failed');
-    if (authorize) {
-      const { ticket } = (await result.json()) as { ticket?: unknown };
-      if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket))
-        throw new Error('invalid_ticket');
-      await shell.openExternal(origin + localBrowserAccessPage + '#' + ticket);
     }
   }
 
@@ -1165,6 +1106,11 @@ class DesktopHost {
       this.assertSender(presentationGuard(event));
       if (!this.companionWindow) throw new Error('companion_window_unavailable');
       return this.companionWindow.command(value);
+    });
+    ipcMain.handle(HOST_IPC.setCompanionHitRegions, (event: IpcMainInvokeEvent, value: unknown) => {
+      this.assertSender(companionGuard(event));
+      if (!this.companionWindow) throw new Error('companion_window_unavailable');
+      this.companionWindow.setHitRegions(value);
     });
     ipcMain.handle(HOST_IPC.showCompanionMenu, (event: IpcMainInvokeEvent) => {
       this.assertSender(companionGuard(event));

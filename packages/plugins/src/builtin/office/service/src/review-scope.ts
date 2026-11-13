@@ -481,7 +481,8 @@ export function scopesAuthorize(
           (scope.format === 'pptx' &&
             !(scope.endCharacter ?? 0) &&
             ((scope.slideId ?? '') === '' || (slideId !== '' && scope.slideId === slideId))) ||
-          (scope.format === 'docx' && !scope.blockId)
+          (scope.format === 'docx' && !scope.blockId) ||
+          (scope.format === 'xlsx' && !scope.sheetId && !scope.cell && !scope.range)
       );
     case 'listproposals':
     case 'listtemplates':

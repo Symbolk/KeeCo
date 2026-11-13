@@ -1,3 +1,4 @@
+import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
 import { personalTodoTools } from '@keeco/plugins/builtin/personal-todos';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -81,7 +82,7 @@ it.each([false, true])(
         model: null,
         skills: [],
         budget,
-        tools: [capability, 'todos.create', 'todos.update'].map((capability) => ({
+        tools: [capability, 'todos.create', 'todos.update', 'todos.delete'].map((capability) => ({
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
@@ -135,7 +136,7 @@ it.each([false, true])(
         idempotencyKey: runId,
         idempotencyDigest: runId,
         prompt: '',
-        tools: [capability, 'todos.create', 'todos.update'],
+        tools: [capability, 'todos.create', 'todos.update', 'todos.delete'],
         budget,
         binding,
         principal,
@@ -173,13 +174,13 @@ it.each([false, true])(
       };
       const apps = host.runtime.context.appStore;
       const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.management.browse(actor, { category: 'builtin-app' });
-      const row = catalog.find((row) => row.item.name === '待办')!;
-      await expect.poll(async () => !!(await apps.todosHost!.admitted())).toBe(true);
-      const ready = (await apps.todosHost!.admitted())!;
+      const catalog = await apps.applications.browse(actor);
+      const row = catalog.find((row) => row.app.key === 'keeco.todos')!;
+      const scope = applicationPermissionScope(apps.applications, 'keeco.todos', '本机个人待办');
+      await expect.poll(async () => !!(await scope.current(owner.ownerId, capability))).toBe(true);
+      const ready = (await apps.applications.admitted(actor, 'keeco.todos'))!;
       const installed = { installation: ready.installation };
-      const policyKey = `application:${row.item.id}`;
+      const policyKey = `application:${row.app.id}`;
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -187,21 +188,10 @@ it.each([false, true])(
       const declarations = await SqliteApplicationPermissionDeclarations.open(
         db,
         store,
-        async () => {
-          const current = await apps.todosHost!.admitted();
-          return current
-            ? {
-                ownerId: owner.ownerId,
-                installationId: current.installation.id,
-                revisionId: current.revision.id,
-                versionId: current.plan.versionId,
-                controlRevision: current.installation.controlRevision,
-                destination: '本机个人待办'
-              }
-            : null;
-        },
-        { ownerId: owner.ownerId, itemId: row.item.id, domain: 'todos' }
+        (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
+        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'todos' }
       );
+      declarations.bindInstallationPredicates(scope.predicates);
       const args = {};
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),
@@ -508,6 +498,52 @@ it.each([false, true])(
           updateNative
         )
       ).rejects.toThrow();
+      const deleteArgs = { id: event.id, expectedRevision: 2 };
+      const deleteDefinition = host.runtime.harness.capabilityCatalog
+        .list()
+        .find((item) => item.id === 'todos.delete')!;
+      const deleteOffer = (await permissions.offer(run, 'todos.delete', deleteArgs))!;
+      const deletePreparation = { ...reference, callId: 'tool:delete-todo' };
+      await declarations.declare(deletePreparation, run, deleteDefinition, deleteArgs, deleteOffer);
+      const deleteNative = {
+        ...deletePreparation,
+        kind: 'native-tool' as const,
+        attemptId: newEntityId()
+      };
+      await ledger.beginDispatch({
+        ownership,
+        callId: deleteNative.callId,
+        attemptId: deleteNative.attemptId,
+        providerOrTool: 'todos.delete',
+        kind: 'tool',
+        intent: {
+          executionPin: { capability: 'todos.delete' },
+          arguments: deleteArgs,
+          sideEffect: deleteDefinition.sideEffect,
+          schemaDigest:
+            'sha256:' +
+            createHash('sha256').update(JSON.stringify(deleteDefinition.schema)).digest('hex')
+        }
+      });
+      const removeTool = tools.find((tool) => tool.id === 'todos.delete')!;
+      await expect(
+        removeTool.run({ ...deleteArgs, id: newEntityId() }, run, undefined, {
+          callId: 'delete-todo',
+          native: deleteNative
+        })
+      ).rejects.toThrow();
+      expect(
+        await removeTool.run(deleteArgs, run, undefined, {
+          callId: 'delete-todo',
+          native: deleteNative
+        })
+      ).toMatchObject({ deleted: true, id: event.id });
+      expect(
+        await removeTool.run(deleteArgs, run, undefined, {
+          callId: 'delete-todo',
+          native: deleteNative
+        })
+      ).toMatchObject({ deleted: true, id: event.id });
       const lateCreate = await prepareCreate('late-create');
       let resume!: () => void;
       let paused = false;
@@ -566,10 +602,9 @@ it.each([false, true])(
         resume();
         intercepted.mockRestore();
       }
-      await apps.installations.control(actor, installed.installation.id, {
+      await apps.applications.controlInstallation(actor, installed.installation.id, {
         action: 'disable',
-        expectedRevision: installed.installation.controlRevision,
-        idempotencyKey: 'declaration-stop'
+        expectedRevision: installed.installation.controlRevision
       });
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false

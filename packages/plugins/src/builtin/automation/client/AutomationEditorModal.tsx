@@ -1,6 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
+  Alert,
+  Button,
   DatePicker,
   Form,
   Input,
@@ -257,6 +259,23 @@ export function AutomationEditorModal({
             autoSize={{ minRows: 5, maxRows: 12 }}
           />
         </Form.Item>
+
+        {agentsQuery.isError && (
+          <Alert
+            type="error"
+            title={interfaceCopy('智能体列表加载失败')}
+            action={
+              <Button onClick={() => void agentsQuery.refetch()}>{interfaceCopy('重试')}</Button>
+            }
+          />
+        )}
+        {!agentsQuery.isLoading && !agentsQuery.isError && !agentOptions.length && (
+          <Alert
+            type="info"
+            title={interfaceCopy('暂无可用智能体')}
+            description={interfaceCopy('可以先保存为暂停任务，添加智能体后再启用。')}
+          />
+        )}
 
         <Disclosure open={!selectedAgentId}>
           <Disclosure.Summary>{interfaceCopy('执行设置')}</Disclosure.Summary>

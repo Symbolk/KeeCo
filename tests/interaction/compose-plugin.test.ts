@@ -6,7 +6,7 @@ import { newEntityId } from '@keeco/ids';
 import type { RunRecord, RunStore, ExecutionBinding } from '@keeco/agent-runtime';
 import { InMemoryInteractionStore } from '@keeco/interaction-runtime';
 import { BrowserHumanPort, ProviderRegistry } from '@keeco/browser-use';
-import { defineBrowserUsePlugin, businessWebTools } from '@keeco/plugins/builtin/browser';
+import { defineBrowserUsePlugin } from '@keeco/plugins/builtin/browser';
 import {
   ActiveBrowserResources,
   createArtifactOwnedAttachmentPort,
@@ -103,104 +103,6 @@ describe.skipIf(!chromiumReady)('WP07 slice A: production composition over a rea
   afterAll(async () => {
     await rmLaunchRoot(launchRoot);
     await site.close();
-  });
-
-  it('executes and verifies a reusable contract against an isolated real page', async () => {
-    const ledger = ledgerWithRun();
-    const store = new InMemoryInteractionStore();
-    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
-    const plugin = await defineBrowserUsePlugin(
-      {
-        store,
-        authoritySource: createLedgerAuthoritySource({ runStore: ledger.store, directory }),
-        launchRoot,
-        attachments: createArtifactOwnedAttachmentPort({ artifacts, identity: directory }),
-        devServices: [siteDevService(site.baseUrl)],
-        node: { nodeId: newEntityId(), authorityDomain: 'business-test' },
-        launch: { headless: true, closeTimeoutMs: 5000 },
-        leaseTtlMs: 60000
-      },
-      new ProviderRegistry()
-    );
-    const calls: string[] = [];
-    let revoked = false;
-    const invocationIds = new Map<string, string>();
-    const invoke = createBrowserToolInvoker({
-      invoke: plugin.invoke,
-      activeResources: new ActiveBrowserResources(),
-      directory,
-      permissions: {
-        assertCall: async (_run, id) => {
-          calls.push(id);
-          if (revoked) throw new Error('revoked');
-          return {
-            capability: id,
-            title: id,
-            executorKey: 'isolated-browser-test',
-            scope: { kind: 'resources', contextIds: [ACCOUNT] },
-            scopeLabel: 'isolated test',
-            canRemember: false
-          };
-        }
-      },
-      invocationIdFor: async ({ callId }) => {
-        if (!invocationIds.has(callId)) invocationIds.set(callId, newEntityId());
-        return invocationIds.get(callId)!;
-      }
-    });
-    try {
-      expect(await invoke('browser.open', { url: `${site.baseUrl}/` }, ledger.run)).toMatchObject({
-        opened: true
-      });
-      const tool = businessWebTools(invoke).find((tool) => tool.id === 'business_web_step')!;
-      const contract = {
-        schema: 'keeco.business-web/v1',
-        name: '填写姓名',
-        goal: '设置姓名并核验字段',
-        entryUrl: `${site.baseUrl}/`,
-        parameters: [{ name: 'name', description: '姓名' }],
-        steps: [
-          {
-            kind: 'fill',
-            key: 'name',
-            title: '填写姓名',
-            target: { role: 'textbox', name: '姓名' },
-            value: { source: 'parameter', name: 'name' },
-            after: [
-              {
-                target: { role: 'textbox', name: '姓名' },
-                value: { source: 'parameter', name: 'name' }
-              }
-            ]
-          }
-        ]
-      };
-      for (const name of ['张三', '李四']) {
-        const result = await tool.run(
-          { contract, inputs: { name }, step: 'name' },
-          ledger.run,
-          undefined,
-          { callId: `fill-${name}` }
-        );
-        expect(result).toMatchObject({ status: 'verified', receipt: { execution: 'completed' } });
-      }
-      expect(calls).toContain('browser.act');
-      revoked = true;
-      expect(
-        await tool.run(
-          { contract, inputs: { name: '未授权' }, step: 'name' },
-          ledger.run,
-          undefined,
-          { callId: 'revoked' }
-        )
-      ).toMatchObject({ status: 'blocked', retryAction: false });
-      const operations = await store.listOperations({
-        resourceId: String((await store.listResourcesByTenant(ledger.run.tenantId))[0]!.id)
-      });
-      expect(operations.filter((operation) => operation.kind === 'action')).toHaveLength(2);
-    } finally {
-      await plugin.close();
-    }
   });
 
   it('drives browser.* through the plugin + adapters: open → observe → revocation → close', async () => {

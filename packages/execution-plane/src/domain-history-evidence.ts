@@ -33,10 +33,15 @@ export function withDomainHistoryEvidence(
         results[index] = decisions[position]!;
       });
     }
+    // Remember this owner's decisions before another owner fills unsupported
+    // entries. A fallback grant must be revalidated by its actual owner.
+    const admitted = owned.filter(({ index }) => results[index] === true);
     const other: { entry: (typeof evidence)[number]; index: number }[] = [];
     for (let index = 0; index < evidence.length; index++) {
       const entry = evidence[index]!;
-      if (acceptsSource(entry.tool)) continue;
+      // A broad App dispatch namespace needs its package owner to classify it.
+      // Unsupported classification grants nothing and must reach the next owner.
+      if (acceptsSource(entry.tool) && results[index] !== 'unsupported') continue;
       if (['agent.result', 'session.evidence.read'].includes(entry.tool)) {
         results[index] = await authorizeSessionEvidenceCopy(
           run,
@@ -64,8 +69,7 @@ export function withDomainHistoryEvidence(
         results[index] = decisions[position]!;
       });
     }
-    const admitted = owned.filter(({ index }) => results[index] === true);
-    if (admitted.length && evidence.length > owned.length) {
+    if (admitted.length && (other.length || copies.length)) {
       const decisions = await authorizeDomain(
         run,
         admitted.map(({ entry }) => entry),

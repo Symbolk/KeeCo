@@ -156,3 +156,23 @@ it('retains funding and options after a refused wake without accepting an input 
     goalContinuation: { goalId: goal.id, wake: 1 }
   });
 });
+
+it('retains exact application pins through durable goal storage and the actual wake submission', async () => {
+  const f = await fixture();
+  const pin = {
+    installationId: newEntityId(),
+    revisionId: newEntityId(),
+    capabilityIds: [newEntityId()]
+  };
+  f.request.execution.applications = [structuredClone(pin)];
+  const goal = await f.engine.createGoal(f.scope, f.context.sessionId, f.request);
+  f.request.execution.applications[0]!.revisionId = newEntityId();
+  expect(
+    (await f.store.getGoal(f.scope, f.context.sessionId, goal.id))?.authorization?.execution
+      ?.applications
+  ).toEqual([pin]);
+  expect(await f.engine.wakeDue()).toEqual([{ goalId: goal.id, outcome: 'woken' }]);
+  expect(f.preflight).toHaveBeenCalledWith(expect.objectContaining({ applications: [pin] }));
+  const inputs = await f.admission.listInputs(f.scope, f.context.sessionId);
+  expect(f.submitRun).toHaveBeenCalledWith(expect.objectContaining({ inputId: inputs[1]?.id }));
+});

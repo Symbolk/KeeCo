@@ -76,10 +76,13 @@ export interface NetworkRequest {
   body?: string;
   /** Providers/SIEM refuse redirects, so no credential or event follows a different origin. */
   redirects?: boolean;
+  /** Trusted caller handles each redirect separately (e.g. per-hop robots checks). */
+  manualRedirects?: boolean;
   /** Trusted per-operation accounting accumulator; updated at actual send/read boundaries. */
   observation?: NetworkObservation;
 }
 export interface NetworkResponse {
+  location?: string | null;
   statusCode: number;
   contentType: string;
   body: Buffer;
@@ -194,7 +197,7 @@ export class SafeWebTransport {
       await validateCurrent();
       checks.push(validateCurrent);
       const result = await this.one(input, url, addresses[0], proxyUrl);
-      if (result.location !== null) {
+      if (result.location !== null && !input.manualRedirects) {
         if (!input.redirects || hop === 5)
           throw new WebSearchError('policy_denied', 'redirect_blocked');
         try {
@@ -205,6 +208,7 @@ export class SafeWebTransport {
         continue;
       }
       return {
+        ...(input.manualRedirects ? { location: result.location } : {}),
         statusCode: result.statusCode,
         contentType: result.contentType,
         body: result.body,

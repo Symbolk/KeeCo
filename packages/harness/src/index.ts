@@ -27,6 +27,7 @@ export {
   sealModelDispatchInput,
   validModelDispatchInput,
   sameModelDispatchInput,
+  currentNativeModelRequest,
   nativeModelBoundary,
   validNativeModelEntry,
   validNativeInputContinuation,

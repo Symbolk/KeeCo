@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import {
   AGENT_IDS,
   bindingOf,
@@ -14,6 +15,50 @@ import {
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: inheritance cross-checks (round-4 defect 4)', () => {
+  it('accepts fresh verification of the same local owner without widening owner, device or channel', async () => {
+    const fixture = makeAuthority();
+    const proof = {
+      kind: 'local-owner' as const,
+      ownerId: newEntityId(),
+      deviceId: newEntityId(),
+      proof: {
+        kind: 'loopback' as const,
+        channel: 'trusted-host' as const,
+        verifiedAt: '2026-11-12T00:00:00Z'
+      }
+    };
+    const principal = {
+      ...PRINCIPAL,
+      source: 'trusted-local' as const,
+      localOwnerAuthentication: proof
+    };
+    const sealed = bindingOf(await submit(fixture, { principal }));
+    const fresh = {
+      ...principal,
+      localOwnerAuthentication: {
+        ...proof,
+        proof: { ...proof.proof, verifiedAt: '2026-11-12T01:00:00Z' }
+      }
+    };
+    const continued = bindingOf(await submit(fixture, { existing: sealed, principal: fresh }));
+    expect(continued.principal).toEqual(fresh);
+    expect(continued.tools).toEqual(sealed.tools);
+    expect(continued.model).toEqual(sealed.model);
+    for (const changed of [
+      { ...proof, ownerId: newEntityId() },
+      { ...proof, deviceId: newEntityId() },
+      { ...proof, proof: { ...proof.proof, channel: 'loopback' as const } }
+    ]) {
+      expect(
+        refusalOf(
+          await submit(fixture, {
+            existing: sealed,
+            principal: { ...principal, localOwnerAuthentication: changed }
+          })
+        ).reason
+      ).toBe('principal_missing');
+    }
+  });
   it('reseals answer continuation provenance without changing its resource pins', async () => {
     const fixture = makeAuthority();
     const sealed = bindingOf(await submit(fixture));

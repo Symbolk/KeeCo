@@ -51,7 +51,7 @@
 .keeco-appearance-row-panel .keeco-settings-row-heading > label {
   color: var(--keeco-appearance-text);
   font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-medium);
+  font-weight: var(--keeco-weight-regular);
   line-height: 1.4;
 }
 
@@ -76,7 +76,7 @@
 
 .keeco-appearance-theme-card strong {
   font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-strong);
+  font-weight: var(--keeco-weight-regular);
 }
 
 .keeco-appearance-theme-tone {

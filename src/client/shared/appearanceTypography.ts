@@ -82,12 +82,18 @@ export function resolveAppearanceFontSizePx(
   return appearanceFontSizePxMap[level] ?? appearanceFontSizePxMap[defaultAppearanceFontSizeLevel];
 }
 
+/** UI chrome has three sizes. Reading content keeps its own comfortable rhythm. */
+export function createInterfaceTypeScale(body: number) {
+  return { body, caption: Math.max(12, body - 2), title: body + 6 };
+}
+
 export function createTypographyCssVars(
   fontId: AppearanceFontId = defaultAppearanceFontId,
   level: AppearanceFontSizeLevel = defaultAppearanceFontSizeLevel
 ): CSSProperties {
   const fontSizePx = resolveAppearanceFontSizePx(level);
   const fontFamily = resolveAppearanceFontStack(fontId);
+  const type = createInterfaceTypeScale(fontSizePx);
   return {
     '--keeco-font-family': fontFamily,
     '--keeco-font-size': `${fontSizePx}px`,
@@ -96,17 +102,17 @@ export function createTypographyCssVars(
     '--keeco-leading-content': `${fontSizePx + 12}px`,
     '--keeco-font-control': `${fontSizePx}px`,
     '--keeco-leading-control': `${fontSizePx + 6}px`,
-    '--keeco-font-process': `${Math.max(12, fontSizePx - 1)}px`,
+    '--keeco-font-process': `${type.caption}px`,
     '--keeco-leading-process': `${fontSizePx + 10}px`,
-    '--keeco-font-caption': `${Math.max(12, fontSizePx - 2)}px`,
+    '--keeco-font-caption': `${type.caption}px`,
     '--keeco-leading-caption': `${Math.max(18, fontSizePx + 4)}px`,
-    '--keeco-font-label': `${Math.max(12, fontSizePx - 1)}px`,
-    '--keeco-leading-label': `${fontSizePx + 6}px`,
+    '--keeco-font-label': `${type.body}px`,
+    '--keeco-leading-label': `${fontSizePx + 8}px`,
     '--keeco-font-body': `${fontSizePx}px`,
     '--keeco-leading-body': `${fontSizePx + 8}px`,
-    '--keeco-font-section': `${fontSizePx + 2}px`,
-    '--keeco-leading-section': `${fontSizePx + 10}px`,
-    '--keeco-font-title': `${fontSizePx + 6}px`,
+    '--keeco-font-section': `${type.body}px`,
+    '--keeco-leading-section': `${fontSizePx + 8}px`,
+    '--keeco-font-title': `${type.title}px`,
     '--keeco-leading-title': `${fontSizePx + 14}px`,
     '--keeco-font-display': `${fontSizePx + 10}px`,
     '--keeco-leading-display': `${fontSizePx + 18}px`,

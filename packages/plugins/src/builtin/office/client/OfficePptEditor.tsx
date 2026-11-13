@@ -67,7 +67,7 @@ interface Props {
   label: string;
   onSelection: (target: Partial<OfficeSelection>) => void;
   focusedElementId?: string;
-  focusRequest?: { id: string; selection: OfficeSelection };
+  focusRequest?: { id: string; selection: OfficeSelection; preview?: boolean };
   annotations?: OfficeModificationAnnotation[];
   selectionForElement: (element?: OfficeElement) => OfficeSelection | undefined;
   onReferenceSelection?: (
@@ -408,7 +408,7 @@ export function OfficePptEditor({
     setSelectedIds(target.elementId ? [target.elementId] : []);
     selectionAnchor.current = target.elementId ?? '';
     const ranged = target.elementId && (target.endCharacter ?? 0) > 0;
-    if (ranged) {
+    if (ranged && !focusRequest?.preview) {
       const item = slide.elements.find((item) => item.elementId === target.elementId)!;
       const chars = [...item.text];
       const start = target.startCharacter ?? 0,
@@ -446,7 +446,7 @@ export function OfficePptEditor({
       : frame.current;
     if (!node) return;
     node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    node.focus({ preventScroll: true });
+    if (!focusRequest?.preview) node.focus({ preventScroll: true });
     focusedRequest.current = focusRequest?.id;
   }, [active, focusRequest?.id, slide.slideId, svg, editing]);
   useEffect(() => {
@@ -1134,6 +1134,7 @@ export function OfficePptEditor({
       >
         <div
           className="office-ppt-board"
+          data-office-slide={slide.slideId}
           style={{
             width: width || '100%',
             height: height || 'auto',

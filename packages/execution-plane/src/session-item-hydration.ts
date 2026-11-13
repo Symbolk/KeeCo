@@ -1,6 +1,7 @@
 import type { GenuiStore } from '@keeco/plugins/builtin/interactions';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
+import { withSessionProcess } from '@keeco/session/process-projection';
 import {
   readLegacySessionModelMessage,
   readSessionAssistantMessage,
@@ -125,8 +126,12 @@ export async function hydrateSessionItems(
     }
     if (item.kind === 'agent_message' && typeof payload['runId'] === 'string') {
       if (!run) return item;
-      // External presentation has its own durable owner and is not a model-call receipt.
-      if (payload['lastEventType'] === 'external.message.updated') return item;
+      // These presentations have their own durable owner, not a model-call receipt.
+      if (
+        payload['lastEventType'] === 'external.message.updated' ||
+        payload['lastEventType'] === 'application.delivery'
+      )
+        return item;
       if (typeof payload['callId'] === 'string') {
         const callId = payload['callId'];
         const exactItem = item.itemId === sessionModelMessageItemId(run.id, callId);
@@ -206,7 +211,7 @@ export async function hydrateSessionItems(
     Array.from({ length: Math.min(2, items.length) }, async () => {
       while (next < items.length) {
         const index = next++;
-        result[index] = await hydrate(items[index]!);
+        result[index] = withSessionProcess(await hydrate(items[index]!));
       }
     })
   );

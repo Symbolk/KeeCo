@@ -1,0 +1,203 @@
+# yaml-language-server: $schema=../../../contracts/schemas/app.schema.json
+schemaVersion: 1
+key: keeco.whiteboard
+version: 1.0.0
+kind: builtin
+meta:
+  name: 白板
+  summary: 整理想法，协作绘制并导出白板。
+  tags: []
+  categories:
+    - creation
+  publisher:
+    name: KeeCo
+components:
+  - key: main
+    driver: host
+    service: keeco.whiteboard
+capabilities:
+  - key: list
+    title: 查看白板
+    description: 白板：查看白板（list）
+    implementation:
+      component: main
+      export: list
+    permissionKeys:
+      - whiteboard.read
+    kind: resource
+  - key: read
+    title: 查看白板
+    description: 白板：查看白板（read）
+    implementation:
+      component: main
+      export: read
+    permissionKeys:
+      - whiteboard.read
+    kind: resource
+  - key: scopes
+    title: 查看白板
+    description: 白板：查看白板（scopes）
+    implementation:
+      component: main
+      export: scopes
+    permissionKeys:
+      - whiteboard.read
+    kind: resource
+  - key: create
+    title: 创建白板
+    description: 白板：创建白板（create）
+    implementation:
+      component: main
+      export: create
+    permissionKeys:
+      - whiteboard.create
+    kind: action
+  - key: import
+    title: 创建白板
+    description: 白板：创建白板（import）
+    implementation:
+      component: main
+      export: import
+    permissionKeys:
+      - whiteboard.create
+    kind: action
+  - key: apply
+    title: 编辑白板
+    description: 白板：编辑白板（apply）
+    implementation:
+      component: main
+      export: apply
+    permissionKeys:
+      - whiteboard.edit
+    kind: action
+  - key: revert
+    title: 编辑白板
+    description: 白板：编辑白板（revert）
+    implementation:
+      component: main
+      export: revert
+    permissionKeys:
+      - whiteboard.edit
+    kind: action
+  - key: rename
+    title: 编辑白板
+    description: 白板：编辑白板（rename）
+    implementation:
+      component: main
+      export: rename
+    permissionKeys:
+      - whiteboard.edit
+    kind: action
+  - key: scope
+    title: 编辑白板
+    description: 白板：编辑白板（scope）
+    implementation:
+      component: main
+      export: scope
+    permissionKeys:
+      - whiteboard.edit
+    kind: action
+  - key: note
+    title: 管理白板批注
+    description: 白板：管理白板批注（note）
+    implementation:
+      component: main
+      export: note
+    permissionKeys:
+      - whiteboard.notes
+    kind: action
+  - key: editNote
+    title: 管理白板批注
+    description: 白板：管理白板批注（editNote）
+    implementation:
+      component: main
+      export: editNote
+    permissionKeys:
+      - whiteboard.notes
+    kind: action
+  - key: export
+    title: 导出白板
+    description: 白板：导出白板（export）
+    implementation:
+      component: main
+      export: export
+    permissionKeys:
+      - whiteboard.export
+    kind: action
+  - key: share
+    title: 分享白板
+    description: 白板：分享白板（share）
+    implementation:
+      component: main
+      export: share
+    permissionKeys:
+      - whiteboard.share
+    kind: action
+entrypoints:
+  - key: open
+    title: 打开
+    action: open
+    view:
+      component: main
+      export: view
+  - key: session
+    title: 在会话中使用
+    action: use-in-session
+    capabilityKeys:
+      - list
+      - read
+      - scopes
+      - create
+      - import
+      - apply
+      - revert
+      - rename
+      - scope
+      - note
+      - editNote
+      - export
+      - share
+  - key: settings
+    title: 设置
+    action: configure
+    target:
+      kind: application
+requirements:
+  hosts:
+    - desktop
+  connections: []
+  configurationSchema:
+    type: object
+    additionalProperties: false
+permissions:
+  - key: whiteboard.read
+    operation: whiteboard.read
+    resourceType: whiteboard
+    required: false
+    reason: 查看白板所需的资源访问权限
+  - key: whiteboard.create
+    operation: whiteboard.create
+    resourceType: whiteboard
+    required: false
+    reason: 创建白板所需的资源访问权限
+  - key: whiteboard.edit
+    operation: whiteboard.edit
+    resourceType: whiteboard
+    required: false
+    reason: 编辑白板所需的资源访问权限
+  - key: whiteboard.notes
+    operation: whiteboard.notes
+    resourceType: whiteboard
+    required: false
+    reason: 管理白板批注所需的资源访问权限
+  - key: whiteboard.export
+    operation: whiteboard.export
+    resourceType: whiteboard
+    required: false
+    reason: 导出白板所需的资源访问权限
+  - key: whiteboard.share
+    operation: whiteboard.share
+    resourceType: whiteboard
+    required: false
+    reason: 分享白板所需的资源访问权限
+dependencies: []

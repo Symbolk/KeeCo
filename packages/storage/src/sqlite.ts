@@ -34,6 +34,27 @@ export interface SqliteResult {
   changes: number;
 }
 
+/** Worker messages use structured clone. Count BLOBs and string parameters as
+ * their payload bytes, without JSON-expanding binary arrays or re-escaping an
+ * already serialized model intent. Metadata and all guards still share the cap. */
+function requestBytes(statements: readonly SqliteStatement[]): number {
+  let payloadBytes = 0;
+  const metadata = statements.map((statement) => ({
+    ...statement,
+    ...(statement.params
+      ? {
+          params: statement.params.map((value) => {
+            if (value instanceof Uint8Array) payloadBytes += value.byteLength;
+            else if (typeof value === 'string') payloadBytes += Buffer.byteLength(value);
+            else return value;
+            return null;
+          })
+        }
+      : {})
+  }));
+  return payloadBytes + Buffer.byteLength(JSON.stringify(metadata));
+}
+
 function compactCommitGuards(guards: readonly SqliteStatement[]): SqliteStatement[] {
   const seen = new Set<string>();
   const result: SqliteStatement[] = [];
@@ -380,12 +401,22 @@ export class SqliteDatabase {
     if (this.closed || (this.closing && !close))
       return Promise.reject(new SqliteOwnerError('sqlite_owner_closed'));
     if (this.pending.size >= 128) return Promise.reject(new SqliteOwnerError('sqlite_queue_full'));
+    const bytes = statements.length <= 1000 ? requestBytes(statements) : 0;
     if (
       statements.length > 1000 ||
       (lifecycleFences?.length ?? 0) > 1000 ||
-      Buffer.byteLength(JSON.stringify(statements)) > 2 * 1024 * 1024
+      bytes > 2 * 1024 * 1024
     )
-      return Promise.reject(new SqliteOwnerError('sqlite_request_limit'));
+      return Promise.reject(
+        new SqliteOwnerError('sqlite_request_limit', undefined, {
+          cause: {
+            statements: statements.length,
+            guards: guards.length,
+            lifecycleFences: lifecycleFences?.length ?? 0,
+            bytes
+          }
+        })
+      );
     if (this.writeReservationBytes > 0 && (transaction || backupPath)) {
       // statfs failures propagate: a missing volume is never admission.
       const stats = await statfs(dirname(this.path));

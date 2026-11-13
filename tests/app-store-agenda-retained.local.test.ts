@@ -152,7 +152,7 @@ it('retains actual preexisting owner content after first preparation fails, then
     expect(await inventory()).toEqual(before);
     expect(await audit()).toEqual(beforeAudit);
     expect(() => host!.runtime.context.meetingAgenda.snapshot(owner.ownerId)).toThrow();
-    const policyPath = `/api/v1/app-store/items/${installed.itemId}/permissions`;
+    const policyPath = `/api/v1/applications/${installed.itemId}/permissions`;
     let read = (await get(policyPath))
       .json()
       .capabilities.find((item: { id: string }) => item.id === 'agenda.events.read');
@@ -182,7 +182,7 @@ it('retains actual preexisting owner content after first preparation fails, then
     ).toBe(200);
     await host.runtime.context.sqliteDatabase.query('DROP TRIGGER isolated_prepare_failure');
     expect(
-      (await post(`/api/v1/app-store/items/${installed.itemId}/permissions/recover`, {})).statusCode
+      (await post(`/api/v1/applications/${installed.itemId}/permissions/recover`, {})).statusCode
     ).toBe(200);
     await expect.poll(async () => (await inventory()).rows[0]!.phase).toBe('managed');
     expect((await get('/api/v1/meeting-agenda')).json().events[0].id).toBe(event.id);

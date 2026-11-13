@@ -22,7 +22,7 @@ export function applicationMenu(options: {
   show: () => void;
   quit: () => void;
   checkUpdate: () => void;
-  browserAccess: (action: 'authorize' | 'revoke') => void;
+  openBrowser: () => void;
 }): MenuItemConstructorOptions[] {
   const mac = options.platform === 'darwin';
   const destination = (
@@ -49,14 +49,9 @@ export function applicationMenu(options: {
         { id: 'check-update', label: '检查更新…', click: options.checkUpdate },
         { type: 'separator' },
         {
-          id: 'browser-authorize',
-          label: '授权并在浏览器打开',
-          click: () => options.browserAccess('authorize')
-        },
-        {
-          id: 'browser-revoke',
-          label: '撤销所有浏览器访问',
-          click: () => options.browserAccess('revoke')
+          id: 'browser-open',
+          label: '在浏览器打开',
+          click: () => options.openBrowser()
         },
         { type: 'separator' },
         destination('设置…', '/settings?section=appearance', 'CmdOrCtrl+,'),

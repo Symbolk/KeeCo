@@ -151,7 +151,13 @@ it.each([
       const native = [...natives][0]!;
       const permissions = [...authorities][0]!;
       await expect
-        .poll(async () => !!(await host!.runtime.context.appStore.documentsHost?.admitted()))
+        .poll(
+          async () =>
+            !!(await host!.runtime.context.appStore.applications.admitted(
+              { kind: 'local-owner', id: (await host!.owners.current())!.ownerId },
+              'keeco.documents'
+            ))
+        )
         .toBe(true);
       const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
       const owner = boot.owner;
@@ -161,7 +167,7 @@ it.each([
         cookie: `isolated_office_selected_native=${boot.token}`
       };
       const catalog = await host.app.inject({
-        url: '/api/v1/app-store/items?category=builtin-app',
+        url: '/api/v1/applications',
         headers
       });
       expect(catalog.statusCode).toBe(200);
@@ -172,11 +178,11 @@ it.each([
         const row = catalog
           .json()
           .find(
-            (entry: { item: { name: string } }) =>
-              entry.item.name === (capability === 'files.read' ? '文件' : '文档')
+            (entry: { app: { key: string } }) =>
+              entry.app.key === (capability === 'files.read' ? 'keeco.files' : 'keeco.documents')
           );
         expect(row).toBeTruthy();
-        const endpoint = `/api/v1/app-store/items/${row.item.id}/permissions`;
+        const endpoint = `/api/v1/applications/${row.app.id}/permissions`;
         const response = await host!.app.inject({ url: endpoint, headers });
         expect(response.statusCode, response.body).toBe(200);
         const setting = response
@@ -1168,7 +1174,7 @@ it.each([
       await next.finish();
     } finally {
       await host?.close();
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   },
   30_000

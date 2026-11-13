@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { SessionComposerContribution } from './composer';
 import type { SessionWorkspaceContribution } from './workspace';
+import type { ConversationDefinition } from '@keeco/session/conversation';
 
 export interface SessionUIAction {
   key: string;
@@ -23,6 +24,8 @@ export interface SessionUIContribution {
   key: string;
   actions?: readonly SessionUIAction[];
   timelineEntries?: readonly SessionTimelineEntry[];
+  /** Registered only while this trusted session binding is mounted. */
+  processDefinitions?: readonly ConversationDefinition[];
   /** Existing authoritative run IDs; affects presentation only. */
   backgroundRunIds?: readonly string[];
   composer?: SessionComposerContribution;
@@ -36,7 +39,12 @@ export function composeSessionUI(contributions: readonly SessionUIContribution[]
   // Ambiguous owners must not supply controls for another binding.
   const current = contributions.filter((entry) => counts.get(entry.key) === 1);
   const scopedKey = (owner: string, key: string) => `plugin:${JSON.stringify([owner, key])}`;
+  const definitions = current.flatMap((entry) => entry.processDefinitions ?? []);
   return {
+    // Ambiguous ownership falls back to the durable generic checkpoint.
+    processDefinitions: definitions.filter(
+      (definition) => definitions.filter((other) => other.kind === definition.kind).length === 1
+    ),
     actions: current.flatMap((entry) =>
       (entry.actions ?? [])
         .filter(

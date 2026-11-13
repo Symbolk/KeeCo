@@ -2,16 +2,15 @@ import { isModelOrigin, type ModelOrigin } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
-import { ProductStatus } from '@keeco/components/basic/ProductStatus';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
 import { useEffect, useState, type JSX } from 'react';
-import { officeDocumentName, record } from './callPresentation';
+import { officeDocumentName, presentCall, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { describeToolDraft, type ToolDraftView } from './toolDraft';
 import type { SessionItemView } from './types';
-import { toolIcon } from './tool-presentation/ToolSummaryRow';
+import { toolIcon } from './tool-presentation/toolIcon';
 
 function draftView(
   state: SessionViewState,
@@ -191,7 +190,23 @@ export function TurnLiveStatus({
       <span className="sess-live-dot" aria-hidden />
       <span role="status" className="sess-live-text">
         <span className="sess-live-label">
-          <ProductStatus domain="task" value={status} />
+          {interfaceCopy(
+            live.kind === 'thinking'
+              ? '正在思考'
+              : live.kind === 'reply'
+                ? '正在回复'
+                : live.kind === 'draft'
+                  ? '正在准备操作'
+                  : live.kind === 'approval'
+                    ? '等待你确认操作'
+                    : live.kind === 'question'
+                      ? '等待你回答'
+                      : live.kind === 'decision'
+                        ? status === 'waiting'
+                          ? '等待你决定下一步'
+                          : '正在继续执行'
+                        : presentCall(live.item.payload).label
+          )}
         </span>
       </span>
       {status !== 'waiting' && (

@@ -800,6 +800,81 @@ describe('SessionModelMessages (neutral ledger port)', () => {
 describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
   const call = officeCall();
 
+  it.each(['session.office', 'office.create'])(
+    'projects %s committed receipts and refuses missing or tampered execution pins',
+    async (capability) => {
+      const seal = binding([{ ...nativeOfficeTool(), capability }]);
+      const intent = {
+        executionPin: { capability },
+        schemaDigest: 'sha256:' + hex('a'),
+        arguments: capability === 'session.office' ? { operation: 'create' } : {}
+      };
+      const native = {
+        id: 'native:run-1:call-1',
+        run_id: 'run-1',
+        binding: JSON.stringify(seal),
+        intent: JSON.stringify(intent),
+        source_input_seq: 3,
+        answering_input_seq: null,
+        receipt: JSON.stringify({
+          outcome: 'succeeded',
+          result: { value: { documentId: 'doc-1', version: 2, digest: hex('b') } }
+        })
+      };
+      let row = native;
+      const source = new SqliteOfficeCallEvidenceSource({
+        query: async (sql) => ({
+          rows: sql.includes('sqlite_master')
+            ? [
+                'agent_runs',
+                'agent_calls',
+                'agent_call_correlations',
+                'session_resource_links'
+              ].map((name) => ({ name }))
+            : sql.includes('FROM agent_call_correlations')
+              ? [row]
+              : []
+        })
+      });
+      const { calls, resources } = linkRecorder();
+      const artifacts = new SessionArtifacts(resources, authorize(), source);
+      await artifacts.reconcile({ tenantId: TENANT }, SESSION);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.input.sourceRef).toBe('call:native:run-1:call-1');
+      for (const invalid of [
+        { ...native, intent: JSON.stringify({ ...intent, executionPin: undefined }) },
+        { ...native, intent: JSON.stringify({ ...intent, notDispatched: true }) },
+        {
+          ...native,
+          receipt: JSON.stringify({
+            outcome: 'succeeded',
+            result: { isError: true, value: { documentId: 'doc-1', version: 2, digest: hex('b') } }
+          })
+        },
+        { ...native, binding: JSON.stringify({ ...seal, closureDigest: 'tampered' }) },
+        {
+          ...native,
+          receipt: JSON.stringify({
+            outcome: 'failed',
+            result: { value: { documentId: 'doc-1', version: 2, digest: hex('b') } }
+          })
+        }
+      ]) {
+        row = invalid;
+        await artifacts.reconcile({ tenantId: TENANT }, SESSION);
+        expect(calls).toHaveLength(1);
+        const page = await source.listSucceededCalls({ tenantId: TENANT }, SESSION, {
+          afterId: '',
+          limit: 100,
+          capabilityIds: [capability],
+          operations: ['create']
+        });
+        expect(page[0]?.id).toBe(native.id);
+        expect(page[0]?.capabilityVersion).toBeNull();
+      }
+    }
+  );
+
   it('returns no evidence before either owner has created its tables', async () => {
     const queries: string[] = [];
     const sqlite: EvidenceSqlite = {

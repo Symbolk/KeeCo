@@ -8,6 +8,7 @@ import {
 } from '@keeco/plugins/composition/device-application';
 import {
   SqliteApplicationPermissionDeclarations,
+  type ApplicationInstallationPredicates,
   type CapabilityPermissions
 } from '@keeco/execution-plane/harness-portable';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
@@ -227,7 +228,30 @@ export async function openTrustedDeviceApplication(input: {
     const scope = await current(capability);
     return run.input.principal?.localOwnerAuthentication?.ownerId === scope.ownerId ? scope : null;
   };
-  const refreshPolicies = input.applications?.register('computer', resolveScope, () => policies);
+  const predicates: ApplicationInstallationPredicates = async (capability, expected) => {
+    const live = await current(capability);
+    if (Object.entries(expected).some(([key, value]) => live[key as keyof typeof live] !== value))
+      throw new Error('application_installation_stale');
+    const owner = { kind: 'local-owner' as const, id: expected.ownerId };
+    const record = await installations.get(owner, expected.installationId);
+    if (!record?.target || record.controlRevision !== expected.controlRevision)
+      throw new Error('application_installation_stale');
+    return installations.useCommitGuards(
+      record,
+      {
+        owner,
+        target: record.target,
+        supported: [{ itemId: record.itemId, versionId: expected.versionId }]
+      },
+      expected.revisionId
+    );
+  };
+  const refreshPolicies = input.applications?.register(
+    'computer',
+    resolveScope,
+    () => policies,
+    predicates
+  );
   const declarations =
     input.applications?.declarations ??
     (await SqliteApplicationPermissionDeclarations.open(
@@ -236,7 +260,10 @@ export async function openTrustedDeviceApplication(input: {
       resolveScope,
       policies
     ));
-  if (!input.applications) input.permissions.attachApplications(declarations);
+  if (!input.applications) {
+    declarations.bindInstallationPredicates(predicates);
+    input.permissions.attachApplications(declarations);
+  }
   const admitted = async (capability?: string) => {
     const result = await current(capability);
     refreshPolicies?.();

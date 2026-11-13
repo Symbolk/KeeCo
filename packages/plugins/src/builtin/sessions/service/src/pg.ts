@@ -1,3 +1,10 @@
+import { prepareConversationEvent } from './conversation-events.js';
+import {
+  ProcessAppendGuard,
+  prepareProcessEvent,
+  assertProcessReplay,
+  staleProcessCheckpoint
+} from './process-event-integrity.js';
 import { commitSessionTransaction } from './commit-policy-pg.js';
 import { attentionSql, attentionSessionsSql } from './attention.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
@@ -1438,6 +1445,9 @@ export class PgSessionStore
     sessionId: string,
     events: readonly AppendEventInput[]
   ): Promise<AppendedEvent[]> {
+    events = events
+      .map(prepareProcessEvent)
+      .map((event) => prepareConversationEvent(event, sessionId));
     if (events.length === 0) return [];
     // Read-model refreshes re-append the same facts many times. Replays must
     // not queue behind the session row lock that submit and dispatch share.
@@ -1462,7 +1472,11 @@ export class PgSessionStore
         stored.get(`${event.source.kind}\u0000${event.source.eventId}`)
       );
       if (replayed.every((row) => row !== undefined))
-        return replayed.map((row) => mapEventRow(row!));
+        return replayed.map((row, index) => {
+          const replay = mapEventRow(row!);
+          assertProcessReplay(replay, events[index]!);
+          return replay;
+        });
     }
     const client = await this.pool.connect();
     try {
@@ -1476,6 +1490,7 @@ export class PgSessionStore
       }
       let nextSeq = num(requiredRow(locked.rows[0]).next_event_seq);
       const appended: AppendedEvent[] = [];
+      const processGuard = new ProcessAppendGuard();
       for (const event of events) {
         const existing = await client.query<EventRow>(
           `SELECT * FROM session_events
@@ -1484,9 +1499,21 @@ export class PgSessionStore
         );
         if ((existing.rowCount ?? 0) === 1) {
           // Repeated delivery replays the stored fact (idempotent projection).
-          appended.push(mapEventRow(requiredRow(existing.rows[0])));
+          const replay = mapEventRow(requiredRow(existing.rows[0]));
+          assertProcessReplay(replay, event);
+          appended.push(replay);
           continue;
         }
+        await processGuard.accept(event, async (itemId, version) => {
+          const result = await client.query<EventRow>(
+            `SELECT * FROM session_events WHERE session_id=$1 AND item_id=$2
+             AND type='process.updated' AND jsonb_typeof(payload->'processSource')='object'
+             ${version ? "AND payload->'processSource'->'generation'=to_jsonb($3::bigint) AND payload->'processSource'->'revision'=to_jsonb($4::bigint)" : ''}
+             ORDER BY seq ASC LIMIT 1`,
+            [sessionId, itemId, ...(version ? [version.generation, version.revision] : [])]
+          );
+          return result.rows[0] ? mapEventRow(result.rows[0]) : null;
+        });
         const seq = nextSeq++;
         await client.query(
           `INSERT INTO session_events (session_id, seq, event_id, schema_version,
@@ -1548,6 +1575,21 @@ export class PgSessionStore
     return { events, lastSeq: events.at(-1)?.seq ?? options.afterSeq ?? -1 };
   }
 
+  async listItemEvents(
+    scope: SessionTenantScope,
+    sessionId: string,
+    itemIds: readonly string[],
+    throughSeq: number
+  ): Promise<SessionEventRow[]> {
+    await this.eventHead(scope, sessionId);
+    if (!itemIds.length) return [];
+    const rows = await this.pool.query<EventRow>(
+      'SELECT * FROM session_events WHERE session_id=$1 AND item_id=ANY($2::text[]) AND seq<=$3 ORDER BY seq',
+      [sessionId, itemIds, throughSeq]
+    );
+    return rows.rows.map(mapEventRow);
+  }
+
   async eventHead(scope: SessionTenantScope, sessionId: string): Promise<number> {
     const result = await this.pool.query<{ next_event_seq: string | number }>(
       `SELECT next_event_seq FROM sessions WHERE id = $1 AND tenant_id = $2`,
@@ -1578,7 +1620,8 @@ export class PgSessionStore
         const row = requiredRow(existing.rows[0]);
         if (
           fold.throughSeq <= num(row.through_seq) ||
-          staleExternalSnapshot(row.payload, fold.payload)
+          staleExternalSnapshot(row.payload, fold.payload) ||
+          staleProcessCheckpoint(row.payload, fold.payload)
         ) {
           // Replay of an already-folded event: nothing changes.
           await commitSessionTransaction(this.pool, client);

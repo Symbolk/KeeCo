@@ -9,6 +9,20 @@ import type { FileEntry } from './FileEntries';
 import { fileEntryKey, projectFileTabKey } from '../../shared/pluginUI/fileNavigation';
 import type { EditorScopeContinuation } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
 import type { RepositoryReviewReference } from '@keeco/contracts';
+import { canCloseWorkspaceTab } from './workspaceTabActions';
+
+/** A mounted tab occurrence, not just a reusable resource key. */
+export interface WorkspaceTabTarget {
+  key: string;
+  instance: object;
+  scopeToken: object;
+}
+export interface WorkspaceTabOpenOptions {
+  full?: boolean;
+  replacePreviewKey?: string;
+  /** Only an explicit navigation from a chooser may consume that chooser. */
+  replaceTab?: WorkspaceTabTarget;
+}
 
 export type SessionTool = 'changes' | 'goals' | 'participants' | 'fork' | 'browser' | 'computer';
 export interface PersonalFilesView {
@@ -33,6 +47,7 @@ export type SessionTab =
       title: string;
       resourceId: string;
       resourceKind: 'browser' | 'computer';
+      url?: string;
     }
   | { key: string; kind: 'document'; title: string; file: PreviewFile }
   | { key: string; kind: 'file'; title: string; entry: FileEntry }
@@ -113,7 +128,9 @@ export function useWorkspaceTabs(
       lastActive: undefined as string | undefined,
       full: false,
       ratio: undefined as number | undefined,
+      dismissed: [] as string[],
       ...layout,
+      instances: Object.fromEntries((layout?.tabs ?? []).map((tab) => [tab.key, {}])),
       // Session visits retain their resources without expanding the right pane.
       // First-message admission continues an already visible workspace.
       ...(!restoreActive && continuation?.to !== scope
@@ -143,6 +160,24 @@ export function useWorkspaceTabs(
     );
   }
   const current = state.scope === scope ? state : initial;
+  const liveState = useRef(current);
+  liveState.current = current;
+  const captureTarget = useCallback(
+    (key: string): WorkspaceTabTarget => ({
+      key,
+      instance: liveState.current.instances[key],
+      scopeToken
+    }),
+    [scopeToken]
+  );
+  const isTargetCurrent = useCallback(
+    (target: WorkspaceTabTarget) =>
+      isCurrent() &&
+      target.scopeToken === scopeToken &&
+      Boolean(target.instance) &&
+      liveState.current.instances[target.key] === target.instance,
+    [isCurrent, scopeToken]
+  );
   useEffect(() => {
     if (persist && state.scope === scope)
       writeWorkspaceLayout(scope, {
@@ -150,21 +185,40 @@ export function useWorkspaceTabs(
         active: state.active,
         lastActive: state.lastActive,
         full: state.full,
-        ratio: state.ratio
+        ratio: state.ratio,
+        dismissed: state.dismissed
       });
   }, [persist, scope, state]);
   // Async opens/close guards belong to the mounted visit, including when returning
   // to the same session. A completed operation from an earlier visit is obsolete.
   const update = useCallback(
     (updater: (previous: typeof state) => typeof state) =>
-      setState((previous) => (previous.scopeToken === scopeToken ? updater(previous) : previous)),
+      setState((previous) => {
+        if (previous.scopeToken !== scopeToken) return previous;
+        const next = updater(previous);
+        if (next.tabs === previous.tabs) return next;
+        return {
+          ...next,
+          instances: Object.fromEntries(
+            next.tabs.map((tab) => [tab.key, previous.instances[tab.key] ?? {}])
+          )
+        };
+      }),
     [scopeToken]
   );
   const sequence = useRef(0);
   const open = useCallback(
-    (tab: SessionTab, full?: boolean, replacePreviewKey?: string) => {
+    (tab: SessionTab, options: WorkspaceTabOpenOptions = {}) => {
       update((previous) => {
         const base = previous;
+        const { full, replacePreviewKey, replaceTab } = options;
+        if (
+          replaceTab &&
+          (replaceTab.scopeToken !== base.scopeToken ||
+            !replaceTab.instance ||
+            base.instances[replaceTab.key] !== replaceTab.instance)
+        )
+          return previous;
         const matches = (item: SessionTab) => item.key === tab.key || sameDocumentTab(item, tab);
         const existing = base.tabs.filter(matches);
         const resolved = existing.find((item) => item.kind === 'document' && item.file.documentId);
@@ -175,27 +229,23 @@ export function useWorkspaceTabs(
           existing.some((item) => item.kind === 'project-file' && !item.preview)
         )
           selected = { ...selected, preview: false };
-        // A start page is a temporary chooser, never an extra document tab.
-        const startPosition = base.tabs.findIndex(
-          (item) =>
-            item.key === base.active &&
-            (item.kind === 'start' ||
-              (tab.kind === 'interaction-resource' &&
-                (item.kind === 'browser' || item.kind === 'computer')))
-        );
+        const replaced = base.tabs.find((item) => item.key === replaceTab?.key);
+        // Only the explicitly captured page may be replaced, including browser recovery.
+        const replacementKey =
+          replaced &&
+          (['start', 'browser', 'computer'].includes(replaced.kind) ||
+            (replaced.kind === 'interaction-resource' && replaced.resourceKind === 'browser'))
+            ? replaced.key
+            : undefined;
+        const remove = (item: SessionTab) =>
+          matches(item) ||
+          item.key === replacementKey ||
+          (item.key === replacePreviewKey &&
+            item.kind === 'project-file' &&
+            item.preview &&
+            !existing.length);
         const tabs = base.tabs
-          .filter(
-            (item, index) =>
-              !matches(item) &&
-              (tab.kind === 'start' || item.kind !== 'start') &&
-              !(tab.kind === 'interaction-resource' && index === startPosition) &&
-              !(
-                item.key === replacePreviewKey &&
-                item.kind === 'project-file' &&
-                item.preview &&
-                !existing.length
-              )
-          )
+          .filter((item) => !remove(item))
           .map((item) =>
             tab.kind === 'project-file' &&
             tab.preview &&
@@ -204,21 +254,18 @@ export function useWorkspaceTabs(
               ? { ...item, preview: false }
               : item
           );
-        const position = base.tabs.findIndex(matches);
+        const existingPosition = base.tabs.findIndex(matches);
+        const position = existingPosition >= 0 ? existingPosition : base.tabs.findIndex(remove);
         const insertAt =
           position >= 0
-            ? base.tabs
-                .slice(0, position)
-                .filter((item) => !matches(item) && (tab.kind === 'start' || item.kind !== 'start'))
-                .length
-            : startPosition >= 0
-              ? Math.min(startPosition, tabs.length)
-              : tabs.length;
+            ? base.tabs.slice(0, position).filter((item) => !remove(item)).length
+            : tabs.length;
         tabs.splice(insertAt, 0, selected);
         return {
           ...base,
           tabs,
           closed: base.closed.filter((item) => !matches(item.tab)),
+          dismissed: base.dismissed.filter((key) => key !== selected.key),
           active: selected.key,
           lastActive: selected.key,
           full: full ?? base.full
@@ -228,17 +275,18 @@ export function useWorkspaceTabs(
     [update]
   );
   const attach = useCallback(
-    (tab: SessionTab) => {
+    (tab: SessionTab, options?: { background?: boolean }) => {
       update((previous) => {
         if (
           previous.tabs.some((item) => item.key === tab.key) ||
-          previous.closed.some((item) => item.tab.key === tab.key)
+          previous.closed.some((item) => item.tab.key === tab.key) ||
+          previous.dismissed.includes(tab.key)
         )
           return previous;
         return {
           ...previous,
           tabs: [...previous.tabs, tab],
-          active: previous.active ?? tab.key,
+          active: options?.background ? previous.active : (previous.active ?? tab.key),
           lastActive: previous.lastActive ?? tab.key
         };
       });
@@ -258,8 +306,30 @@ export function useWorkspaceTabs(
     [update]
   );
   const openTool = useCallback(
-    (kind: SessionTool) => open({ key: kind, kind, title: sessionToolNames[kind] }),
+    (kind: SessionTool, options?: WorkspaceTabOpenOptions) => {
+      let key: string = kind;
+      if (kind === 'browser') {
+        do {
+          key = `browser:${++sequence.current}`;
+        } while (liveState.current.tabs.some((tab) => tab.key === key));
+      }
+      open({ key, kind, title: sessionToolNames[kind] }, options);
+    },
     [open]
+  );
+  const updateBrowserLocation = useCallback(
+    (key: string, url: string) => {
+      if (!/^https?:\/\//i.test(url)) return;
+      update((previous) => ({
+        ...previous,
+        tabs: previous.tabs.map((tab) =>
+          tab.key === key && tab.kind === 'interaction-resource' && tab.resourceKind === 'browser'
+            ? { ...tab, url }
+            : tab
+        )
+      }));
+    },
+    [update]
   );
   const newTab = useCallback(
     (full?: boolean) => {
@@ -293,17 +363,14 @@ export function useWorkspaceTabs(
       update((previous) => ({
         ...previous,
         lastActive: previous.active ?? previous.lastActive,
-        active: null,
-        full: false
+        active: null
       })),
     [update]
   );
   const hideIfActive = useCallback(
     (key: string) =>
       update((previous) =>
-        previous.active === key
-          ? { ...previous, lastActive: key, active: null, full: false }
-          : previous
+        previous.active === key ? { ...previous, lastActive: key, active: null } : previous
       ),
     [update]
   );
@@ -372,7 +439,7 @@ export function useWorkspaceTabs(
   const closeMany = useCallback(
     (keys: string[]) =>
       update((previous) => {
-        const closing = new Set(keys);
+        const closing = new Set(keys.filter((key) => canCloseWorkspaceTab(previous.tabs, key)));
         const index = previous.tabs.findIndex((tab) => tab.key === previous.active);
         const tabs = previous.tabs.filter((tab) => !closing.has(tab.key));
         const next =
@@ -387,19 +454,22 @@ export function useWorkspaceTabs(
         if (tabs.length === previous.tabs.length) return previous;
         const closed = [
           ...previous.closed.filter((item) => !closing.has(item.tab.key)),
-          ...removed
+          ...removed.filter(({ tab }) => tab.kind !== 'resource')
         ].slice(-30);
         return {
           ...previous,
           tabs,
           active,
           closed,
+          dismissed: [
+            ...new Set([...previous.dismissed, ...removed.map(({ tab }) => tab.key)])
+          ].slice(-200),
           lastActive:
             active ??
             (tabs.some((tab) => tab.key === previous.lastActive)
               ? previous.lastActive
               : tabs.at(-1)?.key),
-          full: active ? previous.full : false
+          full: tabs.length ? previous.full : false
         };
       }),
     [update]
@@ -420,13 +490,14 @@ export function useWorkspaceTabs(
   );
   const lastClosed = current.closed.at(-1);
   const restoreClosed = useCallback(
-    (entry: { tab: SessionTab; index: number; order: string[] }) => {
+    (entry: { tab: SessionTab; index: number; order: string[] }, replacement?: SessionTab) => {
       update((previous) => {
         if (previous.scope !== scope) return previous;
-        const existing = previous.tabs.find((tab) => sameDocumentTab(tab, entry.tab));
-        const restoredTab = existing ?? entry.tab;
+        const nextTab = replacement ?? entry.tab;
+        const existing = previous.tabs.find((tab) => sameDocumentTab(tab, nextTab));
+        const restoredTab = existing ?? nextTab;
         const tabs = previous.tabs.filter(
-          (tab) => tab.key !== entry.tab.key && tab.key !== existing?.key && tab.kind !== 'start'
+          (tab) => tab.key !== entry.tab.key && tab.key !== existing?.key
         );
         {
           const right = entry.order
@@ -448,7 +519,8 @@ export function useWorkspaceTabs(
           tabs,
           active: restoredTab.key,
           lastActive: restoredTab.key,
-          closed: previous.closed.filter((item) => item.tab.key !== entry.tab.key)
+          closed: previous.closed.filter((item) => item.tab.key !== entry.tab.key),
+          dismissed: previous.dismissed.filter((key) => key !== restoredTab.key)
         };
       });
     },
@@ -478,10 +550,13 @@ export function useWorkspaceTabs(
   return {
     ...current,
     isCurrent,
+    captureTarget,
+    isTargetCurrent,
     open,
     attach,
     pin,
     openTool,
+    updateBrowserLocation,
     resumeKey: current.active ?? current.lastActive ?? current.tabs.at(-1)?.key,
     newTab,
     hide,

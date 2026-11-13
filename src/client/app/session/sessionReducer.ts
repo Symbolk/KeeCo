@@ -1,3 +1,4 @@
+import type { SessionConversationEvent } from '@keeco/contracts';
 /**
  * 统一 Session — SessionViewStore: one pure reducer over the session facts
  * (US10; contract §12 / UX §9).
@@ -26,6 +27,7 @@ export type SessionConnectionState = 'connecting' | 'live' | 'offline' | 'revoke
 
 /** Droppable streaming buffer for one item; committed items correct it. */
 export interface SessionPreviewState {
+  processRole?: 'progress' | 'control';
   runId?: string;
   anchorItemId?: string;
   supersededEpochs?: string[];
@@ -39,6 +41,7 @@ export interface SessionPreviewState {
 
 export interface SessionViewState {
   status: 'idle' | 'loading' | 'ready' | 'error';
+  conversationEvents?: readonly SessionConversationEvent[] | undefined;
   error?: string | undefined;
   session: SessionView | null;
   /** Original cancellation facts only; no title, messages or resource metadata. */
@@ -88,14 +91,33 @@ export type SessionViewAction =
       detail: SessionDetail;
       items: SessionItemView[];
       accessRestored?: boolean;
+      conversationEvents?: readonly SessionConversationEvent[];
     }
   | { type: 'controlReceipt'; sessionId: string; controlRevision: number }
   | { type: 'eventsPage'; page: SessionEventsPageView }
   | { type: 'envelope'; envelope: SessionStreamEnvelope }
-  | { type: 'itemsLoaded'; items: SessionItemView[] }
-  | { type: 'olderItemsLoaded'; items: SessionItemView[] }
+  | {
+      type: 'itemsLoaded';
+      items: SessionItemView[];
+      conversationEvents?: readonly SessionConversationEvent[];
+    }
+  | {
+      type: 'olderItemsLoaded';
+      items: SessionItemView[];
+      conversationEvents?: readonly SessionConversationEvent[];
+    }
   | { type: 'connection'; value: SessionConnectionState }
   | { type: 'resynced' };
+
+function mergeConversationEvents(
+  previous: readonly SessionConversationEvent[] | undefined,
+  incoming: readonly SessionConversationEvent[] | undefined
+) {
+  if (incoming === undefined) return previous;
+  const events = new Map((previous ?? []).map((event) => [event.eventId, event]));
+  for (const event of incoming) if (!events.has(event.eventId)) events.set(event.eventId, event);
+  return [...events.values()].sort((a, b) => Number(a.seq) - Number(b.seq));
+}
 
 function foldItems(
   state: SessionViewState,
@@ -204,6 +226,12 @@ export function sessionViewReducer(
       return {
         ...initialSessionViewState,
         status: 'ready',
+        conversationEvents: mergeConversationEvents(
+          state.session?.id === session.id && state.policyRevision === session.policyRevision
+            ? state.conversationEvents
+            : undefined,
+          action.conversationEvents
+        ),
         session,
         control: {
           sessionId: session.id,
@@ -268,6 +296,10 @@ export function sessionViewReducer(
       return {
         ...state,
         ...folded,
+        conversationEvents: mergeConversationEvents(
+          state.conversationEvents,
+          action.conversationEvents
+        ),
         itemsBehind: state.itemsBehind,
         itemOrder: [
           ...action.items.map((item) => item.itemId).filter((id) => !state.items[id]),
@@ -277,7 +309,14 @@ export function sessionViewReducer(
     }
     case 'itemsLoaded':
       // Folds a refetched items page without disturbing session facts.
-      return { ...state, ...foldItems(state, action.items) };
+      return {
+        ...state,
+        ...foldItems(state, action.items),
+        conversationEvents: mergeConversationEvents(
+          state.conversationEvents,
+          action.conversationEvents
+        )
+      };
     case 'connection':
       return action.value === 'revoked'
         ? {
@@ -324,6 +363,9 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
       const chunkKinds =
         current?.streamEpoch === frame.streamEpoch ? { ...current.chunkKinds } : {};
       chunkKinds[frame.chunkIndex] = frame.contentKind ?? 'text';
+      const processRole =
+        frame.processRole ??
+        (current?.streamEpoch === frame.streamEpoch ? current.processRole : undefined);
       return {
         ...state,
         previews: {
@@ -336,6 +378,7 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
                 ? [...(current.supersededEpochs ?? []), current.streamEpoch].slice(-16)
                 : (current?.supersededEpochs ?? []),
             streamEpoch: frame.streamEpoch,
+            ...(processRole ? { processRole } : {}),
             attemptId: frame.attemptId,
             chunks,
             chunkKinds,
@@ -392,106 +435,19 @@ export function previewPhase(
   return state.connection === 'live' ? 'streaming' : 'offline';
 }
 
-// Graph result envelopes may repeat a committed model answer. Only unwrap
-// the exact single-answer shape for comparison; preserve all other results.
-export function settlementAnswer(payload: unknown): string {
-  const text = String((payload as { text?: unknown } | null)?.text ?? '').trim();
-  if ((payload as { lastEventType?: unknown } | null)?.lastEventType !== 'run.settled') return text;
-  try {
-    const result = JSON.parse(text);
-    if (result && Object.keys(result).length === 1 && typeof result.answer === 'string')
-      return result.answer.trim();
-  } catch {
-    /* Plain text settlement. */
-  }
-  return text;
-}
-
 export function orderedItems(
   state: Pick<SessionViewState, 'items' | 'itemOrder' | 'inputs'>
 ): SessionItemView[] {
-  const modelReplies = new Map<string, Set<string>>();
-  for (const item of Object.values(state.items)) {
-    const payload = item.payload as {
-      callId?: unknown;
-      runId?: unknown;
-      text?: unknown;
-      externalActivity?: unknown;
-    } | null;
-    if (
-      item.kind !== 'agent_message' ||
-      (typeof payload?.callId !== 'string' && !payload?.externalActivity) ||
-      typeof payload?.runId !== 'string' ||
-      typeof payload.text !== 'string' ||
-      !payload.text.trim()
-    )
-      continue;
-    const replies = modelReplies.get(payload.runId) ?? new Set<string>();
-    replies.add(payload.text.trim());
-    modelReplies.set(payload.runId, replies);
-  }
+  const inputs = new Map(state.inputs.map((input) => [input.id, input]));
   return state.itemOrder
     .map((id) => state.items[id])
     .filter((item): item is SessionItemView => Boolean(item))
-    .filter(
-      (item) =>
-        !['companion-greeting', 'question-answer'].includes(
-          String((item.payload as { origin?: string } | null)?.origin)
-        )
-    )
-    .filter((item) => {
-      const payload = item.payload as {
-        runId?: string;
-        text?: string;
-        summary?: string;
-        reasoning?: string;
-        status?: string;
-      } | null;
-      // A successful question-only run has a visible question, not an empty reply.
-      // Keep failures, interruptions and any real prose/reasoning intact.
-      return !(
-        item.kind === 'agent_message' &&
-        payload?.runId &&
-        payload.status === 'succeeded' &&
-        !payload.text?.trim() &&
-        !payload.summary?.trim() &&
-        !payload.reasoning?.trim() &&
-        Object.values(state.items).some(
-          (candidate) =>
-            candidate.kind === 'question' &&
-            (candidate.payload as { askedByRun?: string } | null)?.askedByRun === payload.runId
-        )
-      );
-    })
     .filter((item) => {
       if (item.kind !== 'user_message') return true;
-      const payload = item.payload as {
-        inputId?: string;
-        status?: string;
-        disposition?: string;
-      } | null;
-      const inputId =
-        payload?.inputId ?? (item.itemId.startsWith('input:') ? item.itemId.slice(6) : undefined);
-      const input = state.inputs.find((entry) => entry.id === inputId);
-      const status = input?.status ?? payload?.status;
-      return status ? !['queued', 'withdrawn'].includes(status) : payload?.disposition !== 'queued';
+      const payload = item.payload as { inputId?: string; status?: string } | null;
+      const input = payload?.inputId ? inputs.get(payload.inputId) : undefined;
+      return !['queued', 'withdrawn'].includes(input?.status ?? payload?.status ?? '');
     })
-    .filter(
-      (item) =>
-        !(
-          item.kind === 'agent_message' &&
-          item.itemId.startsWith('run:') &&
-          !['failed', 'canceled', 'cancelled'].includes(
-            String((item.payload as { status?: unknown } | null)?.status)
-          ) &&
-          // agent.finish may produce a final answer that never appeared in
-          // a model message. Only suppress an actual duplicate, not every
-          // terminal answer from a run that also published progress.
-          modelReplies
-            .get(String((item.payload as { runId?: unknown } | null)?.runId))
-            ?.has(settlementAnswer(item.payload))
-        )
-    )
     .sort((a, b) => {
       const historicalAt = (item: SessionItemView) => {
         const value = item.payload as { historical?: boolean; historicalAt?: string } | null;
@@ -521,49 +477,20 @@ export function orderedItems(
     });
 }
 
-/** Provisional text sits beside its real dispatch, in the same reading flow.
- * Committed snapshots replace that entry instead of adding a second bubble. */
-export function timelineEntries(
-  state: SessionViewState
-): ({ kind: 'item'; item: SessionItemView } | { kind: 'preview'; itemId: string })[] {
-  const seenArtifacts = new Set<string>();
-  const entries: ReturnType<typeof timelineEntries> = orderedItems(state)
-    .filter((item) => {
-      if (item.kind !== 'artifact_version') return true;
-      const key = artifactVersionKey(item);
-      if (seenArtifacts.has(key)) return false;
-      seenArtifacts.add(key);
-      return true;
-    })
-    .map((item) => ({ kind: 'item', item }));
-  // Several previews can follow one dispatch (its reply, then each tool call
-  // it is writing); they keep their arrival order after the anchor.
-  const placed = new Map<string, number>();
-  for (const [itemId, preview] of Object.entries(state.previews)) {
-    if (state.items[itemId]) continue;
-    // A rejected finalization is not a delivered answer. A corrected retry has
-    // its own tool/message identity and replaces this provisional attempt.
-    const anchor = preview.anchorItemId
-      ? (state.items[preview.anchorItemId]?.payload as
-          { tool?: string; status?: string } | undefined)
-      : undefined;
+/** One preview eligibility rule for the live Conversation and its recovery view.
+ * A rejected/cancelled finalization must never survive as a provisional answer. */
+export function visibleConversationPreviews(state: SessionViewState) {
+  return Object.entries(state.previews).filter(([itemId, preview]) => {
+    if (state.items[itemId] || preview.processRole === 'control') return false;
+    const anchor = preview.anchorItemId ? state.items[preview.anchorItemId] : undefined;
+    const payload = anchor?.payload as { tool?: string; status?: string } | undefined;
     if (
-      anchor?.tool === 'agent.finish' &&
-      ['failed', 'cancelled', 'canceled', 'rejected'].includes(anchor.status ?? '')
+      payload?.tool === 'agent.finish' &&
+      ['failed', 'cancelled', 'canceled', 'rejected'].includes(payload.status ?? '')
     )
-      continue;
-    if (preview.tool && !toolDraftActive(state, itemId)) continue;
-    const anchorIndex = entries.findIndex(
-      (entry) => entry.kind === 'item' && entry.item.itemId === preview.anchorItemId
-    );
-    const entry = { kind: 'preview' as const, itemId };
-    if (anchorIndex >= 0) {
-      const after = placed.get(preview.anchorItemId!) ?? 0;
-      entries.splice(anchorIndex + 1 + after, 0, entry);
-      placed.set(preview.anchorItemId!, after + 1);
-    } else entries.push(entry);
-  }
-  return entries;
+      return false;
+    return !preview.tool || toolDraftActive(state, itemId);
+  });
 }
 
 /** A tool call is being written until its own call row exists or the model

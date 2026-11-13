@@ -1,3 +1,4 @@
+import './MemoryReview.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Modal, Select } from '@keeco/components/basic';
 import type {
@@ -180,119 +181,121 @@ export function MemoryReview({
         onCancel={close}
         footer={null}
       >
-        {busy && (mode !== 'history' || !history.length) ? (
-          <p role="status">{interfaceCopy('正在读取记忆')}</p>
-        ) : error && (mode !== 'history' || !history.length) ? (
-          <p role="alert">
-            {error}
-            <Button type="text" onClick={() => void load(mode!)}>
-              {interfaceCopy('重试')}
-            </Button>
-          </p>
-        ) : mode === 'history' ? (
-          <>
-            {history.length ? (
-              <>
-                <Select
-                  aria-label={interfaceCopy('版本')}
-                  value={revision}
-                  onChange={(value) => {
-                    const row = history.find((item) => item.revision === value);
-                    if (row) void selectVersion(row);
-                  }}
-                  options={history.map((r) => ({
-                    value: r.revision,
-                    label: `#${r.revision} · ${new Date(r.updatedAt).toLocaleString(interfaceLocale())}${r.erased ? ` · ${interfaceCopy('已遗忘')}` : ''}`
-                  }))}
-                />
-                {nextBeforeRevision !== null ? (
-                  <Button type="text" disabled={busy} onClick={() => void loadOlder()}>
-                    {interfaceCopy(busy ? '正在读取…' : '更早版本')}
-                  </Button>
-                ) : null}
-                {error ? (
-                  <p role="alert">
-                    {error}
-                    <Button type="text" onClick={() => void loadOlder()}>
-                      {interfaceCopy('重试')}
+        <div className="memory-review-body">
+          {busy && (mode !== 'history' || !history.length) ? (
+            <p role="status">{interfaceCopy('正在读取记忆')}</p>
+          ) : error && (mode !== 'history' || !history.length) ? (
+            <p role="alert">
+              {error}
+              <Button type="text" onClick={() => void load(mode!)}>
+                {interfaceCopy('重试')}
+              </Button>
+            </p>
+          ) : mode === 'history' ? (
+            <>
+              {history.length ? (
+                <>
+                  <Select
+                    aria-label={interfaceCopy('版本')}
+                    value={revision}
+                    onChange={(value) => {
+                      const row = history.find((item) => item.revision === value);
+                      if (row) void selectVersion(row);
+                    }}
+                    options={history.map((r) => ({
+                      value: r.revision,
+                      label: `${new Date(r.updatedAt).toLocaleString(interfaceLocale())} · ${interfaceCopy('版本')} ${r.revision}${r.erased ? ` · ${interfaceCopy('已遗忘')}` : ''}`
+                    }))}
+                  />
+                  {nextBeforeRevision !== null ? (
+                    <Button type="text" disabled={busy} onClick={() => void loadOlder()}>
+                      {interfaceCopy(busy ? '正在读取…' : '更早版本')}
                     </Button>
-                  </p>
-                ) : null}
-                {versionLoading ? (
-                  <p role="status">{interfaceCopy('正在读取版本内容')}</p>
-                ) : versionError ? (
-                  <p role="alert">
-                    {versionError}
-                    <Button
-                      type="text"
-                      onClick={() => selectedIndex && void selectVersion(selectedIndex)}
-                    >
-                      {interfaceCopy('重试')}
-                    </Button>
-                  </p>
-                ) : selectedIndex?.erased || selected?.erased ? (
-                  <p>{interfaceCopy('此版本内容已遗忘')}</p>
-                ) : (
-                  <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                    {selected?.memory.text}
-                  </pre>
-                )}
-                <Button
-                  type="primary"
-                  disabled={
-                    !active ||
-                    versionLoading ||
-                    !selected ||
-                    selected.erased ||
-                    selected.revision === document.revision
-                  }
-                  onClick={() => {
-                    if (
+                  ) : null}
+                  {error ? (
+                    <p role="alert">
+                      {error}
+                      <Button type="text" onClick={() => void loadOlder()}>
+                        {interfaceCopy('重试')}
+                      </Button>
+                    </p>
+                  ) : null}
+                  {versionLoading ? (
+                    <p role="status">{interfaceCopy('正在读取版本内容')}</p>
+                  ) : versionError ? (
+                    <p role="alert">
+                      {versionError}
+                      <Button
+                        type="text"
+                        onClick={() => selectedIndex && void selectVersion(selectedIndex)}
+                      >
+                        {interfaceCopy('重试')}
+                      </Button>
+                    </p>
+                  ) : selectedIndex?.erased || selected?.erased ? (
+                    <p>{interfaceCopy('此版本内容已遗忘')}</p>
+                  ) : (
+                    <pre className="memory-review-text">{selected?.memory.text}</pre>
+                  )}
+                  <Button
+                    type="primary"
+                    disabled={
                       !active ||
                       versionLoading ||
                       !selected ||
                       selected.erased ||
-                      selected.revision !== revision
-                    )
-                      return;
-                    review(document, selected.memory.text);
-                    close();
-                  }}
-                >
-                  {interfaceCopy('恢复到编辑器')}
-                </Button>
-              </>
-            ) : (
-              <p>{interfaceCopy('暂无版本记录')}</p>
-            )}
-          </>
-        ) : proposal ? (
-          <>
-            {!proposal.changed ? (
-              <p role="status">{interfaceCopy('没有需要整理的重复段落')}</p>
-            ) : (
-              <>
-                <h2>{interfaceCopy('整理前')}</h2>
-                <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                  {proposal.base.memory.text}
-                </pre>
-                <h2>{interfaceCopy('整理后')}</h2>
-                <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                  {proposal.proposed.text}
-                </pre>
-                <Button
-                  type="primary"
-                  onClick={() => {
-                    review(proposal.base, proposal.proposed.text);
-                    close();
-                  }}
-                >
-                  {interfaceCopy('继续编辑')}
-                </Button>
-              </>
-            )}
-          </>
-        ) : null}
+                      selected.revision === document.revision
+                    }
+                    onClick={() => {
+                      if (
+                        !active ||
+                        versionLoading ||
+                        !selected ||
+                        selected.erased ||
+                        selected.revision !== revision
+                      )
+                        return;
+                      review(document, selected.memory.text);
+                      close();
+                    }}
+                  >
+                    {interfaceCopy('恢复到编辑器')}
+                  </Button>
+                </>
+              ) : (
+                <p>{interfaceCopy('暂无版本记录')}</p>
+              )}
+            </>
+          ) : proposal ? (
+            <>
+              {!proposal.changed ? (
+                <p role="status">{interfaceCopy('没有需要整理的重复段落')}</p>
+              ) : (
+                <>
+                  <div className="memory-review-comparison">
+                    <section>
+                      <h2>{interfaceCopy('整理前')}</h2>
+                      <pre className="memory-review-text">{proposal.base.memory.text}</pre>
+                    </section>
+                    <section>
+                      <h2>{interfaceCopy('整理后')}</h2>
+                      <pre className="memory-review-text">{proposal.proposed.text}</pre>
+                    </section>
+                  </div>
+                  <Button
+                    type="primary"
+                    onClick={() => {
+                      review(proposal.base, proposal.proposed.text);
+                      close();
+                    }}
+                  >
+                    {interfaceCopy('继续编辑')}
+                  </Button>
+                </>
+              )}
+            </>
+          ) : null}
+        </div>
       </Modal>
     </>
   );

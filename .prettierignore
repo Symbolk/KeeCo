@@ -36,3 +36,9 @@ apps/mobile/android/app/src/main/assets/capacitor.plugins.json
 apps/mobile/android/app/src/main/assets/keeco/trusted-identity.js
 apps/mobile/android/app/src/main/assets/keeco/manifest.json
 apps/mobile/ios/App/Generated
+
+# Local agent plans and operator records.
+.zcode
+
+# Pinned DSH runtime, generated from vendor/dsh-conversation-core/upstream.
+packages/dsh-conversation-core/src

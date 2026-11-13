@@ -1,8 +1,38 @@
-import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { EditorTab, EditorTabList } from './EditorTabStrip';
 
 afterEach(cleanup);
+
+it('renames a resource in its tab title and cancels editing with Escape', async () => {
+  const onRename = vi.fn(async () => {});
+  render(<EditorTab title="终端 · zsh" selected tabProps={{}} onRename={onRename} />);
+  fireEvent.doubleClick(screen.getByRole('tab', { name: '终端 · zsh' }));
+  const input = screen.getByRole('textbox', { name: '重命名标签页' });
+  fireEvent.change(input, { target: { value: '编译' } });
+  await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+  expect(onRename).toHaveBeenCalledExactlyOnceWith('编译');
+  fireEvent.doubleClick(screen.getByRole('tab', { name: '终端 · zsh' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '取消的名称' } });
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(onRename).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a failed rename editable and ignores IME confirmation keys', async () => {
+  const onRename = vi.fn(async () => {
+    throw new Error('连接中断');
+  });
+  render(<EditorTab title="终端" selected tabProps={{}} onRename={onRename} />);
+  fireEvent.doubleClick(screen.getByRole('tab'));
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: '编译' } });
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+  expect(onRename).not.toHaveBeenCalled();
+  await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+  expect(input.getAttribute('aria-invalid')).toBe('true');
+  expect(input.getAttribute('title')).toBe('连接中断');
+});
 
 function scrollableList() {
   render(<EditorTabList aria-label="文档标签" />);

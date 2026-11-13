@@ -1,3 +1,4 @@
+import { withSessionProcess } from '@keeco/session/process-projection';
 import { externalAgentProviderSchema } from '@keeco/contracts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -5,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
+  appendProcessCheckpoint,
   SessionError,
   SessionItemProjection,
   SqliteSessionStore,
@@ -579,4 +581,41 @@ describe('restart re-entrancy', () => {
     await restarted.initialize();
     expect((await restarted.getSession({ tenantId: 'tenant-a' }, 'kept'))?.id).toBe('kept');
   });
+});
+
+it('rebuilds a terminal extension checkpoint from SQLite after its definition is unloaded', async () => {
+  const sessionId = newEntityId();
+  const itemId = newEntityId();
+  const scope = { tenantId: 'tenant-a' };
+  await create(sessionId);
+  const checkpoint = {
+    generation: 0,
+    revision: 1,
+    eventId: newEntityId(),
+    itemId,
+    actor: { type: 'service' as const, id: 'assembly' },
+    audience: 'owner' as const,
+    now: T0,
+    process: {
+      version: 1 as const,
+      kind: 'application.assembly',
+      role: 'progress' as const,
+      status: 'succeeded' as const,
+      title: '能力已装配',
+      outcome: 'restart-required' as const,
+      nextStep: '重启应用后生效。',
+      endedAt: T0.toISOString()
+    }
+  };
+  await appendProcessCheckpoint(store, scope, sessionId, checkpoint);
+  await appendProcessCheckpoint(store, scope, sessionId, checkpoint);
+  const projection = new SessionItemProjection({ store });
+  await projection.advance(scope, sessionId);
+  const first = (await store.listItems(scope, sessionId)).map(withSessionProcess);
+  expect(first).toHaveLength(1);
+  expect(first[0]).toMatchObject({ itemId, audience: 'owner', process: checkpoint.process });
+  await projection.rebuild(scope, sessionId);
+  expect(
+    (await store.listItems(scope, sessionId)).map(withSessionProcess).map((item) => item.process)
+  ).toEqual(first.map((item) => item.process));
 });

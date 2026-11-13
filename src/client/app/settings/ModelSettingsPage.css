@@ -21,11 +21,8 @@
   align-items: center;
   gap: var(--keeco-space-3);
   min-height: 44px;
-  padding-block: var(--keeco-space-3);
   cursor: pointer;
   list-style: none;
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-medium);
 }
 
 .model-settings-page .personal-model-source-group > summary::-webkit-details-marker {
@@ -36,8 +33,6 @@
   content: '';
   width: var(--keeco-space-2);
   height: var(--keeco-space-2);
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
   transform: rotate(-45deg);
 }
 
@@ -50,13 +45,4 @@
   color: var(--keeco-color-text-secondary);
   font-weight: var(--keeco-weight-regular);
   font-variant-numeric: tabular-nums;
-}
-
-.model-settings-page .personal-model-source-group > summary:focus-visible {
-  outline: 2px solid var(--keeco-color-primary);
-  outline-offset: 2px;
-}
-
-.model-settings-page .personal-model-service-row {
-  padding-block: var(--keeco-space-3);
 }

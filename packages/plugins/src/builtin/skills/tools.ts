@@ -154,12 +154,24 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
               if (input['path'] && !input['revisionId']) throw new Error('skill_revision_required');
               if (!input['revisionId'])
                 return {
-                  skills: run.binding!.skills.map((skill) => ({
-                    skillId: skill.skillId,
-                    revisionId: skill.revisionId
-                  }))
+                  skills: [
+                    ...run.binding!.skills.map((skill) => ({
+                      skillId: skill.skillId,
+                      revisionId: skill.revisionId
+                    })),
+                    ...(run.binding!.applicationInstructions ?? []).map((skill) => ({
+                      revisionId: skill.application.capabilityId,
+                      installationId: skill.application.installationId,
+                      entry: skill.entry
+                    }))
+                  ]
                 };
-              if (!run.binding!.skills.some((skill) => skill.revisionId === input['revisionId']))
+              if (
+                !run.binding!.skills.some((skill) => skill.revisionId === input['revisionId']) &&
+                !run.binding!.applicationInstructions?.some(
+                  (skill) => skill.application.capabilityId === input['revisionId']
+                )
+              )
                 throw new Error('skill_not_in_binding');
               const provider = host.instructions?.();
               if (!provider) throw new Error('skill_authority_unavailable');

@@ -172,7 +172,7 @@ it('uses task controls without a command catalog and exposes unavailable capabil
   const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
   open();
   expect(
-    (screen.getByRole('option', { name: /插件.*当前设备暂不支持/ }) as HTMLButtonElement).disabled
+    (screen.getByRole('option', { name: /应用.*当前设备暂不支持/ }) as HTMLButtonElement).disabled
   ).toBe(true);
   fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
   expect(mode).toHaveBeenCalledWith('execute');
@@ -181,11 +181,11 @@ it('uses task controls without a command catalog and exposes unavailable capabil
   expect(goal).toHaveBeenCalledOnce();
   rerender(
     <App>
-      <AgentInputComposer {...props} pluginControl={{ count: 0, onOpen: plugins }} />
+      <AgentInputComposer {...props} applicationControl={{ count: 0, onOpen: plugins }} />
     </App>
   );
   open();
-  fireEvent.click(screen.getByRole('option', { name: '插件' }));
+  fireEvent.click(screen.getByRole('option', { name: '应用' }));
   expect(plugins).toHaveBeenCalledOnce();
   expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
     '原草稿'

@@ -1,4 +1,5 @@
 import type { PersonalDataOwner } from '@keeco/identity/portable';
+import { inputEventIdentity } from './input-event-identity.js';
 import { readPlanForReview, reviewedPlanPrompt } from './plan-review.js';
 import type { SessionPlanReference, SessionPlanReview } from '@keeco/contracts';
 import { isCompanionGreetingActor } from './companion-greeting.js';
@@ -37,6 +38,7 @@ export interface SessionExecutionPort {
     idempotencyKey: string;
     prompt: string;
     actor: SessionActorRef;
+    applications?: readonly import('@keeco/contracts').AppSessionSelection[];
     plugins: readonly SessionPluginSelection[];
     attachmentVersionIds?: readonly string[];
     /** T6 connector selections: the submitter's own authorized external-service
@@ -70,10 +72,12 @@ export interface SessionExecutionPort {
     parentRunId?: string;
     /** Internal question continuation; never selected by the public submission body. */
     continuationRunId?: string;
+    retryRunId?: string;
     sessionId?: string;
   }): Promise<
     | {
         ok: true;
+        recoveryRunId?: string;
         executionBinding?: unknown;
         companionPolicy?: PersonalDataOwner & { revision: number };
         commandBinding?: unknown;
@@ -148,6 +152,11 @@ export interface SessionServiceOptions {
       task: () => Promise<T>
     ): Promise<T>;
   };
+  /** Host diagnostics only; never publish raw execution errors into the Session. */
+  onDeliveryError?: (
+    error: unknown,
+    input: { tenantId: string; sessionId: string; inputId: string }
+  ) => void;
   draftTtlMs?: number;
   now?: () => Date;
   /** Kicked after a run intent lands (the app wires this to the pump). */
@@ -176,6 +185,7 @@ export interface SessionServiceOptions {
 }
 
 export type SubmitBody = {
+  retryRunId?: string | undefined;
   submissionToken: string;
   reviewedPlan?: SessionPlanReference | undefined;
   sessionId?: string | undefined;
@@ -186,6 +196,7 @@ export type SubmitBody = {
   text?: string | undefined;
   content?: unknown | undefined;
   attachmentVersionIds?: string[] | undefined;
+  applications?: import('@keeco/contracts').AppSessionSelection[] | undefined;
   plugins?: SessionPluginSelection[] | undefined;
   connectors?: SessionConnectorSelection[] | undefined;
   skills?: { skillId: string; revisionId: string }[] | undefined;
@@ -252,6 +263,7 @@ export class SessionService {
   private readonly fanoutAgents: SessionServiceOptions['fanoutAgents'];
   private readonly onInputAccepted: SessionServiceOptions['onInputAccepted'];
   private readonly application: SessionServiceOptions['application'];
+  private readonly onDeliveryError: SessionServiceOptions['onDeliveryError'];
 
   constructor(options: SessionServiceOptions) {
     this.store = options.store;
@@ -263,6 +275,7 @@ export class SessionService {
     this.fanoutAgents = options.fanoutAgents;
     this.onInputAccepted = options.onInputAccepted;
     this.application = options.application;
+    this.onDeliveryError = options.onDeliveryError;
   }
 
   private async withApplication<T>(
@@ -401,6 +414,7 @@ export class SessionService {
         body.modelId ||
         body.agentId ||
         body.agents?.length ||
+        body.applications?.length ||
         body.plugins?.length ||
         body.connectors?.length ||
         body.skills?.length ||
@@ -451,9 +465,11 @@ export class SessionService {
       ...(body.projectId ? { projectId: body.projectId } : {}),
       kind: body.kind,
       targetRunId: body.targetRunId ?? null,
+      ...(body.retryRunId ? { retryRunId: body.retryRunId } : {}),
       expectedControlRevision: body.expectedControlRevision ?? null,
       content: body.content ?? body.text ?? null,
       attachmentVersionIds: body.attachmentVersionIds ?? [],
+      ...(body.applications ? { applications: body.applications } : {}),
       plugins: body.plugins ?? [],
       connectors: body.connectors ?? [],
       skills: body.skills ?? [],
@@ -548,6 +564,8 @@ export class SessionService {
           prompt,
           actor: acceptedActor,
           ...(continuationRunId ? { continuationRunId } : {}),
+          ...(body.retryRunId ? { retryRunId: body.retryRunId } : {}),
+          ...(body.applications ? { applications: body.applications } : {}),
           plugins: body.plugins ?? [],
           ...(body.attachmentVersionIds?.length
             ? { attachmentVersionIds: body.attachmentVersionIds }
@@ -654,15 +672,17 @@ export class SessionService {
                 : 'model_admission_refused',
           status: continuationRefused ? 403 : 422,
           message:
-            preflight.reason === 'skill_plugin_unavailable'
-              ? '所需插件未启用，无法使用该技能。'
-              : preflight.reason === 'debug_quota_exceeded'
-                ? '调试任务并发已达上限，请等待正在运行的调试完成或稍后重试。'
-                : preflight.reason === 'session_command_requires_next_turn'
-                  ? '创建命令需要作为下一轮发送，请将发送模式设为排队。'
-                  : preflight.reason === 'session_command_requires_default_assistant'
-                    ? '创建命令由会话助手执行，请移除当前智能体选择后重试。'
-                    : preflight.reason
+            preflight.reason === 'recovery_not_authorized'
+              ? '暂时不能继续此任务。请刷新执行记录；结果尚未确认的操作需先完成核对，已保存的文档仍保留。'
+              : preflight.reason === 'skill_plugin_unavailable'
+                ? '所需插件未启用，无法使用该技能。'
+                : preflight.reason === 'debug_quota_exceeded'
+                  ? '调试任务并发已达上限，请等待正在运行的调试完成或稍后重试。'
+                  : preflight.reason === 'session_command_requires_next_turn'
+                    ? '创建命令需要作为下一轮发送，请将发送模式设为排队。'
+                    : preflight.reason === 'session_command_requires_default_assistant'
+                      ? '创建命令由会话助手执行，请移除当前智能体选择后重试。'
+                      : preflight.reason
         };
       }
       debugRunLimit = preflight.debugRunLimit;
@@ -670,6 +690,12 @@ export class SessionService {
         ...acceptedActor,
         authorityCeiling: {
           ...(acceptedActor.authorityCeiling as Record<string, unknown>),
+          ...(preflight.recoveryRunId
+            ? {
+                recoveryRunId: preflight.recoveryRunId,
+                continuationRunId: preflight.recoveryRunId
+              }
+            : {}),
           // Only the options the submitter actually sent join the DURABLE
           // ceiling (S04/S13 fidelity: the queued input keeps the actor's
           // original authority shape) — an omitted selection stays omitted,
@@ -825,6 +851,15 @@ export class SessionService {
       }
       // An ambiguous transport failure may already have committed the run.
       // The admission owner checks that binding before changing input state.
+      try {
+        this.onDeliveryError?.(error, {
+          tenantId: scope.tenantId,
+          sessionId: input.sessionId,
+          inputId: input.inputId
+        });
+      } catch {
+        // A diagnostic sink cannot change the original input's recovery state.
+      }
       await this.recordDeliveryFailure(scope, actor, input, 'delivery_unavailable');
       return null;
     });
@@ -987,6 +1022,24 @@ export class SessionService {
     );
     if (!changed) return;
     const current = await this.admission.getInput(scope, input.sessionId, input.inputId);
+    if (current?.status === 'queued' && reason === 'delivery_unavailable') {
+      const eventId = `input:${input.inputId}:deferred:${current.blockedReason}`;
+      await this.store.appendEvents(scope, input.sessionId, [
+        {
+          eventId,
+          type: 'input.delivery_deferred',
+          source: { kind: 'session', id: input.sessionId, eventId },
+          actor: { type: actor.type, id: actor.id },
+          itemId: `input:${input.inputId}`,
+          payload: {
+            ...inputEventIdentity(current),
+            reason: 'delivery_unavailable',
+            retrying: true
+          },
+          occurredAt: this.now()
+        }
+      ]);
+    }
     if (current?.status === 'rejected') {
       await this.store.appendEvents(scope, input.sessionId, [
         {

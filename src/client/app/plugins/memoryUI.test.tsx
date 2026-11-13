@@ -10,7 +10,7 @@ afterEach(() => {
   cleanup();
   api.mockReset();
 });
-it('memory owns all four surfaces and unload cancels an open call record request', async () => {
+it('memory owns its call, project and preview surfaces and unload cancels an open call record request', async () => {
   const runtime = createApplicationUI({
     bindings: ['keeco.memory', 'keeco.model-routing', 'keeco.automation'].map((pluginKey) => ({
       pluginKey,
@@ -23,7 +23,6 @@ it('memory owns all four surfaces and unload cancels an open call record request
     await runtime.ready;
     expect(runtime.registry.snapshot().map((entry) => entry.id)).toEqual([
       'memory.calls',
-      'memory.directory',
       'memory.project',
       'memory.preview',
       'model-routing.settings',

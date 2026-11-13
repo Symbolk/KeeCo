@@ -22,7 +22,7 @@ export function OfficeToolbarPopover({
   children: ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  placement?: 'bottomRight' | 'bottomLeft' | 'rightTop';
+  placement?: 'bottomRight' | 'bottomLeft' | 'rightTop' | 'topLeft';
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;

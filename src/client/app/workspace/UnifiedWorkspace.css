@@ -92,12 +92,8 @@
   min-height: 40px;
 }
 .unified-workspace .sess-history-tools .sess-new-session {
-  justify-content: flex-start;
   min-height: 40px;
   margin: 0;
-}
-.unified-workspace .sess-history-tools .sess-new-session > svg {
-  color: inherit;
 }
 .unified-workspace > .sess-main {
   overflow: hidden;
@@ -141,7 +137,7 @@
 .unified-resource-nav a {
   padding: 10px 0;
   color: var(--sess-muted);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
   text-decoration: none;
 }
 .unified-resource-nav a[aria-current='page'] {
@@ -239,9 +235,9 @@
   border-radius: 0;
   background: transparent;
   color: var(--sess-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   line-height: 1.3;
-  font-weight: 500;
+  font-weight: var(--keeco-weight-regular);
   text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
@@ -273,7 +269,7 @@
 .workspace-mobile-tab[aria-current='page'] {
   color: var(--sess-accent);
   background: transparent;
-  font-weight: 600;
+  font-weight: var(--keeco-weight-regular);
 }
 @media (max-width: 767px) and (prefers-reduced-motion: reduce) {
   .workspace-mobile-nav,
@@ -296,7 +292,7 @@
   padding: 0 12px;
   border: 1px solid var(--sess-border);
   border-radius: 8px;
-  font-size: 16px;
+  font-size: var(--keeco-font-body);
   color: var(--sess-text);
   background: var(--sess-subtle);
 }
@@ -345,16 +341,16 @@
   padding: 8px 10px 16px;
 }
 .workspace-mobile-account-identity strong {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   overflow-wrap: anywhere;
 }
 .workspace-mobile-sheet-copy strong {
-  font-size: 14px;
-  font-weight: 550;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
 }
 .workspace-mobile-sheet-copy small {
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -363,7 +359,7 @@
 .workspace-mobile-sheet-empty {
   margin: 12px 4px;
   color: var(--sess-muted);
-  font-size: 13px;
+  font-size: var(--keeco-font-body);
 }
 /* 我的 sheet 的职责分组：同一份账号条目的呈现分组。分组列表不再各自
    内滚，整页随 Drawer 主体滚动；底部安全区落在最后一个分组之后。 */
@@ -373,8 +369,8 @@
 }
 .workspace-mobile-sheet-group-title {
   margin: 4px 6px 0;
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
   color: var(--sess-muted);
 }
 .workspace-mobile-sheet-group .workspace-mobile-sheet-list {
@@ -394,8 +390,8 @@
   border-radius: 8px;
   color: var(--sess-accent);
   background: transparent;
-  font-size: 14px;
-  font-weight: 550;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
   cursor: pointer;
 }
 .workspace-mobile-sheet-login:focus-visible {
@@ -435,16 +431,19 @@
     padding: var(--keeco-space-1) 0 var(--keeco-space-2);
   }
   .unified-workspace > .sess-history .sess-project-heading {
-    padding: 0 var(--keeco-space-2);
+    padding: 0;
+  }
+  .unified-workspace > .sess-history .sess-project-tree-row {
+    padding-right: 0;
   }
   .unified-workspace > .sess-history .sess-project-heading h2 {
     margin: 0;
   }
   .unified-workspace > .sess-history .sess-project-tree-item {
-    margin-bottom: 12px;
+    margin-bottom: var(--keeco-space-2);
   }
   .unified-workspace > .sess-history .sess-project-tree-name {
-    min-height: 42px;
+    min-height: 36px;
     gap: 10px;
   }
   .unified-workspace > .sess-history .sess-project-tree-name > svg {
@@ -461,10 +460,10 @@
   }
   .unified-workspace > .sess-history .sess-project-children {
     padding-left: 20px;
-    margin-bottom: 12px;
+    margin-bottom: var(--keeco-space-1);
   }
   .unified-workspace > .sess-history .sess-project-children .sess-history-entry {
-    min-height: 38px;
+    min-height: 36px;
     gap: 10px;
   }
   .unified-workspace > .sess-history .sess-project-children .sess-history-entry > svg {

@@ -4,6 +4,9 @@ import type { mountLocalDataChat } from './local-data-chat.js';
 type DataService = Awaited<ReturnType<typeof mountLocalDataChat>>;
 interface DataApplicationHost {
   readonly service: DataService;
+  readonly active: boolean;
+  onDispose(callback: () => void): () => void;
+  assertLive(): void;
   probe(): ReturnType<DataService['probe']>;
 }
 declare module '@keeco/cordis' {
@@ -21,11 +24,38 @@ export function createDataApplicationHost(service: DataService): Plugin.Object {
     async apply(ctx) {
       await service.probe();
       let active = true;
-      ctx.effect(() => () => {
+      const listeners = new Set<() => void>();
+      const dispose = () => {
         active = false;
+        for (const listener of listeners) listener();
+        listeners.clear();
+      };
+      ctx.effect(() => {
+        const unsubscribe = service.onDispose(dispose);
+        return () => {
+          unsubscribe();
+          dispose();
+        };
       });
       ctx.provide('dataApplicationHost', {
         service,
+        get active() {
+          return active;
+        },
+        onDispose(callback) {
+          if (!active) {
+            callback();
+            return () => {};
+          }
+          listeners.add(callback);
+          return () => {
+            listeners.delete(callback);
+          };
+        },
+        assertLive() {
+          if (!active) throw new Error('data_host_unavailable');
+          service.assertLive();
+        },
         async probe() {
           if (!active) throw new Error('data_host_unavailable');
           const result = await service.probe();

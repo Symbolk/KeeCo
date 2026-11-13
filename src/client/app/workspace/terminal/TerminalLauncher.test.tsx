@@ -47,14 +47,42 @@ it.each([true, false])(
 );
 
 it.each(['unavailable', 'failed'])(
-  'hides the entire launcher when capability is %s',
+  'keeps an actionable retry when capability is %s',
   async (state) => {
     if (state === 'failed') api.query.mockRejectedValue(new ApiError(503, 'unavailable'));
     else api.query.mockResolvedValue({ available: false, shells: [], reason: 'unavailable' });
-    const { container } = render(<TerminalLauncher target={{}} onOpen={() => true} />);
+    render(<TerminalLauncher target={{}} onOpen={() => true} />);
     await waitFor(() => expect(api.query).toHaveBeenCalled());
-    expect(container.innerHTML).toBe('');
-    expect(screen.queryByText('重新检查')).toBeNull();
+    await screen.findByText('重新检查');
+    expect(screen.getByRole('button', { name: '新建终端' }).hasAttribute('disabled')).toBe(true);
+    api.query.mockResolvedValue({
+      available: true,
+      directory: '/isolated',
+      shells: [{ path: '/bin/zsh', name: 'zsh' }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '新建终端' }).hasAttribute('disabled')).toBe(false)
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
   }
 );
+
+it('reopens an existing terminal through a visible menu without creating another process', async () => {
+  const info = { id: '019a1563-a123-7000-8000-000000000001', title: '构建终端', state: 'running' };
+  api.query.mockImplementation(async (path: string) =>
+    path.endsWith('/environment')
+      ? { available: true, directory: '/isolated', shells: [{ path: '/bin/zsh', name: 'zsh' }] }
+      : { terminals: [info] }
+  );
+  const open = vi.fn(() => true);
+  render(<TerminalLauncher target={{}} onOpen={open} />);
+  const menu = screen.getByRole('button', { name: '选择 shell 或打开已有终端' });
+  await waitFor(() => expect(menu.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(menu);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打开 构建终端' }));
+  expect(open).toHaveBeenCalledWith(
+    expect.objectContaining({ provider: 'terminal', resourceId: info.id, title: info.title })
+  );
+  expect(api.command).not.toHaveBeenCalled();
+});

@@ -56,8 +56,9 @@ export type ModelOutputWriter = (
  *   revalidation and this call refuses with ZERO upstream requests. This
  *   closes the revalidator↔client window without trusting either side alone.
  *
- * Provider failures are not replayed automatically. Every explicit call repeats
- * the resolution, quota and metering above.
+ * Definitive transient HTTP refusals may retry twice inside the same Run.
+ * Every attempt repeats resolution, authorization, quota and metering above;
+ * unknown outcomes (including timeouts) are never blindly replayed.
  */
 export interface DispatchModelClientDeps {
   /** Execution targets require sealed invocation; authorized ad-hoc callers use their separate port. */
@@ -275,7 +276,8 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
   };
   return {
     id: 'db:catalog-dispatch',
-    generate: (request) => generateWithEmptyCompletionRetry(attempt, request)
+    generate: (request) =>
+      generateWithEmptyCompletionRetry(attempt, request, undefined, { transientHttpRetries: 2 })
   };
 }
 

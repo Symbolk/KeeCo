@@ -9,7 +9,6 @@ import {
 } from './app-store-device-definition.js';
 import { retainedNativeSessionsDescriptions } from './app-store-sessions-history.js';
 import { httpAppDescription } from './app-store-http-definition.js';
-import { DATA_APPLICATION_PERMISSIONS } from '../builtin/data/application.js';
 import {
   osAppStoreDescriptions,
   osAppStoreDescriptionHistory
@@ -119,35 +118,6 @@ const definitions: NativeDescription[] = [
     ['list', 'create', 'update'],
     'registerPersonalTodoRoutes resolves the authenticated personal subject',
     ['External tasks and retired WorkItem tracking are not provided.']
-  ),
-  domain(
-    'documents',
-    '文档',
-    'packages/plugins/src/builtin/office/service/src/service.ts',
-    'OfficeService',
-    ['create', 'open', 'inspect', 'render', 'export'],
-    'DocumentActor resource authorization and Office task permission boundary',
-    ['Format support remains operation-specific; this does not provide Feishu documents or wiki.']
-  ),
-  domain(
-    'files',
-    '文件',
-    'packages/plugins/src/builtin/files/operations.ts',
-    'runFileOperationWithStore',
-    ['create-folder', 'create-file', 'copy', 'move', 'rename', 'delete'],
-    'FileOperationStore supplied by the authenticated host resource boundary',
-    ['External drive sources are not provided.']
-  ),
-  domain(
-    'data',
-    '数据',
-    'packages/plugins/src/builtin/data/store.ts',
-    'UnifiedDataStore',
-    ['list'],
-    'DataInvocation subject/session and DataAuthority plus DataResourceOwner current authorization',
-    [
-      'Domain references do not bypass service authorization or provide external spreadsheet sources.'
-    ]
   ),
   domain(
     'whiteboard',
@@ -329,23 +299,17 @@ export function nativeAppStoreDescriptions(): AppStoreSourceInput[] {
           ? JSON.stringify(whiteboardCurrent)
           : JSON.parse(value).sourceKey === 'meeting'
             ? JSON.stringify(meetingCurrent)
-            : JSON.parse(value).sourceKey === 'documents'
-              ? JSON.stringify(documentsPresentation)
-              : JSON.parse(value).sourceKey === 'files'
-                ? JSON.stringify(filesNativeAttachments)
-                : JSON.parse(value).sourceKey === 'sessions'
-                  ? JSON.stringify(sessionsCurrent)
-                  : JSON.parse(value).sourceKey === 'notifications'
-                    ? JSON.stringify(notificationsCurrent)
-                    : JSON.parse(value).sourceKey === 'todos'
-                      ? JSON.stringify(todoApplicationDescription())
-                      : JSON.parse(value).sourceKey === 'projects'
-                        ? JSON.stringify(projectsCurrent)
-                        : JSON.parse(value).sourceKey === 'directory'
-                          ? JSON.stringify(personalApplicationDescription('directory'))
-                          : JSON.parse(value).sourceKey === 'data'
-                            ? JSON.stringify(dataCurrent)
-                            : value
+            : JSON.parse(value).sourceKey === 'sessions'
+              ? JSON.stringify(sessionsCurrent)
+              : JSON.parse(value).sourceKey === 'notifications'
+                ? JSON.stringify(notificationsCurrent)
+                : JSON.parse(value).sourceKey === 'todos'
+                  ? JSON.stringify(todoApplicationDescription())
+                  : JSON.parse(value).sourceKey === 'projects'
+                    ? JSON.stringify(projectsCurrent)
+                    : JSON.parse(value).sourceKey === 'directory'
+                      ? JSON.stringify(personalApplicationDescription('directory'))
+                      : value
       ),
     // OS sources have independent identities; retained built-in releases are never reclassified.
     ...osAppStoreDescriptions().map((value) => JSON.stringify(value)),
@@ -408,10 +372,6 @@ export function nativeAppStoreDescriptionHistory(): AppStoreSourceInput[] {
     JSON.stringify(agendaCurrent),
     ...todoApplicationDescriptions().map((row) => JSON.stringify(row)),
     JSON.stringify(notificationsCurrent),
-    JSON.stringify(filesCurrent),
-    JSON.stringify(filesNativeAttachments),
-    JSON.stringify(documentsCurrent),
-    JSON.stringify(documentsPresentation),
     JSON.stringify(meetingCurrent),
     retainedNativeSessionsDescriptions[0]!,
     JSON.stringify(sessionsCurrent),
@@ -420,7 +380,6 @@ export function nativeAppStoreDescriptionHistory(): AppStoreSourceInput[] {
     JSON.stringify(directoryPermissionV1),
     JSON.stringify(projectsCurrent),
     JSON.stringify(directoryCurrent),
-    JSON.stringify(dataCurrent),
     ...retainedNativePresentationDescriptions,
     JSON.stringify(agendaPresentation),
     JSON.stringify(agendaExternalWrites),
@@ -848,321 +807,6 @@ const notificationsCurrent: AppStoreSourceInput = {
   }
 };
 
-// Forward-only personal library and attachment consumer release. Prior descriptions remain byte-identical.
-const filesPrevious = JSON.parse(
-  compiled.find((value) => JSON.parse(value).sourceKey === 'files')!
-) as AppStoreSourceInput;
-const filesManifest = appStoreManifestSchema.parse({
-  ...filesPrevious.version.manifest,
-  hosts: ['desktop', 'mobile'],
-  permissions: ['files.list', 'files.read', 'files.manage', 'files.import'],
-  capabilities: [
-    {
-      key: 'files',
-      name: '个人文件与会话附件',
-      systemApp: 'files',
-      role: 'native',
-      operations: [
-        'list',
-        'get',
-        'create-folder',
-        'create-file',
-        'copy',
-        'move',
-        'rename',
-        'delete',
-        'import',
-        'attachment-read'
-      ]
-    }
-  ],
-  presentation: {
-    summary: '浏览个人文件、预览内容并整理目录。',
-    body: '个人文件库包含当前本机所有者的文档与会话附件，沿用原目录、文档版本和文件位置。可浏览目录、查看文件信息和文本预览；桌面可新建文本或 Markdown 文件、建立目录、复制、移动、重命名或移出文件库。移出文件库不会删除原文档与附件正文。\n\n浏览目录与读取内容分别使用浏览和读取权限；复制同时需要读取与管理权限。会话附件导入将选择的内容保存到本机，使用独立的导入权限。关闭权限或暂停应用不删除已有资料。\n\n手机文件浏览仅提供浏览和预览，不提供目录管理或内容编辑；会话输入仍可在导入权限允许时添加附件。实际移动端入口取决于设备宿主是否具备对应能力。\n\nOffice 文档的内容编辑与结构化预览使用原文档权限；项目文件与 Git 属于项目与代码。此文件应用不授予任意磁盘、外部网盘或远端项目访问权。',
-    capabilityNotes: [
-      {
-        capabilityKey: 'files',
-        text: '范围为当前本机所有者的个人文件目录及会话附件。附件详情、文本与下载使用读取权限；目录操作使用管理权限，复制还需读取权限。文档、项目与外部来源保留各自的资源授权。'
-      }
-    ],
-    releaseNotes:
-      '支持从应用商店直接打开个人文件库，在权限声明中管理浏览、读取、管理和导入。保留原文件标识、目录位置与软删除状态；原生文件调用核验真实任务声明与提交权限。'
-  }
-});
-const filesArtifact = JSON.stringify({
-  ...JSON.parse(filesPrevious.artifact),
-  revision: '2026.11.01.1',
-  predecessor: filesPrevious.revision,
-  manifest: filesManifest,
-  implementations: [
-    {
-      path: 'packages/plugins/src/builtin/files/service.ts',
-      symbol: 'PersonalFilesService',
-      operations: ['list', 'get', 'createFolder', 'place', 'operate', 'command', 'lookupReceipt'],
-      authorization:
-        'Original SQLite FileCatalog and Document ownership; trusted invocation, native declaration/dispatch, application and installation commit guards.'
-    },
-    {
-      path: 'apps/api/src/local-agent-attachments.ts',
-      symbol: 'mountLocalAgentAttachments',
-      operations: ['import', 'detail', 'text', 'parse-retry', 'download'],
-      authorization:
-        'Original artifact owner and immutable publication. Consumer imports retire on interrupted publication; internal producers retain their independent authority.'
-    }
-  ],
-  gaps: [
-    'Web application preparation/policy integration remains pending; original PostgreSQL file domain is retained. Node mobile host profile is not verification of iOS/Android bridge support. Office content, project files and external sources retain separate domain authorities.'
-  ],
-  hostABI: {
-    entryId: 'keeco-personal-files',
-    name: '@keeco/plugins/builtin/files',
-    version: '0.1.0',
-    abi: 'keeco-files-local-v1',
-    operations: ['list', 'get', 'createFolder', 'place', 'operate', 'command', 'lookupReceipt'],
-    foundations: []
-  }
-});
-const filesCurrent: AppStoreSourceInput = {
-  ...filesPrevious,
-  revision: '2026.11.01.1',
-  predecessor: filesPrevious.revision,
-  artifact: filesArtifact,
-  version: {
-    label: '2026.11.01.1',
-    artifactDigest: descriptionDigest(filesArtifact),
-    manifest: filesManifest
-  }
-};
-
-// Forward-only native attachment consumers; files .1 remains an unchanged fixed target.
-const filesNativeAttachmentsManifest = appStoreManifestSchema.parse({
-  ...filesCurrent.version.manifest,
-  capabilities: filesCurrent.version.manifest.capabilities.map((capability) => ({
-    ...capability,
-    operations: [...capability.operations, 'session.attachment.read']
-  })),
-  presentation: {
-    ...filesCurrent.version.manifest.presentation,
-    capabilityNotes: [
-      {
-        capabilityKey: 'files',
-        text: '个人文件与会话附件共用读取权限。考拉读取附件仍须声明真实工具调用；会话输入进入模型前再次核验原输入和读取权限。管理、复制、导入保留各自权限范围。'
-      }
-    ],
-    releaseNotes:
-      '考拉的会话附件读取接入同一项读取权限。文件详情、下载、会话输入及媒体读取保留原归属和版本校验。已有固定版本可明确更新；停止或关闭权限不会因更新而恢复。'
-  }
-});
-const filesNativeAttachmentsArtifact = JSON.stringify({
-  ...JSON.parse(filesCurrent.artifact),
-  revision: '2026.11.01.2',
-  predecessor: filesCurrent.revision,
-  manifest: filesNativeAttachmentsManifest,
-  nativePermissionMappings: [{ capability: 'session.attachment.read', permission: 'files.read' }],
-  implementations: [
-    ...JSON.parse(filesCurrent.artifact).implementations,
-    {
-      path: 'apps/api/src/local-file-artifacts.ts',
-      symbol: 'localFileArtifacts',
-      operations: ['put', 'get', 'list', 'remove', 'openReader'],
-      authorization:
-        'Original owner plus document-host namespace or durable managed-import provenance; current files permission and publication guards.'
-    },
-    {
-      path: 'packages/plugins/src/builtin/sessions/tools.ts',
-      symbol: 'sessionRuntimeTools',
-      operations: ['session.attachment.read'],
-      authorization:
-        'Real sealed Run/native dispatch and declaration; files.read application policy; original immutable artifact ownership.'
-    },
-    {
-      path: 'packages/execution-plane/src/session-run-port.ts',
-      symbol: 'createAgentRunSessionExecutionPort',
-      operations: ['prepare-attachment-input'],
-      authorization:
-        'Original authenticated Session input/version and visibility before and after preparation; files.read policy.'
-    },
-    {
-      path: 'apps/api/src/local-entry.ts',
-      symbol: 'startPersonalLocal',
-      operations: [
-        'model-input-read',
-        'session-media-read',
-        'steer-attachment-read',
-        'peer-material-read'
-      ],
-      authorization:
-        'Existing actual input/Run/dispatch/peer evidence plus original owner and current files.read policy; trusted producers remain separate.'
-    }
-  ]
-});
-const filesNativeAttachments: AppStoreSourceInput = {
-  ...filesCurrent,
-  revision: '2026.11.01.2',
-  predecessor: filesCurrent.revision,
-  artifact: filesNativeAttachmentsArtifact,
-  version: {
-    label: '2026.11.01.2',
-    artifactDigest: descriptionDigest(filesNativeAttachmentsArtifact),
-    manifest: filesNativeAttachmentsManifest
-  }
-};
-
-// Forward-only documents release. The original .2026.10.31.1 bytes above remain readable.
-const documentsPrevious = JSON.parse(
-  compiled.find((value) => JSON.parse(value).sourceKey === 'documents')!
-) as AppStoreSourceInput;
-const documentsOperationGroups = {
-  read: [
-    'capabilities',
-    'inspect',
-    'render',
-    'listproposals',
-    'listtemplates',
-    'listthemes',
-    'listbrands',
-    'getdefaults',
-    'previewtemplate'
-  ],
-  create: ['create', 'open'],
-  edit: [
-    'compose',
-    'transact',
-    'undo',
-    'startgeneration',
-    'generatepage',
-    'updateoutline',
-    'applybrand'
-  ],
-  review: ['propose', 'confirm', 'reject'],
-  export: ['export'],
-  templates: ['savetemplate', 'confirmtemplate', 'revoketemplate', 'savebrand'],
-  defaults: ['setdefaults']
-};
-const documentsOperations = Object.values(documentsOperationGroups).flat();
-const documentsManifest = appStoreManifestSchema.parse({
-  ...documentsPrevious.version.manifest,
-  hosts: ['desktop', 'mobile'],
-  permissions: Object.keys(documentsOperationGroups).map((group) => `documents.${group}`),
-  capabilities: [
-    {
-      key: 'documents',
-      name: '文档',
-      systemApp: 'documents',
-      role: 'native',
-      operations: [
-        ...documentsOperations,
-        ...documentsOperations.map((operation) => `office.${operation}`),
-        'session.office'
-      ]
-    }
-  ],
-  presentation: {
-    summary: '浏览、创建、编辑和导出本机文档。',
-    body: '在文件工作区浏览文档，并在原编辑器中打开。支持新建 Word、Excel、PowerPoint、Markdown、文本与代码文档；具体格式以当前文档服务提供的能力为准。PDF 支持预览及现有批注、页面旋转能力，不支持新建或任意正文改写。\n\n读取、新建与导入、编辑、提案、导出、模板与品牌、默认值分别受权限声明控制。修改和导出仍需读取权限；读取附件或引用图片时还需文件读取权限。提案采纳与模板用途确认保留人工确认，智能体不能代为确认。浏览目录沿用文件浏览权限，已知文档的直接操作仍按原文档归属校验。\n\n文档、版本、提案、模板、品牌与默认值保存在原本机数据中。关闭权限或暂停应用不删除内容；默认值保存后用于后续新建。原生智能体仍需真实任务声明与派发授权，且不能超出发起人的资源和选区范围。\n\n手机仅提供浏览、导入预览与导出，不提供内容编辑；设备是否可用由实际宿主能力决定。当前未接入飞书文档、知识库或外部网盘，也未完成在线 Web 应用权限接通。',
-    capabilityNotes: [
-      {
-        capabilityKey: 'documents',
-        text: '操作原本机文档与模板；读取、创建、编辑、提案、导出、模板与默认值各自受控。原版本、归属、选区与人工确认继续生效，文件目录和外部来源保留独立授权。'
-      }
-    ],
-    releaseNotes:
-      '从应用商店直接进入文件工作区的文档视图，保留已有文件页签与未保存保护。新增七项文档权限，模板与默认值使用原仓储的原子提交和重试回执。'
-  }
-});
-const documentsArtifact = JSON.stringify({
-  ...JSON.parse(documentsPrevious.artifact),
-  revision: '2026.11.01.1',
-  predecessor: documentsPrevious.revision,
-  manifest: documentsManifest,
-  nativePermissionMappings: Object.entries(documentsOperationGroups).flatMap(
-    ([group, operations]) =>
-      operations.map((operation) => ({
-        capability: `office.${operation}`,
-        permission: `documents.${group}`,
-        readDependency: 'documents.read'
-      }))
-  ),
-  argumentPermissionMappings: [
-    {
-      capability: 'session.office',
-      argument: 'operation',
-      groups: documentsOperationGroups,
-      proof:
-        'original sealed arguments; original Session task narrowing; no replacement of dispatch digest'
-    }
-  ],
-  implementations: [
-    {
-      path: 'packages/plugins/src/builtin/office/service/src/service.ts',
-      symbol: 'OfficeService',
-      operations: documentsOperations,
-      authorization:
-        'Original installation, DocumentActor, review selection, human confirmation and CAS/receipt; trusted invocation with current application/native/runtime commit guards.'
-    },
-    {
-      path: 'packages/plugins/src/builtin/office/template-catalog.ts',
-      symbol: 'OfficeTemplateCatalog',
-      operations: documentsOperationGroups.templates.concat(documentsOperationGroups.defaults),
-      authorization:
-        'Original scoped repository projection/transaction, blob references and pins; atomic canonical request receipt; current admission before replay and publication.'
-    },
-    {
-      path: 'apps/api/src/local-documents-authority.ts',
-      symbol: 'localDocumentsAuthority',
-      operations: ['invoke', 'input'],
-      authorization:
-        'Actual HTTP principal/native dispatch or original authenticated Session, project, Data, peer and GenUI proof; current app policy; original files authority for consumed attachments and assets.'
-    },
-    {
-      path: 'apps/api/src/local-session-capabilities.ts',
-      symbol: 'openLocalSessionCapabilities',
-      operations: ['describe', 'read', 'export', 'document-change', 'receipt'],
-      authorization:
-        'Original Session relation/visibility and exact durable GenUI action; original revision metadata only for internal receipt reconciliation; no metadata fallback to document bytes.'
-    }
-  ],
-  gaps: [
-    'Web application preparation and policy integration remain pending; original Web domain gates are retained. Node mobile profile is not verification of physical iOS/Android bridges. External document sources and real model acceptance are not certified by this description.'
-  ],
-  hostABI: {
-    entryId: 'keeco-office',
-    name: '@keeco/plugins/builtin/office',
-    version: '0.1.0',
-    abi: 'keeco-documents-local-v1',
-    operations: documentsOperations,
-    foundations: []
-  }
-});
-const documentsCurrent: AppStoreSourceInput = {
-  ...documentsPrevious,
-  revision: '2026.11.01.1',
-  predecessor: documentsPrevious.revision,
-  artifact: documentsArtifact,
-  version: {
-    label: '2026.11.01.1',
-    artifactDigest: descriptionDigest(documentsArtifact),
-    manifest: documentsManifest
-  }
-};
-
-// Presentation-only successor; keep the published document authority and old bytes.
-const documentsPresentation = withPresentation(
-  documentsCurrent,
-  {
-    summary: 'Word、Excel、PPT 与 PDF',
-    body: '桌面端可新建和编辑 Word、Excel、PPT、Markdown、文本与代码文档。PDF 支持预览、批注和页面旋转，不支持新建或改写正文。\n\n模板提供周报、路演、公文、汇总表和六套主题。可上传自己的模板，或将已保存的文档存为模板；新建时生成独立文档。默认主题和品牌用于后续新建。\n\n文档保存在本机。手机和平板仅支持浏览、导入预览与导出。暂不支持在在线 Web 使用，也未接入飞书文档、知识库或外部网盘。',
-    capabilityNotes: [
-      {
-        capabilityKey: 'documents',
-        text: '读取、创建、编辑、提案、导出、模板与默认值分别授权。编辑和导出需要读取权限；引用附件或图片还需文件读取权限。采纳提案、确认模板用途由本人操作。'
-      }
-    ],
-    releaseNotes: '模板入口、预览和品牌管理整理。'
-  },
-  '2026.11.02.1'
-);
-
 // Forward revision only; the original get/update description remains byte-exact above.
 const meetingPrevious = JSON.parse(
   compiled.find((value) => JSON.parse(value).sourceKey === 'meeting')!
@@ -1470,51 +1114,3 @@ function retainDomainCoverage(previous: AppStoreSourceInput): AppStoreSourceInpu
 }
 const projectsCurrent = retainDomainCoverage(projectsPermissionV1);
 const directoryCurrent = retainDomainCoverage(directoryPermissionV1);
-
-const dataPrevious = JSON.parse(
-  compiled.find((value) => JSON.parse(value).sourceKey === 'data')!
-) as AppStoreSourceInput;
-const dataManifest = appStoreManifestSchema.parse({
-  ...dataPrevious.version.manifest,
-  permissions: [...DATA_APPLICATION_PERMISSIONS],
-  capabilities: dataPrevious.version.manifest.capabilities.map((capability) => ({
-    ...capability,
-    operations: [...new Set([...capability.operations, ...DATA_APPLICATION_PERMISSIONS])]
-  }))
-});
-const dataArtifact = JSON.stringify({
-  ...JSON.parse(dataPrevious.artifact),
-  revision: '2026.11.01.1',
-  predecessor: dataPrevious.revision,
-  manifest: dataManifest,
-  implementations: [
-    ...(JSON.parse(dataPrevious.artifact) as NativeDescriptionArtifact).implementations,
-    {
-      path: 'apps/api/src/local-data-chat.ts',
-      symbol: 'mountLocalDataChat',
-      operations: [...DATA_APPLICATION_PERMISSIONS],
-      authorization:
-        'Original DataAuthority, source consumers, pinned run binding, current application declaration and permission intersect at use and commit. Retained StandardResourceContext is historical only.'
-    }
-  ],
-  hostABI: {
-    entryId: 'keeco-data-chat',
-    name: '@keeco/plugins/builtin/data',
-    version: '0.1.0',
-    abi: 'keeco-data-local-v1'
-  },
-  gaps: [
-    'Preparation requires an attached live data consumer and current owner binding. Online Web, mobile and external data providers require separate actual adapters.'
-  ]
-});
-const dataCurrent: AppStoreSourceInput = {
-  ...dataPrevious,
-  revision: '2026.11.01.1',
-  predecessor: dataPrevious.revision,
-  artifact: dataArtifact,
-  version: {
-    label: '2026.11.01.1',
-    artifactDigest: descriptionDigest(dataArtifact),
-    manifest: dataManifest
-  }
-};

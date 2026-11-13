@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { SessionResourceLink } from '@keeco/contracts';
@@ -17,8 +18,10 @@ import {
   listSessions,
   type SessionResourceDescription
 } from '../session/sessionApi';
-import { FileSystemExplorer } from './FileSystemExplorer';
 import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
+import { MaterialsCatalog, MaterialsHeadingTools } from './MaterialsCatalog';
+import { FileSystemExplorer } from './FileSystemExplorer';
+import { fileTypeName, formatMaterialTime } from './PersonalFilesBrowser';
 
 export type Result = Pick<
   SessionResourceLink,
@@ -96,22 +99,37 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
     retry: false,
     refetchOnMount: 'always'
   });
+  const failed = !result.isFetching && (result.error || !result.data);
   return (
     <>
-      <header>
-        <Button onClick={onBack}>{interfaceCopy('返回工作成果')}</Button>
-        <span>{row.source}</span>
+      <header className="materials-preview-heading">
+        <div>
+          <Button type="text" icon={<ArrowLeft size={16} />} onClick={onBack}>
+            {interfaceCopy('返回工作成果')}
+          </Button>
+          <h2>{result.data?.name || row.name}</h2>
+          <p>{row.source}</p>
+        </div>
+        {result.data && (
+          <Button
+            onClick={() => {
+              setAttempt((n) => n + 1);
+              void result.refetch();
+            }}
+          >
+            {interfaceCopy('重新加载预览')}
+          </Button>
+        )}
       </header>
       {result.isFetching ? (
         <p role="status">{interfaceCopy('正在读取文件…')}</p>
-      ) : result.error || !result.data ? (
+      ) : failed ? (
         <p role="alert">
           {result.error?.message || interfaceCopy('无法读取工作成果')}{' '}
           <Button onClick={() => void result.refetch()}>{interfaceCopy('重新检查')}</Button>
         </p>
       ) : (
-        <>
-          <h2>{result.data.name}</h2>
+        result.data && (
           <ArtifactPreview
             key={attempt}
             sessionId={row.sessionId}
@@ -121,15 +139,7 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
             mode="preview"
             onClose={onBack}
           />
-          <Button
-            onClick={() => {
-              setAttempt((n) => n + 1);
-              void result.refetch();
-            }}
-          >
-            {interfaceCopy('重新加载预览')}
-          </Button>
-        </>
+        )
       )}
     </>
   );
@@ -154,12 +164,47 @@ export function WorkResultsBrowser({ expanded }: { expanded: boolean }) {
     )
     .sort((a, b) => b.linkedAt.localeCompare(a.linkedAt))
     .map((r) => ({
-      ...r,
+      id: r.id,
+      name: r.name,
       icon: <ArtifactIcon kind={artifactKind(r.name, r.description?.mediaType)} />,
-      modified: new Date(r.linkedAt).toLocaleDateString(),
-      size: r.description ? formatByteSize(r.description.contentLength) : undefined
+      meta: [
+        r.source,
+        formatMaterialTime(r.linkedAt),
+        r.description ? formatByteSize(r.description.contentLength) : ''
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      source: r.source,
+      type: interfaceCopy(fileTypeName(r.name, 'document')),
+      modified: formatMaterialTime(r.linkedAt),
+      size: r.description ? formatByteSize(r.description.contentLength) : '—'
     }));
-  return (
+  const searchField = (
+    <UnifiedSearchInput
+      aria-label={interfaceCopy('搜索工作成果')}
+      placeholder={interfaceCopy('搜索工作成果')}
+      value={search}
+      onChange={setSearch}
+      allowClear
+    />
+  );
+  const footer =
+    query.data?.pages.some((page) => page.partial) || query.hasNextPage ? (
+      <>
+        {query.data?.pages.some((page) => page.partial) && (
+          <span role="status">
+            {interfaceCopy('部分成果暂时无法打开')}{' '}
+            <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
+          </span>
+        )}
+        {query.hasNextPage && (
+          <Button loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
+            {interfaceCopy('加载更多')}
+          </Button>
+        )}
+      </>
+    ) : undefined;
+  const browser = (
     <MaterialPreviewLayout
       onReturn={() => setSelected(undefined)}
       preview={
@@ -168,41 +213,54 @@ export function WorkResultsBrowser({ expanded }: { expanded: boolean }) {
         )
       }
     >
-      <FileSystemExplorer
-        browse
-        compact={!expanded}
-        label={interfaceCopy('工作成果')}
-        items={items}
-        onOpen={(r) => setSelected(r.id)}
-        loading={query.isPending}
-        error={query.error?.message}
-        onRefresh={() => query.refetch()}
-        toolbar={
-          <UnifiedSearchInput
-            aria-label={interfaceCopy('搜索工作成果')}
-            placeholder={interfaceCopy('搜索工作成果')}
-            value={search}
-            onChange={setSearch}
-            allowClear
-          />
-        }
-        emptyText={interfaceCopy(search ? '没有匹配的工作成果' : '当前会话范围内暂无交付成果')}
-        footer={
-          <>
-            {query.data?.pages.some((page) => page.partial) && (
-              <span role="status">
-                {interfaceCopy('部分会话的成果暂不可读')}{' '}
+      {expanded ? (
+        <div className="materials-listing">
+          <FileSystemExplorer
+            browse
+            chrome={false}
+            label={interfaceCopy('工作成果')}
+            items={items}
+            columns={['source', 'modified', 'size']}
+            columnLabels={{ modified: interfaceCopy('最近更新') }}
+            onOpen={(item) => setSelected(item.id)}
+            loading={query.isPending}
+            error={query.error?.message}
+            emptyText={interfaceCopy(search ? '没有匹配的工作成果' : '暂无工作成果')}
+            footer={
+              query.error ? (
                 <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
-              </span>
-            )}
-            {query.hasNextPage && (
-              <Button loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-                {interfaceCopy('加载更多会话的成果')}
-              </Button>
-            )}
-          </>
-        }
-      />
+              ) : (
+                footer
+              )
+            }
+          />
+        </div>
+      ) : (
+        <MaterialsCatalog
+          label={interfaceCopy('工作成果')}
+          items={items}
+          onOpen={(item) => setSelected(item.id)}
+          loading={query.isPending}
+          error={query.error?.message}
+          onRetry={() => void query.refetch()}
+          emptyText={interfaceCopy(search ? '没有匹配的工作成果' : '暂无工作成果')}
+          footer={footer}
+        />
+      )}
     </MaterialPreviewLayout>
+  );
+  if (!expanded) {
+    return (
+      <div className="materials-panel">
+        {searchField}
+        {browser}
+      </div>
+    );
+  }
+  return (
+    <div className="materials-library">
+      <MaterialsHeadingTools>{searchField}</MaterialsHeadingTools>
+      {browser}
+    </div>
   );
 }

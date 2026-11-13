@@ -89,7 +89,7 @@
 }
 .data-pro-section .ant-pro-card-title {
   font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
+  font-weight: var(--keeco-weight-regular);
   line-height: var(--keeco-leading-section);
 }
 

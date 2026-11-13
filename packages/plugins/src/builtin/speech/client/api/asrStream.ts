@@ -1,4 +1,3 @@
-import { localBrowserSocketProtocols } from '@keeco/shared/auth/localBrowserSocket';
 import { apiBaseUrl, apiQuery, apiUpdate } from '@keeco/shared/api/client';
 import { getActiveTenantScope } from '@keeco/shared/api/tenantScope';
 import { readNativeBridgeCarrier } from '@keeco/contracts/mobile-native-bridge';
@@ -50,7 +49,7 @@ export class ASRStreamClient {
       let socket: WebSocket;
       try {
         const url = asrStreamURL(this.modelId);
-        socket = new WebSocket(url, localBrowserSocketProtocols(url, asrStreamProtocol));
+        socket = new WebSocket(url, asrStreamProtocol);
       } catch {
         reject(new Error('无法建立语音识别连接'));
         return;

@@ -118,3 +118,10 @@ button.keeco-conversation-content[data-content-kind='file']:hover .sess-file-che
   transform: translateX(2px);
   color: var(--sess-text);
 }
+
+.keeco-conversation-content[data-content-kind='process'] {
+  padding: var(--keeco-space-1) 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+}

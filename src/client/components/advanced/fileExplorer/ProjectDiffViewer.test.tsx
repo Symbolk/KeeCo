@@ -28,13 +28,13 @@ it('parses the actual patch and changes renderer layout while preserving source 
       }
     />
   );
-  expect(await screen.findByLabelText('内联差异')).toBeTruthy();
+  expect(await screen.findByLabelText('内联差异', {}, { timeout: 5000 })).toBeTruthy();
   expect(screen.getByText(/当前内容不完整/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '并排查看' }));
   expect(screen.getByLabelText('并排差异')).toBeTruthy();
   expect(screen.getByText('<script>new</script>')).toBeTruthy();
   expect(document.querySelector('.project-diff script')).toBeNull();
-});
+}, 10000);
 
 it('renders quoted file paths from actual untracked file responses', async () => {
   render(

@@ -1,9 +1,3 @@
-import {
-  browserExchange,
-  browserAuthorize,
-  browserRevoke
-} from '@keeco/contracts/local-browser-access';
-import { registerLocalBrowserAccess } from './local-browser-access.js';
 import { downloadPublisherPath, type DownloadPublisher } from '@keeco/contracts/download-publisher';
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
 import { isServicePath } from './ui.js';
@@ -92,8 +86,6 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
               'req.headers.authorization',
               'req.headers.cookie',
               'req.headers["x-keeco-local-proof"]',
-              'req.headers["x-keeco-browser-ticket"]',
-              'req.headers["x-keeco-browser-proof"]',
               'req.headers["sec-websocket-protocol"]',
               'res.headers["set-cookie"]'
             ]
@@ -122,7 +114,6 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     owners: options.owners,
     cookie: options.cookie
   });
-  registerLocalBrowserAccess(app, options);
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
@@ -153,9 +144,6 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     // registerLocalDefaultAuth); auth-mode and the capability status stay
     // reachable pre-login because the UI needs them to decide what to show.
     const publicPath =
-      pathname === browserExchange ||
-      pathname === browserAuthorize ||
-      pathname === browserRevoke ||
       pathname === downloadPublisherPath ||
       pathname === '/api/public/v1/branding' ||
       pathname === '/api/public/v1/telemetry/rum' ||
@@ -415,6 +403,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
 }
 
 export interface LocalSessionRouteOptions {
+  readonly scenarioSkills?: import('./sessions.js').SessionRouteOptions['scenarioSkills'];
   readonly onRoutesReady?: (options: import('./sessions.js').SessionRouteOptions) => void;
   readonly personalCompanion?: import('./sessions.js').SessionRouteOptions['personalCompanion'];
   readonly commandPlugins?: import('./sessions.js').SessionRouteOptions['commandPlugins'];
@@ -460,6 +449,8 @@ export function mountLocalSessionRoutes(
 ): SessionService {
   const execution = options.execution ?? unavailableSessionRunPorts().execution;
   const service = new SessionService({
+    onDeliveryError: (error, input) =>
+      app.log.error({ err: error, ...input }, 'Session input delivery failed'),
     store: options.store,
     admission: options.admission,
     execution,
@@ -468,6 +459,7 @@ export function mountLocalSessionRoutes(
     ...(options.kick === undefined ? {} : { kick: options.kick })
   });
   const routeOptions: import('./sessions.js').SessionRouteOptions = {
+    ...(options.scenarioSkills ? { scenarioSkills: options.scenarioSkills } : {}),
     ...(options.personalCompanion ? { personalCompanion: options.personalCompanion } : {}),
     service,
     store: options.store,

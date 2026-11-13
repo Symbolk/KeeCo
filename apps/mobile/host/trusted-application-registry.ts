@@ -1,5 +1,6 @@
 import {
   SqliteApplicationPermissionDeclarations,
+  type ApplicationInstallationPredicates,
   type CapabilityPermissions
 } from '@keeco/execution-plane/harness-portable';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
@@ -26,11 +27,23 @@ export async function openTrustedApplicationRegistry(
       Promise.resolve(null),
     policies
   );
+  const installationPredicates = new Map<string, ApplicationInstallationPredicates>();
+  declarations.bindInstallationPredicates((capability, scope) => {
+    const predicates = installationPredicates.get(capability.split('.')[0]!);
+    if (!predicates) throw new Error('application_installation_guard_unavailable');
+    return predicates(capability, scope);
+  });
   permissions.attachApplications(declarations);
   return {
     declarations,
-    register(domain: Policy['domain'], resolver: ScopeResolver, policy: () => Policy[]) {
+    register(
+      domain: Policy['domain'],
+      resolver: ScopeResolver,
+      policy: () => Policy[],
+      predicates: ApplicationInstallationPredicates
+    ) {
       if (resolvers.has(domain)) throw new Error('application_domain_already_registered');
+      installationPredicates.set(domain, predicates);
       resolvers.set(domain, async (...args) => {
         const result = await resolver(...args);
         refresh();

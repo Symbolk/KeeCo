@@ -46,7 +46,7 @@ it('prepares the original whiteboard library without creating a board and persis
     const item = (await get('/api/v1/app-store/items?category=builtin-app'))
       .json()
       .find((row: { item: { name: string } }) => row.item.name === '白板');
-    const path = `/api/v1/app-store/items/${item.item.id}/permissions`;
+    const path = `/api/v1/applications/${item.item.id}/permissions`;
     const permissions = await get(path);
     expect(permissions.statusCode, permissions.body).toBe(200);
     expect(

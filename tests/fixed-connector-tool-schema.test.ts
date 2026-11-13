@@ -354,7 +354,7 @@ it('feeds the actual strict Feishu reader only arguments advertised by the fixed
   expect(f.state.sends).toBe(1);
 });
 
-it('limits declared-only projection to an exact fixed connector capability and preserves multiplexed constraints', () => {
+it('never invents operation arguments for any capability and preserves declared multiplexed constraints', () => {
   const schema = {
     type: 'object',
     properties: { documentId: { type: 'string' } },
@@ -374,13 +374,11 @@ it('limits declared-only projection to an exact fixed connector capability and p
     'connector..read-document',
     'connector.feishu-documents.other'
   ]) {
-    expect(modelFacingToolSchema(schema, { ...sealed, capability }).properties).toHaveProperty(
-      'operation'
-    );
+    expect(modelFacingToolSchema(schema, { ...sealed, capability })).toEqual(schema);
   }
   expect(
     modelFacingToolSchema(schema, { ...sealed, operations: ['read-document', 'write'] }).properties
-  ).toHaveProperty('operation');
+  ).not.toHaveProperty('operation');
   const declared = {
     ...schema,
     properties: { operation: { type: 'string', enum: ['read-document', 'write'] } },
@@ -397,11 +395,16 @@ it('refuses the old projected schema digest without rewriting a prepared dispatc
   const f = await fixture();
   const run = (await f.store.getRun(f.runId))!;
   const ownership = (await f.ledger.resolveRunForSession(f.runtimeSessionId))!;
-  // Missing capability deliberately reproduces the previous multiplexed projection bytes.
-  const oldSchema = modelFacingToolSchema(
-    { ...f.originalSchema, additionalProperties: false },
-    { operations: ['read-document'] }
-  );
+  // Explicit historical bytes: the old projection advertised an invented selector.
+  // A live projection must never be used to manufacture an old dispatch fixture.
+  const oldSchema = {
+    ...f.originalSchema,
+    additionalProperties: false,
+    properties: {
+      ...(f.originalSchema.properties as Record<string, unknown>),
+      operation: { type: 'string', enum: ['read-document'] }
+    }
+  };
   const schemaDigest =
     'sha256:' + createHash('sha256').update(JSON.stringify(oldSchema)).digest('hex');
   const callId = 'tool:already-prepared',

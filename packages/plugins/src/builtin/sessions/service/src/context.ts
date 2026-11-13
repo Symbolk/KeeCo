@@ -136,7 +136,9 @@ const INCLUDED_INPUT_STATUSES = new Set([
   'attached',
   'runtime_received',
   'applied',
-  'processed'
+  'processed',
+  // A failed execution does not erase the human request it was carrying.
+  'failed'
 ]);
 
 const textOf = (content: unknown): string => {
@@ -304,7 +306,7 @@ export class SessionContextService {
         (options.throughEventSeq === undefined || itemSeq.has(`input:${input.id}`)) &&
         (options.beforeInputSeq === undefined ||
           (input.inputSeq < options.beforeInputSeq &&
-            ['runtime_received', 'applied', 'processed'].includes(input.status))) &&
+            ['runtime_received', 'applied', 'processed', 'failed'].includes(input.status))) &&
         INCLUDED_INPUT_STATUSES.has(input.status) &&
         (input.kind === 'advance' ||
           input.kind === 'queue' ||
@@ -525,11 +527,13 @@ export class SessionContextService {
                 : {})
             }
           : undefined;
-      // An unsuccessful Data call has no readable result in the evidence ledger.
-      // Carry its status forward without forwarding its arguments or error payload.
-      const failedDataCall =
+      // Unsuccessful resource calls have no readable result. Carry only their
+      // status; arguments and error payloads must not become unverified history.
+      const failedResourceCall =
         typeof facts.tool === 'string' &&
-        facts.tool.startsWith('data.') &&
+        (facts.tool.startsWith('data.') ||
+          facts.tool.startsWith('office.') ||
+          ['session.office', 'plugin.keeco-office'].includes(facts.tool)) &&
         (facts.outcome === 'failed' || facts.outcome === 'cancelled');
       noticeSections.push({
         role: 'notice',
@@ -542,7 +546,7 @@ export class SessionContextService {
         // nested result keys here would produce a different digest when the
         // summary reader later hydrates that same receipt from its owner.
         text: JSON.stringify(
-          failedDataCall
+          failedResourceCall
             ? { tool: facts.tool, outcome: facts.outcome, callId: payload.callId }
             : {
                 traceReference: item.itemId,

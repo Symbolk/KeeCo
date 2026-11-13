@@ -79,11 +79,6 @@
     0 0 0 1px #88888814;
   border-radius: 28px;
 }
-.wb-tools .ant-btn {
-  width: 38px;
-  height: 38px;
-  padding: 8px;
-}
 .wb-tools [aria-pressed='true'] {
   color: var(--primary-color, #19805c);
   position: relative;
@@ -102,24 +97,8 @@
 .wb-library button {
   cursor: pointer;
 }
-.wb-editor button:not(.ant-btn),
-.wb-library-list button {
-  border: 0;
-  background: transparent;
-  color: inherit;
-}
-.wb-editor button:not(.ant-btn):hover {
-  background-color: var(--bg-secondary, #f3f4f5);
-}
 .wb-editor button:disabled {
   cursor: default;
-  opacity: 0.35;
-}
-.wb-editor button:focus-visible,
-.wb-library button:focus-visible,
-.wb-custom-color:focus-within {
-  outline: 2px solid var(--primary-color, #19805c);
-  outline-offset: 2px;
 }
 .wb-colors {
   position: absolute;
@@ -139,9 +118,7 @@
   flex: 0 0 30px;
   width: 30px;
   height: 34px;
-  padding: 0;
   position: relative;
-  border-radius: 50%;
 }
 .wb-colors button::before {
   content: '';
@@ -151,16 +128,11 @@
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  background: var(--wb-swatch);
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px #00000018;
 }
 .wb-colors button[aria-pressed='true']::after {
   content: '';
   position: absolute;
   inset: 1px;
-  border: 2px solid var(--primary-color, #19805c);
-  border-radius: 50%;
 }
 .wb-custom-color {
   display: block;
@@ -173,11 +145,9 @@
   cursor: pointer;
 }
 .wb-custom-color input {
-  opacity: 0;
   width: 100%;
   height: 100%;
   cursor: pointer;
-  padding: 0;
 }
 .wb-line-width {
   position: absolute;
@@ -198,8 +168,6 @@
   bottom: 18px;
   width: 44px;
   height: 44px;
-  color: var(--primary-color, #19805c);
-  padding: 10px;
 }
 .wb-viewport {
   position: absolute;
@@ -215,7 +183,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
   min-width: 32px;
   height: 32px;
 }
@@ -253,10 +220,6 @@
 .wb-rename input {
   min-width: 0;
   flex: 1;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--border-color, #ddd);
-  padding: 6px;
 }
 .wb-text-edit label {
   display: block;
@@ -268,11 +231,6 @@
   width: 100%;
   min-height: 120px;
   resize: vertical;
-  background: var(--bg-primary, #fff);
-  color: inherit;
-  font: inherit;
-  border: 1px solid var(--border-color, #ddd);
-  padding: 8px;
   box-sizing: border-box;
 }
 .wb-object-list,
@@ -289,16 +247,6 @@
   box-shadow: 0 8px 32px #183b2320;
   padding: 12px;
   z-index: 3;
-}
-.wb-object-list button,
-.wb-notes .ant-btn {
-  display: block;
-  padding: 8px;
-  text-align: left;
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .wb-object-list [aria-pressed='true'] {
   color: var(--primary-color, #19805c) !important;
@@ -354,11 +302,6 @@
   gap: var(--keeco-space-3);
   width: 100%;
   text-align: left;
-  padding: var(--keeco-space-4) var(--keeco-space-2);
-  border-bottom: 1px solid var(--keeco-color-split);
-}
-.wb-library-list button:hover {
-  background: var(--keeco-color-bg-fill);
 }
 .wb-library-list button svg {
   flex-shrink: 0;
@@ -406,14 +349,7 @@
   width: 100%;
   min-height: 300px;
   resize: none;
-  border: 0;
-  outline-offset: 4px;
   box-sizing: border-box;
-  line-height: 1.8;
-  padding: 8px;
-  background: var(--bg-primary, #fff);
-  color: inherit;
-  font: inherit;
 }
 .wb-note-content img {
   width: 100%;
@@ -454,35 +390,20 @@
     display: none;
   }
 }
-.wb-line-width input {
-  appearance: none;
-  background: transparent;
-}
 .wb-line-width input::-webkit-slider-runnable-track {
   width: 3px;
-  background: var(--border-color, #ddd);
-  border-radius: 0;
 }
 .wb-line-width input::-webkit-slider-thumb {
-  appearance: none;
   width: 18px;
   height: 18px;
   margin-left: -7.5px;
-  border-radius: 50%;
-  background: var(--bg-primary, #fff);
-  border: 1px solid var(--border-color, #ddd);
-  box-shadow: 0 2px 5px #00000018;
 }
 .wb-line-width input::-moz-range-track {
   width: 3px;
-  background: var(--border-color, #ddd);
 }
 .wb-line-width input::-moz-range-thumb {
   width: 18px;
   height: 18px;
-  background: var(--bg-primary, #fff);
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 50%;
 }
 
 /* The shared toolbar owns all commands; only the embedded drawing surface is shown. */

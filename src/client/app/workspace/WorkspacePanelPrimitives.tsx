@@ -1,8 +1,9 @@
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronRight, FileText, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ChevronRight, type LucideIcon } from 'lucide-react';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 export function QueryMessage({
   signedIn,
@@ -84,7 +85,7 @@ export function WidgetSections<T extends string>({
           aria-pressed={value === key}
           onClick={() => onChange(key)}
         >
-          {Icon && <Icon size={14} aria-hidden="true" />}
+          {Icon && <Icon size={24} aria-hidden="true" />}
           {name}
         </ControlButton>
       ))}
@@ -117,7 +118,7 @@ export function WidgetResourceList({
         {items.map((item) => (
           <li key={item.id}>
             <Link to={item.to}>
-              <FileText size={16} aria-hidden="true" />
+              <FileTypeIcon name={item.title} size={24} />
               <span>
                 <strong>{item.title}</strong>
                 {item.description && <small>{item.description}</small>}

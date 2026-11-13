@@ -401,6 +401,9 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
             data: { turn: 1, reason: { kind: 'completed' } }
           })
         ]
+      },
+      {
+        sql: "UPDATE runtime_sessions SET event_count=5 WHERE id='rs-in'"
       }
     ]);
     expect(

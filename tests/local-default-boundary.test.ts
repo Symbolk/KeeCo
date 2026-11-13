@@ -56,6 +56,8 @@ describe('composition-owned identity startup boundary', () => {
           { host: '127.0.0.1:8080', origin: 'https://external.example' },
           { host: '127.0.0.1:8080', origin: 'http://127.0.0.1:4310' },
           { host: '127.0.0.1:8081' },
+          { host: '127.0.0.1:8080', 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors' },
+          { host: '127.0.0.1:8080', 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors' },
           { host: '127.0.0.1:8080', 'x-forwarded-for': '203.0.113.1' }
         ])
           expect((await app.inject({ url: '/probe', headers })).statusCode).toBe(403);

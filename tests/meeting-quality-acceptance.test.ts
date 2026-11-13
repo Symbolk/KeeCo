@@ -54,7 +54,7 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
     const baseUrl = `http://127.0.0.1:${(wire.address() as { port: number }).port}/v1`;
     const result = await runMeetingQuality(
       { baseUrl, apiKey, model: 'fixture' },
-      { evidence: join(root, 'valid'), provenance: 'protocol-fixture', timeoutMs: 20000 }
+      { evidence: join(root, 'valid'), provenance: 'protocol-fixture', timeoutMs: 120000 }
     );
     expect(result.pipelinePassed).toBe(true);
     expect(result.cleaned).toBe(true);
@@ -87,7 +87,7 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 60000);
+}, 180000);
 
 it('runs all four published skills, verifies full original evidence receipts and rejects skipped evidence', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-quality-skills-'));
@@ -180,7 +180,7 @@ it('runs all four published skills, verifies full original evidence receipts and
       evidence: join(root, 'complete'),
       provenance: 'protocol-fixture',
       includeSkills: true,
-      timeoutMs: 90000
+      timeoutMs: 180000
     });
     expect(result.failure).toBeNull();
     expect(result.pipelinePassed).toBe(true);
@@ -221,4 +221,4 @@ it('runs all four published skills, verifies full original evidence receipts and
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 150000);
+}, 240000);

@@ -48,7 +48,7 @@ it.each(['desktop', 'mobile'] as const)(
       const item = (await get('/api/v1/app-store/items?category=builtin-app'))
         .json()
         .find((row: { item: { name: string } }) => row.item.name === '会议');
-      const path = `/api/v1/app-store/items/${item.item.id}/permissions`;
+      const path = `/api/v1/applications/${item.item.id}/permissions`;
       const permissions = await get(path);
       expect(permissions.statusCode, permissions.body).toBe(200);
       expect(
@@ -120,10 +120,10 @@ it.each(['desktop', 'mobile'] as const)(
       const todo = await post(todoPath, { fromMeeting });
       expect(todo.statusCode, todo.body).toBe(200);
       expect((await post(todoPath, { fromMeeting })).json().todo.id).toBe(todo.json().todo.id);
-      const todoItem = (await get('/api/v1/app-store/items?category=builtin-app'))
+      const todoItem = (await get('/api/v1/applications'))
         .json()
-        .find((entry: { item: { name: string } }) => entry.item.name === '待办');
-      const todoPermissions = '/api/v1/app-store/items/' + todoItem.item.id + '/permissions';
+        .find((entry: { app: { key: string } }) => entry.app.key === 'keeco.todos');
+      const todoPermissions = '/api/v1/applications/' + todoItem.app.id + '/permissions';
       const setCreate = async (value: string) => {
         const row = (await get(todoPermissions))
           .json()

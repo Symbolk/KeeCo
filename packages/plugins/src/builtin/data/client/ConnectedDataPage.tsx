@@ -1,7 +1,14 @@
+import './ConnectedDataPage.css';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { ArrowLeft, ChevronRight, Trash2 } from 'lucide-react';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { MaterialPreviewLayout } from '@keeco/components/advanced/resourceDocument/MaterialPreviewLayout';
+import { MaterialsHeadingTools } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
+import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useDeferredValue, useState } from 'react';
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Button, Modal, ProductStatus, UnifiedSearchInput } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
@@ -29,6 +36,45 @@ const sourceNames: Record<string, string> = {
   external: '外部资料'
 };
 
+function SourceArtwork({ source, size }: { source: Source; size: 24 | 48 }) {
+  return /\.[a-z0-9]{1,8}$/i.test(source.name) ? (
+    <FileTypeIcon name={source.name} size={size} />
+  ) : (
+    <spectrumIcons.connection size={size} />
+  );
+}
+
+function SourceSession({ id }: { id: string }) {
+  const { user } = useAuth();
+  const session = useQuery({
+    queryKey: ['connected-data-session', authSubjectId(user), user?.tenantId, id],
+    queryFn: ({ signal }) =>
+      apiGet<{ session: { title: string } }>(`/api/v1/sessions/${encodeURIComponent(id)}`, {
+        signal,
+        query: { limit: '1', pendingOnly: 'true' }
+      }),
+    retry: false
+  });
+  return (
+    <li>
+      <Link className="connected-data-session" to={`/session/${encodeURIComponent(id)}`}>
+        <spectrumIcons.chat size={24} />
+        <span>
+          {session.data?.session.title ||
+            interfaceCopy(session.isPending ? '正在读取会话名称…' : '打开会话')}
+        </span>
+        <ChevronRight size={16} aria-hidden />
+      </Link>
+    </li>
+  );
+}
+
+function sourceReason(reason: string) {
+  return reason === '未建立语义索引；仍可读取原文和进行结构化查询。'
+    ? interfaceCopy('暂不支持按语义搜索，仍可读取原文和查询数据。')
+    : interfaceCopy(reason);
+}
+
 export default function ConnectedDataPage() {
   useInterfaceLanguage();
   const { user } = useAuth();
@@ -55,7 +101,7 @@ export default function ConnectedDataPage() {
     onSuccess: async () => {
       setSelected(undefined);
       setConfirming(false);
-      setNotice('已移除，原始文件与既有结果引用保留。');
+      setNotice('资料已移除，原文件已保留。');
       await query.refetch();
     }
   });
@@ -63,130 +109,183 @@ export default function ConnectedDataPage() {
   const unavailable = [404, 501].includes((query.error as { status?: number } | null)?.status ?? 0);
   return (
     <section className="connected-data-page" aria-label={interfaceCopy('已接入资料')}>
-      <UnifiedSearchInput
-        allowClear
-        aria-label={interfaceCopy('搜索已接入资料')}
-        placeholder={interfaceCopy('搜索资料名称')}
-        value={search}
-        onChange={(e) => setSearch(e)}
-      />
-      {notice && <p role="status">{interfaceCopy(notice)}</p>}
-      {query.isPending && <ProductStatus domain="load" value="loading" layout="section" />}
-      {query.isError && (
-        <ProductStatus
-          domain="load"
-          value="failed"
-          layout="section"
-          description={
-            unavailable
-              ? interfaceCopy('此宿主尚未接通已接入资料管理。')
-              : query.error instanceof ApiError
-                ? queryErrorPresentation(query.error).description
-                : interfaceCopy('资料读取失败，请重试。')
-          }
-          actions={
-            <Button type="text" onClick={() => void query.refetch()}>
-              {interfaceCopy('重试')}
-            </Button>
-          }
+      <MaterialsHeadingTools>
+        <UnifiedSearchInput
+          allowClear
+          aria-label={interfaceCopy('搜索已接入资料')}
+          placeholder={interfaceCopy('搜索资料名称')}
+          value={search}
+          onChange={(e) => setSearch(e)}
         />
+      </MaterialsHeadingTools>
+      {notice && (
+        <p role="status" className="materials-detail-note">
+          {interfaceCopy(notice)}
+        </p>
       )}
-      <ul className="connected-data-list">
-        {items.map((source) => (
-          <li key={source.id}>
-            <Button
-              className="connected-data-row"
-              onClick={() => {
-                setSelected(source);
-                setConfirming(false);
-                remove.reset();
-              }}
-            >
-              <strong>{source.name}</strong>
-              <ProductStatus domain="data" value={source.status} />
-              <small>{interfaceCopy(sourceNames[source.source] ?? '外部资料')}</small>
-              {source.reason && <small>{interfaceCopy(source.reason)}</small>}
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {!query.isPending && !query.isError && !items.length && (
-        <ProductStatus
-          domain="load"
-          value="empty"
-          layout="section"
-          title={interfaceCopy(filter ? '没有匹配的资料' : '没有已接入资料')}
-        />
-      )}
-      {query.hasNextPage && (
-        <Button
-          type="text"
-          loading={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          {interfaceCopy('加载更多')}
-        </Button>
-      )}
-      <Modal
-        title={selected?.name}
-        open={!!selected}
-        overlaySize="standard"
-        onCancel={() => {
-          if (!remove.isPending) setSelected(undefined);
-        }}
-        footer={null}
-      >
-        {selected && (
-          <>
-            <p>
-              {interfaceCopy(sourceNames[selected.source] ?? '外部资料')} ·{' '}
-              <ProductStatus domain="data" value={selected.status} />
-            </p>
-            {selected.reason && <p>{interfaceCopy(selected.reason)}</p>}
-            {selected.sessionIds.length > 0 && (
-              <ul>
-                {selected.sessionIds.map((id, index) => (
-                  <li key={id}>
-                    <Link to={`/session/${encodeURIComponent(id)}`}>
-                      {interfaceCopy('来源会话')} {index + 1}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!readOnly &&
-              (confirming ? (
-                <>
-                  <p>
-                    {interfaceCopy(
-                      '将从此账号的资料检索中移除，所有会话都不再自动使用它。原始文件和已发布结果的引用保留。'
-                    )}
-                  </p>
+      <MaterialPreviewLayout
+        onReturn={() => setSelected(undefined)}
+        preview={
+          selected && (
+            <>
+              <Button
+                type="text"
+                icon={<ArrowLeft size={16} />}
+                onClick={() => setSelected(undefined)}
+              >
+                {interfaceCopy('返回资料列表')}
+              </Button>
+              <div className="materials-detail-header">
+                <SourceArtwork source={selected} size={48} />
+                <div className="materials-detail-heading">
+                  <h2>{selected.name}</h2>
+                  <div className="materials-detail-meta">
+                    <span>{interfaceCopy(sourceNames[selected.source] ?? '外部资料')}</span>
+                    <ProductStatus domain="data" value={selected.status} />
+                  </div>
+                </div>
+              </div>
+              <div className="materials-detail-body">
+                {selected.reason && (
+                  <p className="materials-detail-note">{sourceReason(selected.reason)}</p>
+                )}
+                <h3>{interfaceCopy('相关会话')}</h3>
+                {selected.sessionIds.length ? (
+                  <ul className="connected-data-sessions">
+                    {selected.sessionIds.map((id) => (
+                      <SourceSession key={id} id={id} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="connected-data-muted">{interfaceCopy('暂无相关会话')}</p>
+                )}
+              </div>
+              {!readOnly && (
+                <div className="materials-detail-actions">
                   <Button
                     type="text"
-                    disabled={remove.isPending}
-                    onClick={() => setConfirming(false)}
-                  >
-                    {interfaceCopy('取消')}
-                  </Button>
-                  <Button
-                    type="primary"
                     danger
-                    loading={remove.isPending}
-                    onClick={() => remove.mutate(selected.id)}
+                    icon={<Trash2 size={16} />}
+                    onClick={() => setConfirming(true)}
                   >
-                    {interfaceCopy('确认移除')}
+                    {interfaceCopy('移除资料')}
                   </Button>
-                </>
-              ) : (
-                <Button type="text" danger onClick={() => setConfirming(true)}>
-                  {interfaceCopy('移除资料')}
+                </div>
+              )}
+            </>
+          )
+        }
+      >
+        <div className="connected-data-catalog">
+          {query.isPending && <ProductStatus domain="load" value="loading" layout="fill" />}
+          {query.isError && (
+            <ProductStatus
+              domain="load"
+              value="failed"
+              layout="fill"
+              description={
+                unavailable
+                  ? interfaceCopy('当前设备暂不支持管理已接入资料。')
+                  : query.error instanceof ApiError
+                    ? queryErrorPresentation(query.error).description
+                    : interfaceCopy('资料读取失败，请重试。')
+              }
+              actions={
+                <Button type="text" onClick={() => void query.refetch()}>
+                  {interfaceCopy('重试')}
                 </Button>
-              ))}
+              }
+            />
+          )}
+          <ul className="connected-data-list">
+            {items.map((source) => (
+              <li key={source.id}>
+                <ListItemButton
+                  type="button"
+                  className="connected-data-row"
+                  data-material-entry
+                  aria-pressed={selected?.id === source.id}
+                  onClick={() => {
+                    setSelected(source);
+                    setConfirming(false);
+                    remove.reset();
+                  }}
+                >
+                  <SourceArtwork source={source} size={24} />
+                  <span className="connected-data-copy">
+                    <strong>{source.name}</strong>
+                    <small>{interfaceCopy(sourceNames[source.source] ?? '外部资料')}</small>
+                    {source.reason && <small>{sourceReason(source.reason)}</small>}
+                  </span>
+                  <ProductStatus domain="data" value={source.status} />
+                </ListItemButton>
+              </li>
+            ))}
+          </ul>
+          {!query.isPending && !query.isError && !items.length && (
+            <ProductStatus
+              domain="load"
+              value="empty"
+              layout="fill"
+              title={interfaceCopy(filter ? '没有匹配的资料' : '没有已接入资料')}
+            />
+          )}
+          {query.hasNextPage && (
+            <Button
+              type="text"
+              loading={query.isFetchingNextPage}
+              onClick={() => void query.fetchNextPage()}
+            >
+              {interfaceCopy('加载更多')}
+            </Button>
+          )}
+        </div>
+      </MaterialPreviewLayout>
+      <Modal
+        title={interfaceCopy('移除资料？')}
+        open={confirming && !!selected}
+        overlaySize="compact"
+        okText={interfaceCopy('移除资料')}
+        cancelText={interfaceCopy('保留资料')}
+        okButtonProps={{ danger: true }}
+        confirmLoading={remove.isPending}
+        closable={!remove.isPending}
+        mask={{ closable: !remove.isPending }}
+        keyboard={!remove.isPending}
+        onCancel={() => {
+          if (!remove.isPending) setConfirming(false);
+        }}
+        onOk={() => {
+          if (selected && !remove.isPending) remove.mutate(selected.id);
+        }}
+      >
+        {selected && (
+          <div className="connected-data-removal">
+            <div className="connected-data-removal-file">
+              <SourceArtwork source={selected} size={24} />
+              <strong>{selected.name}</strong>
+            </div>
+            <p>
+              {interfaceCopy(
+                '移除后，所有会话将不再自动使用这份资料。原文件及已有结果中的引用会保留。'
+              )}
+            </p>
             {remove.isError && (
-              <p role="alert">{interfaceCopy('移除未能确认，请刷新列表后核对。')}</p>
+              <p role="alert">
+                {interfaceCopy('暂时无法确认是否移除，请刷新列表后查看。')}{' '}
+                <Button
+                  inline
+                  onClick={() => {
+                    setConfirming(false);
+                    setSelected(undefined);
+                    void query.refetch();
+                  }}
+                >
+                  {interfaceCopy('刷新列表')}
+                </Button>
+              </p>
             )}
-          </>
+          </div>
         )}
       </Modal>
     </section>

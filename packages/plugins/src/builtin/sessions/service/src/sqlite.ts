@@ -1,3 +1,10 @@
+import { prepareConversationEvent } from './conversation-events.js';
+import {
+  ProcessAppendGuard,
+  prepareProcessEvent,
+  assertProcessReplay,
+  staleProcessCheckpoint
+} from './process-event-integrity.js';
 import { attentionSql, attentionSessionsSql } from './attention.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
 /**
@@ -1497,6 +1504,9 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
     sessionId: string,
     events: readonly AppendEventInput[]
   ): Promise<AppendedEvent[]> {
+    events = events
+      .map(prepareProcessEvent)
+      .map((event) => prepareConversationEvent(event, sessionId));
     if (events.length === 0) return [];
     return this.database.coordinate(this.lockKey(scope.tenantId, sessionId), async () => {
       const head = (
@@ -1508,8 +1518,17 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       if (!head) throw new SessionError('session_not_found', `session ${sessionId} not found`);
       const statements: SessionSqlStatement[] = [];
       const appended: AppendedEvent[] = [];
+      const processGuard = new ProcessAppendGuard();
+      const accepted = new Map<string, AppendedEvent>();
       let nextSeq = num(head['next_event_seq']);
       for (const event of events) {
+        const key = JSON.stringify([event.source.kind, event.source.eventId]);
+        const inBatch = accepted.get(key);
+        if (inBatch) {
+          assertProcessReplay(inBatch, event);
+          appended.push(inBatch);
+          continue;
+        }
         const stored = (
           await this.database.query(
             'SELECT * FROM session_events WHERE session_id=? AND source_kind=? AND source_event_id=?',
@@ -1517,9 +1536,24 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           )
         ).rows[0];
         if (stored) {
-          appended.push(mapEventRow(stored));
+          const replay = mapEventRow(stored);
+          assertProcessReplay(replay, event);
+          accepted.set(key, replay);
+          appended.push(replay);
           continue;
         }
+        await processGuard.accept(event, async (itemId, version) => {
+          const row = (
+            await this.database.query(
+              `SELECT * FROM session_events WHERE session_id=? AND item_id=?
+             AND type='process.updated' AND json_type(payload, '$.processSource')='object'
+             ${version ? "AND json_extract(payload, '$.processSource.generation')=? AND json_extract(payload, '$.processSource.revision')=?" : ''}
+             ORDER BY seq ASC LIMIT 1`,
+              [sessionId, itemId, ...(version ? [version.generation, version.revision] : [])]
+            )
+          ).rows[0];
+          return row ? mapEventRow(row) : null;
+        });
         const seq = nextSeq++;
         statements.push({
           sql: `INSERT INTO session_events
@@ -1544,7 +1578,9 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
             event.occurredAt.getTime()
           ]
         });
-        appended.push({ ...event, sessionId, seq });
+        const row = { ...event, sessionId, seq };
+        accepted.set(key, row);
+        appended.push(row);
       }
       if (nextSeq !== num(head['next_event_seq']))
         statements.push({
@@ -1569,6 +1605,23 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
     await this.eventHead(scope, sessionId);
     const events = result.rows.map(mapEventRow);
     return { events, lastSeq: events.at(-1)?.seq ?? options.afterSeq ?? -1 };
+  }
+
+  async listItemEvents(
+    scope: SessionTenantScope,
+    sessionId: string,
+    itemIds: readonly string[],
+    throughSeq: number
+  ): Promise<SessionEventRow[]> {
+    await this.eventHead(scope, sessionId);
+    if (!itemIds.length) return [];
+    const rows = (
+      await this.database.query(
+        `SELECT * FROM session_events WHERE session_id=? AND item_id IN (${itemIds.map(() => '?').join(',')}) AND seq<=? ORDER BY seq`,
+        [sessionId, ...itemIds, throughSeq]
+      )
+    ).rows;
+    return rows.map(mapEventRow);
   }
 
   async eventHead(scope: SessionTenantScope, sessionId: string): Promise<number> {
@@ -1639,7 +1692,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         return { folded: false, revision: num(existing['revision']) };
       const previous = (json(existing['payload']) as Record<string, unknown> | null) ?? {};
       const incoming = (fold.payload as Record<string, unknown> | null) ?? {};
-      if (staleExternalSnapshot(previous, incoming))
+      if (staleExternalSnapshot(previous, incoming) || staleProcessCheckpoint(previous, incoming))
         return { folded: false, revision: num(existing['revision']) };
       await this.database.transaction([
         {

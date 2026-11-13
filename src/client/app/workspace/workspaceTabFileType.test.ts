@@ -1,5 +1,26 @@
 import { expect, it } from 'vitest';
-import { workspaceTabFileType } from './workspaceTabFileType';
+import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
+
+it('uses the actual project path and removes only the matching snapshot label for artwork', () => {
+  expect(
+    workspaceTabFileName({
+      key: 'source',
+      kind: 'project-file',
+      title: '入口',
+      projectId: 'project',
+      path: 'src/main.tsx'
+    })
+  ).toBe('src/main.tsx');
+  expect(
+    workspaceTabFileName({
+      key: 'snapshot',
+      kind: 'artifact',
+      title: '说明.md · 快照 v2',
+      resourceId: 'document',
+      versionRef: 'v2'
+    })
+  ).toBe('说明.md');
+});
 
 it.each([
   ['DOCX', 'word'],

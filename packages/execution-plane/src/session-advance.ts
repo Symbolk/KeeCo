@@ -18,7 +18,9 @@ import type { ModelContentPart } from '@keeco/agent-runtime';
 import { skillActivationSnapshotSchema } from '@keeco/contracts';
 import {
   projectSessionModelMessage,
-  projectLegacySessionModelMessage
+  projectLegacySessionModelMessage,
+  readSessionAssistantMessage,
+  sessionModelMessageItemId
 } from './session-messages.js';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import type { SessionTitleGeneration } from './session-title-generation.js';
@@ -581,6 +583,7 @@ export class SessionAdvance {
           status: run.status as 'succeeded' | 'failed' | 'canceled',
           output: run.output,
           modelMessageProjection: run.nativeCalls?.some((call) => call.kind === 'model') ?? false,
+          ...this.resultReference(run),
           ...(run.adoptedSteerInputIds ? { adoptedSteerInputIds: run.adoptedSteerInputIds } : {}),
           ...(run.sourceInputSeq !== undefined
             ? { sourceInputSeq: run.sourceInputSeq, answeringInputSeq: run.answeringInputSeq }
@@ -616,6 +619,7 @@ export class SessionAdvance {
         status: run.status as 'succeeded' | 'failed' | 'canceled',
         output: run.output,
         modelMessageProjection: run.nativeCalls?.some((call) => call.kind === 'model') ?? false,
+        ...this.resultReference(run),
         ...(run.adoptedSteerInputIds ? { adoptedSteerInputIds: run.adoptedSteerInputIds } : {}),
         ...(run.sourceInputSeq !== undefined
           ? { sourceInputSeq: run.sourceInputSeq, answeringInputSeq: run.answeringInputSeq }
@@ -788,6 +792,27 @@ export class SessionAdvance {
         run,
         now: this.now()
       });
+  }
+
+  /** The execution producer identifies the delivered result; clients never
+   * decide which message is final by comparing text or arrival order. */
+  private resultReference(run: RunFacts): { resultItemId?: string } {
+    if (run.status !== 'succeeded') return {};
+    const calls = [...(run.nativeCalls ?? [])].sort((a, b) =>
+      String(a.receiptRecordedAt ?? '').localeCompare(String(b.receiptRecordedAt ?? ''))
+    );
+    const final =
+      calls.findLast(
+        (call) => call.kind === 'tool' && readSessionAssistantMessage(call)?.status === 'succeeded'
+      ) ??
+      calls.findLast((call) => {
+        const message = readSessionAssistantMessage(call);
+        const result = call.receipt?.result as { toolCalls?: unknown[] } | undefined;
+        // A reply issuing a blocking question is progress, even though that
+        // question concludes the current Run. It is not a delivered answer.
+        return message?.status === 'succeeded' && !!message.text && !result?.toolCalls?.length;
+      });
+    return final ? { resultItemId: sessionModelMessageItemId(run.runId, final.callId) } : {};
   }
 
   private async projectCalls(

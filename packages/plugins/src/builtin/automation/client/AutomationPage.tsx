@@ -3,7 +3,6 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
-import { useAgentExecutionResult } from '@keeco/plugins/builtin/sessions/client/hooks/executions';
 import {
   useAutomationRuns,
   useAutomationTask,
@@ -41,12 +40,14 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
-import { automationApi } from './api';
+import { automationApi, type AutomationTask as AutomationTaskWire } from './api';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAutomationUIHost } from './host';
 
 import { automationSections, type AutomationSection } from './sections';
 import { AutomationEditorModal } from './AutomationEditorModal';
+import { AutomationTaskDetail } from './AutomationTaskDetail';
+import { AutomationResult } from './AutomationResult';
 import './AutomationPage.css';
 import {
   formatFrequency,
@@ -122,13 +123,17 @@ export default function AutomationPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const automationId = searchParams.get('id') ?? undefined;
-  const { message, modal } = App.useApp();
-  const editorMode = location.pathname.endsWith('/new')
-    ? 'create'
-    : automationId
-      ? 'edit'
+  // 2026-11 自动化设计：/automations/{taskId} 是任务详情页；?id= 仍打开编辑弹窗。
+  const pathSegment = location.pathname.match(/^\/automations\/([^/]+)$/)?.[1];
+  const pathTaskId =
+    pathSegment && !['new', 'edit', 'create'].includes(pathSegment)
+      ? decodeURIComponent(pathSegment)
       : undefined;
+  const editorId = searchParams.get('id') ?? undefined;
+  const automationId = pathTaskId ?? editorId;
+  const detailView = Boolean(pathTaskId) && !editorId;
+  const { message, modal } = App.useApp();
+  const editorMode = location.pathname.endsWith('/new') ? 'create' : editorId ? 'edit' : undefined;
   const agentsQuery = useAgentCatalog();
   const tasksQuery = useAutomationTasks();
   const detailQuery = useAutomationTask(automationId);
@@ -144,7 +149,7 @@ export default function AutomationPage() {
       ),
     [agentNames, tasksQuery.data]
   );
-  const runsQuery = useAutomationRuns(searchParams.get('taskId') ?? undefined);
+  const runsQuery = useAutomationRuns(pathTaskId ?? searchParams.get('taskId') ?? undefined);
   const runs = useMemo<AutomationRunRecord[]>(() => {
     const names = new Map(tasks.map((task) => [task.id, task.name]));
     return (runsQuery.data ?? []).map((run) =>
@@ -185,6 +190,7 @@ export default function AutomationPage() {
     if (id) next.set('id', id);
     return path + (next.size ? '?' + next.toString() : '');
   };
+  const detailPath = (id: string) => '/automations/' + encodeURIComponent(id);
   const [catalogSort, setCatalogSort] = useState<'default' | 'recent' | 'name'>('default');
   const [catalogLayout, setCatalogLayout] = useState<'list' | 'grid'>('list');
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -223,8 +229,16 @@ export default function AutomationPage() {
     next.delete('tab');
     next.delete('filter');
     next.delete('taskId');
+    next.delete('template');
     if (section === 'runs') next.set('tab', 'runs');
     else if (section !== 'all') next.set('filter', section);
+    if (detailView) {
+      navigate(
+        { pathname: '/automations', search: next.size ? '?' + next.toString() : '' },
+        { replace: true }
+      );
+      return;
+    }
     setSearchParams(next, { replace: true });
   }
 
@@ -251,20 +265,69 @@ export default function AutomationPage() {
     });
   }
 
+  /** The detail view renders its own confirmation copy before calling this. */
+  async function removeTaskDirect(task: AutomationTask) {
+    try {
+      await deleteTask.mutateAsync(
+        task.definitionDigest
+          ? { id: task.id, expectedDefinitionDigest: task.definitionDigest }
+          : task.id
+      );
+      void message.success('自动化任务已删除');
+      navigate(taskPath('/automations'));
+    } catch (error) {
+      void message.error(enablementErrorText(error));
+    }
+  }
+
+  function toggleEnabled(task: AutomationTask, enabled: boolean) {
+    if (changingRef.current.has(task.id)) return;
+    if (enabled && !task.agentId?.trim()) {
+      void message.info('启用前请选择执行智能体');
+      navigate(taskPath('/automations/edit', task.id));
+      return;
+    }
+    // The toggle echoes the row version and definition digest it
+    // was rendered from, so a stale view can never flip an
+    // edited definition.
+    changingRef.current.add(task.id);
+    setChangingIds(new Set(changingRef.current));
+    void setTaskEnabled
+      .mutateAsync({
+        id: task.id,
+        enabled,
+        expectedVersion: task.version,
+        expectedDefinitionDigest: task.definitionDigest
+      })
+      .catch((error: unknown) => {
+        void message.error(enablementErrorText(error));
+        void tasksQuery.refetch();
+      })
+      .finally(() => {
+        changingRef.current.delete(task.id);
+        setChangingIds(new Set(changingRef.current));
+      });
+  }
+
   async function saveNewTask(task: AutomationTaskDraft) {
     setSaveError('');
     const request = toAutomationTaskRequest(task);
     const body = JSON.stringify(request);
     if (submissionRef.current?.body !== body)
       submissionRef.current = { body, key: createClientIdempotencyKey('automation-create') };
+    let created: AutomationTaskWire | undefined;
     try {
-      await createTask.mutateAsync({ ...request, idempotencyKey: submissionRef.current.key });
+      created = await createTask.mutateAsync({
+        ...request,
+        idempotencyKey: submissionRef.current.key
+      });
     } catch (error) {
       const status = (error as { status?: number }).status;
       if (!status || status >= 500) {
         try {
           const receipt = await automationApi.findByIdempotencyKey(submissionRef.current.key);
           if (!receipt.task) throw error;
+          created = receipt.task;
           await tasksQuery.refetch();
         } catch {
           setRetryDraft(task);
@@ -279,8 +342,8 @@ export default function AutomationPage() {
     }
     submissionRef.current = undefined;
     setRetryDraft(undefined);
-    void message.success('自动化任务已创建');
-    navigate(taskPath('/automations'));
+    // 2026-11 设计 43-45：创建成功后落到任务详情，展示下次执行与运行入口。
+    navigate(created ? detailPath(created.id) : taskPath('/automations'));
   }
 
   const enabledCount = tasks.filter((task) => task.enabled).length;
@@ -333,9 +396,10 @@ export default function AutomationPage() {
                 : runs.length
       }))}
       onChange={openSection}
+      path={detailView ? (activeTask?.name ?? interfaceCopy('任务详情')) : undefined}
       actions={
         <div className="automation-header-actions">
-          {view === 'tasks' ? (
+          {view === 'tasks' && !detailView ? (
             <Dropdown
               menu={createMenu}
               placement="bottomRight"
@@ -359,11 +423,61 @@ export default function AutomationPage() {
         </div>
       }
       footer={
-        <span>{view === 'runs' ? runs.length + ' 次运行' : visibleTasks.length + ' 个任务'}</span>
+        <span>
+          {detailView
+            ? runs.length + ' 次运行'
+            : view === 'runs'
+              ? runs.length + ' 次运行'
+              : visibleTasks.length + ' 个任务'}
+        </span>
       }
     >
       <main className="automation-shell">
-        {view === 'runs' ? (
+        {detailView ? (
+          activeTask ? (
+            <AutomationTaskDetail
+              task={activeTask}
+              runs={runs}
+              runsLoading={runsQuery.isLoading}
+              runsError={runsQuery.error}
+              runsRetry={() => runsQuery.refetch()}
+              changing={changingIds.has(activeTask.id)}
+              onEdit={(task) => {
+                setSaveError('');
+                navigate(taskPath('/automations/edit', task.id));
+              }}
+              onToggleEnabled={(task, enabled) => toggleEnabled(task, enabled)}
+              onRemove={(task) => removeTaskDirect(task)}
+              onAllRuns={(task) =>
+                navigate('/automations?tab=runs&taskId=' + encodeURIComponent(task.id))
+              }
+              onEnablementNotice={(text) => void message.info(text)}
+            />
+          ) : detailQuery.isLoading ? (
+            <QueryState
+              isLoading
+              error={null}
+              isEmpty={() => false}
+              data={undefined}
+              onRetry={() => detailQuery.refetch()}
+            >
+              {() => null}
+            </QueryState>
+          ) : detailQuery.error &&
+            problemCode(detailQuery.error) !== 'automation_task_not_found' ? (
+            <QueryState
+              isLoading={false}
+              error={detailQuery.error}
+              isEmpty={() => false}
+              data={undefined}
+              onRetry={() => detailQuery.refetch()}
+            >
+              {() => null}
+            </QueryState>
+          ) : (
+            <AppMissingTaskModal onClose={() => navigate(taskPath('/automations'))} />
+          )
+        ) : view === 'runs' ? (
           <QueryState
             isLoading={runsQuery.isLoading}
             error={runsQuery.error}
@@ -410,42 +524,15 @@ export default function AutomationPage() {
                   layout={catalogLayout}
                   hasTasks={tasks.length > 0}
                   changingIds={changingIds}
-                  onEdit={(task) => {
+                  onOpen={(task) => {
                     setSaveError('');
-                    navigate(taskPath('/automations/edit', task.id));
+                    navigate(detailPath(task.id));
                   }}
                   onRuns={(task) =>
                     navigate('/automations?tab=runs&taskId=' + encodeURIComponent(task.id))
                   }
                   onRemove={removeTask}
-                  onEnabledChange={(task, enabled) => {
-                    if (changingRef.current.has(task.id)) return;
-                    if (enabled && !task.agentId?.trim()) {
-                      void message.info('启用前请选择执行智能体');
-                      navigate(taskPath('/automations/edit', task.id));
-                      return;
-                    }
-                    // The toggle echoes the row version and definition digest it
-                    // was rendered from, so a stale view can never flip an
-                    // edited definition.
-                    changingRef.current.add(task.id);
-                    setChangingIds(new Set(changingRef.current));
-                    void setTaskEnabled
-                      .mutateAsync({
-                        id: task.id,
-                        enabled,
-                        expectedVersion: task.version,
-                        expectedDefinitionDigest: task.definitionDigest
-                      })
-                      .catch((error: unknown) => {
-                        void message.error(enablementErrorText(error));
-                        void tasksQuery.refetch();
-                      })
-                      .finally(() => {
-                        changingRef.current.delete(task.id);
-                        setChangingIds(new Set(changingRef.current));
-                      });
-                  }}
+                  onEnabledChange={toggleEnabled}
                 />
               )}
             </QueryState>
@@ -481,12 +568,12 @@ export default function AutomationPage() {
       ) : null}
       {editorMode === 'edit' && activeTask ? (
         <AutomationEditorModal
-          key={activeTask.id}
+          key={`${activeTask.id}:${activeTask.definitionDigest ?? ''}`}
           open
           mode="edit"
           submitError={saveError}
           task={activeTask}
-          onCancel={() => navigate(taskPath('/automations'))}
+          onCancel={() => navigate(detailPath(activeTask.id))}
           onSave={async (task) => {
             try {
               setSaveError('');
@@ -495,11 +582,17 @@ export default function AutomationPage() {
                 body: toAutomationTaskRequest(task)
               });
             } catch (error) {
-              setSaveError(writeErrorText(error));
+              if (problemCode(error) === 'automation_definition_conflict') {
+                // 2026-11 设计 46「编辑 · 载入最新设置」：冲突时拉取最新定义并重挂表单。
+                await detailQuery.refetch();
+                setSaveError('任务已被其他窗口修改，已载入最新设置，请核对后重新保存。');
+              } else {
+                setSaveError(writeErrorText(error));
+              }
               return;
             }
             void message.success('自动化任务已更新');
-            navigate(taskPath('/automations'));
+            navigate(detailPath(activeTask.id));
           }}
         />
       ) : null}
@@ -551,7 +644,7 @@ function TaskList({
   layout,
   hasTasks,
   changingIds,
-  onEdit,
+  onOpen,
   onRemove,
   onRuns,
   onEnabledChange
@@ -560,7 +653,7 @@ function TaskList({
   layout: 'list' | 'grid';
   hasTasks: boolean;
   changingIds: Set<string>;
-  onEdit: (task: AutomationTask) => void;
+  onOpen: (task: AutomationTask) => void;
   onRemove: (task: AutomationTask) => void;
   onRuns: (task: AutomationTask) => void;
   onEnabledChange: (task: AutomationTask, enabled: boolean) => void;
@@ -594,7 +687,7 @@ function TaskList({
             key={task.id}
             className="automation-task-row"
             muted={!task.enabled}
-            titleActionLabel={`编辑 ${task.name}`}
+            titleActionLabel={`查看 ${task.name}`}
             item={{
               title: task.name,
               description: task.prompt,
@@ -618,7 +711,7 @@ function TaskList({
                   ? '下次执行 ' + dayjs(task.nextDueAt).format('MM-DD HH:mm')
                   : undefined
             }}
-            onOpen={() => onEdit(task)}
+            onOpen={() => onOpen(task)}
             actions={
               <>
                 <Button
@@ -701,6 +794,7 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const navigate = useNavigate();
+  const location = useLocation();
   const [selected, setSelected] = useState<AutomationRunRecord>();
   return (
     <section className="automation-runs" aria-labelledby="automation-runs-title">
@@ -749,7 +843,11 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
               {run.sessionId ? (
                 <Button
                   type="link"
-                  onClick={() => navigate(`/session/${encodeURIComponent(run.sessionId!)}`)}
+                  onClick={() =>
+                    navigate(`/session/${encodeURIComponent(run.sessionId!)}`, {
+                      state: { sessionReturnTo: location.pathname + location.search }
+                    })
+                  }
                 >
                   {run.pendingInteraction ? interfaceCopy('前往处理') : interfaceCopy('打开会话')}
                 </Button>
@@ -766,66 +864,6 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
         <AutomationResult run={selected} onClose={() => setSelected(undefined)} />
       ) : null}
     </section>
-  );
-}
-
-function AutomationResult({ run, onClose }: { run: AutomationRunRecord; onClose(): void }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const result = useAgentExecutionResult(run.executionId);
-  return (
-    <Modal
-      open
-      title={interfaceCopy('{{v0}} · 执行结果', { v0: run.automationName })}
-      footer={null}
-      onCancel={onClose}
-    >
-      <QueryState
-        isLoading={result.isLoading}
-        error={result.error}
-        data={result.data}
-        isEmpty={() => false}
-        onRetry={() => void result.refetch()}
-      >
-        {(data) => {
-          let payload: unknown = data.payload;
-          if (typeof payload === 'string') {
-            try {
-              payload = JSON.parse(payload);
-            } catch {
-              /* Plain text result. */
-            }
-          }
-          const text =
-            payload && typeof payload === 'object' && !Array.isArray(payload)
-              ? ['answer', 'output', 'content', 'text']
-                  .map((key) => (payload as Record<string, unknown>)[key])
-                  .find((value) => typeof value === 'string')
-              : payload;
-          return (
-            <div>
-              {data.reports?.length ? (
-                <ul aria-label={interfaceCopy('已保存的 HTML 报告')}>
-                  {data.reports.map((report) => (
-                    <li key={report.artifactId}>
-                      <a href={report.previewUrl} target="_blank" rel="noopener noreferrer">
-                        {interfaceCopy('打开报告：')}
-                        {report.title}
-                      </a>
-                      {' · '}
-                      <a href={report.downloadUrl}>{interfaceCopy('下载 HTML')}</a>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <AutomationMessageText
-                text={typeof text === 'string' ? text : JSON.stringify(payload, null, 2)}
-              />
-            </div>
-          );
-        }}
-      </QueryState>
-    </Modal>
   );
 }
 
@@ -848,8 +886,3 @@ function AppMissingTaskModal({ onClose }: { onClose: () => void }) {
 
 export { automationConversationPath, formatFrequency, automationTemplates as templates };
 export type { AutomationRunRecord, AutomationTask };
-
-function AutomationMessageText({ text }: { text: string }) {
-  const { MessageText } = useAutomationUIHost();
-  return <MessageText text={text} />;
-}

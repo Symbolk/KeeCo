@@ -1,3 +1,4 @@
+import { installationPredicates } from './helpers/local-application-permissions.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -277,6 +278,7 @@ it.each(['organizer', 'research'])(
         },
         { ownerId: owner.ownerId, itemId: row.item.id, domain: 'meeting' }
       );
+      declarations.bindInstallationPredicates(installationPredicates(apps.installations));
       const args = lane === 'organizer' ? { expectedRevision: 0, through: 1, digest } : {};
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),

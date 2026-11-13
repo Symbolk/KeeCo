@@ -1,0 +1,39 @@
+.protocol-support {
+  width: 100%;
+  max-width: calc(var(--keeco-space-12) * 20);
+  min-width: 0;
+  margin-inline: auto;
+}
+.protocol-support .application-header p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.protocol-support-list {
+  margin-block-start: var(--keeco-space-12);
+}
+.protocol-support-row {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--keeco-space-4);
+}
+.protocol-support-row:hover {
+  background: transparent;
+}
+.protocol-support-heading h2 {
+  margin: 0;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-body);
+}
+.protocol-support-heading .application-row-state {
+  gap: var(--keeco-space-1);
+}
+.protocol-support-row p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  overflow-wrap: anywhere;
+}

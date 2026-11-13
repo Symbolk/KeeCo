@@ -6,6 +6,7 @@ import { sessionSubmissionRequestSchema } from './session-inputs.js';
 export const sessionGoalExecutionSchema = z.strictObject({
   modelId: sessionSubmissionRequestSchema.shape.modelId,
   agentId: sessionSubmissionRequestSchema.shape.agentId,
+  applications: sessionSubmissionRequestSchema.shape.applications,
   plugins: sessionSubmissionRequestSchema.shape.plugins,
   connectors: sessionSubmissionRequestSchema.shape.connectors,
   skills: sessionSubmissionRequestSchema.shape.skills,

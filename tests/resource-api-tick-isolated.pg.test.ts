@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,7 +16,7 @@ it('the actual API timer archives multiple tenants through HTTP object storage a
   if (!loaded.database) throw new Error('Dedicated test database required');
   const schema = 'resource_tick_' + newEntityId().replaceAll('-', '');
   const directory = await mkdtemp(join(tmpdir(), 'keeco-resource-tick-'));
-  const pool = createPool({ ...loaded.database, schema }, () => {});
+  const pool = createPool(boundedTestDatabase(loaded.database, schema), () => {});
   const objects = new Map<string, Buffer>();
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -50,7 +51,7 @@ it('the actual API timer archives multiple tenants through HTTP object storage a
     if (!address || typeof address === 'string') throw new Error('missing fixture address');
     api = await buildApp(
       configSchema.parse({
-        database: { ...loaded.database, schema },
+        database: boundedTestDatabase(loaded.database, schema),
         artifacts: { directory },
         identity: { cookieName: 'keeco_' + schema },
         logging: { level: 'silent' },

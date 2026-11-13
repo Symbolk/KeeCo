@@ -12,7 +12,7 @@ import { skillTools, type SkillToolsHost } from './tools.js';
 export * from './tools.js';
 
 /** Registry commands whose creator drafts this module owns. */
-export const SKILL_CREATOR_COMMANDS = ['skill-creator', 'business-system'] as const;
+export const SKILL_CREATOR_COMMANDS = ['skill-creator'] as const;
 /** Registry strategies whose optimization jobs this module owns. */
 export const SKILL_OPTIMIZE_COMMANDS = ['skill-optimize'] as const;
 

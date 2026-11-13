@@ -1,0 +1,20 @@
+.session-message-applications {
+  max-width: 100%;
+  min-width: 0;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  overflow-wrap: anywhere;
+}
+.session-message-applications p {
+  margin: var(--keeco-space-2) 0;
+}
+.session-message-applications ul {
+  margin-block: var(--keeco-space-2);
+  padding-inline-start: var(--keeco-space-5);
+}
+.session-message-applications > ul > li + li {
+  margin-block-start: var(--keeco-space-3);
+}
+.session-message-application-link {
+  margin-inline-start: var(--keeco-space-3);
+}

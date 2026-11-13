@@ -1,19 +1,13 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import {
-  Bell,
-  CircleHelp,
-  LogOut,
-  Settings2,
-  UserRound,
-  Monitor,
-  Link2,
-  Menu,
-  Gauge,
-  ShieldCheck
-} from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { LogOut, Menu } from 'lucide-react';
 import { App, Button, NameAvatar, Popover } from '@keeco/components/basic';
-import { SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
+import {
+  SidebarLink,
+  SidebarMenuButton,
+  SidebarRailButton
+} from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useAppNotifications } from '@keeco/shared/hooks';
@@ -112,76 +106,80 @@ export function WorkspaceAccountMenu({
           }}
         >
           {localOwner ? (
-            <Link to="/profile/devices" role="menuitem" className="workspace-account-identity">
-              <Monitor size={18} />
+            <SidebarLink
+              kind="menu"
+              to="/profile/devices"
+              role="menuitem"
+              className="workspace-account-identity"
+            >
+              <spectrumIcons.desktop size={24} />
               <strong>{user.deviceName || interfaceCopy('本机设备')}</strong>
-            </Link>
+            </SidebarLink>
           ) : (
-            <Link to="/profile" role="menuitem" className="workspace-account-identity">
+            <SidebarLink
+              kind="menu"
+              to="/profile"
+              role="menuitem"
+              className="workspace-account-identity"
+            >
               <NameAvatar fullText={user?.name} fallbackText="K" size={36} />
               <strong>{user?.name || interfaceCopy('我的账号')}</strong>
-            </Link>
+            </SidebarLink>
           )}
-          <Link
+          <SidebarLink
+            kind="menu"
             to="/settings"
             state={{ settingsReturnTo: location.pathname + location.search + location.hash }}
             role="menuitem"
           >
-            <Settings2 size={18} />
+            <spectrumIcons.settings size={24} />
             <span>{interfaceCopy('设置')}</span>
-          </Link>
+          </SidebarLink>
           {localOwner && (
-            <Link to="/profile/connections" role="menuitem">
-              <Link2 size={18} />
+            <SidebarLink kind="menu" to="/profile/connections" role="menuitem">
+              <spectrumIcons.connection size={24} />
               <span>{interfaceCopy('连接')}</span>
-            </Link>
+            </SidebarLink>
           )}
           {hasConsole && (
-            <Link to="/console" role="menuitem">
-              <Gauge size={18} />
+            <SidebarLink kind="menu" to="/console" role="menuitem">
+              <spectrumIcons.workspace size={24} />
               <span>{interfaceCopy('控制台')}</span>
-            </Link>
+            </SidebarLink>
           )}
           {hasPlatform && (
-            <Link to="/platform" role="menuitem">
-              <ShieldCheck size={18} />
+            <SidebarLink kind="menu" to="/platform" role="menuitem">
+              <spectrumIcons.shield size={24} />
               <span>{interfaceCopy('平台管理')}</span>
-            </Link>
+            </SidebarLink>
           )}
           {management.loading && (
-            <Button role="menuitem" className="workspace-account-item" loading disabled>
+            <SidebarMenuButton role="menuitem" loading disabled>
               {interfaceCopy('读取管理权限')}
-            </Button>
+            </SidebarMenuButton>
           )}
           {management.error && (
-            <Button role="menuitem" className="workspace-account-item" onClick={management.reload}>
+            <SidebarMenuButton role="menuitem" onClick={management.reload}>
               {interfaceCopy('重新读取管理权限')}
-            </Button>
+            </SidebarMenuButton>
           )}
-          <Link to="/notifications" role="menuitem" data-control="notifications">
-            <Bell size={18} />
+          <SidebarLink kind="menu" to="/notifications" role="menuitem" data-control="notifications">
+            <spectrumIcons.notification size={24} />
             <span>{interfaceCopy('通知')}</span>
             {unread && (
               <span className="workspace-account-unread-label">{interfaceCopy('未读')}</span>
             )}
-          </Link>
-          <Button
-            href="/docs/app/"
-            target="_blank"
-            rel="noreferrer"
-            role="menuitem"
-            className="workspace-account-item"
-          >
-            <CircleHelp size={18} />
+          </SidebarLink>
+          <SidebarLink kind="menu" to="/docs/app/" target="_blank" rel="noreferrer" role="menuitem">
+            <spectrumIcons.document size={24} />
             <span>{interfaceCopy('帮助')}</span>
-          </Button>
+          </SidebarLink>
           {!localOwner &&
             (signedIn ? (
-              <Button
+              <SidebarMenuButton
                 type="text"
                 danger
                 role="menuitem"
-                className="workspace-account-item"
                 onClick={() => {
                   setOpen(false);
                   modal.confirm({
@@ -193,22 +191,21 @@ export function WorkspaceAccountMenu({
                   });
                 }}
               >
-                <LogOut size={18} />
+                <LogOut size={24} aria-hidden />
                 <span>{interfaceCopy('退出登录')}</span>
-              </Button>
+              </SidebarMenuButton>
             ) : (
-              <Button
+              <SidebarMenuButton
                 type="text"
                 role="menuitem"
-                className="workspace-account-item"
                 onClick={() => {
                   setOpen(false);
                   requestLogin('manual');
                 }}
               >
-                <UserRound size={18} />
+                <spectrumIcons.profile size={24} />
                 <span>{interfaceCopy('登录 KeeCo')}</span>
-              </Button>
+              </SidebarMenuButton>
             ))}
         </div>
       }
@@ -233,10 +230,11 @@ export function WorkspaceAccountMenu({
         }}
       >
         {localOwner ? (
-          <Menu size={20} />
+          <Menu size={24} aria-hidden />
         ) : (
-          <NameAvatar fullText={user?.name} fallbackText="K" size={32} />
+          <NameAvatar fullText={user?.name} fallbackText="K" size={rail ? 24 : 32} />
         )}
+        {rail && <span>{interfaceCopy(localOwner ? '菜单' : '我的')}</span>}
         {unread && <span className="workspace-account-unread-dot" aria-hidden="true" />}
       </Trigger>
     </Popover>

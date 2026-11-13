@@ -251,7 +251,7 @@ async function fixture(reply: () => Promise<string>) {
         })
       ).json();
       const sessions = rows.find((r: { item: { name: string } }) => r.item.name === '会话与消息');
-      const permissionPath = `/api/v1/app-store/items/${sessions.item.id}/permissions`;
+      const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
       const capabilities = (
         (await host.app.inject({ method: 'GET', url: permissionPath, headers })).json() as {
           capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];

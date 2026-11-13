@@ -41,11 +41,19 @@ async function readProjectContext(
     request.signal
   );
   request.signal?.throwIfAborted();
-  return snapshot ? JSON.stringify(snapshot) : null;
+  return JSON.stringify(
+    snapshot ?? {
+      format: 'keeco.project-context.v1',
+      projectId: null,
+      instructions:
+        '当前会话没有可用的关联项目。不要调用 project.files、project.material、project.sessions 或项目执行工具来探测资料；这不影响直接回答或创建会话内文档。只有任务确实依赖项目时才请用户关联项目。'
+    }
+  );
 }
 
 /** Identity drift is a hard error; description/source-state drift allows one reassembly. */
-function projectContextIdentity(snapshot: ProjectContextSnapshot) {
+function projectContextIdentity(snapshot: ProjectContextSnapshot | { projectId: null }) {
+  if (snapshot.projectId === null) return { projectId: null };
   return {
     projectId: snapshot.projectId,
     lifecycle: snapshot.lifecycle,

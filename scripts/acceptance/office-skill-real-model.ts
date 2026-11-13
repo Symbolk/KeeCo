@@ -2,13 +2,17 @@
  * Deterministic checks prove file structure only.
  */
 import { acceptancePath } from './acceptance-location.mjs';
+import '../../packages/plugins/src/builtin/office/service/src/node-platform.js';
+import { officeCatalogCases, checkCatalogFile, type CatalogCase } from './office-catalog-cases.js';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { unzipSync, strFromU8 } from 'fflate';
 import { configSchema } from '@keeco/config';
+import type { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
@@ -54,20 +58,21 @@ interface SessionBody {
   session?: { mainRunId?: string | null };
 }
 
-const TASKS = {
+const TASKS: Record<string, CatalogCase> = {
+  ...officeCatalogCases,
   'quarterly-pptx': {
     skill: 'builtin.office.report-pptx',
     format: 'pptx' as const,
     minutes: 25,
     prompt:
-      '不要提问。请做一份恰好 10 页的季度汇报 PPT，每页一个结论，标题必须逐字为：季度经营回顾、收入与利润、成本结构、重点客户、产品进展、交付风险、团队与产能、下季目标、需要的决定、谢谢。每页正文用短句。时间线每条不超过 12 个字。指标卡只写标签和数字。用 startgeneration 保存大纲，再按页 generatepage，不要用 compose 或 transact 插页。计划外的起始页只用 deleteSlide 删除。生成后 inspect，页数必须是 10，超出 estimatedMaxLines 的文本框先改再 export。'
+      '不要提问。请做一份恰好 10 页的季度汇报 PPT，每页一个结论，标题必须逐字为：季度经营回顾、收入与利润、成本结构、重点客户、产品进展、交付风险、团队与产能、下季目标、需要的决定、谢谢。每页正文用短句。时间线每条不超过 12 个字。指标卡只写标签和数字。用 startgeneration 保存大纲，再按页 generatepage，不要用 compose 或 transact 插页。计划外的起始页只用 deleteSlide 删除。生成后 inspect 核对实际内容和 10 页页数，再 render 检查预览；超出 estimatedMaxLines 的文本框先改再检查。最后必须 export，交付可下载的 PPTX 附件后才算完成。'
   },
   'proposal-docx': {
     skill: 'builtin.office.word-report',
     format: 'docx' as const,
     minutes: 15,
     prompt:
-      '不要提问。请写一份 Word 方案，标题结构必须逐字为：标题“产品方案”，一级标题依次为“背景”“方案”“结论”。背景写清当前问题，方案写清做法，结论写清下一步。用 create 保存标题和第一节，之后每节单独 transact 追加。结束前 inspect 核对，再 export。'
+      '不要提问。请写一份 Word 方案，标题结构必须逐字为：标题“产品方案”，一级标题依次为“背景”“方案”“结论”。背景写清当前问题，方案写清做法，结论写清下一步。用 create 保存标题和第一节，之后每节单独 transact 追加。结束前 inspect 核对，再 render 检查预览，最后 export。'
   },
   'theme-guide-path': {
     skill: 'builtin.office.theme-guide',
@@ -102,14 +107,26 @@ const TASKS = {
     format: 'docx' as const,
     minutes: 15,
     prompt:
-      '不要提问。用名称为「公文」的模板写一份通知。发文机关=办公室，发文字号=办字〔2026〕1号，标题=关于启用周报模板的通知，主送机关=各部门，正文写一件事，落款=办公室，成文日期=2026年10月30日。先 listtemplates 再按该模板 create。保留版头、发文字号、标题、层级、落款和日期这些段落。inspect 核对后再 export。'
+      '不要提问。用名称为「公文通知」的模板写一份通知。发文机关=办公室，发文字号=办字〔2026〕1号，标题=关于启用周报模板的通知，主送机关=各部门，正文写一件事，落款=办公室，成文日期=2026年10月30日。先 listtemplates 再按该模板 create。保留版头、发文字号、标题、层级、落款和日期这些段落。inspect 核对后再 export。'
   }
 } as const;
 
 if (officeSkillEvaluationTasks.some((entry) => !(entry.id in TASKS)))
   throw new Error('office_evaluation_runner_missing_task');
 if (process.argv.includes('--list')) {
-  console.log(JSON.stringify(officeSkillEvaluationTasks, null, 2));
+  console.log(
+    JSON.stringify(
+      Object.entries(TASKS).map(([id, task]) => ({
+        id,
+        skill: task.skill,
+        format: task.format,
+        template: task.sourceFile,
+        theme: task.theme
+      })),
+      null,
+      2
+    )
+  );
   process.exit(0);
 }
 
@@ -117,7 +134,7 @@ const requested = process.argv.slice(2).filter((value) => !value.startsWith('--'
 if (requested.length > 2 || (requested.length === 2 && !(requested[1]! in TASKS)))
   throw new Error(`unknown_office_evaluation_task:${requested[1] ?? ''}`);
 const taskId = requested.find((value) => value in TASKS) ?? 'finance-xlsx';
-const task = TASKS[taskId as keyof typeof TASKS];
+const task = TASKS[taskId]!;
 const evidence = resolve(
   requested.find((value) => !(value in TASKS)) ?? `.local/office-skill-real/${taskId}`
 );
@@ -143,12 +160,31 @@ const repository = join(root, 'project');
 await mkdir(repository);
 let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
 let provider: Awaited<ReturnType<typeof openConnectedCodingModel>> | undefined;
+let injectedRefusals = 0;
 
 try {
   provider = await openConnectedCodingModel(
     acceptancePath(),
     process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/DeepSeek-V4-Flash',
-    { maxOutputTokens: task.format === 'pptx' ? 8192 : 4096 }
+    {
+      maxOutputTokens: 8192,
+      ...(process.env.OFFICE_ACCEPTANCE_INJECT_RECOVERY === '1'
+        ? {
+            refuseRequest: async (hasTools: boolean) => {
+              if (!host || !hasTools || injectedRefusals >= 3) return false;
+              const drafts = (
+                await host.runtime.context.sqliteDatabase.query(
+                  'SELECT document_id,version,content_digest FROM document_sync_heads WHERE version>=2'
+                )
+              ).rows;
+              if (!drafts.length) return false;
+              injectedRefusals++;
+              report.injectedRecovery = { refusals: injectedRefusals, drafts };
+              return true;
+            }
+          }
+        : {})
+    }
   );
   report.model = provider.model.name;
   const allocate = createServer();
@@ -182,6 +218,44 @@ try {
       }
     }
   );
+  // Isolated acceptance diagnostics retain transport sizes and call sites only.
+  // Never record SQL parameters, document contents or credential material here.
+  const database = host.runtime.context.sqliteDatabase;
+  const query = database.query.bind(database);
+  database.query = async (...args) => {
+    const caller = new Error().stack;
+    try {
+      return await query(...args);
+    } catch (error) {
+      if (error instanceof Error && /^sqlite_(request|result)_limit$/.test(error.message)) {
+        const failures = (report.storageFailures ??= []) as unknown[];
+        failures.push({
+          facts: error.cause,
+          stack: error.stack,
+          caller,
+          statement: args[0].slice(0, 300)
+        });
+      }
+      throw error;
+    }
+  };
+  const transaction = database.transaction.bind(database);
+  database.transaction = async (...args) => {
+    const caller = new Error().stack;
+    try {
+      return await transaction(...args);
+    } catch (error) {
+      if (error instanceof Error && /^sqlite_(request|result)_limit$/.test(error.message)) {
+        ((report.storageFailures ??= []) as unknown[]).push({
+          facts: error.cause,
+          stack: error.stack,
+          caller,
+          transaction: true
+        });
+      }
+      throw error;
+    }
+  };
   const cookies = new Map<string, string>();
   const remember = (result: Response) => {
     for (const line of result.headers.getSetCookie()) {
@@ -225,7 +299,12 @@ try {
       method: data === undefined ? 'GET' : 'POST',
       headers: {
         ...headers(),
-        ...(data === undefined ? {} : { 'content-type': 'application/json' })
+        ...(data === undefined
+          ? {}
+          : {
+              'content-type': 'application/json',
+              'idempotency-key': `acceptance-${randomBytes(16).toString('hex')}`
+            })
       },
       ...(data === undefined ? {} : { body: JSON.stringify(data) })
     });
@@ -275,7 +354,7 @@ try {
   ).data as { id: string };
   await api(`/api/v1/models/update?scope=own&id=${model.id}`, {
     contextLength: provider.model.contextLength,
-    maxOutputTokens: task.format === 'pptx' ? 8192 : 4096,
+    maxOutputTokens: 8192,
     protocolCapabilities: {
       'openai.chat': {
         parameterProfile: {
@@ -302,10 +381,53 @@ try {
     recovery: 'automatic',
     revision: preferences.revision
   });
+  const scenarioPins = task.scenario
+    ? ((await api('/api/v1/session-scenarios/prepare', { id: task.scenario, revision: 1 }))
+        .skills as { skillId: string; revisionId: string }[])
+    : [];
   const catalog = (await api('/api/v1/skill')).data as SkillRow[];
   const skill = catalog.find((row) => row.key === task.skill && row.latestRevisionId);
   if (!skill?.latestRevisionId) throw new Error(`skill_missing:${task.skill}`);
   report.skillRevisionId = skill.latestRevisionId;
+  const skillPins = [{ skillId: skill.id, revisionId: skill.latestRevisionId }, ...scenarioPins];
+  report.selectedSkills = skillPins.map((pin) => ({
+    ...pin,
+    key: catalog.find((row) => row.id === pin.skillId)?.key
+  }));
+  let seedDocument: Record<string, unknown> | undefined;
+  if (task.seed === 'formula-errors') {
+    const officePath = '/api/self/v1/plugins/deployment%3Akeeco.office.office/tools/';
+    const initial = await api(officePath + 'create', {
+      input: { format: 'xlsx', title: '待校核财务汇总' }
+    });
+    seedDocument = await api(officePath + 'transact', {
+      input: {
+        documentId: initial.documentId,
+        baseVersion: initial.version,
+        baseDigest: initial.digest,
+        commands: [
+          { type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '项目' },
+          { type: 'setTableCell', sheetId: 's1', cell: 'B1', value: '金额' },
+          { type: 'setTableCell', sheetId: 's1', cell: 'A2', value: '收入' },
+          { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 120 },
+          { type: 'setTableCell', sheetId: 's1', cell: 'A3', value: '成本' },
+          { type: 'setTableCell', sheetId: 's1', cell: 'B3', number: 45 },
+          { type: 'setTableCell', sheetId: 's1', cell: 'A4', value: '利润' },
+          { type: 'setCellFormula', sheetId: 's1', cell: 'B4', formula: '=B2+B3' },
+          { type: 'setTableCell', sheetId: 's1', cell: 'A5', value: '税率' },
+          { type: 'setTableCell', sheetId: 's1', cell: 'B5', number: 0.1 },
+          { type: 'setTableCell', sheetId: 's1', cell: 'A6', value: '税后' },
+          { type: 'setCellFormula', sheetId: 's1', cell: 'B6', formula: '=B4*(1+B5)' }
+        ]
+      }
+    });
+    report.seedDocument = {
+      documentId: seedDocument.documentId,
+      version: seedDocument.version,
+      digest: seedDocument.digest,
+      incorrectFormulas: { B4: '=B2+B3', B6: '=B4*(1+B5)' }
+    };
+  }
   const draft = await api('/api/v1/session-drafts', {}, 201);
   const turn = await api(
     '/api/v1/session-inputs',
@@ -314,8 +436,26 @@ try {
       projectId: project.id,
       kind: 'advance',
       modelId: model.id,
-      text: task.prompt,
-      skills: [{ skillId: skill.id, revisionId: skill.latestRevisionId }],
+      text: `${task.prompt}\n较多段落或单元格分批填写，每批最多 12 条 commands，保存后继续下一批。交付前必须 inspect 核对实际内容、render 检查预览，修复发现的问题，然后 export 实际可下载文件。`,
+      skills: skillPins,
+      ...(seedDocument
+        ? {
+            documentReferences: [
+              {
+                selection: {
+                  documentId: seedDocument.documentId,
+                  version: seedDocument.version,
+                  digest: seedDocument.digest,
+                  format: task.format,
+                  name: '待校核财务汇总.xlsx',
+                  label: '整份文档'
+                },
+                intent: 'edit',
+                annotations: []
+              }
+            ]
+          }
+        : {}),
       executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
     },
     202
@@ -328,7 +468,10 @@ try {
   const answeredDecisions = new Set<string>();
   const approvedCalls = new Set<string>();
   const deadline = Date.now() + task.minutes * 60_000;
+  let checkpointAt = 0;
   let settled = '';
+  let awaitingFollowupRun: string | undefined;
+  let providerRecoveries = 0;
   const pollErrors: string[] = [];
   while (Date.now() < deadline) {
     let session: SessionBody;
@@ -342,6 +485,23 @@ try {
     }
     const runId = session.session?.mainRunId ?? '';
     if (runId) seenRuns.add(runId);
+    if (awaitingFollowupRun && runId !== awaitingFollowupRun) awaitingFollowupRun = undefined;
+    if (Date.now() - checkpointAt > 10_000) {
+      checkpointAt = Date.now();
+      await writeFile(
+        join(evidence, 'progress.json'),
+        JSON.stringify(
+          {
+            taskId,
+            modelCalls: provider.calls,
+            approvals: report.approvals,
+            at: new Date().toISOString()
+          },
+          null,
+          2
+        )
+      );
+    }
     try {
       const questions =
         ((await api(`/api/v1/sessions/${sessionId}/questions?status=asked`)).questions as
@@ -362,6 +522,7 @@ try {
               : (option?.id ?? option?.label ?? '按消息给定结构继续')
         });
         answeredQuestions.add(question.questionId);
+        awaitingFollowupRun = runId;
         (report.questionsAnswered as string[]).push(question.questionId);
       }
       const decisions = (
@@ -384,19 +545,64 @@ try {
         ).filter((row) => row.actionable && row.requestDigest);
         for (const approval of approvals) {
           if (approvedCalls.has(approval.callId)) continue;
-          await api(`/api/v1/runs/${runId}/approvals/${encodeURIComponent(approval.callId)}`, {
-            requestDigest: approval.requestDigest,
-            decision: 'approved'
-          });
+          const approvalPath = `/api/v1/runs/${runId}/approvals/${encodeURIComponent(approval.callId)}`;
+          const offered = await api(`${approvalPath}/persistent-offer`);
+          const offer = offered.offer as { taskScope?: unknown; canAllowTask?: boolean } | null;
+          if (offer?.taskScope && offer.canAllowTask) {
+            await api(`${approvalPath}/remember`, {
+              requestDigest: approval.requestDigest,
+              decision: 'approved',
+              offerDigest: offered.offerDigest,
+              taskOnly: true
+            });
+          } else {
+            await api(approvalPath, {
+              requestDigest: approval.requestDigest,
+              decision: 'approved'
+            });
+          }
           approvedCalls.add(approval.callId);
-          (report.approvals as { callId: string; capabilityId: string }[]).push({
+          (report.approvals as { callId: string; capabilityId: string; taskOnly: boolean }[]).push({
             callId: approval.callId,
-            capabilityId: approval.capabilityId
+            capabilityId: approval.capabilityId,
+            taskOnly: !!(offer?.taskScope && offer.canAllowTask)
           });
         }
         const run = (await api(`/api/v1/runs/${runId}`)) as RunBody;
         const status = run.run?.status ?? '';
-        if (status === 'succeeded' || status === 'failed' || status === 'canceled') {
+        if (
+          !awaitingFollowupRun &&
+          (status === 'succeeded' || status === 'failed' || status === 'canceled')
+        ) {
+          if (
+            status === 'failed' &&
+            providerRecoveries < 2 &&
+            /provider timed out|upstream.*50[234]|HTTP 50[234]/i.test(
+              JSON.stringify(run.run?.failure)
+            )
+          ) {
+            providerRecoveries++;
+            const failures = (report.recoveredRuns ??= []) as unknown[];
+            failures.push({ runId, failure: run.run?.failure });
+            const continuation = await api('/api/v1/session-drafts', {}, 201);
+            await api(
+              '/api/v1/session-inputs',
+              {
+                submissionToken: continuation.submissionToken,
+                retryRunId: runId,
+                sessionId,
+                projectId: project.id,
+                kind: 'advance',
+                modelId: model.id,
+                text: '继续刚才同一个写作任务。模型连接中断了；先核对现有文档和已保存进度，只完成剩余内容，不重新创建文档或重复已经完成的段落。仍按原要求检查并导出，每次最多12条修改命令。',
+                skills: skillPins,
+                executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+              },
+              202
+            );
+            awaitingFollowupRun = runId;
+            continue;
+          }
           settled = status;
           report.runStatus = status;
           report.failureDetail = run.run?.failure ?? null;
@@ -410,7 +616,6 @@ try {
       await new Promise((done) => setTimeout(done, 1000));
     }
   }
-  if (!settled) throw new Error('run_timeout');
   report.realModel = provider.calls.length > 0;
   report.modelCalls = provider.calls.length;
   if (!report.realModel) throw new Error('model_not_called');
@@ -438,8 +643,39 @@ try {
     export: succeeded('export').length
   };
   await writeFile(join(evidence, 'tool-calls.json'), JSON.stringify(calls, null, 2) + '\n');
-  const exported = succeeded('export')[0];
+  await writeFile(
+    join(evidence, 'publication-reviews.json'),
+    JSON.stringify(
+      (
+        await database.query(
+          'SELECT document_id,review_key,state,result,attempts FROM office_publication_reviews'
+        )
+      ).rows,
+      null,
+      2
+    ) + '\n'
+  );
+  if (!settled) throw new Error('run_timeout');
+  if (settled !== 'succeeded')
+    throw new Error(`run_${settled}:${JSON.stringify(report.failureDetail)}`);
+  const exported = succeeded('export').at(-1);
   if (!exported) throw new Error('export_missing');
+  if (task.seed === 'formula-errors') {
+    const input = exported.intent?.arguments as Record<string, unknown> | undefined;
+    const args =
+      exported.providerOrTool === 'session.office'
+        ? (input?.arguments as Record<string, unknown> | undefined)
+        : input;
+    if (succeeded('create').length || args?.documentId !== seedDocument?.documentId)
+      throw new Error('finished_check_replaced_original_document');
+    const lastWrite = calls.indexOf(succeeded('transact').at(-1)!);
+    if (
+      ![...succeeded('inspect'), ...succeeded('render')].some(
+        (call) => calls.indexOf(call) > lastWrite
+      )
+    )
+      throw new Error('finished_check_post_write_inspection_missing');
+  }
   const attachmentIds = new Set<string>();
   const visit = (value: unknown): void => {
     if (typeof value === 'string') {
@@ -475,13 +711,14 @@ try {
   await writeFile(join(evidence, `result.${task.format}`), bytes);
   report.structureFailures = checkFile(taskId, bytes);
   const sourceFile =
-    taskId === 'weekly-template-pptx'
+    task.sourceFile ??
+    (taskId === 'weekly-template-pptx'
       ? 'weekly.pptx'
       : taskId === 'notice-docx'
         ? 'notice.docx'
         : taskId === 'finance-template-xlsx'
           ? 'summary.xlsx'
-          : null;
+          : null);
   if (sourceFile) {
     const source = await readFile(
       new URL(
@@ -512,9 +749,72 @@ try {
     render: number;
   };
   if (operations.inspect < 1 || operations.render < 1) throw new Error('output_check_missing');
+  {
+    const breakdown = {
+      documentTaskGrants: 0,
+      themePreviewApprovals: 0,
+      catalogReadApprovals: 0,
+      savePersonalTemplateApprovals: 0,
+      total: (report.approvals as unknown[]).length
+    };
+    const documentApprovals = (
+      report.approvals as {
+        callId: string;
+        capabilityId: string;
+        taskOnly: boolean;
+      }[]
+    ).filter((entry) => {
+      const call = calls.find((call) => call.runtimeCallId === entry.callId);
+      const operation = entry.capabilityId.startsWith('office.')
+        ? entry.capabilityId.slice(7)
+        : operationOf(call?.intent);
+      const input = call?.intent?.arguments as Record<string, unknown> | undefined;
+      const args = (input?.arguments ?? input) as Record<string, unknown> | undefined;
+      if (operation === 'render' && args?.theme && !args.documentId) {
+        breakdown.themePreviewApprovals++;
+        return false;
+      }
+      if (operation === 'savetemplate') {
+        breakdown.savePersonalTemplateApprovals++;
+        return false;
+      }
+      if (
+        [
+          'listthemes',
+          'listtemplates',
+          'listbrands',
+          'getdefaults',
+          'previewtemplate',
+          'capabilities'
+        ].includes(operation ?? '')
+      ) {
+        breakdown.catalogReadApprovals++;
+        return false;
+      }
+      breakdown.documentTaskGrants++;
+      return true;
+    });
+    report.documentTaskApprovals = documentApprovals.length;
+    report.authorizationBreakdown = breakdown;
+    if (
+      (taskId === 'quarterly-pptx' ||
+        taskId === 'proposal-docx' ||
+        task.sourceFile ||
+        task.theme) &&
+      (documentApprovals.length !== 1 || !documentApprovals[0]?.taskOnly)
+    )
+      throw new Error('requires_one_document_task_approval');
+  }
   if (taskId === 'quarterly-pptx') {
-    if (operations.generatepage !== 10 || operations.compose !== 0) throw new Error('pptx_path');
-    if (operations.render < 1) throw new Error('render_missing');
+    if (
+      operations.create !== 1 ||
+      operations.startgeneration !== 1 ||
+      operations.generatepage !== 10 ||
+      operations.compose !== 0 ||
+      operations.inspect < 1 ||
+      succeeded('export').length !== 1
+    )
+      throw new Error('quarterly_pptx_workflow_incomplete');
   }
   if (taskId === 'weekly-template-pptx') {
     if (
@@ -549,6 +849,32 @@ try {
       JSON.stringify(call.intent).includes('rearrangeTheme')
     );
     if (!rearranged) throw new Error('theme_guide_rearrangement_missing');
+    const controls = (call: (typeof calls)[number]) => {
+      const args = call.intent?.arguments as Record<string, unknown> | undefined;
+      return (args?.arguments ?? args) as Record<string, unknown> | undefined;
+    };
+    const applied = succeeded('transact').filter((call) =>
+      String(JSON.stringify(controls(call)?.commands)).includes('rearrangeTheme')
+    );
+    const previews = succeeded('render').filter((call) => controls(call)?.commands);
+    if (
+      applied.length === 0 ||
+      !applied.every((call) =>
+        previews.some(
+          (preview) =>
+            calls.indexOf(preview) < calls.indexOf(call) &&
+            controls(preview)?.documentId === controls(call)?.documentId &&
+            controls(preview)?.baseVersion === controls(call)?.baseVersion &&
+            controls(preview)?.baseDigest === controls(call)?.baseDigest &&
+            isDeepStrictEqual(controls(preview)?.commands, controls(call)?.commands)
+        )
+      )
+    )
+      throw new Error('theme_applied_commands_differ_from_preview');
+    report.themeChanges = applied.map((call) => ({
+      documentId: controls(call)?.documentId,
+      commands: controls(call)?.commands
+    }));
     const saved = await api('/api/v1/office/templates?kind=template');
     const rows = saved.templates as Array<{ name: string; origin: string }> | undefined;
     if (!rows?.some((row) => row.name === '季度经营复用模板' && row.origin === 'personal'))
@@ -563,8 +889,43 @@ try {
   }
   process.exitCode = 1;
 } finally {
+  if (host && report.passed !== true) {
+    try {
+      const db = host.runtime.context.sqliteDatabase;
+      report.pendingInputs = (
+        await db.query(
+          `SELECT run_id, input_id, input_seq, role, delivery_boundary, session_event_seq, accepted_at, processed_at, processed_event_seq, legacy_processed_at, delivered_at FROM agent_run_inputs ORDER BY run_id, input_seq`
+        )
+      ).rows;
+      const events = await readDiagnosticRuntimeEvents(db);
+      await writeFile(
+        join(evidence, 'runtime-events.json'),
+        JSON.stringify(
+          events.map((row) => JSON.parse(String(row.event))),
+          null,
+          2
+        )
+      );
+    } catch (error) {
+      report.diagnosticFailure = String(error);
+    }
+  }
   await host?.close();
   await provider?.close();
+  await writeFile(
+    join(evidence, 'progress.json'),
+    JSON.stringify(
+      {
+        taskId,
+        modelCalls: provider?.calls ?? [],
+        approvals: report.approvals,
+        at: new Date().toISOString(),
+        final: true
+      },
+      null,
+      2
+    )
+  );
   await rm(root, { recursive: true, force: true });
   report.cleaned = true;
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
@@ -589,6 +950,12 @@ function operationOf(intent: unknown): string | undefined {
 }
 
 function checkFile(id: string, bytes: Buffer): string[] {
+  const catalog = officeCatalogCases[id];
+  if (catalog)
+    return [
+      ...checkCatalogFile(catalog, bytes),
+      ...(catalog.format === 'xlsx' ? checkXlsx(bytes) : [])
+    ];
   if (id === 'finance-template-xlsx') return checkXlsx(bytes, true);
   if (id === 'theme-guide-path') {
     const pages = slidePages(bytes);
@@ -761,17 +1128,95 @@ function checkXlsx(bytes: Buffer, template = false): string[] {
     const number = Number(value);
     return Number.isFinite(number) ? number : null;
   };
-  return xlsxStructureFailures({
-    formulas: expected.map(({ cell }) => ({
-      cell,
-      formula: cells.find((entry) => entry.cell === cell)?.formula ?? '',
-      recalculated: numberOf(cell)
-    })),
-    expected,
-    overwrittenFormulaCells: []
-  });
+  const failures: string[] = [];
+  const inputs = template ? { B2: 120, C2: 100, B3: 45, C3: 40 } : { B2: 120, B3: 45, B5: 0.1 };
+  for (const [address, expectedValue] of Object.entries(inputs)) {
+    const saved = cells.find((entry) => entry.cell === address);
+    if (!saved || saved.formula || Number(saved.rawValue) !== expectedValue)
+      failures.push(`输入值被修改或不是数值：${address}`);
+  }
+  for (const entry of expected) {
+    const saved = cells.find((cell) => cell.cell === entry.cell);
+    if (
+      !saved ||
+      saved.type === 'e' ||
+      saved.rawValue === '' ||
+      Math.abs(Number(saved.rawValue) - entry.value) > 1e-9
+    )
+      failures.push(`导出文件公式缓存未更新：${entry.cell}`);
+  }
+  if (template) {
+    const formulas = { D2: 'B2-C2', D3: 'B3-C3', B4: 'B2+B3', C4: 'C2+C3', D4: 'B4-C4' };
+    for (const [address, formula] of Object.entries(formulas))
+      if (cells.find((entry) => entry.cell === address)?.formula.replace(/^=/, '') !== formula)
+        failures.push(`原模板公式被改写：${address}`);
+    const labels = {
+      A1: '项目',
+      B1: '本期',
+      C1: '上期',
+      D1: '差额',
+      A2: '收入',
+      A3: '成本',
+      A4: '合计'
+    };
+    for (const [address, value] of Object.entries(labels))
+      if (cells.find((entry) => entry.cell === address)?.value !== value)
+        failures.push(`原模板标签被改写：${address}`);
+  }
+  return [
+    ...failures,
+    ...xlsxStructureFailures({
+      formulas: expected.map(({ cell }) => ({
+        cell,
+        formula: cells.find((entry) => entry.cell === cell)?.formula ?? '',
+        recalculated: numberOf(cell)
+      })),
+      expected,
+      overwrittenFormulaCells: []
+    })
+  ];
 }
 
 function columnIndex(letters: string): number {
   return [...letters].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0);
+}
+
+async function readDiagnosticRuntimeEvents(db: SqliteDatabase): Promise<{ event: unknown }[]> {
+  const events: { event: unknown }[] = [];
+  const mappings = (
+    await db.query('SELECT DISTINCT runtime_session_id FROM agent_session_mappings')
+  ).rows;
+  for (const mapping of mappings) {
+    const runtimeSessionId = mapping.runtime_session_id;
+    if (typeof runtimeSessionId !== 'string' || !runtimeSessionId)
+      throw new Error('diagnostic_runtime_session_id_invalid');
+    let cursor = -1,
+      pageSize = 16;
+    for (;;) {
+      let page;
+      try {
+        page = (
+          await db.query(
+            'SELECT seq,event FROM runtime_session_events WHERE session_id=? AND seq>? ORDER BY seq LIMIT ?',
+            [runtimeSessionId, cursor, pageSize]
+          )
+        ).rows;
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.includes('sqlite_result_limit') &&
+          pageSize > 1
+        ) {
+          pageSize = Math.max(1, Math.floor(pageSize / 2));
+          continue;
+        }
+        throw error;
+      }
+      if (!page.length) break;
+      events.push(...page.map((row) => ({ event: row.event })));
+      cursor = Number(page.at(-1)!.seq);
+    }
+  }
+
+  return events;
 }

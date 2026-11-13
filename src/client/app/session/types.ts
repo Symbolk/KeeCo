@@ -177,29 +177,9 @@ export interface SessionControlResult {
 
 // ---- Items (semantic timeline, contracts sessionItemViewSchema) -------------------
 
-export type SessionItemKind =
-  | 'user_message'
-  | 'agent_message'
-  | 'call'
-  | 'question'
-  | 'artifact_version'
-  | 'plan'
-  | 'surface'
-  | 'notice'
-  | 'resource_notice'
-  | 'delivery';
+export type SessionItemKind = import('@keeco/contracts').SessionItemKind;
 
-export interface SessionItemView {
-  itemId: string;
-  sessionId: string;
-  kind: SessionItemKind;
-  parentItemId: string | null;
-  revision: number;
-  /** Cursor of the last event folded into this item (opaque). */
-  throughCursor: string;
-  audience: 'members' | 'editors' | 'owner';
-  payload: unknown;
-}
+export type SessionItemView = import('@keeco/contracts').SessionItemView;
 
 // ---- Events (durable tail + transient previews) -----------------------------------
 
@@ -240,6 +220,7 @@ export interface SessionEventsPageView {
 }
 
 export interface SessionPreviewFrameView {
+  processRole?: 'progress' | 'control';
   /** `tool`: raw JSON arguments of a tool call the model is still writing. */
   contentKind?: 'text' | 'reasoning' | 'tool';
   toolName?: string;
@@ -358,7 +339,7 @@ export interface SessionTargetAnnotationMark {
   targetName?: string;
 }
 
-export type { SessionPluginSelection } from '@keeco/contracts';
+export type { AppSessionSelection } from '@keeco/contracts';
 
 // ---- Members (US11 target write path) -----------------------------------------------
 

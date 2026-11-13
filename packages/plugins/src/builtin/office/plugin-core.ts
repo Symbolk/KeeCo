@@ -101,6 +101,7 @@ export class OfficeHost extends Service {
       attachments: options.attachments,
       installationAuthorizer: options.installationAuthorizer,
       ...(options.invocationGuard ? { invocationGuard: options.invocationGuard } : {}),
+      ...(options.reviewPublication ? { reviewPublication: options.reviewPublication } : {}),
       ...(options.onHumanVersionCommitted
         ? { onHumanVersionCommitted: options.onHumanVersionCommitted }
         : {}),

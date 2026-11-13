@@ -31,7 +31,7 @@ it('keeps an uncertain submitted request immutable and retries its original key 
   api.invoke.mockRejectedValueOnce(new Error('响应丢失')).mockResolvedValueOnce(saved);
   const onOpen = vi.fn().mockResolvedValue(true);
   render(<NewDocumentButton onOpen={onOpen} />);
-  fireEvent.click(screen.getByRole('button', { name: '新建文档' }));
+  fireEvent.click(screen.getByRole('button', { name: '新建' }));
   fireEvent.change(await screen.findByRole('textbox', { name: '名称' }), {
     target: { value: '原稿' }
   });
@@ -55,7 +55,7 @@ it('reopens the saved result without issuing another create after opening fails'
   api.invoke.mockResolvedValue(saved);
   const onOpen = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   render(<NewDocumentButton onOpen={onOpen} />);
-  fireEvent.click(screen.getByRole('button', { name: '新建文档' }));
+  fireEvent.click(screen.getByRole('button', { name: '新建' }));
   fireEvent.change(await screen.findByRole('textbox', { name: '名称' }), {
     target: { value: '原稿' }
   });

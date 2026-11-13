@@ -155,7 +155,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     const command = value[index];
     const invalid = (reason = 'fields are missing or unsupported'): never =>
       rejectArguments(`commands[${index}]`, reason);
-    if (!command || typeof command !== 'object' || !Object.hasOwn(fields, command.type)) invalid();
+    if (!command || typeof command !== 'object') invalid('expected a command object with type');
+    if (!Object.hasOwn(fields, command.type))
+      invalid(
+        `unsupported PPTX command type. Supported: ${Object.keys(fields).join(', ')}. To replace a text box use {type:"setTextBody",elementId:"<inspect elementId>",paragraphs:[{runs:[{text:"..."}]}]}`
+      );
     const allowed = fields[command.type as DocumentCommand['type']];
     const unexpected = Object.keys(command).filter(
       (key) => key !== 'type' && !allowed.includes(key)
@@ -185,6 +189,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         item === undefined
       )
         continue;
+      if (item === undefined)
+        invalid(`${command.type} requires field ${field}; allowed fields: ${allowed.join(', ')}`);
       if (field === 'requirePlaceholder') {
         if (item !== undefined && typeof item !== 'boolean') invalid();
         continue;

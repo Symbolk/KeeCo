@@ -26,7 +26,7 @@ export default function SessionComposerInput(
         extensionActions: props.remoteAttachments ? props.extensionActions : [],
         agents: [],
         models: [],
-        pluginControl: undefined,
+        applicationControl: undefined,
         runtimeModes: undefined,
         selectedParticipants: [],
         onFilesSelected: props.remoteAttachments ? props.onFilesSelected : undefined,

@@ -179,6 +179,60 @@ describe('WP06 ClientPortService (§3.2)', () => {
     expect(facts.waitingOn).toBe('agent_step');
   });
 
+  it.each(['dispatched', 'executing', 'unknown'] as const)(
+    'holds human writes until an interrupted %s operation is resolved',
+    async (state) => {
+      const { store, leases, resource, makePort } = await setup();
+      const port = makePort(ACCOUNT_A);
+      const lease = await leases.acquire({ resourceId: resource.id, holder: RUN_A, ttlMs: 60_000 });
+      if ('refused' in lease) throw new Error(lease.refused);
+      const operationId = newEntityId();
+      await store.enqueueOperation({
+        operationId,
+        authorityDomain: 'test',
+        nodeId: resource.nodeId,
+        invocationId: newEntityId(),
+        runId: RUN_A.runId,
+        resourceId: resource.id,
+        leaseId: lease.id,
+        argsDigest: 'a'.repeat(64),
+        kind: 'action',
+        deadlineAt: new Date(Date.now() + 60_000),
+        now: new Date()
+      });
+      await store.claimNextOperation(resource.id, { workerId: 'test', now: new Date() });
+      if (state !== 'dispatched') await store.markExecuting(operationId, new Date());
+      if (state === 'unknown') await store.markUnknown(operationId, 'test-unknown', new Date());
+      expect(await port.takeover(resource.id)).toMatchObject({ nodeConfirmed: false });
+      expect(await port.stateFacts(resource.id)).toMatchObject({
+        controlMode: 'human',
+        waitingOn: 'agent_step'
+      });
+      const controllerToken = await port.controllerToken(resource.id);
+      const action: SemanticAction = {
+        kind: 'key',
+        keys: ['Enter'],
+        target: { observationId: newEntityId(), targetRef: 'dom:any', revision: 1 }
+      };
+      expect(
+        await port.submitAction({ resourceId: resource.id, action, controllerToken })
+      ).toMatchObject({
+        refused: { code: 'handoff_pending' }
+      });
+      await expect(port.resume(resource.id)).rejects.toMatchObject({ code: 'handoff_pending' });
+      await store.settleOperation({
+        operationId,
+        receipt: receipt(),
+        now: new Date(),
+        journalEvidence: true
+      });
+      expect(await port.stateFacts(resource.id)).toMatchObject({ waitingOn: 'human_input' });
+      expect(
+        await port.submitAction({ resourceId: resource.id, action, controllerToken })
+      ).toHaveProperty('receipt');
+    }
+  );
+
   it('pages the event tail by cursor, preserving raw types', async () => {
     const { leases, resource, makePort } = await setup();
     const port = makePort(ACCOUNT_A);
@@ -352,6 +406,24 @@ describe('WP06 ClientPortService (§3.2)', () => {
     expect(taken.controlMode).toBe('human');
   });
 
+  it('acknowledges an already closed resource without closing it again, after owner scoping', async () => {
+    const { store, resource, makePort } = await setup();
+    await store.transitionResource(resource.id, resource.version, { status: 'closed' }, new Date());
+    const port = makePort(ACCOUNT_A, {
+      closeResource: async () => {
+        throw new Error('must not close twice');
+      }
+    });
+    expect(await port.stop(resource.id, 'browser-tab-closed')).toEqual({
+      stopped: true,
+      stopConfirmed: true,
+      leftovers: []
+    });
+    await expect(
+      makePort('foreign-owner').stop(resource.id, 'browser-tab-closed')
+    ).rejects.toMatchObject({ code: 'resource_not_found' });
+  });
+
   it('refuses unwired capabilities precisely instead of faking them', async () => {
     const { resource, makePort } = await setup();
     const port = makePort(ACCOUNT_A);
@@ -504,6 +576,44 @@ describe('tab control and live-frame boundaries', () => {
     });
     expect(reads).toBe(1);
   });
+  it('viewport changes require ownership, a current controller token and the resource grant', async () => {
+    const { resource, makePort } = await setup();
+    let calls = 0;
+    let revoked = false;
+    const context = {
+      resizeViewport: async () => {
+        calls++;
+      },
+      authorizeResourceUse: async () =>
+        revoked
+          ? ({
+              refused: { code: 'authorization_revoked', message: 'revoked', recovery: 'stop' }
+            } as const)
+          : ({ allowed: true } as const)
+    };
+    const port = makePort(ACCOUNT_A, context);
+    const viewport = { width: 700, height: 900, deviceScaleFactor: 2 };
+    await expect(port.resizeViewport(resource.id, viewport, 'invalid')).rejects.toMatchObject({
+      code: 'not_controller'
+    });
+    await port.takeover(resource.id);
+    const token = await port.controllerToken(resource.id);
+    await expect(
+      makePort(newEntityId(), context).resizeViewport(resource.id, viewport, token)
+    ).rejects.toBeDefined();
+    await expect(
+      port.resizeViewport(resource.id, { ...viewport, width: 0 }, token)
+    ).rejects.toBeDefined();
+    expect(calls).toBe(0);
+    await port.resizeViewport(resource.id, viewport, token);
+    expect(calls).toBe(1);
+    revoked = true;
+    await expect(port.resizeViewport(resource.id, viewport, token)).rejects.toMatchObject({
+      code: 'resource_use_forbidden'
+    });
+    expect(calls).toBe(1);
+  });
+
   it('history commands require the live controller and resource grant', async () => {
     const { resource, makePort } = await setup();
     const calls: string[] = [];

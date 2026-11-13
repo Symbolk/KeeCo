@@ -1,0 +1,108 @@
+.sess-process-node {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-2);
+}
+.sess-process-node p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sess-process-node-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.sess-process-node-status {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  white-space: nowrap;
+}
+.sess-process-node-summary {
+  white-space: pre-wrap;
+}
+.sess-process-node[data-state='failed'] > .sess-process-node-heading > svg {
+  color: var(--keeco-color-danger);
+}
+.sess-conversation-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 46px;
+  padding-inline: 12px;
+  border-bottom: 1px solid var(--sess-border);
+}
+.sess-conversation-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.sess-project-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-right: auto;
+  color: var(--keeco-color-text-body);
+  font-weight: var(--keeco-weight-medium);
+  text-decoration: none;
+}
+.sess-project-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-conversation-header:empty {
+  display: none;
+}
+.sess-process-status {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+/* A Turn is a reading flow. Process ranges have one quiet summary, and their
+   ordered steps share a baseline instead of competing as separate cards. */
+/* Process group layout/scrolling is owned by the DSH Chat seat. */
+.sess-process [data-step-process] .sess-dock[data-presentation='inline'] {
+  max-width: 640px;
+  margin-block: var(--keeco-space-3);
+}
+.sess-dock-page[data-inline='true'] {
+  overflow: hidden;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  padding: 0;
+  background: var(--keeco-color-bg-container);
+}
+.sess-approval-strip {
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  color: var(--keeco-color-warning);
+  background: var(--keeco-color-bg-layout);
+  font-size: var(--keeco-font-caption);
+}
+.sess-dock-page[data-inline='true'] > :not(.sess-approval-strip) {
+  margin-inline: var(--keeco-space-4);
+}
+.sess-dock-page[data-inline='true'] .sess-dock-head {
+  margin-top: var(--keeco-space-3);
+}
+.sess-dock-page[data-inline='true'] .sess-dock-actions {
+  margin-block: var(--keeco-space-3);
+  justify-content: flex-end;
+}
+.sess-dock-permission-detail {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  margin-block: var(--keeco-space-3);
+}
+.sess-dock-permission-detail summary {
+  cursor: pointer;
+}
+.sess-dock-permission-detail p {
+  margin-block: var(--keeco-space-2);
+}

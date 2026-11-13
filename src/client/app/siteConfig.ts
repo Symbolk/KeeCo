@@ -22,13 +22,14 @@ export function resolveAppThemePalette(
 ): ThemePalette {
   if (selection === 'custom') return customThemePalette(customColor, mode);
   const palette = themePackagePalette(selection, mode);
-  if (selection !== defaultThemePackageId) return palette;
+  // The legacy blue package follows site branding; explicit accents stay independent.
+  if (selection !== 'default') return palette;
   const primary = resolveBrandAccent(brandColor, palette.primary);
   return primary === palette.primary ? palette : { ...palette, primary, info: primary };
 }
 
 export const appSiteStyle = createAppChromeStyle(appThemePalette, 'light');
 export const appDarkSiteStyle = createAppChromeStyle(
-  themePackagePalette('default', 'dark'),
+  themePackagePalette(defaultThemePackageId, 'dark'),
   'dark'
 );

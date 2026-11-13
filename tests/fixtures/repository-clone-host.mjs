@@ -174,7 +174,10 @@ process.on('message', async (message) => {
       process.exit(0);
     }
   } catch (error) {
-    send({ type: 'failed', message: error instanceof Error ? error.message : 'child failed' });
+    send({
+      type: 'failed',
+      message: error instanceof Error ? (error.stack ?? error.message) : 'child failed'
+    });
     await host?.close();
     process.exit(1);
   }

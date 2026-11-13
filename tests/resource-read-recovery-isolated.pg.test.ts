@@ -40,8 +40,15 @@ it('rechecks original file, project and memory access across a Web host restart'
     const account = { kind: 'account-session' as const, accountId: row.id, sessionId: row.auth };
     const owner = { kind: 'account' as const, id: row.id };
     const mode = async (domain: string, capability: string, mode: 'deny' | 'allow') => {
-      const { item } = await w.runtime.context.appStore.nativeSource.initializeKey(owner, domain);
-      const path = '/api/v1/app-store/items/' + item.id + '/permissions';
+      const store = w.runtime.context.appStore;
+      const itemId =
+        domain === 'files' || domain === 'documents'
+          ? (await store.applications.initialize(owner)).find(
+              (entry) => entry.app.key === `keeco.${domain}`
+            )?.app.id
+          : (await store.nativeSource.initializeKey(owner, domain)).item.id;
+      expect(itemId).toBeTruthy();
+      const path = '/api/v1/applications/' + itemId + '/permissions';
       const snapshot = await get(path);
       expect(snapshot.statusCode, snapshot.body).toBe(200);
       const c = snapshot

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sessionProcessSchema } from './session-process.js';
 import {
   productSessionIdSchema,
   sessionPolicyRevisionSchema,
@@ -76,6 +77,8 @@ export const sessionPreviewFrameSchema = z.strictObject({
   contentKind: z.enum(['text', 'reasoning', 'tool']).optional(),
   /** Tool name for `tool` frames, as requested by the model. */
   toolName: z.string().min(1).max(200).optional(),
+  /** Producer-owned placement; runtime controls do not become chat drafts. */
+  processRole: z.enum(['progress', 'control']).optional(),
   delta: z.string().max(8192)
 });
 export type SessionPreviewFrame = z.infer<typeof sessionPreviewFrameSchema>;
@@ -110,6 +113,8 @@ export const sessionItemViewSchema = z.strictObject({
   /** Cursor of the last event folded into this item. */
   throughCursor: z.string().min(1),
   audience: z.enum(['members', 'editors', 'owner']),
+  /** Derived from authorized facts. Never accepted as a client command. */
+  process: sessionProcessSchema.optional(),
   payload: z.unknown()
 });
 export type SessionItemView = z.infer<typeof sessionItemViewSchema>;

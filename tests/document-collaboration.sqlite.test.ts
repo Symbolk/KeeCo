@@ -119,13 +119,13 @@ it('exposes durable document review state through the authenticated local owner 
     expect(secondWrite.json()).toEqual({ revision: 2 });
 
     const catalog = await host.app.inject({
-      url: '/api/v1/app-store/items?category=builtin-app',
+      url: '/api/v1/applications',
       headers
     });
     const application = catalog
       .json()
-      .find((row: { item: { name: string } }) => row.item.name === '文档');
-    const permissionPath = `/api/v1/app-store/items/${application.item.id}/permissions`;
+      .find((row: { app: { key: string } }) => row.app.key === 'keeco.documents');
+    const permissionPath = `/api/v1/applications/${application.app.id}/permissions`;
     const permissions = await host.app.inject({ url: permissionPath, headers });
     const edit = permissions
       .json()

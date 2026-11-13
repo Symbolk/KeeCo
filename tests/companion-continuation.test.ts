@@ -165,7 +165,7 @@ it('continues without a page, recovers after restart and requires explicit polic
       id: login.owner.ownerId
     });
     expect(sessions).toBeTruthy();
-    const permissionPath = `/api/v1/app-store/items/${sessions!.item.id}/permissions`;
+    const permissionPath = `/api/v1/applications/${sessions!.item.id}/permissions`;
     const capabilities = (await host.app.inject({ url: permissionPath, headers })).json()
       .capabilities as {
       id: string;

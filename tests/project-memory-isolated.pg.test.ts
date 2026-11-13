@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +18,7 @@ it.skipIf(!existsSync('.local/test-database.yaml')).each(['personal', 'organizat
     const config = await loadConfig('.local/test-database.yaml');
     const schema = 'project_memory_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-project-memory-'));
-    const database = { ...config.database!, schema };
+    const database = boundedTestDatabase(config.database!, schema);
     const organizationId = newEntityId();
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;

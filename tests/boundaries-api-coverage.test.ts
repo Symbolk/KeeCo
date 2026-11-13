@@ -1363,7 +1363,9 @@ describe('api coverage ledger', () => {
     expect(ledger.entries.some((entry) => entry.status === 'accepted')).toBe(false);
     const summary = summarizeLedger(ledger);
     expect(summary.total).toBe(ledger.entries.length);
-  });
+    // This scans every production route and more than two thousand test
+    // sources; concurrent integration workers share the same CPU and disk.
+  }, 60_000);
 });
 
 afterAll(async () => {

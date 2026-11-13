@@ -825,3 +825,63 @@ it('rejects repeatedly unclaimed delivery failures and lets the next input advan
     disposition: 'scheduled'
   });
 });
+
+it('preserves an unclaimed transport failure beyond five attempts and keeps backoff across host restart', async () => {
+  const first = await accept();
+  if (first.outcome !== 'accepted') throw new Error('acceptance required');
+  const scope = { tenantId: 'tenant-a' };
+  let time = 1000;
+  for (let attempt = 1; attempt <= 7; attempt++) {
+    expect(
+      await admission.requeueIfUnclaimed(
+        scope,
+        first.sessionId,
+        first.inputId,
+        after(time),
+        'delivery_unavailable'
+      )
+    ).toBe(true);
+    expect(await admission.getInput(scope, first.sessionId, first.inputId)).toMatchObject({
+      status: 'queued',
+      blockedReason: `delivery_attempt_${attempt}:delivery_unavailable`
+    });
+    if (attempt === 5) {
+      await database.close();
+      database = await SqliteDatabase.open(join(directory, 'owner.db'));
+      admission = new SqliteSessionAdmission(database, runPort(script));
+    }
+    const delay = Math.min(60000, 1000 * 2 ** (attempt - 1));
+    expect(
+      await admission.claimNextQueued(
+        scope,
+        first.sessionId,
+        'unbound',
+        'request',
+        after(time + delay - 1)
+      )
+    ).toBeNull();
+    const claimed = await admission.claimNextQueued(
+      scope,
+      first.sessionId,
+      'unbound',
+      'request',
+      after(time + delay)
+    );
+    expect(claimed?.input.id).toBe(first.inputId);
+    time += delay;
+  }
+  await admission.markInputEvidence(
+    scope,
+    first.sessionId,
+    first.inputId,
+    'runtime_received',
+    {},
+    after(time + 1)
+  );
+  expect(await admission.getInput(scope, first.sessionId, first.inputId)).toMatchObject({
+    status: 'runtime_received'
+  });
+  expect(await database.query('SELECT id FROM session_inputs')).toMatchObject({
+    rows: [{ id: first.inputId }]
+  });
+});

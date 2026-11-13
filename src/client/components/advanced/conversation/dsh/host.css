@@ -1,0 +1,55 @@
+.sess-dsh {
+  --dsw-alias-label-primary: var(--keeco-color-text-body);
+  --dsw-alias-label-secondary: var(--keeco-color-text-secondary);
+  --dsw-alias-label-tertiary: var(--keeco-color-text-secondary);
+  --dsw-alias-label-caption: var(--keeco-color-text-secondary);
+  --dsw-alias-label-dimmed: var(--keeco-color-text-tertiary);
+  --dsw-alias-label-primary-foreground: var(--keeco-color-bg-container);
+  --dsw-alias-label-shimmer: var(--keeco-color-text-body);
+  --dsw-alias-bg-module-platform: var(--keeco-color-bg-fill);
+  --dsw-alias-bg-overlay: var(--keeco-color-bg-container);
+  --dsw-specific-input-major: var(--keeco-color-bg-container);
+  --dsw-alias-interactive-bg-hover: var(--keeco-color-bg-fill);
+  --dsw-specific-sidebar-nav-item-active-accent: var(--keeco-color-primary-bg);
+  --dsw-alias-state-business-primary: var(--keeco-color-primary);
+  --dsw-alias-state-error-primary: var(--keeco-color-error);
+  --dsw-alias-button-info-fill: var(--keeco-color-primary);
+  --dsw-alias-scrollbar-bg-l2: var(--keeco-color-split);
+  --dsw-alias-scrollbar-hover-l2: var(--keeco-color-text-secondary);
+  --dsw-alias-border-l2: var(--keeco-color-border);
+  --dsw-alias-border-l2-darkmode-thin: var(--keeco-color-border);
+  --dsw-alias-border-l4: var(--keeco-color-split);
+  --dsw-radius-xl: var(--keeco-radius-lg);
+  --dsw-radius-lg: var(--keeco-radius-lg);
+  --dsw-radius-md: var(--keeco-radius-md);
+  --dsw-radius-xs: var(--keeco-radius-sm);
+  --dsh-chat-content-width: 100%;
+  --dsh-composer-side-clearance: 0px;
+  --dsh-content-font-size-secondary: var(--keeco-font-content);
+  --dsh-content-font-delta: 0px;
+  --dsw-elevation-panel: 0 0 0 1px var(--keeco-color-border);
+  min-width: 0;
+}
+.sess-dsh-tool-content {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.sess-dsh-tool-accessory {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.sess-dsh {
+  --dsw-specific-bubble: var(--keeco-color-bg-fill);
+  --dsw-radius-sm: var(--keeco-radius-sm);
+}
+
+.sess-dsh-tool-content > span:not(:first-child) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

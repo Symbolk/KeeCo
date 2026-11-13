@@ -23,10 +23,10 @@ function stubCatalog(fetcher: (url: RequestInfo | URL, options?: RequestInit) =>
   );
 }
 afterEach(() => vi.unstubAllGlobals());
-it('redirects desktop download routes to update settings without fetching the catalog', async () => {
+it('keeps the download route and catalog available inside desktop', async () => {
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-  const fetcher = vi.fn();
-  vi.stubGlobal('fetch', fetcher);
+  const fetcher = vi.fn(async () => ({ ok: true, text: async () => JSON.stringify(catalog) }));
+  stubCatalog(fetcher);
   render(
     <MemoryRouter initialEntries={['/download']}>
       <Routes>
@@ -35,8 +35,9 @@ it('redirects desktop download routes to update settings without fetching the ca
       </Routes>
     </MemoryRouter>
   );
-  expect(await screen.findByText('更新设置')).toBeTruthy();
-  expect(fetcher).not.toHaveBeenCalled();
+  expect(await screen.findByRole('button', { name: 'macOS 客户端' })).toBeTruthy();
+  expect(screen.queryByText('更新设置')).toBeNull();
+  expect(fetcher).toHaveBeenCalledOnce();
 });
 const catalog = {
   schemaVersion: 1,
@@ -138,7 +139,7 @@ it('shows an unavailable state without requesting a catalog or rendering links w
   const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ publisher: null }) });
   vi.stubGlobal('fetch', fetcher);
   render(<DesktopDownloadsPage />);
-  await screen.findByText('此服务未配置应用下载。');
+  await screen.findByText('暂无可下载版本');
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(fetcher.mock.calls[0]?.[0]).toBe(downloadPublisherPath);
   expect(screen.queryByRole('link')).toBeNull();

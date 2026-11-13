@@ -87,6 +87,8 @@ export interface ExternalAgentActivity {
   truncated?: boolean;
 }
 export interface ExternalAgentAvailability {
+  /** Declared adapter interface, not evidence of a successful live handshake. */
+  connectionProtocol?: string;
   modelContentPolicy?:
     typeof EXTERNAL_AGENT_MODEL_CONTENT_POLICY | typeof EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY;
   provider: ExternalAgentProvider;

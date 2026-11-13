@@ -7,7 +7,10 @@ import {
   OFFICE_THEME_IDS,
   OFFICE_THEMES,
   officeThemePackage,
-  zipFromParts
+  zipFromParts,
+  readableDocxStyles,
+  readableThemeText,
+  recolorXlsxStyles
 } from '../dist/index.js';
 
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -109,7 +112,7 @@ function headerXml(spec, align, rule) {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
     `<w:p><w:pPr><w:jc w:val="${align}"/>${border}</w:pPr>` +
-    `<w:r><w:rPr><w:color w:val="${spec.accent}"/><w:sz w:val="18"/></w:rPr><w:t>${spec.name}</w:t></w:r></w:p></w:hdr>`
+    `<w:r><w:rPr><w:color w:val="${readableThemeText(spec.accent)}"/><w:sz w:val="18"/></w:rPr><w:t>${spec.name}</w:t></w:r></w:p></w:hdr>`
   );
 }
 
@@ -118,7 +121,7 @@ function footerXml(spec, align) {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
     `<w:p><w:pPr><w:jc w:val="${align}"/></w:pPr>` +
-    `<w:r><w:rPr><w:color w:val="${spec.ink}"/><w:sz w:val="18"/></w:rPr><w:fldChar w:fldCharType="begin"/></w:r>` +
+    `<w:r><w:rPr><w:color w:val="${readableThemeText(spec.ink)}"/><w:sz w:val="18"/></w:rPr><w:fldChar w:fldCharType="begin"/></w:r>` +
     `<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>` +
     `<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`
   );
@@ -215,14 +218,14 @@ function docx(id, spec) {
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="PingFang SC" w:cs="Arial" w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:eastAsiaTheme="minorEastAsia" w:cstheme="minorBidi" w:hint="eastAsia"/></w:rPr></w:rPrDefault></w:docDefaults>
-  <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:rPr><w:sz w:val="${scale.title}"/><w:color w:val="${spec.accent}"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:rPr><w:sz w:val="${scale.subtitle}"/><w:color w:val="${spec.ink}"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:sz w:val="${scale.h1}"/><w:color w:val="${spec.ink}"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:rPr><w:sz w:val="${scale.title}"/><w:color w:val="${readableThemeText(spec.accent)}"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:rPr><w:sz w:val="${scale.subtitle}"/><w:color w:val="${readableThemeText(spec.ink)}"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:sz w:val="${scale.h1}"/><w:color w:val="${readableThemeText(spec.ink)}"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:sz w:val="${scale.h2}"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:rPr><w:sz w:val="${scale.h3}"/><w:color w:val="${spec.ink}"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:rPr><w:sz w:val="${scale.h3}"/><w:color w:val="${readableThemeText(spec.ink)}"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="${scale.body}"/></w:rPr></w:style>
   ${quoteStyle(id, spec)}
-  <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:rPr><w:sz w:val="${scale.caption}"/><w:color w:val="${spec.accent}"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:rPr><w:sz w:val="${scale.caption}"/><w:color w:val="${readableThemeText(spec.accent)}"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="ListNumber"><w:name w:val="List Number"/><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:rPr><w:sz w:val="${scale.body}"/></w:rPr></w:style>
   ${wordTableStyle(id, spec)}
 </w:styles>`;
@@ -255,7 +258,7 @@ function docx(id, spec) {
     'word/numbering.xml': utf8(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${list.fmt}"/><w:lvlText w:val="${list.text}"/><w:lvlJc w:val="left"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`
     ),
-    'word/styles.xml': utf8(styles),
+    'word/styles.xml': utf8(readableDocxStyles(styles)),
     'word/theme/theme1.xml': utf8(themePart(spec))
   });
 }
@@ -300,7 +303,10 @@ function xlsx(id, spec) {
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdTheme" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/></Relationships>`
     ),
     'xl/styles.xml': utf8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="${format.date}"/></numFmts><fonts count="2"><font><sz val="11"/><name val="PingFang SC"/><scheme val="minor"/></font><font><b/><color rgb="FF${spec.ink}"/><sz val="11"/><name val="PingFang SC"/><scheme val="minor"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF${spec.accent}"/></patternFill></fill></fills><borders count="2"><border/><border><top style="thin"><color rgb="FF${spec.ink}"/></top></border></borders><cellStyleXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf ${header}/><xf ${total}/><xf numFmtId="${format.number}" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/><xf numFmtId="${format.percent}" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf ${header} xfId="1"/><xf numFmtId="${format.number}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf ${total} xfId="2"/><xf numFmtId="${format.number}" fontId="0" fillId="0" borderId="0" xfId="3" applyNumberFormat="1"/><xf numFmtId="${format.percent}" fontId="0" fillId="0" borderId="0" xfId="4" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="5" applyNumberFormat="1"/></cellXfs><cellStyles count="6"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Header" xfId="1"/><cellStyle name="Total" xfId="2"/><cellStyle name="数字" xfId="3"/><cellStyle name="百分比" xfId="4"/><cellStyle name="日期" xfId="5"/></cellStyles><dxfs count="2">${ruleDxf(spec, format.header)}${ruleDxf(spec, format.total)}</dxfs><tableStyles count="1"><tableStyle name="ThemeTable" pivot="0" count="2"><tableStyleElement type="headerRow" dxfId="0"/><tableStyleElement type="totalRow" dxfId="1"/></tableStyle></tableStyles></styleSheet>`
+      recolorXlsxStyles(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="${format.date}"/></numFmts><fonts count="2"><font><sz val="11"/><name val="PingFang SC"/><scheme val="minor"/></font><font><b/><color rgb="FF${spec.ink}"/><sz val="11"/><name val="PingFang SC"/><scheme val="minor"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF${spec.accent}"/></patternFill></fill></fills><borders count="2"><border/><border><top style="thin"><color rgb="FF${spec.ink}"/></top></border></borders><cellStyleXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf ${header}/><xf ${total}/><xf numFmtId="${format.number}" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/><xf numFmtId="${format.percent}" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf ${header} xfId="1"/><xf numFmtId="${format.number}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf ${total} xfId="2"/><xf numFmtId="${format.number}" fontId="0" fillId="0" borderId="0" xfId="3" applyNumberFormat="1"/><xf numFmtId="${format.percent}" fontId="0" fillId="0" borderId="0" xfId="4" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="5" applyNumberFormat="1"/></cellXfs><cellStyles count="6"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Header" xfId="1"/><cellStyle name="Total" xfId="2"/><cellStyle name="数字" xfId="3"/><cellStyle name="百分比" xfId="4"/><cellStyle name="日期" xfId="5"/></cellStyles><dxfs count="2">${ruleDxf(spec, format.header)}${ruleDxf(spec, format.total)}</dxfs><tableStyles count="1"><tableStyle name="ThemeTable" pivot="0" count="2"><tableStyleElement type="headerRow" dxfId="0"/><tableStyleElement type="totalRow" dxfId="1"/></tableStyle></tableStyles></styleSheet>`,
+        spec
+      )
     ),
     'xl/theme/theme1.xml': utf8(themePart(spec)),
     'xl/worksheets/sheet1.xml': utf8(

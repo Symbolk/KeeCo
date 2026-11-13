@@ -1,0 +1,82 @@
+schemaVersion: 1
+key: lingji.appweave
+version: 0.1.2
+kind: external
+meta:
+  name: 灵玑•织语
+  summary: 从网站行为和数据库结构提炼业务模型，开发有证据来源的技能。
+  description: 复用织语原生采集、逐页抽取、双向语义映射和技能任务包。网站采集借用当前会话的授权标签；数据库资料独立输入。模型协作使用 KeeCo 会话，生成技能可安装回会话，通过隔离运行环境和授权网站标签执行。
+  publisher: { name: KeeCo }
+  tags: [能力转化, 网站, 数据库, 技能开发]
+  categories: [development]
+components:
+  - key: engine
+    driver: mcp
+    connection: appweave-engine
+  - key: browser
+    driver: mcp
+    connection: appweave-browser
+  - key: guide
+    driver: skill
+    entry: skills/appweave/SKILL.md
+capabilities:
+  - key: engine-tools
+    kind: discovery
+    component: engine
+    exports:
+      mode: allowlist
+      names:
+        [
+          appweave.setup,
+          appweave.skills.install,
+          appweave.evidence.read,
+          appweave.database.probe,
+          appweave.context.prepare,
+          appweave.database.import,
+          appweave.semantic.prepare,
+          appweave.skills.prepare,
+          appweave.tasks.list,
+          appweave.task.inspect,
+          appweave.task.read,
+          appweave.task.write,
+          appweave.task.collect,
+          appweave.task.cancel,
+          appweave.skills.export
+        ]
+  - key: browser-tools
+    kind: discovery
+    component: browser
+    exports: { mode: allowlist, names: [appweave.capture] }
+  - key: workflow
+    kind: instruction
+    title: 提炼系统能力
+    description: 采集网站证据，建立业务模型，关联数据库结构并生成可追溯技能。
+    implementation: { component: guide, export: instruction }
+    permissionKeys: []
+entrypoints:
+  - key: website
+    action: use-in-session
+    title: 从网站提炼能力
+    capabilityKeys: [workflow, browser-tools, engine-tools]
+  - key: database
+    action: use-in-session
+    title: 分析数据库资料与业务关联
+    capabilityKeys: [workflow, engine-tools]
+  - key: configure
+    action: configure
+    title: 配置织语引擎
+    target: { kind: connection, key: appweave-engine }
+requirements:
+  hosts: [desktop]
+  connections:
+    - key: appweave-engine
+      adapter: mcp
+      required: true
+      configurationSchema: { type: object, additionalProperties: false }
+    - key: appweave-browser
+      adapter: mcp
+      required: false
+      configurationSchema: { type: object, additionalProperties: false }
+  configurationSchema: { type: object, additionalProperties: false }
+permissions: []
+dependencies: []

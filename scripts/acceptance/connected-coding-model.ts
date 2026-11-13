@@ -1,3 +1,4 @@
+import { packetizeDeviceModelConversation } from '@keeco/contracts';
 // Explicitly invoked acceptance transport. Daily identity storage is read-only;
 // the existing host and enterprise remain the credential and model authorities.
 import { createHash, timingSafeEqual, randomBytes } from 'node:crypto';
@@ -104,6 +105,13 @@ export interface CodingModelCall {
   elapsedMs?: number;
   inputBytes?: number;
   messageContentBytes?: number;
+  messageShapes?: {
+    role: string;
+    contentCharacters: number;
+    reasoningCharacters: number;
+    toolCalls: number;
+    maxArgumentCharacters: number;
+  }[];
   messageReasoningBytes?: number;
   replayedReasoningBytes?: number;
   toolSchemaBytes?: number;
@@ -123,16 +131,32 @@ export interface CodingModelCall {
   credentialFailure?: { phase: string; code: string };
 }
 
+class ConnectedModelHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`connected_model_http_${status}`);
+  }
+}
+
 export async function openConnectedCodingModel(
   dataRoot: string,
   modelId?: string,
-  options: { maxOutputTokens?: number; requireOutputContinuation?: boolean } = {}
+  options: {
+    maxOutputTokens?: number;
+    /** Explicit private read-only vault channel for long isolated acceptance runs. */
+    controlRoot?: string;
+    /** Capacity benchmarks need known limits. Ordinary conversation checks may
+     * use the configured provider without inventing missing catalog metadata. */
+    requireContextLength?: boolean;
+    requireOutputContinuation?: boolean;
+    /** Explicit acceptance fault injection; never supplies synthetic model output. */
+    refuseRequest?: (hasTools: boolean) => Promise<boolean>;
+  } = {}
 ) {
   const outputLimit = options.maxOutputTokens ?? 4096;
   if (!Number.isSafeInteger(outputLimit) || outputLimit < 1 || outputLimit > 8192)
     throw new Error('acceptance_output_limit_invalid');
   const db = new DatabaseSync(join(dataRoot, 'data/keeco.sqlite3'), { readOnly: true });
-  const layout = desktopLayout(dataRoot, process.platform, tmpdir());
+  const layout = desktopLayout(options.controlRoot ?? dataRoot, process.platform, tmpdir());
   const transport = new SocketHostControlTransport({
     socketPath: layout.socketPath,
     handshakePath: layout.noncePath
@@ -140,10 +164,30 @@ export async function openConnectedCodingModel(
   // Even a missing key cannot trigger HostKeyProvider's normal create-on-first-use.
   const hostKey = new HostKeyProvider({
     transport: {
-      request: (op, body, timeout) => {
+      request: async (op, body, timeout) => {
         if (!['vault.status', 'vault.list', 'vault.get'].includes(op))
           throw new Error('acceptance_host_write_forbidden');
-        return transport.request(op, body, timeout);
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await transport.request(
+              op,
+              op === 'vault.get' ? { ...body, createIfMissing: false } : body,
+              timeout
+            );
+          } catch (error) {
+            // A desktop restart can briefly rotate its local handshake. These
+            // are read-only vault operations; authorization refusals are final.
+            if (
+              attempt >= 4 ||
+              !(error instanceof Error) ||
+              !/^(host_control_handshake_unavailable|ENOENT|ECONNREFUSED)$/.test(
+                String((error as Error & { code?: unknown }).code ?? error.message)
+              )
+            )
+              throw error;
+            await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
+          }
+        }
       },
       close: () => transport.close()
     }
@@ -151,7 +195,9 @@ export async function openConnectedCodingModel(
   const database: SqliteOwnerDatabase = {
     path: join(dataRoot, 'data/keeco.sqlite3'),
     async query(sql, params = []) {
-      if (!/^\s*SELECT\b/i.test(sql)) throw new Error('acceptance_daily_write_forbidden');
+      // Credential revalidation uses a SELECT with a CTE. SQLite's readOnly handle
+      // remains the enforcement boundary even if a WITH statement attempts a write.
+      if (!/^\s*(?:SELECT|WITH)\b/i.test(sql)) throw new Error('acceptance_daily_write_forbidden');
       const rows = db
         .prepare(sql)
         .all(...params)
@@ -280,10 +326,12 @@ export async function openConnectedCodingModel(
             accept: DEVICE_MODEL_STREAM_TYPE,
             authorization: `Bearer ${credential.deviceKey}`
           },
-          body: JSON.stringify(body)
+          body: JSON.stringify(
+            action === 'conversation' ? packetizeDeviceModelConversation(body) : body
+          )
         });
         if (!response.ok && ![502, 504].includes(response.status))
-          throw new Error(`connected_model_http_${response.status}`);
+          throw new ConnectedModelHttpError(response.status);
         return readDeviceModelResponse(response, {
           signal: active,
           onProgress: () => {},
@@ -376,7 +424,8 @@ export async function openConnectedCodingModel(
         'acceptance_model_selection_required:' +
           candidates.map((item) => `${item.model.modelId} (${item.model.name})`).join(', ')
       );
-    if (!selected.model.contextLength) throw new Error('acceptance_model_context_unknown');
+    if (options.requireContextLength !== false && !selected.model.contextLength)
+      throw new Error('acceptance_model_context_unknown');
     if (
       options.requireOutputContinuation &&
       selected.model.outputContinuationProtocol !== 'durable-output-v1'
@@ -437,10 +486,27 @@ export async function openConnectedCodingModel(
           const body = wireSchema.parse(JSON.parse(Buffer.concat(chunks).toString()));
           record.inputBytes = size;
           record.tools = !!body.tools?.length;
+          if (await options.refuseRequest?.(record.tools)) {
+            record.status = 'injected_http_refusal';
+            res
+              .writeHead(502, { 'content-type': 'application/json' })
+              .end(JSON.stringify({ error: { code: 'acceptance_injected_http_refusal' } }));
+            return;
+          }
           record.messageContentBytes = body.messages.reduce(
             (sum, message) => sum + Buffer.byteLength(message.content ?? ''),
             0
           );
+          record.messageShapes = body.messages.map((message) => ({
+            role: message.role,
+            contentCharacters: (message.content ?? '').length,
+            reasoningCharacters: (message.reasoning_content ?? '').length,
+            toolCalls: message.tool_calls?.length ?? 0,
+            maxArgumentCharacters: Math.max(
+              0,
+              ...(message.tool_calls ?? []).map((call) => call.function.arguments.length)
+            )
+          }));
           record.messageReasoningBytes = body.messages.reduce(
             (sum, message) => sum + Buffer.byteLength(message.reasoning_content ?? ''),
             0
@@ -506,7 +572,8 @@ export async function openConnectedCodingModel(
                   ...(tool.function.parameters ? { inputSchema: tool.function.parameters } : {})
                 })),
                 ...(body.response_format ? { responseFormat: 'json_object' } : {}),
-                ...(selected.model.inferenceBudgetProtocol === 'single-inference-v1'
+                ...(selected.model.inferenceBudgetProtocol === 'single-inference-v1' &&
+                selected.model.contextLength
                   ? {
                       inferenceBudget: {
                         protocol: 'single-inference-v1',
@@ -609,11 +676,13 @@ export async function openConnectedCodingModel(
             if (res.headersSent) res.destroy();
             else {
               res.writeHead(
-                code === 'provider_authentication_failed'
-                  ? 401
-                  : code === 'provider_permission_denied'
-                    ? 403
-                    : 502,
+                error instanceof ConnectedModelHttpError
+                  ? error.status
+                  : code === 'provider_authentication_failed'
+                    ? 401
+                    : code === 'provider_permission_denied'
+                      ? 403
+                      : 502,
                 { 'content-type': 'application/json' }
               );
               res.end(JSON.stringify({ error: { code, message: code } }));

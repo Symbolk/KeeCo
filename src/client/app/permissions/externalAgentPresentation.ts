@@ -2,7 +2,7 @@ import type { ExternalAgentAvailability } from '@keeco/contracts';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
 import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 
-const agentDescriptions: Record<ExternalAgentAvailability['provider'], string> = {
+export const agentDescriptions: Record<ExternalAgentAvailability['provider'], string> = {
   codex: '编写代码、修复问题与运行测试',
   'claude-code': '理解代码库、开发功能与排查问题',
   opencode: '编写代码、修改项目与运行命令',
@@ -15,7 +15,7 @@ const agentDescriptions: Record<ExternalAgentAvailability['provider'], string> =
   'hermes-agent': '检索资料、使用工具与执行任务'
 };
 
-const agentStateLabels: Record<ExternalAgentAvailability['state'], string> = {
+export const agentStateLabels: Record<ExternalAgentAvailability['state'], string> = {
   'not-installed': '未安装',
   disabled: '已停用',
   unsupported: '暂不支持',

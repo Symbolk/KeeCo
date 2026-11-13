@@ -1,27 +1,40 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { NativeAgentSource } from '@keeco/contracts';
-import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
-import { nativeAgentNames } from './nativeAgentCatalog';
+import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
+import logoMark from '../../shared/assets/logo-mark.png';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import './NativeAgentBadge.css';
 
 export function NativeAgentBadge({
   source,
-  iconOnly = false
+  iconOnly = false,
+  fallback
 }: {
   source: NativeAgentSource | undefined;
   iconOnly?: boolean;
+  fallback?: 'keeco' | 'agent';
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  if (!source) return null;
+  if (!source && !fallback) return null;
+  const profile = source
+    ? externalAgentProfile(source.provider)
+    : fallback === 'keeco'
+      ? { name: 'KeeCo', avatarUrl: logoMark }
+      : { name: interfaceCopy('智能体会话'), avatarUrl: undefined };
   return (
     <small
       className="native-agent-badge"
-      aria-label={interfaceCopy('来源：{{v0}}', { v0: nativeAgentNames[source.provider] })}
-      title={nativeAgentNames[source.provider]}
+      aria-hidden={iconOnly || undefined}
+      aria-label={iconOnly ? undefined : interfaceCopy('来源：{{v0}}', { v0: profile.name })}
+      title={profile.name}
     >
-      <img src={externalAgentIcons[source.provider]} width={14} height={14} alt="" />
-      {iconOnly ? null : nativeAgentNames[source.provider]}
+      {profile.avatarUrl ? (
+        <img src={profile.avatarUrl} width={14} height={14} alt="" />
+      ) : (
+        <spectrumIcons.agent size={14} />
+      )}
+      {iconOnly ? null : profile.name}
     </small>
   );
 }

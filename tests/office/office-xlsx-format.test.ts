@@ -1543,6 +1543,8 @@ describe('XLSX worksheet structure edits', () => {
     });
     const chart = partText(charted, 'xl/charts/chart1.xml');
     expect(chart).toContain('<c:style val="10"/>');
+    expect(chart.indexOf('<c:style')).toBeLessThan(chart.indexOf('<c:chart>'));
+    expect(chart).toContain('<c:spPr><a:solidFill><a:schemeClr val="lt2"/></a:solidFill>');
     expect(chart).toContain('schemeClr val="accent1"');
     expect(chart).toContain("'数据'!$B$2:$B$3");
     expect(chart).toContain('收支');

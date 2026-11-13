@@ -99,7 +99,7 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
     const builtins = (await get('/api/v1/app-store/items?category=builtin-app')).json();
     const agendaId = builtins.find((row: { item: { name: string } }) => row.item.name === '日程')
       .item.id;
-    const policy = `/api/v1/app-store/items/${agendaId}/permissions`;
+    const policy = `/api/v1/applications/${agendaId}/permissions`;
     const setPolicy = async (mode: 'allow' | 'deny') => {
       const row = (await get(policy))
         .json()

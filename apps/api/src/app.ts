@@ -225,6 +225,8 @@ import {
   webExternalPublicationAuthority
 } from './app-store-external.js';
 import { registerAppStoreRoutes } from './app-store.js';
+import { registerApplicationRoutes } from './applications.js';
+import { serverInstanceId } from '@keeco/identity';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import { CLOUD_PEER_SESSION_PATHS, registerCloudPeerSessions } from './cloud-peer-sessions.js';
 import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
@@ -471,6 +473,7 @@ import {
   projectContextContributor,
   projectWorkspaceContributor,
   recordSessionDecisions,
+  createSessionModelReceiptProjector,
   recordSessionSkillAdoption,
   scanBridgeRecoverableRuns,
   sessionModelDeltaToPreviewFrame,
@@ -1283,6 +1286,7 @@ async function buildAppCore(
    * covers models/providers/routes/grants without catching unrelated paths.
    */
   const PROTECTED_API_PREFIXES = [
+    '/api/v1/applications',
     '/api/v1/app-store',
     '/api/v1/ui-plugins',
     '/api/v1/projects',
@@ -1954,6 +1958,11 @@ async function buildAppCore(
           ),
           bootstrap: runtime.harness,
           ledger: apiRunLedger,
+          committedModel: createSessionModelReceiptProjector(
+            new PgSessionStore(pool!),
+            runStore!,
+            apiRunLedger
+          ),
           decisionSetup: (agent, runId) => humanDecisions!.setup(agent, runId),
           decisionIdle: async (agent, runId) => {
             await humanDecisions!.sync(agent);
@@ -2367,6 +2376,7 @@ async function buildAppCore(
     pool && artifactMeta !== null && blobStore !== null
       ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits, {
           retained: async (fact) =>
+            (await runtime.context.get('appStore')?.applications.retained(fact)) === true ||
             (await externalArtifactRetainer?.retained(fact)) === true ||
             officeTemplateBytesRetained(
               async (sql, params) => (await pool.query(sql, params as never[])).rows,
@@ -4214,12 +4224,28 @@ async function buildAppCore(
     ? webApplicationPolicy(
         pool,
         async (accountId, domain) => {
-          const source = runtime.context.get('appStore')?.nativeSource;
+          const store = runtime.context.get('appStore');
+          if (store && (domain === 'files' || domain === 'documents')) {
+            const owner = { kind: 'account' as const, id: accountId };
+            const key = `keeco.${domain}`;
+            const current = (await store.applications.catalog.list(owner)).find(
+              (entry) =>
+                entry.key === key && entry.owner.kind === owner.kind && entry.owner.id === owner.id
+            );
+            if (current) return (await store.applications.detail(owner, current.id)).app.id;
+            const created = (await store.applications.initialize(owner)).find(
+              (entry) => entry.app.key === key
+            );
+            if (!created) throw new Error('application_resource_unavailable');
+            return created.app.id;
+          }
+          const source = store?.nativeSource;
           if (!source)
             throw Object.assign(new Error('session_application_unavailable'), { statusCode: 503 });
           return (await source.initializeKey({ kind: 'account', id: accountId }, domain)).item.id;
         },
-        webTodos?.installations
+        webTodos?.installations,
+        () => runtime.context.get('appStore')?.applications
       )
     : undefined;
   const fileReadPolicy: import('./files.js').FileReadPolicy | undefined = applicationPolicy
@@ -6182,6 +6208,8 @@ async function buildAppCore(
         resourceAuthorization,
         managementSessionService
       );
+      if (secretsBox)
+        currentStore.applications.attachArtifacts(artifacts, externalArtifactCipher(secretsBox));
       currentStore.attachExternalPublication(
         artifacts,
         config.appStoreScanner ? new ExternalContentScanner(config.appStoreScanner) : undefined,
@@ -6195,6 +6223,13 @@ async function buildAppCore(
       );
     }
   }
+  registerApplicationRoutes(app, {
+    service: () => runtime.context.get('appStore')?.applications,
+    target: async (owner) =>
+      owner.kind === 'account' && pool
+        ? { kind: 'server-service', host: 'web', hostId: await serverInstanceId(pool) }
+        : null
+  });
   registerAppStoreRoutes(app, {
     externalAuthority: (request, owner) =>
       captureExternalPublicationAuthority(
@@ -7085,7 +7120,22 @@ async function buildAppCore(
         'office-history-input'
       );
       runtime.context.effect(
-        () => runtime.agentContext.addStrategy(automaticCodingContextStrategy(runStore)),
+        () =>
+          runtime.agentContext.addStrategy(
+            automaticCodingContextStrategy(
+              runStore,
+              sessionEvidence && documentStore
+                ? [
+                    officeCombinedStrategy(
+                      runStore,
+                      sessionEvidence,
+                      officeRunEvidenceAuthorizer(pool, documentStore, runStore),
+                      'office-combined-v2'
+                    )
+                  ]
+                : []
+            )
+          ),
         'automatic-history'
       );
       if (sessionEvidence)
@@ -7326,6 +7376,8 @@ async function buildAppCore(
       const sessionDelegationRef: { current: SessionDelegation | null } = { current: null };
       const createSessionService = (admission: PgSessionAdmission) =>
         new SessionService({
+          onDeliveryError: (error, input) =>
+            app.log.error({ err: error, ...input }, 'Session input delivery failed'),
           store: unifiedSessionStore,
           admission,
           execution: sessionExecutionPort,
@@ -10796,6 +10848,19 @@ async function buildAppCore(
                       activationBinding(resource, activation)
                     );
                     return { url: pages[0]?.url ?? '', title: pages[0]?.title ?? '' };
+                  },
+                  resizeViewport: async (
+                    resourceId: string,
+                    viewport: import('@keeco/interaction-contracts').BrowserViewport
+                  ) => {
+                    const resource = await interactionStore.getResource(resourceId),
+                      activation = await interactionStore.currentActivation(resourceId);
+                    if (!resource || !activation || !browserUsePlugin.provider.resizeViewport)
+                      throw new Error('browser viewport unavailable');
+                    await browserUsePlugin.provider.resizeViewport(
+                      activationBinding(resource, activation),
+                      viewport
+                    );
                   },
                   navigateHistory: async (
                     resourceId: string,

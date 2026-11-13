@@ -195,7 +195,7 @@ it('recovers a delegated calendar watch on the desktop host and fences duplicate
     const storePermissions = (await ok(get('/api/v1/app-store/items?category=builtin-app'))).find(
       (row: { item: { name: string } }) => row.item.name === '日程'
     );
-    const permissionPath = '/api/v1/app-store/items/' + storePermissions.item.id + '/permissions';
+    const permissionPath = '/api/v1/applications/' + storePermissions.item.id + '/permissions';
     const readPermission = async () =>
       (await ok(get(permissionPath))).capabilities.find(
         (item: { id: string }) => item.id === 'agenda.events.read'

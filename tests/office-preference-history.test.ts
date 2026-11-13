@@ -1,0 +1,206 @@
+import { expect, it, vi } from 'vitest';
+import { officePreferenceHistoryProof } from '../packages/execution-plane/src/office-preference-history.js';
+import { evidenceFixture } from './fixtures/session-evidence.js';
+import type { RunToolEvidence } from '@keeco/agent-runtime';
+import { officeEvidenceAuthorizer } from '@keeco/execution-plane';
+
+async function fixture() {
+  const f = await evidenceFixture();
+  const value = { themeId: null, brandId: null };
+  const entry = {
+    ...f.evidence,
+    arguments: JSON.stringify({ operation: 'getdefaults', arguments: {} }),
+    content: JSON.stringify({
+      outcome: 'succeeded',
+      result: { isError: false, value, content: [{ type: 'text', text: JSON.stringify(value) }] }
+    })
+  };
+  const origin = { ...f.run, id: entry.runId };
+  const receipt = {
+    callId: entry.callId,
+    tool: entry.tool,
+    arguments: { encoding: 'recorded-json', content: entry.arguments },
+    result: { encoding: 'stored-json', content: JSON.stringify(value) }
+  } as RunToolEvidence;
+  const history = {
+    getHistorySource: vi.fn(async () => origin),
+    readToolEvidence: vi.fn(async () => receipt)
+  };
+  const authorize = vi.fn(async () => []);
+  return { ...f, entry, origin, receipt, history, authorize };
+}
+it('retains an authenticated default choice across a theme-selection turn without granting document access', async () => {
+  const f = await fixture();
+  const proof = await officePreferenceHistoryProof(f.run, f.entry, f.history, f.authorize);
+  expect(proof).toBeTypeOf('function');
+  await proof!();
+  expect(f.authorize).toHaveBeenCalledWith(expect.objectContaining({ runId: 'current' }));
+  expect(f.authorize).toHaveBeenCalledWith(expect.objectContaining({ runId: 'previous' }));
+});
+
+it.each([
+  { tool: 'session.office', args: {} },
+  { tool: 'session.office', args: { format: 'docx' } },
+  { tool: 'office.capabilities', args: {} },
+  { tool: 'office.capabilities', args: { format: 'docx' } }
+])(
+  'retains authenticated capability discovery across turns and service upgrades: %j',
+  async ({ tool, args }) => {
+    const f = await fixture();
+    // The previous service returned a PPTX-oriented aggregate; newer versions
+    // need not reproduce its exact schema for this historical fact to be valid.
+    const value = { handler: 'keeco.office.v1', format: 'pptx', themes: {}, commands: ['old'] };
+    const entry = {
+      ...f.entry,
+      tool,
+      arguments: JSON.stringify({
+        ...(tool === 'session.office' ? { operation: 'capabilities' } : {}),
+        arguments: args
+      }),
+      content: JSON.stringify({
+        outcome: 'succeeded',
+        result: { isError: false, value, content: [{ type: 'text', text: JSON.stringify(value) }] }
+      })
+    };
+    const receipt = {
+      ...f.receipt,
+      tool,
+      arguments: { encoding: 'recorded-json', content: entry.arguments },
+      result: { encoding: 'stored-json', content: JSON.stringify(value) }
+    } as RunToolEvidence;
+    f.history.readToolEvidence.mockResolvedValue(receipt);
+    const readRevisionMetadata = vi.fn();
+    const authorize = officeEvidenceAuthorizer(
+      null,
+      { readRevisionMetadata },
+      f.authorize,
+      undefined,
+      f.history
+    );
+    expect(await authorize(f.run, [entry])).toEqual([true]);
+    expect(readRevisionMetadata).not.toHaveBeenCalled();
+    const proof = await officePreferenceHistoryProof(f.run, entry, f.history, f.authorize);
+    expect(proof).toBeTypeOf('function');
+    await proof!();
+    f.history.readToolEvidence.mockResolvedValue({
+      ...receipt,
+      result: { encoding: 'stored-json', content: '{}' }
+    });
+    await expect(proof!()).rejects.toThrow('receipt_changed');
+    f.history.readToolEvidence.mockResolvedValue(receipt);
+    f.authorize.mockResolvedValue(null as never);
+    await expect(proof!()).rejects.toThrow('source_denied');
+    f.authorize.mockResolvedValue([]);
+    f.history.getHistorySource.mockResolvedValue({ ...f.origin, tenantId: 'other' });
+    await expect(proof!()).rejects.toThrow('source_denied');
+  }
+);
+it('rejects a changed owner or receipt and rechecks revoked access at disclosure', async () => {
+  const f = await fixture();
+  const proof = await officePreferenceHistoryProof(f.run, f.entry, f.history, f.authorize);
+  f.history.readToolEvidence.mockResolvedValue({
+    ...f.receipt,
+    result: { encoding: 'stored-json', content: '{}' }
+  });
+  await expect(proof!()).rejects.toThrow('receipt_changed');
+  f.history.readToolEvidence.mockResolvedValue(f.receipt);
+  f.authorize.mockResolvedValue(null as never);
+  await expect(proof!()).rejects.toThrow('source_denied');
+  f.authorize.mockResolvedValue([]);
+  f.history.getHistorySource.mockResolvedValue({ ...f.origin, tenantId: 'other' });
+  await expect(proof!()).rejects.toThrow('source_denied');
+});
+it('does not treat a template list or arbitrary document payload as a preference receipt', async () => {
+  const f = await fixture();
+  expect(
+    await officePreferenceHistoryProof(
+      f.run,
+      { ...f.entry, arguments: JSON.stringify({ operation: 'listtemplates', arguments: {} }) },
+      f.history,
+      f.authorize
+    )
+  ).toBeNull();
+  expect(
+    await officePreferenceHistoryProof(
+      f.run,
+      {
+        ...f.entry,
+        content: JSON.stringify({
+          outcome: 'succeeded',
+          result: { themeId: null, brandId: null, document: 'private' }
+        })
+      },
+      f.history,
+      f.authorize
+    )
+  ).toBeNull();
+});
+
+it('revalidates catalog rows through their current owner and rejects revocation', async () => {
+  const f = await fixture();
+  const value = { templates: [{ templateId: 'template', revisionId: 'revision', digest: 'hash' }] };
+  const args = JSON.stringify({ operation: 'listthemes', arguments: { format: 'pptx' } });
+  const entry = {
+    ...f.entry,
+    arguments: args,
+    content: JSON.stringify({ outcome: 'succeeded', result: value })
+  };
+  f.history.readToolEvidence.mockResolvedValue({
+    ...f.receipt,
+    arguments: { encoding: 'recorded-json', content: args },
+    result: { encoding: 'stored-json', content: JSON.stringify(value) }
+  });
+  const catalog = vi.fn(async () => value);
+  const proof = await officePreferenceHistoryProof(f.run, entry, f.history, f.authorize, catalog);
+  await proof!();
+  catalog.mockResolvedValue({ templates: [] });
+  await expect(proof!()).rejects.toThrow('office_catalog_history_source_changed');
+});
+
+it('keeps a theme-choice preview only while its original receipt, attachment and catalog access remain valid', async () => {
+  const f = await fixture();
+  const value = {
+    format: 'pptx',
+    theme: 'briefing',
+    title: 'Quarter',
+    preview: {
+      attachmentId: 'image',
+      mediaType: 'image/svg+xml',
+      sizeBytes: 42,
+      digest: 'a'.repeat(64)
+    }
+  };
+  const args = JSON.stringify({
+    operation: 'render',
+    arguments: { theme: 'briefing', title: 'Quarter' }
+  });
+  const entry = {
+    ...f.entry,
+    arguments: args,
+    content: JSON.stringify({ outcome: 'succeeded', result: value })
+  };
+  f.history.readToolEvidence.mockResolvedValue({
+    ...f.receipt,
+    arguments: { encoding: 'recorded-json', content: args },
+    result: { encoding: 'stored-json', content: JSON.stringify(value) }
+  });
+  const metadata = vi.fn(async () => ({
+    id: 'image',
+    name: 'preview.svg',
+    mediaType: 'image/svg+xml',
+    sizeBytes: 42,
+    digest: 'sha256:' + 'a'.repeat(64)
+  }));
+  const catalog = vi.fn(async () => ({ templates: [] }));
+  const proof = await officePreferenceHistoryProof(
+    f.run,
+    entry,
+    f.history,
+    f.authorize,
+    catalog,
+    metadata
+  );
+  await proof!();
+  metadata.mockResolvedValue({ ...(await metadata()), digest: 'sha256:' + 'b'.repeat(64) });
+  await expect(proof!()).rejects.toThrow('attachment_changed');
+});

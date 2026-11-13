@@ -1,3 +1,4 @@
+import { isDataSourceCandidate } from './local-data-model-sources.js';
 import {
   authorizeSessionMaintenanceEvidenceCopy,
   assertSessionMaintenanceRequestScope,
@@ -20,7 +21,7 @@ export function withDataHistoryEvidence(
     fallback,
     authorizeData,
     lineage,
-    (tool) => tool.startsWith('data.'),
+    (tool) => isDataSourceCandidate(tool),
     'data_history'
   );
 }
@@ -44,7 +45,7 @@ export function withDataMaintenanceEvidence(
     const copies: (typeof evidence)[number][] = [];
     const results: (boolean | 'unsupported')[] = evidence.map(() => 'unsupported');
     const data = evidence.flatMap((entry, index) =>
-      entry.tool.startsWith('data.') ? [{ entry, index }] : []
+      isDataSourceCandidate(entry.tool) ? [{ entry, index }] : []
     );
     if (data.length) {
       const decisions = await authorizeData(
@@ -60,16 +61,19 @@ export function withDataMaintenanceEvidence(
         results[index] = decisions[position]!;
       });
     }
+    // Only revalidate grants issued by Data itself; fallback decisions belong
+    // to the owner that classified and authorized the application.
+    const admittedData = data.filter(({ index }) => results[index] === true);
     const other: { entry: (typeof evidence)[number]; index: number }[] = [];
     for (let index = 0; index < evidence.length; index++) {
       const entry = evidence[index]!;
-      if (entry.tool.startsWith('data.')) continue;
+      if (isDataSourceCandidate(entry.tool) && results[index] !== 'unsupported') continue;
       if (['agent.result', 'session.evidence.read'].includes(entry.tool)) {
         results[index] = await authorizeSessionMaintenanceEvidenceCopy(
           request,
           entry,
           lineage,
-          (tool) => tool.startsWith('data.'),
+          (tool) => isDataSourceCandidate(tool),
           signal,
           sourceScope,
           ancestry
@@ -105,7 +109,7 @@ export function withDataMaintenanceEvidence(
           request,
           entry,
           lineage,
-          (tool) => tool.startsWith('data.'),
+          (tool) => isDataSourceCandidate(tool),
           signal,
           sourceScope,
           ancestry
@@ -117,7 +121,6 @@ export function withDataMaintenanceEvidence(
     // Direct Data can precede another domain or a copied source in this batch.
     // Revisit its original owner after those awaits; an earlier allow is not
     // authority to return bytes after the application or source was revoked.
-    const admittedData = data.filter(({ index }) => results[index] === true);
     if (admittedData.length && (other.length || copies.length)) {
       const decisions = await authorizeData(
         request,

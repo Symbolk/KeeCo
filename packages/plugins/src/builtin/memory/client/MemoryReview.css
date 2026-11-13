@@ -1,0 +1,40 @@
+.memory-review-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--keeco-space-4);
+  padding-top: var(--keeco-space-2);
+}
+.memory-review-body > p {
+  margin: 0;
+}
+.memory-review-body > button {
+  align-self: flex-end;
+}
+.memory-review-text {
+  margin: 0;
+  padding: var(--keeco-space-4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-md);
+}
+.memory-review-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--keeco-space-5);
+}
+.memory-review-comparison h2 {
+  margin: 0 0 var(--keeco-space-3);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+@media (max-width: 767px) {
+  .memory-review-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

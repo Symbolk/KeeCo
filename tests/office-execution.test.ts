@@ -200,7 +200,7 @@ describe('Office through the sealed plugin execution target', () => {
     expect(schema.required).toEqual(['arguments', 'operation']);
     expect(schema.additionalProperties).toBe(false);
     const created = await target.execute(
-      command('create', { title: 'Real Office', theme: 'business' })
+      command('create', { format: 'pptx', title: 'Real Office', theme: 'business' })
     );
     expect(created.outcome, JSON.stringify(created)).toBe('succeeded');
     expect(created.effectReport?.sideEffect).toBe('idempotent');
@@ -219,15 +219,27 @@ describe('Office through the sealed plugin execution target', () => {
 
   it('replays a committed mutation across different attempts of one logical call and rejects changed input', async () => {
     const { target, command } = world();
-    const first = await target.execute(command('create', { title: 'One document' }));
+    const first = await target.execute(
+      command('create', { format: 'pptx', title: 'One document' })
+    );
     expect(first.outcome, JSON.stringify(first)).toBe('succeeded');
     const recovered = await target.execute(
-      command('create', { title: 'One document' }, 'call_office001', 'attempt_recovered001')
+      command(
+        'create',
+        { format: 'pptx', title: 'One document' },
+        'call_office001',
+        'attempt_recovered001'
+      )
     );
     expect(recovered.outcome, JSON.stringify(recovered)).toBe('succeeded');
     expect(recovered.output).toEqual(first.output);
     const conflicting = await target.execute(
-      command('create', { title: 'Changed input' }, 'call_office001', 'attempt_conflict001')
+      command(
+        'create',
+        { format: 'pptx', title: 'Changed input' },
+        'call_office001',
+        'attempt_conflict001'
+      )
     );
     expect(conflicting.outcome).toBe('failed');
     expect(conflicting.error?.message).toContain('idempotency');
@@ -236,10 +248,12 @@ describe('Office through the sealed plugin execution target', () => {
   it('keeps document access on the sealed actor and denies model self-approval', async () => {
     const { target, command } = world();
     const forged = await target.execute(
-      command('create', { title: 'Forged', tenantId: 'company' })
+      command('create', { format: 'pptx', title: 'Forged', tenantId: 'company' })
     );
     expect(forged.outcome).toBe('failed');
-    const created = await target.execute(command('create', { title: 'Owned' }, 'call_create002'));
+    const created = await target.execute(
+      command('create', { format: 'pptx', title: 'Owned' }, 'call_create002')
+    );
     const documentId = created.output!.documentId as string;
     const denied = await target.execute(
       command('inspect', { documentId }, 'call_read002', 'attempt_read002', 'other')

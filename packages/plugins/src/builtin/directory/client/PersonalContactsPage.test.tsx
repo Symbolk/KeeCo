@@ -90,3 +90,42 @@ it('removes protected contact rows after authorization changes and recovers from
   await screen.findByRole('button', { name: '重新获准联系人' });
   expect(screen.queryByText('访问已撤销。')).toBeNull();
 });
+
+it('names the contact being deleted, preserves its draft on cancel, and does not save from the confirmation', async () => {
+  api.list.mockResolvedValue({
+    contacts: [
+      {
+        id: 'contact-1',
+        name: '林一',
+        email: 'lin@example.test',
+        phone: '',
+        notes: '',
+        revision: 3
+      }
+    ]
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <PersonalContactsPage />
+        </ConfigProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '林一' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '备注' }), {
+    target: { value: '下周联系' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '删除' }));
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.textContent).toContain('林一');
+  fireEvent.submit(dialog.querySelector('form')!);
+  expect(api.update).not.toHaveBeenCalled();
+  expect(api.remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect((screen.getByRole('textbox', { name: '备注' }) as HTMLTextAreaElement).value).toBe(
+    '下周联系'
+  );
+});

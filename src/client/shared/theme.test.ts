@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   adminThemePackages,
+  defaultThemePackageId,
+  defaultThemePalette,
+  coerceThemePackageId,
   getThemeHalf,
   themePackagePalette,
   customThemePalette,
@@ -22,6 +25,19 @@ const semanticRoles: ThemeSemanticRole[] = [
 ];
 
 describe('admin theme packages', () => {
+  it('defaults to the neutral accent with readable solid controls in both modes', () => {
+    expect(defaultThemePackageId).toBe('black');
+    expect(defaultThemePalette.primary).toBe('#171717');
+    for (const mode of ['light', 'dark'] as const) {
+      expect(coerceThemePackageId(null, mode)).toBe('black');
+      const vars = createThemePackageCssVars(defaultThemePackageId, mode);
+      expect(vars['--keeco-color-primary']).toBe(mode === 'light' ? '#171717' : '#ededed');
+      expect(
+        contrastRatio(vars['--keeco-color-primary'], vars['--keeco-color-on-primary'])
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('resolves swatches, palettes and CSS to the same accent, including unavailable modes', () => {
     for (const id of themePackageIds) {
       for (const mode of ['light', 'dark'] as const) {

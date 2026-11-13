@@ -1,5 +1,4 @@
 import type { RoleCode } from '../domain';
-import { readHostBridge } from '../host/hostBridge';
 import { hasPermission, type Permission } from '../auth/rbac';
 import { menuApplications, menuApplicationsForScope } from './registry';
 import type {
@@ -23,7 +22,7 @@ function holdsAny(roles: string[], permissions?: string[]): boolean {
 }
 
 export function pagesForHost(application: DesktopMenuApplication): ApplicationPage[] {
-  return application.pages.filter((page) => !page.webOnly || !readHostBridge());
+  return application.pages;
 }
 
 export function isPageAccessible(
@@ -31,7 +30,7 @@ export function isPageAccessible(
   application: DesktopMenuApplication,
   context: MenuAccessContext
 ): boolean {
-  if (page.webOnly && readHostBridge()) return false;
+  if (page.accountOnly && context.localOwner) return false;
   if (application.scope !== 'personal' && context.managementEnabled !== true) return false;
   if (!context.signedIn) return false;
   if (application.scope !== 'personal' && context.managementScopes) {

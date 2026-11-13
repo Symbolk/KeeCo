@@ -1,0 +1,19 @@
+{
+  "conversation/assembler": "packages/client/ui-conversation/src/client/conversation/assembler.ts",
+  "conversation/group-store": "packages/client/ui-conversation/src/client/conversation/group-store.ts",
+  "conversation/location-index": "packages/client/ui-conversation/src/client/conversation/location-index.ts",
+  "contract/conversation": "packages/client/ui-conversation/src/client/contract/conversation.ts",
+  "chat/process-groups": "packages/client/ui-chat/src/client/conversation-nodes/process-groups.ts",
+  "chat/process-activity": "packages/client/ui-chat/src/client/conversation-nodes/process-activity.ts",
+  "contract/assistant-content": "packages/client/ui-chat/src/client/contract/assistant-content.ts",
+  "contract/chat-visibility": "packages/client/ui-chat/src/client/contract/chat-visibility.ts",
+  "contract/group-tree": "packages/client/ui-chat/src/client/contract/group-tree.ts",
+  "contract/chat-nodes": "packages/client/ui-chat/src/client/contract/chat-nodes.ts",
+  "reasoning-text": "packages/client/ui-chat/src/client/reasoning-text.ts",
+  "store": "packages/client/store/src/index.ts",
+  "brand": "packages/util/brand/src/index.ts",
+  "values": "packages/util/values/src/index.ts",
+  "presentation-policy": "packages/client/ui-chat/src/client/presentation-policy.ts",
+  "chat-settings": "packages/client/ui-chat/src/chat-settings.ts",
+  "step-process": "packages/client/ui-chat/src/client/chat/step-process.ts"
+}

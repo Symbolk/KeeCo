@@ -7,6 +7,7 @@ import {
   isOfficeThemeId,
   legacyThemeTarget,
   OFFICE_THEME_IDS,
+  OFFICE_THEMES,
   recolorOfficeTheme,
   themeVariantColors,
   displayList,
@@ -18,6 +19,8 @@ import {
   COMMAND_REGISTRY,
   DECK_THEMES,
   parseZip,
+  parseXml,
+  attr,
   SLIDE_LAYOUTS,
   type KernelHost
 } from '@keeco/office-kernel';
@@ -215,7 +218,59 @@ class PptxEngine implements FormatEngine {
   ): EngineResult {
     const opened = openDocument(content, host);
     const sourceSlides = opened.model.slides.map((slide) => slide.slideId);
+    const deck = plan as import('@keeco/office-kernel').DeckPlan;
+    if (deck.reuseTemplateSlides) {
+      for (const spec of deck.slides) {
+        const source = opened.model.slides.find((slide) => slide.slideId === spec.templateSlideId);
+        if (!source) throw new Error('Template page is missing; inspect the current document.');
+        const editable = source.elements.filter(
+          (item) =>
+            item.kind === 'shape' &&
+            item.capability === 'editableVerified' &&
+            item.paragraphs.length > 0
+        );
+        const title = spec.titleElementId
+          ? editable.find((item) => item.elementId === spec.titleElementId)
+          : (editable.find((item) => /title/i.test(item.name)) ?? editable[0]);
+        const body = spec.bodyElementId
+          ? editable.find((item) => item.elementId === spec.bodyElementId)
+          : (editable.find((item) => item !== title && /(body|content|text)/i.test(item.name)) ??
+            editable.find((item) => item !== title));
+        if (!title || (spec.bullets !== undefined && (!body || body === title)))
+          throw new Error(
+            'Template text elements must belong to this page and title/body must be distinct.'
+          );
+        spec.titleElementId = title.elementId;
+        if (spec.textBodies !== undefined) {
+          if (
+            !Array.isArray(spec.textBodies) ||
+            spec.textBodies.some(
+              (target) =>
+                !target ||
+                target.elementId === title.elementId ||
+                !editable.some((item) => item.elementId === target.elementId)
+            )
+          )
+            throw new Error(
+              'Every textBodies target must be an inspected body frame on this template page, distinct from its title.'
+            );
+        } else if (body) spec.bodyElementId = body.elementId;
+      }
+    }
     const commands = composeDeck(plan as never, undefined, sourceSlides);
+    const currentTheme = opened.parts.get('ppt/theme/theme1.xml');
+    if (
+      deck.designMode === 'newTheme' &&
+      isOfficeThemeId(deck.theme ?? '') &&
+      (!currentTheme ||
+        attr(parseXml(currentTheme), 'name') !==
+          OFFICE_THEMES[deck.theme as keyof typeof OFFICE_THEMES].name)
+    ) {
+      // A native theme in the generation plan is an explicit design choice.
+      // Installing only a layout left the old master/colors in the saved deck.
+      // Keep an existing variant when the chosen theme family already matches.
+      commands.unshift({ type: 'rearrangeTheme', theme: deck.theme as keyof typeof OFFICE_THEMES });
+    }
     const output = applyCommands(opened, commands, host, options);
     return {
       document: output.output,

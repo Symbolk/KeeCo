@@ -1,3 +1,4 @@
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { speechModelSelections } from '@keeco/plugins/builtin/speech/client/api/asrStream';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
@@ -817,67 +818,41 @@ function MeetingRecordContent({
         </header>
       ) : null}
       {controls}
-      <div
-        className="sess-meeting-tabs"
-        role="tablist"
-        aria-label="会议记录内容"
-        onKeyDown={(event) => {
-          const tabs = ['notes', 'transcript', 'history'] as const;
-          const index = tabs.indexOf(tab);
-          const next =
-            event.key === 'Home'
-              ? tabs[0]
-              : event.key === 'End'
-                ? tabs[2]
-                : event.key === 'ArrowRight'
-                  ? tabs[(index + 1) % 3]
-                  : event.key === 'ArrowLeft'
-                    ? tabs[(index + 2) % 3]
-                    : undefined;
-          if (!next) return;
-          event.preventDefault();
-          selectTab(next);
-          document.getElementById(`${tabId}-${next}`)?.focus();
-        }}
-      >
-        <Button
-          role="tab"
-          id={`${tabId}-notes`}
-          aria-controls={`${tabId}-panel`}
-          tabIndex={tab === 'notes' ? 0 : -1}
-          aria-selected={tab === 'notes'}
-          onClick={() => setTab('notes')}
-        >
-          <Sparkles size={15} aria-hidden="true" />
-          AI 整理
-        </Button>
-        <Button
-          role="tab"
-          id={`${tabId}-transcript`}
-          aria-controls={`${tabId}-panel`}
-          tabIndex={tab === 'transcript' ? 0 : -1}
-          aria-selected={tab === 'transcript'}
-          onClick={() => setTab('transcript')}
-        >
-          <AudioLines size={15} aria-hidden="true" />
-          原始转写
-        </Button>
-        <Button
-          role="tab"
-          id={`${tabId}-history`}
-          aria-controls={`${tabId}-panel`}
-          tabIndex={tab === 'history' ? 0 : -1}
-          aria-selected={tab === 'history'}
-          onClick={() => selectTab('history')}
-        >
-          整理记录
-        </Button>
+      <div className="sess-meeting-tabs">
+        <ViewTabs
+          id={tabId}
+          panelId={`${tabId}-panel`}
+          value={tab}
+          label="会议记录内容"
+          onChange={selectTab}
+          items={[
+            {
+              key: 'notes',
+              label: (
+                <>
+                  <Sparkles size={15} aria-hidden />
+                  AI 整理
+                </>
+              )
+            },
+            {
+              key: 'transcript',
+              label: (
+                <>
+                  <AudioLines size={15} aria-hidden />
+                  原始转写
+                </>
+              )
+            },
+            { key: 'history', label: '整理记录' }
+          ]}
+        />
       </div>
       <div
         className="sess-meeting-pane-body"
         role="tabpanel"
         id={`${tabId}-panel`}
-        aria-labelledby={`${tabId}-${tab}`}
+        aria-labelledby={`${tabId}-${tab}-tab`}
       >
         {m.analysisError || value?.error ? (
           <p role="alert">{m.analysisError || value?.error}</p>

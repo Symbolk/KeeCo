@@ -1,0 +1,112 @@
+# yaml-language-server: $schema=../../../contracts/schemas/app.schema.json
+schemaVersion: 1
+key: keeco.computer
+version: 1.0.0
+kind: builtin
+meta:
+  name: 设备操作
+  summary: 在授权范围内观察和操作当前设备。
+  tags: []
+  categories:
+    - productivity
+  publisher:
+    name: KeeCo
+components:
+  - key: main
+    driver: host
+    service: keeco.computer
+capabilities:
+  - key: computer.open
+    title: 开始设备操作
+    description: 设备操作：开始设备操作（computer.open）
+    implementation:
+      component: main
+      export: computer.open
+    permissionKeys:
+      - computer.open
+    kind: action
+  - key: computer.observe
+    title: 观察设备界面
+    description: 设备操作：观察设备界面（computer.observe）
+    implementation:
+      component: main
+      export: computer.observe
+    permissionKeys:
+      - computer.observe
+    kind: resource
+  - key: computer.query
+    title: 查询设备界面
+    description: 设备操作：查询设备界面（computer.query）
+    implementation:
+      component: main
+      export: computer.query
+    permissionKeys:
+      - computer.query
+    kind: resource
+  - key: computer.act
+    title: 操作设备界面
+    description: 设备操作：操作设备界面（computer.act）
+    implementation:
+      component: main
+      export: computer.act
+    permissionKeys:
+      - computer.act
+    kind: action
+  - key: computer.close
+    title: 结束设备操作
+    description: 设备操作：结束设备操作（computer.close）
+    implementation:
+      component: main
+      export: computer.close
+    permissionKeys:
+      - computer.close
+    kind: action
+entrypoints:
+  - key: session
+    title: 在会话中使用
+    action: use-in-session
+    capabilityKeys:
+      - computer.open
+      - computer.observe
+      - computer.query
+      - computer.act
+      - computer.close
+  - key: settings
+    title: 设置
+    action: configure
+    target:
+      kind: application
+requirements:
+  hosts:
+    - mobile
+  connections: []
+  configurationSchema:
+    type: object
+    additionalProperties: false
+permissions:
+  - key: computer.open
+    operation: computer.open
+    resourceType: computer
+    required: false
+    reason: 开始设备操作所需的资源访问权限
+  - key: computer.observe
+    operation: computer.observe
+    resourceType: computer
+    required: false
+    reason: 观察设备界面所需的资源访问权限
+  - key: computer.query
+    operation: computer.query
+    resourceType: computer
+    required: false
+    reason: 查询设备界面所需的资源访问权限
+  - key: computer.act
+    operation: computer.act
+    resourceType: computer
+    required: false
+    reason: 操作设备界面所需的资源访问权限
+  - key: computer.close
+    operation: computer.close
+    resourceType: computer
+    required: false
+    reason: 结束设备操作所需的资源访问权限
+dependencies: []

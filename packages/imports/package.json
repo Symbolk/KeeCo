@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./agent-skill": {
+      "types": "./dist/standard/skill.d.ts",
+      "import": "./dist/standard/skill.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

@@ -93,6 +93,7 @@ export { Popconfirm } from './Popconfirm';
 export { StatusSteps, type StatusStepsProps } from './StatusSteps';
 
 export { ChoiceCard, type ChoiceCardProps } from './ChoiceCard';
+export { ActionCard, type ActionCardProps } from './ActionCard';
 export { ColorSwatch } from './SpecialFields';
 export { TreeRow, type TreeRowProps } from './TreeRow';
 export { Form } from './Form';

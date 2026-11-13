@@ -81,7 +81,7 @@ try {
   };
   const mode = async (permission, value) => {
     const admitted = await ctx.appStore.projectsHost.admitted();
-    const endpoint = '/api/v1/app-store/items/' + admitted.plan.itemId + '/permissions';
+    const endpoint = '/api/v1/applications/' + admitted.plan.itemId + '/permissions';
     const item = (await request(endpoint)).capabilities.find((i) => i.id === permission);
     await request(endpoint + '/mode', {
       capability: permission,

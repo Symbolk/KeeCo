@@ -1,7 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invokeOffice, listOfficeProposals } from '@keeco/plugins/builtin/office/client/api/office';
-import { type OfficeDocument } from '@keeco/shared/api/types/office';
+import { type OfficeDocument, type OfficeSelection } from '@keeco/shared/api/types/office';
+import { useCallback, useMemo, useState } from 'react';
+import {
+  OfficeReferenceSettingsProvider,
+  useOfficeReferenceSettings
+} from './OfficeReferenceSettings';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
@@ -139,6 +144,84 @@ async function openPDF() {
     expect(screen.getByRole('img', { name: 'PDF 第 1 页' }).getAttribute('aria-busy')).toBe('false')
   );
 }
+
+it.each(['page', 'region', 'text', 'annotation'] as const)(
+  'supports the shared reference card for PDF %s citations without editing the original',
+  async (kind) => {
+    documentView.result!.inspect!.pages![0]!.annotations[0]!.annotationId = '9R';
+    const selection: OfficeSelection = {
+      documentId: 'pdf',
+      version: 2,
+      digest: 'pdf-2',
+      format: 'pdf',
+      name: '原件.pdf',
+      label: kind,
+      page: kind === 'annotation' ? 1 : 2,
+      ...(kind === 'annotation' ? { annotationId: '9R' } : {}),
+      ...(kind === 'text' ? { startCharacter: 2, endCharacter: 5 } : {}),
+      ...(kind === 'region'
+        ? {
+            region: {
+              coordinateSpace: 'displayedCropPageTopLeftPt' as const,
+              xMinPt: 60,
+              yMinPt: 80,
+              xMaxPt: 180,
+              yMaxPt: 150
+            }
+          }
+        : {})
+    };
+    function Editor() {
+      const [request, setRequest] = useState<{ id: string; selection: OfficeSelection }>();
+      const references = useMemo(() => [{ selection, annotations: [] }], []);
+      const focus = useCallback(
+        (selection: OfficeSelection) => setRequest({ id: 'clicked', selection }),
+        []
+      );
+      useOfficeReferenceSettings({ references, onFocus: focus });
+      return (
+        <OfficeDocumentEditor
+          documentId="pdf"
+          name="原件.pdf"
+          onClose={() => {}}
+          focusRequest={request}
+        />
+      );
+    }
+    render(
+      <OfficeReferenceSettingsProvider>
+        <Editor />
+      </OfficeReferenceSettingsProvider>
+    );
+    const badge = await screen.findByRole('button', { name: '查看 1 处引用' });
+    expect(badge.closest('footer')?.getAttribute('aria-label')).toBe('文档状态栏');
+    fireEvent.click(badge);
+    const item = await screen.findByRole('button', { name: `原件.pdf ${kind}` });
+    act(() => item.focus());
+    fireEvent.mouseEnter(item);
+    const selector =
+      kind === 'region'
+        ? '.office-pdf-selected-region'
+        : kind === 'text'
+          ? '.office-pdf-text-layer span'
+          : kind === 'annotation'
+            ? '[data-pdf-annotation="9R"]'
+            : '.office-pdf-page-frame';
+    await waitFor(() =>
+      expect(document.querySelector(`${selector}.office-reference-pulse`)).toBeTruthy()
+    );
+    expect(screen.getByRole('img', { name: `PDF 第 ${selection.page} 页` })).toBeTruthy();
+    expect(document.activeElement).toBe(item);
+    fireEvent.mouseLeave(item.closest('ul')!);
+    await waitFor(() => expect(document.querySelector('.office-reference-pulse')).toBeNull());
+    fireEvent.click(item);
+    await waitFor(() =>
+      expect(document.activeElement?.closest('.office-pdf-page-frame')).toBeTruthy()
+    );
+    if (kind === 'text') expect(window.getSelection()?.toString()).toBe('第 2');
+    expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+  }
+);
 
 it('keeps PDF page controls below the page and validates page navigation without modifying the file', async () => {
   await openPDF();
@@ -685,8 +768,8 @@ it('does not project a historical PDF region onto a newer document version', asy
   await waitFor(() => expect(document.querySelector('.office-pdf-selected-region')).toBeNull());
   expect(screen.getByText(/引用来自 v1，当前文档为 v2/)).toBeTruthy();
   expect(screen.getByRole('img', { name: 'PDF 第 2 页' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '查看版本对比' }));
-  expect(await screen.findByRole('region', { name: '文档版本对比' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '比较保存记录' }));
+  expect(await screen.findByRole('region', { name: '文档保存记录对比' })).toBeTruthy();
 });
 
 it('rejects a citation whose digest differs even when its version number matches', async () => {

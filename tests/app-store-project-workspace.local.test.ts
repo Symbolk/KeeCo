@@ -78,7 +78,7 @@ it('preserves original Git and file authority across revoke, restart and restora
       host!.app.inject({ method: 'POST', url, headers, payload });
     const admitted = await host.runtime.context.appStore.projectsHost!.admitted();
     expect(admitted).not.toBeNull();
-    const permissionPath = `/api/v1/app-store/items/${admitted!.plan.itemId}/permissions`;
+    const permissionPath = `/api/v1/applications/${admitted!.plan.itemId}/permissions`;
     const set = async (capability: string, mode: 'allow' | 'deny') => {
       const permissions = await get(permissionPath);
       expect(permissions.statusCode, permissions.body).toBe(200);

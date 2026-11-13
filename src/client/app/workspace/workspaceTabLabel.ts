@@ -31,6 +31,14 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     const label = interfaceCopy(source);
     return { label, description: label };
   }
+  if (tab.kind === 'interaction-resource') {
+    const peers = tabs.filter((other) => other.kind === tab.kind && other.title === tab.title);
+    const label =
+      peers.length > 1
+        ? `${tab.title} · ${peers.findIndex((other) => other.key === tab.key) + 1}`
+        : tab.title;
+    return { label, description: label };
+  }
   if (tab.kind !== 'project-file') return { label: tab.title, description: tab.title };
   const peers = tabs.filter(
     (other): other is Extract<SessionTab, { kind: 'project-file' }> =>

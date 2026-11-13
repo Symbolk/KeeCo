@@ -274,6 +274,112 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     expect(events.some((event) => event.type === 'run.settled')).toBe(true);
   });
 
+  it('records the delivered finalization reference instead of choosing a later model reply', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const base = {
+      runId: 'run-1',
+      attemptId: 'attempt',
+      dispatchState: 'completed' as const,
+      intentRecordedAt: '2026-11-12T12:00:00Z'
+    };
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'succeeded',
+      executionKind: 'harness',
+      runRole: 'root',
+      sourceInputSeq: 1,
+      output: null,
+      failure: null,
+      nativeCalls: [
+        {
+          ...base,
+          callId: 'finish',
+          kind: 'tool',
+          providerOrTool: 'agent.finish',
+          receiptRecordedAt: '2026-11-12T12:00:01Z',
+          intent: {
+            executionPin: { capability: 'agent.finish' },
+            schemaDigest: 'a'.repeat(64),
+            arguments: {},
+            sideEffect: 'none'
+          },
+          receipt: {
+            outcome: 'succeeded',
+            result: {
+              isError: false,
+              concludesTurn: true,
+              value: { status: 'completed', summary: '最终交付' }
+            }
+          }
+        },
+        {
+          ...base,
+          callId: 'model',
+          kind: 'model',
+          providerOrTool: 'model',
+          receiptRecordedAt: '2026-11-12T12:00:02Z',
+          receipt: { outcome: 'succeeded', result: { text: '另一个模型结果' } }
+        }
+      ]
+    });
+    await h.scheduler.pump();
+    await h.scheduler.pump();
+    const events = (await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: 0 }))
+      .events;
+    const settlements = events.filter((event) => event.type === 'run.settled');
+    expect(settlements).toHaveLength(1);
+    expect(settlements[0]?.payload).toMatchObject({ resultItemId: 'message:run-1:finish' });
+    expect(
+      events.some(
+        (event) =>
+          event.itemId === 'message:run-1:finish' && event.type === 'agent.message.committed'
+      )
+    ).toBe(true);
+  });
+
+  it('keeps a reply issuing a blocking question as progress when its run concludes', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'succeeded',
+      executionKind: 'harness',
+      runRole: 'root',
+      sourceInputSeq: 1,
+      output: null,
+      failure: null,
+      nativeCalls: [
+        {
+          runId: 'run-1',
+          callId: 'ask-model',
+          attemptId: 'attempt',
+          kind: 'model',
+          providerOrTool: 'model',
+          dispatchState: 'completed',
+          intentRecordedAt: '2026-11-12T12:00:00Z',
+          receiptRecordedAt: '2026-11-12T12:00:01Z',
+          receipt: {
+            outcome: 'succeeded',
+            result: {
+              text: 'Please confirm the language.',
+              toolCalls: [{ id: 'ask', name: 'session.question', arguments: '{}' }]
+            }
+          }
+        }
+      ]
+    });
+    await h.scheduler.pump();
+    const events = (await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: 0 }))
+      .events;
+    expect(events.find((event) => event.type === 'run.settled')?.payload).not.toHaveProperty(
+      'resultItemId'
+    );
+    expect(events.find((event) => event.type === 'agent.message.committed')?.payload).toMatchObject(
+      { runId: 'run-1', callId: 'ask-model' }
+    );
+  });
+
   it('projects call approval state into call.updated so the session UI can decide it', async () => {
     // D1 drill gap: the durable approvals port existed but no surface carried
     // the pending state to a human. The projection is the carrier — the

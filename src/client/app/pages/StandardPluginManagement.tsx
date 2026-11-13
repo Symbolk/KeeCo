@@ -5,7 +5,6 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { useAuth } from '../../shared/auth';
 import { queryKeys } from '../../shared/hooks/queryKeys';
@@ -314,9 +313,6 @@ export function StandardPluginManagement({
             </article>
           );
         })}
-      <p>
-        <Link to="/authorizations">{interfaceCopy('查看能力与授权')}</Link>
-      </p>
     </section>
   );
 }

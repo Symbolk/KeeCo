@@ -1,0 +1,60 @@
+{
+  "tools": [
+    {
+      "name": "knowledge.brief",
+      "description": "获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，默认最近 3 天及已配置来源，应用负责执行预算。宿主会将简报正文、配图和下载链接直接交付到对话，你只需简短说明结果，不重复改写新闻。无可验证新闻时明确失败。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "主题、关注点与简报要求"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "minItems": 1,
+            "maxItems": 12,
+            "uniqueItems": true,
+            "description": "可选：宿主订阅来源名称，不接受 URL 或密钥"
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 3
+          }
+        },
+        "required": ["request"]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "knowledge.video",
+      "description": "把当前对话最近一份知识订阅简报制作成带配音和字幕的视频，并由宿主直接交付可播放成片。用户只需说“把这份简报做成视频”。宿主自动读取已交付简报及配图，不需要文件路径、附件ID、模型参数，也不重新抓取新闻。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

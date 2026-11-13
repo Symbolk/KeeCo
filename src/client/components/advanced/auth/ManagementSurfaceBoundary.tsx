@@ -5,9 +5,7 @@ import { useContext, useEffect } from 'react';
 import { Button } from '@keeco/components/basic/index';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
-import { readNativeBridgeCarrier } from '@keeco/contracts/mobile-native-bridge';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
-import { isMobileBrowser, hasManagementSurface } from '@keeco/shared/auth/managementSurface';
+import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
 
 function ManagementSignIn() {
   const { requestLogin } = useAuthChallenge();
@@ -30,13 +28,7 @@ export function ManagementSurfaceBoundary({ children }: { children: ReactNode })
   void interfaceLanguage;
   const auth = useContext(AuthContext);
   if (auth?.status === 'loading') return null;
-  if (
-    auth?.status === 'unauthenticated' &&
-    !readHostBridge() &&
-    !readNativeBridgeCarrier(globalThis) &&
-    !isMobileBrowser()
-  )
-    return <ManagementSignIn />;
+  if (auth?.status === 'unauthenticated') return <ManagementSignIn />;
   if (!hasManagementSurface(auth?.user))
     return (
       <ContentState

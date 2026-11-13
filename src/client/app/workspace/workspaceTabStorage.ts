@@ -12,6 +12,8 @@ export type WorkspaceLayout = {
   full: boolean;
   lastActive?: string;
   ratio?: number;
+  /** Explicitly closed resource views must not return through background discovery. */
+  dismissed?: string[];
 };
 export const workspaceLayoutKey = (scope: string) => `keeco:workspace-layout:v1:${scope}`;
 const text = (value: unknown, max = 2048): value is string =>
@@ -23,16 +25,6 @@ function descriptor(value: unknown): SessionTab | undefined {
   if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
   if (kind === 'plugin') return readPluginWorkspaceTab(value);
-  // Read-only compatibility for persisted tabs created before plugin contributions.
-  if (kind === 'meeting')
-    return {
-      key,
-      title: '会议记录',
-      kind: 'plugin',
-      pluginKey: 'keeco.meeting',
-      view: 'record',
-      version: 1
-    };
   if (kind === 'resource') return readResourceTab(value);
   if (kind === 'repository-comparison') {
     const reference = repositoryComparisonReferenceSchema.safeParse(value.reference);
@@ -49,8 +41,6 @@ function descriptor(value: unknown): SessionTab | undefined {
       kind,
       ...(typeof value.boardId === 'string' ? { boardId: value.boardId } : {})
     };
-  // Legacy file-manager tabs are retired; resource tabs remain recoverable.
-  if (kind === 'artifacts') return;
   if (
     ['changes', 'goals', 'participants', 'fork', 'start', 'browser', 'computer'].includes(
       String(kind)
@@ -67,7 +57,10 @@ function descriptor(value: unknown): SessionTab | undefined {
       title,
       kind,
       resourceId: value.resourceId,
-      resourceKind: value.resourceKind as 'browser' | 'computer'
+      resourceKind: value.resourceKind as 'browser' | 'computer',
+      ...(value.resourceKind === 'browser' && text(value.url) && /^https?:\/\//i.test(value.url)
+        ? { url: value.url }
+        : {})
     };
   if (kind === 'project-file' && text(value.projectId) && text(value.path, 4096))
     return {
@@ -139,12 +132,9 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
       seen.add(tab.key);
       return [tab];
     });
-    const tabs = decoded.filter(
-      (tab) =>
-        tab.kind !== 'start' ||
-        tab.key === value.active ||
-        (value.active === null && tab.key === value.lastActive)
-    );
+    // The guide is a real tab: switching away must not erase it on reload.
+    const guide = decoded.find((tab) => tab.kind === 'start');
+    const tabs = decoded.filter((tab) => tab.kind !== 'start' || tab === guide);
     const active =
       value.active === null
         ? null
@@ -152,10 +142,13 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
     return {
       tabs,
       active,
+      dismissed: Array.isArray(value.dismissed)
+        ? [...new Set(value.dismissed.filter((key): key is string => text(key)))].slice(-200)
+        : [],
       ...(tabs.some((tab) => tab.key === value.lastActive)
         ? { lastActive: value.lastActive as string }
         : {}),
-      full: Boolean(active && value.full === true),
+      full: Boolean(tabs.length && value.full === true),
       ratio:
         typeof value.ratio === 'number' &&
         Number.isFinite(value.ratio) &&
@@ -175,6 +168,7 @@ export function writeWorkspaceLayout(scope: string, layout: WorkspaceLayout) {
       JSON.stringify({
         version: 1,
         ...layout,
+        dismissed: layout.dismissed?.slice(-200),
         tabs: layout.tabs.flatMap((tab) => descriptor(tab) ?? [])
       })
     );

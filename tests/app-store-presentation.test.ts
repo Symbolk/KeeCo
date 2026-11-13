@@ -63,8 +63,11 @@ it('rejects oversized publishing content and capability notes detached from decl
 
 import { createHash } from 'node:crypto';
 import { nativeAppStoreDescriptionHistory } from '../packages/plugins/dist/composition/app-store-native-definitions.js';
-it('preserves every shipped historical artifact byte digest after adding publishing content', () => {
+it('preserves remaining historical artifacts and removes replaced application definitions', () => {
   const history = nativeAppStoreDescriptionHistory();
+  expect(history.some((entry) => ['files', 'documents', 'data'].includes(entry.sourceKey))).toBe(
+    false
+  );
   const expected = [
     ['agenda', '2026.10.31.1', 'a7115d4fa9057782580f14af0a593eca0896f03ea40ae68b87d14dd42e6c1b99'],
     ['meeting', '2026.10.31.1', 'd0c5ed023890ccb6820f66664de7cdce4363f3303a70450bdefddfa220776171'],
@@ -74,13 +77,6 @@ it('preserves every shipped historical artifact byte digest after adding publish
       'ca586e52a78981b50f62f72a7092895c3d0108d7b1155dc058e95f0bb93b3915'
     ],
     ['todos', '2026.10.31.1', '51e14f2b32e15e3987771ce77cc9c391931ce24142b1e4ae0c97193cae3c1b45'],
-    [
-      'documents',
-      '2026.10.31.1',
-      'eb46ab1577d297ea27972861b853b463c2f010c1e47984e47af9f9844abc5132'
-    ],
-    ['files', '2026.10.31.1', '636793854860b66effa44c343d78866a3c22a4eba7f11fcf4f2f0f5334c7ddf3'],
-    ['data', '2026.10.31.1', '157498aa3b82b213ef849ccf8360704cb01912900435c28c6a9a13ab7216341c'],
     [
       'whiteboard',
       '2026.10.31.1',
@@ -157,37 +153,4 @@ it('adds Feishu credential metadata in a forward revision without claiming a pre
     hostPreparation: 'pending',
     permissionIntegration: 'pending'
   });
-});
-
-it('publishes the document copy as a successor without changing permissions or implementation references', () => {
-  const history = nativeAppStoreDescriptionHistory();
-  const previous = history.find(
-    (entry) => entry.sourceKey === 'documents' && entry.revision === '2026.11.01.1'
-  )!;
-  const current = history.find(
-    (entry) => entry.sourceKey === 'documents' && entry.revision === '2026.11.02.1'
-  )!;
-  expect(current.predecessor).toBe(previous.revision);
-  expect(current.version.artifactDigest).not.toBe(previous.version.artifactDigest);
-  const { presentation: oldCopy, ...oldManifest } = previous.version.manifest;
-  const { presentation: newCopy, ...newManifest } = current.version.manifest;
-  expect(newManifest).toEqual(oldManifest);
-  expect(newCopy).not.toEqual(oldCopy);
-  const {
-    revision: oldRevision,
-    predecessor: oldParent,
-    manifest: oldArtifactManifest,
-    ...oldArtifact
-  } = JSON.parse(previous.artifact);
-  const {
-    revision: newRevision,
-    predecessor: newParent,
-    manifest: newArtifactManifest,
-    ...newArtifact
-  } = JSON.parse(current.artifact);
-  expect(newArtifact).toEqual(oldArtifact);
-  expect(newRevision).not.toBe(oldRevision);
-  expect(newParent).not.toBe(oldParent);
-  expect(newArtifactManifest).toEqual(current.version.manifest);
-  expect(oldArtifactManifest).toEqual(previous.version.manifest);
 });

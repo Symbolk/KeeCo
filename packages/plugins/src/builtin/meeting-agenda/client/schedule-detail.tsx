@@ -1,7 +1,8 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useRef, useState } from 'react';
 import { Button, Drawer, Dropdown, Modal } from '@keeco/components/basic';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
-import { CalendarDays, Clock, Folder, MapPin, Repeat } from 'lucide-react';
+import { CalendarDays, Clock, MapPin, Repeat } from 'lucide-react';
 import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api/client';
 import { AgendaTodoBacklinks } from './todo-backlinks';
@@ -170,7 +171,7 @@ export function ScheduleDetail({
             </div>
             <div>
               <dt>
-                <Folder size={20} aria-hidden />
+                <spectrumIcons.folder size={24} aria-hidden />
                 来源
               </dt>
               <dd>{source ? agendaSourceName(source) : '来源不可用'}</dd>

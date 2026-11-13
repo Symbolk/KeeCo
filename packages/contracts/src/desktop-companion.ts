@@ -54,3 +54,18 @@ export const desktopCompanionCommandSchema = z.discriminatedUnion('action', [
     .strict()
 ]);
 export type DesktopCompanionCommand = z.infer<typeof desktopCompanionCommandSchema>;
+
+/** Visible local CSS-pixel regions; transient and restricted to the companion renderer. */
+export const desktopCompanionHitRegionsSchema = z
+  .array(
+    z
+      .object({
+        x: z.number().finite().min(-10000).max(10000),
+        y: z.number().finite().min(-10000).max(10000),
+        width: z.number().finite().min(0).max(10000),
+        height: z.number().finite().min(0).max(10000)
+      })
+      .strict()
+  )
+  .max(16);
+export type DesktopCompanionHitRegions = z.infer<typeof desktopCompanionHitRegionsSchema>;

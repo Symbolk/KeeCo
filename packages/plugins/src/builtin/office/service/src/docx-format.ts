@@ -320,6 +320,22 @@ function stylePart(archive: OoxmlPackage): string | undefined {
   return archive.has(part) ? part : undefined;
 }
 
+/** Accept the familiar Word heading spelling only when the document owns that ID.
+ * Exact custom IDs win, and unknown styles still fail the existing catalog check. */
+function paragraphStyleId(archive: OoxmlPackage, requested: string): string {
+  const heading = /^Heading ([1-9])$/.exec(requested);
+  if (!heading) return requested;
+  const part = stylePart(archive);
+  if (!part) return requested;
+  const ids = new Set(
+    directChildren(parseXml(archive.part(part)), WORD, 'style')
+      .filter((style) => attribute(style, 'type') === 'paragraph')
+      .map((style) => attribute(style, 'styleId'))
+  );
+  const canonical = `Heading${heading[1]}`;
+  return !ids.has(requested) && ids.has(canonical) ? canonical : requested;
+}
+
 function styleNote(style: XmlElement): string | undefined {
   const paragraph = child(style, 'pPr');
   const run = child(style, 'rPr');
@@ -3510,6 +3526,8 @@ export class DocxFormatEngine {
   compose(content: Uint8Array, rawPlan: unknown): DocxResult {
     const plan = parseWordComposePlan(rawPlan);
     const archive = new OoxmlPackage(content);
+    for (const block of plan.blocks)
+      if (block.type === 'paragraph') block.style = paragraphStyleId(archive, block.style);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
     if (plan.pageLayout)
       documentPart = applyPageLayout(documentPart, {
@@ -3665,6 +3683,13 @@ export class DocxFormatEngine {
     let archive = new OoxmlPackage(content);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
     for (const command of commands) {
+      if (
+        (command.type === 'insertParagraph' || command.type === 'setParagraphStyle') &&
+        command.style
+      )
+        command.style = paragraphStyleId(archive, command.style);
+      if (command.type === 'splitParagraph' && command.nextStyle)
+        command.nextStyle = paragraphStyleId(archive, command.nextStyle);
       if (command.type === 'splitParagraph') {
         documentPart = splitParagraph(documentPart, command);
         continue;

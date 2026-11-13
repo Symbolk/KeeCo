@@ -36,7 +36,7 @@ import {
 import type {
   SessionForkOriginView,
   SessionAttachmentRef,
-  SessionPluginSelection,
+  AppSessionSelection,
   SessionStreamEnvelope,
   SessionTargetAnnotationMark
 } from './types';
@@ -54,7 +54,7 @@ export interface SessionSubmitInput {
   attachments: SessionAttachmentRef[];
   /** 交互面板标记的目标（§12.3）：仅随 steer 发送；steer 可只带标注。 */
   annotations?: SessionTargetAnnotationMark[];
-  plugins?: SessionPluginSelection[];
+  applications?: AppSessionSelection[];
   modelId?: string;
   externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
   externalProjectGrantId?: string;
@@ -310,11 +310,13 @@ export function useSessionView(
         setInheritedMessages([]);
       }
       const items: import('./types').SessionItemView[] = [];
+      let conversationEvents: import('@keeco/contracts').SessionConversationEvent[] | undefined;
       let after = watermark.current;
       let nextWatermark = after;
       let snapshotCursor: string | undefined;
       for (;;) {
         const page = await getSessionItems(sessionId, {
+          conversation: true,
           limit: replace ? TIMELINE_PAGE_SIZE : 200,
           ...(replace ? { before: Number.MAX_SAFE_INTEGER } : { after }),
           signal: controller.signal
@@ -329,6 +331,7 @@ export function useSessionView(
         }
         snapshotCursor ??= page.cursor;
         items.push(...page.items);
+        if (page.conversationEvents) (conversationEvents ??= []).push(...page.conversationEvents);
         nextWatermark = Math.max(nextWatermark ?? -1, page.through);
         if (replace) {
           const remaining = TIMELINE_PAGE_SIZE - page.items.length;
@@ -374,7 +377,13 @@ export function useSessionView(
       if (replace && !initialEnvelopes.current.some((entry) => entry.kind === 'events'))
         cursorRef.current = snapshotCursor;
       accessRevoked.current = false;
-      dispatch({ type: 'detailLoaded', detail, items: merged, accessRestored: true });
+      dispatch({
+        type: 'detailLoaded',
+        detail,
+        items: merged,
+        conversationEvents,
+        accessRestored: true
+      });
       // An event received while detail/items were being read invalidates
       // that in-flight snapshot even if its reported head is already equal.
       if (sessionFactEvents.current !== factsAtStart) reloadRequested.current = true;
@@ -474,8 +483,10 @@ export function useSessionView(
     try {
       let after = watermark.current;
       const items: import('./types').SessionItemView[] = [];
+      let conversationEvents: import('@keeco/contracts').SessionConversationEvent[] | undefined;
       for (;;) {
         const page = await getSessionItems(sessionId, {
+          conversation: true,
           limit: 200,
           after,
           signal: controller.signal
@@ -486,13 +497,14 @@ export function useSessionView(
           return;
         }
         items.push(...page.items);
+        if (page.conversationEvents) (conversationEvents ??= []).push(...page.conversationEvents);
         const advanced = page.through > after;
         after = Math.max(after, page.through);
         if (!page.hasMore || !advanced) break;
       }
       if (!current() || watermark.current === undefined) return;
       watermark.current = Math.max(watermark.current, after);
-      dispatch({ type: 'itemsLoaded', items });
+      dispatch({ type: 'itemsLoaded', items, conversationEvents });
       again = itemEvents.current !== ticket;
     } catch (error) {
       if (current()) {
@@ -532,6 +544,7 @@ export function useSessionView(
     try {
       const page = nativeHasOlder.current
         ? await getSessionItems(sessionId, {
+            conversation: true,
             before,
             limit: TIMELINE_PAGE_SIZE,
             signal: controller.signal
@@ -569,7 +582,11 @@ export function useSessionView(
       setShowForkOrigin(!page.hasMore);
       setHasOlder(nativeHasOlder.current || originBefore.current > 0);
       setControlError(undefined);
-      dispatch({ type: 'olderItemsLoaded', items: page.items });
+      dispatch({
+        type: 'olderItemsLoaded',
+        items: page.items,
+        conversationEvents: 'conversationEvents' in page ? page.conversationEvents : undefined
+      });
     } catch (error) {
       if (!controller.signal.aborted) {
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
@@ -819,7 +836,7 @@ export function useSessionView(
               }
             : {}),
           attachmentVersionIds: input.attachments.map((file) => file.fileId),
-          ...(!remoteSession ? { plugins: input.plugins ?? [] } : {}),
+          ...(!remoteSession ? { applications: input.applications ?? [] } : {}),
           kind,
           ...(targetSessionId ? { sessionId: targetSessionId } : {}),
           ...(projectId ? { projectId } : {}),
@@ -862,7 +879,7 @@ export function useSessionView(
               {
                 modelId: input.modelId ?? 'auto',
                 knowledgeBaseIds: input.knowledgeBaseIds ?? [],
-                plugins: input.plugins ?? [],
+                applications: input.applications ?? [],
                 executionOptions: input.executionOptions ?? {},
                 runtimeMode: input.runtimeMode ?? null
               },

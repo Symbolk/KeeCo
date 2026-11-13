@@ -9,8 +9,7 @@ import {
   approvalOptionsKey,
   type PermissionOptions
 } from '../permissions/PersistentPermissionAction';
-import AskQuestion from './AskQuestion';
-import { SKIPPED_QUESTION_ANSWER } from './questionAnswer';
+import { HostQuestionComposer } from '../session/dsh/HostQuestionComposer';
 import './InteractionCards.css';
 /**
  * 统一 Session — InteractionDock: everything waiting on the user, attached to
@@ -28,7 +27,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { SessionItemView } from '../session/types';
 import type { ApprovalRequest } from './approvalPresentation';
-import { toolIcon } from '../session/tool-presentation/ToolSummaryRow';
+import { toolIcon } from '../session/tool-presentation/toolIcon';
 import type { ConnectionInteractionView, ConnectionInteractionResponse } from '@keeco/contracts';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 
@@ -123,6 +122,7 @@ function Pager({
 
 function ApprovalPage({
   request,
+  inline = false,
   pager,
   busy,
   error,
@@ -130,6 +130,7 @@ function ApprovalPage({
   allowPersistentPermission
 }: {
   allowPersistentPermission: boolean;
+  inline?: boolean;
   request: ApprovalRequest;
   pager: JSX.Element | null;
   busy: boolean;
@@ -178,8 +179,10 @@ function ApprovalPage({
     <article
       className="sess-dock-page"
       data-kind="approval"
+      data-inline={inline || undefined}
       aria-label={interfaceCopy('需要确认：{{v0}}', { v0: request.action })}
     >
+      {inline ? <div className="sess-approval-strip">{interfaceCopy('等待你的确认')}</div> : null}
       <header className="sess-dock-head">
         <span className="sess-dock-icon" aria-hidden>
           <Icon size={15} />
@@ -190,7 +193,7 @@ function ApprovalPage({
             {request.target ? <span className="sess-dock-target"> · {request.target}</span> : null}
           </strong>
         </div>
-        <span className="sess-decision-status">{interfaceCopy('需要批准')}</span>
+        {!inline ? <span className="sess-decision-status">{interfaceCopy('需要批准')}</span> : null}
         {pager}
       </header>
       {request.executor && <p>{interfaceCopy('申请执行者：{{v0}}', { v0: request.executor })}</p>}
@@ -237,6 +240,7 @@ function ApprovalPage({
       ) : null}
       {allowPersistentPermission ? (
         <PersistentPermissionAction
+          compact={inline}
           runId={request.runId}
           callId={request.callId}
           digest={request.requestDigest}
@@ -276,8 +280,6 @@ export default function InteractionDock({
     ...questions.map((item) => ({ kind: 'question' as const, key: item.itemId, item }))
   ];
   const [focusKey, setFocusKey] = useState<string>();
-  // Typed answers survive paging to another item and back.
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [connectionChoices, setConnectionChoices] = useState<
     Record<string, { connectionId: string; connected?: boolean }>
   >({});
@@ -338,11 +340,6 @@ export default function InteractionDock({
           );
         })
       : [];
-  const groupKey = questionGroup
-    .map((item) => item.itemId)
-    .sort()
-    .join('|');
-  const canSubmit = questionGroup.every((item) => !!drafts[item.itemId]?.trim());
   const approvalKey =
     current.kind === 'approval'
       ? approvalOptionsKey(
@@ -354,7 +351,7 @@ export default function InteractionDock({
   const pager = <Pager index={index} total={entries.length} onMove={move} />;
   return (
     <section
-      className="sess-dock"
+      className={current.kind === 'question' ? 'sess-question-host' : 'sess-dock'}
       data-kind={current.kind}
       data-presentation={presentation}
       aria-label={interfaceCopy('待你处理')}
@@ -362,6 +359,7 @@ export default function InteractionDock({
     >
       {current.kind === 'approval' ? (
         <ApprovalPage
+          inline={presentation === 'inline'}
           allowPersistentPermission={allowPersistentPermission && !hasMobileNativeCarrier()}
           key={current.key}
           request={current.request}
@@ -418,58 +416,14 @@ export default function InteractionDock({
           />
         </article>
       ) : (
-        <AskQuestion
-          key={current.key}
-          question={current.item}
-          pager={pager}
-          busy={!!pending[groupKey]}
-          error={errors[groupKey]}
-          total={questionGroup.length}
-          completed={questionGroup.filter((item) => !!drafts[item.itemId]?.trim()).length}
-          submitted={!!submitted[groupKey]}
-          onNextUnanswered={() => {
-            const next = questionGroup.find(
-              (item) => item.itemId !== current.key && !drafts[item.itemId]?.trim()
-            );
-            if (next) setFocusKey(next.itemId);
-          }}
-          canSubmit={canSubmit}
-          draft={drafts[current.key] ?? ''}
-          onDraftChange={(draft) => setDrafts((prior) => ({ ...prior, [current.key]: draft }))}
-          onSkip={() =>
-            void run(
-              groupKey,
-              async () => {
-                if (submitted[groupKey]) return;
-                await onAnswer([
-                  {
-                    item: current.item,
-                    answer: SKIPPED_QUESTION_ANSWER
-                  }
-                ]);
-                productMeasurements.handled('attention', current.key);
-                setSubmitted((prior) => ({ ...prior, [groupKey]: true }));
-              },
-              interfaceCopy('回应未发送，请重试。')
-            )
-          }
-          onRespond={() =>
-            void run(
-              groupKey,
-              async () => {
-                if (submitted[groupKey] || !canSubmit) return;
-                await onAnswer(
-                  questionGroup.map((item) => ({ item, answer: drafts[item.itemId]!.trim() }))
-                );
-                for (const item of questionGroup) {
-                  productMeasurements.handled('attention', item.itemId);
-                }
-                setSubmitted((prior) => ({ ...prior, [groupKey]: true }));
-              },
-              interfaceCopy('回应未发送，请重试。')
-            )
-          }
-        />
+        <>
+          {entries.length > questionGroup.length ? pager : null}
+          <HostQuestionComposer
+            key={questionGroup.map((item) => item.itemId).join('|')}
+            questions={questionGroup}
+            onAnswer={onAnswer}
+          />
+        </>
       )}
     </section>
   );

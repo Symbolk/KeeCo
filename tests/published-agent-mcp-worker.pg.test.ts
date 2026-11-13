@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { withRetiredTables } from './helpers/retired-execution/historical-schema.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
@@ -39,7 +40,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `agent_mcp_worker_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const current = createPool(database, () => undefined);
     const historical = await withRetiredTables(database, configSchema.parse({}).runtime.authority);
     const pool = historical.reader;

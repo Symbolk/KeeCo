@@ -2,12 +2,16 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
+import Fastify from 'fastify';
+import { registerCapabilityPermissionRoutes } from '../apps/api/src/capability-permissions.js';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
-  permissionDigest
+  permissionDigest,
+  SYSTEM_PERMISSION_KEY,
+  taskPermissionKey
 } from '@keeco/execution-plane';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
@@ -159,6 +163,139 @@ it('rolls back a whole batch on an event failure and restores exact owner settin
     expect((await reopened.query('SELECT * FROM identity_accounts')).rows).toHaveLength(0);
   } finally {
     await reopened?.close();
+    await w.close();
+  }
+});
+
+it('shares an explicit KeeCo system permission across callers and keeps old executor grants isolated', async () => {
+  const w = await world();
+  try {
+    // Existing decisions are retained but never silently widened to the whole system.
+    await w.permissions.setEnabled(w.owner.userId, 'files.write', true, 0);
+    expect(
+      (await w.permissions.contexts(w.owner.userId, 'files.write', SYSTEM_PERMISSION_KEY)).mode
+    ).toBe('unset');
+    const definition = w.permissions.definition('files.write')!;
+    const change = (revision: number, mode: 'allow' | 'deny' | 'unset') =>
+      w.permissions.setMode(
+        w.owner.userId,
+        { capability: 'files.write', revision, definitionDigest: permissionDigest(definition) },
+        mode,
+        SYSTEM_PERMISSION_KEY
+      );
+    await change(0, 'allow');
+    const callers = [
+      'builtin:assistant',
+      'agent:isolated:installation',
+      'external:codex',
+      'debug:isolated:behavior'
+    ];
+    const states = await Promise.all(
+      callers.map((key) => w.permissions.contexts(w.owner.userId, 'files.write', key))
+    );
+    for (const [index, state] of states.entries()) {
+      expect(state).toMatchObject({
+        mode: 'allow',
+        enabled: true,
+        settingsExecutorKey: SYSTEM_PERMISSION_KEY
+      });
+      expect(
+        await w.permissions.allows(w.owner.userId, {
+          capability: 'files.write',
+          title: 'Write',
+          executorKey: callers[index]!,
+          scope: {
+            kind: 'resources',
+            contextIds: state.contexts.map((c) => c.id),
+            definitionDigest: permissionDigest(definition)
+          },
+          scopeLabel: '',
+          canRemember: true,
+          settingsRevision: state.settingsRevision
+        })
+      ).toBe(true);
+    }
+    await expect(
+      w.permissions.contexts('unrelated-user', 'files.write', SYSTEM_PERMISSION_KEY)
+    ).rejects.toThrow();
+    await change(1, 'deny');
+    for (const key of callers)
+      expect((await w.permissions.contexts(w.owner.userId, 'files.write', key)).mode).toBe('deny');
+    await expect(w.permissions.setEnabled(w.owner.userId, 'files.write', true, 2)).rejects.toThrow(
+      'system_permission_required'
+    );
+    await change(2, 'unset');
+    expect((await w.permissions.contexts(w.owner.userId, 'files.write')).enabled).toBe(false);
+    const retained = await w.storage.settings(
+      w.owner.ownerId,
+      ['files.write'],
+      'builtin:assistant'
+    );
+    expect(retained[0]).toMatchObject({ enabled: true, revision: 1 });
+    expect(taskPermissionKey('builtin:assistant', SYSTEM_PERMISSION_KEY)).not.toBe(
+      taskPermissionKey('builtin:assistant')
+    );
+    await expect(change(1, 'allow')).rejects.toThrow();
+  } finally {
+    await w.close();
+  }
+});
+
+it('the system permission API authenticates the user and ignores caller selection for system scope', async () => {
+  const w = await world();
+  const app = Fastify();
+  try {
+    app.addHook('preHandler', async (request) => {
+      request.localActor = {
+        userId: w.owner.userId,
+        ownerId: w.owner.ownerId
+      } as typeof request.localActor;
+    });
+    registerCapabilityPermissionRoutes(app, w.permissions, async () => false);
+    const catalog = await app.inject({
+      url: '/api/v1/account/capability-authorizations?scope=system&executorKey=external:codex'
+    });
+    expect(catalog.statusCode).toBe(200);
+    expect(catalog.json().executorKey).toBe(SYSTEM_PERMISSION_KEY);
+    const item = catalog.json().capabilities.find((c: { id: string }) => c.id === 'files.write');
+    const result = await app.inject({
+      method: 'POST',
+      url: '/api/v1/account/capability-settings/mode',
+      payload: {
+        scope: 'system',
+        capability: item.id,
+        revision: item.settingsRevision,
+        definitionDigest: item.definitionDigest,
+        mode: 'allow'
+      }
+    });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(
+      (await w.permissions.contexts(w.owner.userId, 'files.write', 'external:codex')).enabled
+    ).toBe(true);
+    expect(
+      (await w.permissions.contexts(w.owner.userId, 'files.write', 'agent:another:instance'))
+        .enabled
+    ).toBe(true);
+    const stale = await app.inject({
+      method: 'POST',
+      url: '/api/v1/account/capability-settings/batch',
+      payload: {
+        scope: 'system',
+        enabled: false,
+        items: [
+          {
+            capability: item.id,
+            revision: item.settingsRevision,
+            definitionDigest: item.definitionDigest
+          }
+        ]
+      }
+    });
+    expect(stale.statusCode).toBe(409);
+    expect((await w.permissions.contexts(w.owner.userId, 'files.write')).enabled).toBe(true);
+  } finally {
+    await app.close();
     await w.close();
   }
 });

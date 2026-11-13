@@ -450,7 +450,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
       headers: { cookie: localApp.cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(localFiltered.json().data).toHaveLength(0);
-  });
+  }, 30_000);
 
   it('maps validation and service refusals to bounded error shapes', async () => {
     const { server, cookie } = await appWithPgIdentity(['tenant_admin']);

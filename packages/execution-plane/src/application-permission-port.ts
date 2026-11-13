@@ -1,4 +1,5 @@
 import { documentApplicationPermission } from '@keeco/office/task-policy';
+import { isEntityId } from '@keeco/ids';
 import { projectFilePathSchema, type NativeToolPreparationReference } from '@keeco/contracts';
 import type {
   RunRecord,
@@ -197,6 +198,9 @@ export function applicationDomain(id: string): keyof typeof applicationDomains |
   );
 }
 export const isApplicationPermission = (id: string) => !!applicationDomain(id);
+/** Canonical dispatch identity, independent of a component's business operation. */
+export const isApplicationDispatch = (id: string) =>
+  id.startsWith('app.') && isEntityId(id.slice(4));
 /** Only this native, statically determined dependency is supported. */
 export function applicationCallDependencies(capability: string, args: Record<string, unknown>) {
   if (capability !== 'data.ingest' || args['projectPath'] === undefined) return [];
@@ -387,7 +391,7 @@ export interface ApplicationPermissionPort {
   ): Promise<boolean>;
   list(
     ownerId: string,
-    executorKey: string
+    executorKey: string | null
   ): Promise<
     readonly {
       id: string;

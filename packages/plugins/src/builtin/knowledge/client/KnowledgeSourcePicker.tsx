@@ -91,9 +91,7 @@ export function KnowledgeSourcePicker({
       >
         <div className="knowledge-source-picker">
           <Typography.Paragraph type="secondary">
-            {interfaceCopy(
-              '未选择时，AI 会根据任务决定是否检索可访问的知识库。选择后，仅使用所选知识库，最多 8 个。'
-            )}
+            {interfaceCopy('不选择时，由 AI 按需使用知识库。选择后只使用所选内容，最多 8 个。')}
           </Typography.Paragraph>
           <Select
             id={`knowledge-source-${id}`}

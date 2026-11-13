@@ -237,7 +237,12 @@ export async function migrate(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('keeco:migrations'))");
+    // Migration ownership is per schema, like the ledger and managed tables.
+    // Independent installations must not exhaust their query deadline waiting
+    // for an unrelated schema's migration chain.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('keeco:migrations'), hashtext($1))", [
+      schema
+    ]);
     try {
       await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteSchema(schema)}`);
     } catch (error) {

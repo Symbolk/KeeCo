@@ -13,15 +13,13 @@ import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { setupI18n } from '@keeco/shared/domain/i18n';
 import { initFrontendTelemetry, reportFrontendError } from '@keeco/shared/telemetry';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
-import { loadLocalBrowserGrant } from '../shared/auth/localBrowserSocket';
 import { router } from './routes';
 
 setClientApp('app');
 setupI18n();
 initFrontendTelemetry('app');
 productMeasurements.beginVisit();
-async function startApplication() {
-  await loadLocalBrowserGrant();
+function startApplication() {
   ReactDOM.createRoot(document.getElementById('root')!, {
     onUncaughtError: (error) => reportFrontendError(error, 'root', 'app'),
     onRecoverableError: (error) => reportFrontendError(error, 'react_recoverable', 'app')
@@ -39,4 +37,4 @@ async function startApplication() {
     </QueryClientProvider>
   );
 }
-void startApplication();
+startApplication();

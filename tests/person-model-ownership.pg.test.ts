@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -16,7 +17,7 @@ describePg('personal model ownership through authenticated application (PostgreS
     if (!loaded.database) throw new Error('Integration database is not configured');
     // Every assertion and cleanup is confined to this test's own schema.
     const schema = `person_models_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
     let app: FastifyInstance | undefined;
     try {

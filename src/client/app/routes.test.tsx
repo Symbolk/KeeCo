@@ -95,6 +95,25 @@ describe('application routes', () => {
     expect(matches?.some((match) => match.route.path === '/automations/create/*')).toBe(true);
   });
 
+  it('registers the automation task detail route while keeping static segments first', () => {
+    const taskId = '01923f7e-8b1c-7a2d-9e3f-4a5b6c7d8e9f';
+    const detail = matchRoutes(router.routes, `/automations/${taskId}`);
+    expect(detail?.some((match) => match.route.path === '/automations/:taskId')).toBe(true);
+    expect(matchedSurfaces(`/automations/${taskId}`)).toContain('app');
+
+    // Static authoring paths still win over the detail parameter.
+    expect(
+      matchRoutes(router.routes, '/automations/new')?.some(
+        (match) => match.route.path === '/automations/new'
+      )
+    ).toBe(true);
+    expect(
+      matchRoutes(router.routes, '/automations/edit')?.some(
+        (match) => match.route.path === '/automations/edit'
+      )
+    ).toBe(true);
+  });
+
   it.each(['/?purpose=conversion', '/?purpose=automation', '/?purpose=conversion&cid=collab-1'])(
     'uses the root collaboration route for %s',
     (path) => {
@@ -215,3 +234,18 @@ describe('application routes', () => {
     expect(element.props?.replace).toBe(true);
   });
 });
+
+it.each(['agents', 'plugins', 'skills', 'mcp', 'applications'])(
+  'registers capability settings %s inside SettingsCenter',
+  (category) => {
+    const host = router.routes[0].children?.find(
+      (route) => (route.handle as { surface?: string } | undefined)?.surface === 'app'
+    );
+    const routes = (host?.element as { props: { routes: RouteObject[] } }).props.routes;
+    const matches = matchRoutes(routes, `/settings/capabilities/${category}`);
+    expect(matches?.at(-1)?.route.path).toBe('/settings/capabilities/:category');
+    expect(
+      matches?.some((match) => (match.route.element as { type?: unknown })?.type === SettingsCenter)
+    ).toBe(true);
+  }
+);

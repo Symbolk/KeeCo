@@ -1,3 +1,4 @@
+import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { sessionTitle } from './sessionTitle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -15,7 +16,6 @@ import {
   ChevronDown,
   ChevronRight,
   MoreHorizontal,
-  MessageSquare,
   Search,
   Pin,
   Plus,
@@ -328,7 +328,7 @@ export function ProjectNavigation({
               <Dropdown
                 trigger={['click']}
                 menu={{
-                  selectedKeys: [preferences.mode, preferences.sort],
+                  selectable: false,
                   items: [
                     {
                       key: 'project',
@@ -844,12 +844,9 @@ function ProjectTreeRow({
                 aria-current={session.id === activeId ? 'page' : undefined}
                 title={sessionTitle(session)}
               >
-                {session.externalAgent ? (
-                  <NativeAgentBadge iconOnly source={session.externalAgent} />
-                ) : (
-                  <MessageSquare size={16} aria-hidden />
-                )}
+                <NativeAgentBadge iconOnly fallback="keeco" source={session.externalAgent} />
                 <span>{sessionTitle(session)}</span>
+                <SessionActivityIndicator sessionId={session.id} />
               </SidebarLink>
             </SessionProjectMenu>
           ))}

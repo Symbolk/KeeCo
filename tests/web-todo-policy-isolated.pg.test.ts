@@ -36,7 +36,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             [email]
           )
         ).rows[0];
-        const settings = '/api/v1/app-store/items/' + item + '/permissions';
+        const settings = '/api/v1/applications/' + item + '/permissions';
         const mode = async (capability: string, mode: 'allow' | 'deny') => {
           const snapshot = await call('GET', settings, cookie);
           expect(snapshot.statusCode, snapshot.body).toBe(200);

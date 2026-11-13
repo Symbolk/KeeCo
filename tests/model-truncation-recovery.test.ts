@@ -13,6 +13,37 @@ const request: ModelGenerateRequest = {
 };
 const usage = { promptTokens: 10, completionTokens: 20, totalTokens: 30 };
 describe('single provider dispatch with explicit caller retry', () => {
+  it('bounds host-authorized transient HTTP retries and reuses the exact request', async () => {
+    const generate = vi
+      .fn()
+      .mockRejectedValueOnce(new ProviderHttpError('provider_http_error', 502, 'refused'))
+      .mockResolvedValueOnce({ content: 'ok', toolCalls: [], usage });
+    const wait = vi.fn();
+    await expect(
+      generateWithEmptyCompletionRetry(generate, request, wait, { transientHttpRetries: 2 })
+    ).resolves.toMatchObject({ content: 'ok' });
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(generate.mock.calls[1]![0].transcript).toEqual(request.transcript);
+    expect(wait).toHaveBeenCalledTimes(1);
+    generate
+      .mockReset()
+      .mockRejectedValue(new ProviderHttpError('provider_http_error', 503, 'refused'));
+    await expect(
+      generateWithEmptyCompletionRetry(generate, request, wait, { transientHttpRetries: 2 })
+    ).rejects.toMatchObject({ status: 503 });
+    expect(generate).toHaveBeenCalledTimes(3);
+  });
+  it.each(['provider_timeout', 'provider_stream_interrupted', 'provider_http_error'] as const)(
+    'host policy does not replay %s with recorded usage',
+    async (code) => {
+      const error = new ProviderHttpError(code, 502, 'failed', usage);
+      const generate = vi.fn().mockRejectedValue(error);
+      await expect(
+        generateWithEmptyCompletionRetry(generate, request, vi.fn(), { transientHttpRetries: 2 })
+      ).rejects.toBe(error);
+      expect(generate).toHaveBeenCalledTimes(1);
+    }
+  );
   it.each([
     'provider_timeout',
     'provider_stream_interrupted',

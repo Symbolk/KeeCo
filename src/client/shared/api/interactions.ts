@@ -1,6 +1,7 @@
-import { localBrowserSocketProtocols } from '../auth/localBrowserSocket';
+import type { BrowserViewport } from '@keeco/contracts/interaction';
 import { apiBaseUrl, apiCommand, apiQuery, apiRequest } from './client';
 import { getActiveTenantScope } from './tenantScope';
+import { withRequestDeadline } from './requestDeadline';
 
 /**
  * Browser-use/Computer-use 交互通道客户端 API（WP06）。
@@ -91,6 +92,10 @@ export interface InteractionObservedDom {
 
 /** GET /resources 的属主发现面行（§8.3）。 */
 export interface InteractionResourceSummary {
+  /** Last visited address for a user-opened browser; never an access credential. */
+  url?: string;
+  /** Display metadata supplied by the launcher; never an authorization identity. */
+  title?: string;
   resourceId: string;
   kind: 'browser' | 'computer';
   status: string;
@@ -141,7 +146,15 @@ export type InteractionSemanticAction =
 
 /** POST /action 的域答案：收据与拒绝都是 200，客户端按字段区分。 */
 export type InteractionActionOutcome =
-  | { receipt: { execution: string; effect?: string; verification?: string } }
+  | {
+      receipt: {
+        execution: string;
+        effect?: string;
+        verification?: string;
+        errorCode?: string;
+        errorDetail?: string;
+      };
+    }
   | { refused: { at: 'control_boundary' | 'executor'; code: string; message: string } };
 
 const interactionPath = (resourceId: string, suffix: string): string =>
@@ -197,12 +210,22 @@ function toClientObservation(raw: unknown): InteractionObservation {
 }
 
 export const interactionsApi = {
+  resizeViewport: (resourceId: string, viewport: BrowserViewport, controllerToken: string) =>
+    apiCommand<{ resized: boolean }>(interactionPath(resourceId, '/viewport'), {
+      viewport,
+      controllerToken
+    }),
   pageInfo: (resourceId: string) =>
     apiQuery<{ url: string; title: string; canGoBack?: boolean; canGoForward?: boolean }>(
       interactionPath(resourceId, '/navigation')
     ),
-  launch: (input: { kind: 'browser'; url: string } | { kind: 'computer'; appRef: string }) =>
-    apiCommand<InteractionResourceSummary>('/api/v1/interactions/resources', input),
+  launch: (
+    input: ({ kind: 'browser'; url: string } | { kind: 'computer'; appRef: string }) & {
+      sessionId?: string;
+    }
+  ) => apiCommand<InteractionResourceSummary>('/api/v1/interactions/resources', input),
+  associateSession: (resourceId: string, sessionId: string) =>
+    apiCommand<{ associated: boolean }>(interactionPath(resourceId, '/session'), { sessionId }),
   applications: () =>
     apiQuery<{ apps: Array<{ appRef: string; name: string }> }>(
       '/api/v1/interactions/computer-use/apps'
@@ -283,13 +306,22 @@ export const interactionsApi = {
       presentation: InteractionClientPresentation;
       wants?: string[];
     }
-  ) => apiCommand<InteractionViewSession>(interactionPath(resourceId, '/view'), body),
+  ) =>
+    withRequestDeadline(undefined, 15000, (signal) =>
+      apiCommand<InteractionViewSession>(interactionPath(resourceId, '/view'), body, { signal })
+    ),
 
   takeover: (resourceId: string) =>
     apiCommand<InteractionTakeoverResult>(interactionPath(resourceId, '/takeover')),
 
   controllerToken: (resourceId: string) =>
-    apiCommand<{ controllerToken: string }>(interactionPath(resourceId, '/controller-token')),
+    withRequestDeadline(undefined, 15000, (signal) =>
+      apiCommand<{ controllerToken: string }>(
+        interactionPath(resourceId, '/controller-token'),
+        undefined,
+        { signal }
+      )
+    ),
 
   resume: (resourceId: string) =>
     apiCommand<InteractionResumeResult>(interactionPath(resourceId, '/resume')),
@@ -429,6 +461,7 @@ export class InteractionLaneClient {
   private socket?: WebSocket;
   private nextRequestKey = 0;
   private closedByUs = false;
+  private cancelOpen?: () => void;
 
   constructor(
     private readonly resourceId: string,
@@ -443,7 +476,7 @@ export class InteractionLaneClient {
       let socket: WebSocket;
       try {
         const url = interactionLaneURL();
-        socket = new WebSocket(url, localBrowserSocketProtocols(url, INTERACTION_VIEW_PROTOCOL));
+        socket = new WebSocket(url, INTERACTION_VIEW_PROTOCOL);
       } catch {
         reject(new Error('无法建立交互画面连接'));
         return;
@@ -453,8 +486,15 @@ export class InteractionLaneClient {
       const fail = (message: string): void => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
+        this.cancelOpen = undefined;
         reject(new Error(message));
       };
+      const timer = setTimeout(() => {
+        fail('连接交互画面超时，请重新连接');
+        this.close();
+      }, 15000);
+      this.cancelOpen = () => fail('交互画面连接已取消');
       socket.onopen = () => {
         socket.send(
           JSON.stringify({
@@ -473,6 +513,8 @@ export class InteractionLaneClient {
           this.events.onWatchResult?.(message.admitted, message.refused);
           if (message.admitted && !settled) {
             settled = true;
+            clearTimeout(timer);
+            this.cancelOpen = undefined;
             resolve();
           } else if (!message.admitted) {
             fail(`观看被拒绝：${message.refused ?? '未知原因'}`);
@@ -493,8 +535,7 @@ export class InteractionLaneClient {
         if (this.socket !== socket) return;
         this.socket = undefined;
         if (!settled) {
-          settled = true;
-          reject(new Error('交互画面连接已关闭'));
+          fail(`交互画面连接已关闭${event.reason ? `：${reasonText(event.reason)}` : ''}`);
           return;
         }
         if (!this.closedByUs) this.events.onClose?.(event.code, reasonText(event.reason));
@@ -523,6 +564,7 @@ export class InteractionLaneClient {
 
   close(): void {
     this.closedByUs = true;
+    this.cancelOpen?.();
     const socket = this.socket;
     this.socket = undefined;
     if (socket) socket.close(1000);

@@ -4,11 +4,6 @@
   "private": true,
   "description": "Meta-Framework for Modern JavaScript Applications",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/deepseek-ai/deepseek-harness.git",
-    "directory": "vendor/cordis"
-  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

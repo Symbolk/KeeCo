@@ -393,6 +393,70 @@ Launch flags owned by the host:
 | `--no-tray`                                           | disable tray hiding                             |
 | `--acceptance`                                        | reserved for isolated acceptance runs           |
 
+## Desktop development on WSL
+
+KeeCo runs as a Linux Electron application in Ubuntu and uses WSLg to display
+its window on the Windows desktop. The steps below use the local SQLite profile
+created by `npm run setup`.
+
+1. **Install Linux dependencies.**
+   Run the following in Ubuntu 24.04 or later. `fonts-noto-cjk` provides the
+   fonts needed to render Chinese text.
+
+   ```bash
+   sudo apt update
+   sudo apt install git curl ca-certificates unzip \
+     libgtk-3-0t64 libnss3 libgbm1 libasound2t64 \
+     libsecret-1-0 gnome-keyring dbus-user-session fonts-noto-cjk
+   ```
+
+2. **Install project dependencies and create the local profile.**
+
+   ```bash
+   nvm install
+   npm ci
+   npm run setup
+   ```
+
+   The default app port is 9900, and the Vite port is 9901.
+
+3. **Start the desktop app.**
+   From the KeeCo checkout in the same Ubuntu terminal, run the following.
+
+   ```bash
+   export XDG_CURRENT_DESKTOP=GNOME
+   dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP
+   systemctl --user start gnome-keyring-daemon.socket
+   npm run dev
+   ```
+
+   If prompted, create or unlock your GNOME keyring in the system dialog.
+   KeeCo opens its main window after the local backend is ready.
+   From another Ubuntu terminal, check the default local backend.
+
+   ```bash
+   curl -fsS http://127.0.0.1:9900/health/ready
+   ```
+
+   Expect `ready: true` and `database: sqlite`. For subsequent launches,
+   activate the project Node version with `nvm use` and repeat step 3.
+   Press `Ctrl+C` in the launch terminal to stop KeeCo.
+
+### Troubleshooting
+
+- **The terminal says VITE ready, but the desktop window has not opened.**
+  Check the Windows taskbar for **Unlock Keyring (Ubuntu)** and complete the
+  prompt. `VITE ready` confirms that the frontend development server is up.
+- **A taskbar icon appears, but the window is blank or invisible.** If its title
+  includes `[WARN:COPY MODE]`, see the
+  [WSLg display issue](https://github.com/microsoft/wslg/issues/1456).
+  Restarting WSL can restore the display session. Save any work running in WSL
+  before using `wsl --shutdown` in PowerShell.
+- **Electron reports that its binary could not be downloaded.** From the
+  checkout, run `node node_modules/electron/install.js` to retry the download
+  for the installed Electron version. Check access to GitHub Releases if the
+  download still fails.
+
 ## Packaging
 
 Use the default `--distribution direct` for Mac DMG releases. Signed releases

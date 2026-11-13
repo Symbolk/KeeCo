@@ -16,6 +16,8 @@ npm run dev
 
 Develop shared Web and desktop features against SQLite first. The default setup prepares an ignored local desktop configuration with the application on `http://127.0.0.1:9900` and Vite on port `9901`. The trusted desktop host creates the local owner, manages SQLite and uses the operating system keychain. Existing configuration is preserved. Native prerequisites depend on the platform; see [desktop development](apps/desktop/README.md).
 
+On Windows, see [Desktop development on WSL](apps/desktop/README.md#desktop-development-on-wsl) for the Ubuntu dependencies and keyring setup needed to open the KeeCo desktop window.
+
 To use the same local owner, files and SQLite database in your default browser, stop the desktop development process and run:
 
 ```sh

@@ -16,6 +16,9 @@ vi.mock('@keeco/shared/api/client', () => ({ apiGet: get, apiCommand: command })
 it('offers only the two supported meeting sources and no native discovery or manual-source detour', async () => {
   render(<Page embedded assertActive={() => {}} />);
   fireEvent.click(await screen.findByRole('tab', { name: '日程来源' }));
+  expect(screen.getByText('飞书日历')).toBeTruthy();
+  expect(screen.getByText('腾讯会议')).toBeTruthy();
+  expect(screen.getAllByText('尚未连接')).toHaveLength(2);
   expect(screen.getByRole('button', { name: '添加飞书日历' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '添加腾讯会议来源' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '连接日历' })).toBeNull();

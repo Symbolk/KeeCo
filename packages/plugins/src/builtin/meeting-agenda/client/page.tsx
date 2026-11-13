@@ -12,8 +12,10 @@ import {
   type AgendaSnapshot
 } from '@keeco/contracts';
 import type { AgendaCapabilities } from '@keeco/contracts';
-import { Button, Dropdown, Select, Tabs } from '@keeco/components/basic';
+import { Button, Dropdown, InlineTabs, Select } from '@keeco/components/basic';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
+import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
 import { CalendarConnectionDialog } from './calendar-connection';
 import { CaldavConnectionDialog } from './caldav-connection';
 import { TencentConnectionDialog } from './tencent-connection';
@@ -345,7 +347,7 @@ export default function AgendaPage({
         {!busy && !readError && requestedEvent && snapshot && !selectedEvent && (
           <p role="alert">日程已不可用。</p>
         )}
-        <Tabs
+        <InlineTabs
           activeKey={tab}
           onChange={(next) =>
             replaceParams((query) => {
@@ -708,19 +710,34 @@ export default function AgendaPage({
                   {snapshot &&
                     supportedAgendaProviders.map((provider) =>
                       snapshot?.sources.some((source) => source.provider === provider) ? null : (
-                        <Button
-                          key={provider}
-                          variant="outlined"
-                          disabled={capabilities?.externalSourcesAvailable === false}
-                          onClick={() => setConnectionForm(provider)}
-                        >
-                          {provider === 'feishu' ? '添加飞书日历' : '添加腾讯会议来源'}
-                        </Button>
+                        <div className="keeco-agenda-source" key={provider}>
+                          <BrandLogoAvatar
+                            className="meeting-agenda-provider-logo"
+                            logo={resolveCommunicationLogo(provider)}
+                            label={provider === 'feishu' ? '飞书日历' : '腾讯会议'}
+                          />
+                          <div>
+                            <p>{provider === 'feishu' ? '飞书日历' : '腾讯会议'}</p>
+                            <p>尚未连接</p>
+                          </div>
+                          <Button
+                            variant="outlined"
+                            disabled={capabilities?.externalSourcesAvailable === false}
+                            aria-label={provider === 'feishu' ? '添加飞书日历' : '添加腾讯会议来源'}
+                            onClick={() => setConnectionForm(provider)}
+                          >
+                            添加
+                          </Button>
+                        </div>
                       )
                     )}
-                  {capabilities?.externalSourcesAvailable === false && <p>外部应用授权尚未接通</p>}
+                  {capabilities?.externalSourcesAvailable === false && (
+                    <p className="keeco-agenda-sources-note">外部应用授权尚未接通</p>
+                  )}
                   {capabilities?.nativeReminders === 'failed' && (
-                    <p role="status">系统提醒暂不可用，请检查客户端和通知权限。</p>
+                    <p role="status" className="keeco-agenda-sources-note">
+                      系统提醒暂不可用，请检查客户端和通知权限。
+                    </p>
                   )}
                 </div>
               )

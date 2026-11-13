@@ -561,8 +561,7 @@ a.meeting-agenda-recover {
   line-height: var(--keeco-leading-body);
 }
 .keeco-agenda-warning button,
-.keeco-agenda-source > button,
-.keeco-agenda-source > p:last-of-type {
+.keeco-agenda-source > button {
   margin-left: auto;
 }
 .keeco-agenda-source {
@@ -570,6 +569,10 @@ a.meeting-agenda-recover {
 }
 .keeco-agenda-source .is-failed {
   color: var(--keeco-color-error);
+}
+.keeco-agenda-sources .keeco-agenda-sources-note {
+  margin: var(--keeco-space-2) 0 0;
+  color: var(--keeco-color-text-secondary);
 }
 .keeco-agenda-detail {
   display: flex;

@@ -576,6 +576,7 @@ function ProjectTreeRow({
   const [pageFailure, setPageFailure] = useState(false);
   const [denied, setDenied] = useState(false);
   const readGeneration = useRef(0);
+  const sessionsLoaded = useRef(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -619,11 +620,17 @@ function ProjectTreeRow({
     setDenied(false);
     if (!expanded) return;
     let active = true;
-    setLoading(true);
+    // Reload bumps (tab focus, project/session events) must not flip visible
+    // content: loading stays reserved for the first read, later refreshes run
+    // silently and swap data in place (see issue #33). Pagination keeps its
+    // own user-initiated loading via loadNextPage.
+    const firstRead = !sessionsLoaded.current;
+    if (firstRead) setLoading(true);
     setError('');
     void readProjectSessionPage({ projectIds: JSON.parse(projectIds) as string[] })
       .then((result) => {
         if (active) {
+          sessionsLoaded.current = true;
           setSessions(result.sessions);
           setNextCursor(result.nextCursor);
         }

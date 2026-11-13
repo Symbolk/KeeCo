@@ -262,19 +262,26 @@ function SessionLayoutHost({
   const [error, setError] = useState<string>();
   const [reload, setReload] = useState(0);
   const historyRequest = useRef(0);
+  const historyLoaded = useRef(false);
   const identity = `${user?.tenantId}:${user?.id}`;
   const [loadedIdentity, setLoadedIdentity] = useState(identity);
   useEffect(() => {
     setSessions([]);
     setError(undefined);
     setSearchOpen(false);
+    historyLoaded.current = false;
   }, [identity]);
 
   useEffect(() => {
     const request = ++historyRequest.current;
     let cancelled = false;
     if (status !== 'authenticated' || !historyAvailable) return;
-    setLoading(true);
+    // Focus-driven refreshes run silently once the list has loaded: flipping
+    // the loading state on every refocus flipped the "显示更多会话" button to
+    // "读取中…" over rendered content. Loading stays reserved for the first
+    // load and user-initiated pagination (loadMore keeps setting it itself).
+    const firstLoad = !historyLoaded.current;
+    if (firstLoad) setLoading(true);
     setError(undefined);
     void (async () => {
       try {
@@ -283,6 +290,7 @@ function SessionLayoutHost({
           setSessions(page.sessions);
           setCursor(page.nextCursor);
           setLoadedIdentity(identity);
+          historyLoaded.current = true;
         }
       } catch (cause) {
         if (!cancelled && request === historyRequest.current) {

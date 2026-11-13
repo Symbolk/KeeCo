@@ -67,6 +67,7 @@ beforeEach(() => {
                 status: 'approved',
                 addresses: ['203.0.113.1'],
                 tools: ['read'],
+                profile: '2025-06-18',
                 credentialMethod: 'bearer'
               }
             ]
@@ -88,6 +89,7 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
   const addresses = await screen.findByLabelText('Calendar 允许的 IP 地址');
   fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
   fireEvent.change(screen.getByLabelText('Calendar 允许的工具名'), { target: { value: 'read' } });
+  await selectOption(screen.getByRole('combobox', { name: 'Calendar MCP 协议版本' }), '2025-06-18');
   await selectOption(screen.getByRole('combobox', { name: 'Calendar 凭据方式' }), 'Bearer Token');
   fireEvent.change(screen.getByLabelText('Calendar 连接凭据'), {
     target: { value: 'isolated-secret' }
@@ -98,6 +100,7 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
       '/api/v1/mcp/approvals',
       expect.objectContaining({
         headers: { Authorization: 'Bearer isolated-secret' },
+        profile: '2025-06-18',
         expectedRevision: null
       })
     )
@@ -119,6 +122,7 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
         headers: {},
         preserveCredentials: true,
         expectedRevision: 1,
+        profile: '2025-06-18',
         tools: ['read', 'search']
       })
     )

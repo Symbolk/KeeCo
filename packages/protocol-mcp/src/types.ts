@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { InvocationContext } from '@keeco/agent-runtime';
+import type { McpProfile } from '@keeco/contracts';
 import type { Readable, Writable } from 'node:stream';
 
 export type { InvocationContext } from '@keeco/agent-runtime';
-export type McpProfile = '2026-07-28' | '2025-11-25';
+export type { McpProfile } from '@keeco/contracts';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type McpOperation = 'connect' | 'list' | 'call' | 'input' | 'recover';
 export interface ApprovedMcpConnection {

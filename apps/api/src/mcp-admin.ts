@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { mcpProfiles } from '@keeco/contracts';
 import { StandardPluginError } from '@keeco/plugin-platform';
 import {
   McpBoundaryError,
@@ -107,7 +108,7 @@ const approveSchema = z.strictObject({
   url: z.string().max(2048),
   addresses: z.array(z.string().min(1).max(200)).max(16),
   allowPrivateNetwork: z.boolean(),
-  profile: z.enum(['2026-07-28', '2025-11-25']).optional(),
+  profile: z.enum(mcpProfiles).optional(),
   tools: z.array(z.string().min(1).max(500)).min(1).max(256),
   headers: z.record(z.string().min(1).max(200), z.string().min(1).max(8192)),
   preserveCredentials: z.boolean().optional(),

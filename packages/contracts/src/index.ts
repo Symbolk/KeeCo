@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './mcp-profile.js';
 export * from './app-store.js';
 export * from './plugin-display.js';
 export type {

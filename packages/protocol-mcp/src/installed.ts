@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { defaultMcpProfile, mcpProfiles } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { isIP } from 'node:net';
 import type {
@@ -496,7 +497,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         /[\r\n\0]/.test(value)
       )
         denied('credential_header_forbidden');
-    if (copy.profile !== undefined && !['2026-07-28', '2025-11-25'].includes(copy.profile))
+    if (copy.profile !== undefined && !mcpProfiles.includes(copy.profile))
       denied('unsupported_profile');
     const id = this.approvalId(
       copy.principal,
@@ -532,7 +533,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
               }
             }
           : {}),
-        profile: copy.profile ?? '2026-07-28',
+        profile: copy.profile ?? defaultMcpProfile,
         tools: copy.tools,
         credentialMethod:
           config.kind === 'stdio'

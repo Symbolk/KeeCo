@@ -8,7 +8,7 @@ import {
 } from '../fixtures/mcp-host/helpers.js';
 
 describe('official MCP 2.0.0 peer interoperability', () => {
-  for (const profile of ['2026-07-28', '2025-11-25'] as const) {
+  for (const profile of ['2026-07-28', '2025-11-25', '2025-06-18'] as const) {
     it(`HTTP ${profile} pin and arbitrary JSON structured output`, async () => {
       const peer = await httpFixture();
       const client = runtime({ ...connection(peer.url), profile });
@@ -29,6 +29,7 @@ describe('official MCP 2.0.0 peer interoperability', () => {
         );
         const call = peer.wire.find((entry) => entry.body.method === 'tools/call')!;
         expect(call.headers['mcp-protocol-version']).toBe(profile);
+        expect(Number(call.headers['content-length'])).toBeGreaterThan(0);
         expect(result.record.wireRequestIds).toEqual([call.body.id]);
         if (profile === '2026-07-28')
           expect(call.body).toMatchObject({

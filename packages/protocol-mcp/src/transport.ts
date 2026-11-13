@@ -194,6 +194,10 @@ export class McpPinnedHttp {
       headers.set('host', url.host);
       const body = req.body ? new Uint8Array(await req.arrayBuffer()) : undefined;
       if (body && body.length > limits.maxFrameBytes) throw new McpBoundaryError('frame_limit');
+      if (body) {
+        headers.delete('transfer-encoding');
+        headers.set('content-length', String(body.byteLength));
+      }
       if (this.closed || signal.aborted) throw new McpBoundaryError('closed');
       return new Promise<Response>((resolve, reject) => {
         const combined = AbortSignal.any([signal, req.signal]);

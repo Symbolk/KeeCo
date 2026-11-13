@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { defaultMcpProfile, mcpProfiles } from '@keeco/contracts';
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -276,7 +277,7 @@ export class McpClientRuntime {
       invocation.tool?.plugin?.installationId !== approved.installationId
     )
       throw new McpBoundaryError('not_authorized');
-    if (approved.profile !== undefined && !['2026-07-28', '2025-11-25'].includes(approved.profile))
+    if (approved.profile !== undefined && !mcpProfiles.includes(approved.profile))
       throw new McpBoundaryError('unsupported_profile');
     if (expected && digest(expected) !== digest(approved))
       throw new McpBoundaryError('connection_changed');
@@ -337,7 +338,7 @@ export class McpClientRuntime {
       return lease.headers;
     };
     await this.approve(invocation, approved.id, 'connect', scope().toolName, approved, signal);
-    const profile = approved.profile ?? '2026-07-28';
+    const profile = approved.profile ?? defaultMcpProfile;
     const client = new Client(
       { name: 'keeco', version: '0.1.0' },
       {

@@ -1,5 +1,6 @@
 import { App, Button, Input, PrimaryActionButton, Select } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
+import { defaultMcpProfile, mcpProfiles, type McpProfile } from '@keeco/contracts';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -56,6 +57,7 @@ type Approval = {
   addresses: string[];
   allowPrivateNetwork: boolean;
   tools: string[];
+  profile?: McpProfile;
   credentialMethod?: 'none' | 'bearer' | 'headers' | 'environment';
   updatedAt?: string;
 };
@@ -299,7 +301,12 @@ export function StandardPluginManagement({
                       component={component}
                       snapshot={row}
                       approval={approval}
-                      changed={refresh}
+                      changed={async () => {
+                        await refresh();
+                        setError((current) =>
+                          current?.id === row.installation.id ? null : current
+                        );
+                      }}
                       connectionOnly={connectionOnly}
                     />
                   );
@@ -335,6 +342,7 @@ function McpApprovalForm({
   const endpoint = stdio ? '' : (config?.url ?? '');
   const [addresses, setAddresses] = useState(approval?.addresses.join(', ') ?? '');
   const [tools, setTools] = useState(approval?.tools.join(', ') ?? '');
+  const [profile, setProfile] = useState<McpProfile>(approval?.profile ?? defaultMcpProfile);
   const [privateNetwork, setPrivateNetwork] = useState(approval?.allowPrivateNetwork ?? false);
   const [credential, setCredential] = useState('');
   const [method, setMethod] = useState('preserve');
@@ -401,6 +409,7 @@ function McpApprovalForm({
           addresses: stdio ? [] : list(addresses),
           allowPrivateNetwork: stdio ? false : privateNetwork,
           tools: list(tools),
+          profile,
           headers: stdio ? {} : values,
           ...(stdio ? { environment: values } : {}),
           ...(method === 'preserve' && approval?.status === 'approved'
@@ -475,6 +484,24 @@ function McpApprovalForm({
       <section className="plugin-connection-editor" aria-label={interfaceCopy('配置连接授权')}>
         <h3>{interfaceCopy('连接授权')}</h3>
         <fieldset disabled={busy || active}>
+          <label>
+            {interfaceCopy('MCP 协议版本')}
+            <Select<McpProfile>
+              aria-label={interfaceCopy('{{v0}} MCP 协议版本', { v0: component.name })}
+              value={profile}
+              disabled={busy || active}
+              onChange={setProfile}
+              options={mcpProfiles.map((version) => ({ value: version, label: version }))}
+            />
+            {approval?.status === 'approved' &&
+              profile !== (approval.profile ?? defaultMcpProfile) && (
+                <span role="status">
+                  {interfaceCopy('连接当前使用 {{v0}}。点击「保存连接授权」后，新版本才会生效。', {
+                    v0: approval.profile ?? defaultMcpProfile
+                  })}
+                </span>
+              )}
+          </label>
           {!stdio && (
             <>
               <label>

@@ -54,7 +54,7 @@ export interface SessionHttpApplication {
 
 export class SessionApplicationUnavailable extends Error {
   readonly statusCode = 503;
-  readonly applicationPublicMessage = '会话权限服务不可用。';
+  readonly applicationPublicMessage = '会话插件暂不可用，请在插件中心查看状态。';
   constructor() {
     super('session_application_unavailable');
   }

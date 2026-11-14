@@ -168,18 +168,17 @@ acceptance: try {
   await page.screenshot({ path: join(evidence, 'device-desktop.png') });
   await page.getByRole('button', { name: '上一步' }).click();
   await page.getByRole('button', { name: '配置模型', exact: true }).click();
-  await page.getByLabel('API 地址', { exact: true }).fill('https://draft.example/v1');
+  await page.getByRole('button', { name: 'DeepSeek', exact: true }).click();
   await page.getByLabel('API Key', { exact: true }).fill('draft-not-submitted');
   await page.getByRole('button', { name: '上一步' }).click();
   await page.getByRole('button', { name: '配置模型', exact: true }).click();
   assert.equal(
-    await page.getByLabel('API 地址', { exact: true }).inputValue(),
-    'https://draft.example/v1'
-  );
-  assert.equal(
     await page.getByLabel('API Key', { exact: true }).inputValue(),
     'draft-not-submitted'
   );
+  await page.getByRole('button', { name: '更换供应商' }).click();
+  await page.getByRole('button', { name: '自定义供应商', exact: true }).click();
+  await page.waitForURL('**/settings/models?tab=services&connect=custom');
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
@@ -235,13 +234,8 @@ acceptance: try {
   report.checks.push('reload_checks_real_default_and_disabled_provider_opens_recovery');
   await api(`/api/self/v1/maas/providers/update?id=${providers[0].id}`, { status: 'active' });
   await page.getByRole('button', { name: '选择已有模型', exact: true }).click();
-  await page.getByRole('combobox', { name: '会话默认模型', exact: true }).click();
-  await page
-    .locator('.ant-select-item-option-content')
-    .filter({ hasText: provider.model.modelId })
-    .first()
-    .click();
-  await page.getByRole('button', { name: '验证并设为默认', exact: true }).click();
+  const modelRow = page.getByRole('listitem').filter({ hasText: provider.model.modelId }).first();
+  await modelRow.getByRole('button').click();
   await page.getByRole('heading', { name: '准备好了，开始使用 KeeCo', exact: true }).waitFor();
   report.checks.push('existing_model_selection_verified_and_bound_in_same_setup');
   report.calls = provider.calls;

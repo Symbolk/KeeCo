@@ -7,15 +7,15 @@ import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
-import { PgIdentityStore, hashPassword } from '@keeco/identity';
 import { PgProjects, PgSessionStore, projectContextSnapshot } from '@keeco/session';
 import { PgCoreMemoryProvider } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml')).each(['personal', 'organization'] as const)(
-  '%s: project memories follow the owner destination, retain revisions and isolate owners',
+const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
+it.skipIf(!existsSync(databaseConfig)).each(['personal', 'organization'] as const)(
+  'account with %s membership: project memories follow the owner destination, retain revisions and isolate owners',
   async (kind) => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(databaseConfig);
     const schema = 'project_memory_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-project-memory-'));
     const database = boundedTestDatabase(config.database!, schema);
@@ -36,22 +36,12 @@ it.skipIf(!existsSync('.local/test-database.yaml')).each(['personal', 'organizat
       );
       const app = api.app;
       async function register(email: string) {
-        if (kind === 'organization') {
-          await new PgIdentityStore(pool).createUser({
-            id: newEntityId(),
-            tenantId: organizationId,
-            email,
-            displayName: email,
-            roles: ['member'],
-            passwordHash: await hashPassword('Project-memory-isolated-123')
-          });
-        }
         const result = await app.inject({
           method: 'POST',
-          url: kind === 'organization' ? '/api/v1/auth/login' : '/api/v1/auth/register',
+          url: '/api/v1/auth/register',
           payload: { email, password: 'Project-memory-isolated-123' }
         });
-        expect(result.statusCode, result.body).toBe(kind === 'organization' ? 200 : 201);
+        expect(result.statusCode, result.body).toBe(201);
         const cookies = result.headers['set-cookie'];
         const cookie = (Array.isArray(cookies) ? cookies[0]! : String(cookies)).split(';')[0]!;
         const user = (
@@ -60,6 +50,18 @@ it.skipIf(!existsSync('.local/test-database.yaml')).each(['personal', 'organizat
             [email]
           )
         ).rows[0]!;
+        if (kind === 'organization') {
+          const memberId = newEntityId();
+          await pool.query(
+            `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
+             VALUES($1,$2,$3,$4,'active','["member"]','unusable:account',now(),now())`,
+            [memberId, organizationId, `member-${email}`, email]
+          );
+          await pool.query(
+            'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
+            [memberId, result.json().accountId, organizationId]
+          );
+        }
         return { headers: { cookie }, actor: { tenantId: user.tenant_id, userId: user.id } };
       }
       const owner = await register('project-memory-owner@example.test');
@@ -76,6 +78,11 @@ it.skipIf(!existsSync('.local/test-database.yaml')).each(['personal', 'organizat
       });
       expect(createdProject.statusCode, createdProject.body).toBe(200);
       const a = createdProject.json().project;
+      // Joining an organization never redirects personal project ownership.
+      expect(
+        (await pool.query('SELECT tenant_id,owner_user_id FROM projects WHERE id=$1', [a.id]))
+          .rows[0]
+      ).toEqual({ tenant_id: owner.actor.tenantId, owner_user_id: owner.actor.userId });
       expect(
         (await app.inject({ url: '/api/v1/projects/' + a.id + '/files', headers: owner.headers }))
           .statusCode

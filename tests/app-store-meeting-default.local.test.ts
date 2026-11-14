@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 
 it.each(['desktop', 'mobile'] as const)(
   'prepares the original meeting on Node %s and enforces persisted application policy',
@@ -45,10 +46,8 @@ it.each(['desktop', 'mobile'] as const)(
       const get = (url: string) => host.app.inject({ url, headers });
       const post = (url: string, payload: object) =>
         host.app.inject({ method: 'POST', url, headers, payload });
-      const item = (await get('/api/v1/app-store/items?category=builtin-app'))
-        .json()
-        .find((row: { item: { name: string } }) => row.item.name === '会议');
-      const path = `/api/v1/applications/${item.item.id}/permissions`;
+      const item = await hostPluginBinding(host, 'meeting');
+      const path = `/api/v1/plugins/installations/${item.installationId}/permissions`;
       const permissions = await get(path);
       expect(permissions.statusCode, permissions.body).toBe(200);
       expect(
@@ -120,10 +119,8 @@ it.each(['desktop', 'mobile'] as const)(
       const todo = await post(todoPath, { fromMeeting });
       expect(todo.statusCode, todo.body).toBe(200);
       expect((await post(todoPath, { fromMeeting })).json().todo.id).toBe(todo.json().todo.id);
-      const todoItem = (await get('/api/v1/applications'))
-        .json()
-        .find((entry: { app: { key: string } }) => entry.app.key === 'keeco.todos');
-      const todoPermissions = '/api/v1/applications/' + todoItem.app.id + '/permissions';
+      const todoItem = await hostPluginBinding(host, 'todos');
+      const todoPermissions = `/api/v1/plugins/installations/${todoItem.installationId}/permissions`;
       const setCreate = async (value: string) => {
         const row = (await get(todoPermissions))
           .json()

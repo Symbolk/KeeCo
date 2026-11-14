@@ -1,3 +1,4 @@
+import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import {
   apiBaseUrl,
   apiCommand,
@@ -809,7 +810,7 @@ export const selfMaasProvidersApi = {
       )
     ).data,
   list: () => apiQuery<ListResponse<SelfMaasProviderView>>('/api/self/v1/maas/providers'),
-  discoverModels: (providerId: string, protocol?: 'openai.chat' | 'anthropic.messages') =>
+  discoverModels: (providerId: string, protocol?: LanguageProtocol) =>
     apiCommand<DiscoverProviderModelsResponse>('/api/self/v1/maas/providers/discover-models', {
       providerId,
       ...(protocol ? { protocol } : {})

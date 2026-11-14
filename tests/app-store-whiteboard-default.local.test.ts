@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 
 it('prepares the original whiteboard library without creating a board and persists its current policy', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-whiteboard-app-'));
@@ -43,10 +44,8 @@ it('prepares the original whiteboard library without creating a board and persis
     const get = (url: string) => host.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host.app.inject({ method: 'POST', url, headers, payload });
-    const item = (await get('/api/v1/app-store/items?category=builtin-app'))
-      .json()
-      .find((row: { item: { name: string } }) => row.item.name === '白板');
-    const path = `/api/v1/applications/${item.item.id}/permissions`;
+    const item = await hostPluginBinding(host, 'whiteboard');
+    const path = `/api/v1/plugins/installations/${item.installationId}/permissions`;
     const permissions = await get(path);
     expect(permissions.statusCode, permissions.body).toBe(200);
     expect(

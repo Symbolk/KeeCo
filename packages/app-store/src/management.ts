@@ -127,19 +127,6 @@ export class AppStoreManagementService {
     return { kind: 'enterprise', id: enterpriseId };
   }
   async browse(owner: AppStoreOwner, query: unknown) {
-    return this.browseRows(owner, query);
-  }
-  /** Search reuses catalog visibility and presentation; discovery never grants execution. */
-  async searchItems(owner: AppStoreOwner, search: string, take: number) {
-    if (!Number.isSafeInteger(take) || take < 1 || take > 2021)
-      throw new AppStoreError('app_store_invalid');
-    return this.browseRows(owner, { search }, { newestFirst: true, take });
-  }
-  private async browseRows(
-    owner: AppStoreOwner,
-    query: unknown,
-    options: { newestFirst?: boolean; take?: number } = {}
-  ) {
     const input = appStoreBrowseQuerySchema.parse(query),
       result: ({
         item: AppStoreItem;
@@ -159,15 +146,7 @@ export class AppStoreManagementService {
             : undefined;
     const items = (
       await this.catalog.listItems(owner, input.kind ?? (position ? undefined : categoryKind))
-    ).sort((a, b) =>
-      options.newestFirst
-        ? b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
-        : a.id < b.id
-          ? -1
-          : a.id > b.id
-            ? 1
-            : 0
-    );
+    ).sort((a, b) => a.id.localeCompare(b.id));
     for (const item of items) {
       if (input.after && item.id <= input.after) continue;
       if (
@@ -195,7 +174,7 @@ export class AppStoreManagementService {
           ? await this.detailVersion(owner, item, version, presentation)
           : { item, version, ...presentation }
       );
-      if (result.length >= (options.take ?? input.limit)) break;
+      if (result.length >= input.limit) break;
     }
     return result;
   }
@@ -243,7 +222,12 @@ export class AppStoreManagementService {
     if (source?.sourceIdentity !== 'keeco.native-descriptions') return { application };
     if (source.sourceKey === 'http-service')
       return { application: { ...application, display: 'component' }, catalogListed: false };
-    if (source.sourceKey === 'feishu') return { application, brandKey: 'feishu' };
+    if (source.sourceKey === 'feishu')
+      return {
+        application: { ...application, display: 'component' },
+        brandKey: 'feishu',
+        catalogListed: false
+      };
     return { application };
   }
   /** Read-only projection of delivered parts. Requires/uses never contribute labels. */

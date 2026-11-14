@@ -6,7 +6,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';
-import { AutomationEditorModal } from '@keeco/plugins/builtin/automation/client/AutomationEditorModal';
+import { AutomationEditorPage } from '@keeco/plugins/builtin/automation/client/AutomationEditorPage';
 import { fromAutomationTaskWire } from '@keeco/plugins/builtin/automation/client/automationTaskModel';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
@@ -511,11 +511,11 @@ describe('AutomationPage interactions', () => {
     vi.unstubAllGlobals();
   });
 
-  it('opens the dedicated conversation page from suggestions', async () => {
+  it('opens the current editor from the empty-state action', async () => {
     await renderAutomation();
-    fireEvent.click(screen.getByRole('button', { name: /每日简报/ }));
-    expect(screen.getByTestId('location').textContent).toContain('/?purpose=automation');
-    expect(screen.getByTestId('location').textContent).toContain('每日工作简报自动化');
+    fireEvent.click(screen.getByRole('button', { name: '创建任务' }));
+    expect(await screen.findByRole('region', { name: '创建自动化内容' })).toBeTruthy();
+    expect(screen.getByLabelText('任务名称')).toBeTruthy();
   });
 
   it('opens a completed native result without inventing a conversation ID', async () => {
@@ -558,13 +558,14 @@ describe('AutomationPage interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /手动创建/ }));
 
-    expect(await screen.findByRole('dialog', { name: '手动创建自动化' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '创建自动化内容' })).toBeTruthy();
   });
 
   it('creates a task through the platform contract', async () => {
-    await renderAutomation('/automations/new');
+    const { container } = await renderAutomation('/automations/new');
 
-    expect(screen.getByRole('dialog', { name: '手动创建自动化' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '创建自动化内容' })).toBeTruthy();
+    expect(container.querySelectorAll('form')).toHaveLength(1);
     fireEvent.change(screen.getByLabelText('任务名称'), {
       target: { value: '每日待办摘要' }
     });
@@ -581,6 +582,7 @@ describe('AutomationPage interactions', () => {
     const [created] = tenant.created;
     expect(created.name).toBe('每日待办摘要');
     expect(created.permission).toBe('request_approval');
+    expect(created.notifyOnCompletion).toBe(true);
     expect(created.schedule.kind).toBe('weekly');
     expect(created.schedule.weekdays).toEqual([1, 2, 3, 4, 5]);
     // A recurring schedule is meaningless without the zone it is read in.
@@ -591,16 +593,32 @@ describe('AutomationPage interactions', () => {
     tenant.tasks = [task(), task({ id: 'automation-weekly', name: '每周回顾', enabled: false })];
     await renderAutomation();
 
-    fireEvent.click(screen.getByRole('button', { name: '已暂停' }));
+    const tabs = screen.getByRole('tablist', { name: '自动化任务' });
+    expect(
+      within(tabs)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+    ).toEqual(['全部任务', '已开启', '已暂停', '运行记录']);
+    const all = within(tabs).getByRole('tab', { name: '全部任务', selected: true });
+    fireEvent.keyDown(all, { key: 'End' });
+    const runs = within(tabs).getByRole('tab', { name: '运行记录', selected: true });
+    expect(document.activeElement).toBe(runs);
+    expect(screen.getByRole('tabpanel', { name: '运行记录' }).textContent).toContain(
+      '还没有运行记录'
+    );
+    fireEvent.keyDown(runs, { key: 'ArrowLeft' });
+    expect(within(tabs).getByRole('tab', { name: '已暂停', selected: true })).toBe(
+      document.activeElement
+    );
     expect(screen.queryByRole('button', { name: '查看 每日简报' })).toBeNull();
     expect(screen.getAllByRole('button', { name: '查看 每周回顾' })).toHaveLength(1);
 
     fireEvent.click(screen.getAllByRole('button', { name: '查看 每周回顾' })[0]);
     expect(await screen.findByRole('heading', { name: '每周回顾' })).toBeTruthy();
-    expect(screen.getByText('任务内容')).toBeTruthy();
+    expect(screen.getByText('整理今日工作重点与风险。')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '编辑' }));
-    expect(await screen.findByRole('dialog', { name: '编辑自动化' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '编辑自动化内容' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('任务名称'), {
       target: { value: '周五项目回顾' }
     });
@@ -635,14 +653,14 @@ describe('AutomationPage interactions', () => {
     await renderAutomation('/automations/automation-daily');
 
     expect(await screen.findByRole('heading', { name: '每日简报' })).toBeTruthy();
-    // The status tag renders next to the task name (the sidebar also lists 已开启).
-    expect(screen.getAllByText('已开启').length).toBeGreaterThan(1);
+    const detail = screen.getByRole('article', { name: '自动化任务详情' });
+    expect(within(detail).getByText('已开启')).toBeTruthy();
     expect(screen.getByText('每周一至周五 09:00')).toBeTruthy();
     expect(screen.getByText(/UTC/)).toBeTruthy();
     expect(screen.getByText('验收执行智能体')).toBeTruthy();
     expect(screen.getByText('整理今日工作重点与风险。')).toBeTruthy();
     // 最近运行 shows the run and its session link.
-    expect(screen.getByText('创建时间').nextElementSibling?.textContent).toBe('2026-08-23 09:00');
+    expect(screen.getByText('下次执行').nextElementSibling?.textContent).toBe('2026-11-13 08:00');
     expect(screen.getByRole('button', { name: '打开会话' })).toBeTruthy();
   });
 
@@ -716,26 +734,36 @@ describe('AutomationPage interactions', () => {
       expect(tenant.created).toHaveLength(1);
     });
     expect(await screen.findByRole('heading', { name: '每周风险摘要' })).toBeTruthy();
-    expect(screen.getByText('任务内容')).toBeTruthy();
+    expect(screen.getByText('整理本周风险与应对。')).toBeTruthy();
   });
 
-  it('sorts scheduled tasks and switches their catalog layout', async () => {
+  it('orders tasks by update time and filters the current table by name and trigger', async () => {
     tenant.tasks = [
-      task({ id: 'automation-b', name: 'B任务' }),
-      task({ id: 'automation-a', name: 'A任务' })
+      task({ id: 'automation-b', name: 'B任务', updatedAt: '2026-11-13T00:00:00Z' }),
+      task({ id: 'automation-a', name: 'A任务', enabled: false })
     ];
-    const { container } = await renderAutomation();
-    const list = container.querySelector('.automation-task-list');
-
-    expect(list?.getAttribute('data-layout')).toBe('list');
-    await selectOption(screen.getByRole('combobox', { name: '定时任务目录排序' }), '名称排序');
+    await renderAutomation();
+    const list = screen.getByRole('region', { name: '已安排任务列表' });
     expect(
-      Array.from(list?.querySelectorAll('.catalog-item__title') ?? []).map(
-        (item) => item.textContent
-      )
-    ).toEqual(['A任务', 'B任务']);
-    fireEvent.click(screen.getByRole('button', { name: '网格' }));
-    expect(list?.getAttribute('data-layout')).toBe('grid');
+      within(list)
+        .getAllByRole('rowheader')
+        .map((item) => item.textContent)
+    ).toEqual(['B任务', 'A任务']);
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索任务' }), {
+      target: { value: 'A任务' }
+    });
+    expect(
+      within(list)
+        .getAllByRole('rowheader')
+        .map((item) => item.textContent)
+    ).toEqual(['A任务']);
+    fireEvent.click(screen.getByRole('tab', { name: '已暂停' }));
+    await selectOption(screen.getByRole('combobox', { name: '全部触发方式' }), '单次');
+    expect(screen.queryByRole('region', { name: '已安排任务列表' })).toBeNull();
+    expect(screen.getByRole('heading', { name: '没有符合条件的任务' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+    expect(screen.getByRole('tab', { name: '已暂停', selected: true })).toBeTruthy();
+    expect(screen.getByRole('rowheader').textContent).toBe('A任务');
   });
 
   it('preserves an unbound paused draft when it is edited', async () => {
@@ -766,7 +794,7 @@ describe('AutomationPage interactions', () => {
     });
   });
 
-  it('does not silently rewrite a legacy task without an execution agent', async () => {
+  it('does not silently rewrite a task without an execution agent', async () => {
     tenant.tasks = [task({ agentId: undefined })];
     await renderAutomation();
     await screen.findAllByText('每日简报');
@@ -776,7 +804,7 @@ describe('AutomationPage interactions', () => {
     tenant.tasks = [task({ enabled: false, agentId: undefined })];
     await renderAutomation();
     fireEvent.click(screen.getByRole('switch', { name: '开启 每日简报' }));
-    expect(await screen.findByRole('dialog', { name: '编辑自动化' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '编辑自动化内容' })).toBeTruthy();
     expect(tenant.enablement).toHaveLength(0);
   });
 
@@ -818,8 +846,7 @@ describe('AutomationPage interactions', () => {
     const view = (digest: string) => (
       <QueryClientProvider client={client}>
         <AntdApp>
-          <AutomationEditorModal
-            open
+          <AutomationEditorPage
             mode="edit"
             task={fromAutomationTaskWire(task({ definitionDigest: digest }))}
             onCancel={() => {}}
@@ -845,8 +872,7 @@ describe('AutomationPage interactions', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <AntdApp>
-          <AutomationEditorModal
-            open
+          <AutomationEditorPage
             mode="edit"
             task={fromAutomationTaskWire(
               task({ schedule: { kind: 'once', runAt, timezone: 'Asia/Shanghai' } })

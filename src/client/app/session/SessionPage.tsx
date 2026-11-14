@@ -61,7 +61,7 @@ import { useSessionProgressNotices } from './useSessionProgressNotices';
 import { SessionProgressCard } from './SessionProgressCard';
 import { approvedTabCloses } from '../workspace/workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { appSessionSelectionSchema, appEntityIdSchema } from '@keeco/contracts';
+import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import { readContinuationSummary } from './sessionContinuation';
 import { useSessionOptimizations } from './useSessionOptimizations';
 import { SessionOptimizationCards } from './SessionOptimizationCards';
@@ -257,15 +257,10 @@ function SessionPageContent() {
     typeof launchState.launchPrompt === 'string'
       ? launchState.launchPrompt
       : readContinuationSummary(location.hash);
-  const launchApplicationParse = appSessionSelectionSchema
+  const launchPluginParse = sessionPluginSelectionSchema
     .array()
-    .safeParse((location.state as { sessionApplications?: unknown } | null)?.sessionApplications);
-  const launchApplications = launchApplicationParse.success
-    ? launchApplicationParse.data
-    : undefined;
-  const launchApplicationInstallation = appEntityIdSchema.safeParse(
-    (location.state as { applicationInstallationId?: unknown } | null)?.applicationInstallationId
-  );
+    .safeParse((location.state as { sessionPlugins?: unknown } | null)?.sessionPlugins);
+  const launchPlugins = launchPluginParse.success ? launchPluginParse.data : undefined;
   const launchAgent = useMemo(
     () => readAgentMentionNavigationState(sessionLaunchContext(location.search, location.state)),
     [location.search, location.state]
@@ -1912,18 +1907,10 @@ function SessionPageContent() {
                                     ? {
                                         text: launchPrompt,
                                         key: location.key,
-                                        applications: launchApplications,
+                                        plugins: launchPlugins,
                                         oncePerNavigation: true
                                       }
-                                    : launchApplicationInstallation.success
-                                      ? {
-                                          text: '',
-                                          key: location.key,
-                                          applicationInstallationId:
-                                            launchApplicationInstallation.data,
-                                          oncePerNavigation: true
-                                        }
-                                      : undefined
+                                    : undefined
                       }
                       locked={
                         (!!projectId && readyProject !== projectId) ||

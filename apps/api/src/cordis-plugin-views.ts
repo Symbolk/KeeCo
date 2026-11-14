@@ -107,13 +107,10 @@ export function cordisExecutionView(
   document: CordisPluginDocument,
   views: readonly AgentPluginView[]
 ) {
-  const key = document.native ? document.product.packageKey : null;
-  return document.context.health === 'available' && key
+  const installationId = document.sessionInstallation?.id ?? document.native?.installationId;
+  return document.context.health === 'available' && installationId
     ? views.find(
-        (view) =>
-          (document.native
-            ? view.installationHandle === document.native.installationId
-            : view.pluginKey === key) && view.protocol === 'builtin'
+        (view) => view.installationHandle === installationId && view.protocol === 'builtin'
       )
     : undefined;
 }

@@ -77,7 +77,10 @@ import { completedReplyRun } from './productTaskObservations';
 import { goalStatusLabels, goalAttentionText } from './goalPresentation';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachment } from './SessionAttachment';
-import { SessionMessageApplications } from './applications/SessionMessageApplications';
+import {
+  SessionMessagePlugins,
+  SessionMessageApplications
+} from './applications/SessionMessageApplications';
 import { ArtifactCard } from './ArtifactCard';
 import { SessionResourceName } from './SessionResourceName';
 import { useStreamReveal } from './useStreamReveal';
@@ -142,6 +145,7 @@ interface ItemPayload {
   memory?: { callItemId: string };
   attachmentVersionIds?: string[];
   applications?: unknown;
+  plugins?: unknown;
   applicationDelivery?: { artifactId: string; mediaType?: string };
   excerpt?: string;
   inputSeq?: number;
@@ -367,6 +371,7 @@ function UserMessageItem({
           {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
         </span>
       ) : null}
+      <SessionMessagePlugins value={payload.plugins} />
       <SessionMessageApplications value={payload.applications} />
       {actions}
     </div>

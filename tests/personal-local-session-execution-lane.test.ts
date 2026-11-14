@@ -232,12 +232,15 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       const { auth, directory } = first;
       let runtime = first.runtime;
       const get = (url: string) => runtime.app.inject({ url, headers: auth });
-      const items = await get('/api/v1/app-store/items?category=builtin-app');
-      expect(items.statusCode, items.body).toBe(200);
-      const { item } = items
-        .json()
-        .find((row: { item: { name: string } }) => row.item.name === '会话与消息');
-      const settings = `/api/v1/applications/${item.id}/permissions`;
+      const policyOwner = (await runtime.owners.current())!;
+      const installation = (
+        await runtime.pluginPlatform!.service.listInstallations({
+          tenantId: policyOwner.tenantId,
+          subjectId: policyOwner.userId,
+          subjectKind: 'user'
+        })
+      ).find((row) => row.revision.packageKey === '@keeco/bundle-sessions')!.installation;
+      const settings = `/api/v1/plugins/installations/${installation.id}/permissions`;
       const setMode = async (id: string, mode: 'deny' | 'allow') => {
         const { capabilities } = (await get(settings)).json();
         const row = capabilities.find((c: { id: string }) => c.id === id);
@@ -330,7 +333,7 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
         ]);
         const changed = await db.query(
           "UPDATE account_capability_settings SET mode='deny',enabled=0,revision=revision+1 WHERE owner_id=? AND executor_key=? AND capability='sessions.create' AND mode='allow'",
-          [owner.ownerId, `application:${item.id}`]
+          [owner.ownerId, `application:${installation.id}`]
         );
         expect(changed.changes).toBe(1);
         release.resolve();
@@ -539,14 +542,16 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       runtimes.push(restarted);
       await expect
         .poll(
-          async () =>
-            (
-              await restarted.runtime.context.personalLocalSessions.admission.getInput(
-                scope,
-                sessionId,
-                interrupted.inputId
-              )
-            )?.status,
+          async () => {
+            const input = await restarted.runtime.context.personalLocalSessions.admission.getInput(
+              scope,
+              sessionId,
+              interrupted.inputId
+            );
+            if (input?.status === 'rejected')
+              throw new Error(`Session input rejected: ${input.blockedReason}`);
+            return input?.status;
+          },
           { timeout: 60_000 }
         )
         .toBe('processed');

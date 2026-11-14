@@ -76,6 +76,7 @@ export async function openLocalSkills(options: {
   db: SqliteDatabase;
   artifacts: ArtifactService;
   standard?: StandardPluginService;
+  workspaceId: string;
   services?: Awaited<ReturnType<typeof createLocalSkillServices>>;
   hubSources?: HubSourceConfig[];
   prepareMeetingSkills(tenantId: string): Promise<void>;
@@ -141,6 +142,7 @@ export async function openLocalSkills(options: {
     publications,
     standardSkillPublication: (tenantId, key) => owner.publicationOf(tenantId, key),
     ...(options.standard ? { standard: options.standard } : {}),
+    workspaceId: options.workspaceId,
     enterpriseSource: async () => false,
     resolveActor: (request) => request.localActor,
     authorize: async (actor) => {
@@ -197,17 +199,21 @@ export async function openLocalSkills(options: {
       if (installedRuntime) throw new Error('skill_runtime_already_attached');
       installedRuntime = host;
     },
-    authority: skillAuthorityOf(service, {
-      async resolveInstallation(principal, id, skillId) {
-        const host = installedRuntime;
-        if (!host) throw new Error('skill_application_host_unavailable');
-        return host.resolveInstallation(principal, id, skillId);
+    authority: skillAuthorityOf(
+      service,
+      {
+        async resolveInstallation(principal, id, skillId) {
+          const host = installedRuntime;
+          if (!host) throw new Error('skill_application_host_unavailable');
+          return host.resolveInstallation(principal, id, skillId);
+        },
+        async assertInstallation(principal, pin) {
+          const host = installedRuntime;
+          if (!host) throw new Error('skill_application_host_unavailable');
+          await host.assertInstallation(principal, pin);
+        }
       },
-      async assertInstallation(principal, pin) {
-        const host = installedRuntime;
-        if (!host) throw new Error('skill_application_host_unavailable');
-        await host.assertInstallation(principal, pin);
-      }
-    })
+      options.standard
+    )
   };
 }

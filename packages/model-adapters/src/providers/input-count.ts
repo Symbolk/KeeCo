@@ -41,6 +41,9 @@ export async function countProviderInput(
   for (const key of ['temperature', 'top_p', 'top_k', 'service_tier']) delete wire.body[key];
   try {
     const response = await postProvider({
+      ...(options.dispatch ? { dispatch: options.dispatch } : {}),
+      protocol: binding.protocol,
+      operation: 'count_tokens',
       ...wire,
       timeoutMs: options.timeoutMs,
       maxResponseBytes: 65536,

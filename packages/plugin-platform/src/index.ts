@@ -19,6 +19,7 @@ export { PluginPlatformError, assertValidDigest, assertValidVersion } from './ty
 export type { InstallationPatch, PluginPlatformStore } from './port.js';
 export { InMemoryPluginPlatformStore } from './memory.js';
 export { PgPluginPlatformStore } from './pg.js';
+export { sqlitePluginArtifactRetainer, pgPluginArtifactRetainer } from './artifact-retainer.js';
 export {
   PgPluginOwnerStore,
   type PluginOwnerStore,
@@ -93,3 +94,9 @@ export * from './human-decisions-sqlite.js';
 export * from './human-decisions-pg.js';
 
 export * from './trusted-service-owner.js';
+export { BundleHostOwner, type BundleHost } from './bundle-host-owner.js';
+
+export {
+  pgAccountPluginComponentIsCurrent,
+  type PgAccountPluginUse
+} from './component-guard-pg.js';

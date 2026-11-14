@@ -76,6 +76,7 @@ import type { PermissionDefinition } from './role-directory.js';
  * fail compilation when a mirrored value lacks a row.
  */
 export type StandardActionName =
+  | 'trust'
   | 'import'
   | 'install'
   | 'enable'
@@ -146,6 +147,7 @@ export const STANDARD_ACTION_PERMISSIONS: Readonly<
   Record<StandardActionName, ResourcePermissionCode>
 > = Object.freeze({
   import: 'plugin.import',
+  trust: 'plugin.manage',
   install: 'plugin.manage',
   enable: 'plugin.manage',
   disable: 'plugin.manage',

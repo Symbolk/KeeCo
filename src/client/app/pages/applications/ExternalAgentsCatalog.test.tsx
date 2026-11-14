@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider } from 'antd';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -20,7 +21,8 @@ const mocks = vi.hoisted(() => ({
   },
   refresh: vi.fn(),
   catalog: vi.fn(),
-  access: vi.fn()
+  readSwitch: vi.fn(),
+  setSwitch: vi.fn()
 }));
 vi.mock('@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents', () => ({
   useExternalAgents: (enabled: boolean, view?: string) => ({
@@ -34,11 +36,12 @@ vi.mock('@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents',
 }));
 vi.mock('@keeco/shared/hooks', () => ({ useSelfModels: () => ({ data: [] }) }));
 vi.mock('../../permissions/nativeAgentCatalog', () => ({ loadNativeAgentCatalog: mocks.catalog }));
-vi.mock('../../permissions/CapabilityAuthorizationPage', () => ({
-  default: (props: unknown) => {
-    mocks.access(props);
-    return <div aria-label="现有权限管理" />;
-  }
+vi.mock('@keeco/shared/api/client', () => ({
+  apiGet: mocks.readSwitch,
+  apiCommand: mocks.setSwitch
+}));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { kind: 'local-owner', ownerId: 'owner' } })
 }));
 const codex: ExternalAgentAvailability = {
   provider: 'codex',
@@ -71,16 +74,20 @@ function mount({
   management = false
 } = {}) {
   return render(
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <MemoryRouter initialEntries={[path]}>
-        <ExternalAgentsCatalog
-          search={search}
-          installedOnly={installedOnly}
-          management={management}
-        />
-        <Location />
-      </MemoryRouter>
-    </ConfigProvider>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter initialEntries={[path]}>
+          <ExternalAgentsCatalog
+            search={search}
+            installedOnly={installedOnly}
+            management={management}
+          />
+          <Location />
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
   );
 }
 async function menu(name = 'Codex') {
@@ -105,7 +112,7 @@ it('browses without management controls, opens a detail, and uses the shared ses
   mount();
   expect(screen.getByText('已安装 · 未检查连接')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '检查连接' })).toBeNull();
-  expect(mocks.access).not.toHaveBeenCalled();
+  expect(mocks.setSwitch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('link', { name: /Codex.*已安装/ }));
   expect(await screen.findByRole('heading', { name: 'Codex' })).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -124,7 +131,7 @@ it('links to specific agent settings and preserves the detail return path', () =
   expect(location.pathname).toBe('/settings/capabilities/agents');
   expect(new URLSearchParams(location.search).get('external')).toBe('codex');
   expect(new URLSearchParams(location.search).get('returnTo')).toContain('search=Codex');
-  expect(mocks.access).not.toHaveBeenCalled();
+  expect(mocks.setSwitch).not.toHaveBeenCalled();
 });
 it('keeps history-only agents non-executable and uses server-issued project references on explicit history access', async () => {
   const project = '019ad914-217a-7000-8000-000000000012';
@@ -165,17 +172,17 @@ it('shows unsupported hosts without inventing an available agent', () => {
   expect(screen.queryByText('Codex')).toBeNull();
 });
 
-it('scopes settings authorization to the selected external agent capabilities', async () => {
+it('switches the selected agent as a whole', async () => {
+  mocks.readSwitch.mockResolvedValue({ enabled: false, revision: 2 });
   mount({ path: '/settings/capabilities/agents?external=codex', management: true });
-  expect(screen.queryByRole('tab')).toBeNull();
-  expect(screen.getByRole('region', { name: '访问权限' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '检查连接' }).closest('header')).toBeTruthy();
-  await waitFor(() => expect(mocks.access).toHaveBeenCalled());
-  expect(mocks.access.mock.lastCall?.[0]).toMatchObject({
-    embedded: true,
-    capabilityIds: ['external.codex.run', 'external.codex.status', 'external.codex.reconcile'],
-    compact: true,
-    systemScope: true
-  });
-  expect(mocks.catalog).not.toHaveBeenCalled();
+  const control = await screen.findByRole('switch', { name: '启用智能体' });
+  await waitFor(() => expect((control as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(control);
+  await waitFor(() =>
+    expect(mocks.setSwitch).toHaveBeenCalledWith('/api/v1/external-agents/codex/enabled', {
+      enabled: true,
+      revision: 2
+    })
+  );
+  expect(screen.queryByRole('region', { name: '访问权限' })).toBeNull();
 });

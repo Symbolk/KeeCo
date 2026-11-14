@@ -457,6 +457,13 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         const models = settings['models'] as Record<string, unknown>[];
         expect(models).toHaveLength(1);
         expect(models[0]).toMatchObject({ modelId: 'gpt-test-1' });
+        const speech = await ok(second.host, 'model.model.save', {
+          providerId: (settings['providers'] as Record<string, unknown>[])[0]!['id'],
+          modelId: 'paraformer-isolated',
+          protocol: 'dashscope.asr.realtime'
+        });
+        expect(speech['model']).toMatchObject({ modelTypes: ['audio'] });
+
         expect(JSON.stringify(settings)).not.toContain('sk-test-1234567890abcdef');
       } finally {
         await second.close();
@@ -689,7 +696,65 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
 });
 
 describe('trusted todo entries', () => {
-  it('reads the installed todo binding after restart without a publication head, and fences a revoked version', async () => {
+  it('controls sessions, projects and meetings through the same durable Bundle owner', async () => {
+    await withFile(async (path) => {
+      let engine = await freshHost(path, Date.now());
+      try {
+        await ok(engine.host, 'owner.bootstrap', null);
+        const session = await ok(engine.host, 'session.create', { title: '保留的会议' });
+        await ok(engine.host, 'project.create', {
+          name: '保留的项目',
+          commandKey: 'plugin-project'
+        });
+        await ok(engine.host, 'meeting.list', {});
+        const rows = ((await raw(engine.host, 'plugin.installations.list', null)) as Settlement)
+          .result as {
+          installation: { id: string; controlVersion: number };
+          revision: { packageKey: string };
+        }[];
+        for (const [domain, entry, payload] of [
+          ['sessions', 'session.list', null],
+          ['projects', 'project.list', null],
+          ['meeting', 'meeting.list', {}]
+        ] as const) {
+          const installation = rows.find(
+            (row) => row.revision.packageKey === '@keeco/bundle-' + domain
+          )!.installation;
+          const stopped = await ok(engine.host, 'plugin.installations.control', {
+            id: installation.id,
+            action: 'disable',
+            expectedControlVersion: installation.controlVersion
+          });
+          expect(((await raw(engine.host, entry, payload)) as Settlement).ok).toBe(false);
+          if (domain === 'meeting') {
+            const state = await ok(engine.host, 'runtime.ui.snapshot', null);
+            expect(
+              (state.bindings as { pluginKey: string; active: boolean }[]).find(
+                (row) => row.pluginKey === 'keeco.meeting'
+              )?.active
+            ).toBe(false);
+          }
+          await engine.close();
+          engine = await freshHost(path, Date.now());
+          await ok(engine.host, 'owner.bootstrap', null);
+          expect(((await raw(engine.host, entry, payload)) as Settlement).ok).toBe(false);
+          await ok(engine.host, 'plugin.installations.control', {
+            id: installation.id,
+            action: 'enable',
+            expectedControlVersion: stopped.controlVersion
+          });
+          await ok(engine.host, entry, payload);
+        }
+        expect(readSessions(await ok(engine.host, 'session.list', null))).toEqual([
+          { sessionId: session.sessionId, title: '保留的会议' }
+        ]);
+        expect((await ok(engine.host, 'project.list', null)).projects).toHaveLength(1);
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+  it('restores the original Bundle receipts and fences an explicit stop after restart', async () => {
     await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
       let db: DatabaseSync | undefined;
@@ -701,17 +766,19 @@ describe('trusted todo entries', () => {
         expect(await ok(engine.host, 'notification.list', {})).toMatchObject({ data: [] });
         await engine.close();
         db = new DatabaseSync(path);
-        const head = db
-          .prepare(
-            "SELECT h.item_id,h.version_id FROM store_item_heads h JOIN store_source_items s ON s.item_id=h.item_id WHERE s.source_key='todos'"
-          )
-          .get()!;
-        const removed = db
-          .prepare(
-            "DELETE FROM store_item_heads WHERE item_id IN (SELECT item_id FROM store_source_items WHERE source_key IN ('todos','directory','agenda','notifications'))"
-          )
-          .run();
-        expect(Number(removed.changes)).toBe(4);
+        expect(
+          db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'store_%'").all()
+        ).toHaveLength(0);
+        const before = JSON.parse(
+          String(db.prepare('SELECT state FROM standard_plugin_state').get()!.state)
+        );
+        const original = before.installations.find(
+          (row: { packageId: string }) =>
+            before.revisions.find(
+              (revision: { packageId: string; packageKey: string }) =>
+                revision.packageId === row.packageId
+            )?.packageKey === '@keeco/bundle-todos'
+        );
         engine = await freshHost(path, Date.now());
         await ok(engine.host, 'owner.bootstrap', null);
         expect(await ok(engine.host, 'todo.list', {})).toMatchObject({ todos: [] });
@@ -725,10 +792,15 @@ describe('trusted todo entries', () => {
           details: emptyTodoDetails()
         };
         expect(await ok(engine.host, 'todo.create', command)).toHaveProperty('todo.id');
-        db.prepare('UPDATE store_versions SET revoked_at=? WHERE id=?').run(
-          new Date().toISOString(),
-          head.version_id!
-        );
+        const installation = (
+          await ok(engine.host, 'plugin.installations.inspect', { id: original.id })
+        ).installation as { id: string; controlVersion: number };
+        expect(installation.id).toBe(original.id);
+        await ok(engine.host, 'plugin.installations.control', {
+          id: installation.id,
+          action: 'disable',
+          expectedControlVersion: installation.controlVersion
+        });
         expect(
           await ok(engine.host, 'todo.create', { ...command, commandKey: 'revoked-write' })
         ).toMatchObject({ ok: false });

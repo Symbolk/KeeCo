@@ -353,14 +353,10 @@ it('initializes private native catalog only on authenticated POST and preserves 
     });
     expect(initialized.statusCode, initialized.body).toBe(200);
     const rows = (await get()).json();
-    // The generic HTTP service remains in the source inventory, outside the app catalog.
     const httpSource = await world.pool.query(
       "SELECT item_id FROM store_source_items WHERE source_key='http-service'"
     );
-    expect(httpSource.rows).toHaveLength(1);
-    expect(rows.map((r: { item: { id: string } }) => r.item.id)).not.toContain(
-      httpSource.rows[0].item_id
-    );
+    expect(httpSource.rows).toHaveLength(0);
     expect(rows).toHaveLength(13);
     expect(
       rows.filter((r: { item: { kind: string } }) => r.item.kind === 'system-app')
@@ -384,15 +380,9 @@ it('initializes private native catalog only on authenticated POST and preserves 
     );
     expect(todo.rows).toHaveLength(1);
     const prepared = await installations(a.cookie);
-    expect(prepared).toMatchObject([
-      {
-        owner: { kind: 'account', id: a.accountId },
-        itemId: todo.rows[0].item_id,
-        admissionOpen: true,
-        realizationState: 'ready',
-        target: { kind: 'server-service', host: 'web' }
-      }
-    ]);
+    // Catalog initialization preserves descriptions; current Bundle assembly
+    // does not manufacture installations in the retired native store.
+    expect(prepared).toEqual([]);
     expect(await installations(b.cookie)).toEqual([]);
     const first = rows[0];
     for (const [suffix, payload] of [

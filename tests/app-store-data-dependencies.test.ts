@@ -27,7 +27,7 @@ import {
   type Representation
 } from '@keeco/plugins/builtin/data';
 import { appStoreDataDependencies } from '../apps/api/src/app-store-data-dependencies.js';
-import { dataApplicationEntry } from '../apps/api/src/local-data-application-binding.js';
+import { dataPluginEntry } from '../apps/api/src/local-data-plugin-binding.js';
 import { openTestLocalOwner } from './helpers/local-owner.js';
 import {
   createDataSourceEvidence,
@@ -68,17 +68,18 @@ async function fixture(
     };
     const application = {
       installationId: newEntityId(),
-      appId: newEntityId(),
-      versionId: newEntityId(),
-      artifactDigest: `sha256:${'c'.repeat(64)}`,
-      revisionId: newEntityId(),
-      controlRevision: 0
+      packageKey: '@keeco/bundle-data' as const,
+      componentId: 'host' as const,
+      packageId: newEntityId(),
+      packageDigest: `sha256:${'c'.repeat(64)}`,
+      resourceId: newEntityId(),
+      controlVersion: 1
     };
     const context: StandardResourceContext = {
       actor,
       installationId: application.installationId,
       packageId: newEntityId(),
-      revisionDigest: application.artifactDigest,
+      revisionDigest: application.packageDigest,
       controlVersion: 1,
       acquisitionKey: 'isolated',
       component: {
@@ -92,7 +93,7 @@ async function fixture(
     };
     const originalEntry = legacy
       ? dataChatEntry(context, operations)
-      : dataApplicationEntry(application, operations);
+      : dataPluginEntry(application, operations);
     const entry = invalidLegacy
       ? { ...originalEntry, entry: { ...originalEntry.entry, id: 'wrong-context' } }
       : originalEntry;
@@ -316,7 +317,7 @@ async function fixture(
         ...scope,
         operationId: run.id,
         installationId: application.installationId,
-        releaseDigest: application.artifactDigest,
+        releaseDigest: application.packageDigest,
         signal: new AbortController().signal
       };
       if (collection) {
@@ -929,7 +930,7 @@ it.each([false, true])(
     try {
       await f.add(project);
       if (!project) for (let i = 0; i < 512; i++) await f.add(false);
-      await expect(f.resolve()).rejects.toThrow('data_application_binding_required');
+      await expect(f.resolve()).rejects.toThrow('data_plugin_binding_required');
     } finally {
       await f.close();
     }
@@ -1355,7 +1356,7 @@ async function historySelection(
     sessionId: f.scope.sessionId,
     operationId: sourceRun.id,
     installationId: f.application.installationId,
-    releaseDigest: f.application.artifactDigest
+    releaseDigest: f.application.packageDigest
   };
   const receipt = {
     ...nativeToolEvidence({

@@ -137,17 +137,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 }
-/* Keep an application's permission controls beside their labels in the settings column. */
-@container capability-page (min-width: 560px) {
-  .capability-settings .capability-permissions--application .cap-row:has(.cap-permission-mode) {
-    grid-template-columns: minmax(0, 1fr) calc(var(--keeco-space-12) * 3);
-  }
-  .capability-settings .capability-permissions--application .cap-permission-mode {
-    grid-column: 2;
-    grid-row: 1 / 3;
-  }
-}
-
 .application-action-status {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);

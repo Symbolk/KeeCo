@@ -1312,7 +1312,7 @@ describe('CollaborationRunMessages', () => {
         activityId: 'office-read',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_inspect',
         startedAt: '2026-08-28T00:00:01Z',
         output: { documentId: 'doc-1', result: { title: '季度报告' } }
@@ -1682,7 +1682,7 @@ describe('CollaborationRunMessages', () => {
                   activityId: 'inspect-failed',
                   kind: 'tool',
                   status: 'failed',
-                  subject: 'KeeCo Office',
+                  subject: 'KeeCo-Office',
                   operation: 'office_inspect',
                   title: '查看文档',
                   startedAt: '2026-08-28T00:00:01Z',
@@ -1692,7 +1692,7 @@ describe('CollaborationRunMessages', () => {
                   activityId: 'inspect-ok',
                   kind: 'tool',
                   status: 'succeeded',
-                  subject: 'KeeCo Office',
+                  subject: 'KeeCo-Office',
                   operation: 'office_inspect',
                   title: '查看文档',
                   startedAt: '2026-08-28T00:00:02Z',
@@ -1707,7 +1707,7 @@ describe('CollaborationRunMessages', () => {
                   activityId: 'propose-ok',
                   kind: 'tool',
                   status: 'succeeded',
-                  subject: 'KeeCo Office',
+                  subject: 'KeeCo-Office',
                   operation: 'office_propose',
                   title: '提出修改',
                   startedAt: '2026-08-28T00:00:03Z',
@@ -1724,7 +1724,7 @@ describe('CollaborationRunMessages', () => {
     const message = document.getElementById(collaborationStepAnchor(value.runId, 'search'))!;
     expect(message).toBeTruthy();
     // A settled execution-only author does not leave an empty message shell.
-    expect(screen.getByText('KeeCo Office')).toBeTruthy();
+    expect(screen.getByText('KeeCo-Office')).toBeTruthy();
     expect(screen.getAllByText('查看文档')).toHaveLength(2);
     expect(screen.getByText('提出修改')).toBeTruthy();
     expect(screen.queryByText(/Inspect the latest resource/u)).toBeNull();
@@ -1749,7 +1749,7 @@ describe('CollaborationRunMessages', () => {
                   activityId: 'inspect',
                   kind: 'tool',
                   status: 'succeeded',
-                  subject: 'KeeCo Office',
+                  subject: 'KeeCo-Office',
                   operation: 'office_inspect',
                   title: '查看文档',
                   startedAt: '2026-08-28T00:00:01Z'
@@ -2099,7 +2099,7 @@ describe('CollaborationRunMessages', () => {
         activityId: 'office-open',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_open',
         output: {
           detailsOmitted: true,
@@ -2119,9 +2119,9 @@ describe('CollaborationRunMessages', () => {
       within(message).getByText('打开', { selector: '.collaboration-call-verb' })
     ).toBeTruthy();
     expect(within(message).queryByText('office_open')).toBeNull();
-    expect(within(message).getByText('KeeCo Office')).toBeTruthy();
+    expect(within(message).getByText('KeeCo-Office')).toBeTruthy();
     expect(message.querySelector('.agent-home-agent-reply')?.textContent ?? '').not.toContain(
-      'KeeCo Office'
+      'KeeCo-Office'
     );
     expect(message.textContent).not.toContain('任务尚未完成');
     expect(message.textContent).not.toMatch(/documentId|digest|private-digest|version/u);

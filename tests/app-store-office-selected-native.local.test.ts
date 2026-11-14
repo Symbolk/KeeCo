@@ -28,6 +28,7 @@ import {
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { verifySessionDocumentReferences } from '../packages/execution-plane/src/session-document-context.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 
 // Original local host tools, approval, cropper, receipts and maintenance consumer.
 // Trusted admission/dispatch are driven explicitly, without a model or HTTP preflight.
@@ -150,15 +151,7 @@ it.each([
       expect(authorities.size).toBe(1);
       const native = [...natives][0]!;
       const permissions = [...authorities][0]!;
-      await expect
-        .poll(
-          async () =>
-            !!(await host!.runtime.context.appStore.applications.admitted(
-              { kind: 'local-owner', id: (await host!.owners.current())!.ownerId },
-              'keeco.documents'
-            ))
-        )
-        .toBe(true);
+      const documentComponent = await hostPluginBinding(host, 'documents');
       const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
       const owner = boot.owner;
       const headers = {
@@ -166,23 +159,15 @@ it.each([
         origin: 'http://127.0.0.1',
         cookie: `isolated_office_selected_native=${boot.token}`
       };
-      const catalog = await host.app.inject({
-        url: '/api/v1/applications',
-        headers
-      });
-      expect(catalog.statusCode).toBe(200);
       const grant = async (
         enabled: boolean,
         capability: 'documents.read' | 'files.read' = 'documents.read'
       ) => {
-        const row = catalog
-          .json()
-          .find(
-            (entry: { app: { key: string } }) =>
-              entry.app.key === (capability === 'files.read' ? 'keeco.files' : 'keeco.documents')
-          );
-        expect(row).toBeTruthy();
-        const endpoint = `/api/v1/applications/${row.app.id}/permissions`;
+        const binding = await hostPluginBinding(
+          host!,
+          capability === 'files.read' ? 'files' : 'documents'
+        );
+        const endpoint = `/api/v1/plugins/installations/${binding.installationId}/permissions`;
         const response = await host!.app.inject({ url: endpoint, headers });
         expect(response.statusCode, response.body).toBe(200);
         const setting = response
@@ -239,6 +224,7 @@ it.each([
             capability,
             capabilityVersion: '1.0.0',
             plugin: null,
+            ...(capability === 'session.office' ? { component: documentComponent } : {}),
             operations: []
           })),
           targetRequirements: {

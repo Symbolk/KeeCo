@@ -50,7 +50,10 @@ it('sends workflow MCP arguments through the installed executor and keeps revoca
     };
     const principal = { ...actor, workspaceId: newEntityId(), source: 'http-session' as const };
     const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
-    const standardStore = await SqliteStandardPluginStore.open(db);
+    const standardStore = await SqliteStandardPluginStore.open(db, async (tenantId) => ({
+      kind: 'enterprise',
+      id: tenantId
+    }));
     const owners: ConstructorParameters<typeof StandardPluginService>[1]['owners'] = {};
     const service = new StandardPluginService(standardStore, {
       artifacts,

@@ -341,13 +341,25 @@ export class ReflectService {
         if (this.ctx.fiber.state === FiberState.ACTIVE) {
           this.notify([name]);
         }
+        let dependents: Fiber[] | undefined;
         return async () => {
-          delete this.store[key];
-          this.ctx.fiber._provided.delete(impl);
-          const fibers = this.notify([name]);
-          await Promise.allSettled(fibers.map((fiber) => fiber.await()));
+          const retry = !!dependents;
+          if (!dependents) {
+            // A failed withdrawal remains retryable, but must never withdraw
+            // a replacement implementation or lose its original dependents.
+            if (this.store[key] === impl) delete this.store[key];
+            this.ctx.fiber._provided.delete(impl);
+            dependents = this.notify([name]);
+          }
+          const results = await Promise.allSettled(
+            dependents.map((fiber) => fiber._awaitCleanup(retry))
+          );
+          const errors = results.flatMap((result) =>
+            result.status === 'rejected' ? [result.reason] : []
+          );
+          if (errors.length) throw new AggregateError(errors, `Service ${name} cleanup failed`);
           // ensure self access before dependencies cleanup
-          delete this.ctx.fiber.store![name];
+          if (this.ctx.fiber.store?.[name] === impl) delete this.ctx.fiber.store[name];
         };
       },
       `ctx.provide(${JSON.stringify(name)})`

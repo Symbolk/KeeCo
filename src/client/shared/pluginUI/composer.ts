@@ -23,6 +23,10 @@ export interface SessionComposerContribution {
 }
 
 export interface AgentInputComposerModelSource {
+  catalogProviderId?: string;
+  modelTypes?: readonly string[];
+  modelFeatures?: readonly string[];
+  contextLength?: number | null;
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
   enterpriseProvided?: boolean;
   personalDirect?: boolean;

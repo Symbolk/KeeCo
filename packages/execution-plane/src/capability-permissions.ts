@@ -1,4 +1,8 @@
-import { webApplicationCall, webApplicationMode } from './web-application-call.js';
+import {
+  isWebApplicationTool,
+  webApplicationCall,
+  webApplicationMode
+} from './web-application-call.js';
 import { AccountParticipationService } from '@keeco/identity';
 import type { IdentityAuthentication } from '@keeco/identity';
 import {
@@ -47,6 +51,7 @@ export class CapabilityPermissions extends Core {
         participation: (pool) => new AccountParticipationService(pool),
         runs: (pool) => new PgRunStore(pool),
         webApplicationCall,
+        isWebApplicationTool,
         webApplicationMode,
         policyBasis: currentEnterpriseCapabilityPolicyBasis
       },

@@ -1,4 +1,4 @@
-import { installationPredicates } from './helpers/local-application-permissions.js';
+import { hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -80,6 +80,7 @@ it.each(['organizer', 'research'])(
         localOwnerAuthentication: proof.facts.localOwnerAuthentication
       };
       const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host, 'meeting');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -90,6 +91,7 @@ it.each(['organizer', 'research'])(
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          component,
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -249,13 +251,8 @@ it.each(['organizer', 'research'])(
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
-      const appActor = { kind: 'local-owner' as const, id: owner.ownerId };
-      // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.management.browse(appActor, { category: 'builtin-app' });
-      const row = catalog.find((row) => row.item.name === '会议')!;
-      await expect.poll(async () => !!(await apps.meetingHost!.admitted())).toBe(true);
-      const policyKey = `application:${row.item.id}`;
+      const pluginScope = hostPluginScope(host, 'meeting', '本机会议记录');
+      const policyKey = `application:${component.installationId}`;
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -263,22 +260,10 @@ it.each(['organizer', 'research'])(
       const declarations = await SqliteApplicationPermissionDeclarations.open(
         db,
         store,
-        async (_run, capability) => {
-          const current = await apps.meetingHost!.admitted(capability);
-          return current
-            ? {
-                ownerId: owner.ownerId,
-                installationId: current.installation.id,
-                revisionId: current.revision.id,
-                versionId: current.plan.versionId,
-                controlRevision: current.installation.controlRevision,
-                destination: '本机会议记录'
-              }
-            : null;
-        },
-        { ownerId: owner.ownerId, itemId: row.item.id, domain: 'meeting' }
+        (_run, operation, retained) => pluginScope.current(owner.ownerId, operation, retained),
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'meeting' }
       );
-      declarations.bindInstallationPredicates(installationPredicates(apps.installations));
+      declarations.bindInstallationPredicates(pluginScope.predicates);
       const args = lane === 'organizer' ? { expectedRevision: 0, through: 1, digest } : {};
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),

@@ -84,6 +84,7 @@ import { useSpeechServices } from '@keeco/shared/pluginUI/speech';
 import { type AsrPreferenceMode } from '@keeco/shared/api/types/asrStream';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
+import { composerModelCapabilities } from '../../shared/composerModelCapabilities';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { AgentComposer, AgentComposerInput, AgentComposerToolbar } from './AgentComposer';
@@ -242,6 +243,7 @@ interface AgentInputComposerModelOption {
   providerKey?: string;
   logoCandidates: string[];
   searchText: string;
+  capabilities?: string;
   system?: boolean;
 }
 
@@ -319,7 +321,7 @@ export interface AgentInputComposerExecution {
   stop?: AgentInputComposerExecutionAction;
 }
 
-export interface AgentInputComposerApplicationOption {
+export interface AgentInputComposerPluginOption {
   id: string;
   name: string;
   mentionName?: string;
@@ -330,7 +332,7 @@ export interface AgentInputComposerApplicationOption {
   onSelect(): void;
 }
 
-export type AgentInputComposerApplicationControl = {
+export type AgentInputComposerPluginControl = {
   count: number;
   accessibleLabel?: string;
   label?: string;
@@ -341,8 +343,8 @@ export type AgentInputComposerApplicationControl = {
   summary?: ReactNode;
   mentions?: readonly { id: string; name: string; onRemove(): void }[];
   palette?: {
-    applications: readonly AgentInputComposerApplicationOption[];
-    operations: readonly AgentInputComposerApplicationOption[];
+    plugins: readonly AgentInputComposerPluginOption[];
+    operations: readonly AgentInputComposerPluginOption[];
     loading: boolean;
     error?: string;
     onBrowse(visible: boolean): void;
@@ -458,7 +460,7 @@ export interface AgentInputComposerProps {
   extensionActions?: readonly AgentInputComposerExtensionAction[];
   capabilities?: readonly AgentInputComposerCapabilityGroup[];
   onCommandSelect?: (command: AgentInputComposerCommand) => void | Promise<void>;
-  applicationControl?: AgentInputComposerApplicationControl;
+  pluginControl?: AgentInputComposerPluginControl;
   leadingChrome?: ReactNode;
   /** Context staged with this message, rendered inside the input surface. */
   inputContext?: ReactNode;
@@ -562,7 +564,7 @@ export function AgentInputComposer({
   contextControls,
   attachments = [],
   className,
-  applicationControl,
+  pluginControl,
   leadingChrome,
   inputContext,
   headerActions,
@@ -671,7 +673,7 @@ export function AgentInputComposer({
   const [fileDropActive, setFileDropActive] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [permissionOpen, setPermissionOpen] = useState(false);
-  const [applicationMenuOpen, setApplicationMenuOpen] = useState(false);
+  const [pluginMenuOpen, setPluginMenuOpen] = useState(false);
   const [fullAccessConfirmOpen, setFullAccessConfirmOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const catalog = useComposerCommandCatalog();
@@ -749,7 +751,7 @@ export function AgentInputComposer({
     const closeMenus = () => {
       setPlusMenuOpen(false);
       setModelMenuOpen(false);
-      setApplicationMenuOpen(false);
+      setPluginMenuOpen(false);
       setPermissionOpen(false);
       setVoiceMenuOpen(false);
       setMobileEditing(false);
@@ -1006,6 +1008,7 @@ export function AgentInputComposer({
           model.baseUrl
         ].filter((candidate): candidate is string => Boolean(candidate));
         const label = model.displayName || model.modelId;
+        const capabilities = composerModelCapabilities(model).join(' · ');
         return {
           value: model.modelCatalogId || model.modelId,
           label,
@@ -1016,7 +1019,8 @@ export function AgentInputComposer({
           enterpriseProvided: model.enterpriseProvided,
           modelOrigin: model.modelOrigin,
           logoCandidates,
-          searchText: [label, model.modelId, model.upstreamModelId, providerName]
+          capabilities,
+          searchText: [label, model.modelId, model.upstreamModelId, providerName, capabilities]
             .filter(Boolean)
             .join(' ')
             .toLocaleLowerCase()
@@ -1090,6 +1094,9 @@ export function AgentInputComposer({
   const selectedModelSource = models.find(
     (model) => (model.modelCatalogId || model.modelId) === effectiveModelId
   );
+  const selectedModelCapabilities = modelOptions.find(
+    (option) => option.value === effectiveModelId
+  )?.capabilities;
   const parameterProfile = resolveModelParameterProfile(
     selectedModelSource?.protocolCapabilities,
     selectedModelSource?.nativeProtocols
@@ -1166,19 +1173,19 @@ export function AgentInputComposer({
       : detectedComposerTrigger;
   const composerPaletteKind = plusMenuOpen && enabled.extensions ? 'plus' : composerTrigger?.kind;
   const normalizedTriggerQuery = composerTrigger?.query.trim().toLocaleLowerCase() ?? '';
-  const applicationPalette = applicationControl?.palette;
-  const applicationPaletteRef = useRef(applicationPalette);
-  applicationPaletteRef.current = applicationPalette;
-  const browsingApplications = Boolean(composerPaletteKind && applicationPalette);
+  const pluginPalette = pluginControl?.palette;
+  const pluginPaletteRef = useRef(pluginPalette);
+  pluginPaletteRef.current = pluginPalette;
+  const browsingPlugins = Boolean(composerPaletteKind && pluginPalette);
   useEffect(() => {
-    const onBrowse = applicationPaletteRef.current?.onBrowse;
-    onBrowse?.(browsingApplications);
+    const onBrowse = pluginPaletteRef.current?.onBrowse;
+    onBrowse?.(browsingPlugins);
     return () => onBrowse?.(false);
-  }, [browsingApplications]);
-  const applicationOptions = (
+  }, [browsingPlugins]);
+  const pluginOptions = (
     composerPaletteKind === 'mention'
-      ? (applicationPalette?.applications ?? [])
-      : (applicationPalette?.operations ?? [])
+      ? (pluginPalette?.plugins ?? [])
+      : (pluginPalette?.operations ?? [])
   ).filter((option) =>
     matchesComposerQuery(normalizedTriggerQuery, option.name, option.description, option.searchText)
   );
@@ -1259,24 +1266,24 @@ export function AgentInputComposer({
       interfaceCopy('附件'),
       'file'
     );
-  const applicationCapability = capabilities.find(
-    (group) => group.id === applicationControl?.capabilityGroupId
+  const pluginCapability = capabilities.find(
+    (group) => group.id === pluginControl?.capabilityGroupId
   );
   const menuActions = [...extensionActions];
   if (
     !mobile &&
     actionLayout === 'single' &&
-    applicationControl &&
-    !applicationCapability &&
-    applicationControl.onOpen
+    pluginControl &&
+    !pluginCapability &&
+    pluginControl.onOpen
   ) {
     menuActions.push({
-      id: 'session-applications',
-      label: applicationControl.label ?? interfaceCopy('应用'),
-      description: interfaceCopy('已选择 {{v0}} 项', { v0: applicationControl.count }),
+      id: 'session-plugins',
+      label: pluginControl.label ?? interfaceCopy('插件'),
+      description: interfaceCopy('已选择 {{v0}} 项', { v0: pluginControl.count }),
       icon: Blocks,
-      disabled: inputDisabled || applicationControl.disabled,
-      onSelect: applicationControl.onOpen
+      disabled: inputDisabled || pluginControl.disabled,
+      onSelect: pluginControl.onOpen
     });
   }
   const visibleExtensionActions = menuActions.filter((action) =>
@@ -1346,13 +1353,13 @@ export function AgentInputComposer({
   const chromeCapabilities = selectedCapabilities.filter(({ group }) => group.id !== 'skill');
   const skillTokens = inlineSkills.map(({ item }) => composerSkillToken(item.name));
   const agentTokens = selectedParticipants.map((item) => composerAgentToken(item.name));
-  const applicationMentions = applicationControl?.mentions ?? [];
-  const applicationTokens = applicationMentions.map((item) => composerAgentToken(item.name));
-  const inlineTokens = [...skillTokens, ...agentTokens, ...applicationTokens];
+  const pluginMentions = pluginControl?.mentions ?? [];
+  const pluginTokens = pluginMentions.map((item) => composerAgentToken(item.name));
+  const inlineTokens = [...skillTokens, ...agentTokens, ...pluginTokens];
   const inlineSelectionKey = JSON.stringify([
     inlineSkills.map(({ item }) => [item.id, item.name]),
     selectedParticipants.map((item) => [item.kind, item.id, item.name]),
-    applicationMentions.map((item) => [item.id, item.name])
+    pluginMentions.map((item) => [item.id, item.name])
   ]);
   const pendingSkillInsertions = useRef(
     new Map<
@@ -1588,20 +1595,20 @@ export function AgentInputComposer({
       ...action,
       disabled: inputDisabled || action.disabled
     })),
-    ...(taskMode || applicationControl
+    ...(taskMode || pluginControl
       ? [
           {
-            id: 'applications',
-            label: interfaceCopy('应用'),
+            id: 'plugins',
+            label: interfaceCopy('插件'),
             icon: Blocks,
-            disabled: inputDisabled || !applicationControl || applicationControl.disabled,
-            reason: !applicationControl ? interfaceCopy('当前设备暂不支持') : undefined,
+            disabled: inputDisabled || !pluginControl || pluginControl.disabled,
+            reason: !pluginControl ? interfaceCopy('当前设备暂不支持') : undefined,
             onSelect: () => {
               dismissComposerTrigger();
-              if (applicationCapability) {
-                applicationCapability.onOpen?.();
-                setApplicationMenuOpen(true);
-              } else applicationControl?.onOpen?.();
+              if (pluginCapability) {
+                pluginCapability.onOpen?.();
+                setPluginMenuOpen(true);
+              } else pluginControl?.onOpen?.();
             }
           }
         ]
@@ -1839,7 +1846,7 @@ export function AgentInputComposer({
     );
     if (participants.length !== selectedParticipants.length)
       onSelectedParticipantsChange?.(participants);
-    for (const mention of applicationMentions) {
+    for (const mention of pluginMentions) {
       if (removed(composerAgentToken(mention.name))) mention.onRemove();
     }
   }
@@ -1982,7 +1989,7 @@ export function AgentInputComposer({
     enabled.permission ||
     enabled.model ||
     Boolean(
-      applicationControl ||
+      pluginControl ||
       usageMeter ||
       selectedCommand ||
       taskMode?.goal?.active ||
@@ -1999,7 +2006,7 @@ export function AgentInputComposer({
   function closeMobileMenus() {
     setPermissionOpen(false);
     setModelMenuOpen(false);
-    setApplicationMenuOpen(false);
+    setPluginMenuOpen(false);
     dismissComposerTrigger();
   }
 
@@ -2192,28 +2199,27 @@ export function AgentInputComposer({
   const composerSettingsControls = (
     <>
       {usageMeter}
-      {applicationControl &&
-      (actionLayout !== 'single' || applicationCapability || !enabled.extensions) ? (
+      {pluginControl && (actionLayout !== 'single' || pluginCapability || !enabled.extensions) ? (
         <Popover
-          open={Boolean(applicationCapability) && applicationMenuOpen}
+          open={Boolean(pluginCapability) && pluginMenuOpen}
           onOpenChange={(open) => {
-            setApplicationMenuOpen(open);
-            if (open) applicationCapability?.onOpen?.();
+            setPluginMenuOpen(open);
+            if (open) pluginCapability?.onOpen?.();
           }}
           trigger="click"
           placement="topLeft"
           arrow={false}
           content={
-            applicationCapability ? (
+            pluginCapability ? (
               <div
                 className="agent-home-application-picker"
                 role="listbox"
-                aria-label={interfaceCopy('本轮应用工具')}
+                aria-label={interfaceCopy('本轮插件工具')}
                 aria-multiselectable
               >
                 <ComposerCapabilityList
-                  group={applicationCapability}
-                  onPick={(item) => pickCapability(applicationCapability, item, false)}
+                  group={pluginCapability}
+                  onPick={(item) => pickCapability(pluginCapability, item, false)}
                 />
               </div>
             ) : null
@@ -2223,17 +2229,17 @@ export function AgentInputComposer({
             type="button"
             className="agent-home-circle-action agent-home-application-control"
             aria-label={
-              applicationControl.accessibleLabel ??
+              pluginControl.accessibleLabel ??
               interfaceCopy('{{v0}}，当前 {{v1}} 项', {
-                v0: applicationControl.label ?? interfaceCopy('应用'),
-                v1: applicationControl.count
+                v0: pluginControl.label ?? interfaceCopy('插件'),
+                v1: pluginControl.count
               })
             }
-            title={applicationControl.detail}
-            disabled={applicationControl.disabled}
-            onClick={applicationControl.onOpen}
-            aria-haspopup={applicationCapability ? 'listbox' : undefined}
-            aria-expanded={applicationCapability ? applicationMenuOpen : undefined}
+            title={pluginControl.detail}
+            disabled={pluginControl.disabled}
+            onClick={pluginControl.onOpen}
+            aria-haspopup={pluginCapability ? 'listbox' : undefined}
+            aria-expanded={pluginCapability ? pluginMenuOpen : undefined}
           >
             <Blocks size={16} aria-hidden />
           </button>
@@ -2282,6 +2288,14 @@ export function AgentInputComposer({
                     </span>
                     <ChevronRight size={16} aria-hidden />
                   </button>
+                  {selectedModelCapabilities && (
+                    <p
+                      className="agent-home-model-capabilities"
+                      aria-label={interfaceCopy('模型能力')}
+                    >
+                      {selectedModelCapabilities}
+                    </p>
+                  )}
                   {parameterControls.map((control) => {
                     const current = parameterValue(control);
                     const option = control.options?.find(
@@ -2515,7 +2529,8 @@ export function AgentInputComposer({
                                   })}
                                   aria-checked={modelId === option.value}
                                   disabled={Boolean(option.unavailableReason)}
-                                  title={option.unavailableReason}
+                                  aria-description={option.capabilities}
+                                  title={option.unavailableReason ?? option.capabilities}
                                   onClick={() => void selectModelOption(option)}
                                 >
                                   <ModelBrandMark
@@ -2529,6 +2544,9 @@ export function AgentInputComposer({
                                         (option.personalDirect
                                           ? interfaceCopy('个人供应商 · 直接使用')
                                           : option.providerName)}
+                                    </small>
+                                    <small className="agent-home-model-capability-summary">
+                                      {option.capabilities}
                                     </small>
                                   </span>
                                   <ModelOriginMark
@@ -2652,7 +2670,9 @@ export function AgentInputComposer({
             }
             disabled={modelReadOnly}
             aria-expanded={modelMenuOpen}
-            title={[selectedModel, primaryParameterSummary].filter(Boolean).join(' · ')}
+            title={[selectedModel, selectedModelCapabilities, primaryParameterSummary]
+              .filter(Boolean)
+              .join(' · ')}
           >
             {effectiveModelOrigin || effectiveModelEnterpriseProvided === true ? (
               <ModelOriginMark
@@ -3007,7 +3027,7 @@ export function AgentInputComposer({
               : unavailableCommand
                 ? {
                     key: 'command-unavailable',
-                    message: interfaceCopy('此指令已停用或暂不可用，请在应用管理中检查状态。')
+                    message: interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')
                   }
                 : unresolvedAgentMention
                   ? {
@@ -3050,7 +3070,7 @@ export function AgentInputComposer({
       plusMenuOpen ||
       permissionOpen ||
       modelMenuOpen ||
-      applicationMenuOpen ||
+      pluginMenuOpen ||
       fullAccessConfirmOpen
     );
 
@@ -3067,7 +3087,7 @@ export function AgentInputComposer({
           event.key === 'Escape' &&
           (permissionOpen ||
             modelMenuOpen ||
-            applicationMenuOpen ||
+            pluginMenuOpen ||
             (event.target instanceof Element && event.target.closest('.agent-home-mobile-options')))
         ) {
           event.preventDefault();
@@ -3104,7 +3124,7 @@ export function AgentInputComposer({
       onDragLeave={handleComposerDragLeave}
       onDrop={handleComposerDrop}
     >
-      {applicationControl?.panel}
+      {pluginControl?.panel}
       <Modal
         title={interfaceCopy('{{v0}} 状态', {
           v0: unavailableSelectedAgent?.name ?? interfaceCopy('智能体')
@@ -3297,7 +3317,7 @@ export function AgentInputComposer({
               inlineTags={inlineTokens}
               before={
                 <div className="agent-home-input-context">
-                  {applicationControl?.summary}
+                  {pluginControl?.summary}
                   {inputContext}
                   {visibleRuntimeMode ||
                   chromeCapabilities.length ||
@@ -3605,99 +3625,100 @@ export function AgentInputComposer({
                     composerPaletteKind === 'plus'
                       ? interfaceCopy('添加内容')
                       : composerPaletteKind === 'mention'
-                        ? interfaceCopy(applicationPalette ? '选择应用或智能体' : '选择智能体')
+                        ? interfaceCopy(pluginPalette ? '选择插件或智能体' : '选择智能体')
                         : interfaceCopy('选择快捷指令')
                   }
                 >
                   {composerPaletteKind === 'mention' ? (
                     <header>
                       <strong>
-                        {interfaceCopy(applicationPalette ? '@ 选择应用' : '@ 指定智能体')}
+                        {interfaceCopy(pluginPalette ? '@ 选择插件' : '@ 指定智能体')}
                       </strong>
                       <span>
                         {interfaceCopy(
-                          applicationPalette
+                          pluginPalette
                             ? '选好后继续输入需求，发送时使用'
                             : '将请求交给明确的执行者'
                         )}
                       </span>
                     </header>
                   ) : null}
-                  {applicationPalette && composerPaletteKind !== 'plus' && (
+                  {pluginPalette && composerPaletteKind !== 'plus' && (
                     <section
                       className="agent-home-palette-groups"
                       aria-label={interfaceCopy(
-                        composerPaletteKind === 'mention' ? '应用' : '应用操作'
+                        composerPaletteKind === 'mention' ? '插件' : '插件操作'
                       )}
                     >
                       <h3>
-                        {interfaceCopy(composerPaletteKind === 'mention' ? '应用' : '应用操作')}
+                        {interfaceCopy(composerPaletteKind === 'mention' ? '插件' : '插件操作')}
                       </h3>
-                      {applicationPalette.loading ? (
+                      {pluginPalette.loading ? (
                         <p className="agent-home-palette-empty" role="status">
-                          {interfaceCopy('正在读取应用…')}
+                          {interfaceCopy('正在读取插件…')}
                         </p>
-                      ) : applicationPalette.error ? (
+                      ) : pluginPalette.error ? (
                         <div role="alert">
-                          <p className="agent-home-palette-empty">{applicationPalette.error}</p>
+                          <p className="agent-home-palette-empty">{pluginPalette.error}</p>
                           <ComposerPaletteOption
                             icon={RotateCcw}
-                            name={interfaceCopy('重试读取应用')}
+                            name={interfaceCopy('重试读取插件')}
                             description=""
-                            onSelect={applicationPalette.onRetry}
+                            onSelect={pluginPalette.onRetry}
                           />
                         </div>
-                      ) : applicationOptions.length ? (
+                      ) : pluginOptions.length ? (
                         <div className="agent-home-palette-options">
-                          {(normalizedTriggerQuery
-                            ? applicationOptions
-                            : applicationOptions.slice(0, 6)
-                          ).map((option) => (
-                            <ComposerPaletteOption
-                              key={option.id}
-                              icon={AppWindow}
-                              name={option.name}
-                              description={option.description}
-                              selected={option.selected}
-                              checkable
-                              disabled={
-                                inputDisabled || applicationControl?.disabled || option.disabled
-                              }
-                              onSelect={() => {
-                                const token = composerAgentToken(option.mentionName ?? option.name);
-                                const inline = Boolean(applicationControl?.mentions);
-                                const exists = composerTokenIndex(value, token) >= 0;
-                                if (inline && !exists) {
-                                  pendingSkillInsertions.current.set(token, {
-                                    value,
-                                    caret: caretRef.current || value.length,
-                                    trigger: composerTrigger
-                                  });
+                          {(normalizedTriggerQuery ? pluginOptions : pluginOptions.slice(0, 6)).map(
+                            (option) => (
+                              <ComposerPaletteOption
+                                key={option.id}
+                                icon={AppWindow}
+                                name={option.name}
+                                description={option.description}
+                                selected={option.selected}
+                                checkable
+                                disabled={
+                                  inputDisabled || pluginControl?.disabled || option.disabled
                                 }
-                                option.onSelect();
-                                if (!inline || exists) dismissComposerTrigger();
-                              }}
-                            />
-                          ))}
+                                onSelect={() => {
+                                  const token = composerAgentToken(
+                                    option.mentionName ?? option.name
+                                  );
+                                  const inline = Boolean(pluginControl?.mentions);
+                                  const exists = composerTokenIndex(value, token) >= 0;
+                                  if (inline && !exists) {
+                                    pendingSkillInsertions.current.set(token, {
+                                      value,
+                                      caret: caretRef.current || value.length,
+                                      trigger: composerTrigger
+                                    });
+                                  }
+                                  option.onSelect();
+                                  if (!inline || exists) dismissComposerTrigger();
+                                }}
+                              />
+                            )
+                          )}
                         </div>
                       ) : (
                         <p className="agent-home-palette-empty">
                           {interfaceCopy(
                             normalizedTriggerQuery
-                              ? '没有匹配的应用功能'
-                              : '暂无可用应用，请在应用商店安装并连接。'
+                              ? '没有匹配的插件功能'
+                              : '暂无可用插件，请在插件目录安装并连接。'
                           )}
                         </p>
                       )}
-                      {applicationControl.onOpen && (
+                      {pluginControl.onOpen && (
                         <Button
                           type="text"
                           onClick={() => {
                             dismissComposerTrigger();
-                            applicationControl.onOpen?.();
+                            pluginControl.onOpen?.();
                           }}
                         >
-                          {interfaceCopy('管理本轮应用')}
+                          {interfaceCopy('管理本轮插件')}
                         </Button>
                       )}
                     </section>
@@ -3718,7 +3739,7 @@ export function AgentInputComposer({
                           />
                         ))}
                       </div>
-                    ) : !applicationPalette ? (
+                    ) : !pluginPalette ? (
                       <p className="agent-home-palette-empty">
                         {interfaceCopy('没有匹配的智能体')}
                       </p>
@@ -3790,7 +3811,7 @@ export function AgentInputComposer({
                         </section>
                       ) : null}
                       {enabled.agents &&
-                      (!applicationPalette ||
+                      (!pluginPalette ||
                         !normalizedTriggerQuery ||
                         mentionSuggestions.length > 0) ? (
                         <section aria-label={interfaceCopy('智能体')}>
@@ -3894,7 +3915,7 @@ export function AgentInputComposer({
             ) : null}
             {actionLayout !== 'single' && unavailableCommand && (
               <div className="agent-home-model-error" role="status">
-                {interfaceCopy('此指令已停用或暂不可用，请在应用管理中检查状态。')}
+                {interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')}
               </div>
             )}
             {loadingAgentMention ? (
@@ -4113,7 +4134,7 @@ export function AgentInputComposer({
           ) : voiceUnsupportedReason === 'desktop' ? (
             <p>
               {interfaceCopy(
-                '桌面应用不支持浏览器语音识别，请在设置的「语音输入」中选择流式识别并配置语音服务。'
+                '桌面插件不支持浏览器语音识别，请在设置的「语音输入」中选择流式识别并配置语音服务。'
               )}
             </p>
           ) : voiceUnsupportedReason === 'insecure' ? (
@@ -4170,7 +4191,7 @@ export function AgentInputComposer({
               ) : desktopHost || hasMobileNativeCarrier() ? (
                 <>
                   <li>
-                    {interfaceCopy('在系统设置的隐私权限中允许 KeeCo 使用麦克风，修改后重启应用')}
+                    {interfaceCopy('在系统设置的隐私权限中允许 KeeCo 使用麦克风，修改后重启插件')}
                   </li>
                   <li>{interfaceCopy('检查语音输入设置中的服务配置及网络连接')}</li>
                 </>

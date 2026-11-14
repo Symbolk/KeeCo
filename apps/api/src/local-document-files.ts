@@ -4,11 +4,9 @@ import type { SqliteDocumentStore, DocumentAttachments } from '@keeco/document';
 import type { Context } from '@keeco/cordis';
 import type { Composition } from '@keeco/plugins';
 import type { InstructionSkillArtifacts, SkillService } from '@keeco/skills';
-import type { RuntimePluginControls } from '@keeco/plugins/composition';
 import {
   createDocumentOfficePlugin,
   officeProjection,
-  officeManagement,
   officeAttachmentsFromDocumentHost,
   firstPartyOfficeAuthorizer,
   OFFICE_DEPLOYMENT_INSTALLATION,
@@ -49,8 +47,6 @@ export async function mountLocalDocumentFiles(input: {
   skills?: SkillService;
   skillArtifacts?: InstructionSkillArtifacts;
   reviewPublication?: import('@keeco/plugins/builtin/office').OfficeServiceOptions['reviewPublication'];
-  /** When set, plugin management can stop and start this Office fiber. Template rows stay in the catalog. */
-  controls?: RuntimePluginControls;
   documentsAuthority: {
     input: import('@keeco/document').DocumentConsumerGuard;
     guard: NonNullable<
@@ -106,14 +102,14 @@ export async function mountLocalDocumentFiles(input: {
     'documents',
     input.documentsAuthority.evaluator
   );
-  const officeFiber = await input.composition.mount({
-    id: 'keeco-office',
-    name: '@keeco/plugins/builtin/office',
-    projection: input.controls
-      ? { ...officeProjection, management: officeManagement }
-      : officeProjection,
-    plugin: input.controls ? input.controls.wrap('keeco.office', officePlugin) : officePlugin
-  });
+  await input.composition.mountAll([
+    {
+      id: 'keeco-office',
+      name: '@keeco/plugins/builtin/office',
+      projection: officeProjection,
+      plugin: officePlugin
+    }
+  ]);
   registerPluginToolRoutes(app, {
     invoker: createOfficePluginToolInvoker({
       invokeWithContext: (actor, operation, body, key) =>
@@ -150,10 +146,12 @@ export async function mountLocalDocumentFiles(input: {
     input.fileCanManage,
     input.documentsAuthority.input
   );
-  const filesFiber = await input.composition.mount({
-    name: '@keeco/plugins/builtin/files',
-    plugin: createPersonalFilesPlugin(files, input.fileAuthority.evaluator)
-  });
+  await input.composition.mountAll([
+    {
+      name: '@keeco/plugins/builtin/files',
+      plugin: createPersonalFilesPlugin(files, input.fileAuthority.evaluator, 'host')
+    }
+  ]);
   const fileInvocation = (request: import('fastify').FastifyRequest) => {
     const principal = (request as { keecoPrincipal?: import('@keeco/contracts').Principal | null })
       .keecoPrincipal;
@@ -254,8 +252,9 @@ export async function mountLocalDocumentFiles(input: {
     withCachedFileText,
     understandAttachment,
     close: async () => {
-      await filesFiber.dispose();
-      await officeFiber.dispose();
+      await input.composition.setEnabled('keeco-personal-files', false);
+      await input.composition.setEnabled('keeco-office', false);
+      files.dispose();
       releaseDocumentsEvaluator();
     }
   };

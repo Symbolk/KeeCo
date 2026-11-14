@@ -1,4 +1,4 @@
-import { appSessionSelectionSchema } from '@keeco/contracts';
+import { modelDispatchDigest } from '@keeco/agent-protocol';
 import {
   assetLocalization,
   sameLocalOwnerExecutionAuthority,
@@ -34,7 +34,6 @@ import type {
   BoundModel,
   BoundPlugin,
   BoundSkill,
-  BoundApplicationInstruction,
   BoundTool,
   BoundWorkflowTask,
   ServiceScopeCeiling,
@@ -334,6 +333,7 @@ export class ModelAuthorityError extends Error {
 
 /** The non-secret semantics of one authorized model resolution. */
 export interface ResolvedModelView {
+  readonly routing?: NonNullable<BoundModel['routing']>;
   readonly modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   readonly enterpriseProvided?: boolean;
   readonly protocolCapabilities?: unknown;
@@ -360,7 +360,8 @@ export interface ModelAuthority {
     },
     identifier: string,
     /** When sealed, select this exact catalog row; never retry by name. */
-    catalogId?: string | null
+    catalogId?: string | null,
+    ingressProtocol?: string
   ): Promise<ResolvedModelView>;
   /** The principal's default model identifier, or null when none resolves. */
   defaultIdentifier(principal: {
@@ -378,6 +379,7 @@ export interface ModelAuthority {
  */
 export interface SkillRevisionView extends AssetLocalization {
   readonly sourceTrust?: 'hub' | 'external';
+  readonly standardPlugin?: true;
   /** Immutable domain provenance. External imports require the matching store
    * installation at selection AND every later byte/dispatch consumption. */
   readonly storePublication?: {
@@ -419,7 +421,16 @@ export interface SkillInstructionView {
   readonly text: string;
 }
 
+type SkillInstallation = Pick<
+  import('@keeco/contracts').PluginComponentBinding,
+  'installationId' | 'controlVersion' | 'packageDigest'
+>;
+
 export interface SkillAuthority {
+  assertStandardRevision?(
+    principal: ExecutionPrincipal,
+    revisionId: string
+  ): Promise<SkillInstallation>;
   resolveInstallation?(
     principal: ExecutionPrincipal,
     installationId: string,
@@ -514,48 +525,6 @@ export interface PluginAuthority {
 }
 
 export interface ExecutionBindingAuthorityDeps {
-  /** Canonical application owner; selection, current grants and commit guards
-   * are resolved against the same prepared installation. */
-  readonly applications?: {
-    /** Host verifies explicitly selected MCP tools share the pinned instruction's installation. */
-    canComposeInstructions?(
-      principal: ExecutionPrincipal,
-      instructions: readonly BoundApplicationInstruction[],
-      tools: readonly BoundTool[]
-    ): Promise<boolean>;
-    resolveInstructions?(
-      principal: ExecutionPrincipal,
-      selections: readonly import('@keeco/contracts').AppSessionSelection[]
-    ): Promise<readonly BoundApplicationInstruction[]>;
-    revalidateInstruction?(
-      principal: ExecutionPrincipal,
-      pin: BoundApplicationInstruction
-    ): Promise<void>;
-    readReference?(
-      principal: ExecutionPrincipal,
-      pin: BoundApplicationInstruction,
-      path: string
-    ): Promise<{ path: string; text: string; contentDigest: string; manifestDigest: string }>;
-    readInstruction?(
-      principal: ExecutionPrincipal,
-      pin: BoundApplicationInstruction
-    ): Promise<{ revisionId: string; text: string; sourceTrust: 'external' }>;
-    withInstructionCommitGuard?<T>(
-      principal: ExecutionPrincipal,
-      pins: readonly BoundApplicationInstruction[],
-      task: () => Promise<T>
-    ): Promise<T>;
-    resolve(
-      principal: ExecutionPrincipal,
-      selections: readonly import('@keeco/contracts').AppSessionSelection[]
-    ): Promise<readonly BoundTool[]>;
-    revalidate(principal: ExecutionPrincipal, tool: BoundTool): Promise<void>;
-    withCommitGuard<T>(
-      principal: ExecutionPrincipal,
-      tools: readonly BoundTool[],
-      task: () => Promise<T>
-    ): Promise<T>;
-  };
   /** Adapter over the original installation/resource owners. It adds references
    * to this binding, never a parallel execution or permission authority. */
   readonly applicationSources?: {
@@ -569,6 +538,16 @@ export interface ExecutionBindingAuthorityDeps {
       tools: readonly BoundTool[],
       task: () => Promise<T>,
       options?: { newAdmission: boolean }
+    ): Promise<T>;
+  };
+  /** Installation owners seal and consume the original contribution; this authority owns no plugin resources. */
+  readonly components?: {
+    resolve(principal: ExecutionPrincipal, tool: BoundTool): Promise<BoundTool['component'] | null>;
+    revalidate(principal: ExecutionPrincipal, tool: BoundTool): Promise<void>;
+    withCommitGuard<T>(
+      principal: ExecutionPrincipal,
+      tools: readonly BoundTool[],
+      task: () => Promise<T>
     ): Promise<T>;
   };
   /** Only the trusted local composition opts into model-free external delegation. */
@@ -686,7 +665,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
 
   async resolveForSubmission(input: {
     readonly includeConnectionTools?: boolean;
-    readonly applications?: readonly import('@keeco/contracts').AppSessionSelection[];
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
     readonly skills?: readonly {
@@ -741,26 +719,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (inheritance) return inheritance;
       if (selected && !matchesModelSelection(existing.model, selected))
         return refuse('model_route_drift', 'a continuation cannot change its accepted model');
-      try {
-        for (const value of input.applications ?? []) {
-          const selection = appSessionSelectionSchema.parse(value);
-          for (const id of selection.capabilityIds)
-            if (
-              ![...existing.tools, ...(existing.applicationInstructions ?? [])].some(
-                (tool) =>
-                  tool.application?.installationId === selection.installationId &&
-                  tool.application.revisionId === selection.revisionId &&
-                  tool.application.capabilityId === id
-              )
-            )
-              return refuse(
-                'unknown_capability',
-                'A continuation cannot change its sealed application capabilities'
-              );
-        }
-      } catch {
-        return refuse('unknown_capability', 'Invalid application selection');
-      }
       for (const selection of input.skills ?? []) {
         const pinned = existing.skills.find((skill) => skill.skillId === selection.skillId);
         if (
@@ -886,7 +844,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         const skills = await this.releaseSkills(
           view.spec.dependencyRequirements.filter((d) => d.kind === 'skill'),
           view.configuration,
-          scope.tenantId
+          principal
         );
         if (!skills.ok) return skills;
         // T2: debug plugin bindings seal through the SAME release tool path —
@@ -953,22 +911,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           ]
         );
         if (!sessionTools.ok) return sessionTools;
-        const applicationTools = await this.sessionApplicationFacts(
-          principal,
-          input.applications ?? [],
-          sessionTools.tools,
-          view.graph!.runtimeRequirements
-        );
-        if (!applicationTools.ok) return applicationTools;
-        const boundTools = await this.bindApplicationSources(principal, applicationTools.tools);
-        if (
-          boundTools.some((tool) => tool.application) &&
-          (await this.hasExternalSkills(principal.tenantId, skills.skills))
-        )
-          return refuse(
-            'unknown_capability',
-            'External Skill content cannot acquire application execution capabilities'
-          );
+        let boundTools = await this.bindApplicationSources(principal, sessionTools.tools);
+        boundTools = await this.restrictSkillTools(principal, skills.skills, boundTools);
         if (
           view.spec.authoringExecution?.tools.some(
             (id) => !boundTools.some((tool) => tool.capability === id)
@@ -984,9 +928,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             model: null,
             graph: graph.graph,
             tools: boundTools,
-            ...(applicationTools.instructions.length
-              ? { applicationInstructions: applicationTools.instructions }
-              : {}),
             ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
             skills: skills.skills,
             budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
@@ -1102,30 +1043,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       sealedTools
     );
     if (!sessionTools.ok) return sessionTools;
-    const applicationTools = await this.sessionApplicationFacts(
-      principal,
-      input.applications ?? [],
-      sessionTools.tools,
-      targetRequirements
-    );
-    if (!applicationTools.ok) return applicationTools;
-    sealedTools = applicationTools.tools;
     try {
-      sealedTools = await this.bindApplicationSources(principal, sealedTools);
+      sealedTools = await this.bindApplicationSources(principal, sessionTools.tools);
     } catch {
       return refuse('missing_service', 'Application source admission failed');
     }
     if (requiredAuthoringTools.some((id) => !sealedTools.some((tool) => tool.capability === id)))
       return refuse('plugin_operation_revoked', 'Required authoring tool unavailable');
 
-    if (await this.hasExternalSkills(principal.tenantId, releaseSkills)) {
-      if (sealedTools.some((tool) => tool.application))
-        return refuse(
-          'unknown_capability',
-          'External Skill content cannot acquire application execution capabilities'
-        );
-      sealedTools = this.externalSkillTools(sealedTools);
-    }
+    if (releaseSkills.length)
+      sealedTools = await this.restrictSkillTools(principal, releaseSkills, sealedTools);
 
     if (graphRelease) {
       if (
@@ -1148,9 +1075,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             model: null,
             graph: graph.graph,
             tools: sealedTools,
-            ...(applicationTools.instructions.length
-              ? { applicationInstructions: applicationTools.instructions }
-              : {}),
+
             ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
             skills: releaseSkills,
             budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
@@ -1165,7 +1090,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
 
     if (
       this.deps.directExternalDelegation &&
-      !applicationTools.instructions.length &&
       !agent &&
       !input.agentDebug &&
       !selected &&
@@ -1186,9 +1110,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           agent: null,
           model: null,
           tools: sealedTools,
-          ...(applicationTools.instructions.length
-            ? { applicationInstructions: applicationTools.instructions }
-            : {}),
+
           skills: [],
           ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
           budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
@@ -1210,7 +1132,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       releaseModel?.modelId ?? selected?.identifier ?? null,
       releaseModel?.modelCatalogId ?? selected?.expected?.modelCatalogId,
       selected?.parameters ?? requestedParameters,
-      selected?.parameterProfileRevision ?? submission.modelParameterProfileRevision
+      selected?.parameterProfileRevision ?? submission.modelParameterProfileRevision,
+      releaseModel?.routing?.protocol ?? releaseModel?.routeProtocol
     );
     if (!model.ok) return model;
     if (
@@ -1235,12 +1158,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       return refuse('model_route_drift', 'model no longer matches the reviewed selection');
     if (
       releaseModel &&
-      model.model?.semanticDigest !==
-        modelSemanticDigest({ ...releaseModel, identifier: releaseModel.modelId })
+      modelDispatchDigest(model.model) !==
+        modelDispatchDigest({ ...releaseModel, identifier: releaseModel.modelId })
     ) {
       return refuse(
         'model_route_drift',
-        'model route/provider semantics no longer match the published configuration; publish a new revision instead of rerouting'
+        'model identity no longer matches the published configuration'
       );
     }
 
@@ -1255,22 +1178,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         if (!selected.ok) return selected;
         sealedSkills = selected.skills;
       }
-      if (await this.hasExternalSkills(principal.tenantId, sealedSkills)) {
-        if (sealedTools.some((tool) => tool.application))
-          return refuse(
-            'unknown_capability',
-            'External Skill content cannot acquire application execution capabilities'
-          );
-        sealedTools = this.externalSkillTools(sealedTools);
-      }
+      if (sealedSkills !== releaseSkills)
+        sealedTools = await this.restrictSkillTools(principal, sealedSkills, sealedTools);
       const binding = buildExecutionBinding({
         principal,
         agent: boundAgent,
         model: model.model,
         tools: sealedTools,
-        ...(applicationTools.instructions.length
-          ? { applicationInstructions: applicationTools.instructions }
-          : {}),
+
         ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
         skills: sealedSkills,
         // Same merge the run ledger will enforce (DEFAULT_RUN_BUDGET is the
@@ -1299,6 +1214,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     options?: { newAdmission: boolean; capabilityId?: string }
   ): Promise<T> {
     if (!isBindingIntact(binding)) throw new Error('binding_digest_drift');
+    if (binding.applicationInstructions?.length || binding.tools.some((tool) => tool.application))
+      throw new Error('retired_application_binding');
     const sealed = structuredClone(binding);
     const facts = stableJSON(sealed);
     const admission = options ? { ...options } : undefined;
@@ -1314,7 +1231,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         stableJSON(binding) !== facts ||
         stableJSON(sealed) !== facts ||
         stableJSON(tools) !== sourceFacts ||
-        stableJSON(applicationTools) !== applicationFacts ||
+        stableJSON(componentTools) !== componentFacts ||
         stableJSON(options) !== admissionFacts ||
         stableJSON(admission) !== admissionFacts
       )
@@ -1326,40 +1243,26 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       verify();
       return result;
     };
-    const applicationTools = sealed.tools.filter(
+    const componentTools = sealed.tools.filter(
       (tool) =>
-        tool.application &&
+        tool.component &&
         (admission?.capabilityId === undefined || tool.capability === admission.capabilityId)
     );
-    const applicationFacts = stableJSON(applicationTools);
-    const consumeInstructions = () => {
-      if (!sealed.applicationInstructions?.length) return guardedTask();
-      if (!this.deps.applications?.withInstructionCommitGuard)
-        throw new Error('application_instruction_guard_unavailable');
-      return this.deps.applications.withInstructionCommitGuard(
-        sealed.principal,
-        sealed.applicationInstructions,
-        guardedTask
-      );
-    };
-    const consumeApplications = () => {
-      if (!applicationTools.length) return consumeInstructions();
-      if (!this.deps.applications) throw new Error('application_commit_guard_unavailable');
-      return this.deps.applications.withCommitGuard(
-        sealed.principal,
-        applicationTools,
-        consumeInstructions
-      );
+    const componentFacts = stableJSON(componentTools);
+    const consumeComponents = () => {
+      if (!componentTools.length) return guardedTask();
+      if (!this.deps.components) throw new Error('plugin_component_owner_unavailable');
+      return this.deps.components.withCommitGuard(sealed.principal, componentTools, guardedTask);
     };
     const consume = () => {
       verify();
-      if (!sealed.agent?.storeInstallation) return consumeApplications();
+      if (!sealed.agent?.storeInstallation) return consumeComponents();
       if (!this.deps.agents?.withBindingCommitGuard)
         throw new Error('installed_agent_commit_guard_unavailable');
       return this.deps.agents.withBindingCommitGuard(
         sealed.principal,
         sealed.agent,
-        consumeApplications,
+        consumeComponents,
         admission
       );
     };
@@ -1382,11 +1285,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     tools: readonly BoundTool[]
   ): Promise<BoundTool[]> {
     const result: BoundTool[] = [];
-    for (const tool of tools) {
-      if (tool.application) {
-        result.push(tool);
-        continue;
-      }
+    for (let tool of tools) {
+      const component = await this.deps.components?.resolve(
+        structuredClone(principal),
+        structuredClone(tool)
+      );
+      if (component === null) continue;
+      if (component) tool = { ...tool, component: structuredClone(component) };
+      else if (tool.component) throw new Error('plugin_component_owner_unavailable');
+      if (tool.application) throw new Error('retired_application_binding');
       const sources = await this.deps.applicationSources?.resolve(
         structuredClone(principal),
         structuredClone(tool)
@@ -1504,32 +1411,21 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         'binding_digest_drift',
         'stored binding failed closure-digest verification; refusing instead of re-resolving'
       );
+    if (binding.applicationInstructions?.length || binding.tools.some((tool) => tool.application))
+      return refuse(
+        'unknown_capability',
+        'This task used a retired application. Select an installed plugin for a new task.'
+      );
     const account = await this.accountRefusal(binding.principal);
     if (account) return account;
     try {
-      for (const pin of binding.applicationInstructions ?? []) {
-        if (!this.deps.applications?.revalidateInstruction)
-          throw new Error('application_instruction_unavailable');
-        await this.deps.applications.revalidateInstruction(binding.principal, pin);
-      }
       for (const tool of binding.tools) {
-        if (tool.application && (capabilityId === null || tool.capability === capabilityId)) {
-          if (!this.deps.applications) throw new Error('application_owner_unavailable');
-          await this.deps.applications.revalidate(
+        if (tool.component && (capabilityId === null || tool.capability === capabilityId)) {
+          if (!this.deps.components) throw new Error('plugin_component_owner_unavailable');
+          await this.deps.components.revalidate(
             structuredClone(binding.principal),
             structuredClone(tool)
           );
-          const target = admissibleCapabilityTarget(
-            this.deps.targets,
-            tool.capability,
-            binding.targetRequirements
-          );
-          if (
-            !target?.capability ||
-            target.capability.version !== tool.capabilityVersion ||
-            executorSealFacts([target.target], target.capability).schemaDigest !== tool.schemaDigest
-          )
-            throw new Error('application_target_changed');
         }
         if (
           tool.applicationSources === undefined ||
@@ -1560,14 +1456,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (
       capabilityId &&
       capabilityId !== MODEL_CAPABILITY_ID &&
-      (!!binding.applicationInstructions?.length ||
-        (await this.hasExternalSkills(binding.principal.tenantId, binding.skills))) &&
-      !this.externalSkillTools(binding.tools).some((tool) => tool.capability === capabilityId)
+      binding.skills.length &&
+      !(await this.restrictSkillTools(binding.principal, binding.skills, binding.tools)).some(
+        (tool) => tool.capability === capabilityId
+      )
     )
-      return refuse(
-        'unknown_capability',
-        'Network and external execution tools are restricted for Skill Hub content.'
-      );
+      return refuse('unknown_capability', 'This external skill cannot use the selected tool.');
     let debugConfiguration: ReleaseConfigurationView | null = null;
     if (binding.agentDebug) {
       if (!this.deps.agentDebug || binding.agent)
@@ -1838,9 +1732,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     const skills = await this.releaseSkills(
       skillDeps,
       release.configuration,
-      scope.tenantId,
-      release.installedSkills,
-      principal
+      principal,
+      release.installedSkills
     );
     if (!skills.ok) return skills;
     const tools = await this.releaseTools(
@@ -2006,10 +1899,20 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     }
     const models: BoundGraph['models'][number][] = [];
     for (const pin of description.pins) {
-      const result = await this.modelFact(principal, pin.modelId, pin.modelCatalogId);
+      const result = await this.modelFact(
+        principal,
+        pin.modelId,
+        pin.modelCatalogId,
+        undefined,
+        undefined,
+        pin.routing?.protocol ?? pin.routeProtocol
+      );
       if (!result.ok) return result;
-      if (result.model.semanticDigest !== modelSemanticDigest({ ...pin, identifier: pin.modelId }))
-        return refuse('model_route_drift', 'Graph model no longer matches its published route');
+      if (
+        modelDispatchDigest(result.model) !==
+        modelDispatchDigest({ ...pin, identifier: pin.modelId })
+      )
+        return refuse('model_route_drift', 'Graph model no longer matches its published identity');
       models.push({
         dependencyId: pin.dependencyId,
         revisionDigest: pin.revisionDigest,
@@ -2020,7 +1923,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       for (const node of description.nodes) {
         if (node.parameters)
           compileGenerationParameters(
-            models.find((pin) => pin.dependencyId === node.dependencyId)!.model.routeProtocol,
+            models.find((pin) => pin.dependencyId === node.dependencyId)!.model.routing?.protocol ??
+              models.find((pin) => pin.dependencyId === node.dependencyId)!.model.routeProtocol,
             node.parameters,
             {}
           );
@@ -2086,10 +1990,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   private async releaseSkills(
     skillDeps: readonly { id: string; kind: string; revisionDigest: string }[],
     configuration: ReleaseConfigurationView | null,
-    tenantId: string,
-    installedSkills?: readonly BoundSkill[],
-    principal?: ExecutionPrincipal
+    principal: ExecutionPrincipal,
+    installedSkills?: readonly BoundSkill[]
   ): Promise<FactRefusal | { readonly ok: true; readonly skills: BoundSkill[] }> {
+    const tenantId = principal.tenantId;
     if (skillDeps.length === 0)
       return installedSkills?.length
         ? refuse('agent_pin_drift', 'Installed Agent contains undeclared Skill components.')
@@ -2120,7 +2024,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       }
       const refusal = this.skillViewRefusal(view);
       if (refusal) return refusal;
-      const sourceRefusal = this.externalSkillRefusal(view);
+      const sourceRefusal = await this.externalSkillRefusal(view, principal, entry.revisionId);
       if (sourceRefusal) return sourceRefusal;
       const pluginRefusal = await this.pluginKeyRefusal(view);
       if (pluginRefusal) return pluginRefusal;
@@ -2150,7 +2054,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (installedSkills) {
         if (
           !installed?.storeInstallation ||
-          !principal ||
           installed.skillId !== view.skillId ||
           installed.revisionSourceDigest !== view.sourceDigest ||
           installed.manifestDigest !== view.manifestDigest ||
@@ -2286,7 +2189,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         );
       const refusal = this.skillViewRefusal(view);
       if (refusal) return refusal;
-      const sourceRefusal = this.externalSkillRefusal(view, installed);
+      const sourceRefusal = await this.externalSkillRefusal(view, principal, revisionId, installed);
       if (sourceRefusal) return sourceRefusal;
       if (
         installed &&
@@ -2708,8 +2611,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             return (
               !sealed ||
               sealed.revisionDigest !== pin.revisionDigest ||
-              sealed.model.semanticDigest !==
-                modelSemanticDigest({ ...pin, identifier: pin.modelId })
+              modelDispatchDigest(sealed.model) !==
+                modelDispatchDigest({ ...pin, identifier: pin.modelId })
             );
           })
         )
@@ -2735,9 +2638,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
    * Model fact at submission: the RELEASE's model when the spec pins one,
    * otherwise the principal's default (tenant preference → personal → first
    * enabled platform model), authorized through the policy and snapshotted
-   * WITHOUT any credential. The semantic digest covers protocol/upstream/
-   * baseUrl so later drift is detectable while pure key rotation stays
-   * invisible. Never returns a null-model success: no default or no usable
+   * WITHOUT any credential. Catalog bindings seal logical identity and
+   * ingress protocol; each gateway attempt validates the selected provider.
+   * Personal direct-provider references retain their physical semantics. Never returns a null-model success: no default or no usable
    * route refuses the run.
    */
   private async modelFact(
@@ -2745,7 +2648,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     releaseModelIdentifier: string | null,
     catalogId?: string | null,
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
-    expectedRevision?: string
+    expectedRevision?: string,
+    ingressProtocol?: string
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     if (!this.deps.model)
       return refuse(
@@ -2778,7 +2682,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       identifier,
       catalogId,
       parameters,
-      expectedRevision
+      expectedRevision,
+      ingressProtocol
     );
     if (!resolved.ok) return resolved;
     return { ok: true, model: resolved.model };
@@ -2808,13 +2713,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         this.deps.model,
         subject,
         pinned.identifier,
-        pinned.modelCatalogId
+        pinned.modelCatalogId,
+        undefined,
+        undefined,
+        pinned.routing?.protocol ?? pinned.routeProtocol
       );
       if (!resolved.ok) return resolved;
-      if (resolved.model.semanticDigest !== pinned.semanticDigest)
+      if (modelDispatchDigest(resolved.model) !== modelDispatchDigest(pinned))
         return refuse(
           'model_route_drift',
-          `model ${pinned.identifier} now resolves to different route/provider semantics than the sealed binding; refusing instead of rerouting`
+          `model ${pinned.identifier} no longer matches the sealed model identity`
         );
       if (resolved.model.parameterProfileDigest !== pinned.parameterProfileDigest)
         return refuse(
@@ -2835,11 +2743,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     identifier: string,
     catalogId?: string | null,
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
-    expectedRevision?: string
+    expectedRevision?: string,
+    ingressProtocol?: string
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     let view: ResolvedModelView;
     try {
-      view = await authority.resolveAuthorized(subject, identifier, catalogId);
+      view = await authority.resolveAuthorized(subject, identifier, catalogId, ingressProtocol);
     } catch (error) {
       if (error instanceof ModelAuthorityError) {
         if (error.code === 'model_not_authorized')
@@ -2853,6 +2762,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       return refuse('missing_service', 'model authority failed; run refused (fail closed)');
     }
     const fact = {
+      ...(view.routing ? { routing: view.routing } : {}),
       identifier,
       modelCatalogId: view.modelCatalogId,
       routeId: view.routeId,
@@ -2862,7 +2772,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       providerBaseUrl: view.providerBaseUrl
     };
     try {
-      const profile = parameterProfileOf(view.routeProtocol, view.protocolCapabilities);
+      const profile = parameterProfileOf(
+        view.routing?.protocol ?? view.routeProtocol,
+        view.protocolCapabilities
+      );
       const values = resolveModelParameters(profile, parameters, expectedRevision);
       return {
         ok: true,
@@ -2903,10 +2816,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     const facts: BoundTool[] = [];
     for (const capability of tools) {
       if (capability.startsWith('app.'))
-        return refuse(
-          'unknown_capability',
-          'Application capabilities require an explicit installed revision selection'
-        );
+        return refuse('unknown_capability', 'Retired Application capabilities cannot be executed');
       // E01 round-5: registration is not authorization. A plugin-shaped
       // capability on a FREE run has no release configuration to grant
       // operations — sealing it would poison every later dispatch (the
@@ -2947,7 +2857,30 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
    * sealed digests, a lost revision identity, or bytes that can no longer
    * be produced refuse here.
    */
-  private externalSkillRefusal(view: SkillRevisionView, pin?: BoundSkill): FactRefusal | null {
+  private async externalSkillRefusal(
+    view: SkillRevisionView,
+    principal: ExecutionPrincipal,
+    revisionId: string,
+    pin?: BoundSkill
+  ): Promise<FactRefusal | null> {
+    if (view.standardPlugin) {
+      if (view.sourceTrust !== 'external' || pin?.storeInstallation || view.storePublication)
+        return refuse(
+          'skill_selection_unauthorized',
+          'Skill publication provenance is inconsistent.'
+        );
+      if (!this.deps.skills?.assertStandardRevision)
+        return refuse('missing_service', 'Standard skill installation authority unavailable.');
+      try {
+        await this.deps.skills.assertStandardRevision(principal, revisionId);
+        return null;
+      } catch {
+        return refuse(
+          'skill_selection_unauthorized',
+          'Skill installation is not admitted for this principal.'
+        );
+      }
+    }
     if (view.sourceTrust !== 'external' && !view.storePublication) return null;
     const source = view.storePublication;
     const installed = pin?.storeInstallation;
@@ -2972,8 +2905,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   ): Promise<FactRefusal | null> {
     if (!this.deps.skills) return refuse('missing_service', 'Skill authority unavailable.');
     try {
-      const source = this.externalSkillRefusal(
+      const source = await this.externalSkillRefusal(
         await this.deps.skills.getRevision(principal.tenantId, pin.revisionId),
+        principal,
+        pin.revisionId,
         pin
       );
       if (source) return source;
@@ -3039,100 +2974,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
    * installed-release view (null only for free-run bindings, which can never
    * carry plugin pins).
    */
-  private async sessionApplicationFacts(
-    principal: ExecutionPrincipal,
-    input: readonly import('@keeco/contracts').AppSessionSelection[],
-    defaults: readonly BoundTool[],
-    requirements: TargetRequirements
-  ): Promise<
-    FactRefusal | { ok: true; tools: BoundTool[]; instructions: BoundApplicationInstruction[] }
-  > {
-    if (!input.length) return { ok: true, tools: [...defaults], instructions: [] };
-    if (!this.deps.applications)
-      return refuse('missing_service', 'Application authority unavailable');
-    try {
-      if (input.length > 32) throw new Error('application_selection_limit');
-      const selections = input.map((entry) => appSessionSelectionSchema.parse(entry));
-      if (new Set(selections.map((entry) => entry.installationId)).size !== selections.length)
-        throw new Error('duplicate_application_selection');
-      const expected = new Set(
-        selections.flatMap((entry) =>
-          entry.capabilityIds.map((id) =>
-            JSON.stringify([entry.installationId, entry.revisionId, id])
-          )
-        )
-      );
-      const tools = structuredClone(
-        await this.deps.applications.resolve(structuredClone(principal), selections)
-      );
-      const instructions = structuredClone(
-        (await this.deps.applications.resolveInstructions?.(
-          structuredClone(principal),
-          selections
-        )) ?? []
-      );
-      for (const instruction of instructions) {
-        const pin = instruction.application;
-        if (
-          !expected.delete(JSON.stringify([pin.installationId, pin.revisionId, pin.capabilityId]))
-        )
-          throw new Error('application_instruction_selection_mismatch');
-      }
-      // A provider selected through an application replaces only its unbound native default.
-      // Keep the application pin so disabling the installation still revokes the accepted run.
-      const retainedDefaults = defaults.filter(
-        (original) =>
-          !tools.some(
-            (selected) =>
-              selected.applicationAgent &&
-              selected.capability === original.capability &&
-              !original.application &&
-              !original.plugin &&
-              (original.schemaDigest === undefined ||
-                selected.schemaDigest === original.schemaDigest) &&
-              selected.capabilityVersion === original.capabilityVersion
-          )
-      );
-      const seen = new Set<string>(retainedDefaults.map((tool) => tool.capability));
-      for (const tool of tools) {
-        const pin = tool.application;
-        const identity = JSON.stringify([pin?.installationId, pin?.revisionId, pin?.capabilityId]);
-        if (!pin || !expected.delete(identity) || seen.has(tool.capability))
-          throw new Error('application_selection_mismatch');
-        const target = admissibleCapabilityTarget(this.deps.targets, tool.capability, requirements);
-        if (
-          !target?.capability ||
-          target.capability.version !== tool.capabilityVersion ||
-          executorSealFacts([target.target], target.capability).schemaDigest !== tool.schemaDigest
-        )
-          throw new Error('application_target_unavailable');
-        seen.add(tool.capability);
-      }
-      if (expected.size) throw new Error('application_capability_unavailable');
-      if (
-        instructions.length &&
-        tools.length &&
-        !(await this.deps.applications.canComposeInstructions?.(principal, instructions, tools))
-      )
-        return refuse(
-          'skill_selection_unauthorized',
-          '外部技能只能与同一安装版本中明确选择的 MCP 工具配合使用。'
-        );
-      return {
-        ok: true,
-        tools: instructions.length
-          ? [...this.externalSkillTools(retainedDefaults), ...tools]
-          : [...retainedDefaults, ...tools],
-        instructions: [...instructions]
-      };
-    } catch {
-      return refuse(
-        'unknown_capability',
-        'Selected application capability is unavailable or unauthorized'
-      );
-    }
-  }
-
   private async sessionToolFacts(
     principal: ExecutionPrincipal,
     selections: readonly SessionPluginSelection[],
@@ -3208,6 +3049,20 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
               !current.some(
                 (live) =>
                   live.capability === tool.capability &&
+                  (!tool.sessionPlugin ||
+                    !('installationId' in tool.sessionPlugin) ||
+                    tool.sessionPlugin.versionPolicy !== 'pinned' ||
+                    (live.sessionPlugin &&
+                      'installationId' in live.sessionPlugin &&
+                      live.sessionPlugin.installationId === tool.sessionPlugin.installationId &&
+                      live.sessionPlugin.controlVersion === tool.sessionPlugin.controlVersion &&
+                      live.publicationId === tool.publicationId &&
+                      live.plugin?.installationId === tool.plugin?.installationId &&
+                      live.plugin?.installationControlVersion ===
+                        tool.plugin?.installationControlVersion &&
+                      live.plugin?.packageDigest === tool.plugin?.packageDigest &&
+                      (tool.plugin?.provider?.protocol !== 'mcp' ||
+                        stableJSON(live.plugin?.provider) === stableJSON(tool.plugin.provider)))) &&
                   tool.operations.every((op) => live.operations.includes(op))
               )
           )
@@ -3341,25 +3196,69 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     return null;
   }
 
-  private async hasExternalSkills(tenantId: string, pins: readonly BoundSkill[]): Promise<boolean> {
-    if (!this.deps.skills) return false;
-    for (const pin of pins)
-      if ((await this.deps.skills.getRevision(tenantId, pin.revisionId)).sourceTrust !== undefined)
-        return true;
-    return false;
-  }
-
-  private externalSkillTools(tools: readonly BoundTool[]): BoundTool[] {
-    // Remote plugin capabilities cannot prove a network-free implementation.
-    // Restrict the whole remote/unknown surface for externally sourced prompts.
-    return tools.filter(
-      (tool) =>
-        !tool.plugin &&
+  private async restrictSkillTools(
+    principal: ExecutionPrincipal,
+    pins: readonly BoundSkill[],
+    tools: readonly BoundTool[]
+  ): Promise<BoundTool[]> {
+    if (!pins.length || !this.deps.skills) return [...tools];
+    const sources: (SkillInstallation | null)[] = [];
+    for (const pin of pins) {
+      try {
+        const view = await this.deps.skills.getRevision(principal.tenantId, pin.revisionId);
+        if (!view.sourceTrust) continue;
+        const source =
+          view.standardPlugin && view.sourceTrust === 'external' && !pin.storeInstallation
+            ? await this.deps.skills.assertStandardRevision?.(principal, pin.revisionId)
+            : null;
+        sources.push(source ?? null);
+      } catch {
+        sources.push(null);
+      }
+    }
+    if (!sources.length) return [...tools];
+    return tools.filter((tool) => {
+      const selected = tool.sessionPlugin;
+      const plugin = tool.plugin;
+      if (
+        plugin &&
+        selected &&
+        'installationId' in selected &&
+        selected.versionPolicy === 'pinned' &&
+        selected.installationId === plugin.installationId &&
+        selected.controlVersion === plugin.installationControlVersion &&
+        sources.every(
+          (source) =>
+            source?.installationId === plugin.installationId &&
+            source.packageDigest === plugin.packageDigest &&
+            source.controlVersion === selected.controlVersion
+        )
+      ) {
+        const provider = plugin.provider;
+        if (
+          provider?.protocol === 'mcp' &&
+          provider.sourceId === plugin.installationId &&
+          provider.sourceRevisionDigest === plugin.packageDigest
+        )
+          return tool.operations.every((operation) =>
+            selected.operations.includes(provider.sourceRevisionId + '#' + operation)
+          );
+        // Native bundles expose their approved generation's operations through a single executor.
+        if (tool.publicationId && tool.capability === 'plugin.native-' + plugin.installationId)
+          return tool.operations.every((operation) => selected.operations.includes(operation));
+      }
+      return (
+        !plugin &&
+        !selected &&
+        !tool.component &&
+        !tool.connector &&
+        !tool.cordis &&
         !tool.application &&
         !/^(web|http|network|browser|plugin|mcp|a2a|external|shell|exec|code|terminal|process)([.:]|$)/.test(
           tool.capability
         )
-    );
+      );
+    });
   }
 
   async referenceFor(
@@ -3370,26 +3269,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   ) {
     if (!isBindingIntact(binding)) return refuse('binding_digest_drift', 'Skill binding changed.');
     context?.signal?.throwIfAborted();
-    const application = binding.applicationInstructions?.find(
-      (item) => item.application.capabilityId === revisionId
-    );
-    if (application) {
-      try {
-        if (!this.deps.applications?.readReference)
-          throw new Error('application_reference_unavailable');
-        const document = await this.deps.applications.readReference(
-          binding.principal,
-          application,
-          path
-        );
-        if (document.manifestDigest !== application.artifactDigest)
-          throw new Error('application_reference_changed');
-        context?.signal?.throwIfAborted();
-        return { ok: true as const, ...document };
-      } catch {
-        return refuse('skill_bytes_missing', 'Application skill reference is unavailable.');
-      }
-    }
     const pin = binding.skills.find((item) => item.revisionId === revisionId);
     if (!pin?.manifestDigest || !pin.entryContentDigest || !this.deps.skills?.getReference)
       return refuse('skill_bytes_missing', 'Pinned skill reference is unavailable.');
@@ -3450,16 +3329,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       [];
     if (!isBindingIntact(binding))
       return refuse('binding_digest_drift', 'Instruction binding changed');
-    try {
-      for (const pin of binding.applicationInstructions ?? []) {
-        context?.signal?.throwIfAborted();
-        if (!this.deps.applications?.readInstruction)
-          throw new Error('application_instruction_unavailable');
-        instructions.push(await this.deps.applications.readInstruction(binding.principal, pin));
-      }
-    } catch {
-      return refuse('skill_bytes_missing', 'Application instruction is unavailable or revoked');
-    }
+    if (binding.applicationInstructions?.length)
+      return refuse('skill_revoked', 'This task used a retired application skill.');
     if (binding.agent) {
       const checked = await this.agentPinRefusal(binding);
       if (checked.refusal) return checked.refusal;

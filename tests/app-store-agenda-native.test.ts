@@ -11,6 +11,7 @@ import {
   publicationBinding
 } from '@keeco/app-store';
 import { NativeAppStoreSource } from '../packages/plugins/dist/composition/app-store-native.js';
+import { currentNativeCatalogItem } from './helpers/native-catalog.js';
 import * as definitions from '../packages/plugins/dist/composition/app-store-native-definitions.js';
 
 it('advances the shipped agenda chain, retains old bytes and proof, and isolates published content', async () => {
@@ -104,9 +105,13 @@ for (const control of ['withdraw', 'revoke'] as const) {
         status: 'withdrawn'
       });
       expect(await catalog.getItem(owner, item.id)).toEqual(before);
-      expect((await findNativeAgendaApplication(catalog, owner))?.item.id).toBe(item.id);
+      expect((await currentNativeCatalogItem(catalog, owner, 'agenda'))?.item.id).toBe(item.id);
       expect(
-        await findNativeAgendaApplication(catalog, { kind: 'local-owner', id: newEntityId() })
+        await currentNativeCatalogItem(
+          catalog,
+          { kind: 'local-owner', id: newEntityId() },
+          'agenda'
+        )
       ).toBeNull();
     } finally {
       await db.close();
@@ -114,112 +119,6 @@ for (const control of ['withdraw', 'revoke'] as const) {
     }
   });
 }
-
-import {
-  AppStoreAgendaHost,
-  findNativeAgendaApplication
-} from '../packages/plugins/dist/composition/app-store-agenda-host.js';
-import { testHost, testScope, testReceipt } from './helpers/app-store-preparation.js';
-it.each(['2026.11.01.1', '2026.11.01.2'])(
-  'retains a fixed %s binding, admission and prepared label after the presentation upgrade',
-  async (retainedRevision) => {
-    const root = await mkdtemp(join(tmpdir(), 'keeco-presentation-binding-'));
-    const db = await SqliteDatabase.open(join(root, 'store.sqlite'));
-    let host: AppStoreAgendaHost | undefined;
-    try {
-      const catalog = await SqliteAppStoreCatalog.open(db);
-      const installations = await SqliteAppStoreInstallations.open(db);
-      const owner = { kind: 'local-owner' as const, id: newEntityId() };
-      const old = definitions
-        .nativeAppStoreDescriptionHistory()
-        .find((d) => d.sourceKey === 'agenda' && d.revision === retainedRevision)!;
-      const reserved = await catalog.reserveSource(owner, old);
-      const source = new NativeAppStoreSource(catalog);
-      const evidence = (await source.verify(
-        await publicationBinding(catalog, owner, reserved.item.id, reserved.version.id)
-      ))!;
-      await catalog.publishAdmitted(owner, reserved.item.id, reserved.version.id, 0, {
-        id: newEntityId(),
-        acceptedAt: new Date().toISOString(),
-        evidence
-      });
-      const plan = await installations.createPlan(
-        owner,
-        {
-          itemId: reserved.item.id,
-          versionId: reserved.version.id,
-          host: 'desktop',
-          versionPolicy: 'fixed',
-          configuration: []
-        },
-        testHost
-      );
-      const receipt = await installations.commit(owner, plan.id, 'fixed-before-presentation');
-      // Protocol-level host fixture; composed-host live health is verified by its separate suite.
-      let incarnation = newEntityId();
-      host = new AppStoreAgendaHost(catalog, installations, source, {
-        owner,
-        target: testHost,
-        probe: async () => ({ ...definitions.AGENDA_HOST_ABI, incarnation })
-      });
-      const scope = await testScope(installations, owner);
-      const operation = await installations.claimPreparation(10000, scope);
-      const prepared = testReceipt(operation, { kind: 'cordis', reference: 'fixture' });
-      const { entryId, name, version, abi } = definitions.AGENDA_HOST_ABI;
-      prepared.preparation!.implementations = [{ entryId, name, version, abi, incarnation }];
-      await installations.completePreparation(operation!.id, operation!.attempt, prepared, scope);
-      const before = await installations.get(owner, receipt.installation.id);
-      await source.initialize(owner);
-      await host.tick();
-      const publisher = vi
-        .spyOn(source, 'verify')
-        .mockRejectedValue(new Error('publishing unavailable'));
-      const readItem = catalog.getItem.bind(catalog);
-      const presentation = vi.spyOn(catalog, 'getItem').mockImplementation(async (...args) => {
-        const item = await readItem(...args);
-        return item ? { ...item, name: 'Updated market presentation' } : item;
-      });
-      // The host can finish preparation between listing candidates and looking up
-      // their admitted revision. The commit fence must receive the matching row.
-      const listing = vi.spyOn(installations, 'list').mockResolvedValueOnce([receipt.installation]);
-      const admitted = await host.admitted();
-      listing.mockRestore();
-      expect(admitted?.installation.effectiveRevisionId).toBe(admitted?.revision.id);
-      expect(admitted?.installation).toEqual(before);
-      expect(publisher).not.toHaveBeenCalled();
-      presentation.mockRestore();
-      publisher.mockRestore();
-      expect(admitted?.plan.versionId).toBe(reserved.version.id);
-      expect(await installations.get(owner, receipt.installation.id)).toEqual(before);
-      const management = new AppStoreManagementService(catalog, installations, {
-        publication: source
-      });
-      const detail = await management.installation(owner, receipt.installation.id);
-      expect(detail.effective?.version).toEqual({
-        id: reserved.version.id,
-        label: retainedRevision
-      });
-      await expect(
-        management.installation({ kind: 'local-owner', id: newEntityId() }, receipt.installation.id)
-      ).rejects.toMatchObject({ code: 'app_store_not_found' });
-      await expect(admitted!.assertLive()).resolves.toBeUndefined();
-      const originalIncarnation = incarnation;
-      incarnation = newEntityId();
-      await expect(admitted!.assertLive()).rejects.toMatchObject({
-        code: 'app_store_host_unavailable'
-      });
-      incarnation = originalIncarnation;
-      await host.dispose();
-      await expect(admitted!.assertLive()).rejects.toMatchObject({
-        code: 'app_store_host_unavailable'
-      });
-    } finally {
-      await host?.dispose();
-      await db.close();
-      await rm(root, { recursive: true, force: true });
-    }
-  }
-);
 
 it.each(['unchanged', 'withdraw', 'revoke', 'drift', 'lookup-error'] as const)(
   'handles %s after concurrent publication while its predecessor lookup is delayed',
@@ -329,10 +228,7 @@ it.each(['unchanged', 'withdraw', 'revoke', 'drift', 'lookup-error'] as const)(
           fast.items.filter((entry) => entry.item.id !== reserved.item.id)
         );
         expect(result.items).toHaveLength(fast.items.length - 1);
-        expect(result.items.slice(-2).map((entry) => entry.item.name)).toEqual([
-          '飞书',
-          'HTTP 服务'
-        ]);
+        expect(result.items.at(-1)?.item.name).toBe('飞书');
         expect(await catalog.getItem(owner, reserved.item.id)).toEqual(controlledHead);
         const latest = fast.items.find((entry) => entry.item.id === reserved.item.id)!;
         const retained = await catalog.getVersion(owner, reserved.item.id, latest.version.id);

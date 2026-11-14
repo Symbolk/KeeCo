@@ -241,7 +241,7 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
     page.on('pageerror', (error) => pageErrors.push(error.message));
     expect(await call('GET', '/api/v1/standard-plugins/capabilities')).toEqual({
       import: true,
-      catalog: false
+      catalog: true
     });
     const initial = await call('POST', '/api/v1/standard-plugins/imports', {
       idempotencyKey: 'mixed-import',

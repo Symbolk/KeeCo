@@ -251,10 +251,14 @@ export function capabilityDefinition(id: string) {
 export const SYSTEM_PERMISSION_KEY = 'system:keeco';
 export const taskPermissionKey = (executor: string, settingsKey?: string) =>
   settingsKey === SYSTEM_PERMISSION_KEY ? `${SYSTEM_PERMISSION_KEY}/${executor}` : executor;
+function permissionExecutorForAgent(capability: string) {
+  const provider = /^external\.([^.]+)\./.exec(capability)?.[1];
+  return provider && externalAgentProviderSchema.safeParse(provider).success ? provider : undefined;
+}
+
 export function permissionExecutor(run: RunRecord, capability?: string): string {
-  const external = /^external\.([^.]+)\./.exec(capability ?? '')?.[1];
-  if (external && externalAgentProviderSchema.safeParse(external).success)
-    return 'external:' + external;
+  const external = permissionExecutorForAgent(capability ?? '');
+  if (external) return 'external:' + external;
   if (run.binding?.agentDebug)
     return `debug:${run.binding.agentDebug.agentId}:${run.binding.agentDebug.behaviorDigest}`;
   if (run.binding?.agent)
@@ -307,6 +311,8 @@ export interface PermissionOffer {
   /** Included in the approval digest so legacy and system revisions cannot be substituted. */
   settingsPolicyKey?: string;
   accountAuthorized?: boolean;
+  /** Current top-level registration supplies this operation. */
+  providerEnabled?: boolean;
 }
 
 export interface CapabilityAuthorizationScope {
@@ -456,13 +462,6 @@ export interface CapabilityPermissionStorage {
   identity(
     source: IdentityAuthentication
   ): Promise<PersonalDataOwner & { contexts: import('@keeco/identity').AccountWorkContext[] }>;
-  withPolicyGuard?<T>(
-    ownerId: string,
-    key: string,
-    capability: string,
-    revision: number,
-    task: () => Promise<T>
-  ): Promise<T>;
   settings(
     subjectId: string,
     ids: string[],
@@ -507,6 +506,7 @@ export interface CapabilityPermissionStorage {
 /** One account authority for proactive grants, runtime checks and remembered approvals.
  * Existing resource owners and call approval ledgers retain their responsibilities. */
 export interface ManagedCapabilityAuthority {
+  isWebApplicationTool?: (capability: string) => boolean;
   webApplicationMode?: typeof import('./web-application-call.js').webApplicationMode;
   webApplicationCall?: typeof import('./web-application-call.js').webApplicationCall;
   participation(pool: Pool): AccountParticipationService;
@@ -535,42 +535,10 @@ function contextGrantAuthority(
   };
 }
 
-export function requireApplicationPolicy(mode: CapabilitySettingMode, capability: string) {
-  if (mode === 'deny') {
-    const message = capability.startsWith('computer.')
-      ? '此设备操作权限已关闭。'
-      : capability.startsWith('data.')
-        ? '此数据权限已关闭。'
-        : capability.startsWith('projects.')
-          ? '此项目权限已关闭。'
-          : capability.startsWith('directory.')
-            ? '此通讯录权限已关闭。'
-            : capability.startsWith('whiteboard.')
-              ? '此白板权限已关闭。'
-              : capability.startsWith('meeting.')
-                ? '此会议权限已关闭。'
-                : capability.startsWith('documents.')
-                  ? '此文档权限已关闭。'
-                  : capability.startsWith('files.')
-                    ? '此文件权限已关闭。'
-                    : capability.startsWith('sessions.')
-                      ? '此会话权限已关闭。'
-                      : capability.startsWith('notifications.')
-                        ? '此通知权限已关闭。'
-                        : capability.startsWith('todos.')
-                          ? '此待办权限已关闭。'
-                          : '此日程权限已关闭。';
-    throw Object.assign(new Error(message), {
-      statusCode: 403,
-      applicationPublicMessage: message,
-      applicationCapability: capability,
-      ...(capability.startsWith('notifications.')
-        ? { notificationPublicMessage: message }
-        : capability.startsWith('agenda.')
-          ? { agendaPublicMessage: message }
-          : {})
-    });
-  }
+export function retiredApplicationCall(capability: string, run?: RunRecord | null) {
+  if (isApplicationDispatch(capability)) return true;
+  const pin = run?.binding?.tools?.find((tool) => tool.capability === capability);
+  return !!(pin?.application || pin?.applicationAgent);
 }
 
 export class CapabilityPermissions {
@@ -590,12 +558,11 @@ export class CapabilityPermissions {
   }
   private isApplicationCapability(capability: string) {
     return (
-      isApplicationDispatch(capability) ||
-      (isApplicationPermission(capability) &&
-        (!['documents', 'meeting', 'sessions', 'computer'].includes(
-          applicationDomain(capability) ?? ''
-        ) ||
-          !!this.applicationPolicyKey(capability)))
+      isApplicationPermission(capability) &&
+      (!['documents', 'meeting', 'sessions', 'computer'].includes(
+        applicationDomain(capability) ?? ''
+      ) ||
+        !!this.applicationPolicyKey(capability))
     );
   }
   private applicationPolicyDefinition(
@@ -606,6 +573,33 @@ export class CapabilityPermissions {
   ) {
     return this.definition(this.applicationPolicyCapability(capability, args), run) ?? definition;
   }
+  usesProviderAvailability(capability: string, run?: RunRecord) {
+    const definition = this.definition(capability, run);
+    const operation = definition && 'operation' in definition ? definition.operation : undefined;
+    const pin = run?.binding?.tools.find(
+      (tool) =>
+        tool.capability === definition?.capability &&
+        (!operation || tool.operations.includes(operation))
+    );
+    return Boolean(
+      pin?.plugin ||
+      pin?.component ||
+      pin?.cordis ||
+      this.applicationPolicyKey(capability) ||
+      (this.managedPool && this.managed?.isWebApplicationTool?.(capability)) ||
+      (this.managedPool &&
+        ['computer.open', 'computer.observe', 'computer.act', 'computer.close'].includes(
+          capability
+        )) ||
+      permissionExecutorForAgent(capability) ||
+      definition?.instances?.length ||
+      (definition &&
+        'provider' in definition &&
+        definition.provider?.kind === 'plugin' &&
+        (!run || !!pin))
+    );
+  }
+
   async applicationPolicy(source: IdentityAuthentication, itemId: string) {
     const identity = await this.identity(source);
     const policy = this.applicationSettings?.policyFor?.(identity.subjectId, itemId);
@@ -618,9 +612,8 @@ export class CapabilityPermissions {
     capability = this.applicationPolicyCapability(capability);
     const key = this.applicationPolicyKey(capability);
     if (!key) throw new Error('application_policy_unavailable');
-    const current = await this.contexts(source, capability, key);
-    this.requireApplicationPolicy(current.mode, capability);
-    return { subjectId: current.subjectId, key, settingsRevision: current.settingsRevision };
+    const { subjectId } = await this.identity(source);
+    return { subjectId, key };
   }
   async withApplicationPolicy<T>(
     source: IdentityAuthentication,
@@ -629,16 +622,9 @@ export class CapabilityPermissions {
   ): Promise<T> {
     capability = this.applicationPolicyCapability(capability);
     const key = this.applicationPolicyKey(capability);
-    if (!key || !this.storage?.withPolicyGuard) throw new Error('application_policy_unavailable');
-    const current = await this.contexts(source, capability, key);
-    this.requireApplicationPolicy(current.mode, capability);
-    return this.storage.withPolicyGuard(
-      current.subjectId,
-      key,
-      capability,
-      current.settingsRevision,
-      task
-    );
+    if (!key) throw new Error('application_policy_unavailable');
+    await this.identity(source);
+    return task();
   }
   /** The domain owns BEGIN/COMMIT/ROLLBACK and must write through this same client.
    * This only fences application policy; resource admission remains the domain's responsibility. */
@@ -670,29 +656,8 @@ export class CapabilityPermissions {
     // The original account/session authority is locked on the domain client.
     // Never borrow another connection while it holds authorization locks.
     await view.participation.lockAuthorizationContexts(source, [], client);
-    const { subjectId } = await view.identity(source);
-    await client.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))', [
-      `${subjectId}:${key}:${capability}`
-    ]);
-    await client.query(
-      'SELECT revision FROM account_capability_settings WHERE account_id=$1 AND executor_key=$2 AND capability=$3 FOR SHARE',
-      [subjectId, key, capability]
-    );
-    const current = await view.contexts(source, capability, key);
-    this.requireApplicationPolicy(current.mode, capability);
-    const result = await task(client);
-    const final = await view.contexts(source, capability, key);
-    if (
-      resolveKey() !== key ||
-      final.subjectId !== current.subjectId ||
-      final.settingsRevision !== current.settingsRevision
-    )
-      throw new Error('application_policy_changed');
-    this.requireApplicationPolicy(final.mode, capability);
-    return result;
-  }
-  requireApplicationPolicy(mode: CapabilitySettingMode, capability: string) {
-    requireApplicationPolicy(mode, capability);
+    await view.identity(source);
+    return task(client);
   }
   attachApplications(authority: ApplicationPermissionPort) {
     if (this.applications) throw new Error('application_authority_already_attached');
@@ -757,7 +722,7 @@ export class CapabilityPermissions {
       }
     );
   }
-  /** Maintenance uses today's explicit application grant, never an old Run's task grant. */
+  /** Maintenance resolves the current provider and resource scope before accessing retained sources. */
   private async explicitMaintenancePermission(
     request: SessionMaintenanceSourceRequest,
     capability: string,
@@ -781,7 +746,13 @@ export class CapabilityPermissions {
     )
       throw new Error('application_maintenance_permission_required');
     const source = permissionSource(principal);
-    const context = await this.contexts(source, capability, 'builtin:assistant', args);
+    const context = await this.contexts(
+      source,
+      capability,
+      'builtin:assistant',
+      args,
+      !this.usesProviderAvailability(capability)
+    );
     const relevant = definition.delegated
       ? context.contexts.filter(
           (c) => !isEnterpriseDirectoryCapability(definition) || c.kind !== 'personal'
@@ -820,6 +791,11 @@ export class CapabilityPermissions {
     args = structuredClone(args);
     assertSessionMaintenanceRequestScope(sourceScope, request);
     const result = await this.explicitMaintenancePermission(request, capability, args);
+    if (
+      this.usesProviderAvailability(capability) &&
+      !(await this.applications?.maintenanceProviderEnabled?.(request, capability))
+    )
+      throw new Error('application_maintenance_permission_required');
     assertSessionMaintenanceRequestScope(sourceScope, request);
     return structuredClone(result.offer);
   }
@@ -937,6 +913,7 @@ export class CapabilityPermissions {
     args: Record<string, unknown>,
     offer: PermissionOffer
   ) {
+    if (retiredApplicationCall(capability, run)) throw new Error('retired_application_binding');
     if (!this.isApplicationCapability(capability)) return;
     const definition = this.definition(capability, run);
     if (
@@ -1356,7 +1333,12 @@ export class CapabilityPermissions {
           tenantId: undefined as string | undefined
         }));
     return this.catalog(id)
-      .filter((tool) => id === undefined || tool.id === id)
+      .filter(
+        (tool) =>
+          !isApplicationDispatch(tool.id) &&
+          !isApplicationDispatch(tool.capability) &&
+          (id === undefined || tool.id === id)
+      )
       .map((tool) => ({
         ...tool,
         delegated: workManagementIds.has(tool.id),
@@ -1445,7 +1427,9 @@ export class CapabilityPermissions {
   }
 
   definition(id: string, run?: RunRecord) {
+    if (retiredApplicationCall(id, run)) return undefined;
     const definition = this.definitions(id).find((d) => d.id === id);
+    if (definition && retiredApplicationCall(definition.capability, run)) return undefined;
     return definition && run ? capabilityForBinding(definition, run.binding) : definition;
   }
 
@@ -1478,7 +1462,8 @@ export class CapabilityPermissions {
     source: IdentityAuthentication,
     capabilities: string[],
     executorKey = 'builtin:assistant',
-    args?: Record<string, unknown>
+    args?: Record<string, unknown>,
+    includeAccountSettings = true
   ) {
     const identity = await this.identity(source);
     const ids = [...new Set(capabilities)];
@@ -1503,37 +1488,40 @@ export class CapabilityPermissions {
           [ids, identity.contexts.filter((c) => c.kind !== 'personal').map((c) => c.tenantId)]
         );
     const settingGroups = new Map<string, string[]>();
-    for (const id of ids) {
+    const settingIds = includeAccountSettings ? ids : [];
+    for (const id of settingIds) {
       const key = this.applicationPolicyKey(id) ?? executorKey;
       settingGroups.set(key, [
         ...(settingGroups.get(key) ?? []),
         this.applicationPolicyCapability(id, args)
       ]);
     }
-    const settings = this.storage
-      ? {
-          rows: (
-            await Promise.all(
-              [...settingGroups].map(([key, ids]) =>
-                this.storage!.settings(identity.subjectId, ids, key)
+    const settings = !settingIds.length
+      ? { rows: [] }
+      : this.storage
+        ? {
+            rows: (
+              await Promise.all(
+                [...settingGroups].map(([key, ids]) =>
+                  this.storage!.settings(identity.subjectId, ids, key)
+                )
               )
-            )
-          ).flat()
-        }
-      : await this.pool.query<{
-          capability: string;
-          enabled: boolean;
-          mode: CapabilitySettingMode | null;
-          revision: number;
-          authorization_scope: CapabilityAuthorizationScope | null;
-          migrated_from?: string | null;
-        }>(
-          `SELECT capability,enabled,mode,revision,authorization_scope,migrated_from FROM account_capability_settings
+            ).flat()
+          }
+        : await this.pool.query<{
+            capability: string;
+            enabled: boolean;
+            mode: CapabilitySettingMode | null;
+            revision: number;
+            authorization_scope: CapabilityAuthorizationScope | null;
+            migrated_from?: string | null;
+          }>(
+            `SELECT capability,enabled,mode,revision,authorization_scope,migrated_from FROM account_capability_settings
        WHERE account_id=$1 AND capability=ANY($2::text[]) AND executor_key=$3`,
-          [identity.subjectId, ids, executorKey]
-        );
+            [identity.subjectId, settingIds, executorKey]
+          );
     const settingsById = new Map(settings.rows.map((r) => [r.capability, r]));
-    const systemIds = ids.filter((id) => !this.applicationPolicyKey(id));
+    const systemIds = settingIds.filter((id) => !this.applicationPolicyKey(id));
     const systemSettings =
       executorKey === SYSTEM_PERMISSION_KEY
         ? settings.rows
@@ -1607,11 +1595,12 @@ export class CapabilityPermissions {
     source: IdentityAuthentication,
     capability: string,
     executorKey = 'builtin:assistant',
-    args?: Record<string, unknown>
+    args?: Record<string, unknown>,
+    includeAccountSettings = true
   ) {
-    return (await this.contextsFor(source, [capability], executorKey, args)).capabilities.get(
-      capability
-    )!;
+    return (
+      await this.contextsFor(source, [capability], executorKey, args, includeAccountSettings)
+    ).capabilities.get(capability)!;
   }
 
   async setEnabled(
@@ -1925,7 +1914,21 @@ export class CapabilityPermissions {
     if (!definition?.registered || (definition.tenantId && definition.tenantId !== run.tenantId))
       return null;
     const executorKey = permissionExecutor(run, capability);
-    const context = await this.contexts(permissionSource(principal), capability, executorKey, args);
+    const provider = this.usesProviderAvailability(capability, run);
+    const context = await this.contexts(
+      permissionSource(principal),
+      capability,
+      executorKey,
+      args,
+      !provider
+    );
+    if (provider) {
+      const mode =
+        this.managedPool &&
+        (await this.managed?.webApplicationMode?.(this.managedPool, run, capability));
+      if (mode === 'deny') return null;
+      return this.offerFromContext(run, capability, args, context);
+    }
     const refused = this.storage
       ? await this.storage.refused?.(
           run.id,
@@ -1948,14 +1951,6 @@ export class CapabilityPermissions {
         ).rowCount;
     if (refused) return null;
     const offer = this.offerFromContext(run, capability, args, context);
-    if (offer && this.managedPool && !this.applications) {
-      const mode = await this.managed?.webApplicationMode?.(this.managedPool, run, capability);
-      if (mode === 'deny') return null;
-      if (mode === 'ask') {
-        offer.requiresConfirmation = true;
-        offer.confirmationRequired = true;
-      }
-    }
     if (
       offer?.scope.kind === 'resources' &&
       !offer.requiresConfirmation &&
@@ -2060,6 +2055,8 @@ export class CapabilityPermissions {
       permissionExecutor(run, capability),
       args
     );
+    if (this.usesProviderAvailability(capability, run))
+      return { code: 'CAPABILITY_UNAVAILABLE', message: '当前插件或所需资源不可用。' };
     if (context.mode === 'deny' && !this.isSessionInternal(definition, args))
       return {
         code: 'CAPABILITY_DISABLED',
@@ -2265,7 +2262,9 @@ export class CapabilityPermissions {
     if (!definition?.registered || !principal || principal.subject.kind !== 'user') return null;
     if (definition.tenantId && definition.tenantId !== run.tenantId) return null;
     const { contexts, enabled, mode, authorizationScope } = context;
-    if (mode === 'deny' && !this.isSessionInternal(definition, args)) return null;
+    const providerEnabled = this.usesProviderAvailability(capability, run);
+    if (!providerEnabled && mode === 'deny' && !this.isSessionInternal(definition, args))
+      return null;
     const authorized = contexts;
     const relevant = definition.delegated
       ? authorized.filter(
@@ -2293,11 +2292,13 @@ export class CapabilityPermissions {
         : context.settingsExecutorKey === SYSTEM_PERMISSION_KEY
           ? 'KeeCo 在所列资源范围内使用这项能力；仍受资源权限和执行环境限制'
           : '当前智能体在所列资源范围内使用这项能力；仍受资源权限和执行环境限制',
+      ...(providerEnabled ? { providerEnabled: true } : {}),
       canRemember:
+        !providerEnabled &&
         !this.isApplicationCapability(capability) &&
         relevant.every((c) => c.canRemember) &&
         !run.binding?.agentDebug,
-      canAllowTask: true,
+      canAllowTask: !providerEnabled,
       requiresConfirmation: relevant.some((c) => c.requiresConfirmation),
       settingsRevision: context.settingsRevision,
       ...(context.settingsExecutorKey === SYSTEM_PERMISSION_KEY
@@ -2305,8 +2306,9 @@ export class CapabilityPermissions {
         : {}),
       confirmationRequired:
         relevant.some((c) => c.requiresConfirmation) ||
-        effectiveApprovalMode(run) === 'always_ask' ||
-        ('sideEffect' in definition && definition.sideEffect !== 'none'),
+        (!providerEnabled &&
+          (effectiveApprovalMode(run) === 'always_ask' ||
+            ('sideEffect' in definition && definition.sideEffect !== 'none'))),
       accountAuthorized:
         (enabled &&
           authorizationCoversDefinition(
@@ -2393,7 +2395,13 @@ export class CapabilityPermissions {
     callId?: string
   ): Promise<boolean> {
     const { contexts, enabled, authorizationScope, mode, settingsExecutorKey } =
-      await this.contexts(source, offer.capability, offer.executorKey, args);
+      await this.contexts(
+        source,
+        offer.capability,
+        offer.executorKey,
+        args,
+        !this.usesProviderAvailability(offer.capability, run)
+      );
     const definition = this.definition(offer.capability, run);
     const scopeIds =
       offer.scope.kind === 'resources' ? offer.scope.contextIds : [offer.scope.contextId];
@@ -2410,6 +2418,36 @@ export class CapabilityPermissions {
     )
       return false;
     if (run && (run.status !== 'running' || run.barrier.active)) return false;
+    if (this.usesProviderAvailability(offer.capability, run)) {
+      if (run && offer.executorKey !== permissionExecutor(run, offer.capability)) return false;
+      if (
+        run &&
+        this.managedPool &&
+        (await this.managed?.webApplicationMode?.(this.managedPool, run, offer.capability)) ===
+          'deny'
+      )
+        return false;
+      const external = permissionExecutorForAgent(offer.capability);
+      if (external) {
+        const parent = await this.contexts(
+          source,
+          `external.${external}.run`,
+          `external:${external}`
+        );
+        return (
+          parent.enabled &&
+          scopeIds.every((id) => !!id && parent.authorizationScope?.contextIds.includes(id))
+        );
+      }
+      if (this.managedPool && offer.capability.startsWith('computer.')) {
+        const parent = await this.contexts(source, 'computer.open', 'builtin:assistant');
+        return (
+          parent.enabled &&
+          scopeIds.every((id) => !!id && parent.authorizationScope?.contextIds.includes(id))
+        );
+      }
+      return true;
+    }
     if (
       (mode === 'deny' && !this.isSessionInternal(definition, args)) ||
       (run && offer.executorKey !== permissionExecutor(run, offer.capability))
@@ -2511,6 +2549,7 @@ export class CapabilityPermissions {
     args?: Record<string, unknown>,
     callId?: string
   ): Promise<boolean> {
+    if (retiredApplicationCall(offer.capability, run)) return false;
     if (
       this.isApplicationCapability(offer.capability) &&
       (!args || !(await this.applications?.matches(run, offer.capability, args, offer, callId)))
@@ -3087,6 +3126,7 @@ export class CapabilityPermissions {
     // Check its original create even when generic capability access is already allowed.
     if (
       callId &&
+      !this.usesProviderAvailability(capability, currentRun) &&
       !(await this.originalOfficeTaskDecisionValid(
         currentRun,
         capability,
@@ -3119,8 +3159,7 @@ export class CapabilityPermissions {
               run: currentRun,
               capability,
               args,
-              callId,
-              approved: () => this.hasApprovedCall(currentRun, capability, args, callId)
+              callId
             }))))
     )
       throw new Error('application_call_declaration_required');
@@ -3145,7 +3184,8 @@ export class CapabilityPermissions {
           : undefined,
         callId
       )) &&
-      !(callId && (await this.hasApprovedCall(currentRun, capability, args, callId)))
+      (offer.providerEnabled ||
+        !(callId && (await this.hasApprovedCall(currentRun, capability, args, callId))))
     )
       throw new Error('capability_permission_denied');
     return offer;

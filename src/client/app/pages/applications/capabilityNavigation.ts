@@ -5,12 +5,12 @@ export function capabilityMarketPath(pathname: string) {
 }
 export function capabilitySettingsHref(
   category: string,
-  selection: { app?: string; installation?: string; external?: string; tab?: string },
+  selection: { external?: string; tab?: string },
   returnTo?: string
 ) {
   const key = capabilitySections.some((item) => item.key === category && item.key !== 'protocols')
     ? category
-    : 'applications';
+    : 'plugins';
   const params = new URLSearchParams();
   Object.entries(selection).forEach(([name, value]) => {
     if (value) params.set(name, value);
@@ -20,13 +20,12 @@ export function capabilitySettingsHref(
   return `/settings/capabilities/${key}${params.size ? `?${params}` : ''}`;
 }
 export function safeCapabilityReturn(value: string | null | undefined): string | undefined {
-  if (!value || !/^\/market(?:\/(?:agents|plugins|skills|mcp|applications))?(?:\?|$)/.test(value))
-    return;
+  if (!value || !/^\/market(?:\/(?:agents|plugins|skills|mcp))?(?:\?|$)/.test(value)) return;
   return value;
 }
 export function capabilityDetailHref(
   category: string,
-  selection: { app?: string; installation?: string; external?: string },
+  selection: { external?: string },
   returnTo?: string | null
 ) {
   const saved = safeCapabilityReturn(returnTo);
@@ -38,4 +37,17 @@ export function capabilityDetailHref(
     if (value) url.searchParams.set(key, value);
   });
   return url.pathname + url.search;
+}
+
+export function capabilityHref(
+  params: URLSearchParams,
+  values: Record<string, string | null>,
+  pathname = '/market'
+) {
+  const next = new URLSearchParams(params);
+  for (const [key, value] of Object.entries(values)) {
+    if (value) next.set(key, value);
+    else next.delete(key);
+  }
+  return `${pathname}${next.size ? `?${next}` : ''}`;
 }

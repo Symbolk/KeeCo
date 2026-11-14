@@ -8,7 +8,7 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import { findNativeSessionsApplication } from '@keeco/plugins/composition';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 // Deterministic transport checks persistence, policy renewal and failure handling,
@@ -160,12 +160,8 @@ it('continues without a page, recovers after restart and requires explicit polic
         status: 'enabled'
       });
     }
-    const sessions = await findNativeSessionsApplication(host.runtime.context.appStore.catalog, {
-      kind: 'local-owner',
-      id: login.owner.ownerId
-    });
-    expect(sessions).toBeTruthy();
-    const permissionPath = `/api/v1/applications/${sessions!.item.id}/permissions`;
+    const sessions = await hostPluginBinding(host, 'sessions');
+    const permissionPath = `/api/v1/plugins/installations/${sessions.installationId}/permissions`;
     const capabilities = (await host.app.inject({ url: permissionPath, headers })).json()
       .capabilities as {
       id: string;

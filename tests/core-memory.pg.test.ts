@@ -14,10 +14,12 @@ import { sealModelDispatchInput } from '@keeco/harness';
 import { scopedMemoryLineageGuard, PgCoreMemoryProvider } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'uses one record authority for four scopes, account isolation, CAS, Session notes and runtime erasure',
   async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     const schema = `scoped_memory_${randomBytes(8).toString('hex')}`;
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-current-memory-'));
     const database = boundedTestDatabase(config.database!, schema);

@@ -1,3 +1,4 @@
+import { hostPluginAuthority, hostPluginBinding } from './host-plugin.js';
 import { localMeetingAudio } from '../../apps/api/src/local-meeting-audio.js';
 import { localWhiteboardMaterial } from '../../apps/api/src/local-whiteboard-material.js';
 import { localWhiteboardAuthority } from '../../apps/api/src/local-whiteboard-authority.js';
@@ -537,11 +538,13 @@ export async function filesNativeModelFixture(
       model: model.identifier
     });
     if (!invocation) throw new Error('invocation absent');
-    const apps = host.runtime.context.appStore;
-    const ready = (await apps.applications.admitted(
-      { kind: 'local-owner', id: owner.ownerId },
-      'keeco.files'
-    ))!;
+    const actor = {
+      tenantId: owner.tenantId,
+      subjectId: owner.userId,
+      subjectKind: 'user' as const
+    };
+    const filesPlugin = hostPluginAuthority(host, 'files');
+    const ready = (await filesPlugin.resolve(actor))!;
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () => host.runtime.harness.capabilityCatalog.list()
@@ -549,12 +552,12 @@ export async function filesNativeModelFixture(
     permissions.attachApplications(
       await SqliteApplicationPermissionDeclarations.open(db, store, async () => null, {
         ownerId: owner.ownerId,
-        itemId: ready.installation.appId,
+        itemId: ready.installationId,
         domain: 'files'
       })
     );
     const authority = localFilesAuthority({
-      applications: apps.applications,
+      plugin: () => filesPlugin,
       authorization: host.runtime.context.authorization,
       owner: () => host.owners.current(),
       hostProfile: 'desktop',
@@ -564,10 +567,8 @@ export async function filesNativeModelFixture(
       policy: (_id, capability, action) =>
         permissions.withApplicationPolicy(owner.userId, capability, action)
     });
-    const documentsReady = (await apps.applications.admitted(
-      { kind: 'local-owner', id: owner.ownerId },
-      'keeco.documents'
-    ))!;
+    const documentsPlugin = hostPluginAuthority(host, 'documents');
+    const documentsReady = (await documentsPlugin.resolve(actor))!;
     const documentPermissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () => [
@@ -589,24 +590,23 @@ export async function filesNativeModelFixture(
     documentPermissions.attachApplications(
       await SqliteApplicationPermissionDeclarations.open(db, store, async () => null, {
         ownerId: owner.ownerId,
-        itemId: documentsReady.installation.appId,
+        itemId: documentsReady.installationId,
         domain: 'documents'
       })
     );
     const documentAuthority = localDocumentsAuthority({
-      applications: apps.applications,
+      plugin: () => documentsPlugin,
       authorization: host.runtime.context.authorization,
       owner: () => host.owners.current(),
       hostProfile: 'desktop',
       fence: async () => {
         await db.query('SELECT 1');
       },
-      runtime: (work) => work(),
       policy: (_id, capability, work) =>
         documentPermissions.withApplicationPolicy(owner.userId, capability, work),
       fileInput: authority.input
     });
-    const meetingReady = (await apps.meetingHost!.admitted())!;
+    const meetingReady = await hostPluginBinding(host, 'meeting');
     const meetingPermissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () =>
@@ -624,7 +624,7 @@ export async function filesNativeModelFixture(
     meetingPermissions.attachApplications(
       await SqliteApplicationPermissionDeclarations.open(db, store, async () => null, {
         ownerId: owner.ownerId,
-        itemId: meetingReady.plan.itemId,
+        itemId: meetingReady.installationId,
         domain: 'meeting'
       })
     );
@@ -638,7 +638,7 @@ export async function filesNativeModelFixture(
       sessions: host.runtime.context.personalLocalSessions.store,
       owner: () => host.owners.current(),
       application: localMeetingAuthority({
-        appStore: apps,
+        plugin: () => hostPluginAuthority(host, 'meeting'),
         owner: () => host.owners.current(),
         policy: (_id, capability, work) =>
           meetingPermissions.withApplicationPolicy(owner.userId, capability, work),
@@ -648,7 +648,7 @@ export async function filesNativeModelFixture(
       })
     });
     const seen: string[] = [];
-    const boardReady = (await apps.whiteboardHost!.admitted())!;
+    const boardReady = await hostPluginBinding(host, 'whiteboard');
     const boardPermissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () =>
@@ -665,7 +665,7 @@ export async function filesNativeModelFixture(
     boardPermissions.attachApplications(
       await SqliteApplicationPermissionDeclarations.open(db, store, async () => null, {
         ownerId: owner.ownerId,
-        itemId: boardReady.plan.itemId,
+        itemId: boardReady.installationId,
         domain: 'whiteboard'
       })
     );
@@ -679,7 +679,7 @@ export async function filesNativeModelFixture(
       owner: () => host.owners.current(),
       service: () => host.runtime.context.whiteboard,
       application: localWhiteboardAuthority({
-        appStore: apps,
+        plugin: () => hostPluginAuthority(host, 'whiteboard'),
         owner: () => host.owners.current(),
         policy: (_id, capability, action) =>
           boardPermissions.withApplicationPolicy(owner.userId, capability, action),
@@ -728,7 +728,7 @@ export async function filesNativeModelFixture(
         materialOnly && run.idempotencyKey === orderKey ? orderKey : null
     });
     const fileMode = async (mode: 'allow' | 'deny') => {
-      const policyKey = `application:${ready.installation.appId}`;
+      const policyKey = `application:${ready.installationId}`;
       const setting = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
         (row) => row.id === 'files.read'
       )!;
@@ -766,7 +766,7 @@ export async function filesNativeModelFixture(
       deny: () => fileMode('deny'),
       restoreFiles: () => fileMode('allow'),
       whiteboardMode: async (mode: 'allow' | 'deny') => {
-        const policyKey = `application:${boardReady.plan.itemId}`;
+        const policyKey = `application:${boardReady.installationId}`;
         const row = (await boardPermissions.snapshot(owner.userId, policyKey)).capabilities.find(
           (row) => row.id === 'whiteboard.read'
         )!;
@@ -782,14 +782,14 @@ export async function filesNativeModelFixture(
         );
       },
       meetingMode: async (mode: 'allow' | 'deny') => {
-        const ready = (await apps.meetingHost!.admitted())!;
+        const ready = await hostPluginBinding(host, 'meeting');
         const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
         const headers = {
           host: '127.0.0.1',
           origin: 'http://127.0.0.1',
           cookie: `isolated_file_model=${boot.token}`
         };
-        const path = `/api/v1/applications/${ready.plan.itemId}/permissions`;
+        const path = `/api/v1/plugins/installations/${ready.installationId}/permissions`;
         const row = (await host.app.inject({ url: path, headers }))
           .json()
           .capabilities.find((entry: { id: string }) => entry.id === 'meeting.read');
@@ -807,7 +807,7 @@ export async function filesNativeModelFixture(
         if (changed.statusCode !== 200) throw new Error(changed.body);
       },
       denyDocuments: async () => {
-        const key = `application:${documentsReady.installation.appId}`;
+        const key = `application:${documentsReady.installationId}`;
         const row = (await documentPermissions.snapshot(owner.userId, key)).capabilities.find(
           (item) => item.id === 'documents.read'
         )!;
@@ -823,7 +823,7 @@ export async function filesNativeModelFixture(
         );
       },
       restoreDocuments: async () => {
-        const key = `application:${documentsReady.installation.appId}`;
+        const key = `application:${documentsReady.installationId}`;
         const row = (await documentPermissions.snapshot(owner.userId, key)).capabilities.find(
           (item) => item.id === 'documents.read'
         )!;
@@ -847,14 +847,7 @@ export async function filesNativeModelFixture(
           true
         ),
       stopFiles: () =>
-        apps.applications.controlInstallation(
-          { kind: 'local-owner', id: owner.ownerId },
-          ready.installation.id,
-          {
-            action: 'disable',
-            expectedRevision: ready.installation.controlRevision
-          }
-        ),
+        host.pluginPlatform!.service.disable(actor, ready.installationId, ready.controlVersion),
       cleanup: async () => {
         await handle.close();
         await cleanup();

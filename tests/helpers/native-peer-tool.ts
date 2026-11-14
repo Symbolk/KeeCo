@@ -10,7 +10,10 @@ export async function invokeNativePeerTool(
   host: {
     runtime: PersonalLocalRuntime;
     headers: Record<string, string>;
-    projectId: string;
+    projectId?: string;
+    sessionId?: string;
+    plugins?: import('@keeco/contracts').SessionPluginSelection[];
+    installationId?: string;
   },
   tool: string,
   input: object,
@@ -139,6 +142,11 @@ export async function invokeNativePeerTool(
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
     const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
       .capabilities;
+    if (host.installationId)
+      capabilities.push(
+        ...(await call('GET', `/api/v1/plugins/installations/${host.installationId}/permissions`))
+          .capabilities
+      );
     const allowed = capabilities.filter((c: { id: string }) =>
       ['agent.capabilities', ...names].includes(c.id)
     );
@@ -147,7 +155,7 @@ export async function invokeNativePeerTool(
     const configurable = allowed.filter(
       (capability: { defaultAllowed: boolean }) => !capability.defaultAllowed
     );
-    if (configurable.length)
+    if (!host.installationId && configurable.length)
       await call('POST', '/api/v1/account/capability-settings/batch', {
         enabled: true,
         items: configurable.map(
@@ -164,7 +172,12 @@ export async function invokeNativePeerTool(
       '/api/v1/session-inputs',
       {
         submissionToken: draft.submissionToken,
-        projectId: host.projectId,
+        ...(host.sessionId
+          ? { sessionId: host.sessionId }
+          : host.projectId
+            ? { projectId: host.projectId }
+            : {}),
+        ...(host.plugins ? { plugins: host.plugins } : {}),
         kind: 'advance',
         text: '执行已授权的设备操作',
         attachmentVersionIds: [...attachmentVersionIds],

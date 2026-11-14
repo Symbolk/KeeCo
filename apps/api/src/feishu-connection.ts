@@ -1,3 +1,4 @@
+import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { calendarCallbackPage, type FeishuAuth } from '@keeco/plugins/builtin/connections/feishu';
@@ -20,7 +21,7 @@ export function mountFeishuConnection(
 ) {
   const connection = () => {
     const current = resolve();
-    if (!current) throw fail(503, '飞书连接暂不可用。');
+    if (!current) throw new PluginUnavailableError('飞书');
     return current;
   };
   const account = (request: FastifyRequest) => {

@@ -304,8 +304,8 @@ it.each([
 );
 
 it('keeps permission management in each capability without a separate overview entry', () => {
-  setup('/settings/capabilities/applications');
+  setup('/settings/capabilities/plugins');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: '授权管理' })).toBeNull();
-  expect(within(nav).getByRole('link', { name: '应用' }).getAttribute('aria-current')).toBe('page');
+  expect(within(nav).getByRole('link', { name: '插件' }).getAttribute('aria-current')).toBe('page');
 });

@@ -14,7 +14,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "upstream"
   ],
   "dependencies": {
     "@keeco/agent-protocol": "0.1.0",

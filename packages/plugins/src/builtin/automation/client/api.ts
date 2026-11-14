@@ -40,6 +40,8 @@ export interface AutomationTask {
   schedule: AutomationSchedule;
   enabled: boolean;
   source: AutomationSource;
+  /** 2026-11 自动化设计: 完成后向任务所有者发送站内通知。 */
+  notifyOnCompletion?: boolean;
   nextDueAt?: string;
   lastRunAt?: string;
   createdAt: string;
@@ -59,6 +61,7 @@ export interface AutomationTaskRequest {
   schedule: AutomationSchedule;
   enabled?: boolean;
   source?: AutomationSource;
+  notifyOnCompletion?: boolean;
   /** Makes the write replay-safe: same key + same definition replays. */
   idempotencyKey?: string;
   expectedDefinitionDigest?: string;

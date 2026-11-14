@@ -11,7 +11,8 @@ declare module '@keeco/cordis' {
 }
 export function createPersonalTodosPlugin(
   service: PersonalTodos,
-  evaluator?: ResourceEvaluator
+  evaluator?: ResourceEvaluator,
+  ownership: 'plugin' | 'host' = 'plugin'
 ): Plugin.Object {
   return {
     name: 'keeco-personal-todos',
@@ -19,7 +20,7 @@ export function createPersonalTodosPlugin(
     inject: evaluator ? ['authorization'] : [],
     apply(ctx) {
       if (evaluator) ctx.effect(() => ctx.authorization.evaluator('todos', evaluator));
-      ctx.effect(() => () => service.dispose());
+      if (ownership === 'plugin') ctx.effect(() => () => service.dispose());
       ctx.provide('personalTodos', service);
     }
   };

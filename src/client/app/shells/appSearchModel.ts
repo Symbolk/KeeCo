@@ -50,8 +50,8 @@ export function appSkillSearchHref(name: string): string {
   return `/market/skills?search=${encodeURIComponent(name)}`;
 }
 
-export function appPluginSearchHref(pluginId: string): string {
-  return `/market?category=plugin&item=${encodeURIComponent(pluginId)}`;
+export function appPluginSearchHref(packageKey: string): string {
+  return `/market/plugins?plugin=${encodeURIComponent(packageKey)}`;
 }
 
 export function selectAppSearchItems<T>(

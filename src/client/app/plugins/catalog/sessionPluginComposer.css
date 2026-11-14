@@ -1,0 +1,65 @@
+.session-plugin-composer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 20px;
+}
+.session-plugin-composer section {
+  min-width: 0;
+}
+.session-plugin-composer__list {
+  max-height: 52vh;
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+}
+.session-plugin-composer__list article,
+.session-plugin-composer__list li {
+  padding: 14px 2px;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.session-plugin-composer__list article > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.session-plugin-composer__list article {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.session-plugin-composer__list article > small,
+.session-plugin-composer__list article > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.session-plugin-composer__list p,
+.session-plugin-composer__hint {
+  font-size: 13px;
+  opacity: 0.75;
+  margin: 6px 0;
+}
+.session-plugin-composer__selected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.session-plugin-composer__actions {
+  display: flex;
+}
+.session-plugin-composer__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .session-plugin-composer {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .session-plugin-composer__list {
+    max-height: 30vh;
+  }
+}

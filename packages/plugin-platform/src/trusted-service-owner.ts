@@ -267,8 +267,15 @@ export class TrustedServiceOwner implements StandardResourceOwner {
       installationId: pin.context.installationId,
       componentId: pin.context.component.id
     });
-    const { installation } = await service.inspect(pin.actor, pin.context.installationId);
-    if (installation.desiredState !== 'enabled' || installation.observedState !== 'active')
+    const { installation, control } = await service.inspect(pin.actor, pin.context.installationId);
+    if (
+      installation.desiredState !== 'enabled' ||
+      !['active', 'partially_active'].includes(installation.observedState) ||
+      !control.acquisitions.some(
+        (value) =>
+          value.componentId === pin.context.component.id && !value.released && value.resourceId
+      )
+    )
       throw denied();
     // Recheck publisher revocation and immutable bytes on every invocation, including cached instances.
     await this.code(pin.context);

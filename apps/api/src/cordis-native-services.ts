@@ -1,6 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { InvocationContext, ModelClient } from '@keeco/agent-runtime';
-import { GovernedLlmAdapter, type HarnessMountRequest } from '@keeco/execution-plane';
+import type { InvocationContext, ModelClient, ToolCapability } from '@keeco/agent-runtime';
+import {
+  GovernedLlmAdapter,
+  type HarnessBootstrap,
+  type HarnessMountRequest
+} from '@keeco/execution-plane';
 import type { Plugin } from '@keeco/cordis';
 import type {
   ApprovalService,
@@ -13,6 +17,8 @@ import type { LlmRuntime } from '@keeco/harness/runtime/models';
 /** Authority exists only during an admitted tool call; package arguments cannot mint it. */
 export const nativeInvocation = new AsyncLocalStorage<{
   invocation: InvocationContext;
+  /** Immutable, validated arguments of this exact operation, before handing control to package code. */
+  operation?: { name: string; argumentsJson: string };
   installationId: string;
   publicationId: string;
   signal: AbortSignal;
@@ -39,6 +45,32 @@ export async function executeAdmittedNativeTool(
   } finally {
     lifetime.abort();
   }
+}
+
+/** Publish only the mounted generation, and withdraw its catalog entry with its Cordis scope. */
+export function registerNativeCapability(
+  bootstrap: HarnessBootstrap,
+  request: HarnessMountRequest,
+  tenantId: string,
+  read: (name: string) => ToolCapability | null | undefined
+) {
+  const installationId = request.installationId;
+  if (!installationId) throw new Error('Installed capabilities require an installation');
+  const name = `plugin.native-${installationId}`;
+  return bootstrap.capabilityCatalog.registerInstallation(name, () => {
+    const generation = bootstrap.installationGeneration(installationId);
+    if (!generation || generation.publicationId !== request.publicationId) return undefined;
+    const definition = read(name);
+    return definition?.inputSchema
+      ? {
+          name,
+          description: definition.description ?? name,
+          parameters: definition.inputSchema,
+          sideEffect: definition.sideEffect,
+          catalogScope: { tenantId }
+        }
+      : undefined;
+  });
 }
 
 export function nativeHostServices(

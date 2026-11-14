@@ -1,3 +1,4 @@
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -44,19 +45,10 @@ it('keeps independent contact mutation permissions and original revisions across
     const post = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
     const ready = () =>
-      expect
-        .poll(
-          async () =>
-            (await host!.runtime.context.appStore.directoryHost?.admitted())?.installation
-              .admissionOpen
-        )
-        .toBe(true);
+      expect.poll(async () => !!(await hostPluginBinding(host!, 'directory'))).toBe(true);
     await ready();
-    const rows = (await get('/api/v1/app-store/items?category=builtin-app')).json();
-    const directory = rows.find(
-      (entry: { item: { name: string } }) => entry.item.name === '成员与通讯录'
-    );
-    const permissions = `/api/v1/applications/${directory.item.id}/permissions`;
+    const directory = await hostPluginBinding(host, 'directory');
+    const permissions = `/api/v1/plugins/installations/${directory.installationId}/permissions`;
     const set = async (capability: string, mode: 'deny' | 'allow') => {
       const current = (await get(permissions))
         .json()

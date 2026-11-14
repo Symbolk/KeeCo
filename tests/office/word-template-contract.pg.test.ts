@@ -20,6 +20,7 @@ test('migrates existing PostgreSQL template uses and retains owner-scoped editin
   try {
     await pool.query(`CREATE SCHEMA "${schema}"`);
     await pool.query(await readFile('migrations/0339_office_templates.sql', 'utf8'));
+    await pool.query(await readFile('migrations/0409_office_project_templates.sql', 'utf8'));
     await pool.query(
       await readFile('migrations/0403_office_template_editing_contract.sql', 'utf8')
     );

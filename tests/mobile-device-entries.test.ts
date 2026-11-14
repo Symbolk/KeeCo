@@ -1,3 +1,10 @@
+import { Context } from '@keeco/cordis';
+import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
+import { SqliteRunStore } from '@keeco/agent-runtime';
+import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { CapabilityPermissions, SqliteCapabilityPermissionStorage } from '@keeco/execution-plane';
+import { openTrustedPluginRegistry } from '../apps/mobile/host/trusted-plugin-registry.js';
+import { registerDeviceBundles } from '../apps/mobile/host/trusted-device-bundles.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -123,11 +130,26 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     }
   };
   const artifacts = await openTrustedAttachments(db, nativeBytes().facility, async () => current);
+  const composition = openComposition(new Context(), mobileProfile);
+  const runs = await SqliteRunStore.open(db);
+  const permissions = new CapabilityPermissions(
+    await SqliteCapabilityPermissionStorage.open(db, runs)
+  );
+  const plugins = await openTrustedPluginRegistry({
+    driver: db,
+    runs,
+    permissions,
+    resolve: async () => current,
+    composition
+  });
+  const admit = await registerDeviceBundles(plugins, facility, () => true);
   const host = openTrustedDevice(
     facility,
     artifacts.attachments,
     async () => current,
-    () => now
+    () => now,
+    undefined,
+    admit
   );
   const call = async (name: string, input: unknown = {}) =>
     (await host.entries.get(name)!(input)) as Record<string, unknown>;
@@ -210,12 +232,71 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     await call('device.cancel', { id: invalid.id });
     now += 300001;
     expect(await call('device.poll', { id })).toMatchObject({ ok: false });
+    const pending = await call('device.start', { action: 'media.pick', input: {} });
+    const pluginActor = {
+      tenantId: owner.tenantId,
+      subjectId: owner.userId,
+      subjectKind: 'user' as const
+    };
+    const photo = (await plugins.service.listInstallations(pluginActor)).find(
+      (row) => row.revision.packageKey === '@keeco/bundle-photos'
+    )!;
+    const proof = await (
+      await SqliteAuthorityCeilingSource.open(db)
+    ).ceiling({
+      subject: { kind: 'local-owner', ownerId: owner.ownerId },
+      workspaceId: 'personal'
+    });
+    if (!proof.ok) throw new Error('owner proof unavailable');
+    const principal = {
+      tenantId: owner.tenantId,
+      workspaceId: 'personal',
+      subject: { kind: 'user' as const, id: owner.userId },
+      source: 'trusted-local' as const,
+      delegatedBy: null,
+      localOwnerAuthentication: proof.facts.localOwnerAuthentication!
+    };
+    const tool = {
+      capability: 'device.media.pick',
+      capabilityVersion: '1.0.0',
+      plugin: null,
+      operations: []
+    };
+    const component = await plugins.components.resolve(principal, tool);
+    expect(component?.installationId).toBe(photo.installation.id);
+    await plugins.components.revalidate(principal, { ...tool, component: component! });
+    await expect(
+      plugins.components.resolve(
+        { ...principal, subject: { kind: 'user', id: newEntityId() } },
+        tool
+      )
+    ).rejects.toThrow('plugin_owner_changed');
+    const stopped = await plugins.service.disable(
+      pluginActor,
+      photo.installation.id,
+      photo.installation.controlVersion
+    );
+    const polls = calls.filter((call) => call.operation === 'poll').length;
+    expect(await call('device.poll', { id: pending.id })).toMatchObject({ ok: false });
+    expect(calls.filter((call) => call.operation === 'poll')).toHaveLength(polls);
+    expect(await call('device.start', { action: 'media.pick', input: {} })).toMatchObject({
+      ok: false
+    });
+    await plugins.service.enable(pluginActor, photo.installation.id, stopped.controlVersion);
+    await expect(
+      plugins.components.revalidate(principal, { ...tool, component: component! })
+    ).rejects.toThrow('plugin_component_changed');
+    await expect(admit('media.pick', component!)).rejects.toThrow('device_plugin_changed');
+    expect(await plugins.components.resolve(principal, tool)).not.toEqual(component);
+    expect(await call('device.poll', { id: pending.id })).toMatchObject({ ok: false });
+    expect(await call('device.start', { action: 'media.pick', input: {} })).toHaveProperty('id');
     current = null;
     expect(
       await call('device.start', { action: 'share.text', input: { text: 'hello' } })
     ).toMatchObject({ ok: false });
   } finally {
     host.close();
+    await composition.dispose();
     await artifacts.dispose();
     await db.close();
     await rm(root, { recursive: true, force: true });

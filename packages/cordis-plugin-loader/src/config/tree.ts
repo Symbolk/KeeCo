@@ -36,7 +36,7 @@ export abstract class EntryTree {
   /** Return pending import and lifecycle tasks owned by this tree. */
   getTasks() {
     return [...this.entries()]
-      .map((entry) => entry._initTask || entry.fiber?.inertia)
+      .map((entry) => entry._task || entry._initTask || entry.fiber?.inertia)
       .filter(isNonNullable);
   }
 
@@ -44,9 +44,23 @@ export abstract class EntryTree {
   async await() {
     while (true) {
       const tasks = this.getTasks();
-      if (!tasks.length) return;
+      if (!tasks.length) break;
       await Promise.allSettled(tasks);
     }
+    const entries = [...this.entries()];
+    const errors = entries.flatMap((entry) =>
+      entry._operationError ? [entry._operationError] : []
+    );
+    const results = await Promise.allSettled(entries.map((entry) => entry.fiber?.await()));
+    errors.push(
+      ...results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []))
+    );
+    if (errors.length)
+      throw new AggregateError(
+        errors,
+        `Loader lifecycle failed: ${errors[0] instanceof Error ? errors[0].message : String(errors[0])}`,
+        { cause: errors[0] }
+      );
   }
 
   ensureId(options: Partial<EntryOptions>) {
@@ -81,7 +95,7 @@ export abstract class EntryTree {
 
   /** Create an entry in the root group or a nested group. */
   async create(
-    options: Omit<EntryOptions, 'id'>,
+    options: Omit<EntryOptions, 'id'> & { id?: string },
     parent: string | null = null,
     position = Infinity
   ) {
@@ -92,9 +106,9 @@ export abstract class EntryTree {
   }
 
   /** Stop and remove an entry from its parent group. */
-  remove(id: string) {
+  async remove(id: string) {
     const entry = this.resolve(id);
-    entry.parent.remove(id);
+    await entry.parent.remove(entry.options.id);
     entry.parent.tree.write();
   }
 

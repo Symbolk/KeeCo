@@ -1,3 +1,4 @@
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -73,9 +74,7 @@ it('enforces native contact CRUD permissions and retains original contacts acros
     expect(authorities.size).toBe(1);
     native = [...natives][0]!;
     permissions = [...authorities][0]!;
-    await expect
-      .poll(async () => !!(await host!.runtime.context.appStore.directoryHost?.admitted()))
-      .toBe(true);
+    await expect.poll(async () => !!(await hostPluginBinding(host!, 'directory'))).toBe(true);
   };
   try {
     await start();
@@ -89,10 +88,8 @@ it('enforces native contact CRUD permissions and retains original contacts acros
     const get = (url: string) => host!.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
-    const directory = (await get('/api/v1/app-store/items?category=builtin-app'))
-      .json()
-      .find((row: { item: { name: string } }) => row.item.name === '成员与通讯录');
-    const endpoint = `/api/v1/applications/${directory.item.id}/permissions`;
+    const directory = await hostPluginBinding(host!, 'directory');
+    const endpoint = `/api/v1/plugins/installations/${directory.installationId}/permissions`;
     const set = async (capability: string, mode: 'allow' | 'deny') => {
       const current = (await get(endpoint))
         .json()
@@ -135,6 +132,7 @@ it('enforces native contact CRUD permissions and retains original contacts acros
         localOwnerAuthentication: proof.facts.localOwnerAuthentication
       };
       const budget = { maxCalls: 40, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host!, 'directory');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -145,6 +143,7 @@ it('enforces native contact CRUD permissions and retains original contacts acros
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          component,
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },

@@ -1,21 +1,28 @@
-import { selfMaasProvidersApi, selfMaasCatalogApi } from '@keeco/shared/api';
+import {
+  selfMaasProvidersApi,
+  selfMaasCatalogApi,
+  type SelfMaasProviderView
+} from '@keeco/shared/api';
 import { apiCommand } from '@keeco/shared/api/client';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
+import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
+import { omniRouteModelDeclaration } from '@keeco/contracts/omniroute/model-declarations';
+import type { SetupProvider } from '@keeco/contracts/omniroute/setup-providers';
 import { checkModelReadiness } from './modelReadiness';
 
-export type SetupProtocol = 'openai.chat' | 'anthropic.messages';
 export class SetupConnectionError extends Error {}
 export interface ModelSetupValues {
   name: string;
   baseUrl: string;
   apiKey: string;
   upstreamModelId: string;
-  protocol: SetupProtocol;
+  protocol: LanguageProtocol;
 }
 /** Successful writes survive retries in memory; credentials never enter browser storage. */
 export interface SetupProgress {
   providerKey: string;
   providerId?: string;
+  savedProvider?: SelfMaasProviderView;
   modelId?: string;
 }
 
@@ -27,15 +34,15 @@ export async function saveModelSetupConnection(values: ModelSetupValues, progres
     baseUrl,
     ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
   };
-  if (progress.providerId) await selfMaasProvidersApi.update(progress.providerId, provider);
-  else
-    progress.providerId = (
-      await selfMaasProvidersApi.create({
+  const saved = progress.providerId
+    ? await selfMaasProvidersApi.update(progress.providerId, provider)
+    : await selfMaasProvidersApi.create({
         ...provider,
         providerKey: progress.providerKey,
-        apiKey: values.apiKey.trim()
-      })
-    ).id;
+        apiKey: values.apiKey?.trim() ?? ''
+      });
+  progress.providerId = saved.id;
+  progress.savedProvider = saved;
   return progress.providerId;
 }
 
@@ -43,7 +50,8 @@ export async function saveModelSetup(
   values: ModelSetupValues,
   progress: SetupProgress,
   onStage: (stage: string) => void,
-  isCurrent: () => boolean = () => true
+  isCurrent: () => boolean = () => true,
+  preset?: SetupProvider
 ) {
   const checkCurrent = () => {
     if (!isCurrent()) throw new Error('setup_context_changed');
@@ -60,12 +68,20 @@ export async function saveModelSetup(
       const discovered = await selfMaasProvidersApi.discoverModels(providerId, values.protocol);
       discoveredModels = discovered.data;
       // Discovery is advisory. Only real language inference can mark a candidate usable.
-      candidates = [...new Set(discovered.data.map((model) => model.id))]
+      const listed = discovered.data.map((model) => model.id);
+      const preferred = preset
+        ? [
+            preset.suggestedModel,
+            ...listed.filter((id) => omniRouteModelDeclaration(preset.id, id))
+          ]
+        : listed;
+      candidates = [...new Set(preferred)]
         .filter((id) => !/(embed|rerank|whisper|tts|dall-e|image|moderation)/i.test(id))
         .slice(0, 3);
     } catch {
-      throw new SetupConnectionError('无法自动读取模型，请填写模型名称 后重试。');
+      if (!preset) throw new SetupConnectionError('无法自动读取模型，请填写模型名称 后重试。');
     }
+    if (!candidates.length && preset) candidates = [preset.suggestedModel];
     if (!candidates.length)
       throw new SetupConnectionError('未找到可用的对话模型，请填写模型名称 后重试。');
   }

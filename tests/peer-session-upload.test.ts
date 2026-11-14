@@ -8,6 +8,7 @@ import { configSchema } from '@keeco/config';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { SqliteSessionResourceStore } from '@keeco/session';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 
 it('uploads through TLS into the session owner and refuses cross-session, altered chunks and revoked grants', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-peer-upload-'));
@@ -133,7 +134,8 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
       .json()
       .find((item: { item: { name: string } }) => item.item.name === '会话与消息');
     expect(sessionsItem).toBeTruthy();
-    const permissions = `/api/v1/applications/${sessionsItem.item.id}/permissions`;
+    const sessionsBinding = await hostPluginBinding(desktop.runtime, 'sessions');
+    const permissions = `/api/v1/plugins/installations/${sessionsBinding.installationId}/permissions`;
     const mode = async (capability: string, mode: 'allow' | 'deny') => {
       const state = await desktop.runtime.app.inject({
         url: permissions,

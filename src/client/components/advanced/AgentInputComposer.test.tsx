@@ -735,6 +735,59 @@ describe('AgentInputComposer', () => {
     );
   });
 
+  it('shows the resolved default capabilities and distinguishes understanding from generation in model choices', async () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="auto"
+          defaultModelId="vision"
+          models={[
+            {
+              modelCatalogId: 'vision',
+              modelId: 'chat',
+              displayName: '视觉模型',
+              providerName: '测试服务',
+              nativeProtocols: ['openai.chat'],
+              protocolCapabilities: {
+                'openai.chat': {
+                  inputModalities: ['text', 'image', 'video'],
+                  outputModalities: ['text'],
+                  tools: true,
+                  reasoning: true
+                }
+              }
+            },
+            {
+              modelId: 'media',
+              displayName: '媒体模型',
+              providerName: '测试服务',
+              protocolCapabilities: {
+                'openai.chat': { inputModalities: ['text'], outputModalities: ['image', 'video'] }
+              }
+            },
+            { modelId: 'unknown', displayName: '自定义模型', providerName: '测试服务' }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    const summary = await screen.findByLabelText('模型能力');
+    expect(summary.textContent).toContain('图片理解');
+    expect(summary.textContent).toContain('工具调用');
+    expect(summary.textContent).not.toContain('图片生成');
+    fireEvent.click(screen.getByRole('menuitem', { name: /模型.*跟随默认模型/ }));
+    const media = await screen.findByRole('menuitemradio', { name: '媒体模型，供应商：测试服务' });
+    expect(media.textContent).toContain('图片生成');
+    expect(media.textContent).toContain('视频生成');
+    expect(media.textContent).not.toContain('视频理解');
+    expect(
+      screen.getByRole('menuitemradio', { name: '自定义模型，供应商：测试服务' }).textContent
+    ).toContain('能力未标注');
+  });
+
   it('preserves a draft and send guard while keeping model recovery in the model menu', async () => {
     const onSubmit = vi.fn();
     const onModelsReload = vi.fn();
@@ -1676,7 +1729,7 @@ describe('AgentInputComposer', () => {
           value=""
           onValueChange={vi.fn()}
           onSubmit={vi.fn()}
-          applicationControl={{ count: 3, onOpen }}
+          pluginControl={{ count: 3, onOpen }}
           usageMeter={
             <span role="meter" aria-label="用量">
               用量
@@ -1695,11 +1748,11 @@ describe('AgentInputComposer', () => {
     );
 
     const usage = screen.getByRole('meter', { name: '用量' });
-    const control = screen.getByRole('button', { name: '应用，当前 3 项' });
+    const control = screen.getByRole('button', { name: '插件，当前 3 项' });
     const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
     expect(control.closest('.agent-home-composer-actions')).toBeTruthy();
     expect(control.querySelector('.lucide-blocks')).toBeTruthy();
-    expect(control.textContent).not.toContain('应用');
+    expect(control.textContent).not.toContain('插件');
     expect(usage.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(control.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(control);
@@ -1713,7 +1766,7 @@ describe('AgentInputComposer', () => {
           value=""
           onValueChange={vi.fn()}
           onSubmit={vi.fn()}
-          applicationControl={{ count: 2, onOpen: vi.fn() }}
+          pluginControl={{ count: 2, onOpen: vi.fn() }}
           modelId="model-1"
           models={[
             {
@@ -1729,7 +1782,7 @@ describe('AgentInputComposer', () => {
     const composer = screen.getByRole('region', { name: '消息输入区' });
     const plus = within(composer).getByRole('button', { name: '打开扩展菜单' });
     const permission = within(composer).getByRole('button', { name: '选择执行权限' });
-    const plugin = within(composer).getByRole('button', { name: '应用，当前 2 项' });
+    const plugin = within(composer).getByRole('button', { name: '插件，当前 2 项' });
     const model = within(composer).getByRole('button', { name: '配置模型与执行偏好' });
     const voice = within(composer).getByRole('button', { name: /语音输入/ });
     const send = within(composer).getByRole('button', { name: '发送消息' });
@@ -1886,7 +1939,7 @@ function CapabilityHarness({ onOpen }: { onOpen: () => void }) {
         onValueChange={setValue}
         onSubmit={vi.fn()}
         features={{ quickCommands: false }}
-        applicationControl={{
+        pluginControl={{
           count: selected.filter((id) => id.includes('|')).length,
           capabilityGroupId: 'tool'
         }}
@@ -1921,16 +1974,16 @@ describe('AgentInputComposer capabilities', () => {
     const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '保留这段草稿' } });
     expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '应用，当前 0 项' }));
-    const picker = await screen.findByRole('listbox', { name: '本轮应用工具' });
+    fireEvent.click(screen.getByRole('button', { name: '插件，当前 0 项' }));
+    const picker = await screen.findByRole('listbox', { name: '本轮插件工具' });
     expect(onOpen).toHaveBeenCalledTimes(1);
     fireEvent.click(within(picker).getByRole('option', { name: '转换为大写' }));
     expect(input.value).toBe('保留这段草稿');
-    expect(screen.getByRole('button', { name: '应用，当前 1 项' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '插件，当前 1 项' })).toBeTruthy();
     expect(
       within(picker).getByRole('option', { name: '转换为大写' }).getAttribute('aria-selected')
     ).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: '应用，当前 1 项' }));
+    fireEvent.click(screen.getByRole('button', { name: '插件，当前 1 项' }));
     fireEvent.change(input, { target: { value: '保留这段草稿 /大写' } });
     const slash = screen.getByRole('listbox', { name: '选择快捷指令' });
     const selected = within(slash).getByRole('option', { name: '转换为大写' });

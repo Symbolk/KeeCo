@@ -80,8 +80,12 @@ try {
     return response.json();
   };
   const mode = async (permission, value) => {
-    const admitted = await ctx.appStore.projectsHost.admitted();
-    const endpoint = '/api/v1/applications/' + admitted.plan.itemId + '/permissions';
+    const installations = await request('/api/v1/standard-plugins/installations');
+    const admitted = installations.find(
+      (row) => row.revision.packageKey === '@keeco/bundle-projects'
+    );
+    assert.ok(admitted);
+    const endpoint = '/api/v1/plugins/installations/' + admitted.installation.id + '/permissions';
     const item = (await request(endpoint)).capabilities.find((i) => i.id === permission);
     await request(endpoint + '/mode', {
       capability: permission,

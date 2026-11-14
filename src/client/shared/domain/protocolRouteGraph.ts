@@ -6,6 +6,14 @@ export const PROTOCOL_ROUTE_PROTOCOLS = [
   'anthropic.messages',
   'gemini.generate_content',
   'openai.embeddings',
+  'multimodal.embeddings',
+  'jina.embeddings',
+  'gemini.embeddings',
+  'llamacpp.embeddings',
+  'video.generations',
+  'omniroute.video-job',
+  'runway.video',
+
   'ark.chat',
   'cohere.rerank',
   'openai.images.generations',
@@ -84,6 +92,16 @@ export function isValidProtocolRouteEdge(edge: ProtocolRouteEdge): boolean {
     case 'native':
       return ingress === upstream;
     case 'pass':
+      if (
+        ingress === 'multimodal.embeddings' &&
+        ['jina.embeddings', 'gemini.embeddings', 'llamacpp.embeddings'].includes(upstream)
+      )
+        return true;
+      if (
+        ingress === 'video.generations' &&
+        ['omniroute.video-job', 'runway.video'].includes(upstream)
+      )
+        return true;
       return (
         ingress !== upstream &&
         isGenerativeProtocolRouteProtocol(ingress) &&
@@ -116,7 +134,7 @@ export function editedProtocolRouteGraph(
       }
     }
   }
-  return { modelId: graph.modelId, protocols, edges };
+  return { ...graph, protocols, edges };
 }
 
 export function validateProtocolRouteGraph(
@@ -319,6 +337,10 @@ export function changedOpenProtocolRoutePairs(
 
 /** Client-facing gateway path for an ingress protocol (relative). */
 export const MEDIA_INFERENCE_INTERFACES = [
+  { protocol: 'video.generations', label: '视频生成', path: '/videos' },
+  { protocol: 'omniroute.video-job', label: '兼容视频任务', path: '/videos' },
+  { protocol: 'runway.video', label: 'Runway 视频', path: '/videos' },
+
   {
     protocol: 'dashscope.asr.realtime',
     label: '实时语音识别（Paraformer）',
@@ -367,6 +389,8 @@ export function protocolRouteIngressPath(protocol?: string | null): string | und
   );
   if (media?.protocol === 'dashscope.asr.realtime') return media.path;
   if (media) return '/api/gateway/v1' + media.path;
+  if (normalizeProtocolRouteProtocol(protocol) === 'multimodal.embeddings')
+    return '/api/gateway/v1/multimodal-embeddings';
   switch (normalizeProtocolRouteProtocol(protocol)) {
     case 'openai.chat':
       return '/api/gateway/v1/chat/completions';
@@ -385,6 +409,9 @@ export function protocolRouteIngressPath(protocol?: string | null): string | und
 
 /** Upstream provider-style path relative to a versioned BaseURL (e.g. …/v1). */
 export function protocolRouteUpstreamPath(protocol?: string | null): string | undefined {
+  if (protocol === 'runway.video') return '/text_to_video';
+  if (protocol === 'gemini.embeddings') return '/models/{route}:embedContent';
+  if (protocol === 'jina.embeddings' || protocol === 'llamacpp.embeddings') return '/embeddings';
   const media = MEDIA_INFERENCE_INTERFACES.find(
     (item) => item.protocol === normalizeProtocolRouteProtocol(protocol)
   );

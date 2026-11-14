@@ -19,6 +19,7 @@ import {
 } from './admission.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import type { SqliteValue } from '@keeco/storage';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 import {
   appStoreItemInputSchema,
   appStoreItemSchema,
@@ -53,6 +54,35 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
     await db.migrate('app-store-admission', 1, appStoreAdmissionSchema);
     await db.migrate('app-store-sources', 1, sourceSchema);
     await db.migrate('app-store-os-kind', 1, appStoreOsKindSchema);
+    const revokeVersions = {
+      sql: `UPDATE store_versions SET revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE revoked_at IS NULL AND item_id IN
+        (SELECT item_id FROM store_source_items WHERE source_identity='keeco.native-descriptions' AND source_key='http-service')`
+    };
+    const withdrawHead = {
+      sql: `UPDATE store_item_heads SET version_id=NULL, revision=revision+1
+        WHERE version_id IS NOT NULL AND item_id IN
+        (SELECT item_id FROM store_source_items WHERE source_identity='keeco.native-descriptions' AND source_key='http-service')`
+    };
+    const domain = 'app-store-retire-http';
+    const recorded = await db.query(
+      'SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=1',
+      [domain]
+    );
+    // Both v1 forms reached development hosts. Verify the applied bytes before advancing.
+    const combined =
+      recorded.rows[0]?.['checksum'] ===
+      'c6d5f91e8533bd6ae5d9dc30d7bc421fe5bdf5cffe9389dee28b2d5bd57229f9';
+    await applyDomainMigrations(db, domain, [
+      {
+        version: 1,
+        statements: combined ? [revokeVersions, withdrawHead] : [withdrawHead]
+      },
+      {
+        version: 2,
+        statements: [revokeVersions]
+      }
+    ]);
     return new SqliteAppStoreCatalog(db);
   }
 

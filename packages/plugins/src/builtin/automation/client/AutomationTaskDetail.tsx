@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   formatScheduleCondition,
+  runStatusLabels,
   timezoneLabel,
   type AutomationRunRecord,
   type AutomationTask
@@ -15,14 +16,6 @@ import {
 import { AutomationResult } from './AutomationResult';
 
 const { Text, Title } = Typography;
-
-const runStatusLabel = {
-  pending: '等待执行',
-  running: '执行中',
-  succeeded: '已完成',
-  failed: '失败',
-  skipped: '已跳过'
-} as const;
 
 export interface AutomationTaskDetailProps {
   task?: AutomationTask;
@@ -47,8 +40,9 @@ type Confirmation =
 
 /**
  * The automation task detail view from the 2026-11 design: page header with
- * the task name, enablement state and actions, a 任务内容 card with the
- * trigger condition, and a 最近运行 card linking to the full run records.
+ * the task name, enablement state and actions, a 任务信息 card with the
+ * trigger condition and execution settings, and a 最近运行 card linking to
+ * the full run records.
  */
 export function AutomationTaskDetail({
   task,
@@ -166,8 +160,8 @@ export function AutomationTaskDetail({
         </div>
       </header>
 
-      <section className="automation-detail-card" aria-label={interfaceCopy('任务内容')}>
-        <Title level={3}>{interfaceCopy('任务内容')}</Title>
+      <section className="automation-detail-card" aria-label={interfaceCopy('任务信息')}>
+        <Title level={3}>{interfaceCopy('任务信息')}</Title>
         <p className="automation-detail-prompt">{task.prompt}</p>
         <dl className="automation-detail-fields">
           <div>
@@ -191,22 +185,27 @@ export function AutomationTaskDetail({
             </dd>
           </div>
           <div>
-            <dt>{interfaceCopy('执行智能体')}</dt>
+            <dt>{interfaceCopy('执行对象')}</dt>
             <dd>
               {task.agentName ||
                 interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
-              <span className="automation-detail-model">
-                {task.modelId === 'auto' ? interfaceCopy('沿用智能体模型') : task.modelId}
-              </span>
             </dd>
+          </div>
+          <div>
+            <dt>{interfaceCopy('模型')}</dt>
+            <dd>{task.modelId === 'auto' ? interfaceCopy('沿用智能体模型') : task.modelId}</dd>
           </div>
           <div>
             <dt>{interfaceCopy('访问权限')}</dt>
             <dd>{task.permission}</dd>
           </div>
           <div>
-            <dt>{interfaceCopy('创建时间')}</dt>
-            <dd>{dayjs(task.createdAt).format('YYYY-MM-DD HH:mm')}</dd>
+            <dt>{interfaceCopy('完成后通知')}</dt>
+            <dd>{task.notifyOnCompletion ? interfaceCopy('已开启') : interfaceCopy('已关闭')}</dd>
+          </div>
+          <div>
+            <dt>{interfaceCopy('记录保留')}</dt>
+            <dd>{interfaceCopy('执行后过期释放')}</dd>
           </div>
         </dl>
       </section>
@@ -263,7 +262,7 @@ export function AutomationTaskDetail({
                     >
                       {run.pendingInteraction
                         ? interfaceCopy('待你处理')
-                        : interfaceCopy(runStatusLabel[run.status])}
+                        : interfaceCopy(runStatusLabels[run.status])}
                     </Tag>
                     {run.sessionId ? (
                       <Button

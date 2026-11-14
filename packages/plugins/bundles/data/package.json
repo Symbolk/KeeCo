@@ -1,0 +1,19 @@
+{
+  "name": "@keeco/bundle-data",
+  "version": "1.0.0",
+  "private": true,
+  "description": "整理资料、查询数据并在会话中引用已授权的来源。",
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": [
+          "desktop"
+        ],
+        "patch": [
+          "cordis.patch.yml"
+        ]
+      }
+    }
+  }
+}

@@ -6,16 +6,16 @@ import {
 } from './capabilityNavigation';
 it('retains category and filters but removes stale selections and management tabs on return', () => {
   const result = capabilityDetailHref(
-    'mcp',
-    { installation: 'trusted-id' },
-    '/market/mcp?search=docs&section=installed&app=old&tab=permissions'
+    'agents',
+    { external: 'codex' },
+    '/market/agents?search=docs&section=installed&app=old&tab=permissions'
   );
   const url = new URL(result, 'https://example.test');
-  expect(url.pathname).toBe('/market/mcp');
+  expect(url.pathname).toBe('/market/agents');
   expect(Object.fromEntries(url.searchParams)).toEqual({
     search: 'docs',
     section: 'installed',
-    installation: 'trusted-id'
+    external: 'codex'
   });
 });
 it('accepts only local capability return destinations', () => {
@@ -27,7 +27,7 @@ it('accepts only local capability return destinations', () => {
     '/marketplace'
   ])
     expect(safeCapabilityReturn(value)).toBeUndefined();
-  expect(capabilitySettingsHref('mcp', { installation: 'trusted-id' }, 'https://evil.test')).toBe(
-    '/settings/capabilities/mcp?installation=trusted-id'
+  expect(capabilitySettingsHref('agents', { external: 'codex' }, 'https://evil.test')).toBe(
+    '/settings/capabilities/agents?external=codex'
   );
 });

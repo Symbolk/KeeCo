@@ -14,8 +14,9 @@
 import {
   sessionDocumentReferenceSchema,
   sessionGoalOptionsSchema,
-  appSessionSelectionSchema,
-  type AppSessionSelection,
+  sessionPluginSelectionSchema,
+  sessionPluginSelectionKey,
+  type SessionPluginSelection,
   type SessionDocumentReference
 } from '@keeco/contracts';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
@@ -105,7 +106,7 @@ export function sessionDraftHasContent(snapshot: SessionDraftSnapshot): boolean 
         !!capabilities &&
         (capabilities.modelId !== 'auto' ||
           !!capabilities.goal ||
-          !!capabilities.applications.length ||
+          !!capabilities.plugins.length ||
           !!capabilities.knowledgeBaseIds.length ||
           !!capabilities.runtimeMode)
       );
@@ -401,7 +402,7 @@ export function saveSessionReferences(
 export type SessionSkillSelection = {
   skillId: string;
   revisionId: string;
-  /** Absent only in old drafts, which remain visible for explicit recovery. */
+  /** Store acquisitions retain their installation. Standard plugins authorize the exact domain revision. */
   storeInstallationId?: string;
   storeInstallationRevisionId?: string;
 };
@@ -463,7 +464,7 @@ export function saveSessionSkillSelections(
 
 /**
  * Refresh-recoverable capability selections (2026-10-01 handoff §1.2 group 5):
- * model, knowledge sources, applications, execution options and the runtime mode
+ * model, knowledge sources, plugins, execution options and the runtime mode
  * survive a reload in the same shape the submit schema accepts. Nothing here
  * authorizes anything — every value is re-verified by admission on send, so
  * a tampered draft only produces an honest refusal.
@@ -474,7 +475,7 @@ export interface SessionCapabilityDraft {
   goal?: import('@keeco/contracts').SessionGoalOptions;
   modelId: string;
   knowledgeBaseIds: string[];
-  applications: AppSessionSelection[];
+  plugins: SessionPluginSelection[];
   executionOptions: {
     taskMode?: 'ask' | 'plan' | 'execute';
     approvalMode?: 'always_ask' | 'on_demand' | 'full_access';
@@ -488,7 +489,7 @@ export interface SessionCapabilityDraft {
 const EMPTY_CAPABILITIES: SessionCapabilityDraft = {
   modelId: 'auto',
   knowledgeBaseIds: [],
-  applications: [],
+  plugins: [],
   executionOptions: {},
   runtimeMode: null
 };
@@ -538,17 +539,16 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
       : 'auto';
   const knowledgeBaseIds = boundedStringArray(record['knowledgeBaseIds'], 8);
   if (knowledgeBaseIds === null) return null;
-  const parsedApplications = appSessionSelectionSchema
+  const parsedPlugins = sessionPluginSelectionSchema
     .array()
     .max(32)
-    .safeParse(record['applications'] ?? []);
+    .safeParse(record['plugins'] ?? []);
   if (
-    !parsedApplications.success ||
-    new Set(parsedApplications.data.map((entry) => entry.installationId)).size !==
-      parsedApplications.data.length
+    !parsedPlugins.success ||
+    new Set(parsedPlugins.data.map(sessionPluginSelectionKey)).size !== parsedPlugins.data.length
   )
     return null;
-  const applications = parsedApplications.data;
+  const plugins = parsedPlugins.data;
   const options = record['executionOptions'];
   if (!options || typeof options !== 'object' || Array.isArray(options)) return null;
   const optionRecord = options as Record<string, unknown>;
@@ -607,7 +607,7 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
   return {
     modelId,
     knowledgeBaseIds,
-    applications,
+    plugins,
     ...(record['goal'] !== undefined && sessionGoalOptionsSchema.safeParse(record['goal']).success
       ? { goal: sessionGoalOptionsSchema.parse(record['goal']) }
       : {}),
@@ -672,7 +672,7 @@ export function saveSessionCapabilities(
     const empty =
       capabilities.modelId === 'auto' &&
       !capabilities.knowledgeBaseIds.length &&
-      !capabilities.applications.length &&
+      !capabilities.plugins.length &&
       !Object.keys(capabilities.executionOptions).length &&
       !capabilities.runtimeMode;
     if (empty) draftWrite(key, null);

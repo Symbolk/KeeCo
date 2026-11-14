@@ -1,4 +1,5 @@
 import {
+  pluginComponentBindingSchema,
   localizedAssetField,
   appInvocationReferenceSchema,
   appCapabilityDisplaySchema,
@@ -22,7 +23,7 @@ import type {
   BoundPlugin,
   InvocationContext
 } from '@keeco/agent-protocol';
-import { modelSemanticDigest } from '@keeco/agent-protocol';
+import { modelSemanticDigest, modelDispatchDigest } from '@keeco/agent-protocol';
 export type {
   PrincipalSource,
   MachinePrincipalSource,
@@ -34,7 +35,7 @@ export type {
   BoundPlugin,
   InvocationContext
 } from '@keeco/agent-protocol';
-export { modelSemanticDigest } from '@keeco/agent-protocol';
+export { modelSemanticDigest, modelDispatchDigest } from '@keeco/agent-protocol';
 import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { assertBoundGraph, modelForBoundCall, type BoundGraph } from './graph-binding.js';
@@ -329,6 +330,8 @@ export function assertBoundApplicationSources(sources: readonly BoundApplication
 }
 
 export interface BoundTool {
+  /** Installed contribution supplying a trusted host capability. */
+  readonly component?: import('@keeco/contracts').PluginComponentBinding;
   /** A canonical application may select the existing native agent capability.
    * This is a server-resolved adapter identity, not a second executor. */
   readonly applicationAgent?: import('@keeco/contracts').ExternalAgentProvider;
@@ -837,6 +840,11 @@ export function buildExecutionBinding(
       assertRowId(model.routeId, 'model.routeId');
     }
     assertDigest(model.semanticDigest, 'model.semanticDigest');
+    if (
+      model.routing &&
+      (model.routing.version !== 1 || !model.modelCatalogId || !model.routing.protocol)
+    )
+      throw new Error('execution binding: invalid logical model reference');
     if (model.parameterProfileDigest !== undefined)
       assertDigest(model.parameterProfileDigest, 'model.parameterProfileDigest');
     if (model.parameterProfileRevision !== undefined)
@@ -901,6 +909,10 @@ export function buildExecutionBinding(
       throw new Error('execution binding: application agent requires an application capability');
     if (tool.applicationSources !== undefined)
       assertBoundApplicationSources(tool.applicationSources);
+    if (tool.component !== undefined) {
+      pluginComponentBindingSchema.parse(tool.component);
+      if (tool.application) throw new Error('execution binding: competing plugin sources');
+    }
     // contracts capabilitySchema id / runSubmit tools: opaque 1..120
     // ('test.echo', 'test.side-effects' are legal values).
     assertOpaqueString(tool.capability, 'tool.capability', 1, 120);
@@ -1203,7 +1215,15 @@ export function invocationOf(
     },
     modelIdentifier: model?.identifier ?? null,
     modelCatalogId: model?.modelCatalogId ?? null,
-    modelSemanticDigest: model?.semanticDigest ?? null,
+    modelSemanticDigest: model ? modelDispatchDigest(model) : null,
+    ...(model?.modelCatalogId
+      ? {
+          modelRouting: {
+            version: 1 as const,
+            protocol: model.routing?.protocol ?? model.routeProtocol
+          }
+        }
+      : {}),
     ...(model?.parameterProfileDigest
       ? { modelParameterProfileDigest: model.parameterProfileDigest }
       : {}),

@@ -1,4 +1,4 @@
-import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -75,6 +75,7 @@ it.each(['office.create', 'session.office', 'office.startgeneration', 'office.li
         localOwnerAuthentication: proof.facts.localOwnerAuthentication
       };
       const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host, 'documents');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -85,6 +86,7 @@ it.each(['office.create', 'session.office', 'office.startgeneration', 'office.li
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          ...(capability !== 'agent.result' ? { component } : {}),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -171,16 +173,8 @@ it.each(['office.create', 'session.office', 'office.startgeneration', 'office.li
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
-      const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      const catalog = await apps.applications.browse(actor);
-      const row = catalog.find((row) => row.app.key === 'keeco.documents')!;
-      const scope = applicationPermissionScope(
-        apps.applications,
-        'keeco.documents',
-        '本机个人文档与模板'
-      );
-      const policyKey = `application:${row.app.id}`;
+      const scope = hostPluginScope(host, 'documents', '本机个人文档与模板');
+      const policyKey = `application:${component.installationId}`;
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -189,7 +183,7 @@ it.each(['office.create', 'session.office', 'office.startgeneration', 'office.li
         db,
         store,
         async (_run, capability) => scope.current(owner.ownerId, capability),
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'documents' }
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'documents' }
       );
       declarations.bindInstallationPredicates(scope.predicates);
       let arguments_: Record<string, unknown> = { title: 'Native note', format: 'text' };

@@ -1,6 +1,15 @@
+import type { ArchivedMcpRegistration } from '@keeco/contracts';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Input, Modal, PrimaryActionButton, Select } from '@keeco/components/basic';
+import {
+  Alert,
+  Button,
+  Input,
+  Modal,
+  PrimaryActionButton,
+  Select,
+  MultilineInput
+} from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { ApiError } from '../../shared/api/errors';
@@ -23,11 +32,12 @@ type Connector = {
 };
 const endpoint = '/api/v1/standard-plugins/custom-connectors';
 const queryKey = ['custom-mcp-connectors'];
-export function useCustomConnectorCatalog() {
+export function useCustomConnectorCatalog(owner?: string) {
+  const options = owner ? { inheritTenantScope: false, query: { scope: 'own' } } : undefined;
   return useQuery({
-    queryKey,
+    queryKey: owner ? [...queryKey, owner] : queryKey,
     retry: false,
-    queryFn: () => apiGet<{ connectors: Connector[] }>(endpoint)
+    queryFn: () => apiGet<{ connectors: Connector[]; stdioPrograms?: string[] }>(endpoint, options)
   });
 }
 const statusLabels: Record<string, string> = {
@@ -41,23 +51,34 @@ const statusLabels: Record<string, string> = {
 
 export function CustomConnectors({
   open,
+  recovery,
   onClose,
   httpProvider,
   onConnected,
+  mcpOnly = false,
   httpLoading = false
 }: {
   open: boolean;
+  recovery?: {owner: string, registration: ArchivedMcpRegistration};
   onClose(): void;
   httpProvider?: ProviderCatalogEntry | undefined;
   onConnected(): void;
   httpLoading?: boolean;
+  mcpOnly?: boolean;
 }) {
   useInterfaceLanguage();
   const client = useQueryClient();
-  const catalog = useCustomConnectorCatalog();
-  const [protocol, setProtocol] = useState('http');
-  const [name, setName] = useState('');
-  const [url, setUrl] = useState('');
+  const catalog = useCustomConnectorCatalog(recovery?.owner);
+  const registration = recovery?.registration;
+  const [protocol, setProtocol] = useState(mcpOnly ? 'mcp' : 'http');
+  const [name, setName] = useState(registration?.name ?? '');
+  const [url, setUrl] = useState(registration?.transport === 'streamable-http' ? registration.url ?? '' : '');
+  const [transport, setTransport] = useState<'streamable-http' | 'stdio'>(registration?.transport ?? 'streamable-http');
+  const [program, setProgram] = useState(registration?.transport === 'stdio' ? registration.command ?? '' : '');
+  const [argumentsJson, setArgumentsJson] = useState('');
+  const programs = catalog.data?.stdioPrograms ?? [];
+  const stdio = mcpOnly && transport === 'stdio';
+  const ready = Boolean(name.trim() && (stdio ? programs.includes(program) : url.trim()));
   const [busy, setBusy] = useState(false);
   const [httpBusy, setHttpBusy] = useState(false);
   const [error, setError] = useState('');
@@ -70,32 +91,53 @@ export function CustomConnectors({
   const refresh = () => client.invalidateQueries({ queryKey });
   async function create() {
     if (pending.current) return;
-    if (!name.trim() || !url.trim() || catalog.isError || catalog.isPending) return;
+    if (!ready || catalog.isError || catalog.isPending) return;
     pending.current = true;
     setBusy(true);
     setError('');
     try {
-      const parsed = new URL(url.trim());
-      if (
-        !['https:', 'http:'].includes(parsed.protocol) ||
-        parsed.username ||
-        parsed.password ||
-        parsed.hash
-      )
-        throw new Error('请输入 HTTP(S) 服务地址，不要在地址中包含账号、密码或片段。');
-      const input = { name: name.trim(), url: url.trim(), transport: 'streamable-http' };
+      let input;
+      if (stdio) {
+        let args: unknown;
+        try {
+          args = JSON.parse(argumentsJson.trim() || '[]');
+        } catch {
+          throw new Error('请将参数填写为 JSON 字符串数组。');
+        }
+        if (
+          !Array.isArray(args) ||
+          args.length > 64 ||
+          args.some((arg) => typeof arg !== 'string' || arg.length > 1024 || arg.includes('\0'))
+        )
+          throw new Error('请输入最多 64 个字符串参数，每个参数最多 1024 个字符。');
+        input = { name: name.trim(), transport: 'stdio', command: program, args };
+      } else {
+        const parsed = new URL(url.trim());
+        if (
+          !['https:', 'http:'].includes(parsed.protocol) ||
+          parsed.username ||
+          parsed.password ||
+          parsed.hash
+        )
+          throw new Error('请输入 HTTP(S) 服务地址，不要在地址中包含账号、密码或片段。');
+        input = { name: name.trim(), url: url.trim(), transport: 'streamable-http' };
+      }
       const serialized = JSON.stringify(input);
       if (submission.current?.input !== serialized)
         submission.current = { input: serialized, key: createClientIdempotencyKey('custom-mcp') };
       const result = await apiCommand<{ connector: Connector }>(endpoint, {
         ...input,
         idempotencyKey: submission.current.key
-      });
+      }, ...(recovery ? [{inheritTenantScope:false, query:{scope:'own'}}] as const : []));
       setManaged(result.connector);
+      onConnected();
       setName('');
       setUrl('');
+      setProgram('');
+      setArgumentsJson('');
+      setTransport('streamable-http');
       submission.current = null;
-      onClose();
+      if (!recovery) onClose();
       void refresh();
     } catch (cause) {
       setError(
@@ -103,7 +145,9 @@ export function CustomConnectors({
           ? cause.status === 403
             ? '没有权限新建 MCP 连接器。'
             : cause.status === 400
-              ? '地址无效：远程服务须使用 HTTPS；HTTP 仅支持本机回环地址。'
+              ? stdio
+                ? '程序或参数不可用，请刷新后选择已注册的程序。'
+                : '地址无效：远程服务须使用 HTTPS；HTTP 仅支持本机回环地址。'
               : '连接器保存失败，请重试。'
           : cause instanceof Error
             ? cause.message
@@ -116,7 +160,7 @@ export function CustomConnectors({
   }
   return (
     <>
-      {catalog.data?.connectors.length ? (
+      {!mcpOnly && catalog.data?.connectors.length ? (
         <ul className="profile-connections-list" aria-label={interfaceCopy('自定义连接器')}>
           {catalog.data.connectors.map((row) => (
             <li className="profile-connections-row" key={row.installationId}>
@@ -135,7 +179,8 @@ export function CustomConnectors({
           ))}
         </ul>
       ) : null}
-      {catalog.isError &&
+      {!mcpOnly &&
+        catalog.isError &&
         !(catalog.error instanceof ApiError && catalog.error.status === 404) &&
         !open && (
           <Alert
@@ -161,6 +206,7 @@ export function CustomConnectors({
           if (pending.current) return;
           if (managed) {
             setManaged(null);
+            if (recovery) onClose();
             void refresh();
           } else onClose();
         }}
@@ -173,22 +219,31 @@ export function CustomConnectors({
           />
         ) : (
           <div className="custom-connector-form">
-            <label>
-              {interfaceCopy('协议')}
-              <Select
-                aria-label={interfaceCopy('协议')}
-                value={protocol}
-                disabled={busy || httpBusy}
-                options={[
-                  { value: 'http', label: 'HTTP' },
-                  { value: 'mcp', label: 'MCP' }
-                ]}
-                onChange={(value) => {
-                  setProtocol(value);
-                  setError('');
-                }}
+            {mcpOnly && catalog.isError && (
+              <Alert
+                type="error"
+                title={interfaceCopy('自定义连接器暂时无法加载。')}
+                action={<Button onClick={() => void refresh()}>{interfaceCopy('重试')}</Button>}
               />
-            </label>
+            )}
+            {!mcpOnly && (
+              <label>
+                {interfaceCopy('协议')}
+                <Select
+                  aria-label={interfaceCopy('协议')}
+                  value={protocol}
+                  disabled={busy || httpBusy}
+                  options={[
+                    { value: 'http', label: 'HTTP' },
+                    { value: 'mcp', label: 'MCP' }
+                  ]}
+                  onChange={(value) => {
+                    setProtocol(value);
+                    setError('');
+                  }}
+                />
+              </label>
+            )}
             {httpProvider?.available ? (
               <GenericConnectionDialog
                 contentOnly
@@ -244,20 +299,67 @@ export function CustomConnectors({
                     onChange={(event) => setName(event.target.value)}
                   />
                 </label>
-                <label>
-                  {interfaceCopy('服务地址')}
-                  <Input
-                    aria-label={interfaceCopy('服务地址')}
-                    value={url}
-                    maxLength={2048}
-                    disabled={busy}
-                    placeholder="https://example.com/mcp"
-                    onChange={(event) => setUrl(event.target.value)}
-                  />
-                </label>
-                <p>{interfaceCopy('传输方式：Streamable HTTP')}</p>
+                {mcpOnly && (
+                  <label>
+                    {interfaceCopy('传输方式')}
+                    <Select
+                      aria-label={interfaceCopy('传输方式')}
+                      value={transport}
+                      disabled={busy}
+                      options={[
+                        { value: 'streamable-http', label: 'Streamable HTTP' },
+                        { value: 'stdio', label: interfaceCopy('本机程序（stdio）') }
+                      ]}
+                      onChange={(value) => {
+                        setTransport(value);
+                        setError('');
+                      }}
+                    />
+                  </label>
+                )}
+                {stdio ? (
+                  <>
+                    {programs.length ? (
+                      <label>
+                        {interfaceCopy('已注册的程序')}
+                        <Select
+                          aria-label={interfaceCopy('已注册的程序')}
+                          value={programs.includes(program) ? program : undefined}
+                          disabled={busy}
+                          options={programs.map((id) => ({ value: id, label: id }))}
+                          onChange={setProgram}
+                        />
+                      </label>
+                    ) : (
+                      <p role="status">{interfaceCopy('此宿主尚无可用的已注册程序。')}</p>
+                    )}
+                    <label>
+                      {interfaceCopy('程序参数（JSON 数组）')}
+                      <MultilineInput
+                        aria-label={interfaceCopy('程序参数（JSON 数组）')}
+                        value={argumentsJson}
+                        placeholder='["--mode", "read only"]'
+                        disabled={busy || !programs.length}
+                        onChange={(event) => setArgumentsJson(event.target.value)}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <label>
+                    {interfaceCopy('服务地址')}
+                    <Input
+                      aria-label={interfaceCopy('服务地址')}
+                      value={url}
+                      maxLength={2048}
+                      disabled={busy}
+                      placeholder="https://example.com/mcp"
+                      onChange={(event) => setUrl(event.target.value)}
+                    />
+                  </label>
+                )}
+                {!mcpOnly && <p>{interfaceCopy('传输方式：Streamable HTTP')}</p>}
                 <p>{interfaceCopy('保存后确认访问范围和工具权限，再启用连接。')}</p>
-                {catalog.isError && (
+                {!mcpOnly && catalog.isError && (
                   <Alert
                     type="error"
                     title={interfaceCopy(
@@ -284,7 +386,7 @@ export function CustomConnectors({
                   <PrimaryActionButton
                     htmlType="submit"
                     loading={busy}
-                    disabled={!name.trim() || !url.trim() || catalog.isPending || catalog.isError}
+                    disabled={!ready || catalog.isPending || catalog.isError}
                   >
                     {interfaceCopy('保存并配置授权')}
                   </PrimaryActionButton>

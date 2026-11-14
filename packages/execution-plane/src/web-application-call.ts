@@ -19,7 +19,7 @@ import { directorySearchSchema } from '@keeco/plugins/builtin/directory/capabili
 import type { Pool } from 'pg';
 import { pgExecutor, pgResourceMutation, requirePgResourceResult } from '@keeco/storage';
 import { personalTodoToolSchemas } from '@keeco/plugins/builtin/personal-todos';
-import { applicationDomain, applicationPolicyCapability } from './application-permission-port.js';
+import { applicationDomain } from './application-permission-port.js';
 
 function webToolSchema(capability: string) {
   if (capability === 'project.files.write') return projectFileWriteSchema;
@@ -34,49 +34,46 @@ function webToolSchema(capability: string) {
       )?.schema;
 }
 
-/** Unset permissions require the owner to confirm this particular call. */
+export function isWebApplicationTool(capability: string) {
+  return webToolSchema(capability) !== undefined;
+}
+
+/** Every required host plugin must still be installed for this account. */
 export async function webApplicationMode(pool: Pool, run: RunRecord, capability: string) {
   if (!webToolSchema(capability)) return undefined;
   const auth = run.input.principal?.accountAuthentication;
   if (auth?.kind !== 'account-session') return 'deny';
-  if (Object.hasOwn(personalTodoToolSchemas, capability)) {
-    const pins = run.binding?.tools.find((t) => t.capability === capability)?.applicationSources;
-    if (pins?.length !== 1) return 'deny';
-    const saved = await pgExecutor(pool).query<{ mode: string | null; enabled: boolean }>(
-      'SELECT mode,enabled FROM account_capability_settings WHERE account_id=$1 AND executor_key=$2 AND capability=$3',
-      [auth.accountId, 'application:' + pins[0]!.itemId, capability]
-    );
-    const row = saved.rows[0];
-    const mode = row?.mode ?? (row ? (row.enabled ? 'allow' : 'deny') : 'unset');
-    return mode === 'allow' || mode === 'deny' ? mode : 'ask';
+  const domain = applicationDomain(capability);
+  if (!domain) return 'deny';
+  const domains = new Set([domain]);
+  if (capability === 'session.attachment.read') {
+    domains.add('documents');
+    domains.add('sessions');
   }
-  const required = [[applicationDomain(capability), applicationPolicyCapability(capability)]];
-  if (capability === 'session.attachment.read')
-    required.push(['documents', 'documents.read'], ['sessions', 'sessions.read']);
-  if (capability === 'project.files.write') required.push(['projects', 'projects.files.read']);
-  if (capability.startsWith('project.')) required.push(['sessions', 'sessions.read']);
-  const rows = await pgExecutor(pool).query<{ mode: string | null }>(
-    `SELECT COALESCE(s.mode,CASE WHEN s.enabled THEN 'allow' WHEN NOT s.enabled THEN 'deny' END) AS mode FROM unnest($2::text[],$3::text[]) AS required(domain,permission)
-     LEFT JOIN store_source_items i ON i.owner_kind='account' AND i.owner_id=$1
-       AND i.source_identity='keeco.native-descriptions' AND i.source_key=required.domain
-     LEFT JOIN applications a ON a.owner_kind='account' AND a.owner_id=$1
-       AND a.kind='builtin' AND a.app_key='keeco.'||required.domain
-       AND required.domain IN ('files','documents')
-     LEFT JOIN account_capability_settings s ON s.account_id=$1
-       AND s.executor_key='application:'||COALESCE(i.item_id,a.id) AND s.capability=required.permission`,
-    [
-      auth.accountId,
-      required.map(([domain]) => domain),
-      required.map(([, permission]) => permission)
-    ]
+  if (capability.startsWith('project.')) domains.add('sessions');
+  if (Object.hasOwn(personalTodoToolSchemas, capability)) {
+    const pin = run.binding?.tools.find((tool) => tool.capability === capability)?.component;
+    if (!pin || pin.packageKey !== '@keeco/bundle-todos') return 'deny';
+  }
+  const rows = await pgExecutor(pool).query<{ available: boolean }>(
+    `SELECT NOT EXISTS (
+       SELECT 1 FROM unnest($2::text[]) AS domain(name)
+       WHERE NOT EXISTS (SELECT 1 FROM plugin_standard_revisions r
+         JOIN plugin_installations i ON i.package_id=r.id AND i.tenant_id=r.tenant_id
+         WHERE r.record->'owner'->>'kind'='account' AND r.record->'owner'->>'id'=$1
+           AND EXISTS (SELECT 1 FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id
+             WHERE a.id=$1 AND a.status='active' AND u.status='active' AND i.scope_kind='user'
+               AND i.scope_id=u.id AND i.tenant_id=u.tenant_id)
+           AND r.record->>'packageKey'='@keeco/bundle-'||domain.name
+           AND i.desired_state='enabled' AND i.observed_state IN ('active','partially_active'))
+     ) AS available`,
+    [auth.accountId, [...domains]]
   );
-  if (rows.rows.some((row) => row.mode === 'deny')) return 'deny';
-  return rows.rows.every((row) => row.mode === 'allow') ? 'allow' : 'ask';
+  return rows.rows[0]?.available ? 'allow' : 'deny';
 }
 
 type Check = { run: RunRecord; capability: string; args: Record<string, unknown> } & (
-  | { preparation: NativeToolPreparationReference }
-  | { callId: string; approved: () => Promise<boolean> }
+  { preparation: NativeToolPreparationReference } | { callId: string }
 );
 
 /** Web project management and enterprise directory operations use the server session
@@ -127,8 +124,7 @@ export async function webApplicationCall(pool: Pool, check: Check): Promise<bool
   )
     return false;
   const mode = await webApplicationMode(pool, live, capability);
-  if (mode === 'deny' || (mode === 'ask' && 'callId' in check && !(await check.approved())))
-    return false;
+  if (mode === 'deny') return false;
 
   if ('preparation' in check) {
     const ref = check.preparation;
@@ -227,17 +223,15 @@ export function withWebProjectFileWrite<T>(
       ))
     )
       throw new Error('project_write_principal_invalid');
-    // Serialize settings even before the first catalog mapping or setting exists.
-    for (const permission of ['projects.files.read', 'projects.files.write', 'sessions.read'])
-      await db.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))', [
-        JSON.stringify([auth.accountId, permission])
-      ]);
     await db.query(
       `SELECT s.id FROM sessions s JOIN session_memberships m ON m.session_id=s.id
       WHERE s.id=$1 AND s.tenant_id=$2 AND m.principal_type='human' AND m.principal_id=$3
       FOR SHARE OF s,m`,
       [sessionId, actor.tenantId, actor.userId]
     );
+    await db.query('SELECT tenant_id FROM plugin_standard_tenants WHERE tenant_id=$1 FOR SHARE', [
+      actor.tenantId
+    ]);
     const original = await runs.readNativeToolDispatch(ref, true);
     if (
       original?.capabilityId !== 'project.files.write' ||
@@ -251,15 +245,7 @@ export function withWebProjectFileWrite<T>(
         run,
         capability: 'project.files.write',
         args,
-        callId,
-        approved: async () =>
-          (
-            await db.query(
-              `SELECT 1 FROM agent_run_tool_approvals WHERE run_id=$1 AND call_id=$2 AND tool_name=$3
-         AND decided_by=$4 AND arguments_json=$5::jsonb AND status='approved' FOR SHARE`,
-              [ref.runId, callId, 'project.files.write', actor.userId, JSON.stringify(args)]
-            )
-          ).rowCount === 1
+        callId
       }))
     )
       throw new Error('project_write_authorization_revoked');

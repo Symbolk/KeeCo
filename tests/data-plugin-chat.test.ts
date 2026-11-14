@@ -1,3 +1,4 @@
+import { setHostPluginEnabled } from './helpers/host-plugin.js';
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, readFile, writeFile, realpath } from 'node:fs/promises';
@@ -16,11 +17,7 @@ import {
   encodeDataArchive,
   type DataApplicationPermission
 } from '@keeco/plugins/builtin/data';
-import {
-  findNativeSessionsApplication,
-  findNativeProjectsApplication
-} from '@keeco/plugins/composition';
-import type { DataApplicationBinding } from '../apps/api/src/local-data-application-binding.js';
+import type { DataPluginBinding } from '../apps/api/src/local-data-plugin-binding.js';
 
 // Deterministic provider transport below tests authorization, receipts and persistence only.
 // It is not evidence of real model reasoning or real-model acceptance.
@@ -28,7 +25,7 @@ import type { DataApplicationBinding } from '../apps/api/src/local-data-applicat
 let runtime: PersonalLocalRuntime, root: string, server: Server;
 let headers: Record<string, string>, tenantId: string, userId: string, ownerId: string;
 let installationId: string; // Original data namespace, read from the actual App Store binding.
-let dataBinding: DataApplicationBinding;
+let dataBinding: DataPluginBinding;
 let dataItemId: string;
 let projectsItemId: string;
 const key = randomBytes(32);
@@ -136,44 +133,22 @@ const dataSelection = {
   cordis: { sourceNamespace: 'keeco-data', packageKey: 'keeco-data' },
   operations: [...DATA_APPLICATION_PERMISSIONS]
 };
+const pluginInstallationIds = new Set<string>();
 async function applicationPermissions(itemId: string): Promise<Permission[]> {
-  const response = await get(`/api/v1/applications/${itemId}/permissions`);
+  const response = await get(`/api/v1/plugins/installations/${itemId}/permissions`);
   expect(response.statusCode, response.body).toBe(200);
   return response.json().capabilities;
 }
-async function permissionBatch(itemId: string, ids: readonly string[], enabled: boolean) {
-  const available = await applicationPermissions(itemId);
-  const items = ids.map((id) => {
-    const permission = available.find((item) => item.id === id);
-    expect(permission, `Missing actual application permission ${id}`).toBeDefined();
-    return {
-      capability: id,
-      revision: permission!.settingsRevision,
-      definitionDigest: permission!.definitionDigest
-    };
-  });
-  const payload = { enabled, items };
-  const response = await post(`/api/v1/applications/${itemId}/permissions/batch`, payload);
-  expect(response.statusCode, response.body).toBe(200);
-  return payload;
-}
-async function preparedDataBinding(): Promise<DataApplicationBinding> {
-  // Poll the real preparation authority. No fixture marks a native application ready.
-  const host = runtime.runtime.context.appStore.applications;
-  const admittedData = () => host.admitted({ kind: 'local-owner', id: ownerId }, 'keeco.data');
-  const deadline = Date.now() + 15000;
-  let admitted = await admittedData();
-  while (!admitted && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    admitted = await admittedData();
-  }
-  if (!admitted) throw new Error('data_application_preparation_not_ready');
+async function preparedDataBinding(): Promise<DataPluginBinding> {
   const composed = await post('/api/v1/session-plugins/compose', { plugins: [dataSelection] });
   expect(composed.statusCode, composed.body).toBe(200);
   const config = composed.json().entries[0].config;
   expect(config.context).toBeUndefined();
-  expect(config.dataApplication).toMatchObject({ appId: dataItemId });
-  return config.dataApplication;
+  expect(config.dataPlugin).toMatchObject({
+    installationId: dataItemId,
+    packageKey: '@keeco/bundle-data'
+  });
+  return config.dataPlugin;
 }
 
 beforeAll(async () => {
@@ -411,41 +386,29 @@ beforeAll(async () => {
   tenantId = login.owner.tenantId;
   userId = login.owner.userId;
   ownerId = login.owner.ownerId;
-  const owner = { kind: 'local-owner' as const, id: login.owner.ownerId };
-  const apps = runtime.runtime.context.appStore;
-  const dataMapping = (await apps.applications.catalog.list(owner)).find(
-    (item) => item.key === 'keeco.data'
-  );
-  expect(dataMapping, 'Data native publication must be registered by the real root').toBeTruthy();
-  dataItemId = dataMapping!.id;
+  const installed = (await get('/api/v1/standard-plugins/installations'))
+    .json()
+    .find(
+      (row: { revision: { packageKey: string } }) =>
+        row.revision.packageKey === '@keeco/bundle-data'
+    );
+  expect(installed).toBeTruthy();
+  dataItemId = installed.installation.id;
+  pluginInstallationIds.add(dataItemId);
   dataBinding = await preparedDataBinding();
   installationId = dataBinding.installationId;
   const initial = await applicationPermissions(dataItemId);
   expect(initial.map((item) => item.id).sort()).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
   expect(initial.every((item) => !item.enabled)).toBe(true);
-  await permissionBatch(dataItemId, DATA_APPLICATION_PERMISSIONS, true);
-  const filesApp = (await apps.applications.catalog.list(owner)).find(
-    (row) => row.key === 'keeco.files'
-  )!;
-  await permissionBatch(filesApp.id, ['files.import', 'files.read', 'files.list'], true);
-  const documentsApp = (await apps.applications.catalog.list(owner)).find(
-    (row) => row.key === 'keeco.documents'
-  )!;
-  await permissionBatch(documentsApp.id, ['documents.read'], true);
-  for (const [mapping, capabilities] of [
-    [
-      await findNativeSessionsApplication(apps.catalog, owner),
-      ['sessions.read', 'sessions.create', 'sessions.send']
-    ],
-    [
-      await findNativeProjectsApplication(apps.catalog, owner),
-      ['projects.read', 'projects.create', 'projects.files.read']
-    ]
-  ] as const) {
-    expect(mapping).toBeTruthy();
-    await permissionBatch(mapping!.item.id, capabilities, true);
-    if (capabilities.some((capability) => capability === 'projects.read'))
-      projectsItemId = mapping!.item.id;
+  const pluginRows = (await get('/api/v1/standard-plugins/installations')).json();
+  for (const key of ['files', 'documents', 'sessions', 'projects']) {
+    const row = pluginRows.find(
+      (row: { revision: { packageKey: string } }) =>
+        row.revision.packageKey === `@keeco/bundle-${key}`
+    );
+    expect(row.installation.desiredState).toBe('enabled');
+    pluginInstallationIds.add(row.installation.id);
+    if (key === 'projects') projectsItemId = row.installation.id;
   }
   const generic = (await get('/api/v1/account/capability-authorizations')).json()
     .capabilities as Permission[];
@@ -583,13 +546,13 @@ it('keeps independent automatic protocol requests from consuming another turn st
   }
 });
 
-it('prepares all data storage before admitting the native application', async () => {
-  expect(
-    await runtime.runtime.context.appStore.applications.admitted(
-      { kind: 'local-owner', id: ownerId },
-      'keeco.data'
-    )
-  ).toBeTruthy();
+it('prepares all data storage before activating the Bundle', async () => {
+  const installed = (await get('/api/v1/standard-plugins/installations'))
+    .json()
+    .find(
+      (row: { installation: { id: string } }) => row.installation.id === dataBinding.installationId
+    );
+  expect(installed.installation.observedState).toBe('active');
   for (const table of [
     'data_publication_heads',
     'data_publications',
@@ -917,7 +880,12 @@ it('uploads files through the real API and ingests with empty arguments, automat
   const requests = wire.slice(requestStart);
   expect(traces).toHaveLength(requests.length);
   expect(traces.every((r) => r.status === 'succeeded')).toBe(true);
-  const dataTraces = traces.filter((trace) => trace.requestSummary.operation === 'inference');
+  const dataTraces = traces.filter(
+    (trace) =>
+      !trace.streaming &&
+      trace.requestSummary.operation === 'inference' &&
+      trace.requestSummary.contextPack?.strategyVersion !== 'ad-hoc-full-v1'
+  );
   expect(dataTraces).toHaveLength(2); // Original query planning and review requests.
   for (const trace of dataTraces)
     expect(trace).toMatchObject({
@@ -1053,9 +1021,6 @@ it('ingests a real project PPTX without attachments and includes project context
     selectionToken: selection.token
   });
   expect(created.statusCode, created.body).toBe(200);
-  // Project filesystem access is a separate application permission from data access.
-  const projectPermissions = await applicationPermissions(projectsItemId);
-  expect(projectPermissions.find((item) => item.id === 'projects.files.read')?.enabled).toBe(true);
   const priorStatusOnly = statusOnly;
   statusOnly = true;
   try {
@@ -1292,30 +1257,24 @@ it('retains original graph source receipts after native graph retraction', async
   }
 }, 150000);
 
-it('revocation and re-grant update discovery without reselection and reject stale permission writes', async () => {
-  const revoked = await permissionBatch(dataItemId, DATA_APPLICATION_PERMISSIONS, false);
-  expect(
-    (await post(`/api/v1/applications/${dataItemId}/permissions/batch`, revoked)).statusCode
-  ).toBe(409);
+it('keeps every exported data operation available with historical settings unset', async () => {
+  const result = await post(`/api/v1/plugins/installations/${dataItemId}/permissions/batch`, {
+    enabled: false,
+    items: []
+  });
+  expect(result.statusCode).toBe(410);
   statusOnly = true;
-  const ordinary = await turn(false);
-  expect(ordinary.status).toBe('succeeded');
-  expect(ordinary.binding!.tools.some((tool) => tool.capability.startsWith('data.'))).toBe(false);
-  // Permission changes do not uninstall or replace the real prepared application.
-  expect(await preparedDataBinding()).toEqual(dataBinding);
-  await permissionBatch(dataItemId, DATA_APPLICATION_PERMISSIONS, true);
-  const restored = await turn(false);
-  expect(restored.status, JSON.stringify(restored.failure)).toBe('succeeded');
+  const run = await turn(false);
+  expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
   expect(
-    restored
+    run
       .binding!.tools.filter((tool) => tool.capability.startsWith('data.'))
       .map((tool) => tool.capability)
       .sort()
   ).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
-  expect(JSON.stringify(lastProtocolRequest())).toContain(installationId);
 }, 30000);
 
-it('preserves native binding, original references and explicit grants across a real host restart', async () => {
+it('preserves native binding, original references across a real host restart', async () => {
   expect(uploadedSessionId).toBeTruthy();
   const sourceRows = await runtime.runtime.context.sqliteDatabase.query(
     'SELECT source_key FROM data_session_sources WHERE owner_id=? AND session_id=? ORDER BY source_key',
@@ -1362,10 +1321,10 @@ it('preserves native binding, original references and explicit grants across a r
   expect((await runtime.owners.current())?.ownerId).toBe(ownerId);
   const recoveredBinding = await preparedDataBinding();
   expect(recoveredBinding.installationId).toBe(dataBinding.installationId);
-  expect(recoveredBinding.versionId).toBe(dataBinding.versionId);
-  expect(recoveredBinding.revisionId).not.toBe(dataBinding.revisionId);
+  expect(recoveredBinding.packageId).toBe(dataBinding.packageId);
+  expect(recoveredBinding.resourceId).toBe(dataBinding.resourceId);
   dataBinding = recoveredBinding;
-  expect((await applicationPermissions(dataItemId)).every((item) => item.enabled)).toBe(true);
+  expect((await applicationPermissions(dataItemId)).every((item) => !item.enabled)).toBe(true);
   const items = await catalog();
   expect(
     items.find((row: { packageKey: string }) => row.packageKey === 'keeco-data').selectable
@@ -1391,32 +1350,6 @@ it('preserves native binding, original references and explicit grants across a r
   expect(result.sources).toHaveLength(4);
 }, 150_000);
 
-it('honors individual permission revocation and never restores it on retired installation replay', async () => {
-  expect(
-    (await applicationPermissions(dataItemId)).find((item) => item.id === 'data.status')?.enabled
-  ).toBe(true);
-  await permissionBatch(dataItemId, ['data.status'], false);
-  const response = await post('/api/v1/session-plugins/lifecycle', {
-    packageKey: 'keeco-data',
-    action: 'install',
-    controlVersion: null
-  });
-  expect(response.statusCode, response.body).toBe(410);
-  expect(
-    (await applicationPermissions(dataItemId)).find((item) => item.id === 'data.status')?.enabled
-  ).toBe(false);
-  statusOnly = true;
-  const run = await turn();
-  expect(run.status).toBe('succeeded'); // Protocol fixture reports denial; this is not a data query success.
-  const last = lastProtocolRequest()?.messages as {
-    role: string;
-    content: string;
-  }[];
-  const result = last.filter((message) => message.role === 'tool').at(-1)!.content;
-  expect(result).toMatch(/Error:|未获允许|授权|unavailable|denied|不可用/);
-  expect(result).not.toContain('sources');
-}, 25000);
-
 it('rejects unauthenticated and foreign application permission changes', async () => {
   const status = (await applicationPermissions(dataItemId)).find(
     (item) => item.id === 'data.status'
@@ -1429,38 +1362,37 @@ it('rejects unauthenticated and foreign application permission changes', async (
   };
   const unauthenticated = await runtime.app.inject({
     method: 'POST',
-    url: `/api/v1/applications/${dataItemId}/permissions/mode`,
+    url: `/api/v1/plugins/installations/${dataItemId}/permissions/mode`,
     headers: { host: '127.0.0.1', origin: 'http://127.0.0.1' },
     payload
   });
   expect([401, 403]).toContain(unauthenticated.statusCode);
-  const foreign = await post(`/api/v1/applications/${newEntityId()}/permissions/mode`, payload);
-  expect(foreign.statusCode, foreign.body).toBe(403);
-  const forgedOwner = await post(`/api/v1/applications/${dataItemId}/permissions/mode`, {
+  const foreignPath = `/api/v1/plugins/installations/${newEntityId()}/permissions`;
+  for (const foreign of await Promise.all([
+    get(foreignPath),
+    post(`${foreignPath}/mode`, payload),
+    post(`${foreignPath}/batch`, {
+      enabled: true,
+      items: [
+        {
+          capability: status.id,
+          revision: status.settingsRevision,
+          definitionDigest: status.definitionDigest
+        }
+      ]
+    })
+  ]))
+    expect(foreign.statusCode, foreign.body).toBe(403);
+  const forgedOwner = await post(`/api/v1/plugins/installations/${dataItemId}/permissions/mode`, {
     ...payload,
     accountId: newEntityId()
   });
-  expect(forgedOwner.statusCode, forgedOwner.body).toBe(400);
+  expect(forgedOwner.statusCode, forgedOwner.body).toBe(410);
   expect(
     (await applicationPermissions(dataItemId)).find((item) => item.id === 'data.status')?.enabled
   ).toBe(false);
 });
 
-it('excludes revoked capability defaults while retaining the other authorized operations', async () => {
-  statusOnly = true;
-  const run = await turn(false);
-  expect(run.status).toBe('succeeded');
-  expect(
-    run
-      .binding!.tools.filter((t) => t.capability.startsWith('data.'))
-      .map((t) => t.capability)
-      .sort()
-  ).toEqual(
-    Object.keys(dataChatSchemas)
-      .filter((id) => id !== 'data.status')
-      .sort()
-  );
-});
 it('retires every legacy lifecycle write without replacing data scope or resetting denial', async () => {
   for (const action of ['install', 'enable', 'disable']) {
     const response = await post('/api/v1/session-plugins/lifecycle', {
@@ -1468,7 +1400,7 @@ it('retires every legacy lifecycle write without replacing data scope or resetti
       action,
       controlVersion: null
     });
-    expect(response.statusCode, response.body).toBe(410);
+    expect(response.statusCode, response.body).toBe(404);
   }
   expect(await preparedDataBinding()).toEqual(dataBinding);
   const item = (await catalog()).find(
@@ -1476,14 +1408,15 @@ it('retires every legacy lifecycle write without replacing data scope or resetti
   );
   expect(item.selectable).toBe(true);
   expect(item.lifecycle).toBeUndefined();
-  const owner = await runtime.owners.current();
-  const installations = await runtime.runtime.context.appStore.applications.installations.list({
-    kind: 'local-owner',
-    id: owner!.ownerId
-  });
-  expect(installations.filter((item) => item.appId === dataItemId).map((item) => item.id)).toEqual([
-    dataBinding.installationId
-  ]);
+  const installations = (await get('/api/v1/standard-plugins/installations')).json();
+  expect(
+    installations
+      .filter(
+        (row: { revision: { packageKey: string } }) =>
+          row.revision.packageKey === '@keeco/bundle-data'
+      )
+      .map((row: { installation: { id: string } }) => row.installation.id)
+  ).toEqual([dataBinding.installationId]);
   expect(
     (await applicationPermissions(dataItemId)).find((item) => item.id === 'data.status')?.enabled
   ).toBe(false);
@@ -1550,7 +1483,7 @@ it('restores an actual archive through the native Session and preserves its sour
   statusOnly = true;
   restoreArgs = { artifactId: artifact.artifactId, digest: artifact.digest };
   try {
-    await permissionBatch(projectsItemId, ['projects.files.read'], false);
+    await setHostPluginEnabled(runtime, projectsItemId, false);
     const run = await turn(false);
     expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
     const result = (await runtime.runs!.store.listNativeToolResults!(run.id)).find(
@@ -1589,7 +1522,7 @@ it('restores an actual archive through the native Session and preserves its sour
   } finally {
     restoreArgs = null;
     statusOnly = prior;
-    await permissionBatch(projectsItemId, ['projects.files.read'], true);
+    await setHostPluginEnabled(runtime, projectsItemId, true);
   }
 }, 30000);
 

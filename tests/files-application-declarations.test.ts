@@ -1,4 +1,5 @@
-import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { pluginPermissionScope } from '../apps/api/src/plugin-permission-scope.js';
+import { hostPluginAuthority, hostPluginBinding } from './helpers/host-plugin.js';
 import { applicationPolicyCapability } from '@keeco/execution-plane';
 import { probeResourceProcess } from './helpers/probe-resource-process.js';
 import { zipFromParts } from '@keeco/office-kernel';
@@ -104,6 +105,14 @@ it.each([
     try {
       const owner = (await host.owners.current())!;
       const db = host.runtime.context.sqliteDatabase;
+      const pluginActor = {
+        tenantId: owner.tenantId,
+        subjectId: owner.userId,
+        subjectKind: 'user' as const
+      };
+      const filesPlugin = hostPluginAuthority(host, 'files');
+      const ready = (await filesPlugin.resolve(pluginActor))!;
+      const plugins = host.pluginPlatform!.service;
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
@@ -144,14 +153,8 @@ it.each([
         memoryRev = reply.json().revision;
       };
       const changeProjectRead = async (mode: 'allow' | 'deny') => {
-        const catalog = await host.app.inject({
-          url: '/api/v1/app-store/items?category=builtin-app',
-          headers: recoveryHeaders
-        });
-        const item = catalog
-          .json()
-          .find((v: { item: { name: string } }) => v.item.name === '项目与代码');
-        const path = '/api/v1/applications/' + item.item.id + '/permissions';
+        const item = await hostPluginBinding(host, 'projects');
+        const path = `/api/v1/plugins/installations/${item.installationId}/permissions`;
         for (const capability of ['projects.read', 'projects.files.read']) {
           const snapshot = await host.app.inject({ url: path, headers: recoveryHeaders });
           const current = snapshot
@@ -219,6 +222,7 @@ it.each([
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          component: ready,
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -306,15 +310,14 @@ it.each([
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore.applications;
-      const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.browse(actor);
-      const row = catalog.find((row) => row.app.key === 'keeco.files')!;
-      await expect.poll(async () => !!(await apps.admitted(actor, 'keeco.files'))).toBe(true);
-      const ready = (await apps.admitted(actor, 'keeco.files'))!;
-      const installed = { installation: ready.installation };
-      const policyKey = `application:${row.app.id}`;
+      const policyKey = `application:${ready.installationId}`;
+      const scope = pluginPermissionScope({
+        authority: () => filesPlugin,
+        owner: () => host.owners.current(),
+        destination: '本机个人文件与会话附件',
+        capabilities: ['files.read', 'files.list', 'files.manage', 'files.import'],
+        permission: applicationPolicyCapability
+      });
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -322,32 +325,10 @@ it.each([
       const declarations = await SqliteApplicationPermissionDeclarations.open(
         db,
         store,
-        async (_run, capability) => {
-          const current = await apps.admittedCapability(
-            actor,
-            'keeco.files',
-            applicationPolicyCapability(capability)
-          );
-          return current
-            ? {
-                ownerId: owner.ownerId,
-                installationId: current.installation.id,
-                revisionId: current.revision.id,
-                versionId: current.revision.versionId,
-                controlRevision: current.installation.controlRevision,
-                destination: '本机个人文件与会话附件'
-              }
-            : null;
-        },
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'files' }
+        async (_run, capability, retained) => scope.current(owner.ownerId, capability, retained),
+        { ownerId: owner.ownerId, itemId: ready.installationId, domain: 'files' }
       );
-      declarations.bindInstallationPredicates(
-        applicationPermissionScope(
-          apps,
-          'keeco.files',
-          '\u672c\u673a\u4e2a\u4eba\u6587\u4ef6\u4e0e\u4f1a\u8bdd\u9644\u4ef6'
-        ).predicates
-      );
+      declarations.bindInstallationPredicates(scope.predicates);
       const args = { query: '', type: 'all' as const, offset: 0 };
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),
@@ -544,7 +525,7 @@ it.each([
             });
           await dispatchAlias(missingNative);
           const authority = localFilesAuthority({
-            applications: apps,
+            plugin: () => filesPlugin,
             authorization: host.runtime.context.authorization,
             owner: () => host.owners.current(),
             hostProfile: 'desktop',
@@ -886,7 +867,7 @@ it.each([
           origin: 'http://127.0.0.1',
           cookie: 'isolated_declarations=' + boot.token
         };
-        const path = '/api/v1/applications/' + row.app.id + '/permissions';
+        const path = '/api/v1/plugins/installations/' + ready.installationId + '/permissions';
         const snapshot = await host.app.inject({ url: path, headers });
         expect(snapshot.statusCode, snapshot.body).toBe(200);
         const mode = snapshot
@@ -906,17 +887,8 @@ it.each([
           }
         });
         expect(restored.statusCode, restored.body).toBe(200);
-        await expect
-          .poll(async () =>
-            Boolean(
-              await host.runtime.context.appStore.applications.admittedCapability(
-                actor,
-                'keeco.files',
-                'files.read'
-              )
-            )
-          )
-          .toBe(true);
+        const afterPlugin = hostPluginAuthority(host, 'files');
+        await expect.poll(async () => !!(await afterPlugin.resolve(pluginActor))).toBe(true);
         const originalEvidence = JSON.parse(
           String(
             (
@@ -927,34 +899,22 @@ it.each([
             ).rows[0]?.record_json
           )
         );
-        const readyAfter = await host.runtime.context.appStore.applications.admittedCapability(
-          actor,
-          'keeco.files',
-          'files.read'
+        const readyAfter = (await afterPlugin.resolve(pluginActor))!;
+        expect(readyAfter.installationId).toBe(originalEvidence.scope.installationId);
+        expect(readyAfter.packageId).toBe(originalEvidence.scope.versionId);
+        expect(readyAfter.resourceId).toBe(originalEvidence.scope.revisionId);
+        await expect(invoke()).resolves.toMatchObject({ id: first.id });
+        const afterService = host.pluginPlatform!.service;
+        const stopped = await afterService.disable(
+          pluginActor,
+          readyAfter.installationId,
+          readyAfter.controlVersion
         );
-        expect(readyAfter?.installation.id).toBe(originalEvidence.scope.installationId);
-        expect(readyAfter?.revision.versionId).toBe(originalEvidence.scope.versionId);
-        expect(readyAfter?.revision.id).not.toBe(originalEvidence.scope.revisionId);
         await expect(invoke()).rejects.toThrow();
-        // Re-enabling an intentionally disabled installation must not revive
-        // the previous task's declaration, even if its version is unchanged.
-        const appsAfter = host.runtime.context.appStore.applications;
-        const stopped = await appsAfter.controlInstallation(actor, readyAfter!.installation.id, {
-          action: 'disable',
-          expectedRevision: readyAfter!.installation.controlRevision
-        });
-        await expect(invoke()).rejects.toThrow();
-        await appsAfter.controlInstallation(actor, readyAfter!.installation.id, {
-          action: 'enable',
-          expectedRevision: stopped.controlRevision
-        });
-        await expect
-          .poll(
-            async () =>
-              (await appsAfter.admittedCapability(actor, 'keeco.files', 'files.read'))?.revision
-                .versionId
-          )
-          .toBe(originalEvidence.scope.versionId);
+        await afterService.enable(pluginActor, readyAfter.installationId, stopped.controlVersion);
+        expect((await afterPlugin.resolve(pluginActor))?.packageId).toBe(
+          originalEvidence.scope.versionId
+        );
         await expect(invoke()).rejects.toThrow('application_call_declaration_required');
         return;
       }
@@ -1045,11 +1005,11 @@ it.each([
         resume();
         intercept.mockRestore();
       }
-      await apps.controlInstallation(actor, installed.installation.id, {
-        action: 'disable',
-        expectedRevision: (await apps.installations.get(actor, installed.installation.id))!
-          .controlRevision
-      });
+      await plugins.disable(
+        pluginActor,
+        ready.installationId,
+        (await plugins.inspect(pluginActor, ready.installationId)).installation.controlVersion
+      );
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false
       );

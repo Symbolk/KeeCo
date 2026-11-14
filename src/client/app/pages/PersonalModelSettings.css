@@ -126,3 +126,17 @@
   flex: 1;
   min-width: 180px;
 }
+
+.personal-model-list button.personal-model-service-row {
+  height: auto;
+  white-space: normal;
+}
+.personal-model-row-copy small,
+.personal-model-service-heading small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.personal-model-transcript {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -2,11 +2,13 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { loadSessionSkillCatalog, resolveSessionSkillSelections } from './sessionSkillCatalog';
 
 const api = vi.hoisted(() => ({
+  standard: vi.fn(),
   installations: vi.fn(),
   installation: vi.fn(),
   detail: vi.fn(),
   sessionSelection: vi.fn()
 }));
+vi.mock('../../shared/api/client', () => ({ apiGet: api.standard }));
 vi.mock('../../shared/api/appStore', () => ({ appStoreApi: api }));
 const installationId = '019f0000-0000-7000-8000-000000000003';
 const pin = {
@@ -16,6 +18,7 @@ const pin = {
 };
 beforeEach(() => {
   vi.resetAllMocks();
+  api.standard.mockResolvedValue({ data: [] });
   api.installations.mockResolvedValue([
     {
       id: installationId,
@@ -89,4 +92,20 @@ it('rejects a foreign installation in any member instead of retaining the first 
     ]
   });
   await expect(loadSessionSkillCatalog()).rejects.toThrow('技能安装已变化');
+});
+
+it('includes published plugin skill revisions and excludes package-only components', async () => {
+  api.installations.mockResolvedValue([]);
+  const row = {
+    name: 'Report',
+    description: 'Create reports',
+    availability: 'published',
+    skillId: pin.skillId,
+    revisionId: pin.revisionId,
+    publicationDigest: 'a'.repeat(64)
+  };
+  api.standard.mockResolvedValue({ data: [row, { ...row, availability: 'package-only' }] });
+  expect(await loadSessionSkillCatalog()).toEqual([
+    expect.objectContaining({ id: pin.skillId, latestRevisionId: pin.revisionId, name: 'Report' })
+  ]);
 });

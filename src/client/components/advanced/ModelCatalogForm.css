@@ -218,3 +218,13 @@
   white-space: normal;
   height: auto;
 }
+.model-catalog-abilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.model-catalog-abilities span {
+  background: var(--keeco-color-bg-fill);
+  padding-inline: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+}

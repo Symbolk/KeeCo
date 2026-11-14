@@ -144,7 +144,34 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
   async function retryPendingSessionSubmission(key: string): Promise<SessionSubmissionAccepted> {
     const attempt = readAttempt(key);
     if (!attempt) throw new Error('没有待确认的发送。');
-    return sendSessionInput(key, JSON.parse(attempt.body) as Body);
+    const body = JSON.parse(attempt.body) as Body & { applications?: unknown };
+    if ('applications' in body) {
+      // Older in-flight attempts may already have been accepted. Resolve that
+      // receipt before migrating or discarding the original credential.
+      const status = await submissionStatus(attempt.token, attempt);
+      if (
+        status.sessionId &&
+        (status.status === 'accepted' ||
+          (status.status === 'pending' &&
+            attempt.goal &&
+            Array.isArray(body.applications) &&
+            body.applications.length))
+      ) {
+        attempt.recoveredSessionId = status.sessionId;
+        saveAttempt(key, attempt);
+        throw new AcceptedSessionSubmissionError(status.sessionId);
+      }
+      if (!Array.isArray(body.applications) || body.applications.length) {
+        if (['explicitly_not_accepted', 'not_accepted', 'not_found'].includes(status.status))
+          forgetAttempt(key);
+        throw new Error('原任务使用的应用已下线，请重新选择插件后发送。');
+      }
+      delete body.applications;
+      body.plugins ??= [];
+      attempt.body = JSON.stringify(body);
+      saveAttempt(key, attempt);
+    }
+    return sendSessionInput(key, body);
   }
 
   async function recoverSessionSubmission(key: string): Promise<SessionSubmissionStatus | null> {
@@ -214,8 +241,7 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         objective: body.text.trim(),
         sourceInput: { inputId: accepted.inputId, inputSeq: accepted.inputSeq },
         execution: {
-          ...(body.applications ? { applications: body.applications } : {}),
-          plugins: [],
+          plugins: body.plugins ?? [],
           connectors: body.connectors ?? [],
           attachmentVersionIds: body.attachmentVersionIds ?? [],
           ...(body.modelId ? { modelId: body.modelId } : {}),
@@ -280,6 +306,13 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
 
   function presentSessionSubmissionError(error: unknown): string {
     if (error instanceof ApiError) {
+      if (refusalCode(error) === 'plugin_operation_revoked')
+        return '所选插件或操作当前不可用，请检查插件后重新发送。';
+      if (
+        refusalCode(error) === 'skill_selection_unauthorized' ||
+        refusalCode(error) === 'skill_revoked'
+      )
+        return '所选技能已停用或无权使用，请从技能目录重新选择。';
       if (refusalCode(error) === 'external_agent_authorization_required')
         return '所选本地智能体的执行授权未生效或已变更，请打开“管理授权”重新检查。任务内容已保留。';
       if (refusalCode(error) === 'external_agent_login_required')

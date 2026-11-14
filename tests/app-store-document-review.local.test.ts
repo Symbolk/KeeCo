@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 it('retains original document proposals across application revocation, host restart and human review', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-document-review-'));
@@ -38,7 +39,6 @@ it('retains original document proposals across application revocation, host rest
       origin: 'http://127.0.0.1',
       cookie: `isolated_review=${boot.token}`
     };
-    const get = (url: string) => host.app.inject({ url, headers });
     const invoke = (operation: string, input: object, idempotencyKey: string) =>
       host.app.inject({
         method: 'POST',
@@ -46,28 +46,9 @@ it('retains original document proposals across application revocation, host rest
         headers: { ...headers, 'idempotency-key': idempotencyKey },
         payload: { input }
       });
-    const ready = (await host.runtime.context.appStore.applications.admitted(
-      { kind: 'local-owner', id: boot.owner.ownerId },
-      'keeco.documents'
-    ))!;
-    const permissionPath = `/api/v1/applications/${ready.installation.appId}/permissions`;
-    const mode = async (capability: string, mode: string) => {
-      const entry = (await get(permissionPath))
-        .json()
-        .capabilities.find((row: { id: string }) => row.id === capability);
-      const result = await host.app.inject({
-        method: 'POST',
-        url: `${permissionPath}/mode`,
-        headers,
-        payload: {
-          capability,
-          mode,
-          revision: entry.settingsRevision,
-          definitionDigest: entry.definitionDigest
-        }
-      });
-      expect(result.statusCode, result.body).toBe(200);
-    };
+    const ready = await hostPluginBinding(host, 'documents');
+    const setEnabled = (enabled: boolean) =>
+      setHostPluginEnabled(host, ready.installationId, enabled);
     const created = await invoke('create', { title: 'review.ts', format: 'code' }, 'create');
     expect(created.statusCode, created.body).toBe(200);
     const document = created.json();
@@ -83,10 +64,10 @@ it('retains original document proposals across application revocation, host rest
         }
       ]
     };
-    await mode('documents.review', 'deny');
+    await setEnabled(false);
     const denied = await invoke('propose', input, 'proposal');
-    expect(denied.statusCode, denied.body).toBe(403);
-    await mode('documents.review', 'allow');
+    expect(denied.statusCode, denied.body).toBe(503);
+    await setEnabled(true);
     const proposed = await invoke('propose', input, 'proposal');
     expect(proposed.statusCode, proposed.body).toBe(200);
     const proposal = proposed.json().result;
@@ -96,11 +77,12 @@ it('retains original document proposals across application revocation, host rest
       proposalId: proposal.proposalId,
       proposalDigest: proposal.proposalDigest
     };
-    await mode('documents.review', 'deny');
+    await setEnabled(false);
     await host.close();
     host = await startPersonalLocal(config, options);
     for (const operation of ['confirm', 'reject'])
-      expect((await invoke(operation, review, operation)).statusCode).toBe(403);
+      expect((await invoke(operation, review, operation)).statusCode).toBe(503);
+    await setEnabled(true);
     const pending = await invoke('listproposals', { documentId: document.documentId }, 'pending');
     expect(pending.statusCode, pending.body).toBe(200);
     expect(pending.json().proposals).toContainEqual(
@@ -117,13 +99,12 @@ it('retains original document proposals across application revocation, host rest
       version: document.version,
       digest: document.digest
     });
-    await mode('documents.review', 'allow');
-    await mode('documents.read', 'deny');
-    expect((await invoke('confirm', review, 'confirm')).statusCode).toBe(403);
+    await setEnabled(false);
+    expect((await invoke('confirm', review, 'confirm')).statusCode).toBe(503);
     expect(
       (await invoke('listproposals', { documentId: document.documentId }, 'list')).statusCode
-    ).toBe(403);
-    await mode('documents.read', 'allow');
+    ).toBe(503);
+    await setEnabled(true);
     const confirmed = await invoke('confirm', review, 'confirm');
     expect(confirmed.statusCode, confirmed.body).toBe(200);
     expect(confirmed.json()).toMatchObject({

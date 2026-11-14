@@ -10,9 +10,29 @@
 }
 
 .generic-connection-code {
-  font-size: var(--keeco-font-display);
-  letter-spacing: 2px;
+  display: inline-block;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  letter-spacing: 0.08em;
   font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.generic-connection-result {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-text-heading);
+}
+
+.generic-connection-meta {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  overflow-wrap: anywhere;
 }
 
 .generic-connection-command {
@@ -40,13 +60,30 @@
 @media (max-width: 640px) {
   .generic-connection-code {
     font-size: var(--keeco-font-section);
-    letter-spacing: 1px;
+    letter-spacing: 0.04em;
   }
 }
 
 .generic-connection-scopes {
+  display: grid;
+  gap: var(--keeco-space-2);
   margin: 0;
+  min-width: 0;
+}
+
+.generic-connection-scopes > span {
   font-size: var(--keeco-font-label);
   color: var(--keeco-color-text-secondary);
+}
+
+.generic-connection-scopes ul {
+  display: grid;
+  gap: var(--keeco-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.generic-connection-scopes li {
   overflow-wrap: anywhere;
 }

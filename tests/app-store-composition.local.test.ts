@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 
 it('composes the store over the host database, authenticates its owner and survives shutdown/restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-app-store-root-'));
@@ -115,7 +116,11 @@ it('composes the store over the host database, authenticates its owner and survi
       (
         await host.app.inject({ url: '/api/v1/app-store/installations', headers: authorized })
       ).json()
-    ).toEqual(expect.arrayContaining([expect.objectContaining({ itemId: agenda.item.id })]));
+    ).toEqual([]);
+    const agendaBundle = await hostPluginBinding(host, 'agenda');
+    expect(
+      host.pluginPlatform!.hostBundles!.ready(agendaBundle.installationId, agendaBundle.resourceId)
+    ).toBe(true);
     expect(
       (
         await host.app.inject({
@@ -211,6 +216,9 @@ it('composes the store over the host database, authenticates its owner and survi
     ).toBe(403);
     await host.close();
     host = await startPersonalLocal(config, options);
+    expect((await hostPluginBinding(host, 'agenda')).installationId).toBe(
+      agendaBundle.installationId
+    );
     expect((await browseNative()).json().map((r: { item: { id: string } }) => r.item.id)).toEqual(
       nativeIds
     );

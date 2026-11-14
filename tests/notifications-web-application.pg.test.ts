@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
 import { PgNotificationStore } from '@keeco/notifications';
-import { findNativeNotificationsApplication } from '@keeco/plugins/composition';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -9,7 +8,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'enforces persisted notification application denial on the real Web root and both URL families',
   async () => {
     const world = await accountWorld(cleanup, 'notification_application');
@@ -36,14 +35,19 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     };
     const first = await register('first-notification@example.test');
     const second = await register('second-notification@example.test');
-    const actor = { kind: 'account' as const, id: first.accountId };
-    const applications = world.built.runtime.context.appStore;
-    // Publish the actual shipped description; this neither prepares a host nor
-    // invents an installation or an authorization receipt.
-    await applications.nativeSource.initializeKey(actor, 'notifications');
-    const native = await findNativeNotificationsApplication(applications.catalog, actor);
-    expect(native).toBeTruthy();
-    const executorKey = `application:${native!.item.id}`;
+    const listed = await world.app.inject({
+      url: '/api/v1/standard-plugins/installations',
+      headers: { cookie: first.cookie }
+    });
+    expect(listed.statusCode, listed.body).toBe(200);
+    const native = listed
+      .json()
+      .find(
+        (row: { revision: { packageKey: string } }) =>
+          row.revision.packageKey === '@keeco/bundle-notifications'
+      );
+    expect(native.installation.owner).toEqual({ kind: 'account', id: first.accountId });
+    const executorKey = `application:${native.installation.id}`;
     const store = new PgNotificationStore(world.pool);
     const notification = await store.create({
       tenantId: first.owner.tenant_id,

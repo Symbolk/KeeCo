@@ -1,4 +1,5 @@
 import { standardPgTransaction } from './standard-pg.js';
+import { pluginOwnerSchema, type PluginOwner } from '@keeco/contracts';
 import {
   StandardPluginError,
   type StandardPluginStore,
@@ -102,6 +103,26 @@ const INSTALLATION_COLUMNS = `id, tenant_id, package_id, scope_kind, scope_id, d
  */
 export class PgPluginPlatformStore implements PluginPlatformStore, StandardPluginStore {
   readonly standardDurability = 'postgres' as const;
+  async activeStandardInstallations(
+    limit: number,
+    after?: { tenantId: string; installationId: string }
+  ) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+      throw new RangeError('Invalid scan limit');
+    const result = await this.pool.query<{ tenantId: string; installationId: string }>(
+      `SELECT i.tenant_id AS "tenantId",i.id AS "installationId" FROM plugin_installations i
+       JOIN plugin_packages p ON p.id=i.package_id AND p.tenant_id=i.tenant_id
+       WHERE p.source_namespace IN ('bundle','agent-plugins') AND i.desired_state='enabled' AND i.observed_state IN ('active','partially_active')
+       ${after ? 'AND (i.tenant_id>$2 OR (i.tenant_id=$2 AND i.id>$3))' : ''} ORDER BY i.tenant_id,i.id LIMIT $1`,
+      after ? [limit, after.tenantId, after.installationId] : [limit]
+    );
+    return result.rows;
+  }
+  async ownerOf(tenantId: string): Promise<PluginOwner> {
+    return pluginOwnerSchema.parse(
+      this.resolveOwner ? await this.resolveOwner(tenantId) : { kind: 'enterprise', id: tenantId }
+    );
+  }
   private async withTenantReservation<T>(
     tenantId: string,
     operation: (client: PoolClient) => Promise<T>
@@ -128,8 +149,8 @@ export class PgPluginPlatformStore implements PluginPlatformStore, StandardPlugi
     }
   }
 
-  transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T> {
-    return standardPgTransaction(this.pool, tenantId, mutate);
+  async transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T> {
+    return standardPgTransaction(this.pool, tenantId, await this.ownerOf(tenantId), mutate);
   }
   async pendingStandardTransitions(
     limit: number,
@@ -187,7 +208,10 @@ export class PgPluginPlatformStore implements PluginPlatformStore, StandardPlugi
       }
     }
   }
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly resolveOwner?: (tenantId: string) => Promise<PluginOwner>
+  ) {}
 
   async insertPackage(record: PluginPackageRecord): Promise<void> {
     await this.pool.query(

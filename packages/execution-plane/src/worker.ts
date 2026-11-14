@@ -1,3 +1,5 @@
+import { PgVideoJobStore } from '@keeco/model-gateway';
+import { createGovernedVideoGateway } from './model-video-governance.js';
 import { pgProjectFileToolStorage } from './project-file-tools-pg.js';
 import { webTodoRuntime } from './web-todos.js';
 import {
@@ -5,7 +7,7 @@ import {
   type PersonalTodos
 } from '@keeco/plugins/builtin/personal-todos';
 import { ConnectorToolPreparation } from './connector-preparation.js';
-import { PgAuthorizationAuditStore } from '@keeco/identity';
+import { PgAuthorizationAuditStore, pgPluginOwner } from '@keeco/identity';
 import { PgEgressAuditStore } from '@keeco/connections';
 import { createDocumentContentStore } from '@keeco/document';
 import { RepositorySubmissions, type RepositoryHostingOptions } from '@keeco/connections';
@@ -394,6 +396,8 @@ export interface ProvidedWorkerCapabilities {
 }
 
 export interface ExecutionWorkerOptions {
+  /** Trusted transport injection for isolated fixtures or an explicit host network policy. */
+  modelProviderFetch?: typeof fetch;
   /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
   contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;
   /** Root Context belongs to application bootstrap, including programmatic hosts. */
@@ -669,7 +673,7 @@ async function composeExecutionWorkerWithPool(
   let todoOwner: (() => PersonalTodos | undefined) | undefined;
   const webTodos =
     !options.trustedLocal && options.capabilityCatalog
-      ? webTodoRuntime(pool, options.capabilityCatalog, () => todoOwner?.())
+      ? await webTodoRuntime(pool, options.capabilityCatalog, () => todoOwner?.())
       : null;
   const scope = { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId };
 
@@ -813,6 +817,7 @@ async function composeExecutionWorkerWithPool(
   const sessionModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
+          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
           goalBudget: createGoalModelBudgetResolver({
             runs: runStore,
             admission: new PgSessionAdmission(pool),
@@ -850,6 +855,7 @@ async function composeExecutionWorkerWithPool(
         governed:
           catalogStore && catalogCredentials && modelPolicy
             ? createGovernedDispatchModelClient({
+                ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
                 readMedia: (principal, source, signal) => {
                   if (!artifacts || !artifactMeta)
                     throw new Error('model_attachment_reader_unavailable');
@@ -930,7 +936,9 @@ async function composeExecutionWorkerWithPool(
           : null;
   const artifacts =
     artifactMeta && blobStore
-      ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits)
+      ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits, {
+          retained: (fact) => new PgVideoJobStore(pool).retained(fact)
+        })
       : null;
   const officeOptions =
     artifacts && artifactMeta
@@ -1260,28 +1268,31 @@ async function composeExecutionWorkerWithPool(
       transactor: identityTransactor,
       audit: identityAudit
     });
-    const pluginPlatformStore = new PgPluginPlatformStore(pool);
+    const pluginPlatformStore = new PgPluginPlatformStore(pool, (tenantId) =>
+      pgPluginOwner(pool, tenantId)
+    );
+    const standardAuthority: StandardAuthority = {
+      authorize: async (actor, action, target) => {
+        if (
+          actor.subjectKind === 'user' &&
+          (await pluginParticipation.ownsResourceCatalog(
+            { tenantId: actor.tenantId, userId: actor.subjectId },
+            { personalOnly: true }
+          ))
+        )
+          return target.scopeKind !== 'user' || target.scopeId === actor.subjectId;
+        return userAuthorization
+          .authorize({
+            subjectId: actor.subjectId,
+            subjectKind: actor.subjectKind,
+            scope: { kind: 'tenant', tenantId: actor.tenantId },
+            permission: STANDARD_ACTION_PERMISSIONS[action]
+          })
+          .then((decision) => decision.allowed);
+      }
+    };
+    const standardPluginsRef: { current: StandardPluginService | null } = { current: null };
     if (artifacts && secretsBox) {
-      const standardAuthority: StandardAuthority = {
-        authorize: async (actor, action, target) => {
-          if (
-            actor.subjectKind === 'user' &&
-            (await pluginParticipation.ownsResourceCatalog(
-              { tenantId: actor.tenantId, userId: actor.subjectId },
-              { personalOnly: true }
-            ))
-          )
-            return target.scopeKind !== 'user' || target.scopeId === actor.subjectId;
-          return userAuthorization
-            .authorize({
-              subjectId: actor.subjectId,
-              subjectKind: actor.subjectKind,
-              scope: { kind: 'tenant', tenantId: actor.tenantId },
-              permission: STANDARD_ACTION_PERMISSIONS[action]
-            })
-            .then((decision) => decision.allowed);
-        }
-      };
       const mcpPolicy: InstalledMcpPolicy = {
         activationPrincipal: (context) =>
           Promise.resolve({
@@ -1310,7 +1321,6 @@ async function composeExecutionWorkerWithPool(
             .then((decision) => decision.allowed);
         }
       };
-      const standardPluginsRef: { current: StandardPluginService | null } = { current: null };
       const mcpCatalogChanged: { current: () => void } = { current: () => undefined };
       mcpDecisions = new McpInputDecisionMailbox(64, new PgMcpInputDecisionStore(pool));
       ownedReleases.push({ name: 'mcp-input-decisions', close: () => mcpDecisions!.close() });
@@ -1381,11 +1391,6 @@ async function composeExecutionWorkerWithPool(
           'installed MCP tool sync is not wired: no disposable harness registration surface was supplied; approved MCP tools stay model-invisible on this worker'
         );
       }
-      standardPluginsRef.current = new StandardPluginService(pluginPlatformStore, {
-        artifacts,
-        authority: standardAuthority,
-        owners: { 'mcp-server': installedMcp }
-      });
       replacePluginTarget(
         targets,
         createPluginTarget(
@@ -1396,6 +1401,12 @@ async function composeExecutionWorkerWithPool(
         )
       );
     }
+    if (artifacts)
+      standardPluginsRef.current = new StandardPluginService(pluginPlatformStore, {
+        artifacts,
+        authority: standardAuthority,
+        owners: installedMcp ? { 'mcp-server': installedMcp } : {}
+      });
     const agentPlatformStore = new PgAgentPlatformStore(pool);
     lifecycle = new AgentLifecycleService(agentPlatformStore);
     const skills = new SkillService(
@@ -1466,7 +1477,7 @@ async function composeExecutionWorkerWithPool(
         : null;
     agentSessionDebug = debugAuthority;
     const bindingDeps = {
-      ...(webTodos ? { applicationSources: webTodos.installations.bindings } : {}),
+      ...(webTodos ? { components: webTodos.components } : {}),
       ...(debugAuthority ? { agentDebug: debugAuthority } : {}),
       account: accountAuthorityOf(identity, pool),
       services: serviceAccountLivenessAuthorityOf(
@@ -1479,7 +1490,7 @@ async function composeExecutionWorkerWithPool(
         catalogStore && modelPolicy
           ? modelAuthorityOf(catalogStore, modelPolicy, catalogCredentials)
           : null,
-      skills: skillAuthorityOf(skills),
+      skills: skillAuthorityOf(skills, undefined, standardPluginsRef.current),
       pluginEnabled: (pluginKey: string) =>
         pluginKeyEnabled(
           async (sql, values) => (await pool.query(sql, [...values])).rows,
@@ -2274,6 +2285,8 @@ async function composeExecutionWorkerWithPool(
   const nativeModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedNativeModelCall({
+          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
+          graphs: new PgProtocolRouteGraphReader(pool),
           store: catalogStore,
           credentials: catalogCredentials,
           policy: modelPolicy,
@@ -2283,6 +2296,22 @@ async function composeExecutionWorkerWithPool(
           onError: log
         })
       : null;
+  const videoGateway =
+    catalogStore && catalogCredentials && modelPolicy && artifacts
+      ? createGovernedVideoGateway({
+          store: catalogStore,
+          credentials: catalogCredentials,
+          policy: modelPolicy,
+          jobs: new PgVideoJobStore(pool),
+          artifacts,
+          graphs: new PgProtocolRouteGraphReader(pool),
+          quotaGuard,
+          usageMeter,
+          traceSink,
+          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
+          onError: log
+        })
+      : undefined;
   const capabilities: import('./native-agent-tools.js').NativeSessionCapabilities = {
     goalCompletionPreflight: createGoalCompletionPreflight({
       admission: nativeSessionAdmission,
@@ -2309,7 +2338,9 @@ async function composeExecutionWorkerWithPool(
       ? {
           media: createSessionMediaOperations(
             nativeModelCall,
-            new DocumentHostAttachments(artifacts, artifactMeta)
+            new DocumentHostAttachments(artifacts, artifactMeta),
+            undefined,
+            videoGateway
           )
         }
       : {}),
@@ -2829,3 +2860,4 @@ export async function runExecutionWorker(options: ExecutionWorkerOptions): Promi
   });
 }
 import { createKnowledgeService } from '@keeco/plugins/builtin/knowledge';
+import { PgProtocolRouteGraphReader } from '@keeco/model-gateway';

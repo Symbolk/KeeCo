@@ -546,7 +546,7 @@ export class HarnessBootstrap {
               ...Object.values(this.contributions).map((source) => source.plugin)
             ]
           }
-        : request.installationId && this.installationServices
+        : request.installationId && !request.spec?.hostServices && this.installationServices
           ? { hostServices: await this.installationServices(request) }
           : {}),
       // F01: bootstrap-level injection wins — every generation this process
@@ -676,11 +676,6 @@ export class HarnessBootstrap {
       retract();
       throw error;
     }
-  }
-
-  /** Compatibility name only; there is no native-only registration path. */
-  registerNativeToolDefinitions(definitions: readonly ToolDefinition[]): () => void {
-    return this.registerCapabilityTools(definitions);
   }
 
   /** Host providers survive default-generation reload; each generation owns its registration. */

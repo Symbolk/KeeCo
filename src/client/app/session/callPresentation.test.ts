@@ -456,7 +456,7 @@ it('presents the real Office operation and filename without exposing internal id
         name: 'keeco-office'
       }
     }).subject
-  ).toBe('KeeCo Office');
+  ).toBe('KeeCo-Office');
 });
 
 it('keeps inspected body alongside file facts and removes nested Office addressing fields', () => {

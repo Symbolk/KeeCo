@@ -1,3 +1,4 @@
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -44,8 +45,8 @@ it('guards stopped-capture publication and persisted unbound audio reads through
     const get = (url: string) => host.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host.app.inject({ method: 'POST', url, headers, payload });
-    const ready = (await host.runtime.context.appStore.meetingHost!.admitted())!;
-    const permissions = `/api/v1/applications/${ready.plan.itemId}/permissions`;
+    const ready = (await hostPluginBinding(host, 'meeting'))!;
+    const permissions = `/api/v1/plugins/installations/${ready.installationId}/permissions`;
     const mode = async (capability: string, mode: string) => {
       const row = (await get(permissions))
         .json()
@@ -111,7 +112,7 @@ it('guards stopped-capture publication and persisted unbound audio reads through
     ).toBe(200);
     await host.close();
     host = await startPersonalLocal(config, options);
-    await expect.poll(() => host.runtime.context.appStore.meetingHost!.admitted()).toBeTruthy();
+    await expect.poll(() => hostPluginBinding(host, 'meeting')).toBeTruthy();
     expect((await get(`/api/self/v1/agent-attachments/detail?attachmentId=${id}`)).statusCode).toBe(
       403
     );

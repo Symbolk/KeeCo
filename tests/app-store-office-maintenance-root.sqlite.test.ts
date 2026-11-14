@@ -1,4 +1,4 @@
-import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { setHostPluginEnabled, hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -89,6 +89,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
         localOwnerAuthentication: proof.facts.localOwnerAuthentication
       };
       const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host, 'documents');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -99,6 +100,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          ...(capability !== 'agent.result' ? { component } : {}),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -185,15 +187,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
-      const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      const catalog = await apps.applications.browse(actor);
-      const row = catalog.find((row) => row.app.key === 'keeco.documents')!;
-      const scope = applicationPermissionScope(
-        apps.applications,
-        'keeco.documents',
-        '本机个人文档与模板'
-      );
+      const scope = hostPluginScope(host, 'documents', '本机个人文档与模板');
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -202,7 +196,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
         db,
         store,
         async (_run, capability) => scope.current(owner.ownerId, capability),
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'documents' }
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'documents' }
       );
       declarations.bindInstallationPredicates(scope.predicates);
       const args = {
@@ -649,46 +643,8 @@ it.each([undefined, 'result', 'arguments'] as const)(
       }
       expect(observed.size).toBe(1);
       const reader = [...observed][0]!;
-      const boot = await host.owners.bootstrap({
-        ip: '127.0.0.1',
-        userAgent: 'isolated-office-maintenance'
-      });
-      const headers = {
-        host: '127.0.0.1',
-        origin: 'http://127.0.0.1',
-        cookie: `isolated_office_maintenance_root=${boot.token}`
-      };
-      const grant = async (enabled: boolean) => {
-        const response = await host.app.inject({
-          url: `/api/v1/applications/${row.app.id}/permissions`,
-          headers
-        });
-        expect(response.statusCode, response.body).toBe(200);
-        const setting = (
-          response.json().capabilities as {
-            id: string;
-            settingsRevision: number;
-            definitionDigest: string;
-          }[]
-        ).find((entry) => entry.id === 'documents.read')!;
-        expect(setting).toBeDefined();
-        const saved = await host.app.inject({
-          method: 'POST',
-          url: `/api/v1/applications/${row.app.id}/permissions/batch`,
-          headers,
-          payload: {
-            enabled,
-            items: [
-              {
-                capability: setting.id,
-                revision: setting.settingsRevision,
-                definitionDigest: setting.definitionDigest
-              }
-            ]
-          }
-        });
-        expect(saved.statusCode, saved.body).toBe(200);
-      };
+      const grant = (enabled: boolean) =>
+        setHostPluginEnabled(host, component.installationId, enabled);
       const request = {
         purpose: 'session-compaction' as const,
         principal,

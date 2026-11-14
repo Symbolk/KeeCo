@@ -127,8 +127,10 @@ describe('ACP CLI runtime serve', () => {
     ).rejects.toThrow(/acp\.isolation/);
   });
 
-  it('serves initialize/session/prompt over pipes with acp-stdio provenance', async () => {
+  it('preserves ACP stdio provenance and refuses the retired YAML-only model fallback', async () => {
+    let providerCalls = 0;
     const wire = createServer(async (request, response) => {
+      providerCalls++;
       for await (const chunk of request) void chunk;
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(
@@ -195,11 +197,13 @@ describe('ACP CLI runtime serve', () => {
       sessionId: session.sessionId,
       prompt: [{ type: 'text', text: 'hello-cli-runtime' }]
     });
-    expect(prompt.stopReason).toBe('end_turn');
     const runs = await runtime.stores.runStore.listRuns(
       { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId },
       { limit: 8 }
     );
+    expect(prompt.stopReason).toBe('refusal');
+    expect(runs[0]).toMatchObject({ status: 'failed', failure: { code: 'model_unavailable' } });
+    expect(providerCalls).toBe(0);
     expect(runs[0]?.input.principal?.source).toBe('acp-stdio');
     expect(runs[0]?.input.principal?.subject).toEqual({ kind: 'user', id: 'operator' });
     agentIn.end();

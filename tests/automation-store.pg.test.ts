@@ -18,13 +18,15 @@ import { purgePersonalBusinessData } from '../packages/identity/src/personal-spa
 import { modelRoutingStore } from '../apps/api/src/model-routing.js';
 import { newEntityId } from '@keeco/ids';
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 describePg('automation durable owner-scoped work', () => {
   let pool: Pool;
   let schema: string;
   let store: PgAutomationStore;
   let now: Date;
-  const actor = { tenantId: 'automation-tenant', userId: 'owner' };
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const command: TaskCommand = {
     name: 'Daily work',
     prompt: 'Read the report',
@@ -34,7 +36,9 @@ describePg('automation durable owner-scoped work', () => {
     schedule: { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' }
   };
   beforeEach(async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!config.database) throw new Error('Test database required');
     schema = `automation_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});

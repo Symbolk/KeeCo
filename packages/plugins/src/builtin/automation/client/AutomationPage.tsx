@@ -1,8 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
 import {
   useAutomationRuns,
   useAutomationTask,
@@ -12,9 +9,9 @@ import {
   useSetAutomationTaskEnabled,
   useUpdateAutomationTask
 } from '@keeco/plugins/builtin/automation/client/hooks';
-import { CatalogViewControls, QueryState } from '@keeco/components/basic';
-import { CatalogItem } from '@keeco/components/advanced';
+import { QueryState, Select } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import {
   App,
   Button,
@@ -26,46 +23,36 @@ import {
   Typography
 } from '@keeco/components/basic';
 import dayjs from 'dayjs';
-import {
-  BellRing,
-  CalendarClock,
-  FileClock,
-  History,
-  MessageCircleMore,
-  Pencil,
-  Plus,
-  Search,
-  Sparkles,
-  Trash2
-} from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { ArrowLeft, History, MessageCircleMore, Pencil, Trash2 } from 'lucide-react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { automationApi, type AutomationTask as AutomationTaskWire } from './api';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAutomationUIHost } from './host';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
+import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
 
 import { automationSections, type AutomationSection } from './sections';
-import { AutomationEditorModal } from './AutomationEditorModal';
+import { AutomationEditorPage } from './AutomationEditorPage';
 import { AutomationTaskDetail } from './AutomationTaskDetail';
 import { AutomationResult } from './AutomationResult';
 import './AutomationPage.css';
 import {
-  formatFrequency,
+  currentTimezone,
+  formatScheduleCondition,
   fromAutomationRunWire,
   fromAutomationTaskWire,
+  runStatusLabels,
+  timezoneLabel,
   toAutomationTaskRequest,
   type AutomationRunRecord,
   type AutomationTaskDraft,
-  type AutomationTask
+  type AutomationTask,
+  type FrequencyKind
 } from './automationTaskModel';
-import {
-  automationConversationPath,
-  automationTaskFromTemplate,
-  automationTemplates,
-  type AutomationTemplate
-} from './automationTemplates';
+import { automationConversationPath, automationTaskFromTemplate } from './automationTemplates';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 function problemCode(error: unknown): string {
   if (!error || typeof error !== 'object') return '';
@@ -109,21 +96,43 @@ function writeErrorText(error: unknown): string {
 }
 type TaskFilter = 'all' | 'enabled' | 'paused';
 type AutomationView = 'tasks' | 'runs';
+type TriggerFilter = 'all' | FrequencyKind;
 
-const suggestionIcons = {
-  'daily-brief': BellRing,
-  'weekly-review': FileClock,
-  'follow-up-monitor': Search
-} as const;
+const triggerFilterOptions: { value: TriggerFilter; label: string }[] = [
+  { value: 'all', label: '全部触发方式' },
+  { value: 'daily', label: '每天' },
+  { value: 'weekly', label: '每周' },
+  { value: 'monthly', label: '每月' },
+  { value: 'once', label: '单次' },
+  { value: 'change', label: '记忆变化时' }
+];
+
+/**
+ * 2026-11 自动化设计 01: the 任务 column subtitle shows the latest settled
+ * run like「今天 16:00 · 已完成」; a task that never ran falls back to the
+ * stored lastRunAt timestamp alone.
+ */
+function lastRunLabel(
+  run: AutomationRunRecord | undefined,
+  fallbackAt?: string
+): string | undefined {
+  const at = run?.scheduledAt ?? fallbackAt;
+  if (!at) return undefined;
+  const day = dayjs(at);
+  const time = day.isSame(dayjs(), 'day')
+    ? interfaceCopy('今天 {{v0}}', { v0: day.format('HH:mm') })
+    : day.format('M月D日 HH:mm');
+  const status = run ? interfaceCopy(runStatusLabels[run.status]) : undefined;
+  return status ? `${time} · ${status}` : time;
+}
 
 export default function AutomationPage() {
-  const { Frame: ResourceExplorer } = useAutomationUIHost();
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  const tabsId = useId();
+  useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  // 2026-11 自动化设计：/automations/{taskId} 是任务详情页；?id= 仍打开编辑弹窗。
+  // /automations/{taskId} 是任务详情页；?id= 仍打开编辑。
   const pathSegment = location.pathname.match(/^\/automations\/([^/]+)$/)?.[1];
   const pathTaskId =
     pathSegment && !['new', 'edit', 'create'].includes(pathSegment)
@@ -134,20 +143,19 @@ export default function AutomationPage() {
   const detailView = Boolean(pathTaskId) && !editorId;
   const { message, modal } = App.useApp();
   const editorMode = location.pathname.endsWith('/new') ? 'create' : editorId ? 'edit' : undefined;
-  const agentsQuery = useAgentCatalog();
   const tasksQuery = useAutomationTasks();
   const detailQuery = useAutomationTask(automationId);
-  const agentNames = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const agent of agentsQuery.data ?? []) names.set(agent.id, agent.name);
-    return names;
-  }, [agentsQuery.data]);
+  const agentsQuery = useAgentCatalog();
+  const agentNames = useMemo(
+    () => new Map((agentsQuery.data ?? []).map((agent) => [agent.id, agent.name])),
+    [agentsQuery.data]
+  );
   const tasks = useMemo(
     () =>
       (tasksQuery.data ?? []).map((wire) =>
-        fromAutomationTaskWire(wire, wire.agentId ? agentNames.get(wire.agentId) : undefined)
+        fromAutomationTaskWire(wire, agentNames.get(wire.agentId ?? ''))
       ),
-    [agentNames, tasksQuery.data]
+    [tasksQuery.data, agentNames]
   );
   const runsQuery = useAutomationRuns(pathTaskId ?? searchParams.get('taskId') ?? undefined);
   const runs = useMemo<AutomationRunRecord[]>(() => {
@@ -156,6 +164,16 @@ export default function AutomationPage() {
       fromAutomationRunWire(run, names.get(run.taskId) ?? run.taskId)
     );
   }, [runsQuery.data, tasks]);
+  /** taskId → latest run, powering the 任务 column subtitle (设计 01). */
+  const latestRunByTask = useMemo(() => {
+    const latest = new Map<string, AutomationRunRecord>();
+    for (const run of runs) {
+      const current = latest.get(run.automationId);
+      if (!current || dayjs(run.scheduledAt).isAfter(dayjs(current.scheduledAt)))
+        latest.set(run.automationId, run);
+    }
+    return latest;
+  }, [runs]);
   const [saveError, setSaveError] = useState('');
   const [retryDraft, setRetryDraft] = useState<AutomationTaskDraft>();
   const [changingIds, setChangingIds] = useState<Set<string>>(() => new Set());
@@ -172,6 +190,11 @@ export default function AutomationPage() {
       : searchParams.get('filter') === 'paused'
         ? 'paused'
         : 'all';
+  const triggerFilter: TriggerFilter = triggerFilterOptions.some(
+    (option) => option.value === searchParams.get('trigger')
+  )
+    ? (searchParams.get('trigger') as TriggerFilter)
+    : 'all';
   const searchValue = searchParams.get('q') ?? '';
   const setSearchValue = (q: string) =>
     setSearchParams(
@@ -183,6 +206,16 @@ export default function AutomationPage() {
       },
       { replace: true }
     );
+  const setTriggerFilter = (trigger: TriggerFilter) =>
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (trigger === 'all') next.delete('trigger');
+        else next.set('trigger', trigger);
+        return next;
+      },
+      { replace: true }
+    );
   const taskPath = (path: string, id?: string) => {
     const next = new URLSearchParams(searchParams);
     next.delete('id');
@@ -190,10 +223,7 @@ export default function AutomationPage() {
     if (id) next.set('id', id);
     return path + (next.size ? '?' + next.toString() : '');
   };
-  const detailPath = (id: string) => '/automations/' + encodeURIComponent(id);
-  const [catalogSort, setCatalogSort] = useState<'default' | 'recent' | 'name'>('default');
-  const [catalogLayout, setCatalogLayout] = useState<'list' | 'grid'>('list');
-  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const detailPath = (id: string) => taskPath('/automations/' + encodeURIComponent(id));
   const activeTask = detailQuery.data
     ? fromAutomationTaskWire(detailQuery.data, agentNames.get(detailQuery.data.agentId ?? ''))
     : automationId
@@ -207,20 +237,18 @@ export default function AutomationPage() {
           const matchesFilter =
             filter === 'all' || (filter === 'enabled' ? task.enabled : !task.enabled);
           if (!matchesFilter) return false;
+          if (triggerFilter !== 'all' && task.frequency.kind !== triggerFilter) return false;
           if (!normalizedSearch) return true;
-          return [task.name, task.prompt, task.agentName, task.modelId]
+          return [task.name, task.prompt, task.modelId]
             .filter(Boolean)
             .some((value) => value?.toLocaleLowerCase().includes(normalizedSearch));
         })
-        .sort((left, right) =>
-          catalogSort === 'recent'
-            ? right.updatedAt.localeCompare(left.updatedAt) ||
-              left.name.localeCompare(right.name, interfaceLocale())
-            : catalogSort === 'name'
-              ? left.name.localeCompare(right.name, interfaceLocale())
-              : 0
+        .sort(
+          (left, right) =>
+            right.updatedAt.localeCompare(left.updatedAt) ||
+            left.name.localeCompare(right.name, interfaceLocale())
         ),
-    [catalogSort, filter, normalizedSearch, tasks]
+    [filter, normalizedSearch, tasks, triggerFilter]
   );
 
   function openSection(section: AutomationSection) {
@@ -232,13 +260,6 @@ export default function AutomationPage() {
     next.delete('template');
     if (section === 'runs') next.set('tab', 'runs');
     else if (section !== 'all') next.set('filter', section);
-    if (detailView) {
-      navigate(
-        { pathname: '/automations', search: next.size ? '?' + next.toString() : '' },
-        { replace: true }
-      );
-      return;
-    }
     setSearchParams(next, { replace: true });
   }
 
@@ -346,8 +367,8 @@ export default function AutomationPage() {
     navigate(created ? detailPath(created.id) : taskPath('/automations'));
   }
 
-  const enabledCount = tasks.filter((task) => task.enabled).length;
-  const pausedCount = tasks.length - enabledCount;
+  const directory = !detailView && !editorMode;
+  const section = view === 'runs' ? 'runs' : filter;
   const createMenu = {
     items: [
       {
@@ -378,28 +399,52 @@ export default function AutomationPage() {
       navigate(key === 'manual' ? taskPath('/automations/new') : automationConversationPath());
     }
   };
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const editorTitle =
+    editorMode === 'create' ? interfaceCopy('创建自动化') : interfaceCopy('编辑自动化');
+
+  const title = editorMode
+    ? editorTitle
+    : detailView
+      ? interfaceCopy('任务详情')
+      : interfaceCopy('自动化任务');
+  const panelId = tabsId + '-panel';
+
+  function clearFilters() {
+    const next = new URLSearchParams(searchParams);
+    next.delete('q');
+    next.delete('trigger');
+    setSearchParams(next, { replace: true });
+  }
 
   return (
-    <ResourceExplorer
-      title={interfaceCopy('自动化任务')}
-      className="automation-page automation-explorer"
-      section={view === 'runs' ? 'runs' : filter}
-      sections={automationSections.map((item) => ({
-        ...item,
-        count:
-          item.value === 'all'
-            ? tasks.length
-            : item.value === 'enabled'
-              ? enabledCount
-              : item.value === 'paused'
-                ? pausedCount
-                : runs.length
-      }))}
-      onChange={openSection}
-      path={detailView ? (activeTask?.name ?? interfaceCopy('任务详情')) : undefined}
-      actions={
+    <main className="automation-page">
+      <WindowToolbar as="header" className="automation-header">
+        {detailView && (
+          <Button
+            icon={<ArrowLeft size={16} />}
+            aria-label={interfaceCopy('返回列表')}
+            onClick={() => navigate(taskPath('/automations'))}
+          />
+        )}
+        <h1>{title}</h1>
         <div className="automation-header-actions">
-          {view === 'tasks' && !detailView ? (
+          {editorMode ? (
+            <Button
+              disabled={Boolean(retryDraft)}
+              onClick={() => {
+                setRetryDraft(undefined);
+                setSaveError('');
+                navigate(
+                  editorMode === 'edit' && activeTask
+                    ? detailPath(activeTask.id)
+                    : taskPath('/automations')
+                );
+              }}
+            >
+              {interfaceCopy('取消')}
+            </Button>
+          ) : view === 'tasks' && !detailView ? (
             <Dropdown
               menu={createMenu}
               placement="bottomRight"
@@ -412,7 +457,6 @@ export default function AutomationPage() {
                 className="automation-create-button"
                 type="primary"
                 autoInsertSpace={false}
-                icon={<Plus size={16} aria-hidden />}
                 aria-haspopup="menu"
                 aria-expanded={createMenuOpen}
               >
@@ -421,228 +465,236 @@ export default function AutomationPage() {
             </Dropdown>
           ) : null}
         </div>
-      }
-      footer={
-        <span>
-          {detailView
-            ? runs.length + ' 次运行'
-            : view === 'runs'
-              ? runs.length + ' 次运行'
-              : visibleTasks.length + ' 个任务'}
-        </span>
-      }
-    >
-      <main className="automation-shell">
-        {detailView ? (
-          activeTask ? (
-            <AutomationTaskDetail
-              task={activeTask}
-              runs={runs}
-              runsLoading={runsQuery.isLoading}
-              runsError={runsQuery.error}
-              runsRetry={() => runsQuery.refetch()}
-              changing={changingIds.has(activeTask.id)}
-              onEdit={(task) => {
+      </WindowToolbar>
+      <div className="automation-shell">
+        {directory && (
+          <ViewTabs
+            id={tabsId}
+            panelId={panelId}
+            value={section}
+            onChange={openSection}
+            label={interfaceCopy('自动化任务')}
+            items={automationSections.map((item) => ({ key: item.value, label: item.label }))}
+          />
+        )}
+        <section
+          role={directory ? 'tabpanel' : undefined}
+          aria-labelledby={directory ? tabsId + '-' + section + '-tab' : undefined}
+          aria-label={directory ? undefined : interfaceCopy('{{v0}}内容', { v0: title })}
+          id={directory ? panelId : undefined}
+        >
+          {detailView ? (
+            activeTask ? (
+              <AutomationTaskDetail
+                task={activeTask}
+                runs={runs}
+                runsLoading={runsQuery.isLoading}
+                runsError={runsQuery.error}
+                runsRetry={() => runsQuery.refetch()}
+                changing={changingIds.has(activeTask.id)}
+                onEdit={(task) => {
+                  setSaveError('');
+                  navigate(taskPath('/automations/edit', task.id));
+                }}
+                onToggleEnabled={(task, enabled) => toggleEnabled(task, enabled)}
+                onRemove={(task) => removeTaskDirect(task)}
+                onAllRuns={(task) =>
+                  navigate('/automations?tab=runs&taskId=' + encodeURIComponent(task.id))
+                }
+                onEnablementNotice={(text) => void message.info(text)}
+              />
+            ) : detailQuery.isLoading ? (
+              <QueryState
+                isLoading
+                error={null}
+                isEmpty={() => false}
+                data={undefined}
+                onRetry={() => detailQuery.refetch()}
+              >
+                {() => null}
+              </QueryState>
+            ) : detailQuery.error &&
+              problemCode(detailQuery.error) !== 'automation_task_not_found' ? (
+              <QueryState
+                isLoading={false}
+                error={detailQuery.error}
+                isEmpty={() => false}
+                data={undefined}
+                onRetry={() => detailQuery.refetch()}
+              >
+                {() => null}
+              </QueryState>
+            ) : (
+              <AppMissingTaskModal onClose={() => navigate(taskPath('/automations'))} />
+            )
+          ) : editorMode === 'create' ? (
+            // 2026-11 设计 02：创建/编辑从弹窗改为整页表单。
+            <AutomationEditorPage
+              mode="create"
+              submitError={saveError}
+              locked={Boolean(retryDraft)}
+              pending={createTask.isPending}
+              initialValues={automationTaskFromTemplate(searchParams.get('template') ?? undefined)}
+              onRetry={retryDraft ? () => saveNewTask(retryDraft) : undefined}
+              onCancel={() => {
+                setRetryDraft(undefined);
                 setSaveError('');
-                navigate(taskPath('/automations/edit', task.id));
+                navigate(taskPath('/automations'));
               }}
-              onToggleEnabled={(task, enabled) => toggleEnabled(task, enabled)}
-              onRemove={(task) => removeTaskDirect(task)}
-              onAllRuns={(task) =>
-                navigate('/automations?tab=runs&taskId=' + encodeURIComponent(task.id))
-              }
-              onEnablementNotice={(text) => void message.info(text)}
+              onSave={(task) => saveNewTask(retryDraft ?? task)}
             />
-          ) : detailQuery.isLoading ? (
+          ) : editorMode === 'edit' ? (
+            activeTask ? (
+              <AutomationEditorPage
+                key={`${activeTask.id}:${activeTask.definitionDigest ?? ''}`}
+                mode="edit"
+                submitError={saveError}
+                task={activeTask}
+                onCancel={() => navigate(detailPath(activeTask.id))}
+                onSave={async (task) => {
+                  try {
+                    setSaveError('');
+                    await updateTask.mutateAsync({
+                      id: activeTask.id,
+                      body: toAutomationTaskRequest(task)
+                    });
+                  } catch (error) {
+                    if (problemCode(error) === 'automation_definition_conflict') {
+                      // 2026-11 设计 46「编辑 · 载入最新设置」：冲突时拉取最新定义并重挂表单。
+                      await detailQuery.refetch();
+                      setSaveError('任务已被其他窗口修改，已载入最新设置，请核对后重新保存。');
+                    } else {
+                      setSaveError(writeErrorText(error));
+                    }
+                    return;
+                  }
+                  void message.success('自动化任务已更新');
+                  navigate(detailPath(activeTask.id));
+                }}
+              />
+            ) : detailQuery.isLoading ? (
+              <QueryState
+                isLoading
+                error={null}
+                isEmpty={() => false}
+                data={undefined}
+                onRetry={() => detailQuery.refetch()}
+              >
+                {() => null}
+              </QueryState>
+            ) : detailQuery.error &&
+              problemCode(detailQuery.error) !== 'automation_task_not_found' ? (
+              <QueryState
+                isLoading={false}
+                error={detailQuery.error}
+                isEmpty={() => false}
+                data={undefined}
+                onRetry={() => detailQuery.refetch()}
+              >
+                {() => null}
+              </QueryState>
+            ) : (
+              <AppMissingTaskModal onClose={() => navigate(taskPath('/automations'))} />
+            )
+          ) : view === 'runs' ? (
             <QueryState
-              isLoading
-              error={null}
+              isLoading={runsQuery.isLoading}
+              error={runsQuery.error}
+              data={runsQuery.data ? runs : undefined}
               isEmpty={() => false}
-              data={undefined}
-              onRetry={() => detailQuery.refetch()}
+              onRetry={() => runsQuery.refetch()}
             >
-              {() => null}
-            </QueryState>
-          ) : detailQuery.error &&
-            problemCode(detailQuery.error) !== 'automation_task_not_found' ? (
-            <QueryState
-              isLoading={false}
-              error={detailQuery.error}
-              isEmpty={() => false}
-              data={undefined}
-              onRetry={() => detailQuery.refetch()}
-            >
-              {() => null}
+              {(data) => <RunList runs={data} />}
             </QueryState>
           ) : (
-            <AppMissingTaskModal onClose={() => navigate(taskPath('/automations'))} />
-          )
-        ) : view === 'runs' ? (
-          <QueryState
-            isLoading={runsQuery.isLoading}
-            error={runsQuery.error}
-            data={runs}
-            isEmpty={() => false}
-            onRetry={() => runsQuery.refetch()}
-          >
-            {(data) => <RunList runs={data} />}
-          </QueryState>
-        ) : (
-          <>
-            <div className="automation-explorer-tools">
-              <UnifiedSearchInput
-                type="search"
-                aria-label={interfaceCopy('搜索已安排任务')}
-                placeholder={interfaceCopy('搜索已安排任务')}
-                value={searchValue}
-                onChange={(value) => setSearchValue(value)}
-                allowClear
-              />
-              <CatalogViewControls
-                label={interfaceCopy('定时任务目录')}
-                sort={catalogSort}
-                sortOptions={[
-                  { value: 'default', label: interfaceCopy('默认排序') },
-                  { value: 'recent', label: interfaceCopy('最近更新') },
-                  { value: 'name', label: interfaceCopy('名称排序') }
-                ]}
-                onSortChange={setCatalogSort}
-                layout={catalogLayout}
-                onLayoutChange={setCatalogLayout}
-              />
-            </div>
-            <QueryState
-              isLoading={tasksQuery.isLoading}
-              error={tasksQuery.error}
-              data={visibleTasks}
-              isEmpty={() => false}
-              onRetry={() => tasksQuery.refetch()}
-            >
-              {() => (
-                <TaskList
-                  tasks={visibleTasks}
-                  layout={catalogLayout}
-                  hasTasks={tasks.length > 0}
-                  changingIds={changingIds}
-                  onOpen={(task) => {
-                    setSaveError('');
-                    navigate(detailPath(task.id));
-                  }}
-                  onRuns={(task) =>
-                    navigate('/automations?tab=runs&taskId=' + encodeURIComponent(task.id))
-                  }
-                  onRemove={removeTask}
-                  onEnabledChange={toggleEnabled}
-                />
+            <>
+              {tasks.length > 0 && (
+                <div className="automation-explorer-tools">
+                  <UnifiedSearchInput
+                    type="search"
+                    aria-label={interfaceCopy('搜索任务')}
+                    placeholder={interfaceCopy('搜索任务')}
+                    value={searchValue}
+                    onChange={(value) => setSearchValue(value)}
+                    allowClear
+                  />
+                  <Select
+                    aria-label={interfaceCopy('全部触发方式')}
+                    variant="borderless"
+                    value={triggerFilter}
+                    onChange={setTriggerFilter}
+                    options={triggerFilterOptions.map((option) => ({
+                      value: option.value,
+                      label: interfaceCopy(option.label)
+                    }))}
+                  />
+                </div>
               )}
-            </QueryState>
-
-            <SuggestionList
-              onSelect={(template) =>
-                navigate(automationConversationPath(), {
-                  state: { initialPrompt: template.prompt }
-                })
-              }
-            />
-          </>
-        )}
-      </main>
-
-      {editorMode === 'create' ? (
-        <AutomationEditorModal
-          key={`create-${searchParams.get('template') ?? 'manual'}`}
-          open
-          mode="create"
-          submitError={saveError}
-          locked={Boolean(retryDraft)}
-          confirmText={retryDraft ? '重试' : undefined}
-          onRetry={retryDraft ? () => saveNewTask(retryDraft) : undefined}
-          initialValues={automationTaskFromTemplate(searchParams.get('template') ?? undefined)}
-          onCancel={() => {
-            setRetryDraft(undefined);
-            setSaveError('');
-            navigate(taskPath('/automations'));
-          }}
-          onSave={(task) => saveNewTask(retryDraft ?? task)}
-        />
-      ) : null}
-      {editorMode === 'edit' && activeTask ? (
-        <AutomationEditorModal
-          key={`${activeTask.id}:${activeTask.definitionDigest ?? ''}`}
-          open
-          mode="edit"
-          submitError={saveError}
-          task={activeTask}
-          onCancel={() => navigate(detailPath(activeTask.id))}
-          onSave={async (task) => {
-            try {
-              setSaveError('');
-              await updateTask.mutateAsync({
-                id: activeTask.id,
-                body: toAutomationTaskRequest(task)
-              });
-            } catch (error) {
-              if (problemCode(error) === 'automation_definition_conflict') {
-                // 2026-11 设计 46「编辑 · 载入最新设置」：冲突时拉取最新定义并重挂表单。
-                await detailQuery.refetch();
-                setSaveError('任务已被其他窗口修改，已载入最新设置，请核对后重新保存。');
-              } else {
-                setSaveError(writeErrorText(error));
-              }
-              return;
-            }
-            void message.success('自动化任务已更新');
-            navigate(detailPath(activeTask.id));
-          }}
-        />
-      ) : null}
-      {editorMode === 'edit' && !activeTask ? (
-        detailQuery.isLoading ? (
-          <Modal
-            open
-            title={interfaceCopy('加载任务')}
-            footer={null}
-            onCancel={() => navigate(taskPath('/automations'))}
-          >
-            <QueryState
-              isLoading
-              error={null}
-              isEmpty={() => false}
-              data={undefined}
-              onRetry={() => detailQuery.refetch()}
-            >
-              {() => null}
-            </QueryState>
-          </Modal>
-        ) : detailQuery.error && problemCode(detailQuery.error) !== 'automation_task_not_found' ? (
-          <Modal
-            open
-            title={interfaceCopy('任务读取失败')}
-            footer={null}
-            onCancel={() => navigate(taskPath('/automations'))}
-          >
-            <QueryState
-              isLoading={false}
-              error={detailQuery.error}
-              isEmpty={() => false}
-              data={undefined}
-              onRetry={() => detailQuery.refetch()}
-            >
-              {() => null}
-            </QueryState>
-          </Modal>
-        ) : (
-          <AppMissingTaskModal onClose={() => navigate(taskPath('/automations'))} />
-        )
-      ) : null}
-    </ResourceExplorer>
+              <QueryState
+                isLoading={tasksQuery.isLoading}
+                error={tasksQuery.error}
+                data={tasksQuery.data ? visibleTasks : undefined}
+                isEmpty={(data) => data.length === 0}
+                onRetry={() => tasksQuery.refetch()}
+                empty={
+                  <section
+                    className={tasks.length ? 'automation-no-matches' : 'automation-empty-state'}
+                    aria-label={interfaceCopy('自动化空状态')}
+                  >
+                    <h2>
+                      {tasks.length
+                        ? interfaceCopy('没有符合条件的任务')
+                        : interfaceCopy('暂无自动化任务')}
+                    </h2>
+                    {!tasks.length ? (
+                      <PrimaryActionButton onClick={() => navigate(taskPath('/automations/new'))}>
+                        {interfaceCopy('创建任务')}
+                      </PrimaryActionButton>
+                    ) : searchValue || triggerFilter !== 'all' ? (
+                      <Button variant="outlined" onClick={clearFilters}>
+                        {interfaceCopy('清除筛选')}
+                      </Button>
+                    ) : (
+                      <Button variant="outlined" onClick={() => openSection('all')}>
+                        {interfaceCopy('全部任务')}
+                      </Button>
+                    )}
+                  </section>
+                }
+              >
+                {(data) => (
+                  <TaskTable
+                    tasks={data}
+                    latestRunByTask={latestRunByTask}
+                    changingIds={changingIds}
+                    onOpen={(task) => {
+                      setSaveError('');
+                      navigate(detailPath(task.id));
+                    }}
+                    onRuns={(task) =>
+                      navigate('/automations?tab=runs&taskId=' + encodeURIComponent(task.id))
+                    }
+                    onRemove={removeTask}
+                    onEnabledChange={toggleEnabled}
+                  />
+                )}
+              </QueryState>
+            </>
+          )}
+        </section>
+      </div>
+    </main>
   );
 }
 
-function TaskList({
+/**
+ * 2026-11 自动化设计 01「全部任务」: a four-column table (任务 / 触发条件 /
+ * 下次执行 / 状态) with light row actions, replacing the catalog rows. Rows
+ * stay keyboard reachable: the task name opens the detail page.
+ */
+function TaskTable({
   tasks,
-  layout,
-  hasTasks,
+  latestRunByTask,
   changingIds,
   onOpen,
   onRemove,
@@ -650,161 +702,126 @@ function TaskList({
   onEnabledChange
 }: {
   tasks: AutomationTask[];
-  layout: 'list' | 'grid';
-  hasTasks: boolean;
+  latestRunByTask: Map<string, AutomationRunRecord>;
   changingIds: Set<string>;
   onOpen: (task: AutomationTask) => void;
   onRemove: (task: AutomationTask) => void;
   onRuns: (task: AutomationTask) => void;
   onEnabledChange: (task: AutomationTask, enabled: boolean) => void;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  if (!tasks.length) {
-    return (
-      <section className="automation-empty-state" aria-label={interfaceCopy('自动化空状态')}>
-        <span className="automation-empty-icon" aria-hidden>
-          <CalendarClock size={25} />
-        </span>
-        <div>
-          <strong>
-            {hasTasks ? interfaceCopy('没有符合条件的任务') : interfaceCopy('还没有已安排的任务')}
-          </strong>
-        </div>
-      </section>
-    );
-  }
-
+  useInterfaceLanguage();
   return (
-    <CatalogLayout layout={layout} surface="outlined" density="comfortable">
-      <section
-        className="automation-task-list"
-        aria-label={interfaceCopy('已安排任务列表')}
-        data-layout={layout}
-      >
-        {tasks.map((task) => (
-          <CatalogItem
-            key={task.id}
-            className="automation-task-row"
-            muted={!task.enabled}
-            titleActionLabel={`查看 ${task.name}`}
-            item={{
-              title: task.name,
-              description: task.prompt,
-              icon: <CalendarClock size={20} />,
-              source: task.agentName || (task.agentId ? '已绑定智能体' : '待选择执行智能体'),
-              tags: [
-                formatFrequency(task.frequency),
-                task.modelId === 'auto' ? '沿用智能体模型' : task.modelId
-              ],
-              status: !task.enabled
-                ? '已暂停'
-                : task.frequency.kind === 'change'
-                  ? task.observation?.status === 'unavailable'
-                    ? '来源不可用'
-                    : task.observation?.status === 'waiting'
-                      ? '等待记忆变化'
-                      : '检查来源中'
-                  : '已开启',
-              meta:
-                task.enabled && task.nextDueAt
-                  ? '下次执行 ' + dayjs(task.nextDueAt).format('MM-DD HH:mm')
-                  : undefined
-            }}
-            onOpen={() => onOpen(task)}
-            actions={
-              <>
-                <Button
-                  type="text"
-                  icon={<History size={15} />}
-                  aria-label={'运行记录 ' + task.name}
-                  onClick={() => onRuns(task)}
-                />
-                <Switch
-                  size="small"
-                  loading={changingIds.has(task.id)}
-                  checked={task.enabled}
-                  aria-label={`${task.enabled ? '暂停' : '开启'} ${task.name}`}
-                  onChange={(enabled) => onEnabledChange(task, enabled)}
-                />
-                <Button
-                  type="text"
-                  danger
-                  icon={<Trash2 size={15} />}
-                  aria-label={interfaceCopy('删除 {{v0}}', { v0: task.name })}
-                  onClick={() => onRemove(task)}
-                />
-              </>
-            }
-          />
-        ))}
-      </section>
-    </CatalogLayout>
-  );
-}
-
-function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate) => void }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <section className="automation-suggestions" aria-labelledby="automation-suggestions-title">
-      <div className="automation-suggestion-heading">
-        <div>
-          <Title level={2} id="automation-suggestions-title">
-            {interfaceCopy('常用模板')}
-          </Title>
-        </div>
-      </div>
-      <div className="automation-suggestion-list">
-        {automationTemplates.map((template) => {
-          const Icon = suggestionIcons[template.id as keyof typeof suggestionIcons] ?? Sparkles;
-          return (
-            <ControlButton
-              htmlType="button"
-              className="automation-suggestion-row"
-              key={template.id}
-              onClick={() => onSelect(template)}
-            >
-              <span
-                className={`automation-suggestion-icon automation-suggestion-icon-${template.tone}`}
-                aria-hidden
-              >
-                <Icon size={18} />
-              </span>
-              <span className="automation-suggestion-copy">
-                <span>
-                  <strong>{template.name}</strong>
-                  <small>{template.suggestedSchedule}</small>
-                </span>
-                <Text type="secondary">{template.description}</Text>
-              </span>
-              <span className="automation-suggestion-action">
-                <MessageCircleMore size={15} aria-hidden />
-                {interfaceCopy('对话创建')}
-              </span>
-            </ControlButton>
-          );
-        })}
-      </div>
+    <section className="automation-task-table" aria-label={interfaceCopy('已安排任务列表')}>
+      <table className="automation-task-table-element">
+        <thead>
+          <tr>
+            <th scope="col">{interfaceCopy('任务')}</th>
+            <th scope="col">{interfaceCopy('触发条件')}</th>
+            <th scope="col">{interfaceCopy('下次执行')}</th>
+            <th scope="col">{interfaceCopy('状态')}</th>
+            <th scope="col" className="automation-task-table-actions-head">
+              {interfaceCopy('操作')}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {tasks.map((task) => {
+            const subtitle = lastRunLabel(latestRunByTask.get(task.id), task.lastRunAt);
+            return (
+              <tr key={task.id} className={task.enabled ? undefined : 'is-paused'}>
+                <th scope="row" className="automation-task-table-name">
+                  <Button
+                    htmlType="button"
+                    inline
+                    className="automation-task-table-open"
+                    aria-label={`查看 ${task.name}`}
+                    onClick={() => onOpen(task)}
+                  >
+                    <strong>{task.name}</strong>
+                    {subtitle ? <small>{subtitle}</small> : null}
+                  </Button>
+                </th>
+                <td className="automation-task-trigger">
+                  {formatScheduleCondition(task.frequency)}
+                </td>
+                <td
+                  className="automation-task-next"
+                  data-unscheduled={
+                    (!task.nextDueAt && task.frequency.kind !== 'once') || undefined
+                  }
+                >
+                  <span className="automation-mobile-label">{interfaceCopy('下次执行')} · </span>
+                  {task.enabled && task.nextDueAt ? (
+                    dayjs(task.nextDueAt).format('YYYY-MM-DD HH:mm')
+                  ) : task.frequency.kind === 'once' &&
+                    task.frequency.runAt &&
+                    dayjs(task.frequency.runAt).isBefore(dayjs()) ? (
+                    interfaceCopy('已过期')
+                  ) : (
+                    <Text type="secondary">—</Text>
+                  )}
+                </td>
+                <td
+                  className={
+                    task.enabled &&
+                    task.frequency.kind === 'change' &&
+                    task.observation?.status === 'unavailable'
+                      ? 'automation-task-status is-unavailable'
+                      : 'automation-task-status'
+                  }
+                >
+                  {!task.enabled
+                    ? interfaceCopy('已暂停')
+                    : task.frequency.kind === 'change'
+                      ? task.observation?.status === 'unavailable'
+                        ? interfaceCopy('来源不可用')
+                        : task.observation?.status === 'waiting'
+                          ? interfaceCopy('等待记忆变化')
+                          : interfaceCopy('检查来源中')
+                      : interfaceCopy('已开启')}
+                </td>
+                <td className="automation-task-table-actions">
+                  <Button
+                    type="text"
+                    icon={<History size={15} />}
+                    aria-label={'运行记录 ' + task.name}
+                    onClick={() => onRuns(task)}
+                  />
+                  <Switch
+                    size="small"
+                    loading={changingIds.has(task.id)}
+                    checked={task.enabled}
+                    aria-label={`${task.enabled ? '暂停' : '开启'} ${task.name}`}
+                    onChange={(enabled) => onEnabledChange(task, enabled)}
+                  />
+                  <Button
+                    type="text"
+                    danger
+                    icon={<Trash2 size={15} />}
+                    aria-label={interfaceCopy('删除 {{v0}}', { v0: task.name })}
+                    onClick={() => onRemove(task)}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {/* 2026-11 设计 01：列表底部标注系统时区。 */}
+      <p className="automation-task-table-footer">
+        {interfaceCopy('系统时区 {{v0}}', { v0: timezoneLabel(currentTimezone()) })}
+      </p>
     </section>
   );
 }
 
 function RunList({ runs }: { runs: AutomationRunRecord[] }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const [selected, setSelected] = useState<AutomationRunRecord>();
   return (
-    <section className="automation-runs" aria-labelledby="automation-runs-title">
-      <div className="automation-runs-heading">
-        <div>
-          <Title level={2} id="automation-runs-title">
-            {interfaceCopy('运行记录')}
-          </Title>
-        </div>
-      </div>
+    <section className="automation-runs" aria-label={interfaceCopy('运行记录')}>
       {!runs.length ? (
         <div className="automation-runs-empty">
           <Empty
@@ -831,13 +848,7 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
               >
                 {run.pendingInteraction
                   ? interfaceCopy('待你处理')
-                  : {
-                      pending: '等待执行',
-                      running: '执行中',
-                      succeeded: '已完成',
-                      failed: '失败',
-                      skipped: '已跳过'
-                    }[run.status]}
+                  : interfaceCopy(runStatusLabels[run.status])}
               </Tag>
               {run.reason ? <Text type="secondary">{run.reason}</Text> : null}
               {run.sessionId ? (
@@ -868,8 +879,7 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
 }
 
 function AppMissingTaskModal({ onClose }: { onClose: () => void }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  useInterfaceLanguage();
   return (
     <Modal
       open
@@ -883,6 +893,3 @@ function AppMissingTaskModal({ onClose }: { onClose: () => void }) {
     </Modal>
   );
 }
-
-export { automationConversationPath, formatFrequency, automationTemplates as templates };
-export type { AutomationRunRecord, AutomationTask };

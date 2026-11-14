@@ -50,6 +50,7 @@ export function AppStoreInstallActions({
   unavailable?: boolean;
   onInstalled?: (installation: AppStoreInstallation) => void;
 }) {
+  const source = detail.brandKey === 'feishu';
   const client = useQueryClient();
   const credentialPending = useAppStoreCredentialPending();
   const needsSelection = installations.length > 1;
@@ -450,10 +451,14 @@ export function AppStoreInstallActions({
           configurationOpen
             ? configuration?.command === 'update'
               ? '更新配置'
-              : '安装配置'
+              : source
+                ? '配置日历来源'
+                : '安装配置'
             : preview?.command === 'update'
               ? '确认更新'
-              : '确认安装'
+              : source
+                ? '确认连接'
+                : '确认安装'
         }
         overlaySize="standard"
         cancelText="取消"
@@ -462,12 +467,16 @@ export function AppStoreInstallActions({
           configurationOpen
             ? configuration?.command === 'update'
               ? '检查更新'
-              : '检查安装'
+              : source
+                ? '检查连接配置'
+                : '检查安装'
             : action.error
               ? '重试提交'
               : preview?.command === 'update'
                 ? '确认更新'
-                : '确认安装'
+                : source
+                  ? '确认连接'
+                  : '确认安装'
         }
         okButtonProps={{
           disabled:
@@ -718,7 +727,7 @@ export function AppStoreInstallActions({
                 } else action.mutate('install');
               }}
             >
-              安装
+              {source ? '连接日历来源' : '安装'}
             </Button>
           </span>
         )}

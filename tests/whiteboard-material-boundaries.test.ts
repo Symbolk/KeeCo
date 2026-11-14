@@ -1,3 +1,4 @@
+import { hostPluginAuthority, hostPluginBinding } from './helpers/host-plugin.js';
 import { expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -46,12 +47,11 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
   );
   try {
     const owner = (await host.owners.current())!,
-      db = host.runtime.context.sqliteDatabase,
-      apps = host.runtime.context.appStore;
+      db = host.runtime.context.sqliteDatabase;
     const runs = await SqliteRunStore.open(db, {
       sessions: new PgMirroringSessionLedgerQueries(db)
     });
-    const ready = (await apps.whiteboardHost!.admitted())!;
+    const ready = await hostPluginBinding(host, 'whiteboard');
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, runs),
       () =>
@@ -69,12 +69,12 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
     permissions.attachApplications(
       await SqliteApplicationPermissionDeclarations.open(db, runs, async () => null, {
         ownerId: owner.ownerId,
-        itemId: ready.plan.itemId,
+        itemId: ready.installationId,
         domain: 'whiteboard'
       })
     );
     const mode = async (capability: string, enabled: boolean) => {
-      const policyKey = `application:${ready.plan.itemId}`;
+      const policyKey = `application:${ready.installationId}`;
       const row = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
         (row) => row.id === capability
       )!;
@@ -91,7 +91,7 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
       artifacts = new ArtifactService(meta, blobs),
       attachmentOwner = new DocumentHostAttachments(artifacts, meta);
     const authority = localWhiteboardAuthority({
-      appStore: apps,
+      plugin: () => hostPluginAuthority(host, 'whiteboard'),
       owner: () => host.owners.current(),
       policy: (_id, permission, work) =>
         permissions.withApplicationPolicy(owner.userId, permission, work),

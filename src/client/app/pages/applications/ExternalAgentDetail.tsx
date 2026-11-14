@@ -1,13 +1,15 @@
 import type { ExternalAgentAvailability } from '@keeco/contracts';
-import { Button, ContentState } from '@keeco/components/basic';
+import { Button, ContentState, Switch } from '@keeco/components/basic';
 import { Settings, MessageCircle } from 'lucide-react';
 import { useSelfModels } from '@keeco/shared/hooks';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
-import { CapabilityDetailHeader } from './ApplicationDetail';
+import { CapabilityDetailHeader } from './CapabilityDetailHeader';
 import { agentDescriptions, agentStateLabels } from '../../permissions/externalAgentPresentation';
-import CapabilityAuthorizationPage from '../../permissions/CapabilityAuthorizationPage';
-import './ApplicationManagement.css';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiGet, apiCommand } from '@keeco/shared/api/client';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ExternalAgentModelSource } from '../../permissions/ExternalAgentModelSource';
 
 export function ExternalAgentDetail({
@@ -38,6 +40,23 @@ export function ExternalAgentDetail({
       ? agent.provider
       : undefined;
   const models = useSelfModels({ enabled: management && !!modelProvider });
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const endpoint = `/api/v1/external-agents/${agent.provider}/enabled`;
+  const key = ['external-agent-enabled', authSubjectId(user), agent.provider];
+  const setting = useQuery({
+    queryKey: key,
+    enabled: management && agent.installed,
+    queryFn: ({ signal }) => apiGet<{ enabled: boolean; revision: number }>(endpoint, { signal })
+  });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) =>
+      apiCommand(endpoint, { enabled, revision: setting.data!.revision }),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: key });
+      onRefresh();
+    }
+  });
   const info = (
     <dl className="capability-detail-facts">
       <div>
@@ -121,25 +140,27 @@ export function ExternalAgentDetail({
               />
             </section>
           )}
-          <section
-            className="capability-detail-section capability-permission-section"
-            aria-label={copy('访问权限')}
-          >
-            <h2>{copy('访问权限')}</h2>
-            {agent.state === 'unsupported' ? (
-              <ContentState title={copy('当前连接方式不受支持')} />
-            ) : (
-              <CapabilityAuthorizationPage
-                key={agent.provider}
-                embedded
-                compact
-                systemScope
-                capabilityIds={['run', 'status', 'reconcile'].map(
-                  (operation) => `external.${agent.provider}.${operation}`
-                )}
-              />
-            )}
-          </section>
+          {agent.installed && agent.state !== 'unsupported' && (
+            <section className="capability-detail-section">
+              <label>
+                {copy('启用智能体')}{' '}
+                <Switch
+                  aria-label={copy('启用智能体')}
+                  checked={setting.data?.enabled === true}
+                  loading={toggle.isPending || setting.isPending}
+                  disabled={!setting.data || setting.isError}
+                  onChange={(enabled) => toggle.mutate(enabled)}
+                />
+              </label>
+              {(setting.isError || toggle.isError) && (
+                <ContentState
+                  tone="error"
+                  title={copy('智能体设置更新失败')}
+                  actions={<Button onClick={() => void setting.refetch()}>{copy('重试')}</Button>}
+                />
+              )}
+            </section>
+          )}
         </>
       ) : (
         <>

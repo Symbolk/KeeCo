@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { workerCommand } from '../apps/cli/src/worker.js';
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +15,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'independent cloud workers continue a companion goal after the API closes, retaining exactly one input per wake and one failure notification',
   async () => {
     const keyRoot = await mkdtemp(join(tmpdir(), 'keeco-worker-push-'));
@@ -130,11 +131,16 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       goal.json().goal.id
     ]);
     const config = { ...world.config, artifacts: null };
+    const hostResources = { modelProviderFetch: createModelProviderFetch({ allowPrivate: true }) };
     for (let attempt = 0; attempt < 6; attempt++) {
-      await workerCommand(['--once'], {
-        ...config,
-        runtime: { ...config.runtime, workerId: `isolated-first-${attempt}` }
-      });
+      await workerCommand(
+        ['--once'],
+        {
+          ...config,
+          runtime: { ...config.runtime, workerId: `isolated-first-${attempt}` }
+        },
+        hostResources
+      );
       if (
         (
           await world.pool.query(
@@ -166,10 +172,14 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     ]);
     // Separate compositions/pools reuse durable state, with no HTTP server running.
     for (let attempt = 0; attempt < 6; attempt++) {
-      await workerCommand(['--once'], {
-        ...config,
-        runtime: { ...config.runtime, workerId: `isolated-worker-${attempt}` }
-      });
+      await workerCommand(
+        ['--once'],
+        {
+          ...config,
+          runtime: { ...config.runtime, workerId: `isolated-worker-${attempt}` }
+        },
+        hostResources
+      );
       const notices = await world.pool.query(
         "SELECT id FROM app_notifications WHERE source_key LIKE 'companion:%'"
       );
@@ -200,10 +210,14 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     expect(
       (await world.pool.query('SELECT status FROM notification_push_deliveries')).rows
     ).toEqual([{ status: 'accepted' }]);
-    await workerCommand(['--once'], {
-      ...config,
-      runtime: { ...config.runtime, workerId: 'isolated-recovery' }
-    });
+    await workerCommand(
+      ['--once'],
+      {
+        ...config,
+        runtime: { ...config.runtime, workerId: 'isolated-recovery' }
+      },
+      hostResources
+    );
     expect(
       (
         await world.pool.query(

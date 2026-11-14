@@ -1,5 +1,15 @@
 import { Button, ContentState } from '@keeco/components/basic';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, LayoutGrid, SlidersHorizontal } from 'lucide-react';
+import {
+  ProviderDirectory,
+  ProviderMark
+} from '@keeco/components/advanced/ProviderConnectionFields';
+import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
+import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { startupModelKey } from '../onboarding/modelReadiness';
 import { SettingsTabs } from '@keeco/components/advanced/SettingsTabs';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useAuth } from '@keeco/shared/auth';
@@ -16,7 +26,19 @@ export default function ModelSettingsPage() {
   const layout = useSettingsLayout();
   const { user } = useAuth();
   const subjectId = authSubjectId(user);
+  const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const connect = params.get('connect');
+  const fromSetup = location.state?.fromModelSetup === true;
+  const openConnection = (choice?: string) => {
+    const next = new URLSearchParams(params);
+    next.set('tab', 'services');
+    if (choice) next.set('connect', choice);
+    else next.delete('connect');
+    setParams(next, { replace: Boolean(connect), state: choice ? location.state : null });
+  };
   const requested = params.get('tab');
   const active =
     requested === 'connected'
@@ -33,6 +55,7 @@ export default function ModelSettingsPage() {
         onChange={(tab) =>
           setParams((current) => {
             const next = new URLSearchParams(current);
+            next.delete('connect');
             if (tab === 'defaults') next.delete('tab');
             else next.set('tab', tab);
             return next;
@@ -47,7 +70,34 @@ export default function ModelSettingsPage() {
           {
             key: 'services',
             label: interfaceCopy('模型服务'),
-            children: <PersonalModelSettings view="services" />
+            children:
+              active === 'services' && connect ? (
+                <ProviderSettingsConnection
+                  choice={connect}
+                  fromSetup={fromSetup}
+                  openConnection={openConnection}
+                  onDefaultSaved={() => {
+                    if (!subjectId) return;
+                    void queryClient.invalidateQueries({
+                      queryKey: [
+                        user?.kind === 'local-owner' ? 'local-owner' : 'account',
+                        subjectId,
+                        'default-model'
+                      ]
+                    });
+                    void queryClient.invalidateQueries({ queryKey: startupModelKey(subjectId) });
+                  }}
+                  exit={() => {
+                    if (fromSetup) navigate(-1);
+                    else openConnection();
+                  }}
+                />
+              ) : (
+                <PersonalModelSettings
+                  view="services"
+                  onConnect={() => openConnection('directory')}
+                />
+              )
           },
           {
             key: 'voice',
@@ -55,6 +105,18 @@ export default function ModelSettingsPage() {
             children: (
               <div className="keeco-appearance">
                 <VoiceInputSettings showIntro={false} />
+                <Button
+                  type="link"
+                  onClick={() =>
+                    setParams((current) => {
+                      const next = new URLSearchParams(current);
+                      next.set('tab', 'services');
+                      return next;
+                    })
+                  }
+                >
+                  {interfaceCopy('管理转写模型与供应商')}
+                </Button>
               </div>
             )
           },
@@ -66,6 +128,83 @@ export default function ModelSettingsPage() {
         ]}
       />
     </main>
+  );
+}
+
+function ProviderSettingsConnection({
+  choice,
+  fromSetup,
+  openConnection,
+  onDefaultSaved,
+  exit
+}: {
+  choice: string;
+  fromSetup: boolean;
+  openConnection(choice?: string): void;
+  onDefaultSaved(): void;
+  exit(): void;
+}) {
+  const preset = setupProviders.find((service) => service.id === choice);
+  const custom = choice === 'custom';
+  const inDirectory = !preset && !custom;
+  const title = interfaceCopy(preset?.label ?? (custom ? '自定义供应商' : '供应商目录'));
+  const backLabel = inDirectory ? (fromSetup ? '返回' : '返回模型服务') : '返回供应商目录';
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    heading.current?.focus();
+  }, [choice]);
+  return (
+    <section className="model-settings-connection" aria-label={title}>
+      <Button
+        type="text"
+        className="model-settings-back"
+        disabled={busy}
+        icon={<ArrowLeft size={16} aria-hidden />}
+        onClick={() => (inDirectory ? exit() : openConnection('directory'))}
+      >
+        {interfaceCopy(backLabel)}
+      </Button>
+      <div className={`model-settings-connection-header${inDirectory ? ' is-directory' : ''}`}>
+        {preset ? (
+          <ProviderMark name={preset.label} address={preset.baseUrl} />
+        ) : (
+          <span className="model-settings-provider-icon">
+            {custom ? (
+              <SlidersHorizontal size={22} aria-hidden />
+            ) : (
+              <LayoutGrid size={22} aria-hidden />
+            )}
+          </span>
+        )}
+        <div>
+          <h2 tabIndex={-1} ref={heading}>
+            {title}
+          </h2>
+          {preset && <small>{new URL(preset.baseUrl).host}</small>}
+        </div>
+      </div>
+      <div hidden={!inDirectory}>
+        <ProviderDirectory onChange={(id) => openConnection(id)} />
+      </div>
+      {!inDirectory && (
+        <ModelSetupWizard
+          key={choice}
+          embedded
+          manage
+          fixedChoice={choice}
+          chatSetup={fromSetup}
+          storageKey="model-service-settings"
+          onClose={exit}
+          onBusyChange={setBusy}
+          onConnected={(defaultSaved) => {
+            if (defaultSaved) onDefaultSaved();
+            if (defaultSaved && fromSetup) exit();
+            else openConnection();
+          }}
+        />
+      )}
+    </section>
   );
 }
 

@@ -1,3 +1,4 @@
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -35,10 +36,12 @@ function versionOf(value: unknown): Version | undefined {
   }
 }
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'accepts one retried HTTP submission, writes Office bytes once, surfaces empty model output and reopens pinned artifacts after restart',
   async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `session_office_flow_${randomBytes(8).toString('hex')}`;
     const database = boundedTestDatabase(loaded.database, schema);
@@ -175,7 +178,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         logging: { level: 'silent' },
         secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
       });
-      built = await buildApp(config);
+      built = await buildApp(config, {
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const registered = await built.app.inject({
         method: 'POST',
         url: '/api/v1/auth/register',
@@ -310,7 +315,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       );
       expect((await built.app.inject({ url: contentUrl('v1'), headers })).body).toBe('\n');
       await built.app.close();
-      built = await buildApp(config);
+      built = await buildApp(config, {
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const restored = await built.app.inject({
         url: `/api/v1/sessions/${sessionId}/items`,
         headers

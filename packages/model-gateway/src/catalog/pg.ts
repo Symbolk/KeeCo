@@ -54,6 +54,16 @@ class Fragments {
  * field means "no change" (apiKey omission never touches the sealed credential).
  */
 export class PgModelCatalogStore implements ModelCatalogStore {
+  async getProtocolRouteGraph(tenantId: string, modelId: string) {
+    return (
+      (
+        await this.pool.query<{ graph: unknown }>(
+          'SELECT protocol_route_graph AS graph FROM models WHERE id=$1 AND tenant_id=$2 AND NOT deleted',
+          [modelId, tenantId]
+        )
+      ).rows[0] ?? null
+    );
+  }
   constructor(private readonly pool: Pick<Pool, 'query'> & Partial<Pick<Pool, 'connect'>>) {}
   private get sources() {
     if (!this.pool.connect) throw new Error('Model source requires root-owned transaction pool');
@@ -158,12 +168,17 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     let owner = '';
     if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
     else if (ownerUserId !== undefined) owner = ` AND owner_user_id=$${params.push(ownerUserId)}`;
+    if (patch.expectedConnection) {
+      owner += ` AND base_url=$${params.push(patch.expectedConnection.baseUrl)} AND credential_ref=$${params.push(patch.expectedConnection.credentialRef)}`;
+    }
     const result = await this.pool.query(
       `UPDATE model_providers SET ${sets.join(', ')}, updated_at=now()
        WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}
        RETURNING ${PROVIDER_COLUMNS}`,
       params
     );
+    if (!result.rowCount && patch.expectedConnection)
+      throw new CatalogError('modelhub_conflict', 409, 'Connection changed, reload before saving');
     return result.rows[0] ? providerRow(result.rows[0]) : null;
   }
 
@@ -177,7 +192,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
     else if (ownerUserId !== undefined) owner = ` AND owner_user_id=$${params.push(ownerUserId)}`;
     const result = await this.pool.query(
-      `UPDATE model_providers SET deleted=true, updated_at=now()
+      `UPDATE model_providers SET deleted=true, credential_ref='', updated_at=now()
        WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}`,
       params
     );

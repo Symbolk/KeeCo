@@ -1,11 +1,3 @@
-import { applicationsApi } from '@keeco/shared/api/applications';
-import {
-  applicationInstallationFixture as appInstallation,
-  applicationInstallationDetailFixture as appDetail,
-  applicationCapabilityFixture as appCapability,
-  applicationFixtureId as appId
-} from '@keeco/shared/test/application-fixtures';
-import { applicationSessionSelectionFixture as applicationPin } from '@keeco/shared/test/application-fixtures';
 import { updateUserTaskDefaults } from '../pages/userTaskDefaults';
 import { ConfigProvider } from 'antd';
 import { prepareWorkContextChange } from '../../shared/auth/workContextNavigation';
@@ -242,7 +234,7 @@ vi.mock('@keeco/components/advanced', () => ({
     commands,
     compact,
     capabilities = [],
-    applicationControl,
+    pluginControl,
     runtimeModes: runtimeModeControl,
     attachments,
     onFilesSelected,
@@ -286,7 +278,7 @@ vi.mock('@keeco/components/advanced', () => ({
     voiceActions?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerVoiceAction[];
     commands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
-    applicationControl?: { onOpen?: () => void; panel?: import('react').ReactNode; count: number };
+    pluginControl?: { onOpen?: () => void; panel?: import('react').ReactNode; count: number };
     compact?: { disabledReason?: string; pending?: boolean; onExecute(): void };
     capabilities?: readonly {
       id: string;
@@ -351,9 +343,9 @@ vi.mock('@keeco/components/advanced', () => ({
       <button disabled={permissionPending} onClick={() => onPermissionChange?.('full_access')}>
         full-access
       </button>
-      {applicationControl?.panel}
-      <button onClick={applicationControl?.onOpen}>edit-applications</button>
-      <output data-testid="application-count">{applicationControl?.count}</output>
+      {pluginControl?.panel}
+      <button onClick={pluginControl?.onOpen}>edit-plugins</button>
+      <output data-testid="plugin-count">{pluginControl?.count}</output>
       {leadingChrome}
       {inputContext}
       {attachedTop}
@@ -462,18 +454,7 @@ vi.mock('@keeco/components/advanced', () => ({
     </>
   )
 }));
-vi.mock('@keeco/shared/api/applications', () => ({
-  applicationsApi: {
-    installations: vi.fn(),
-    installationDetail: vi.fn(),
-    capabilities: vi.fn(),
-    refreshSessionSelection: vi.fn()
-  }
-}));
 beforeEach(() => {
-  vi.mocked(applicationsApi.installations).mockResolvedValue([appInstallation]);
-  vi.mocked(applicationsApi.installationDetail).mockResolvedValue(appDetail);
-  vi.mocked(applicationsApi.capabilities).mockResolvedValue([appCapability]);
   skillPin.mockReset().mockImplementation(async (installationId) => {
     const choice = (
       skills.current as { id: string; latestRevisionId: string; storeInstallationId: string }[]
@@ -690,7 +671,7 @@ it('refuses an invalid group without retaining its valid first member', async ()
       ]
     }
   });
-  expect(await screen.findByText('技能安装绑定已变化，请从应用商店重新选择。')).toBeTruthy();
+  expect(await screen.findByText('技能安装已变化，请从技能目录重新选择。')).toBeTruthy();
   expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(selected);
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('');
 });
@@ -749,9 +730,7 @@ it('keeps the full draft when a picker composition exceeds the remaining capacit
   renderComposer(hookWith(okSubmit()));
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留原文' } });
   fireEvent.click(await screen.findByRole('option', { name: '超额组合' }));
-  expect(
-    await screen.findByText('最多选择 8 项技能；请先移除部分选择，再重新选择该应用。')
-  ).toBeTruthy();
+  expect(await screen.findByText('最多选择 8 项技能，请先移除部分技能后重试。')).toBeTruthy();
   expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(selected);
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留原文');
 });
@@ -834,7 +813,7 @@ it('updates a changed composition in place without removing the application or l
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '原来的任务正文' } });
   fireEvent.click(screen.getByRole('button', { name: 'send' }));
   expect(submit).not.toHaveBeenCalled();
-  expect(await screen.findByText('技能组成已变化，请更新此应用的选择。')).toBeTruthy();
+  expect(await screen.findByText('已安装的技能组合发生变化，请更新选择。')).toBeTruthy();
   expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new')!)).toEqual(old);
   skillPin.mockResolvedValueOnce({ skills: compositionPins.slice(0, 3) });
   fireEvent.click(screen.getByRole('button', { name: '更新选择 · 扩充的组合' }));
@@ -1305,29 +1284,66 @@ function runtimeModeCatalog(items: unknown[]) {
 }
 
 describe('unified session composer', () => {
-  it('selects exact application capabilities for default and published agents', async () => {
+  it('selects a Cordis plugin for default and published Agents through the same session grant', async () => {
+    command.mockReset().mockResolvedValue({ entries: [] });
+    get.mockResolvedValue({
+      items: [
+        {
+          id: 'office',
+          name: 'Office',
+          selectable: true,
+          selection: {
+            cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
+            operations: ['create', 'inspect']
+          },
+          abilities: [
+            { id: 'create', pendingTitle: '创建文档' },
+            { id: 'inspect', pendingTitle: '检查文档' }
+          ]
+        }
+      ]
+    });
     const submit = okSubmit();
     const view = renderWithProps(hookWith(submit), {});
-    fireEvent.click(screen.getByRole('button', { name: 'edit-applications' }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: '搜索资料' }));
-    fireEvent.click(screen.getByRole('button', { name: '完成' }));
-    await waitFor(() => expect(screen.getByTestId('application-count').textContent).toBe('1'));
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '查询资料' } });
+    fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
+    fireEvent.click(await screen.findByRole('button', { name: '加入组合 Office' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', expect.anything())
+    );
+    await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('1'));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '创建 Word 文档' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(
-        expect.objectContaining({ applications: [applicationPin] })
+        expect.objectContaining({
+          plugins: [
+            {
+              cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
+              operations: ['create', 'inspect']
+            }
+          ]
+        })
       )
     );
-    expect(submit.mock.calls[0]![0]).not.toHaveProperty('plugins');
     view.rerenderWith({ agentId: 'published-agent' });
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '继续查询' } });
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '使用已发布智能体' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    await waitFor(() =>
-      expect(submit).toHaveBeenLastCalledWith(
-        expect.objectContaining({ agentId: 'published-agent', applications: [applicationPin] })
-      )
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        agentId: 'published-agent',
+        plugins: [
+          {
+            cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
+            operations: ['create', 'inspect']
+          }
+        ]
+      })
     );
+    fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
+    fireEvent.click(await screen.findByRole('button', { name: '移除 Office' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
   });
   it('sends once through the one-shot admission and clears only on acceptance', async () => {
     get.mockResolvedValue({ items: [] });
@@ -1380,29 +1396,30 @@ describe('unified session composer', () => {
     );
   });
 
-  it('refreshes changed application revisions during send and submits the refreshed pins', async () => {
+  it('refreshes a changed installed plugin and preserves the selected operations', async () => {
+    const selection = {
+      installationId: 'installed-tools',
+      controlVersion: 1,
+      operations: ['read']
+    };
+    const item = { id: 'tools', name: 'Text tools', abilities: [], selectable: true, selection };
+    get.mockResolvedValue({ items: [item] });
     const submit = okSubmit();
     renderComposer(hookWith(submit));
-    fireEvent.click(screen.getByRole('button', { name: 'edit-applications' }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: '搜索资料' }));
-    fireEvent.click(screen.getByRole('button', { name: '完成' }));
-    const refreshed = { ...applicationPin, revisionId: appId(44), capabilityIds: [appId(45)] };
-    vi.mocked(applicationsApi.installationDetail).mockResolvedValue({
-      ...appDetail,
-      installation: {
-        ...appInstallation,
-        effective: { versionId: appDetail.version.id, revisionId: appId(44) }
-      }
+    fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
+    fireEvent.click(await screen.findByRole('button', { name: '加入组合 Text tools' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+    await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('1'));
+    get.mockResolvedValue({
+      items: [
+        { ...item, selection: { ...selection, controlVersion: 2, operations: ['read', 'write'] } }
+      ]
     });
-    vi.mocked(applicationsApi.capabilities).mockResolvedValue([
-      { ...appCapability, id: appId(45), installationRevisionId: appId(44) }
-    ]);
-    vi.mocked(applicationsApi.refreshSessionSelection).mockResolvedValue(refreshed);
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留这段文字' } });
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '查询资料' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(
-        expect.objectContaining({ text: '保留这段文字', applications: [refreshed] })
+        expect.objectContaining({ plugins: [{ ...selection, controlVersion: 2 }] })
       )
     );
   });
@@ -1789,7 +1806,9 @@ describe('unified session composer', () => {
     const preferences = {
       modelId: 'model-x',
       knowledgeBaseIds: ['knowledge-next'],
-      applications: [applicationPin],
+      plugins: [
+        { installationId: 'installed-text-tools', controlVersion: 2, operations: ['uppercase'] }
+      ],
       executionOptions: {
         approvalMode: 'on_demand',
         modelParameters: { temperature: 0.3 },
@@ -1800,7 +1819,6 @@ describe('unified session composer', () => {
     localStorage.setItem('keeco.session.capabilities.user.new', JSON.stringify(preferences));
     runtimeModes.current = runtimeModeCatalog([runtimeModeItem()]);
     get.mockResolvedValue({ items: [] });
-    vi.mocked(applicationsApi.installations).mockResolvedValue([]);
     const submit = okSubmit();
     renderWithProps(hookWith(submit, { liveRun: { id: 'run-live-1' } }), { agentId: 'agent-next' });
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '仅补充文字' } });
@@ -1815,16 +1833,25 @@ describe('unified session composer', () => {
     act(() => setMessageAppendMode('queue', 'user'));
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一轮任务' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    expect(await screen.findByText('所选应用已卸载或无法访问，请检查应用设置。')).toBeTruthy();
+    expect(await screen.findByText('所选插件或操作已不可用，请重新选择。')).toBeTruthy();
     expect(submit).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: 'edit-applications' }));
-    fireEvent.click(await screen.findByRole('button', { name: '移除' }));
-    fireEvent.click(screen.getByRole('button', { name: '完成' }));
-    await waitFor(() => expect(screen.getByTestId('application-count').textContent).toBe('0'));
+    fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
+    fireEvent.click(await screen.findByRole('button', { name: '移除 不可用插件' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: '确认移除 不可用插件？' })).getByRole(
+        'button',
+        { name: '确认' }
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', expect.anything())
+    );
+    await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('0'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
     expect(submit.mock.calls[1]![0]).toMatchObject({
-      applications: [],
+      plugins: [],
       knowledgeBaseIds: preferences.knowledgeBaseIds,
       runtimeMode: preferences.runtimeMode,
       executionOptions: { approvalMode: 'on_demand' },
@@ -1922,7 +1949,7 @@ describe('unified session composer', () => {
       JSON.stringify({
         modelId: 'model-x',
         knowledgeBaseIds: [],
-        applications: [],
+        plugins: [],
         runtimeMode: null,
         executionOptions: {
           approvalMode: 'on_demand',
@@ -2101,7 +2128,9 @@ describe('unified session composer', () => {
       JSON.stringify({
         modelId: 'model-x',
         knowledgeBaseIds: [],
-        applications: [applicationPin],
+        plugins: [
+          { installationId: 'installed-text-tools', controlVersion: 2, operations: ['uppercase'] }
+        ],
         executionOptions: { approvalMode: 'full_access' },
         runtimeMode: { id: 'mode-fast', revision: 'r1' }
       })
@@ -2114,7 +2143,12 @@ describe('unified session composer', () => {
           name: 'Text tools',
           selectable: true,
           installationHandle: 'installed-text-tools',
-          installationControlVersion: 1,
+          installationControlVersion: 2,
+          selection: {
+            installationId: 'installed-text-tools',
+            controlVersion: 2,
+            operations: ['uppercase']
+          },
           abilities: [{ id: 'uppercase' }]
         }
       ]
@@ -2129,7 +2163,9 @@ describe('unified session composer', () => {
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]![0]).toMatchObject({
       modelId: 'model-x',
-      applications: [applicationPin],
+      plugins: [
+        { installationId: 'installed-text-tools', controlVersion: 2, operations: ['uppercase'] }
+      ],
       executionOptions: expect.objectContaining({ approvalMode: 'full_access' }),
       runtimeMode: { id: 'mode-fast', revision: 'r1' }
     });
@@ -2286,7 +2322,7 @@ it('submits the actual selected document baseline and preserves it on refused ad
   await screen.findByText('文档版本已更新');
   expect(submit.mock.calls[0]?.[0]).toMatchObject({
     text: '缩短第一段',
-    applications: [],
+    plugins: [],
     documentReferences: [{ selection: documentSelection, annotations: [] }]
   });
   expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('缩短第一段');
@@ -2770,7 +2806,7 @@ it('opens combined consent for a native conversation instead of showing a direct
   );
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '@Codex 继续处理' } });
   fireEvent.click(screen.getByText('send'));
-  await screen.findByRole('dialog', { name: 'Codex 使用授权' });
+  await screen.findByRole('dialog', { name: 'Codex 设置' });
   await screen.findByText('/test/work');
   expect(screen.queryByText('请使用原智能体，并先授权访问原项目目录。')).toBeNull();
   expect(submit).not.toHaveBeenCalled();
@@ -3365,7 +3401,7 @@ it('composer contribution carries the latest complete draft and goal without sub
       modelId: 'auto',
       goal,
       knowledgeBaseIds: [],
-      applications: [],
+      plugins: [],
       executionOptions: {}
     })
   );

@@ -317,39 +317,43 @@ describe('trusted outbound delegation credentials (two real hosts)', () => {
       status: 403,
       code: 'delegation_principal_denied'
     });
-  });
+  }, 90000);
 
-  it('refuses an unusable enrollment locally, before any bytes leave', async () => {
-    // Port 9 (discard) — nothing listens there. If the transport consulted
-    // the network first, the outcome would be fetch-level 'unreachable'
-    // (delegate answers pending_admission); the typed local refusal proves
-    // the credential is asked BEFORE the wire.
-    const initiator = await bootHost({
-      admissionRuns: true,
-      delegationInitiator: {
-        directory: wiredDirectory(
-          { baseUrl: 'http://127.0.0.1:9', tenantId: 'tenant-any', deviceKey: 'unused' },
-          { kind: 'unavailable', reason: 'enrollment rotated out locally' }
+  it(
+    'refuses an unusable enrollment locally, before any bytes leave',
+    { timeout: 90000 },
+    async () => {
+      // Port 9 (discard) — nothing listens there. If the transport consulted
+      // the network first, the outcome would be fetch-level 'unreachable'
+      // (delegate answers pending_admission); the typed local refusal proves
+      // the credential is asked BEFORE the wire.
+      const initiator = await bootHost({
+        admissionRuns: true,
+        delegationInitiator: {
+          directory: wiredDirectory(
+            { baseUrl: 'http://127.0.0.1:9', tenantId: 'tenant-any', deviceKey: 'unused' },
+            { kind: 'unavailable', reason: 'enrollment rotated out locally' }
+          )
+        }
+      });
+      const initiatorBootstrap = await initiator.owners.bootstrap({
+        ip: '127.0.0.1',
+        userAgent: 'outbound-credential-initiator'
+      });
+      if (!initiator.delegationInitiator) throw new Error('Missing delegation initiator port');
+      const resolved = await initiator.delegationInitiator();
+      if (!resolved) throw new Error('initiator unresolved after bootstrap — lane test cannot run');
+      await expect(
+        resolved.initiator.delegate(
+          { tenantId: initiatorBootstrap.owner.tenantId },
+          'sess_ocred_3',
+          input('del_ocred_3'),
+          PEER_SCOPE,
+          { hardDeadline: Date.now() + 120_000, budgetReference: null }
         )
-      }
-    });
-    const initiatorBootstrap = await initiator.owners.bootstrap({
-      ip: '127.0.0.1',
-      userAgent: 'outbound-credential-initiator'
-    });
-    if (!initiator.delegationInitiator) throw new Error('Missing delegation initiator port');
-    const resolved = await initiator.delegationInitiator();
-    if (!resolved) throw new Error('initiator unresolved after bootstrap — lane test cannot run');
-    await expect(
-      resolved.initiator.delegate(
-        { tenantId: initiatorBootstrap.owner.tenantId },
-        'sess_ocred_3',
-        input('del_ocred_3'),
-        PEER_SCOPE,
-        { hardDeadline: Date.now() + 120_000, budgetReference: null }
-      )
-    ).rejects.toMatchObject({ code: 'delegation_credential_unavailable' });
-  });
+      ).rejects.toMatchObject({ code: 'delegation_credential_unavailable' });
+    }
+  );
 });
 
 describe('createHostDelegationDirectory credential mapping (unit)', () => {

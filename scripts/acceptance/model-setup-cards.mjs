@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { createServer as createViteServer } from 'vite';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
@@ -21,7 +22,7 @@ const report = {
   checks: [],
   pageErrors: []
 };
-let host, browser, page;
+let host, browser, page, vite;
 try {
   await mkdir(evidence, { recursive: true });
   const socket = createServer();
@@ -29,6 +30,24 @@ try {
   const port = socket.address().port;
   await new Promise((done) => socket.close(done));
   const origin = `http://127.0.0.1:${port}`;
+  const clientConfig = join(root, 'client.yaml');
+  await writeFile(
+    clientConfig,
+    JSON.stringify({
+      server: { host: '127.0.0.1', port },
+      personal: { dataRoot: join(root, 'data') },
+      identity: { localOrigin: origin }
+    })
+  );
+  process.env.KEECO_DEV_API_CONFIG = clientConfig;
+  vite = await createViteServer({
+    root: resolve('src/client'),
+    configFile: resolve('src/client/vite.config.ts'),
+    cacheDir: join(root, 'vite'),
+    logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0, hmr: false, watch: null }
+  });
+  await vite.listen();
   const key = randomBytes(32);
   host = await startPersonalLocal(
     configSchema.parse({
@@ -41,7 +60,7 @@ try {
       personal: { dataRoot: join(root, 'data') },
       artifacts: { directory: join(root, 'attachments') },
       logging: { level: 'silent' },
-      dev: { ui: { upstream: 'http://127.0.0.1:5173' } }
+      dev: { ui: { upstream: vite.resolvedUrls.local[0].replace(/\/$/, '') } }
     }),
     {
       admissionRuns: true,
@@ -133,24 +152,64 @@ try {
       const trigger = page.getByRole('button', { name: '配置模型与执行偏好', exact: true });
       await trigger.focus();
       await page.keyboard.press('Enter');
-      await page.getByRole('button', { name: '个人使用', exact: true }).waitFor();
-      await screenshot(`${mode}-${width}-cards`);
-      await page.getByRole('button', { name: '个人使用', exact: true }).click();
-      await screenshot(`${mode}-${width}-personal`);
-      await page.getByRole('button', { name: '配置模型', exact: true }).click();
+      const custom = page.getByRole('button', { name: '自定义供应商', exact: true });
+      const more = page.getByRole('button', { name: '更多供应商', exact: true });
+      const search = page.getByRole('searchbox', { name: '搜索供应商' });
+      await custom.waitFor();
+      assert.equal(await search.count(), 0);
+      const cards = page.locator('.provider-directory-quick > button');
+      assert.equal(await cards.count(), 8);
+      const boxes = await cards.evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          return { x, y, width, height };
+        })
+      );
+      for (let index = 0; index < 8; index += 2) {
+        const [left, right] = boxes.slice(index, index + 2);
+        assert.ok(Math.abs(left.y - right.y) < 2 && left.x < right.x);
+        assert.ok(
+          Math.abs(left.width - right.width) < 2 && Math.abs(left.height - boxes[0].height) < 2
+        );
+        if (index) assert.ok(left.y > boxes[index - 2].y);
+      }
+      await screenshot(`${mode}-${width}-providers`);
+      if (mode === 'light') {
+        await more.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForURL('**/settings/models?tab=services&connect=directory');
+        await page.getByRole('heading', { name: '供应商目录' }).waitFor();
+        await search.waitFor();
+        await search.fill('');
+        await screenshot(`${mode}-${width}-directory`);
+        await search.fill('not-a-listed-provider');
+        await page.getByText('没有匹配的供应商', { exact: true }).waitFor();
+        await search.fill('gemini');
+        await page.getByRole('button', { name: 'Google Gemini', exact: true }).click();
+        await page.waitForURL('**/settings/models?tab=services&connect=gemini');
+        await page.getByLabel('API Key', { exact: true }).waitFor();
+        assert.equal(await page.getByRole('radio').count(), 0);
+        await page.getByRole('button', { name: '返回供应商目录' }).click();
+        await page.getByRole('heading', { name: '供应商目录' }).waitFor();
+        assert.equal(await search.inputValue(), 'gemini');
+        await page.goBack();
+        await trigger.click();
+        await page.getByRole('button', { name: 'DeepSeek', exact: true }).click();
+        await page.getByLabel('API Key', { exact: true }).waitFor();
+        assert.equal(new URL(page.url()).pathname, '/');
+        await page.getByRole('button', { name: '更换供应商' }).click();
+      }
+      await custom.click();
+      await page.waitForURL('**/settings/models?tab=services&connect=custom');
+      await page.getByRole('heading', { name: '自定义供应商', exact: true }).waitFor();
       const address = page.getByRole('textbox', { name: 'API 地址', exact: true });
+      await address.waitFor();
+      assert.ok(await page.getByRole('radio', { name: 'Anthropic Messages' }).isVisible());
+      await screenshot(`${mode}-${width}-form`);
       await address.fill('https://example.test/v1');
       await page.getByLabel('API Key', { exact: true }).fill('not-submitted-draft');
-      await screenshot(`${mode}-${width}-form`);
-      await page.getByRole('button', { name: '上一步', exact: true }).click();
-      await page.getByRole('button', { name: '配置模型', exact: true }).click();
-      assert.equal(await address.inputValue(), 'https://example.test/v1');
-      assert.equal(
-        await page.getByLabel('API Key', { exact: true }).inputValue(),
-        'not-submitted-draft'
-      );
-      await page.keyboard.press('Escape');
-      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      await page.goBack();
+      await input.waitFor();
       assert.equal(await input.inputValue(), '保留这份尚未发送的草稿');
     }
   }
@@ -166,13 +225,39 @@ try {
   await page.getByRole('button', { name: '配置模型与执行偏好', exact: true }).click();
   report.errorDialogText = await page.locator('body').innerText();
   await screenshot('error-open');
-  await page.getByText('默认模型读取失败，请重试。', { exact: true }).waitFor();
+  await page.getByRole('dialog').getByText('默认模型读取失败，请重试。', { exact: true }).waitFor();
   await screenshot('read-error');
   await page.unroute('**/api/**/models/default*');
-  await page.getByRole('button', { name: '刷新模型', exact: true }).click();
-  await page.getByRole('button', { name: '个人使用', exact: true }).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: '重试', exact: true }).click();
+  await page.getByRole('button', { name: '自定义供应商', exact: true }).waitFor();
+  report.checks.push('retry restores the provider directory after a read failure');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(origin + '/settings/models?tab=services');
+  await page.getByRole('button', { name: '连接服务', exact: true }).click();
+  await page.getByRole('button', { name: '自定义供应商', exact: true }).click();
+  await page.getByLabel('连接名称', { exact: true }).fill('隔离测试连接');
+  await page.getByLabel('API 地址', { exact: true }).fill('https://example.test/v1');
+  await page.getByLabel('API Key', { exact: true }).fill('isolated-storage-check-only');
+  await page.getByRole('button', { name: '保存连接', exact: true }).click();
+  await page.waitForURL('**/settings/models?tab=services');
+  await page.reload();
+  const service = page.getByRole('button', { name: /隔离测试连接/ });
+  await service.click();
+  await page.getByRole('heading', { name: '隔离测试连接', exact: true }).waitFor();
+  await page.getByRole('button', { name: '编辑连接', exact: true }).click();
+  await page.getByText('已加密保存', { exact: false }).waitFor();
+  assert.equal(
+    await page
+      .getByRole('dialog')
+      .locator('input')
+      .evaluateAll((inputs) =>
+        inputs.some((input) => input.value === 'isolated-storage-check-only')
+      ),
+    false
+  );
   report.checks.push(
-    'read failure remains distinct from setup and refresh recovers existing cards'
+    'settings saves a connection, lists it after reload, and keeps its key masked when editing'
   );
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;
@@ -190,6 +275,7 @@ try {
 } finally {
   await browser?.close();
   await host?.close();
+  await vite?.close();
   await rm(root, { recursive: true, force: true });
   report.cleaned = true;
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));

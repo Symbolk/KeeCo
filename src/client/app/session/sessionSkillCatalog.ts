@@ -1,18 +1,21 @@
 import { appStoreSessionSelectionSchema, type AppStoreSessionSelection } from '@keeco/contracts';
+import type { StandardPackageSkillView } from '../../shared/api/types';
+import { apiGet } from '../../shared/api/client';
+import type { SessionSkillSelection } from './sessionDraft';
 import { appStoreApi } from '../../shared/api/appStore';
 
 export type InstalledSessionSkill = {
   id: string;
   name: string;
   description: string;
-  storeInstallationId: string;
+  storeInstallationId?: string;
   latestRevisionId: string;
   status: 'active';
   latestRevisionStatus: 'ready';
   latestRevisionRevoked: false;
   enterpriseProvided: boolean;
   /** Complete store-issued composition; single-skill entries use their original fields. */
-  selections?: AppStoreSessionSelection['skills'];
+  selections?: SessionSkillSelection[];
 };
 
 /** The store resolves the publication and installation; item IDs are not skill IDs. */
@@ -27,23 +30,19 @@ export async function resolveSessionSkillSelections(
   return result.skills;
 }
 
-export function installedSkillSelections(
-  skill: InstalledSessionSkill
-): AppStoreSessionSelection['skills'] {
+export function installedSkillSelections(skill: InstalledSessionSkill): SessionSkillSelection[] {
   return (
     skill.selections ?? [
       {
         skillId: skill.id,
         revisionId: skill.latestRevisionId,
-        storeInstallationId: skill.storeInstallationId
+        ...(skill.storeInstallationId ? { storeInstallationId: skill.storeInstallationId } : {})
       }
     ]
   );
 }
 
-export async function loadSessionSkillCatalog(
-  signal?: AbortSignal
-): Promise<InstalledSessionSkill[]> {
+async function storeSkillCatalog(signal?: AbortSignal): Promise<InstalledSessionSkill[]> {
   const installations = await appStoreApi.installations(signal);
   const entries = await Promise.all(
     installations
@@ -79,5 +78,49 @@ export async function loadSessionSkillCatalog(
         };
       })
   );
-  return entries.filter((entry): entry is InstalledSessionSkill => entry !== null);
+  return entries.filter((entry) => entry !== null);
+}
+
+async function standardSkillCatalog(signal?: AbortSignal): Promise<InstalledSessionSkill[]> {
+  const { data } = await apiGet<{ data: StandardPackageSkillView[] }>(
+    '/api/v1/skill/standard-packages',
+    { signal }
+  );
+  return data.flatMap((row) =>
+    row.availability === 'published' && row.skillId && row.revisionId && row.publicationDigest
+      ? [
+          {
+            id: row.skillId,
+            name: row.name,
+            description: row.description,
+            latestRevisionId: row.revisionId,
+            status: 'active',
+            latestRevisionStatus: 'ready',
+            latestRevisionRevoked: false,
+            enterpriseProvided: false
+          }
+        ]
+      : []
+  );
+}
+
+export async function loadSessionSkillCatalog(
+  signal?: AbortSignal
+): Promise<InstalledSessionSkill[]> {
+  const [standard, store] = await Promise.all([
+    standardSkillCatalog(signal),
+    storeSkillCatalog(signal)
+  ]);
+  return [...standard, ...store];
+}
+
+export async function resolveSkillChoice(
+  choice: InstalledSessionSkill
+): Promise<SessionSkillSelection[]> {
+  if (choice.storeInstallationId) return resolveSessionSkillSelections(choice.storeInstallationId);
+  const published = (await standardSkillCatalog()).find(
+    (row) => row.id === choice.id && row.latestRevisionId === choice.latestRevisionId
+  );
+  if (!published) throw Error('技能安装已变化，请刷新后重试。');
+  return installedSkillSelections(published);
 }

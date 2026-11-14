@@ -291,3 +291,10 @@ export interface ConnectorFailure {
   readonly message: string;
   readonly outcome?: 'failed' | 'external-unknown';
 }
+
+/** Select the authenticated enterprise membership for connection setup in the console. */
+export function connectionSetupOperation(path: string): boolean {
+  return /^\/api\/v1\/connections(?:\/(?:providers|apps(?:\/[^/]+\/auth-methods)?|attempts(?:\/[^/]+(?:\/continue)?)?))?$/.test(
+    path.split('?')[0]!
+  );
+}

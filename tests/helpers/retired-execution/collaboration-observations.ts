@@ -789,18 +789,18 @@ export class PgCollaborationObservations implements CollaborationObservations {
         JOIN agent_calls c ON c.run_id=n.native_id AND c.kind='model'
         JOIN agent_attempts a ON a.call_id=c.id AND a.run_id=n.native_id
       ), candidates AS (
-        SELECT u.request_id, u.prompt_tokens::numeric AS prompt,
+        SELECT a.id AS attempt_id,u.request_id, u.prompt_tokens::numeric AS prompt,
           u.completion_tokens::numeric AS completion,u.total_tokens::numeric AS tokens,
           u.cost_micros::numeric AS cost,u.currency,0 AS source,u.id AS source_id
         FROM attempts a JOIN usage_events u ON u.tenant_id=$2
-          AND u.request_id='attempt:'||a.id AND u.subject_user_id=a.subject_id
+          AND coalesce(u.logical_request_id,u.request_id)='attempt:'||a.id AND u.subject_user_id=a.subject_id
         UNION ALL
-        SELECT o.event->>'requestId', (o.event->'usage'->>'promptTokens')::numeric,
+        SELECT a.id,o.event->>'requestId', (o.event->'usage'->>'promptTokens')::numeric,
           (o.event->'usage'->>'completionTokens')::numeric,
           (o.event->'usage'->>'totalTokens')::numeric,
           (o.event->>'costMicros')::numeric,o.event->>'currency',1,o.id::text
         FROM attempts a JOIN usage_outbox o ON o.event->>'tenantId'=$2
-          AND o.event->>'requestId'='attempt:'||a.id AND o.event->>'subjectUserId'=a.subject_id
+          AND coalesce(o.event->>'logicalRequestId',o.event->>'requestId')='attempt:'||a.id AND o.event->>'subjectUserId'=a.subject_id
       ), facts AS (
         SELECT DISTINCT ON(request_id) * FROM candidates ORDER BY request_id,source,source_id
       ) SELECT
@@ -812,7 +812,7 @@ export class PgCollaborationObservations implements CollaborationObservations {
         (SELECT COUNT(*) FROM facts)::text AS metered,
         (SELECT COUNT(*) FROM facts WHERE cost IS NULL)::text AS unpriced,
         (SELECT COUNT(*) FROM facts WHERE source=1)::text AS pending,
-        ((SELECT COUNT(*) FROM attempts)-(SELECT COUNT(*) FROM facts))::text AS unmetered,
+        (SELECT COUNT(*) FROM attempts a WHERE NOT EXISTS(SELECT 1 FROM facts f WHERE f.attempt_id=a.id))::text AS unmetered,
         ARRAY(SELECT DISTINCT COALESCE(currency,'') FROM facts WHERE cost IS NOT NULL) AS currencies
       FROM allowed`,
       [collaborationId, tenantId, runId, ownerId, terminalOnly]

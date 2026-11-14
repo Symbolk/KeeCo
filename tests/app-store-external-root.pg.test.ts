@@ -70,7 +70,8 @@ it('runs real Web account intake, encrypted private artifact isolation, explicit
       headers: publisher.headers
     });
     expect(list.statusCode, list.body).toBe(200);
-    expect(list.json().data).toEqual([]);
+    const visibleIds = list.json().data.map((artifact: { id: string }) => artifact.id);
+    for (const artifact of artifacts.rows) expect(visibleIds).not.toContain(artifact.id);
     const wrong = await world.app.inject({
       method: 'POST',
       url: '/api/v1/app-store/external-publications',

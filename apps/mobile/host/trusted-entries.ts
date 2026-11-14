@@ -1,3 +1,6 @@
+import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
+import { createPortableRuntimeAsyncContext } from '@keeco/harness/platform-portable';
+import { registerDeviceBundles, type DeviceBundleAdmission } from './trusted-device-bundles.js';
 // Standards must initialize before domain modules evaluate schemas.
 import './shared-utf8.js';
 import './realm-url.js';
@@ -5,7 +8,7 @@ import { mobileAccountTodoSchema } from '@keeco/contracts';
 import { requestAccountTodos } from '@keeco/plugins/builtin/personal-todos/remote';
 import { openTrustedTodoReminders } from './trusted-todo-reminders.js';
 import { openTrustedPersonalApplications } from './trusted-personal-entries.js';
-import { openTrustedApplicationRegistry } from './trusted-application-registry.js';
+import { openTrustedPluginRegistry } from './trusted-plugin-registry.js';
 import { openTrustedTodos } from './trusted-todo-entries.js';
 // Pure standards must precede shared dependencies that parse schemas at load.
 // They provide no networking or host authority.
@@ -179,6 +182,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let chatServices: TrustedChatServices | undefined;
     let resultTransfers: ReturnType<typeof createTrustedResultTransfers> | undefined;
     let businessComposition: Composition | undefined;
+    let deviceBundleAdmission: DeviceBundleAdmission | undefined;
+    let pluginComponents: import('@keeco/agent-runtime/portable').ExecutionBindingAuthorityDeps['components'];
+    let pluginRegistry: Awaited<ReturnType<typeof openTrustedPluginRegistry>> | undefined;
     let businessContext: Context | undefined;
     let todoReminders: ReturnType<typeof openTrustedTodoReminders> | undefined;
     let deviceExecution: Awaited<ReturnType<typeof openTrustedDeviceExecution>> | undefined;
@@ -212,6 +218,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       deviceExecution = undefined;
       await businessComposition?.dispose();
       businessComposition = undefined;
+      deviceBundleAdmission = undefined;
+      pluginComponents = undefined;
+      pluginRegistry = undefined;
       memory = undefined;
       meetings = undefined;
       await speech?.dispose();
@@ -386,7 +395,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           // the handle.
           let opened: MobileSqliteDriver;
           try {
-            opened = MobileSqliteDriver.open(facilities.sqlite);
+            opened = MobileSqliteDriver.open(facilities.sqlite, {
+              createAsyncContext: createPortableRuntimeAsyncContext
+            });
           } catch (openError) {
             let released = openError instanceof MobileSqliteOpenError && !openError.bindingRetained;
             if (!released) {
@@ -444,8 +455,18 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 // corrupt/tag-fail/locked failures throw typed errors.
                 ...(facilities.secrets
                   ? {
-                      sealSecret: (plaintext: string) => facilities.secrets!.seal(plaintext),
-                      openSecret: (ref: string) => facilities.secrets!.open(ref)
+                      sealSecret: (plaintext: string, aad?: Uint8Array) => {
+                        if (!aad) return facilities.secrets!.seal(plaintext);
+                        if (!facilities.secrets!.sealAad)
+                          throw new Error('Bound credential storage unavailable');
+                        return facilities.secrets!.sealAad(plaintext, decodeUtf8Bytes(aad));
+                      },
+                      openSecret: (ref: string, aad?: Uint8Array) => {
+                        if (!aad) return facilities.secrets!.open(ref);
+                        if (!facilities.secrets!.openAad)
+                          throw new Error('Bound credential storage unavailable');
+                        return facilities.secrets!.openAad(ref, decodeUtf8Bytes(aad));
+                      }
                     }
                   : {})
               },
@@ -567,6 +588,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   )
                     throw new Error('session_authorization_revoked');
                   await chatServices.permissions.assertCall(run, tool, input, callId);
+                },
+                (action, expected) => {
+                  if (!deviceBundleAdmission) throw new Error('device_plugin_unavailable');
+                  return deviceBundleAdmission(action, expected);
                 }
               );
               for (const [name, handler] of device.entries) entries.set(name, handler);
@@ -617,7 +642,23 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   'trusted_entry_failed',
                   'the local owner session is not active'
                 );
-              return uiSnapshot();
+              const state = uiSnapshot();
+              for (const binding of state.bindings) {
+                const domain =
+                  binding.pluginKey === 'keeco.meeting'
+                    ? 'meeting'
+                    : binding.pluginKey === 'keeco.office'
+                      ? 'documents'
+                      : null;
+                if (!domain || !pluginRegistry) continue;
+                try {
+                  await (await pluginRegistry.retain(domain)).check();
+                } catch {
+                  binding.active = false;
+                  binding.generation = null;
+                }
+              }
+              return state;
             });
 
             chatServices = await openTrustedChatServices(
@@ -630,6 +671,20 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               sockets ? (url, key) => dialSpeechRelay(sockets!.dial, url, key) : undefined,
               {
                 ...(memory ? { memory: memory.provider } : {}),
+                components: {
+                  resolve: (principal, tool) => {
+                    if (!pluginComponents) throw new Error('plugin_host_unavailable');
+                    return pluginComponents.resolve(principal, tool);
+                  },
+                  revalidate: (principal, tool) => {
+                    if (!pluginComponents) throw new Error('plugin_host_unavailable');
+                    return pluginComponents.revalidate(principal, tool);
+                  },
+                  withCommitGuard: (principal, tools, task) => {
+                    if (!pluginComponents) throw new Error('plugin_host_unavailable');
+                    return pluginComponents.withCommitGuard(principal, tools, task);
+                  }
+                },
                 deviceTools: [...(device?.tools ?? []), ...(office ? [office.tool] : [])],
                 ...(facilities.async?.fail
                   ? { onUnhandledRejection: () => facilities.async!.fail!('unhandled_rejection') }
@@ -637,100 +692,148 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               }
             );
             await requireOwners().ensure();
-            const applications = await openTrustedApplicationRegistry(
-              opened,
-              requireSessionStores().runs,
-              chatServices.permissions
-            );
-            const todos = await openTrustedTodos({
-              driver: opened,
-              resolve: resolveCurrent,
-              permissions: chatServices.permissions,
-              applications,
-              active: () => Boolean(businessContext)
-            });
-            for (const [name, handler] of todos.entries) entries.set(name, handler);
-            const personal = await openTrustedPersonalApplications({
-              driver: opened,
-              resolve: resolveCurrent,
-              permissions: chatServices.permissions,
-              applications,
-              active: () => Boolean(businessContext)
-            });
-            for (const [name, handler] of personal.entries) entries.set(name, handler);
-            todoReminders = openTrustedTodoReminders(todos, facilities.reminders);
-            const reminders = todoReminders;
-            entries.set('todo.capabilities', async () => reminders.capabilities());
-            entries.set('todo.reminders.request', async () => reminders.request());
-            entries.set('todo.reminders.open', async () => reminders.opened());
-            for (const name of ['todo.create', 'todo.update', 'todo.delete']) {
-              const handler = entries.get(name)!;
-              entries.set(name, async (raw) => {
-                const result = await handler(raw);
-                await reminders.tick();
-                return result;
-              });
-            }
-            reminders.start();
-            if (facilities.deviceExecution && businessContext) {
-              // Identity creation remains with the original trusted owner authority.
-              await requireOwners().ensure();
-              let active = true;
-              deviceExecution = await openTrustedDeviceExecution({
+            if (businessComposition) {
+              const plugins = await openTrustedPluginRegistry({
                 driver: opened,
                 runs: requireSessionStores().runs,
                 permissions: chatServices.permissions,
-                applications,
                 resolve: resolveCurrent,
-                facility: facilities.deviceExecution,
-                randomToken: () => facilities.crypto.randomUrlSafeToken(),
-                active: () => active,
-                publishFrame: (owner, frame, source, authorize) => {
-                  if (!attachments) throw new Error('device_attachment_owner_unavailable');
-                  return attachments.publishDeviceFrame(owner.ownerId, frame, source, authorize);
-                },
-                validateObservation: async (owner, observation) => {
-                  if (!attachments) throw new Error('device_attachment_owner_unavailable');
-                  for (const part of observation.parts) {
-                    if (part.mode !== 'image') throw new Error('device_observation_unsupported');
-                    const metadata = await attachments.attachments.metadata(
-                      { tenantId: owner.scope.tenantId, userId: owner.scope.userId },
-                      part.attachmentRef
-                    );
-                    if (
-                      metadata.sizeBytes !== part.byteSize ||
-                      metadata.mediaType !== part.mimeType
-                    )
-                      throw new Error('device_attachment_mismatch');
+                composition: businessComposition,
+                ...(attachments ? { artifacts: attachments.artifacts } : {})
+              });
+              pluginComponents = plugins.components;
+              pluginRegistry = plugins;
+              for (const domain of ['sessions', 'projects'] as const) {
+                await plugins.register(domain, {
+                  destination: '本机会话与项目',
+                  active: () => Boolean(sessionStores && businessContext),
+                  async probe() {
+                    if (!sessionStores) throw new Error('session_storage_unavailable');
                   }
-                }
+                });
+              }
+              if (office)
+                await plugins.register('documents', {
+                  mounted: true,
+                  capabilities: ['session.office'],
+                  destination: '本机文档',
+                  active: () => Boolean(office && businessContext),
+                  async probe() {
+                    if (!businessContext?.get('office')) throw new Error('office_host_unavailable');
+                  }
+                });
+              for (const [name, handler] of plugins.entries) entries.set(name, handler);
+              if (facilities.device && device)
+                deviceBundleAdmission = await registerDeviceBundles(
+                  plugins,
+                  facilities.device,
+                  () => Boolean(device && businessContext)
+                );
+              const todos = await openTrustedTodos({
+                driver: opened,
+                resolve: resolveCurrent,
+                permissions: chatServices.permissions,
+                plugins,
+                active: () => Boolean(businessContext)
               });
-              const owned = deviceExecution;
-              const unregister = chatServices.registerDeviceCapabilities(
-                deviceCapabilityDefinitions
-              );
-              businessContext.plugin({
-                name: 'keeco-device-execution',
-                apply(ctx) {
-                  ctx.effect(
-                    () => () => {
-                      active = false;
-                      unregister();
-                      return owned.close().then(() => undefined);
-                    },
-                    'keeco-device-execution'
-                  );
-                }
+              for (const [name, handler] of todos.entries) entries.set(name, handler);
+              const personal = await openTrustedPersonalApplications({
+                driver: opened,
+                resolve: resolveCurrent,
+                permissions: chatServices.permissions,
+                plugins,
+                active: () => Boolean(businessContext)
               });
-              for (const [name, handler] of owned.entries) entries.set(name, handler);
+              for (const [name, handler] of personal.entries) entries.set(name, handler);
+              todoReminders = openTrustedTodoReminders(todos, facilities.reminders);
+              const reminders = todoReminders;
+              entries.set('todo.capabilities', async () => reminders.capabilities());
+              entries.set('todo.reminders.request', async () => reminders.request());
+              entries.set('todo.reminders.open', async () => reminders.opened());
+              for (const name of ['todo.create', 'todo.update', 'todo.delete']) {
+                const handler = entries.get(name)!;
+                entries.set(name, async (raw) => {
+                  const result = await handler(raw);
+                  await reminders.tick();
+                  return result;
+                });
+              }
+              reminders.start();
+              if (facilities.deviceExecution && businessContext) {
+                // Identity creation remains with the original trusted owner authority.
+                await requireOwners().ensure();
+                let active = true;
+                deviceExecution = await openTrustedDeviceExecution({
+                  driver: opened,
+                  runs: requireSessionStores().runs,
+                  permissions: chatServices.permissions,
+                  plugins,
+                  resolve: resolveCurrent,
+                  facility: facilities.deviceExecution,
+                  randomToken: () => facilities.crypto.randomUrlSafeToken(),
+                  active: () => active,
+                  publishFrame: (owner, frame, source, authorize) => {
+                    if (!attachments) throw new Error('device_attachment_owner_unavailable');
+                    return attachments.publishDeviceFrame(owner.ownerId, frame, source, authorize);
+                  },
+                  validateObservation: async (owner, observation) => {
+                    if (!attachments) throw new Error('device_attachment_owner_unavailable');
+                    for (const part of observation.parts) {
+                      if (part.mode !== 'image') throw new Error('device_observation_unsupported');
+                      const metadata = await attachments.attachments.metadata(
+                        { tenantId: owner.scope.tenantId, userId: owner.scope.userId },
+                        part.attachmentRef
+                      );
+                      if (
+                        metadata.sizeBytes !== part.byteSize ||
+                        metadata.mediaType !== part.mimeType
+                      )
+                        throw new Error('device_attachment_mismatch');
+                    }
+                  }
+                });
+                const owned = deviceExecution;
+                const unregister = chatServices.registerDeviceCapabilities(
+                  deviceCapabilityDefinitions
+                );
+                businessContext.plugin({
+                  name: 'keeco-device-execution',
+                  apply(ctx) {
+                    ctx.effect(
+                      () => () => {
+                        active = false;
+                        unregister();
+                        return owned.close().then(() => undefined);
+                      },
+                      'keeco-device-execution'
+                    );
+                  }
+                });
+                for (const [name, handler] of owned.entries) entries.set(name, handler);
+              }
             }
             resultTransfers = createTrustedResultTransfers({
               now: () => facilities.clock.now(),
-              authorize: async (entry, payload) =>
-                (await chatServices?.authorizeResultTransfer(entry, payload)) ??
-                (await memory?.authorizeResultTransfer(entry, payload)) ??
-                (await office?.authorizeResultTransfer(entry, payload)) ??
-                null
+              authorize: async (entry, payload) => {
+                const authorize =
+                  (await chatServices?.authorizeResultTransfer(entry, payload)) ??
+                  (await memory?.authorizeResultTransfer(entry, payload)) ??
+                  (await office?.authorizeResultTransfer(entry, payload)) ??
+                  null;
+                if (!authorize) return null;
+                const domain =
+                  entry.startsWith('session.') || entry === 'run.approvals'
+                    ? 'sessions'
+                    : entry === 'office.read'
+                      ? 'documents'
+                      : null;
+                const retained =
+                  domain && pluginRegistry ? await pluginRegistry.retain(domain) : null;
+                return async () => {
+                  await retained?.check();
+                  await authorize();
+                };
+              }
             });
             for (const [name, handler] of resultTransfers.entries) entries.set(name, handler);
             if (businessComposition) {
@@ -742,6 +845,19 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 resolveCurrent,
                 attachments?.attachments
               );
+              await pluginRegistry!.register('meeting', {
+                mounted: true,
+                capabilities: [
+                  'session.meeting.read',
+                  'session.meeting.next',
+                  'session.meeting.update'
+                ],
+                destination: '本机会议',
+                active: () => Boolean(meetings && businessContext),
+                async probe() {
+                  if (!meetings?.service) throw new Error('meeting_host_unavailable');
+                }
+              });
             }
             if (sockets && facilities.secrets && hasAadSecretsFace(facilities.secrets)) {
               speech = await openTrustedSpeech({
@@ -859,6 +975,28 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 resolveCurrent
               )) {
                 entries.set(name, handler);
+              }
+            }
+            // Human operations and Agent tools enter the same installation owner.
+            // Existing repositories continue to enforce content membership and policy.
+            if (pluginRegistry) {
+              const plugins = pluginRegistry;
+              for (const [name, handler] of entries) {
+                const domain = name.startsWith('session.')
+                  ? 'sessions'
+                  : name.startsWith('project.')
+                    ? 'projects'
+                    : name.startsWith('meeting.')
+                      ? 'meeting'
+                      : name === 'office.read'
+                        ? 'documents'
+                        : null;
+                if (!domain) continue;
+                entries.set(name, async (raw) => {
+                  // Preserve each entry's original unauthenticated response contract.
+                  if (!(await resolveCurrent())) return handler(raw);
+                  return (await plugins.retain(domain)).run(() => handler(raw));
+                });
               }
             }
           } catch (error) {

@@ -8,7 +8,7 @@ const compositionConfigSchema = z
     { message: '插件配置必须是有界的普通 JSON 数据。' }
   );
 
-/** Select a registered application Cordis plugin or an installed Cordis package. */
+/** Select a registered Cordis plugin or an installed Cordis package. */
 export const sessionPluginSelectionSchema = z.union([
   z.strictObject({
     installationId: z.string().min(1),
@@ -32,3 +32,16 @@ export function sessionPluginSelectionKey(selection: SessionPluginSelection): st
     ? `cordis:${selection.cordis.sourceNamespace}:${selection.cordis.packageKey}`
     : selection.installationId;
 }
+
+/** Presentation of an explicitly selected plugin. Runtime configuration and
+ * executable references never enter the conversation timeline. */
+export const sessionPluginHistorySchema = z
+  .array(
+    z.strictObject({
+      name: z.string().min(1),
+      version: z.string().min(1),
+      operations: z.array(z.string().min(1)).max(128)
+    })
+  )
+  .max(32);
+export type SessionPluginHistory = z.infer<typeof sessionPluginHistorySchema>;

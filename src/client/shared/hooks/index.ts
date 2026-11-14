@@ -1,3 +1,4 @@
+import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 /** Platform queries shared by hosts. Plugin domain hooks are imported from their owning module. */
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
@@ -1384,6 +1385,9 @@ export function useCreateProvider(
 ) {
   const qc = useQueryClient();
   return useMutation<ProviderView, ApiError, CreateProviderRequest>({
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
     mutationFn: (body) => providersApi.create(body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.providers });
@@ -1398,6 +1402,9 @@ export function useUpdateProvider(
 ) {
   const qc = useQueryClient();
   return useMutation<ProviderView, ApiError, { id: string; body: UpdateProviderRequest }>({
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
     mutationFn: ({ id, body }) => providersApi.update(id, body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.providers });
@@ -1790,6 +1797,9 @@ export function useCreateSelfMaasProvider(
 ) {
   const qc = useQueryClient();
   return useMutation<SelfMaasProviderView, ApiError, CreateProviderRequest>({
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
     mutationFn: (body) => selfMaasProvidersApi.create(body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.selfMaas.providers });
@@ -1810,6 +1820,9 @@ export function useUpdateSelfMaasProvider(
 ) {
   const qc = useQueryClient();
   return useMutation<SelfMaasProviderView, ApiError, { id: string; body: UpdateProviderRequest }>({
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
     mutationFn: ({ id, body }) => selfMaasProvidersApi.update(id, body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.selfMaas.providers });
@@ -2007,7 +2020,10 @@ export function useSelfExecutionModels(
         const [catalog, discovery] = await Promise.allSettled([
           selfMaasCatalogApi.list(),
           provider?.status === 'active' && provider.credentialStatus === 'ok'
-            ? selfMaasProvidersApi.discoverModels(providerId)
+            ? selfMaasProvidersApi.discoverModels(
+                providerId,
+                matchSetupProvider(provider.baseUrl)?.protocol
+              )
             : Promise.resolve({ data: [] })
         ]);
         if (catalog.status === 'rejected' && discovery.status === 'rejected')
@@ -2058,13 +2074,23 @@ export function useSelfExecutionModels(
     );
     for (const model of directory.data ?? []) {
       if (loadedProviders.has(model.providerId)) continue;
-      merged.set(model.modelCatalogId || model.modelId, model);
+      // Connected resources use the scoped execution reference. Local rows carry
+      // a catalog entity ID which is also the stored default and restored selection.
+      const catalogId =
+        model.modelCatalogId ?? (model.modelId.startsWith('connected/') ? undefined : model.id);
+      merged.set(catalogId || model.modelId, {
+        ...model,
+        ...(catalogId ? { modelCatalogId: catalogId } : {})
+      });
     }
     for (const model of enabled ? (selectedCatalog.data ?? []) : []) {
       const provider = providers.data?.find((item) => item.id === model.providerId);
       if (!provider || loadedProviders.has(provider.id)) continue;
       merged.set(model.id, {
-        ...directory.data?.find((item) => item.modelCatalogId === model.id),
+        ...directory.data?.find(
+          (item) =>
+            (item.modelCatalogId ?? item.id) === model.id && !item.modelId.startsWith('connected/')
+        ),
         ...model,
         modelCatalogId: model.id,
         modelOrigin: model.modelOrigin ?? provider.modelOrigin,
@@ -2090,7 +2116,11 @@ export function useSelfExecutionModels(
           const provider = providers.data?.find((item) => item.id === model.providerId);
           if (!provider) continue;
           merged.set(model.id, {
-            ...directory.data?.find((item) => item.modelCatalogId === model.id),
+            ...directory.data?.find(
+              (item) =>
+                (item.modelCatalogId ?? item.id) === model.id &&
+                !item.modelId.startsWith('connected/')
+            ),
             ...model,
             modelCatalogId: model.id,
             modelOrigin: model.modelOrigin ?? provider.modelOrigin,
@@ -2272,8 +2302,14 @@ export function useSelfUsage(
   options?: QueryOpts<UsageSummary>
 ) {
   const queryParams = typeof params === 'string' ? { month: params } : params;
+  const { user } = useAuth();
   return useQuery<UsageSummary, ApiError>({
-    queryKey: queryKeys.usage.self(queryParams),
+    queryKey: [
+      ...queryKeys.usage.self(queryParams),
+      user?.kind,
+      authSubjectId(user),
+      user?.tenantId
+    ],
     queryFn: () => usageApi.selfStatistics(queryParams),
     ...options
   });

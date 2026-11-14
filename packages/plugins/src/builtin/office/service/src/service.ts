@@ -364,6 +364,8 @@ function nodeHost(): KernelHost {
  * the legacy approval differences (models cannot self-approve proposals).
  */
 export interface OfficeInvocationContext {
+  /** Project library authorized by the host for this invocation only. */
+  projectTemplates?: { id: string; assertAccess(): Promise<void> };
   /** Original authenticated host/native dispatch evidence; never decoded from arguments. */
   application?: ApplicationInvocation;
   /** Exact native dispatch arguments, retained separately from scope-normalized Office arguments. */
@@ -425,7 +427,7 @@ export interface OfficeTemplateSource {
 export interface OfficeTemplateSummary extends OfficeTemplateSource {
   key: string;
   name: string;
-  origin: 'personal' | 'enterprise' | 'builtin';
+  origin: 'personal' | 'enterprise' | 'builtin' | 'project';
   manifestStatus: 'pending' | 'confirmed';
   tenantId: string;
   revisionNumber: number;
@@ -475,6 +477,7 @@ export interface OfficeTemplateMutation {
 }
 
 export interface OfficeTemplatePort {
+  forProject(projectId: string): OfficeTemplatePort;
   mutate(
     request: OfficeTemplateMutation,
     action: (catalog: OfficeTemplatePort) => Promise<unknown>
@@ -1316,12 +1319,16 @@ export class OfficeService {
     if (this.closed) throw new OfficeServiceError('unavailable', 'office: service is closed');
   }
 
-  /** Entry from a plain actor (test / CLI path). Creates a default context. */
+  private templateCatalog(context: OfficeInvocationContext) {
+    const catalog = this.options.templates;
+    return context.projectTemplates ? catalog?.forProject(context.projectTemplates.id) : catalog;
+  }
+
   private async templateOperation(
     context: OfficeInvocationContext,
     operation: Operation,
     invocation: ParsedInvocation,
-    catalog: OfficeTemplatePort | undefined = this.options.templates
+    catalog: OfficeTemplatePort | undefined = this.templateCatalog(context)
   ): Promise<unknown> {
     const { actor } = context;
     if (operation === 'confirmtemplate' && context.source !== 'human')
@@ -1387,6 +1394,7 @@ export class OfficeService {
       return { templates: [] };
     }
     if (operation === 'savetemplate') {
+      if (invocation.args.key?.startsWith('builtin.office.')) throw invalidRequest();
       const format = String(invocation.args.format ?? '');
       let kind = String(invocation.args.kind ?? 'template');
       const attachmentId = String(invocation.args.attachmentId ?? '');
@@ -1619,7 +1627,9 @@ export class OfficeService {
     }) as ParsedInvocation;
     const execute = async () => {
       this.assertActive();
+      await context.projectTemplates?.assertAccess();
       const result = await this.invokeAuthorized(context, invocation, key);
+      await context.projectTemplates?.assertAccess();
       this.assertActive();
       return result;
     };
@@ -1678,6 +1688,7 @@ export class OfficeService {
     }
     const signal = controller.signal;
     const assertCurrent = async (): Promise<void> => {
+      await context.projectTemplates?.assertAccess();
       signal.throwIfAborted();
       if (
         !(await this.options.installationAuthorizer.authorize({
@@ -1715,7 +1726,7 @@ export class OfficeService {
         if (!mutation) return await this.templateOperation(context, operation, invocation);
         if (operation === 'confirmtemplate' && context.source !== 'human')
           throw new OfficeServiceError('permission_denied', '模板用途须由本人确认。');
-        const catalog = this.options.templates;
+        const catalog = this.templateCatalog(context);
         if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
         return await catalog.mutate(
           {
@@ -1725,6 +1736,7 @@ export class OfficeService {
               officeBytes(
                 JSON.stringify({
                   source: context.source,
+                  projectId: context.projectTemplates?.id,
                   request: requestDigest(operation, invocation.args)
                 })
               )
@@ -1747,6 +1759,10 @@ export class OfficeService {
         return capabilitiesView();
       }
       let requestDigestValue = requestDigest(operation, invocation.args);
+      if (context.projectTemplates)
+        requestDigestValue = documentDigest(
+          officeBytes(JSON.stringify([requestDigestValue, context.projectTemplates.id]))
+        );
       if (reviews.length > 0) {
         // The sealed review policy is part of the request identity: the same
         // key under a different scope set never replays another scope's receipt.
@@ -2019,7 +2035,7 @@ export class OfficeService {
           const templateId = String(template['templateId'] ?? '');
           const revisionId = template['revisionId'];
           if (templateId === '') throw invalidRequest();
-          const catalog = this.options.templates;
+          const catalog = this.templateCatalog(context);
           if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
           const resolved = await catalog.resolve(context.actor, {
             templateId,

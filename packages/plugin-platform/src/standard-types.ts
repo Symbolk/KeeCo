@@ -1,4 +1,5 @@
 import type { PluginInstallationRecord, PluginPackageRecord } from './types.js';
+import type { PluginOwner } from '@keeco/contracts';
 
 export interface StandardActor {
   tenantId: string;
@@ -7,6 +8,7 @@ export interface StandardActor {
 }
 export type StandardAction =
   | 'import'
+  | 'trust'
   | 'install'
   | 'enable'
   | 'disable'
@@ -28,6 +30,19 @@ export interface StandardAuthorizationTarget {
 export function trustedStandardUser(tenantId: string, subjectId: string): StandardActor {
   return { tenantId, subjectId, subjectKind: 'user' };
 }
+/** The authenticated host supplies the workspace and subject used to consume an installation. */
+export function standardInstallationInScope(
+  installation: PluginInstallationRecord,
+  actor: StandardActor,
+  workspaceId?: string
+): boolean {
+  if (installation.tenantId !== actor.tenantId) return false;
+  if (installation.scopeKind === 'user')
+    return actor.subjectKind === 'user' && installation.scopeId === actor.subjectId;
+  if (installation.scopeKind === 'workspace') return installation.scopeId === workspaceId;
+  return installation.scopeKind === 'tenant';
+}
+
 export interface StandardAuthority {
   /** Current trusted actor membership/grants, never claims from a package/request body. */
   authorize(
@@ -44,12 +59,19 @@ export interface StandardAssetRecord {
 }
 export interface StandardComponent {
   id: string;
-  kind: 'agent-skill' | 'mcp-server' | 'trusted-service' | 'session-command';
+  kind:
+    | 'agent-skill'
+    | 'mcp-server'
+    | 'trusted-service'
+    | 'session-command'
+    | 'client-module'
+    | 'bundle-host';
   name: string;
   assetPaths: string[];
   descriptor: Record<string, unknown>;
 }
 export interface StandardRevision {
+  owner: PluginOwner;
   packageId: string;
   tenantId: string;
   packageKey: string;
@@ -64,6 +86,7 @@ export interface StandardRevision {
 }
 /** Only immutable copied bytes from the imports boundary, never a filesystem path to reopen. */
 export interface StandardPackageSupply {
+  format: 'bundle' | 'agent-plugins';
   packageKey: string;
   digest: string;
   originalVersion: string | null;
@@ -114,6 +137,8 @@ export interface StandardResourceContext {
   component: StandardComponent;
   assets: StandardAssetRecord[];
 }
+/** Exact installed contribution admitted by the host. Package coordinates never identify an owner. */
+export type { PluginComponentBinding } from '@keeco/contracts';
 export interface StandardResourceOwner {
   /** Safe, bounded failure category. Never return remote messages, credentials or process output. */
   failureReason?(cause: unknown): StandardResourceFailureReason | null;
@@ -147,6 +172,8 @@ export interface StandardAcquisition {
   controlVersion: number;
   resourceId: string | null;
   released: boolean;
+  /** A failed contribution is isolated only after its owner confirms release. */
+  failure?: StandardResourceFailureReason;
 }
 export interface StandardControl {
   installationId: string;
@@ -181,11 +208,18 @@ export interface StandardState {
   audits: StandardAudit[];
 }
 export interface StandardPluginStore {
+  /** Trusted host identity lookup. Resource tenancy never defines personal ownership. */
+  ownerOf(tenantId: string): Promise<PluginOwner>;
   readonly standardDurability: 'memory' | 'postgres' | 'sqlite';
   /** Synchronous mutation under one tenant-scoped durable transaction. No resource IO in this callback. */
   transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T>;
   /** Bounded scan of durable activation/release transitions left by any process. */
   pendingStandardTransitions(
+    limit: number,
+    after?: { tenantId: string; installationId: string }
+  ): Promise<{ tenantId: string; installationId: string }[]>;
+  /** Stable forward-only scan for process-owned resource restoration at host startup. */
+  activeStandardInstallations(
     limit: number,
     after?: { tenantId: string; installationId: string }
   ): Promise<{ tenantId: string; installationId: string }[]>;

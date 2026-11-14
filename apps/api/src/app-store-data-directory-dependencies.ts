@@ -16,10 +16,7 @@ import {
   type DataDirectoryPort,
   type DataInvocation
 } from '@keeco/plugins/builtin/data';
-import type {
-  DataApplicationBinding,
-  DataApplicationPort
-} from './local-data-application-binding.js';
+import type { DataPluginBinding, DataPluginPort } from './local-data-plugin-binding.js';
 import { localDataProjectFiles, type DataProjectFilesPort } from './local-data-project-files.js';
 import { withDataApplicationPolicy } from './data-application-policy.js';
 import { dataSourceScope } from './local-data-source-evidence.js';
@@ -42,8 +39,8 @@ export async function selectAppStoreDataDirectoryDependencies(
     runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
     owners: Pick<SqliteLocalOwnerStore, 'current'>;
     owner: { ownerId: string; userId: string; tenantId: string };
-    application: DataApplicationPort;
-    binding: DataApplicationBinding;
+    application: DataPluginPort;
+    binding: DataPluginBinding;
     invocation: DataInvocation;
     args: Record<string, unknown>;
     permissions: Pick<CapabilityPermissions, 'offer' | 'allows' | 'withApplicationPolicy'> &

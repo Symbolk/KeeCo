@@ -41,9 +41,12 @@ export interface AutomationTask {
   frequency: AutomationFrequency;
   enabled: boolean;
   source: AutomationSource;
+  /** 2026-11 自动化设计: 完成后通知,映射 wire 的 notifyOnCompletion。 */
+  notifyOnCompletion: boolean;
   createdAt: string;
   updatedAt: string;
   nextDueAt?: string;
+  lastRunAt?: string;
   /** Monotonic row version; echoed back as the update/enable CAS guard. */
   version?: number;
   patchFields?: string[];
@@ -68,6 +71,15 @@ export interface AutomationRunRecord {
   pendingInteraction?: boolean;
   reason?: string;
 }
+
+/** Shared run status copy for the list subtitle, runs list and detail page. */
+export const runStatusLabels = {
+  pending: '等待执行',
+  running: '执行中',
+  succeeded: '已完成',
+  failed: '失败',
+  skipped: '已跳过'
+} as const;
 
 const permissionToWire: Record<PermissionMode, AutomationPermission> = {
   限定来源研究: 'scoped_research',
@@ -141,6 +153,7 @@ export function toAutomationTaskRequest(task: AutomationTaskDraft): AutomationTa
     schedule,
     enabled: task.enabled,
     source: sourceToWire[task.source],
+    notifyOnCompletion: task.notifyOnCompletion,
     expectedDefinitionDigest: task.definitionDigest,
     patchFields: task.patchFields
   };
@@ -171,9 +184,11 @@ export function fromAutomationTaskWire(
     enabled: wire.enabled,
     observation: wire.observation,
     source: sourceFromWire[wire.source] ?? 'manual',
+    notifyOnCompletion: wire.notifyOnCompletion === true,
     createdAt: wire.createdAt,
     updatedAt: wire.updatedAt,
     nextDueAt: wire.nextDueAt,
+    lastRunAt: wire.lastRunAt,
     version: wire.version,
     definitionDigest: wire.definitionDigest
   };

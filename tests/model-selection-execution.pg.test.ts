@@ -1,10 +1,14 @@
+import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { Context } from '@keeco/cordis';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { reasoningProfile } from './fixtures/model-parameters.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -12,7 +16,9 @@ import { PgRunStore } from '@keeco/agent-runtime';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 async function until(check: () => Promise<boolean>) {
   for (let i = 0; i < 250; i++) {
     if (await check()) return;
@@ -22,12 +28,15 @@ async function until(check: () => Promise<boolean>) {
 }
 
 describePg('authorized model selection through production assemblies', () => {
-  it('honors shared-session model selections, refuses drift and recovers the sealed model in a replacement worker', async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+  it('honors shared-session model selections, refuses disabled routes and recovers the sealed model in a replacement worker', async () => {
+    const loaded = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `model_choice_${randomBytes(8).toString('hex')}`;
     const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
+    const artifactRoot = await mkdtemp(join(tmpdir(), 'keeco-model-selection-'));
     const requests: {
       model: string;
       messages: unknown[];
@@ -65,10 +74,13 @@ describePg('authorized model selection through production assemblies', () => {
       await migrate(pool, resolve('migrations'), schema);
       const config = configSchema.parse({
         database,
+        artifacts: { directory: artifactRoot },
         logging: { level: 'silent' },
         secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
       });
-      api = await buildApp(config);
+      api = await buildApp(config, {
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const registered = await api.app.inject({
         method: 'POST',
         url: '/api/v1/auth/register',
@@ -262,7 +274,12 @@ describePg('authorized model selection through production assemblies', () => {
       expect(requests.filter((r) => r.model === 'upstream-a')).toHaveLength(0);
       await api.app.close();
       api = undefined;
-      worker = await composeExecutionWorker({ context: new Context(), config });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        mountOffice: cordisOfficeMount(),
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const principal = {
         tenantId,
         workspaceId: config.runtime.workspaceId,
@@ -283,7 +300,12 @@ describePg('authorized model selection through production assemblies', () => {
       expect(pending.outcome, JSON.stringify(pending)).toBe('created');
       if (pending.outcome !== 'created') throw Error('pending run missing');
       await worker.close();
-      worker = await composeExecutionWorker({ context: new Context(), config });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        mountOffice: cordisOfficeMount(),
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       await until(async () => {
         await worker!.runOnce();
         const run = await ledger.getRun(pending.run.id);
@@ -298,26 +320,27 @@ describePg('authorized model selection through production assemblies', () => {
       const drifted = await worker.service.submit(
         {
           idempotencyKey: 'worker-model-drift',
-          prompt: 'Refuse changed route',
+          prompt: 'Refuse disabled route',
           modelPreference: 'choice-b'
         },
         { principal }
       );
       if (drifted.outcome !== 'created') throw Error('drift test admission missing');
       const beforeDrift = requests.length;
-      await pool.query(
-        "UPDATE model_routes SET upstream_model_id='changed' WHERE model_catalog_id=$1",
-        [catalogIds[1]]
-      );
+      await pool.query("UPDATE model_routes SET status='disabled' WHERE model_catalog_id=$1", [
+        catalogIds[1]
+      ]);
       await until(async () => {
         await worker!.runOnce();
-        return (await ledger.getRun(drifted.run.id))?.status === 'failed';
+        return ['succeeded', 'failed', 'canceled'].includes(
+          (await ledger.getRun(drifted.run.id))?.status ?? ''
+        );
       });
+      expect((await ledger.getRun(drifted.run.id))?.status).toBe('failed');
       expect(requests).toHaveLength(beforeDrift);
-      await pool.query(
-        "UPDATE model_routes SET upstream_model_id='upstream-b' WHERE model_catalog_id=$1",
-        [catalogIds[1]]
-      );
+      await pool.query("UPDATE model_routes SET status='enabled' WHERE model_catalog_id=$1", [
+        catalogIds[1]
+      ]);
       // The shared catalog loads resource-owned policy in both API and worker.
       await pool.query(
         'INSERT INTO gateway_security_policies(tenant_id,policy,updated_by) VALUES($1,$2,$3)',
@@ -337,8 +360,11 @@ describePg('authorized model selection through production assemblies', () => {
       if (denied.outcome !== 'created') throw Error('DLP test admission missing');
       await until(async () => {
         await worker!.runOnce();
-        return (await ledger.getRun(denied.run.id))?.status === 'failed';
+        return ['succeeded', 'failed', 'canceled'].includes(
+          (await ledger.getRun(denied.run.id))?.status ?? ''
+        );
       });
+      expect((await ledger.getRun(denied.run.id))?.status).toBe('failed');
       expect(requests).toHaveLength(beforeDrift);
     } finally {
       vi.restoreAllMocks();
@@ -347,6 +373,7 @@ describePg('authorized model selection through production assemblies', () => {
       await new Promise<void>((done) => provider.close(() => done()));
       await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       await pool.end();
+      await rm(artifactRoot, { recursive: true, force: true });
     }
   }, 30_000);
 });

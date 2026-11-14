@@ -14,6 +14,7 @@ export interface PluginDetailSection {
 /** A continuous product document with a separate, retained management view. */
 export function PluginDetailLayout({
   name,
+  titleTags,
   publisher,
   description,
   icon,
@@ -21,6 +22,7 @@ export function PluginDetailLayout({
   backLabel,
   actions,
   facts,
+  factsHeading,
   sections,
   management,
   showcase,
@@ -29,12 +31,14 @@ export function PluginDetailLayout({
   children
 }: {
   name: string;
+  titleTags?: ReactNode;
   publisher: string;
   description?: string;
   icon: ReactNode;
   onBack?: () => void;
   backLabel?: string;
   actions?: ReactNode;
+  factsHeading?: string;
   facts: { label: string; value: ReactNode }[];
   sections: PluginDetailSection[];
   management?: ReactNode;
@@ -97,9 +101,12 @@ export function PluginDetailLayout({
           {icon}
         </div>
         <div className="plugin-detail-identity">
-          <h1 ref={title} tabIndex={-1}>
-            {name}
-          </h1>
+          <div className="plugin-detail-title">
+            <h1 ref={title} tabIndex={-1}>
+              {name}
+            </h1>
+            {titleTags}
+          </div>
           <span>{publisher}</span>
           {status && <div className="plugin-detail-status">{status}</div>}
         </div>
@@ -134,6 +141,7 @@ export function PluginDetailLayout({
           </section>
         ))}
         <footer className="plugin-detail-metadata">
+          {factsHeading && <h2>{factsHeading}</h2>}
           <dl className="plugin-detail-facts" aria-label={interfaceCopy('资源信息')}>
             {facts.map(({ label, value }) => (
               <div key={label}>

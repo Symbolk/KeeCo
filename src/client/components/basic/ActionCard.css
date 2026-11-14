@@ -1,7 +1,7 @@
 .keeco-action-card.ant-btn {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: flex-start;
   gap: var(--keeco-space-5);
   width: 100%;
@@ -13,7 +13,7 @@
   background: var(--ant-color-bg-container);
   color: var(--ant-color-text);
   box-shadow: none;
-  text-align: start;
+  text-align: center;
   white-space: normal;
   transition:
     border-color 160ms ease-out,
@@ -49,7 +49,9 @@
 }
 .keeco-action-card-copy {
   display: grid;
+  justify-items: center;
   gap: var(--keeco-space-2);
+  width: 100%;
   min-width: 0;
 }
 .keeco-action-card-copy strong {
@@ -67,7 +69,8 @@
 .keeco-action-card-action {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  align-self: stretch;
+  justify-content: flex-end;
   gap: var(--keeco-space-3);
   width: 100%;
   margin-top: auto;

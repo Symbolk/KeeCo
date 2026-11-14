@@ -2,11 +2,7 @@ import type { AppStoreInstallations } from '@keeco/app-store';
 import type { ApplicationInstallationPredicates } from '@keeco/execution-plane';
 import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
 import { expect } from 'vitest';
-import {
-  findNativeMeetingApplication,
-  findNativeProjectsApplication,
-  findNativeSessionsApplication
-} from '@keeco/plugins/composition';
+import { hostPluginBinding } from './host-plugin.js';
 import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
 
 /** Grant the exact requested operations using the authenticated owner's current settings. */
@@ -18,22 +14,9 @@ export async function grantLocalApplicationPermissions(
   operations: readonly string[],
   enabled = true
 ) {
-  const find = {
-    meeting: findNativeMeetingApplication,
-    projects: findNativeProjectsApplication,
-    sessions: findNativeSessionsApplication,
-    documents: undefined,
-    files: undefined
-  }[domain];
-  const owner = { kind: 'local-owner' as const, id: ownerId };
-  const itemId =
-    domain === 'files' || domain === 'documents'
-      ? (await host.runtime.context.appStore.applications.catalog.list(owner)).find(
-          (row) => row.key === `keeco.${domain}`
-        )?.id
-      : (await find!(host.runtime.context.appStore.catalog, owner))?.item.id;
-  expect(itemId).toBeTruthy();
-  const path = `/api/v1/applications/${itemId}/permissions`;
+  expect((await host.owners.current())?.ownerId).toBe(ownerId);
+  const binding = await hostPluginBinding(host, domain);
+  const path = `/api/v1/plugins/installations/${binding.installationId}/permissions`;
   const response = await host.app.inject({ headers, url: path });
   expect(response.statusCode, response.body).toBe(200);
   const available = response.json().capabilities as {

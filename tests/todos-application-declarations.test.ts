@@ -1,4 +1,4 @@
-import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { personalTodoTools } from '@keeco/plugins/builtin/personal-todos';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -76,6 +76,7 @@ it.each([false, true])(
       };
       const capability = 'todos.read';
       const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host, 'todos');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -86,6 +87,7 @@ it.each([false, true])(
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          ...(capability !== 'agent.result' ? { component } : {}),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -172,15 +174,13 @@ it.each([false, true])(
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
-      const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      const catalog = await apps.applications.browse(actor);
-      const row = catalog.find((row) => row.app.key === 'keeco.todos')!;
-      const scope = applicationPermissionScope(apps.applications, 'keeco.todos', '本机个人待办');
-      await expect.poll(async () => !!(await scope.current(owner.ownerId, capability))).toBe(true);
-      const ready = (await apps.applications.admitted(actor, 'keeco.todos'))!;
-      const installed = { installation: ready.installation };
-      const policyKey = `application:${row.app.id}`;
+      const actor = {
+        tenantId: owner.tenantId,
+        subjectId: owner.userId,
+        subjectKind: 'user' as const
+      };
+      const scope = hostPluginScope(host, 'todos', '本机个人待办');
+      const policyKey = `application:${component.installationId}`;
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -189,7 +189,7 @@ it.each([false, true])(
         db,
         store,
         (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'todos' }
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'todos' }
       );
       declarations.bindInstallationPredicates(scope.predicates);
       const args = {};
@@ -602,10 +602,11 @@ it.each([false, true])(
         resume();
         intercepted.mockRestore();
       }
-      await apps.applications.controlInstallation(actor, installed.installation.id, {
-        action: 'disable',
-        expectedRevision: installed.installation.controlRevision
-      });
+      await host.pluginPlatform!.service.disable(
+        actor,
+        component.installationId,
+        component.controlVersion
+      );
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false
       );

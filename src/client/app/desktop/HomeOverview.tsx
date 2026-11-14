@@ -356,7 +356,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
           )}
           {agenda.error instanceof ApiError && agenda.error.status === 409 ? (
             <p className="home-section-status">
-              <Link to="/market?category=builtin-app&search=日程">查看日程状态</Link>
+              <Link to="/market/plugins?plugin=%40keeco%2Fbundle-agenda">查看日程状态</Link>
             </p>
           ) : (
             error(agenda, '日程读取失败')

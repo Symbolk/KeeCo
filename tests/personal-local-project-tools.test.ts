@@ -1,3 +1,4 @@
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -57,9 +58,9 @@ describe('personal-local project and authorization owners', () => {
     };
     const owner = (await runtime.owners.current())!;
     actor = { tenantId: owner.tenantId, userId: owner.userId };
-    const ready = await runtime.runtime.context.appStore.projectsHost!.admitted();
+    const ready = await hostPluginBinding(runtime, 'projects');
     expect(ready).not.toBeNull();
-    permissions = `/api/v1/applications/${ready!.plan.itemId}/permissions`;
+    permissions = `/api/v1/plugins/installations/${ready!.installationId}/permissions`;
     expect(
       (await runtime.runtime.context.sqliteDatabase.query('SELECT id FROM identity_accounts')).rows
     ).toEqual([]);

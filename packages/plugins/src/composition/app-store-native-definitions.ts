@@ -8,7 +8,6 @@ import {
   legacyDeviceApplicationDescription
 } from './app-store-device-definition.js';
 import { retainedNativeSessionsDescriptions } from './app-store-sessions-history.js';
-import { httpAppDescription } from './app-store-http-definition.js';
 import {
   osAppStoreDescriptions,
   osAppStoreDescriptionHistory
@@ -313,8 +312,7 @@ export function nativeAppStoreDescriptions(): AppStoreSourceInput[] {
       ),
     // OS sources have independent identities; retained built-in releases are never reclassified.
     ...osAppStoreDescriptions().map((value) => JSON.stringify(value)),
-    JSON.stringify(feishuWriteSource),
-    JSON.stringify(httpAppDescription())
+    JSON.stringify(feishuWriteSource)
   ].map((value) => JSON.parse(value) as AppStoreSourceInput);
 }
 
@@ -391,8 +389,7 @@ export function nativeAppStoreDescriptionHistory(): AppStoreSourceInput[] {
     JSON.stringify(feishuInstallSource),
     JSON.stringify(feishuUnifiedSource),
     JSON.stringify(feishuBindingSource),
-    JSON.stringify(feishuWriteSource),
-    JSON.stringify(httpAppDescription())
+    JSON.stringify(feishuWriteSource)
   ].map((value) => JSON.parse(value) as AppStoreSourceInput);
 }
 

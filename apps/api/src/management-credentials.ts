@@ -1,4 +1,8 @@
-import { enterpriseAuthoringOperation, workflowManagementOperation } from '@keeco/contracts';
+import {
+  connectionSetupOperation,
+  enterpriseAuthoringOperation,
+  workflowManagementOperation
+} from '@keeco/contracts';
 export { agentManagementOperation } from '@keeco/contracts';
 import {
   ManagementSessionError,
@@ -94,6 +98,7 @@ export function registerManagementCredentials<A>(
         if (
           request.headers['x-keeco-credential-audience'] === 'management' &&
           (managementOperation(path) ||
+            connectionSetupOperation(path) ||
             path.startsWith('/api/v1/system/') ||
             ((/^\/api\/v1\/app-store(?:\/|$)/.test(path) ||
               enterpriseAuthoringOperation(path) ||

@@ -70,7 +70,7 @@
     "setup": "node scripts/setup.mjs",
     "dev": "npm run build:server && tsx scripts/dev.ts",
     "dev:client": "npm run dev -w @keeco/client",
-    "build:server": "npm run applications:build && tsc -b packages/cordis-plugin-loader && tsc -b packages/cordis-plugin-include && tsc -b",
+    "build:server": "npm run bundles:build && tsc -b packages/cordis-plugin-loader && tsc -b packages/cordis-plugin-include && tsc -b",
     "build:client": "npm run build -w @keeco/client",
     "build:docs": "docusaurus build src/documentation --out-dir ../../dist/documentation",
     "build": "npm run build:server && npm run build:client && npm run build:docs",
@@ -87,7 +87,7 @@
     "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client && npm run test:node -w @keeco/client",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run applications:check && npm run lint && npm run typecheck && npm test && npm run test:client && npm run build && npm run format:check",
+    "check": "npm run bundles:check && npm run lint && npm run typecheck && npm test && npm run test:client && npm run build && npm run format:check",
     "db:migrate": "npm run cli -- db migrate",
     "infra:up": "docker compose -f deploy/compose.yaml up -d postgres",
     "infra:down": "docker compose -f deploy/compose.yaml down",
@@ -96,9 +96,8 @@
     "check:public-source": "node scripts/check-public-source.mjs",
     "test:scanner:install": "tsx scripts/install-test-scanner.mjs",
     "frontend:check": "npm run test -w @keeco/client -- shared/api/client.test.ts shared/api/errors.test.ts shared/api/tenantScope.test.ts shared/api/credentialAudience.test.ts ../../packages/plugins/src/builtin/sessions/client/api/collaborationChannel.test.ts apiProxyTarget.test.ts",
-    "applications:build": "tsc -b packages/app-store && node scripts/build-application-packages.mjs",
-    "applications:check": "tsc -b packages/app-store && node scripts/build-application-packages.mjs --check",
-    "applications:validate": "tsc -b packages/app-store && node scripts/validate-application-package.mjs"
+    "bundles:build": "tsc -b packages/imports packages/harness && node scripts/build-plugin-bundles.mjs",
+    "bundles:check": "tsc -b packages/imports packages/harness && node scripts/build-plugin-bundles.mjs --check"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.3.0",

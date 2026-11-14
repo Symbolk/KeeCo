@@ -1438,6 +1438,19 @@
   color: var(--app-muted, #64748b);
 }
 
+.agent-home-model-capabilities {
+  margin: 0;
+  padding: 0 var(--keeco-space-2) var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+}
+
+.agent-home-model-option-copy .agent-home-model-capability-summary {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .agent-home-model-advanced {
   display: flex;
   align-items: center;

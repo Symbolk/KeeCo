@@ -36,7 +36,7 @@ import {
 import type {
   SessionForkOriginView,
   SessionAttachmentRef,
-  AppSessionSelection,
+  SessionPluginSelection,
   SessionStreamEnvelope,
   SessionTargetAnnotationMark
 } from './types';
@@ -54,7 +54,7 @@ export interface SessionSubmitInput {
   attachments: SessionAttachmentRef[];
   /** 交互面板标记的目标（§12.3）：仅随 steer 发送；steer 可只带标注。 */
   annotations?: SessionTargetAnnotationMark[];
-  applications?: AppSessionSelection[];
+  plugins?: SessionPluginSelection[];
   modelId?: string;
   externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
   externalProjectGrantId?: string;
@@ -836,7 +836,7 @@ export function useSessionView(
               }
             : {}),
           attachmentVersionIds: input.attachments.map((file) => file.fileId),
-          ...(!remoteSession ? { applications: input.applications ?? [] } : {}),
+          ...(!remoteSession ? { plugins: input.plugins ?? [] } : {}),
           kind,
           ...(targetSessionId ? { sessionId: targetSessionId } : {}),
           ...(projectId ? { projectId } : {}),
@@ -879,7 +879,7 @@ export function useSessionView(
               {
                 modelId: input.modelId ?? 'auto',
                 knowledgeBaseIds: input.knowledgeBaseIds ?? [],
-                applications: input.applications ?? [],
+                plugins: input.plugins ?? [],
                 executionOptions: input.executionOptions ?? {},
                 runtimeMode: input.runtimeMode ?? null
               },

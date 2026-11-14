@@ -259,7 +259,7 @@ it('keeps enterprise source ownership after creator departure while requiring cu
             )
           ).rows
       )
-      .toEqual([{ owner_kind: 'account', owner_id: administrator.accountId, source_key: 'todos' }]);
+      .toEqual([]);
   } finally {
     await world.close();
   }

@@ -9,6 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { hashSessionToken } from '@keeco/identity';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
+import { createModelProviderFetch } from '@keeco/model-gateway';
 
 let world: Awaited<ReturnType<typeof cloudCredentialWorld>>;
 let local: PersonalLocalRuntime | undefined;
@@ -143,7 +144,9 @@ async function connectDesktop() {
 }
 
 beforeAll(async () => {
-  world = await cloudCredentialWorld();
+  world = await cloudCredentialWorld({
+    modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+  });
   origin = await world.app.listen({ host: '127.0.0.1', port: 0 });
   await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
   const address = provider.address();

@@ -22,7 +22,7 @@ import {
   createRunPrincipalReader
 } from '@keeco/execution-plane';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 
@@ -77,6 +77,7 @@ it.each([false, true])(
       };
       const capability = 'notifications.read';
       const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host, 'notifications');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -87,6 +88,7 @@ it.each([false, true])(
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          ...(capability !== 'agent.result' ? { component } : {}),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -173,19 +175,13 @@ it.each([false, true])(
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
-      const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      const catalog = await apps.applications.browse(actor);
-      const row = catalog.find((row) => row.app.key === 'keeco.notifications')!;
-      const scope = applicationPermissionScope(
-        apps.applications,
-        'keeco.notifications',
-        '本机通知'
-      );
-      await expect.poll(async () => !!(await scope.current(owner.ownerId, capability))).toBe(true);
-      const ready = (await apps.applications.admitted(actor, 'keeco.notifications'))!;
-      const installed = { installation: ready.installation };
-      const policyKey = `application:${row.app.id}`;
+      const actor = {
+        tenantId: owner.tenantId,
+        subjectId: owner.userId,
+        subjectKind: 'user' as const
+      };
+      const scope = hostPluginScope(host, 'notifications', '本机通知');
+      const policyKey = `application:${component.installationId}`;
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -194,7 +190,7 @@ it.each([false, true])(
         db,
         store,
         (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'notifications' }
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'notifications' }
       );
       declarations.bindInstallationPredicates(scope.predicates);
       const args = {};
@@ -214,7 +210,7 @@ it.each([false, true])(
         db,
         store,
         (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'notifications' }
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'notifications' }
       );
       await expect(unguarded.declare(reference, run, definition, args, offer)).rejects.toThrow(
         'application_installation_guard_unavailable'
@@ -395,10 +391,10 @@ it.each([false, true])(
       // The original Run, dispatch, declaration and SQLite authorization remain real.
       for (const field of ['kind', 'principal', 'context', 'guard'] as const) {
         const changing = await invocation.invocation(run, capability, args, native);
-        const notificationHost = apps.applications;
-        const admitted = notificationHost.admitted.bind(notificationHost);
+        const notificationStore = host.pluginPlatform!.store;
+        const admitted = notificationStore.resolveUserComponent.bind(notificationStore);
         const intercepted = vi
-          .spyOn(notificationHost, 'admitted')
+          .spyOn(notificationStore, 'resolveUserComponent')
           .mockImplementationOnce(async (...args) => {
             const result = await admitted(...args);
             if (field === 'kind') Object.assign(changing.invocation, { kind: 'human' });
@@ -418,6 +414,7 @@ it.each([false, true])(
               `changed notification ${field} must not release data`
             )
             .rejects.toThrow();
+          expect(intercepted).toHaveBeenCalled();
         } finally {
           intercepted.mockRestore();
         }
@@ -536,10 +533,10 @@ it.each([false, true])(
         { id: boundaryEvent.id },
         changingMark
       );
-      const notificationHost = apps.applications;
-      const readyBeforeWrite = notificationHost.admitted.bind(notificationHost);
+      const notificationStore = host.pluginPlatform!.store;
+      const readyBeforeWrite = notificationStore.resolveUserComponent.bind(notificationStore);
       const beforeWrite = vi
-        .spyOn(notificationHost, 'admitted')
+        .spyOn(notificationStore, 'resolveUserComponent')
         .mockImplementationOnce(async (...args) => {
           const result = await readyBeforeWrite(...args);
           Object.assign(changingAccess.invocation, { kind: 'human' });
@@ -551,6 +548,7 @@ it.each([false, true])(
             .forInvocation(changingAccess.invocation)
             .markRead(owner.tenantId, owner.userId, boundaryEvent.id)
         ).rejects.toThrow();
+        expect(beforeWrite).toHaveBeenCalled();
         expect(
           (await db.query('SELECT read_at FROM app_notifications WHERE id=?', [boundaryEvent.id]))
             .rows[0]!.read_at
@@ -650,10 +648,11 @@ it.each([false, true])(
         resume();
         intercepted.mockRestore();
       }
-      await apps.applications.controlInstallation(actor, installed.installation.id, {
-        action: 'disable',
-        expectedRevision: installed.installation.controlRevision
-      });
+      await host.pluginPlatform!.service.disable(
+        actor,
+        component.installationId,
+        component.controlVersion
+      );
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false
       );

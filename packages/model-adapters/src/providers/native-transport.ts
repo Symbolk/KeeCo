@@ -1,20 +1,23 @@
 import type { NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
 import { lookupProtocol } from './catalog.js';
-import { combineSignals, versionedBase } from './http.js';
+import { combineSignals, versionedBase, classifyHttpFailure } from './http.js';
 import { geminiBase } from './gemini.js';
 import { classifyAbort, ProviderHttpError } from './errors.js';
 import { asRecord, usageFromUnknown } from './parse.js';
 import type { ProviderUsage, ResolvedModelBinding } from './types.js';
 import { applyProviderRequestCompatibility } from './compatibility.js';
+import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
+import { estimateNativeUnitUsage } from './unit-usage.js';
 
 export interface NativeReceipt {
   /** False only when admission failed before fetch was invoked. */
   dispatched?: boolean;
-  status: 'succeeded' | 'failed' | 'cancelled';
+  status: 'succeeded' | 'failed' | 'cancelled' | 'truncated';
   statusCode: number;
   receivedBytes: number;
   upstreamRequestId?: string;
   usage?: ProviderUsage;
+  measurements?: ModelUnitUsage[];
   errorCode?: string;
 }
 
@@ -23,11 +26,14 @@ class UsageObserver {
   private text = '';
   private overflow = false;
   private decoder = new TextDecoder();
+  private frame: string[] = [];
+  private frameLength = 0;
   private anthropicUsage: Record<string, unknown> | undefined;
   usage: ProviderUsage | undefined;
   finalUsage = false;
   terminalStatus: NativeReceipt['status'] | undefined;
   terminalError: string | undefined;
+  measurements: ModelUnitUsage[] | undefined;
   constructor(
     private protocol: string,
     private sse: boolean,
@@ -37,23 +43,49 @@ class UsageObserver {
   private inspect(value: unknown): void {
     const body = asRecord(value);
     if (!body) return;
+    if (
+      this.protocol.startsWith('openai.images.') &&
+      Array.isArray(body['data']) &&
+      body['data'].length > 0 &&
+      body['data'].every((item) => {
+        const output = asRecord(item);
+        return (
+          output && (typeof output['url'] === 'string' || typeof output['b64_json'] === 'string')
+        );
+      })
+    )
+      this.measurements = [{ unit: 'image', quantity: String(body['data'].length) }];
+    if (
+      ['openai.audio.transcriptions', 'openai.audio.translations'].includes(this.protocol) &&
+      typeof body['duration'] === 'number' &&
+      Number.isFinite(body['duration']) &&
+      body['duration'] >= 0
+    )
+      this.measurements = [{ unit: 'audio-second', quantity: String(body['duration']) }];
+    if (this.protocol === 'cohere.rerank') {
+      const quantity = asRecord(asRecord(body['meta'])?.['billed_units'])?.['search_units'];
+      if (typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity >= 0)
+        this.measurements = [{ unit: 'search-unit', quantity: String(quantity) }];
+    }
     const record = asRecord(body['response']) ?? asRecord(body['message']) ?? body;
     if (this.protocol === 'openai.responses') {
       if (body['type'] === 'response.completed' && record['status'] === 'completed') {
         this.terminalStatus = 'succeeded';
         this.terminalError = undefined;
       } else if (body['type'] === 'response.failed' || body['type'] === 'response.incomplete') {
-        this.terminalStatus = 'failed';
+        this.terminalStatus = body['type'] === 'response.incomplete' ? 'truncated' : 'failed';
         this.terminalError =
           body['type'] === 'response.incomplete'
             ? 'provider_truncated'
             : 'provider_response_failed';
       }
     }
+    if (this.protocol === 'anthropic.messages' && body['type'] === 'message_stop')
+      this.terminalStatus = 'succeeded';
     const kind =
       this.protocol === 'anthropic.messages'
         ? 'anthropic'
-        : this.protocol === 'gemini.generate_content'
+        : this.protocol.startsWith('gemini.')
           ? 'gemini'
           : 'openai';
     let rawUsage = asRecord(record['usage'] ?? record['usageMetadata']);
@@ -74,7 +106,7 @@ class UsageObserver {
           ? body['type'] === 'message_delta' &&
             typeof asRecord(body['delta'])?.['stop_reason'] === 'string'
           : this.protocol === 'openai.responses'
-            ? body['type'] === 'response.completed'
+            ? ['response.completed', 'response.incomplete'].includes(String(body['type']))
             : true);
     }
   }
@@ -87,20 +119,29 @@ class UsageObserver {
       while ((newline = this.text.indexOf('\n')) >= 0) {
         const line = this.text.slice(0, newline).replace(/\r$/, '');
         this.text = this.text.slice(newline + 1);
-        if (!this.overflow && line.startsWith('data:')) {
-          if (
-            line.slice(5).trim() === '[DONE]' &&
-            this.protocol !== 'anthropic.messages' &&
-            this.usage
-          )
-            this.finalUsage = true;
-          try {
-            this.inspect(JSON.parse(line.slice(5).trim()));
-          } catch {
-            /* non-JSON event */
+        if (line === '') {
+          if (!this.overflow) {
+            const data = this.frame.join('\n').trim();
+            if (data === '[DONE]' && ['openai.chat', 'ark.chat'].includes(this.protocol)) {
+              this.terminalStatus = 'succeeded';
+              if (this.usage) this.finalUsage = true;
+            }
+            try {
+              this.inspect(JSON.parse(data));
+            } catch {
+              /* non-JSON event */
+            }
           }
+          this.frame = [];
+          this.frameLength = 0;
+          this.overflow = false;
+        } else if (!this.overflow && line.startsWith('data:')) {
+          this.frameLength += line.length;
+          if (this.frameLength > 1024 * 1024) {
+            this.frame = [];
+            this.overflow = true;
+          } else this.frame.push(line.slice(5).replace(/^ /, ''));
         }
-        this.overflow = false;
       }
       if (this.text.length > 1024 * 1024) {
         this.text = '';
@@ -114,7 +155,7 @@ class UsageObserver {
   }
 
   finish(): void {
-    if (this.sse) this.feed(new TextEncoder().encode('\n'));
+    if (this.sse) this.feed(new TextEncoder().encode('\n\n'));
     else if (this.json && !this.overflow) {
       try {
         this.inspect(JSON.parse(this.text + this.decoder.decode()));
@@ -128,6 +169,9 @@ class UsageObserver {
 /** One exact protocol and provider, with host credential and dispatch validation. No retries. */
 export async function executeNativeModel(input: {
   binding: ResolvedModelBinding;
+  /** Trusted host transport owns DNS, network policy and socket pinning. */
+  fetchImpl?: typeof fetch;
+  wireOptions?: { headers: Record<string, string>; query: Record<string, string> };
   request: NativeModelRequest;
   beforeDispatch: () => Promise<void>;
   beforeSend?: () => Promise<void>;
@@ -151,15 +195,19 @@ export async function executeNativeModel(input: {
     for (const [name, value] of (request.body as FormData).entries())
       (body as FormData).append(name, value);
   if (form) (body as FormData).set('model', binding.model);
-  else if (binding.protocol !== 'gemini.generate_content')
+  else if (!binding.protocol.startsWith('gemini.'))
     (body as Record<string, unknown>)['model'] = binding.model;
-  const gemini = binding.protocol === 'gemini.generate_content';
+  const gemini = binding.protocol.startsWith('gemini.');
   const anthropic = binding.protocol === 'anthropic.messages';
   const base = gemini ? geminiBase(binding.baseUrl) : versionedBase(binding.baseUrl);
   const path = operation.path
     .replace(/^\/v1\//, '/')
     .replace('{model}', encodeURIComponent(binding.model));
-  const url = `${base}${path}${gemini && operation.name === 'stream' ? '?alt=sse' : ''}`;
+  const url = new URL(`${base}${path}${gemini && operation.name === 'stream' ? '?alt=sse' : ''}`);
+  for (const [key, value] of Object.entries(input.wireOptions?.query ?? {})) {
+    if (/^(?:key|api[-_]?key|access_token|token)$/i.test(key)) continue;
+    url.searchParams.set(key, value);
+  }
   const headers: Record<string, string> = form ? {} : { 'content-type': 'application/json' };
   if (anthropic) {
     headers['x-api-key'] = binding.apiKey;
@@ -171,6 +219,15 @@ export async function executeNativeModel(input: {
   if (binding.protocol.startsWith('openai.') || binding.protocol === 'ark.chat')
     for (const key of ['openai-beta', 'x-client-request-id', 'x-codex-turn-state'])
       if (request.headers?.[key]) headers[key] = request.headers[key];
+  for (const [key, value] of Object.entries(input.wireOptions?.headers ?? {})) {
+    if (
+      /^(?:authorization|proxy-.*|x-api-key|x-goog-api-key|api-key|host|cookie|set-cookie|connection|content-.*|transfer-encoding|trailer|te|upgrade|keep-alive|forwarded|x-forwarded-.*)$/i.test(
+        key
+      )
+    )
+      continue;
+    headers[key.toLowerCase()] = value;
+  }
   const timeoutMs = binding.timeoutMs ?? 120_000;
   const deadline = combineSignals(timeoutMs, request.signal);
   let response: Response;
@@ -184,7 +241,7 @@ export async function executeNativeModel(input: {
     await input.beforeSend?.();
     deadline.signal.throwIfAborted();
     dispatched = true;
-    response = await fetch(url, {
+    response = await (input.fetchImpl ?? fetch)(url.toString(), {
       method: 'POST',
       headers,
       body: form ? (body as FormData) : JSON.stringify(wireBody),
@@ -193,6 +250,8 @@ export async function executeNativeModel(input: {
     });
   } catch (error) {
     deadline.clear();
+    if (error && typeof error === 'object' && 'dispatched' in error && error.dispatched === false)
+      dispatched = false;
     const failure = deadline.signal.aborted ? classifyAbort(deadline.signal, timeoutMs) : error;
     const detail = failure as { code?: unknown; httpStatus?: unknown; status?: unknown } | null;
     const failureCode =
@@ -228,8 +287,22 @@ export async function executeNativeModel(input: {
       ? { upstreamRequestId }
       : {})
   };
-  if (receiptIdentity.upstreamRequestId)
-    await input.onResponse?.(receiptIdentity.upstreamRequestId);
+  if (receiptIdentity.upstreamRequestId) {
+    try {
+      await input.onResponse?.(receiptIdentity.upstreamRequestId);
+    } catch (error) {
+      await response.body?.cancel().catch(() => {});
+      deadline.clear();
+      await input.onSettled({
+        ...receiptIdentity,
+        status: 'failed',
+        statusCode: response.status,
+        receivedBytes: 0,
+        errorCode: 'provider_invalid_response'
+      });
+      throw error;
+    }
+  }
   if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel();
     deadline.clear();
@@ -247,20 +320,16 @@ export async function executeNativeModel(input: {
     );
   }
   if (!response.ok) {
-    await response.body?.cancel();
+    const error = await classifyHttpFailure(response);
     deadline.clear();
     await input.onSettled({
       ...receiptIdentity,
       status: 'failed',
       statusCode: response.status,
       receivedBytes: 0,
-      errorCode: 'provider_http_error'
+      errorCode: error.code
     });
-    throw new ProviderHttpError(
-      'provider_http_error',
-      response.status,
-      `Model provider HTTP ${response.status}`
-    );
+    throw error;
   }
   const media = response.headers.get('content-type') ?? 'application/octet-stream';
   const observer = new UsageObserver(
@@ -287,6 +356,20 @@ export async function executeNativeModel(input: {
         statusCode: response.status,
         receivedBytes,
         ...(observer.usage && observer.finalUsage ? { usage: observer.usage } : {}),
+        ...(finalStatus === 'succeeded' &&
+        descriptor.role !== 'language' &&
+        descriptor.role !== 'embeddings' &&
+        receivedBytes > 0
+          ? {
+              measurements: [
+                ...(observer.measurements ??
+                  (binding.protocol === 'openai.audio.speech'
+                    ? (estimateNativeUnitUsage(request) ?? [])
+                    : [])),
+                { unit: 'request', quantity: '1' }
+              ]
+            }
+          : {}),
         ...(finalError ? { errorCode: finalError } : {})
       })
     );
@@ -320,19 +403,30 @@ export async function executeNativeModel(input: {
           }
           deadline.touch();
           receivedBytes += chunk.value.byteLength;
+          if (receivedBytes > (binding.maxResponseBytes ?? 128 * 1024 * 1024)) {
+            await reader?.cancel();
+            throw new ProviderHttpError(
+              'provider_response_too_large',
+              502,
+              'Model provider response exceeded size limit'
+            );
+          }
           observer.feed(chunk.value);
           controller.enqueue(chunk.value);
-        } catch {
+        } catch (error) {
+          await reader?.cancel().catch(() => {});
           await settle(
             deadline.signal.aborted ? 'cancelled' : 'failed',
-            'provider_stream_interrupted'
+            error instanceof ProviderHttpError ? error.code : 'provider_stream_interrupted'
           );
           controller.error(
-            new ProviderHttpError(
-              'provider_stream_interrupted',
-              502,
-              'Model provider stream interrupted'
-            )
+            error instanceof ProviderHttpError
+              ? error
+              : new ProviderHttpError(
+                  'provider_stream_interrupted',
+                  502,
+                  'Model provider stream interrupted'
+                )
           );
         }
       },

@@ -3,7 +3,7 @@ import { hashSessionToken } from '@keeco/identity';
 import { expect, it } from 'vitest';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'applies account Session settings to operations, commits and open subscriptions',
   async () => {
     const world = await cloudCredentialWorld();
@@ -28,10 +28,16 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       expect(session.statusCode, session.body).toBe(201);
       const sessionId: string = session.json().sessionId,
         path = '/api/v1/sessions/' + sessionId;
-      const item = (
-        await world.pool.query("SELECT item_id FROM store_source_items WHERE source_key='sessions'")
-      ).rows[0]!.item_id;
-      const settings = '/api/v1/applications/' + item + '/permissions';
+      const installations = await call('GET', '/api/v1/standard-plugins/installations', owner);
+      expect(installations.statusCode, installations.body).toBe(200);
+      const installed = installations
+        .json()
+        .find(
+          (entry: { revision: { packageKey: string } }) =>
+            entry.revision.packageKey === '@keeco/bundle-sessions'
+        );
+      expect(installed).toBeDefined();
+      const settings = `/api/v1/plugins/installations/${installed.installation.id}/permissions`;
       const set = async (capability: string, mode: 'deny' | 'allow') => {
         const response = await call('GET', settings, owner);
         expect(response.statusCode, response.body).toBe(200);

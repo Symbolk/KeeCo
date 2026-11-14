@@ -37,12 +37,12 @@ const literalPattern = (s: string) => `%${s.replace(/[\\%_]/g, '\\$&')}%`;
 // through the recorded model attempt within the same enterprise and workspace.
 const associatedRequests = `SELECT DISTINCT r.session_id, t.request_id
   FROM (
-    SELECT request_id FROM request_traces WHERE tenant_id=$1
-    UNION ALL SELECT request_id FROM trace_archive_ledger WHERE tenant_id=$1
+    SELECT request_id,COALESCE(request_snapshot->>'logicalRequestId',request_id) AS logical_id FROM request_traces WHERE tenant_id=$1
+    UNION ALL SELECT request_id,COALESCE(logical_request_id,request_id) AS logical_id FROM trace_archive_ledger WHERE tenant_id=$1
   ) t
-  JOIN agent_call_correlations c ON c.attempt_id=split_part(t.request_id,':',2) AND c.kind='model'
+  JOIN agent_call_correlations c ON c.attempt_id=split_part(t.logical_id,':',2) AND c.kind='model'
   JOIN agent_runs r ON r.id=c.run_id AND r.tenant_id=$1 AND r.workspace_id=$2
-  WHERE t.request_id ~ '^attempt:[^:]+(:recovery:[1-9][0-9]*)?$'`;
+  WHERE t.logical_id ~ '^attempt:[^:]+(:recovery:[1-9][0-9]*)?$'`;
 
 export async function listEnterpriseSessions(
   pool: Pool,

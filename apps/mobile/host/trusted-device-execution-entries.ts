@@ -1,4 +1,4 @@
-import type { TrustedApplicationRegistry } from './trusted-application-registry.js';
+import type { TrustedPluginRegistry } from './trusted-plugin-registry.js';
 import { z } from 'zod';
 import { DeviceQueryClient } from './device-query-client.js';
 import { DeviceWindowRenewal } from './device-window-renewal.js';
@@ -21,7 +21,7 @@ import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import { DeviceExecutionProvider } from './device-execution-provider.js';
 import { deviceFrameStream, type DeviceFrame } from './device-execution-media.js';
-import { openTrustedDeviceApplication } from './trusted-device-application.js';
+import { openTrustedDevicePlugin } from './trusted-device-plugin.js';
 import {
   type DeviceExecutionRequest,
   type HumanDeviceEnvelope,
@@ -35,7 +35,7 @@ const actInput = mobileDeviceExecutionPayloads['device.execution.act'];
 /** Trusted ABI entries: caller supplies intent, never owner/run/fence/grant fields. */
 export async function openTrustedDeviceExecution(input: {
   driver: SqliteDriverPort;
-  applications?: TrustedApplicationRegistry;
+  plugins: TrustedPluginRegistry;
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   permissions: Pick<CapabilityPermissions, 'attachApplications' | 'assertApplicationPolicy'>;
   resolve: () => Promise<TrustedLocalOwnerView | null>;
@@ -50,7 +50,7 @@ export async function openTrustedDeviceExecution(input: {
     authorize: () => Promise<void>
   ) => Promise<string>;
 }) {
-  const application = await openTrustedDeviceApplication(input);
+  const plugin = await openTrustedDevicePlugin(input);
   const queries = new DeviceQueryClient(input.facility);
   const store = await openSqliteInteractionStore(input.driver);
   const leases = new LeaseManager({ store });
@@ -104,7 +104,7 @@ export async function openTrustedDeviceExecution(input: {
     )
       throw new Error('device_human_authority_required');
     if (
-      JSON.stringify(await application.current()) !== call.scope ||
+      JSON.stringify(await plugin.current()) !== call.scope ||
       JSON.stringify(
         await input.permissions.assertApplicationPolicy(owner.scope.userId, call.capability)
       ) !== call.policy
@@ -255,7 +255,7 @@ export async function openTrustedDeviceExecution(input: {
     busy = true;
     try {
       const owner = await actor();
-      const scope = JSON.stringify(await application.current());
+      const scope = JSON.stringify(await plugin.current());
       const policy = JSON.stringify(
         await input.permissions.assertApplicationPolicy(owner.scope.userId, capability)
       );
@@ -295,7 +295,7 @@ export async function openTrustedDeviceExecution(input: {
       async (raw) => {
         mobileDeviceExecutionPayloads['device.execution.permission.request'].parse(raw ?? {});
         await actor();
-        application.resetNative();
+        plugin.resetNative();
         return queries.control('request-permission');
       }
     ],
@@ -304,7 +304,7 @@ export async function openTrustedDeviceExecution(input: {
       async (raw) => {
         mobileDeviceExecutionPayloads['device.execution.disconnect'].parse(raw ?? {});
         await actor();
-        application.resetNative();
+        plugin.resetNative();
         return queries.control('disconnect');
       }
     ],
@@ -313,7 +313,7 @@ export async function openTrustedDeviceExecution(input: {
       async (raw) => {
         const query = mobileDeviceExecutionPayloads['device.execution.query'].parse(raw);
         const owner = await actor();
-        const scope = JSON.stringify(await application.current('computer.query'));
+        const scope = JSON.stringify(await plugin.current('computer.query'));
         const policy = JSON.stringify(
           await input.permissions.assertApplicationPolicy(owner.scope.userId, 'computer.query')
         );
@@ -324,7 +324,7 @@ export async function openTrustedDeviceExecution(input: {
             if (
               live.ownerId !== owner.ownerId ||
               live.deviceId !== owner.deviceId ||
-              scope !== JSON.stringify(await application.current('computer.query')) ||
+              scope !== JSON.stringify(await plugin.current('computer.query')) ||
               policy !==
                 JSON.stringify(
                   await input.permissions.assertApplicationPolicy(
@@ -345,7 +345,7 @@ export async function openTrustedDeviceExecution(input: {
         mobileDeviceExecutionPayloads['device.execution.describe'].parse(raw ?? {});
         await actor();
         try {
-          await application.current();
+          await plugin.current();
           return await provider.describe();
         } catch {
           return { available: false, reason: 'device_application_unavailable' };
@@ -433,7 +433,7 @@ export async function openTrustedDeviceExecution(input: {
                     resource.quiescentPending ||
                     permissionDigest(activationBinding(resource, activation)) !==
                       permissionDigest(binding) ||
-                    JSON.stringify(await application.current()) !== initial.scope ||
+                    JSON.stringify(await plugin.current()) !== initial.scope ||
                     JSON.stringify(
                       await input.permissions.assertApplicationPolicy(
                         owner.scope.userId,
@@ -536,7 +536,7 @@ export async function openTrustedDeviceExecution(input: {
       'device.execution.close',
       async (raw) => {
         const { resourceId } = resourceInput.parse(raw);
-        // Closing relinquishes authority even when an application policy was revoked.
+        // Closing relinquishes authority even when an plugin policy was revoked.
         const owner = await actor();
         if ((await store.getResource(resourceId))?.ownerSubjectId !== owner.ownerId)
           throw new Error('device_resource_unavailable');
@@ -570,7 +570,7 @@ export async function openTrustedDeviceExecution(input: {
   let suspension: Awaited<ReturnType<typeof release>> | undefined;
   return {
     entries,
-    application,
+    plugin,
     store,
     get provider() {
       return provider;
@@ -586,10 +586,10 @@ export async function openTrustedDeviceExecution(input: {
       // remains unavailable until explicit recovery in the native lifecycle lane.
       if (!suspension || suspension.leftovers) return;
       try {
-        await application.current();
+        await plugin.current();
       } catch {
         if (!input.facility.control) return;
-        application.resetNative();
+        plugin.resetNative();
       }
       abort = new AbortController();
       provider = createProvider();

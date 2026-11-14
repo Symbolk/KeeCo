@@ -81,7 +81,7 @@ export type DispatchState =
 export type ReceiptBlock =
   | import('./runtime/types.js').ImageBlock
   | import('./runtime/types.js').FileBlock
-  | { readonly type: 'reasoning'; readonly text: string }
+  | Readonly<import('./runtime/types.js').ReasoningBlock>
   | { readonly type: 'text'; readonly text: string }
   | {
       readonly type: 'tool-call';

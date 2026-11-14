@@ -427,6 +427,8 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         for (const text of [
           response.content,
           response.reasoning,
+          response.reasoningSummary,
+          deltas.map((delta) => delta.reasoningSummary ?? '').join(''),
           deltas.map((delta) => delta.text ?? '').join(''),
           deltas.map((delta) => delta.reasoning ?? '').join(''),
           ...response.toolCalls.map((call) => call.arguments)

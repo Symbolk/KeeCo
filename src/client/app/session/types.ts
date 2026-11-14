@@ -222,7 +222,7 @@ export interface SessionEventsPageView {
 export interface SessionPreviewFrameView {
   processRole?: 'progress' | 'control';
   /** `tool`: raw JSON arguments of a tool call the model is still writing. */
-  contentKind?: 'text' | 'reasoning' | 'tool';
+  contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
   toolName?: string;
   sessionId: string;
   runId: string;

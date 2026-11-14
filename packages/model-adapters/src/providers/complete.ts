@@ -149,6 +149,7 @@ export async function completeProviderTurn(input: {
         if (
           delta.text ||
           delta.reasoning ||
+          delta.reasoningSummary ||
           delta.toolCall?.arguments ||
           delta.toolCall?.name ||
           delta.toolCall?.id

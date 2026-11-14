@@ -21,6 +21,8 @@ export interface ModelToolSpec {
 
 /** Incremental SSE text or tool-call fragment. Adapters omit unused fields. */
 export interface ModelStreamDelta {
+  /** Provider-designated display text, separate from private reasoning and answer text. */
+  reasoningSummary?: string;
   /** Retract the failed attempt preview before retrying the unchanged request. */
   reset?: boolean;
   text?: string;

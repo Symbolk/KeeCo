@@ -1585,6 +1585,73 @@ describe('SessionTimeline', () => {
     rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByRole('region', { name: /正在写入/ })).toBeNull();
   });
+  it('expands incoming public thinking before the answer and keeps it readable after reopening', async () => {
+    const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });
+    const state = stateWith([model], { liveRun: { id: 'r1' } });
+    state.previews = {
+      message: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'a1',
+        streamEpoch: 'e1',
+        chunks: { 0: '核对' },
+        chunkKinds: { 0: 'reasoning_summary' }
+      }
+    };
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={state} />);
+    const details = () => view.container.querySelector<HTMLDetailsElement>('.sess-reasoning');
+    expect(details()?.open).toBe(true);
+    expect(await screen.findByText('核对')).toBeTruthy();
+    const preview = state.previews.message!;
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={{
+          ...state,
+          previews: {
+            message: {
+              ...preview,
+              chunks: { 0: '核对', 1: '条件。' },
+              chunkKinds: { 0: 'reasoning_summary', 1: 'reasoning_summary' }
+            }
+          }
+        }}
+      />
+    );
+    expect(await screen.findByText('核对条件。')).toBeTruthy();
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={{
+          ...state,
+          previews: {
+            message: {
+              ...preview,
+              chunks: { 0: '核对条件。', 1: '答复' },
+              chunkKinds: { 0: 'reasoning_summary', 1: 'text' }
+            }
+          }
+        }}
+      />
+    );
+    expect(await screen.findByText('答复')).toBeTruthy();
+    expect(details()?.open).toBe(false);
+    view.unmount();
+    const finished = stateWith([
+      item('message', 'agent_message', {
+        runId: 'r1',
+        text: '答复',
+        reasoningSummary: '核对条件。'
+      })
+    ]);
+    const restored = render(<SessionTimeline {...props} state={finished} />);
+    const summary = restored.container.querySelector<HTMLDetailsElement>('.sess-reasoning')!;
+    expect(summary.open).toBe(false);
+    fireEvent.click(screen.getByText('思考过程'));
+    expect(summary.open).toBe(true);
+    expect(screen.getByText('核对条件。')).toBeTruthy();
+  });
   it('excludes provider-private reasoning during streaming, settlement and reopen', async () => {
     const plugin = item('plugin', 'call', {
       runId: 'r1',

@@ -398,6 +398,7 @@ class StreamingBlocks {
   private nextIndex = 0;
   private text: { index: number; streamed: string } | null = null;
   private reasoning: { index: number; streamed: string } | null = null;
+  private summary: { index: number; streamed: string } | null = null;
   private readonly toolCalls = new Map<
     number,
     { index: number; id?: string; name?: string; arguments: string }
@@ -419,7 +420,13 @@ class StreamingBlocks {
           index: this.reasoning.index,
           block: { type: 'reasoning', text: '' }
         });
-      this.text = this.reasoning = null;
+      if (this.summary)
+        chunks.push({
+          type: 'block-end',
+          index: this.summary.index,
+          block: { type: 'reasoning', text: '', publicSummary: true }
+        });
+      this.text = this.reasoning = this.summary = null;
     }
     if (delta.text !== undefined) {
       if (!this.text) {
@@ -436,6 +443,19 @@ class StreamingBlocks {
       }
       this.reasoning.streamed += delta.reasoning;
       chunks.push({ type: 'reasoning-delta', index: this.reasoning.index, text: delta.reasoning });
+    }
+    if (delta.reasoningSummary) {
+      if (!this.summary) {
+        this.summary = { index: this.nextIndex++, streamed: '' };
+        chunks.push({ type: 'block-start', index: this.summary.index, blockType: 'reasoning' });
+      }
+      this.summary.streamed += delta.reasoningSummary;
+      chunks.push({
+        type: 'reasoning-delta',
+        index: this.summary.index,
+        text: delta.reasoningSummary,
+        publicSummary: true
+      });
     }
     if (delta.toolCall !== undefined) {
       const fragment = delta.toolCall;
@@ -502,6 +522,17 @@ class StreamingBlocks {
       }
     } else chunks.push(...this.closeTextual(this.text, response.content ?? null, 'text'));
     chunks.push(...this.closeTextual(this.reasoning, response.reasoning ?? null, 'reasoning'));
+    const summaryChunks = this.closeTextual(
+      this.summary,
+      response.reasoningSummary ?? null,
+      'reasoning'
+    );
+    for (const chunk of summaryChunks) {
+      if (chunk.type === 'reasoning-delta') chunk.publicSummary = true;
+      if (chunk.type === 'block-end' && chunk.block.type === 'reasoning')
+        chunk.block.publicSummary = true;
+      chunks.push(chunk);
+    }
     const streamedIds = new Set<string>();
     const finalCallsById = new Map(response.toolCalls.map((call) => [call.id, call]));
     for (const [ordinal, [, entry]] of [...this.toolCalls].sort((a, b) => a[0] - b[0]).entries()) {

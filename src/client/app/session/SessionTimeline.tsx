@@ -161,6 +161,7 @@ interface ItemPayload {
   text?: string;
   outputLength?: number;
   reasoning?: string;
+  reasoningSummary?: string;
   question?: string;
   answeredBy?: { id: string };
   answer?: string;
@@ -507,12 +508,14 @@ function AgentMessageItem({
   item,
   text: savedText,
   preview,
+  summaryPreview,
   phase,
   actions
 }: {
   item?: SessionItemView;
   text?: string;
   preview?: string;
+  summaryPreview?: string;
   phase?: ReturnType<typeof previewPhase>;
   actions?: ReactNode;
 }): JSX.Element {
@@ -535,7 +538,10 @@ function AgentMessageItem({
     );
   // External adapters publish protocol-designated summaries. Old native
   // projections can still contain provider-private reasoning.
-  const reasoning = payload.externalActivity ? payload.reasoning : undefined;
+  const reasoning =
+    summaryPreview ??
+    payload.reasoningSummary ??
+    (payload.externalActivity ? payload.reasoning : undefined);
   if (payload.externalActivity && !String(text ?? '').trim() && !String(reasoning ?? '').trim())
     return <></>;
   return (
@@ -976,7 +982,7 @@ export default function SessionTimeline({
     items.length,
     items.map((item) => [item.itemId, item.revision]),
     Object.values(visiblePreviews).map((preview) => [preview.epoch, preview.text.length]),
-    Object.keys(state.previews).map((id) => previewText(state, id, 'reasoning').length),
+    Object.keys(state.previews).map((id) => previewText(state, id, 'reasoning_summary').length),
     Object.keys(state.previews).map((id) => previewText(state, id, 'tool').length),
     state.inputs.length
   ]);
@@ -985,7 +991,7 @@ export default function SessionTimeline({
     () =>
       Object.fromEntries<string>([
         ...Object.keys(state.previews).flatMap((id) =>
-          (['text', 'reasoning', 'tool'] as const).map((kind): [string, string] => [
+          (['text', 'reasoning_summary', 'tool'] as const).map((kind): [string, string] => [
             `${id}:${kind}`,
             previewText(state, id, kind)
           ])
@@ -1394,10 +1400,12 @@ export default function SessionTimeline({
       return <ToolDraftCard key={entry.itemId} state={state} itemId={entry.itemId} items={items} />;
     if (entry.kind === 'preview') {
       const fragment = visiblePreviews[entry.itemId]?.text;
-      return fragment || previewPhase(state, entry.itemId) === 'recovering' ? (
+      const summary = previewText(state, entry.itemId, 'reasoning_summary');
+      return fragment || summary || previewPhase(state, entry.itemId) === 'recovering' ? (
         <AgentMessageItem
           key={entry.itemId}
           preview={fragment ?? ''}
+          summaryPreview={summary}
           phase={previewPhase(state, entry.itemId)}
         />
       ) : null;

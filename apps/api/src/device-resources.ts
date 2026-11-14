@@ -150,6 +150,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           maxOutputTokens: model.maxOutputTokens,
           inferenceBudgetProtocol: 'single-inference-v1',
           reasoningReplayProtocol: 'assistant-reasoning-v1',
+          displayReasoningSummary: true,
           outputContinuationProtocol: 'durable-output-v1',
           modelTypes: model.modelTypes,
           modelFeatures: model.modelFeatures,
@@ -372,7 +373,13 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
             ...(streaming
               ? {
                   onDelta: (delta: ModelStreamDelta) => {
+                    if (delta.reasoningSummary && !body.displayReasoningSummary) {
+                      delta = { ...delta };
+                      delete delta.reasoningSummary;
+                      if (Object.keys(delta).length === 0) return;
+                    }
                     if (
+                      delta.reasoningSummary ||
                       delta.text ||
                       delta.reasoning ||
                       delta.toolCall?.arguments ||
@@ -418,6 +425,9 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           requestId,
           response: {
             content: response.content ?? null,
+            ...(body.displayReasoningSummary && response.reasoningSummary
+              ? { reasoningSummary: response.reasoningSummary }
+              : {}),
             ...(response.reasoning !== undefined ? { reasoning: response.reasoning } : {}),
             ...(response.termination ? { termination: response.termination } : {}),
             toolCalls: response.toolCalls ?? [],

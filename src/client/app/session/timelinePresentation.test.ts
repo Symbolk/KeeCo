@@ -319,6 +319,24 @@ describe('turn grouping', () => {
       avatarUrl: externalAgentIcons.codex
     });
   });
+  it('keeps the main agent as author when a delegated worker supplies the answer', () => {
+    const main = item('prepare', 'call', {
+      runId: 'main',
+      tool: 'research.fetch',
+      status: 'succeeded',
+      agentProfile: { agentId: 'researcher', name: '研究助手' }
+    });
+    const workerReply = item('worker-reply', 'agent_message', {
+      runId: 'worker',
+      parentRunId: 'main',
+      agentProfile: { agentId: 'writer', name: '写作助手' },
+      phase: 'final_answer',
+      text: '结果'
+    });
+    const turn = onlyTurn(presentationEntries(state([main, workerReply])));
+    expect(turn.runIds).toEqual(['main']);
+    expect(turnAgentProfile(turn, [workerReply, main])).toEqual({ name: '研究助手' });
+  });
   it.each([false, true])(
     'keeps a deduplicated final reply visible after agent.finish (envelope=%s)',
     (envelope) => {

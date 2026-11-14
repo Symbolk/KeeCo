@@ -108,11 +108,11 @@ export function turnAgentProfile(
   turn: TurnEntry,
   items: readonly SessionItemView[]
 ): { name: string; avatarUrl?: string } | undefined {
-  const answerRun =
-    turn.answer?.kind === 'item' ? record(turn.answer.item.payload)?.runId : undefined;
-  const runId = typeof answerRun === 'string' ? answerRun : turn.runIds?.at(-1);
-  const answerPayload = turn.answer?.kind === 'item' ? record(turn.answer.item.payload) : undefined;
-  if (record(answerPayload?.externalActivity)) return externalActivityProfile(answerPayload);
+  const answer = turn.answer?.kind === 'item' ? turn.answer.item : undefined;
+  const answerPayload = record(answer?.payload);
+  const runId = answer?.process?.runId ?? turn.runIds?.at(-1);
+  if (record(answerPayload?.externalActivity) && (!runId || answerPayload?.runId === runId))
+    return externalActivityProfile(answerPayload);
   if (!runId) return undefined;
   for (const item of items) {
     const payload = record(item.payload);

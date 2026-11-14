@@ -5,6 +5,7 @@ export interface CostGroup {
   id: string | null;
   label: string | null;
   requests: number;
+  attempts?: number;
   success: number;
   failure: number;
   input: number | null;
@@ -126,7 +127,8 @@ export function formatMoney(currency: string, amount: string) {
 }
 
 export function moneyLabel(row: CostGroup) {
-  if (!row.costs.length) return row.directBilling === row.requests ? '提供方直接结算' : '未返回';
+  if (!row.costs.length)
+    return row.directBilling === (row.attempts ?? row.requests) ? '提供方直接结算' : '未返回';
   return (
     row.costs.map(({ currency, amount }) => formatMoney(currency, amount)).join(' · ') +
     (row.missingCost ? '（部分）' : '')
@@ -164,9 +166,9 @@ export function costTrendNote(summary: CostGroup | null, currency: string | unde
 
 export function gapSentence(summary: CostGroup, unattributed: number) {
   const parts = [
-    summary.missingCost ? summary.missingCost + ' 条请求的费用未返回' : '',
-    summary.missingTokens ? summary.missingTokens + ' 条请求的 Token 未返回' : '',
-    summary.missingRate ? summary.missingRate + ' 条请求缺少结算汇率' : '',
+    summary.missingCost ? summary.missingCost + ' 次调用的费用未返回' : '',
+    summary.missingTokens ? summary.missingTokens + ' 次调用的 Token 未返回' : '',
+    summary.missingRate ? summary.missingRate + ' 次调用缺少结算汇率' : '',
     unattributed ? unattributed + ' 条请求未归因智能体' : ''
   ].filter(Boolean);
   const tail = summary.missingRate

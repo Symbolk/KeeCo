@@ -9,7 +9,9 @@ import {
   automationProjection,
   createAutomationAccess,
   createSessionAutomationTools,
-  type AutomationExecutionPort
+  automationRunNotifier,
+  type AutomationExecutionPort,
+  type AutomationNotifySink
 } from '@keeco/automation';
 import {
   BoundSessionEntry,
@@ -42,6 +44,7 @@ export async function openLocalAutomation(options: {
   workspaceId: string;
   kick(): void;
   route(id: string): Promise<'bridge' | 'legacy' | 'unrouted'>;
+  notify?: AutomationNotifySink;
 }) {
   const entry = new BoundSessionEntry({
     sessions: options.sessions,
@@ -117,6 +120,7 @@ export async function openLocalAutomation(options: {
     authorize: access.checkExecution,
     store,
     execution,
+    ...(options.notify ? { onRunSettled: automationRunNotifier(options.notify) } : {}),
     onError: (error) =>
       options.app.log.warn(
         { err: error },

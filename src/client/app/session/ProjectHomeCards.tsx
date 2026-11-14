@@ -74,6 +74,11 @@ export function ProjectHomeCards({
       <div className="sess-project-home-shortcuts">
         {[
           {
+            key: 'templates',
+            label: interfaceCopy('项目模板库'),
+            icon: <spectrumIcons.office size={24} aria-hidden />
+          },
+          {
             key: 'memory',
             label: interfaceCopy('记忆'),
             icon: <spectrumIcons.memory size={24} aria-hidden />

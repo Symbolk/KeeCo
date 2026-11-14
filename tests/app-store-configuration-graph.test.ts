@@ -35,10 +35,10 @@ for (const backend of ['sqlite', 'pg'] as const) {
     const secrets = vi.fn(async () => true);
     const supported = vi.fn(async () => {});
     beforeEach(async () => {
-      const sql = `SELECT (SELECT COUNT(*) FROM store_install_plans) AS plans,
-        (SELECT COUNT(*) FROM store_installations) AS installations,
-        (SELECT COUNT(*) FROM store_install_revisions) AS revisions,
-        (SELECT COUNT(*) FROM store_install_operations) AS operations`;
+      const sql = `SELECT (SELECT COUNT(*) FROM plugin_resource_install_plans) AS plans,
+        (SELECT COUNT(*) FROM plugin_resource_installations) AS installations,
+        (SELECT COUNT(*) FROM plugin_resource_install_revisions) AS revisions,
+        (SELECT COUNT(*) FROM plugin_resource_install_operations) AS operations`;
       if (backend === 'sqlite') {
         const dir = await mkdtemp(join(tmpdir(), 'store-config-graph-'));
         const db = await SqliteDatabase.open(join(dir, 'store.sqlite'));
@@ -129,7 +129,7 @@ for (const backend of ['sqlite', 'pg'] as const) {
     async function post(body: object, query = '', origin = 'http://localhost') {
       return app.inject({
         method: 'POST',
-        url: '/api/v1/app-store/configuration-graph' + query,
+        url: '/api/v1/plugin-resources/configuration-graph' + query,
         headers: { origin },
         payload: body
       });

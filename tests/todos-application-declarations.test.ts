@@ -1,4 +1,4 @@
-import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { hostPluginBinding, hostPluginScope, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { personalTodoTools } from '@keeco/plugins/builtin/personal-todos';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -76,6 +76,7 @@ it.each([false, true])(
       };
       const capability = 'todos.read';
       const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host, 'todos');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -86,6 +87,7 @@ it.each([false, true])(
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          ...(capability !== 'agent.result' ? { component } : {}),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -172,15 +174,7 @@ it.each([false, true])(
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
-      const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      const catalog = await apps.applications.browse(actor);
-      const row = catalog.find((row) => row.app.key === 'keeco.todos')!;
-      const scope = applicationPermissionScope(apps.applications, 'keeco.todos', '本机个人待办');
-      await expect.poll(async () => !!(await scope.current(owner.ownerId, capability))).toBe(true);
-      const ready = (await apps.applications.admitted(actor, 'keeco.todos'))!;
-      const installed = { installation: ready.installation };
-      const policyKey = `application:${row.app.id}`;
+      const scope = hostPluginScope(host, 'todos', '本机个人待办');
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -189,7 +183,7 @@ it.each([false, true])(
         db,
         store,
         (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'todos' }
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'todos' }
       );
       declarations.bindInstallationPredicates(scope.predicates);
       const args = {};
@@ -231,21 +225,14 @@ it.each([false, true])(
           'SELECT run_id,call_id,executor_key,basis FROM capability_authorization_records WHERE run_id=?',
           [runId]
         );
-      expect((await basis()).rows).toEqual([
-        {
-          run_id: runId,
-          call_id: 'agenda-bridge',
-          executor_key: 'builtin:assistant',
-          basis: 'task-full-access'
-        }
-      ]);
+      expect((await basis()).rows).toEqual([]);
       await permissions.recordDelegation(run, offer, 'agenda-bridge', args);
       await permissions.recordDelegation(run, offer, 'undeclared', args);
       await permissions.recordDelegation(run, offer, 'agenda-bridge', {
         ...args,
         cursor: newEntityId()
       });
-      expect((await basis()).rows).toHaveLength(1);
+      expect((await basis()).rows).toEqual([]);
       const display = applicationDeclarationOf(bridgeReference);
       expect(display).toMatchObject({ capability, destination: '本机个人待办' });
       const saved = await declarations.declare(reference, run, definition, args, offer);
@@ -366,29 +353,8 @@ it.each([false, true])(
         }
       }
       const access = await invocation.invocation(run, capability, args, native);
-      expect(
-        (
-          await host.runtime.context.personalTodos
-            .forInvocation(access.invocation)
-            .list(access.ownerId)
-        ).todos
-      ).toEqual([]);
-      const setting = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
-        (entry) => entry.id === capability
-      )!;
-      await permissions.setMode(
-        owner.userId,
-        {
-          capability,
-          revision: setting.settingsRevision,
-          definitionDigest: setting.definitionDigest
-        },
-        'deny',
-        policyKey
-      );
-      await expect(
-        host.runtime.context.personalTodos.forInvocation(access.invocation).list(access.ownerId)
-      ).rejects.toThrow();
+      const originalReader = host.runtime.context.personalTodos.forInvocation(access.invocation);
+      expect((await originalReader.list(access.ownerId)).todos).toEqual([]);
       const createCapability = 'todos.create';
       const createArgs = {
         title: '真实派发待办'
@@ -570,9 +536,6 @@ it.each([false, true])(
             (error) => ({ error })
           );
         await expect.poll(() => paused).toBe(true);
-        const currentSetting = (
-          await permissions.snapshot(owner.userId, policyKey)
-        ).capabilities.find((entry) => entry.id === createCapability)!;
         if (session) {
           expect(
             await host.runtime.context.personalLocalSessions.store.bumpStopEpoch(
@@ -584,16 +547,7 @@ it.each([false, true])(
             )
           ).toMatchObject({ outcome: 'bumped' });
         } else {
-          await permissions.setMode(
-            owner.userId,
-            {
-              capability: createCapability,
-              revision: currentSetting.settingsRevision,
-              definitionDigest: currentSetting.definitionDigest
-            },
-            'deny',
-            policyKey
-          );
+          await setHostPluginEnabled(host, component.installationId, false);
         }
         resume();
         expect(await pending).toHaveProperty('error');
@@ -602,10 +556,8 @@ it.each([false, true])(
         resume();
         intercepted.mockRestore();
       }
-      await apps.applications.controlInstallation(actor, installed.installation.id, {
-        action: 'disable',
-        expectedRevision: installed.installation.controlRevision
-      });
+      await setHostPluginEnabled(host, component.installationId, false);
+      await expect(originalReader.list(access.ownerId)).rejects.toThrow();
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false
       );

@@ -417,7 +417,7 @@ export function UsageNaturalPeriodControl({
         }`}
       >
         <div
-          className="usage-natural-period-toolbar-segments tm-option-switch"
+          className="usage-natural-period-toolbar-segments tm-option-tags"
           role="group"
           aria-label={copy.shortcutAriaLabel}
         >
@@ -664,7 +664,7 @@ function NaturalPeriodShortcuts({
   return (
     <aside className="usage-natural-period-shortcuts" aria-label={copy.shortcutAriaLabel}>
       <strong>{copy.shortcutTitle}</strong>
-      <div className="usage-natural-period-shortcut-options tm-option-switch tm-option-switch--vertical">
+      <div className="usage-natural-period-shortcut-options tm-option-tags">
         {periodOptions.map((item) => (
           <button
             aria-pressed={item.value === period}

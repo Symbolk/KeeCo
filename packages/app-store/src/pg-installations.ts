@@ -97,7 +97,8 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
   async createPlan(
     owner: AppStoreOwner,
     input: AppStorePlanInput,
-    target: AppStorePreparationTarget
+    target: AppStorePreparationTarget,
+    excludeItemId?: string
   ): Promise<AppStorePlan> {
     const actor = validate(appStoreOwnerSchema, owner),
       data = validate(appStorePlanInputSchema, input);
@@ -110,6 +111,8 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
         ...data,
         installationId: installation?.id ?? null
       });
+      if (excludeItemId && graph.some((node) => node.itemId === excludeItemId))
+        throw new AppStoreError('app_store_not_found');
       const plan = await this.makePlan(actor, data, graph, installation, boundTarget);
       await writeAppStoreStatements(this.pool, [
         ...this.planning.guards(plan),
@@ -130,12 +133,15 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
   getRevision(owner: AppStoreOwner, id: string): Promise<AppStoreInstallationRevision | null> {
     return this.records.revision(owner, id);
   }
-  async list(owner: AppStoreOwner): Promise<AppStoreInstallation[]> {
+  async list(owner: AppStoreOwner, kind?: 'skill' | 'agent'): Promise<AppStoreInstallation[]> {
     const actor = validate(appStoreOwnerSchema, owner);
     return (
       await pgExecutor(this.pool).query(
-        'SELECT record_json FROM store_installations WHERE owner_kind=$1 AND owner_id=$2 ORDER BY id',
-        [actor.kind, actor.id]
+        `SELECT ins.record_json FROM plugin_resource_installations ins
+          JOIN plugin_resource_items item ON item.id=ins.item_id
+          WHERE ins.owner_kind=$1 AND ins.owner_id=$2${kind ? ' AND item.kind=$3' : ''}
+          ORDER BY ins.id`,
+        [actor.kind, actor.id, ...(kind ? [kind] : [])]
       )
     ).rows.map((row) => appStoreInstallationSchema.parse(JSON.parse(String(row['record_json']))));
   }
@@ -159,7 +165,7 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
       if (
         (
           await pgExecutor(this.pool).query(
-            'SELECT id FROM store_install_operations WHERE plan_id=$1',
+            'SELECT id FROM plugin_resource_install_operations WHERE plan_id=$1',
             [plan.id]
           )
         ).rows.length
@@ -217,7 +223,7 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
           : null;
       await writeAppStoreStatements(this.pool, [
         {
-          sql: `SELECT id FROM store_install_plans WHERE id=$1 AND (record_json::jsonb->>'expiresAt')>$2`,
+          sql: `SELECT id FROM plugin_resource_install_plans WHERE id=$1 AND (record_json::jsonb->>'expiresAt')>$2`,
           params: [plan.id, timestamp],
           expectRows: 1
         },
@@ -413,7 +419,7 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
     const client = pgExecutor(this.pool);
     const row = (
       await client.query(
-        `SELECT record_json FROM store_installations WHERE id=$1 AND owner_kind=$2 AND owner_id=$3
+        `SELECT record_json FROM plugin_resource_installations WHERE id=$1 AND owner_kind=$2 AND owner_id=$3
         AND ($4::jsonb IS NULL OR record_json::jsonb=$4::jsonb) FOR SHARE`,
         [id, owner.kind, owner.id, expected ? JSON.stringify(expected) : null]
       )
@@ -443,10 +449,10 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
     )
       return null;
     const versions = await client.query(
-      `SELECT v.id FROM store_versions v JOIN store_items i ON i.id=v.item_id
+      `SELECT v.id FROM plugin_resource_versions v JOIN plugin_resource_items i ON i.id=v.item_id
          WHERE v.id=ANY($1::text[]) AND v.published_at IS NOT NULL AND v.revoked_at IS NULL
            AND ((i.owner_kind=$2 AND i.owner_id=$3) OR (i.visibility='public'
-             AND NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id
+             AND NOT EXISTS(SELECT 1 FROM plugin_resource_source_revisions sr WHERE sr.version_id=v.id
                AND sr.definition_json::jsonb->'item'->>'visibility' <> 'public')))
          ORDER BY v.id FOR SHARE OF i,v`,
       [plan.graph.map((node) => node.versionId), owner.kind, owner.id]
@@ -530,7 +536,7 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
     const selected = await this.records.byItem(owner, input.itemId, input.installationId);
     if (input.installationId === null) {
       const item = (
-        await pgExecutor(this.pool).query('SELECT kind FROM store_items WHERE id=$1', [
+        await pgExecutor(this.pool).query('SELECT kind FROM plugin_resource_items WHERE id=$1', [
           input.itemId
         ])
       ).rows[0];
@@ -574,7 +580,7 @@ export class PgAppStoreInstallations implements AppStoreInstallations {
   }
   private planWrite(plan: AppStorePlan): AppStorePgStatement {
     return {
-      sql: 'INSERT INTO store_install_plans(id,owner_kind,owner_id,item_id,record_json) VALUES($1,$2,$3,$4,$5)',
+      sql: 'INSERT INTO plugin_resource_install_plans(id,owner_kind,owner_id,item_id,record_json) VALUES($1,$2,$3,$4,$5)',
       params: [plan.id, plan.owner.kind, plan.owner.id, plan.itemId, JSON.stringify(plan)],
       expectRows: 1
     };

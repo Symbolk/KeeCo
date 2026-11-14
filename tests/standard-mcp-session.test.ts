@@ -11,7 +11,9 @@ import {
   actor,
   principal,
   approveConnection,
+  COMPONENT_ID,
   harness,
+  invocationFor,
   loopbackPeer
 } from './fixtures/mcp-installed/helpers.js';
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -58,6 +60,28 @@ it('distinguishes two installation scopes and rejects ambiguous concurrent selec
     expect(await session.compose(user, selection)).toHaveLength(1);
   const application = openComposition(new Context(), []);
   cleanup.push(() => application.dispose());
+  const selection = selections.find(
+    (item) => 'installationId' in item && item.installationId === first.row.id
+  )!;
+  const { tools } = await resolveSessionPluginComposition(
+    null,
+    [target],
+    user,
+    [{ ...selection, operations: [`${COMPONENT_ID}#echo`] }],
+    read,
+    application,
+    session
+  );
+  expect(tools).toMatchObject([{ operations: ['echo'] }]);
+  const invocation = { ...invocationFor(first.row, first.revision), tool: tools[0]! };
+  await expect(h.owner.call(invocation, COMPONENT_ID, 'whoami', {})).rejects.toMatchObject({
+    code: 'tool_not_approved'
+  });
+  expect(peer.calls).toEqual([]);
+  expect(
+    (await h.owner.call(invocation, COMPONENT_ID, 'echo', { value: 'selected' })).record.state
+  ).toBe('succeeded');
+  expect(peer.calls).toHaveLength(1);
   await expect(
     resolveSessionPluginComposition(null, [target], user, selections, read, application, session)
   ).rejects.toThrow('多个安装');

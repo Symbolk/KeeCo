@@ -1,3 +1,6 @@
+import { isDeviceSetupProtocol, isSetupLanguageProtocol } from './language-protocol.js';
+import { mobilePluginPayloads, type MobilePluginOperation } from './mobile-plugins.js';
+export { mobilePluginPayloads } from './mobile-plugins.js';
 import {
   mobilePersonalPayloads,
   type MobilePersonalOperation
@@ -214,7 +217,7 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * backed by the shared SQLite project and session owners.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 20;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 21;
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -384,6 +387,7 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'result.read',
   'result.release',
   'runtime.ui.snapshot',
+  ...(Object.keys(mobilePluginPayloads) as MobilePluginOperation[]),
   'runtime.modes',
   'model.settings.get',
   'model.settings.save',
@@ -895,6 +899,14 @@ export function validateMobileNativeOperationPayload(
   operation: MobileNativeOperation,
   payload: MobileNativePayload | null
 ): MobileNativeValidation<MobileNativePayload | null> {
+  if (Object.hasOwn(mobilePluginPayloads, operation)) {
+    const parsed = mobilePluginPayloads[operation as MobilePluginOperation].safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid plugin request')
+        );
+  }
   if (Object.hasOwn(mobileDeviceExecutionPayloads, operation)) {
     const parsed = mobileDeviceExecutionPayloads[
       operation as MobileDeviceExecutionOperation
@@ -1524,9 +1536,7 @@ export function validateMobileNativeOperationPayload(
       payload === null ||
       Object.keys(payload).some((key) => key !== 'providerId' && key !== 'protocol') ||
       !isBoundedString(payload['providerId'], 1, 256) ||
-      (payload['protocol'] !== undefined &&
-        payload['protocol'] !== 'openai.chat' &&
-        payload['protocol'] !== 'anthropic.messages')
+      (payload['protocol'] !== undefined && !isSetupLanguageProtocol(payload['protocol']))
     ) {
       return invalidDetail(
         nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid model discovery request')
@@ -1540,9 +1550,7 @@ export function validateMobileNativeOperationPayload(
       (['id', 'upstreamModelId'].some(
         (key) => payload[key] != null && !isBoundedString(payload[key], 1, 255)
       ) ||
-        (payload['protocol'] != null &&
-          payload['protocol'] !== 'openai.chat' &&
-          payload['protocol'] !== 'anthropic.messages'))
+        (payload['protocol'] != null && !isDeviceSetupProtocol(payload['protocol'])))
     ) {
       return invalidDetail(
         nativeBridgeFailure(

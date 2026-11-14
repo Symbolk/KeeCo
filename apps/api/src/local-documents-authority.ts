@@ -1,7 +1,6 @@
 import type { DocumentConsumerGuard } from '@keeco/document';
-import { ApplicationError, type ApplicationService } from '@keeco/app-store';
-import { applicationInvocationSource } from './application-invocation-source.js';
-import { applicationPolicyCapability } from '@keeco/execution-plane';
+import { StandardPluginError } from '@keeco/plugin-platform';
+import type { LocalPluginAuthority } from './local-plugin-authority.js';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { executionValueDigest } from '@keeco/agent-runtime';
@@ -21,21 +20,20 @@ const denied = (message: string) =>
   });
 const unavailable = () =>
   Object.assign(
-    new OfficeServiceError('unavailable', '文档暂不可用，请在应用商店查看状态或重试。'),
+    new OfficeServiceError('unavailable', '文档暂不可用，请在插件中心查看状态或重试。'),
     {
       statusCode: 503,
-      applicationPublicMessage: '文档暂不可用，请在应用商店查看状态或重试。'
+      applicationPublicMessage: '文档暂不可用，请在插件中心查看状态或重试。'
     }
   );
 
 /** Admission adapts trusted callers to the original Office/Document ports. */
 export function localDocumentsAuthority(options: {
-  applications: ApplicationService;
+  plugin(): LocalPluginAuthority;
   authorization: Pick<AuthorizationPortService, 'authorize'>;
   owner(): Promise<{ ownerId: string; deviceId: string; tenantId: string; userId: string } | null>;
   hostProfile: 'desktop' | 'mobile';
   fence(): Promise<void>;
-  runtime<T>(action: () => Promise<T>): Promise<T>;
   policy<T>(ownerId: string, capability: string, action: () => Promise<T>): Promise<T>;
   fileInput<T>(scope: Scope, validate: () => Promise<void>, action: () => Promise<T>): Promise<T>;
 }): {
@@ -51,28 +49,27 @@ export function localDocumentsAuthority(options: {
       await validate();
       if (options.hostProfile === 'mobile' && (operation === 'edit' || operation === 'create'))
         throw denied('此设备仅支持浏览和预览文档。');
-      const admitted = await options.applications.admittedCapability(
-        { kind: 'local-owner', id: owner.ownerId },
-        'keeco.documents',
-        'documents.read'
-      );
+      const pluginActor = {
+        tenantId: owner.tenantId,
+        subjectId: owner.userId,
+        subjectKind: 'user' as const
+      };
+      const admitted = await options.plugin().resolve(pluginActor);
       if (!admitted) throw unavailable();
       const work = () =>
-        options.runtime(() =>
-          options.policy(owner.ownerId, 'documents.read', async () => {
-            const invoke = async () => {
-              await validate();
-              const value = await action();
-              await validate();
-              await options.fence();
-              return value;
-            };
-            return operation === 'read'
-              ? invoke()
-              : options.policy(owner.ownerId, `documents.${operation}`, invoke);
-          })
-        );
-      return options.applications.withUseCommitGuard(admitted, work);
+        options.policy(owner.ownerId, 'documents.read', async () => {
+          const invoke = async () => {
+            await validate();
+            const value = await action();
+            await validate();
+            await options.fence();
+            return value;
+          };
+          return operation === 'read'
+            ? invoke()
+            : options.policy(owner.ownerId, `documents.${operation}`, invoke);
+        });
+      return options.plugin().withCommit(pluginActor, admitted, work);
     },
     evaluator: {
       authority: 'device',
@@ -183,17 +180,19 @@ export function localDocumentsAuthority(options: {
           });
           if (decision.effect !== 'allow') throw denied('文档访问未获授权。');
         };
-        await validate();
-        const reference = invocation.kind === 'agent' ? invocation.context.application : undefined;
-        const admitted = await applicationInvocationSource(
-          options.applications,
-          { kind: 'local-owner', id: owner.ownerId },
-          'keeco.documents',
-          applicationPolicyCapability(capability, { operation }),
-          reference,
-          operation
-        );
+        const pluginActor = {
+          tenantId: owner.tenantId,
+          subjectId: owner.userId,
+          subjectKind: 'user' as const
+        };
+        if (invocation.kind === 'agent' && invocation.context.application) throw unavailable();
+        const admitted =
+          invocation.kind === 'agent'
+            ? invocation.context.pluginComponent
+            : await options.plugin().resolve(pluginActor);
         if (!admitted) throw unavailable();
+        await options.plugin().assert(pluginActor, admitted);
+        await validate();
         const dependencies = documentApplicationPermissions(operation, args);
         const policy = (index: number): ReturnType<typeof action> => {
           const dependency = dependencies[index];
@@ -216,14 +215,12 @@ export function localDocumentsAuthority(options: {
           };
           return invocation.kind === 'agent' ? invocation.withCommitGuard(work) : work();
         };
-        return await options.applications.withUseCommitGuard(admitted, () =>
-          options.runtime(() => policy(0))
-        );
+        return await options.plugin().withCommit(pluginActor, admitted, () => policy(0));
       } catch (error) {
         if (
           (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed') ||
-          (error instanceof ApplicationError &&
-            ['app_conflict', 'app_unavailable', 'app_revoked'].includes(error.code))
+          (error instanceof StandardPluginError &&
+            ['conflict', 'owner_unavailable', 'unauthorized'].includes(error.code))
         )
           throw new OfficeServiceError('version_conflict', '文档状态或权限已变更，请重试。');
         if (error instanceof OfficeServiceError) throw error;

@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { accountWorld } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -18,7 +19,9 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('agent plugin catalog wiring (PostgreSQL)', () => {
@@ -26,7 +29,9 @@ describePg('agent plugin catalog wiring (PostgreSQL)', () => {
     server: FastifyInstance;
     cookie: () => Promise<string>;
   }> {
-    const { app, identity, accounts, config } = await accountWorld(cleanup, 'agent_api');
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'agent_api', {
+      runtime: { tenantId: newEntityId() }
+    });
     const built = { app };
     await identity.createUser({
       email: 'viewer@example.com',

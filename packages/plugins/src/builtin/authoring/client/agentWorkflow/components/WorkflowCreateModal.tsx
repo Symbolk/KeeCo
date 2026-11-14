@@ -1,5 +1,14 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { App, Button, Drawer, Form, Input, Select, Tooltip, FormSection } from '@keeco/components/basic';
+import {
+  App,
+  Button,
+  Drawer,
+  Form,
+  Input,
+  Select,
+  Tooltip,
+  FormSection
+} from '@keeco/components/basic';
 import {
   AssetFallbackLocaleField,
   AssetTranslationField
@@ -120,11 +129,7 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
         <Button type="link" disabled={createWorkflow.isPending} onClick={close}>
           {interfaceCopy('取消')}
         </Button>
-        <Button
-          type="primary"
-          loading={createWorkflow.isPending}
-          onClick={() => form.submit()}
-        >
+        <Button type="primary" loading={createWorkflow.isPending} onClick={() => form.submit()}>
           {interfaceCopy('创建并编辑')}
         </Button>
       </div>

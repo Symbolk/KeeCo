@@ -1,11 +1,10 @@
+import { pluginPackageTags } from './standard-plugin-catalog-entry.js';
 import { documentAssetLocalization } from '@keeco/contracts';
 import type { StandardRevision } from '@keeco/plugin-platform';
 import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-commands';
 import { projectPluginDisplay } from './plugin-display.js';
 import { sha256Hex } from './plugin-http.js';
 import { sessionCommandSupply } from './session-command-plugins.js';
-
-const sourceNamespace = 'agent-plugins';
 
 /** The same immutable release identity serves the current catalog head and an
  * exact historical package detail. A newer import never rewrites these bytes. */
@@ -20,6 +19,9 @@ export function standardPluginDisplay(revision: StandardRevision): {
     return revision.packageKey === supply.packageKey && revision.digest === supply.digest;
   });
   const manifest = revision.originalManifest;
+  const tags = pluginPackageTags(manifest);
+  const bundle = revision.components.some((component) => component.kind === 'bundle-host');
+  const sourceNamespace = bundle ? 'bundle' : 'agent-plugins';
   const name = typeof manifest['name'] === 'string' ? manifest['name'] : revision.packageKey;
   const summary = typeof manifest['description'] === 'string' ? manifest['description'] : '';
   const releaseId = `standard:${revision.packageId}`;
@@ -34,11 +36,13 @@ export function standardPluginDisplay(revision: StandardRevision): {
       name,
       summary,
       ...documentAssetLocalization(manifest),
-      publisher: command ? 'KeeCo' : 'Agent Plugins package',
+      publisher: command ? 'KeeCo' : bundle ? 'Bundle package' : 'Agent Plugins package',
       publisherOrigin: command ? 'first-party' : 'third-party',
       sceneTags: command
         ? ['指令', 'Cordis']
-        : [...new Set(revision.components.map((component) => component.kind))],
+        : tags.length
+          ? tags
+          : [...new Set(revision.components.map((component) => component.kind))],
       contracts: [...new Set(revision.components.map((component) => component.kind))]
     },
     standardPackage: { packageId: revision.packageId, digest: revision.digest }

@@ -54,16 +54,15 @@ export {
   configurationRevision,
   defaultDeploymentPolicy,
   digestAsset,
-  legacyCompositionToLayer,
+  composeProfileLayers,
   loadBundleLayer,
+  loadPackageProfileLayers,
   parsePatchDocument,
   validateLayerPatches,
   type CompiledProfile,
   type ConfigurationRevisionRecord,
   type DeploymentPatchPolicy,
-  type DshPackageMetadata,
-  type LegacyCompositionEntry,
-  type LegacyCompositionPatch,
+  type BundlePackageManifest,
   type ModuleResolutionProbe,
   type ProfileDiagnostic,
   type ProfileIdentity,
@@ -188,3 +187,6 @@ export { sanitizeSnapshot } from './diagnostics.js';
 // Re-exported here because @keeco/harness is the package both the profile
 // compiler and the plugin-platform port already depend on.
 export type { EntryOptions } from '@keeco/cordis-plugin-loader';
+export * from './package-fetch.js';
+export * from './package-supply.js';
+export * from './package-runtime.js';

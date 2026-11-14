@@ -22,7 +22,7 @@ import {
   createRunPrincipalReader
 } from '@keeco/execution-plane';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { hostPluginBinding, hostPluginScope, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 
@@ -77,6 +77,7 @@ it.each([false, true])(
       };
       const capability = 'notifications.read';
       const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host, 'notifications');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -87,6 +88,7 @@ it.each([false, true])(
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          ...(capability !== 'agent.result' ? { component } : {}),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -173,19 +175,9 @@ it.each([false, true])(
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
-      const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      const catalog = await apps.applications.browse(actor);
-      const row = catalog.find((row) => row.app.key === 'keeco.notifications')!;
-      const scope = applicationPermissionScope(
-        apps.applications,
-        'keeco.notifications',
-        '本机通知'
-      );
-      await expect.poll(async () => !!(await scope.current(owner.ownerId, capability))).toBe(true);
-      const ready = (await apps.applications.admitted(actor, 'keeco.notifications'))!;
-      const installed = { installation: ready.installation };
-      const policyKey = `application:${row.app.id}`;
+      const scope = hostPluginScope(host, 'notifications', '本机通知');
+      const setNotificationsEnabled = (enabled: boolean) =>
+        setHostPluginEnabled(host, component.installationId, enabled);
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -194,7 +186,7 @@ it.each([false, true])(
         db,
         store,
         (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'notifications' }
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'notifications' }
       );
       declarations.bindInstallationPredicates(scope.predicates);
       const args = {};
@@ -214,7 +206,7 @@ it.each([false, true])(
         db,
         store,
         (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'notifications' }
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'notifications' }
       );
       await expect(unguarded.declare(reference, run, definition, args, offer)).rejects.toThrow(
         'application_installation_guard_unavailable'
@@ -252,21 +244,16 @@ it.each([false, true])(
           'SELECT run_id,call_id,executor_key,basis FROM capability_authorization_records WHERE run_id=?',
           [runId]
         );
-      expect((await basis()).rows).toEqual([
-        {
-          run_id: runId,
-          call_id: 'agenda-bridge',
-          executor_key: 'builtin:assistant',
-          basis: 'task-full-access'
-        }
-      ]);
+      // Installed plugin authority does not mint a duplicate task-level grant.
+      expect(offer.providerEnabled).toBe(true);
+      expect((await basis()).rows).toEqual([]);
       await permissions.recordDelegation(run, offer, 'agenda-bridge', args);
       await permissions.recordDelegation(run, offer, 'undeclared', args);
       await permissions.recordDelegation(run, offer, 'agenda-bridge', {
         ...args,
         cursor: newEntityId()
       });
-      expect((await basis()).rows).toHaveLength(1);
+      expect((await basis()).rows).toEqual([]);
       const display = applicationDeclarationOf(bridgeReference);
       expect(display).toMatchObject({ capability, destination: '本机通知' });
       const saved = await declarations.declare(reference, run, definition, args, offer);
@@ -395,10 +382,10 @@ it.each([false, true])(
       // The original Run, dispatch, declaration and SQLite authorization remain real.
       for (const field of ['kind', 'principal', 'context', 'guard'] as const) {
         const changing = await invocation.invocation(run, capability, args, native);
-        const notificationHost = apps.applications;
-        const admitted = notificationHost.admitted.bind(notificationHost);
+        const notificationStore = host.pluginPlatform!.store;
+        const admitted = notificationStore.resolveUserComponent.bind(notificationStore);
         const intercepted = vi
-          .spyOn(notificationHost, 'admitted')
+          .spyOn(notificationStore, 'resolveUserComponent')
           .mockImplementationOnce(async (...args) => {
             const result = await admitted(...args);
             if (field === 'kind') Object.assign(changing.invocation, { kind: 'human' });
@@ -418,28 +405,14 @@ it.each([false, true])(
               `changed notification ${field} must not release data`
             )
             .rejects.toThrow();
+          expect(intercepted).toHaveBeenCalled();
         } finally {
           intercepted.mockRestore();
         }
       }
-      const setting = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
-        (entry) => entry.id === capability
-      )!;
-      await permissions.setMode(
-        owner.userId,
-        {
-          capability,
-          revision: setting.settingsRevision,
-          definitionDigest: setting.definitionDigest
-        },
-        'deny',
-        policyKey
+      const capturedNotifications = host.runtime.context.notifications.forInvocation(
+        access.invocation
       );
-      await expect(
-        host.runtime.context.notifications
-          .forInvocation(access.invocation)
-          .list(owner.tenantId, owner.userId)
-      ).rejects.toThrow();
       // Real isolated store fixture; production exposes no public creation endpoint.
       const seed = new NotificationService(await SqliteNotificationStore.open(db));
       const event = await seed.create({
@@ -536,10 +509,10 @@ it.each([false, true])(
         { id: boundaryEvent.id },
         changingMark
       );
-      const notificationHost = apps.applications;
-      const readyBeforeWrite = notificationHost.admitted.bind(notificationHost);
+      const notificationStore = host.pluginPlatform!.store;
+      const readyBeforeWrite = notificationStore.resolveUserComponent.bind(notificationStore);
       const beforeWrite = vi
-        .spyOn(notificationHost, 'admitted')
+        .spyOn(notificationStore, 'resolveUserComponent')
         .mockImplementationOnce(async (...args) => {
           const result = await readyBeforeWrite(...args);
           Object.assign(changingAccess.invocation, { kind: 'human' });
@@ -551,6 +524,7 @@ it.each([false, true])(
             .forInvocation(changingAccess.invocation)
             .markRead(owner.tenantId, owner.userId, boundaryEvent.id)
         ).rejects.toThrow();
+        expect(beforeWrite).toHaveBeenCalled();
         expect(
           (await db.query('SELECT read_at FROM app_notifications WHERE id=?', [boundaryEvent.id]))
             .rows[0]!.read_at
@@ -626,19 +600,7 @@ it.each([false, true])(
             )
           ).toMatchObject({ outcome: 'bumped' });
         } else {
-          const current = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
-            (entry) => entry.id === markCapability
-          )!;
-          await permissions.setMode(
-            owner.userId,
-            {
-              capability: markCapability,
-              revision: current.settingsRevision,
-              definitionDigest: current.definitionDigest
-            },
-            'deny',
-            policyKey
-          );
+          await setNotificationsEnabled(false);
         }
         resume();
         expect(await pending).toHaveProperty('error');
@@ -650,10 +612,9 @@ it.each([false, true])(
         resume();
         intercepted.mockRestore();
       }
-      await apps.applications.controlInstallation(actor, installed.installation.id, {
-        action: 'disable',
-        expectedRevision: installed.installation.controlRevision
-      });
+      await setNotificationsEnabled(false);
+      expect(host.runtime.context.notifications).toBeUndefined();
+      await expect(capturedNotifications.list(owner.tenantId, owner.userId)).rejects.toThrow();
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false
       );
@@ -667,5 +628,5 @@ it.each([false, true])(
       await rm(root, { recursive: true, force: true });
     }
   },
-  30000
+  60_000
 );

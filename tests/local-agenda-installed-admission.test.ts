@@ -1,3 +1,4 @@
+import { hostPluginAuthority, hostPluginBinding } from './helpers/host-plugin.js';
 // Original local AppStore host and SQLite; source/identity callbacks exercise
 // the root authorization contract, not a real platform or model invocation.
 import { randomBytes } from 'node:crypto';
@@ -77,7 +78,7 @@ it('admits only an explicitly bound installed sync and retains policy, invocatio
     const options: Parameters<typeof localAgendaAuthority>[0] = {
       database: db,
       store,
-      appStore: host.runtime.context.appStore,
+      plugin: () => hostPluginAuthority(host, 'agenda'),
       owner: () => host.owners.current(),
       authorization: {
         authorize: async (request) => {
@@ -134,7 +135,7 @@ it('admits only an explicitly bound installed sync and retains policy, invocatio
                 initiator: principal,
                 scope: principal.scope
               },
-              context: {},
+              context: { pluginComponent: await hostPluginBinding(host, 'agenda') },
               withCommitGuard: async (task) => {
                 agentChecks++;
                 return task();

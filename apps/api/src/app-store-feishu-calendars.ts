@@ -1,21 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { AppStoreError, type AppStoreInstallations, type AppStoreCatalog } from '@keeco/app-store';
 import type { Principal } from '@keeco/contracts';
-import { ConnectionInvokeError, type ConnectionInvocationService } from '@keeco/connections';
+import { type ConnectionInvocationService } from '@keeco/connections';
 import type { AppStoreFeishuHost } from '@keeco/plugins/composition';
 import type { LocalAppStoreCredentialAuthority } from './app-store-credential-authority.js';
-import type { installedFeishuPlatform } from './app-store-feishu-platform.js';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { z, ZodError } from 'zod';
-import {
-  appStoreIdParamsSchema,
-  appStoreEmptyInputSchema,
-  appStoreFeishuCalendarsSchema,
-  appStoreFeishuAuthorizationSchema,
-  appStoreFeishuAuthorizationQuerySchema,
-  operationScopes,
-  systemCalendarEvent
-} from '@keeco/contracts';
+import { appStoreFeishuAuthorizationSchema, operationScopes } from '@keeco/contracts';
 
 /** Provider reads retain the existing install, credential, domain and egress
  * authorities. The selected calendar is checked at every real network boundary. */
@@ -181,125 +170,4 @@ export function installedFeishuCalendarAuthorization(
       expiresAt: metadata.expiresAt
     });
   };
-}
-
-export function registerInstalledFeishuCalendarRoutes(
-  app: FastifyInstance,
-  options: {
-    principalOf(request: FastifyRequest): Principal | null;
-    read: ReturnType<typeof installedFeishuCalendarReads>;
-    authorization?: ReturnType<typeof installedFeishuCalendarAuthorization>;
-    platform?: ReturnType<typeof installedFeishuPlatform>;
-  }
-) {
-  for (const [suffix, handler] of [
-    ['feishu-authorization', options.authorization],
-    ['feishu-platform', options.platform]
-  ] as const)
-    app.get(`/api/v1/app-store/installations/:id/${suffix}`, async (request, reply) => {
-      try {
-        const principal = options.principalOf(request);
-        if (!principal || principal.kind !== 'local-owner')
-          return reply.code(401).send({ error: { code: 'app_store_unauthenticated' } });
-        const query =
-          suffix === 'feishu-authorization'
-            ? appStoreFeishuAuthorizationQuerySchema.parse(request.query)
-            : appStoreEmptyInputSchema.parse(request.query);
-        const { id } = appStoreIdParamsSchema.parse(request.params);
-        if (!handler)
-          return reply.code(503).send({ error: { code: 'app_store_host_unavailable' } });
-        return suffix === 'feishu-authorization'
-          ? await options.authorization!(
-              principal,
-              id,
-              'operation' in query ? query.operation : undefined
-            )
-          : await options.platform!(principal, id);
-      } catch (error) {
-        const code =
-          error instanceof ZodError
-            ? 'app_store_invalid'
-            : error instanceof AppStoreError
-              ? error.code
-              : 'app_store_host_unavailable';
-        return reply
-          .code(
-            code === 'app_store_invalid'
-              ? 400
-              : code === 'app_store_forbidden'
-                ? 403
-                : code === 'app_store_not_found'
-                  ? 404
-                  : 503
-          )
-          .send({ error: { code } });
-      }
-    });
-  const requestSchema = z.discriminatedUnion('operation', [
-    z.strictObject({ operation: z.literal('list-calendars') }),
-    z
-      .strictObject({
-        operation: z.literal('read-events'),
-        calendarId: z.string().min(1).max(1024),
-        from: z.iso.datetime(),
-        to: z.iso.datetime()
-      })
-      .refine(
-        (value) =>
-          Date.parse(value.to) > Date.parse(value.from) &&
-          Date.parse(value.to) - Date.parse(value.from) <= 31 * 86400000
-      )
-  ]);
-  app.post('/api/v1/app-store/installations/:id/feishu-calendars', async (request, reply) => {
-    let validated = false;
-    try {
-      const principal = options.principalOf(request);
-      if (!principal || principal.kind !== 'local-owner')
-        throw new AppStoreError('app_store_unauthenticated');
-      appStoreEmptyInputSchema.parse(request.query);
-      const { id } = appStoreIdParamsSchema.parse(request.params);
-      const input = requestSchema.parse(request.body);
-      validated = true;
-      const result = await options.read({ principal, installationId: id, request: input });
-      return input.operation === 'list-calendars'
-        ? appStoreFeishuCalendarsSchema.parse(result)
-        : z.strictObject({ events: z.array(systemCalendarEvent).max(5000) }).parse(result);
-    } catch (error) {
-      const forbidden =
-        (error instanceof ConnectionInvokeError &&
-          [
-            'authorization_refused',
-            'connection_forbidden',
-            'connection_reauth',
-            'connection_scope',
-            'connection_expired'
-          ].includes(error.code)) ||
-        (error instanceof Error &&
-          'applicationCapability' in error &&
-          error.applicationCapability === 'agenda.events.read' &&
-          'statusCode' in error &&
-          error.statusCode === 403);
-      const code =
-        error instanceof ZodError && !validated
-          ? 'app_store_invalid'
-          : error instanceof AppStoreError
-            ? error.code
-            : forbidden
-              ? 'app_store_forbidden'
-              : 'app_store_host_unavailable';
-      const status =
-        code === 'app_store_invalid'
-          ? 400
-          : code === 'app_store_unauthenticated'
-            ? 401
-            : code === 'app_store_forbidden' || code === 'app_store_admission_denied'
-              ? 403
-              : code === 'app_store_not_found'
-                ? 404
-                : code.endsWith('unavailable')
-                  ? 503
-                  : 409;
-      return reply.code(status).send({ error: { code } });
-    }
-  });
 }

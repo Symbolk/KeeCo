@@ -92,7 +92,7 @@ it('publishes through the actual local host authenticated Skill publication rout
     expect(composed.json().version.manifest.schemaVersion).toBe(2);
     const planned = await host.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/plans',
+      url: '/api/v1/plugin-resources/plans',
       headers: authorized,
       payload: {
         itemId: receipt.item.id,
@@ -105,7 +105,7 @@ it('publishes through the actual local host authenticated Skill publication rout
     expect(planned.statusCode, planned.body).toBe(200);
     const committed = await host.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/plans/${planned.json().id}/commit`,
+      url: `/api/v1/plugin-resources/plans/${planned.json().id}/commit`,
       headers: authorized,
       payload: { idempotencyKey: 'composed-install' }
     });
@@ -113,9 +113,9 @@ it('publishes through the actual local host authenticated Skill publication rout
     const installationId = committed.json().installation.id;
     await expect
       .poll(async () => {
-        await host!.runtime.context.appStore.skillHost!.tick();
+        await host!.runtime.context.pluginResources.skillHost!.tick();
         const state = await host!.app.inject({
-          url: `/api/v1/app-store/installations/${installationId}`,
+          url: `/api/v1/plugin-resources/installations/${installationId}`,
           headers: authorized
         });
         const detail = state.json();
@@ -137,24 +137,24 @@ it('publishes through the actual local host authenticated Skill publication rout
       }
     };
     for (const skillId of [skill.id, second.skill.id]) {
-      const pin = await host.runtime.context.appStore.resolveSkillInstallation(
+      const pin = await host.runtime.context.pluginResources.resolveSkillInstallation(
         principal,
         installationId,
         skillId
       );
       expect(pin.skillId).toBe(skillId);
       expect(pin.storeInstallation?.installationId).toBe(installationId);
-      await host.runtime.context.appStore.assertSkillInstallation(principal, pin);
+      await host.runtime.context.pluginResources.assertSkillInstallation(principal, pin);
     }
     await expect(
-      host.runtime.context.appStore.resolveSkillInstallation(principal, installationId)
+      host.runtime.context.pluginResources.resolveSkillInstallation(principal, installationId)
     ).rejects.toThrow();
     for (const [query, available] of [
       ['', false],
       ['?maxSkills=8', true]
     ] as const) {
       const detail = await host.app.inject({
-        url: `/api/v1/app-store/installations/${installationId}${query}`,
+        url: `/api/v1/plugin-resources/installations/${installationId}${query}`,
         headers: authorized
       });
       expect(detail.statusCode, detail.body).toBe(200);
@@ -162,14 +162,14 @@ it('publishes through the actual local host authenticated Skill publication rout
     }
     const legacySelection = await host.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/installations/${installationId}/session-selection`,
+      url: `/api/v1/plugin-resources/installations/${installationId}/session-selection`,
       headers: authorized,
       payload: {}
     });
     expect(legacySelection.statusCode, legacySelection.body).toBe(409);
     const selection = await host.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/installations/${installationId}/session-selection`,
+      url: `/api/v1/plugin-resources/installations/${installationId}/session-selection`,
       headers: authorized,
       payload: { maxSkills: 8 }
     });
@@ -182,11 +182,11 @@ it('publishes through the actual local host authenticated Skill publication rout
     host = await startPersonalLocal(config, options);
     await expect
       .poll(async () => {
-        await host!.runtime.context.appStore.skillHost!.tick();
+        await host!.runtime.context.pluginResources.skillHost!.tick();
         return (
           await host!.app.inject({
             method: 'POST',
-            url: `/api/v1/app-store/installations/${installationId}/session-selection`,
+            url: `/api/v1/plugin-resources/installations/${installationId}/session-selection`,
             headers: authorized,
             payload: { maxSkills: 8 }
           })
@@ -195,13 +195,13 @@ it('publishes through the actual local host authenticated Skill publication rout
       .toBe(200);
     const recovered = await host.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/installations/${installationId}/session-selection`,
+      url: `/api/v1/plugin-resources/installations/${installationId}/session-selection`,
       headers: authorized,
       payload: { maxSkills: 8 }
     });
     expect(recovered.statusCode, recovered.body).toBe(200);
     const recoveredDetail = await host.app.inject({
-      url: `/api/v1/app-store/installations/${installationId}?maxSkills=8`,
+      url: `/api/v1/plugin-resources/installations/${installationId}?maxSkills=8`,
       headers: authorized
     });
     expect(recoveredDetail.statusCode, recoveredDetail.body).toBe(200);

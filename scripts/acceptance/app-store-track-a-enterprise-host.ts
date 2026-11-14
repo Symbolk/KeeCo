@@ -139,7 +139,7 @@ async function main() {
       );
       assert.equal(role.rowCount, 1, 'Expected real seeded role');
     }
-    const path = '/api/v1/app-store/management/items';
+    const path = '/api/v1/plugin-resources/management/items';
     const headers = { cookie, origin: 'http://localhost' };
     stage = 'real-management-permission-checks';
     status('anonymous-denied', await world.app.inject({ url: path }), 401);
@@ -225,7 +225,7 @@ async function main() {
       const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
       if (
         request.method === 'GET' &&
-        pathname.startsWith('/api/v1/app-store/') &&
+        pathname.startsWith('/api/v1/plugin-resources/') &&
         Array.isArray(faults) &&
         faults.includes(pathname)
       ) {

@@ -1,3 +1,4 @@
+import { PluginUnavailableError } from './plugin-errors.js';
 import { downloadPublisherPath, type DownloadPublisher } from '@keeco/contracts/download-publisher';
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
 import { isServicePath } from './ui.js';
@@ -201,6 +202,10 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     return payload;
   });
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof PluginUnavailableError)
+      return reply.code(error.statusCode).send({
+        error: { code: error.code, message: error.pluginPublicMessage, requestId: request.id }
+      });
     // The owner authority rejects suspended backing identities both during
     // cookie resolution and bootstrap. Preserve that denial without replacing
     // the owner or suggesting that a fresh access session would authorize it.

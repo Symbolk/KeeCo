@@ -45,6 +45,6 @@ it('keeps available updates on the direct capability link', () => {
       <WorkspaceCapabilityMenu active updateCount={2} />
     </MemoryRouter>
   );
-  expect(screen.getByTitle('2 个应用可更新').textContent).toContain('2');
+  expect(screen.getByTitle('2 个插件可更新').textContent).toContain('2');
   expect(screen.queryByRole('button', { name: '更新' })).toBeNull();
 });

@@ -71,7 +71,7 @@ it('checks exact current management references and holds asynchronous enterprise
     const creator = await member('external-creator@example.test'),
       administrator = await member('external-admin@example.test');
     const query = `?enterpriseId=${tenantId}`,
-      url = '/api/v1/app-store/external-publications' + query,
+      url = '/api/v1/plugin-resources/external-publications' + query,
       input = externalPackage();
     const missing = await world.app.inject({
       method: 'POST',
@@ -104,7 +104,7 @@ it('checks exact current management references and holds asynchronous enterprise
       payload: input
     });
     expect(post.statusCode, post.body).toBe(202);
-    const service = world.runtime.context.appStore.externalPublication!,
+    const service = world.runtime.context.pluginResources.externalPublication!,
       proof = (await service.store.authorization(post.json().id)) as {
         authentication: { kind: 'account-session'; accountId: string; sessionId: string };
         managementReference: string;
@@ -138,14 +138,14 @@ it('checks exact current management references and holds asynchronous enterprise
     );
     const departed = await world.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/external-publications/${post.json().id}/retry${query}`,
+      url: `/api/v1/plugin-resources/external-publications/${post.json().id}/retry${query}`,
       headers: creator.headers,
       payload: {}
     });
     expect(departed.statusCode).toBe(403);
     const retry = await world.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/external-publications/${post.json().id}/retry${query}`,
+      url: `/api/v1/plugin-resources/external-publications/${post.json().id}/retry${query}`,
       headers: administrator.headers,
       payload: {}
     });
@@ -161,7 +161,7 @@ it('checks exact current management references and holds asynchronous enterprise
     );
     const exportPersonal = await world.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/external-publications',
+      url: '/api/v1/plugin-resources/external-publications',
       headers: { cookie: administrator.cookie, origin: 'http://localhost' },
       payload: { ...input, sourceId: done.sourceId, idempotencyKey: 'export' }
     });

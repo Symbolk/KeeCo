@@ -1,0 +1,85 @@
+import { expect, it } from 'vitest';
+import Fastify from 'fastify';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import { InMemoryPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
+import { toBundlePackageSupply } from '@keeco/imports';
+import { PluginClientAssets } from '../apps/api/src/plugin-client-assets.js';
+
+it('serves only approved, active, digest-verified Client bytes and closes reads on disable or trust withdrawal', async () => {
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const store = new InMemoryPluginPlatformStore();
+  const actor = { tenantId: 'owner', subjectId: 'reviewer', subjectKind: 'user' as const };
+  let approved = false;
+  let authenticated = true;
+  const client: PluginClientAssets = new PluginClientAssets({
+    service: () => service,
+    artifacts,
+    approved: async () => approved
+  });
+  const service: StandardPluginService = new StandardPluginService(store, {
+    artifacts,
+    authority: { authorize: async () => authenticated },
+    owners: { 'client-module': client }
+  });
+  const app = Fastify();
+  client.register(app, () => (authenticated ? actor : null));
+  try {
+    const supply = toBundlePackageSupply([
+      {
+        path: 'package.json',
+        content: Buffer.from(
+          JSON.stringify({
+            name: '@test/client',
+            version: '1.0.0',
+            exports: { './client': './client.js' },
+            keeco: {
+              runtime: {
+                schemaVersion: 1,
+                bundle: { patch: 'cordis.patch.yml' },
+                client: { platform: 'web' }
+              }
+            }
+          })
+        )
+      },
+      { path: 'cordis.patch.yml', content: Buffer.from('[]') },
+      {
+        path: 'client.js',
+        content: Buffer.from(
+          'window.__ModuleLoader__.load({id:"@test/client",factory(){return {apply(){}}}})'
+        )
+      }
+    ]);
+    const revision = await service.importPackage(actor, supply, 'upload');
+    let installation = await service.install(actor, {
+      packageId: revision.packageId,
+      idempotencyKey: 'install'
+    });
+    installation = await service.enable(actor, installation.id, installation.controlVersion);
+    expect(installation.observedState).toBe('failed');
+    expect(await client.snapshot(actor)).toEqual([]);
+    installation = await service.disable(actor, installation.id, installation.controlVersion);
+    approved = true;
+    installation = await service.enable(actor, installation.id, installation.controlVersion);
+    // Host is independently unavailable; that does not hide a verified browser contribution.
+    expect(installation.observedState).toBe('partially_active');
+    const [module] = await client.snapshot(actor);
+    expect(module?.moduleId).toBe('@test/client');
+    const url = module!.assets.find((asset) => asset.path === 'client.js')!.url;
+    const served = await app.inject({ url });
+    expect(served.statusCode).toBe(200);
+    expect(served.headers['content-type']).toContain('text/javascript');
+    expect(served.body).toContain('__ModuleLoader__');
+    authenticated = false;
+    expect((await app.inject({ url })).statusCode).toBe(401);
+    authenticated = true;
+    approved = false;
+    expect((await app.inject({ url })).statusCode).toBe(404);
+    approved = true;
+    await service.disable(actor, installation.id, installation.controlVersion);
+    expect(await client.snapshot(actor)).toEqual([]);
+    expect((await app.inject({ url })).statusCode).toBe(404);
+  } finally {
+    await app.close();
+  }
+});

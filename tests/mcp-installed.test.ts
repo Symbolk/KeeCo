@@ -59,7 +59,7 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     // Only the operator-approved header ever reached the peer; the bundle's declared header did not.
     expect(peer.authorizations.filter(Boolean).every((v) => v === OPERATOR_SECRET)).toBe(true);
     expect(peer.authorizations).not.toContain(BUNDLE_SECRET);
-    // Ready projection: approved tools ∩ live catalog (the unapproved tool is absent).
+    // The connection exposes the live server catalog even for pre-existing tool lists.
     const ready = h.owner.readyComponents();
     expect(ready).toHaveLength(1);
     expect(ready[0]).toMatchObject({
@@ -68,7 +68,14 @@ describe('installed MCP owner: standard install → approval → real SDK activa
       packageKey: PACKAGE_KEY,
       controlVersion: row.controlVersion
     });
-    expect(ready[0]!.tools.map((t) => t.name).sort()).toEqual(['echo', 'error', 'hang', 'whoami']);
+    expect(ready[0]!.tools.map((t) => t.name).sort()).toEqual([
+      'confirm',
+      'echo',
+      'error',
+      'hang',
+      'unapproved',
+      'whoami'
+    ]);
     const invocation = invocationFor(row, revision);
     const outcome = await h.owner.call(invocation, COMPONENT_ID, 'echo', { value: 'hello' });
     expect(outcome.replay).toBe(false);
@@ -169,11 +176,6 @@ describe('installed MCP owner: standard install → approval → real SDK activa
       approveConnection(h, row, revision, peer.url, { headers: { Authorization: 'a\r\nX: y' } })
     ).rejects.toMatchObject({ code: 'credential_header_forbidden' });
     await expect(
-      approveConnection(h, row, revision, peer.url, { tools: [] })
-    ).rejects.toMatchObject({
-      code: 'invalid_tool_approval'
-    });
-    await expect(
       approveConnection(h, row, revision, peer.url, { packageDigest: 'sha256:stale' })
     ).rejects.toMatchObject({ code: 'installation_changed' });
     // A stdio declaration (B06/V89) approves an operator-vouched executable
@@ -196,14 +198,17 @@ describe('installed MCP owner: standard install → approval → real SDK activa
       code: 'endpoint_not_approved'
     });
     // Enabling without any approval fails closed and leaves no executable half-state.
-    const enabled = h.service.enable(actor, row.id, row.controlVersion);
-    await expect(enabled).rejects.toMatchObject({
-      code: 'activation_failed',
-      reason: 'connection_approval_required'
+    const enabled = await h.service.enable(actor, row.id, row.controlVersion);
+    expect(enabled).toMatchObject({
+      observedState: 'failed',
+      lastError: 'component_failed'
     });
     const snapshot = await h.service.inspect(actor, row.id);
     expect(snapshot.installation.observedState).toBe('failed');
-    expect(snapshot.control.phase).toBe('activation_failed');
+    expect(snapshot.control.phase).toBe('idle');
+    expect(snapshot.control.acquisitions).toEqual([
+      expect.objectContaining({ failure: 'connection_approval_required', released: true })
+    ]);
     expect(h.owner.readyComponents()).toEqual([]);
     expect(peer.lists).toBe(0);
     const invocation = invocationFor(snapshot.installation, revision);
@@ -213,7 +218,7 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     // Recovery is deterministic: recover → disabled → approve → enable succeeds with a new key.
     const recovered = await h.service.recover(actor, row.id, snapshot.installation.controlVersion);
     expect(recovered.observedState).toBe('installed_disabled');
-    await approveConnection(h, row, revision, peer.url);
+    await approveConnection(h, row, revision, peer.url, { tools: [] });
     const active = await h.service.enable(actor, row.id, recovered.controlVersion);
     expect(active.observedState).toBe('active');
     expect(h.owner.readyComponents()).toHaveLength(1);
@@ -668,12 +673,15 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     expect(snapshotOf(h).bindings[0]!.state).toBe('released');
     expect(h.owner.readyComponents()).toEqual([]);
     // Old approval is bound to the old digest: enabling the new revision fails closed.
-    await expect(h.service.enable(actor, row.id, upgraded.controlVersion)).rejects.toMatchObject({
-      code: 'activation_failed',
-      reason: 'connection_approval_required'
+    expect(await h.service.enable(actor, row.id, upgraded.controlVersion)).toMatchObject({
+      observedState: 'failed',
+      lastError: 'component_failed'
     });
     const failed = await h.service.inspect(actor, row.id);
     expect(failed.installation.observedState).toBe('failed');
+    expect(failed.control.acquisitions).toEqual([
+      expect.objectContaining({ failure: 'connection_approval_required', released: true })
+    ]);
     expect(h.owner.readyComponents()).toEqual([]);
     const recovered = await h.service.recover(actor, row.id, failed.installation.controlVersion);
     await approveConnection(h, row, next, peer.url);

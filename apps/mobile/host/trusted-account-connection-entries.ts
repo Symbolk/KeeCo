@@ -158,6 +158,7 @@ export interface TrustedAccountConnectionServices {
   readonly links: SqliteAccountConnections;
   readonly credentials: SqliteDeviceTrustStore;
   readonly flow: DeviceAuthorizationFlow;
+  createFlow(signal?: AbortSignal): DeviceAuthorizationFlow;
 }
 
 export interface TrustedAccountConnectionOptions {
@@ -204,15 +205,25 @@ export async function openTrustedAccountConnections(
     ...(options.now !== undefined ? { now: options.now } : {})
   });
   const links = new SqliteAccountConnections(database, sealer);
-  const flow = createDeviceAuthorizationFlow({
+  const createFlow = (signal?: AbortSignal) =>
+    createDeviceAuthorizationFlow({
+      ...(signal ? { signal } : {}),
+      links,
+      credentials,
+      newDeviceKey: options.newDeviceKey,
+      deviceName: options.deviceName,
+      userAgent: options.userAgent,
+      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {})
+    });
+  let flow: DeviceAuthorizationFlow | undefined;
+  return {
     links,
     credentials,
-    newDeviceKey: options.newDeviceKey,
-    deviceName: options.deviceName,
-    userAgent: options.userAgent,
-    ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {})
-  });
-  return { links, credentials, flow };
+    get flow() {
+      return (flow ??= createFlow());
+    },
+    createFlow
+  };
 }
 
 // -- payload validation (finite, exact — garbage refuses, never coerces) ----
@@ -292,7 +303,7 @@ function connectionRefusalFrom(
  */
 export function buildTrustedAccountConnectionEntries(
   database: MobileSqliteDriver,
-  requireServices: () => TrustedAccountConnectionServices,
+  requireServices: () => Pick<TrustedAccountConnectionServices, 'links' | 'credentials' | 'flow'>,
   resolveCurrent: () => Promise<TrustedLocalOwnerView | null>
 ): Map<string, TrustedEntryHandler> {
   /** The live local owner id, or the typed 401 refusal envelope. */

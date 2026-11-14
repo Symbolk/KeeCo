@@ -9,6 +9,7 @@ import { configSchema } from '@keeco/config';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { SessionTitleGeneration } from '@keeco/execution-plane';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -240,36 +241,9 @@ async function fixture(reply: () => Promise<string>) {
         [boot.owner.tenantId, JSON.stringify(policy)]
       );
     },
-    // Original application-permission mode API (task8 §4): the same route the
-    // settings UI uses, over the live saved policy.
-    setSessionsMode: async (capability: string, mode: string) => {
-      const rows = (
-        await host.app.inject({
-          method: 'GET',
-          url: '/api/v1/app-store/items?category=builtin-app',
-          headers
-        })
-      ).json();
-      const sessions = rows.find((r: { item: { name: string } }) => r.item.name === '会话与消息');
-      const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
-      const capabilities = (
-        (await host.app.inject({ method: 'GET', url: permissionPath, headers })).json() as {
-          capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];
-        }
-      ).capabilities;
-      const row = capabilities.find((c) => c.id === capability)!;
-      const result = await host.app.inject({
-        method: 'POST',
-        url: `${permissionPath}/mode`,
-        headers,
-        payload: {
-          capability,
-          mode,
-          revision: row.settingsRevision,
-          definitionDigest: row.definitionDigest
-        }
-      });
-      expect(result.statusCode, result.body).toBe(200);
+    disableSessions: async () => {
+      const sessions = await hostPluginBinding(host, 'sessions');
+      await setHostPluginEnabled(host, sessions.installationId, false);
     },
     // Trusted test-side observation under the ORIGINAL owner scope (root
     // 2026-11-01): /api/v1/me is the local-owner view with no root tenantId
@@ -397,27 +371,6 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
 
   // ---- Task8 §4 final boundary over the real wire -------------------------------
 
-  it('never calls the model and keeps the default title while sessions.read is denied', async () => {
-    const h = await fixture(async () => '季度复盘计划');
-    await h.setSessionsMode('sessions.read', 'deny');
-    const id = await h.send();
-    // The route enforces the denial itself: reading the session over HTTP is
-    // the product 403, and settlement is observed through the test-only
-    // trusted store under the original owner scope — never a read bypass.
-    const denied = await h.host().app.inject({
-      method: 'GET',
-      url: `/api/v1/sessions/${id}`,
-      headers: h.headers
-    });
-    expect(denied.statusCode).toBe(403);
-    // The denied submission can have no associated Run. Observe the actual title
-    // job, including its refusal, rather than waiting for a Run to be created.
-    await expect.poll(() => h.awaitTitleJob(id)).toBeGreaterThan(0);
-    expect(h.titleCalls).toHaveLength(0);
-    expect((await h.trustedRead(id))!.title).toBe('新的会话');
-    expect(await h.renamedEvents(id)).toEqual([]);
-  }, 25_000);
-
   it('publishes an authorized automatic title observed through the settled job', async () => {
     let finish!: (title: string) => void;
     const gate = new Promise<string>((done) => {
@@ -438,7 +391,7 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     expect(h.titleCalls).toHaveLength(1);
   }, 25_000);
 
-  it('refuses the automatic title when sessions.manage is revoked while the model answers', async () => {
+  it('refuses the automatic title when the sessions plugin is disabled while the model answers', async () => {
     let finish!: (title: string) => void;
     const gate = new Promise<string>((done) => {
       finish = done;
@@ -446,25 +399,7 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     const h = await fixture(() => gate);
     const id = await h.send();
     await expect.poll(() => h.titleCalls.length).toBe(1);
-    await h.setSessionsMode('sessions.manage', 'deny');
-    finish('模型标题');
-    // The ACTUAL job settles only after its publication attempt, so the
-    // refusal below is settled — the publication cannot still complete later.
-    await h.awaitTitleJob(id);
-    expect((await h.trustedRead(id))!.title).toBe('新的会话');
-    expect(await h.renamedEvents(id)).toEqual([]);
-    expect(h.titleCalls).toHaveLength(1);
-  }, 25_000);
-
-  it('refuses the automatic title when sessions.read is revoked while the model answers', async () => {
-    let finish!: (title: string) => void;
-    const gate = new Promise<string>((done) => {
-      finish = done;
-    });
-    const h = await fixture(() => gate);
-    const id = await h.send();
-    await expect.poll(() => h.titleCalls.length).toBe(1);
-    await h.setSessionsMode('sessions.read', 'deny');
+    await h.disableSessions();
     finish('模型标题');
     await h.awaitTitleJob(id);
     expect((await h.trustedRead(id))!.title).toBe('新的会话');

@@ -23,15 +23,25 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
   let installAllowed = false;
   const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
   const setup = async () =>
-    new StandardPluginService(await SqliteStandardPluginStore.open(db), {
-      artifacts,
-      authority: {
-        authorize: async (_actor, action) => allowed && (action !== 'install' || installAllowed)
+    new StandardPluginService(
+      await SqliteStandardPluginStore.open(db, async (tenantId) => ({
+        kind: 'enterprise',
+        id: tenantId
+      })),
+      {
+        artifacts,
+        authority: {
+          authorize: async (_actor, action) => allowed && (action !== 'install' || installAllowed)
+        }
       }
-    });
+    );
   let service = await setup();
-  registerStandardPluginRoutes(app, { service, resolveActor: () => actor });
-  const url = '/api/v1/standard-plugins/custom-connectors';
+  registerStandardPluginRoutes(app, {
+    service,
+    resolveActor: () => actor,
+    customMcpPrograms: () => ['reports']
+  });
+  const url = '/api/v1/standard-plugins/mcp-registrations';
   const payload = {
     name: '我的工具',
     url: 'https://example.com/mcp',
@@ -60,14 +70,18 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     ).toBe(400);
     // A failed install leaves a recoverable import; retry completes the same package.
     expect((await create()).statusCode).toBe(403);
-    expect((await app.inject({ url })).json().connectors).toEqual([]);
+    expect((await app.inject({ url })).json()).toEqual({stdioPrograms:['reports']});
     installAllowed = true;
     const first = await create();
     expect(first.statusCode, first.body).toBe(200);
-    const connector = first.json().connector;
+    const connector = first.json().plugin;
     expect(connector).toMatchObject({ name: '我的工具', status: 'installed_disabled' });
+    const catalog = await app.inject({ url: '/api/v1/standard-plugins/packages' });
+    expect(catalog.json().packages).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: payload.name })])
+    );
     expect(connector.installationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    expect((await create()).json().connector).toEqual(connector);
+    expect((await create()).json().plugin).toEqual(connector);
     expect((await create({ ...payload, url: 'https://other.example/mcp' })).statusCode).toBe(409);
     const snapshot = await service.inspect(original, connector.installationId);
     expect(snapshot.installation).toMatchObject({
@@ -79,9 +93,48 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       kind: 'mcp-server',
       descriptor: { config: { type: 'streamable-http', url: payload.url } }
     });
-    expect((await app.inject({ url })).json().connectors).toHaveLength(1);
+    expect((await app.inject({ url:'/api/v1/standard-plugins/custom-connectors' })).statusCode).toBe(404);
+    expect((await app.inject({ url })).json().stdioPrograms).toEqual(['reports']);
+    const local = {
+      name: '本机报表',
+      transport: 'stdio',
+      command: 'reports',
+      args: ['--scope', 'read only', ''],
+      idempotencyKey: 'local-1'
+    };
+    for (const command of ['/bin/sh', 'node', 'reports --shell', './unregistered']) {
+      expect(
+        (await app.inject({ method: 'POST', url, payload: { ...local, command } })).statusCode
+      ).toBe(400);
+    }
+    for (const args of ['--run', [123], ['invalid\0argument'], new Array(65).fill('a')]) {
+      expect(
+        (await app.inject({ method: 'POST', url, payload: { ...local, args } })).statusCode
+      ).toBe(400);
+    }
+    const created = await app.inject({ method: 'POST', url, payload: local });
+    expect(created.statusCode, created.body).toBe(200);
+    const installation = created.json().plugin;
+    const localSnapshot = await service.inspect(original, installation.installationId);
+    expect(localSnapshot.installation).toMatchObject({
+      scopeKind: 'user',
+      scopeId: original.subjectId,
+      desiredState: 'disabled'
+    });
+    expect(localSnapshot.revision.components).toMatchObject([
+      {
+        kind: 'mcp-server',
+        descriptor: { config: { type: 'stdio', command: 'reports', args: local.args } }
+      }
+    ]);
+    expect((await app.inject({ method: 'POST', url, payload: local })).json().plugin).toEqual(
+      installation
+    );
+    expect(
+      (await app.inject({ method: 'POST', url, payload: { ...local, args: [] } })).statusCode
+    ).toBe(409);
     actor = { ...original, subjectId: newEntityId() };
-    expect((await app.inject({ url })).json().connectors).toEqual([]);
+    expect((await app.inject({ url })).json()).toEqual({stdioPrograms:['reports']});
     await db.close();
     db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
     service = await setup();

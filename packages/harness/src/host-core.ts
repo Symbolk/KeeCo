@@ -473,7 +473,7 @@ export class HarnessGeneration {
             await this.entryFibers.get(id)?.dispose();
             // The parent Loader may already have removed its row during a
             // previous incomplete drain. The retained Fiber is still ours.
-            if (loader.store[id]) loader.remove(id);
+            if (loader.store[id]) await loader.remove(id);
             this.entryFibers.delete(id);
           });
         }

@@ -8,8 +8,7 @@ import AccountQuotaSummary from '../components/AccountQuotaSummary';
 import ProfileDevicesSection from './ProfileDevicesSection';
 import ProfileDeviceConnections from './ProfileDeviceConnections';
 import ConnectionCardPage from './ConnectionCardPage';
-import ProfileConnectionsPage from './ProfileConnectionsPage';
-import { ProfileUnifiedConnection, useAccountConnection } from './ProfileUnifiedConnection';
+import { useAccountConnection } from './ProfileUnifiedConnection';
 import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
 import {
@@ -85,7 +84,6 @@ type ProfileSection =
   | 'api-keys'
   | 'insights'
   | 'devices'
-  | 'connections'
   | 'downloads';
 
 interface NavItem {
@@ -191,7 +189,6 @@ const sideNavGroups: NavGroup[] = [
 function resolveProfileSection(pathname: string): ProfileSection {
   if (pathname === '/profile/insights') return 'insights';
   // Existing account and device flows can still open connection details without a menu entry.
-  if (pathname === '/profile/connections') return 'connections';
   const routeItem = sideNavItems.find(
     (item) => item.to !== '/profile' && pathname.startsWith(item.to)
   );
@@ -219,20 +216,6 @@ export default function ProfilePage() {
   const localOwner = user?.kind === 'local-owner';
   if (section === 'overview')
     return <ProfilePageLayout currentSection={section} sectionContent={<ConnectionCardPage />} />;
-  // 2026-10-30 身份、设备与连接器的插件设计 §8：设置中的“连接”落在
-  // 通用连接面（提供方目录 + 当前主体可见的连接 + 通用连接对话框）。
-  if (signedIn && section === 'connections')
-    return (
-      <ProfilePageLayout
-        currentSection={section}
-        sectionContent={
-          <>
-            {localOwner && <ProfileUnifiedConnection />}
-            <ProfileConnectionsPage />
-          </>
-        }
-      />
-    );
   if (section === 'downloads')
     return <ProfilePageLayout currentSection={section} sectionContent={<DesktopDownloadsPage />} />;
   if (signedIn && section === 'devices')
@@ -930,8 +913,6 @@ function ProfileAccountPage() {
             <ProfileDevicesSection collapsible />
           </>
         );
-      case 'connections':
-        return <Navigate to="/market/plugins" replace />;
       case 'api-keys':
         return <ProfileAPIKeysSection />;
       default:

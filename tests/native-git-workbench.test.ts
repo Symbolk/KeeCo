@@ -1,4 +1,4 @@
-import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
@@ -282,7 +282,7 @@ it('routes native Git tools through session ownership, task modes and revision c
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'projects', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'projects', [
       'projects.git',
       'projects.files.read',
       'projects.files.write'

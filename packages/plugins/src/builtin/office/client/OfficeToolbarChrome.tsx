@@ -22,7 +22,7 @@ export function OfficeToolbarTabs({
   const id = useId();
   return (
     <section className="office-command-ribbon" aria-label={interfaceCopy(label)}>
-      <div className="office-command-tabs" role="tablist" aria-label={label}>
+      <div className="office-command-tabs tm-option-switch" role="tablist" aria-label={label}>
         {tabs.map((tab, index) => (
           <Button
             key={tab}

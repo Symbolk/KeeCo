@@ -19,10 +19,7 @@ export function useRemoteSessionGroups(refresh = 0) {
   const supported = useHostFeature('lanSessions');
   const enabled = supported && status === 'authenticated';
   const query = useQuery({
-    queryKey: [
-      'peer-session-navigation',
-      authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`
-    ],
+    queryKey: ['peer-session-navigation', authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`],
     queryFn: () =>
       apiCommand<{ groups: RemoteSessionGroup[] }>(
         '/api/v1/connectors/devices/lan/sessions-list',

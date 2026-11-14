@@ -1,0 +1,188 @@
+{
+  "repository": "https://github.com/cheaper-inference/OmniRoute",
+  "commit": "2f2c1957638c59c9f846dc2775488871df28a123",
+  "version": "3.8.54",
+  "license": "MIT",
+  "files": [
+    {
+      "source": "open-sse/translator/request/claude-to-openai.ts",
+      "target": "src/omniroute/translator/request/claude-to-openai.ts",
+      "sourceSha256": "323c38c4ec4173ab4f18095954b65fcf5c87c8902f42f3b0efcb134934a640df",
+      "changes": [
+        "ESM .js imports",
+        "Strict TypeScript boundary adaptation",
+        "Remove process-global system instruction injection; KeeCo owns prompts"
+      ]
+    },
+    {
+      "source": "open-sse/translator/request/gemini-to-openai.ts",
+      "target": "src/omniroute/translator/request/gemini-to-openai.ts",
+      "sourceSha256": "ec36de312793f7abe913fff8878e55ba96f0cd09872c68f36862c4d836d63aeb",
+      "changes": [
+        "ESM .js imports",
+        "Strict TypeScript boundary adaptation",
+        "Generate tool call IDs using the trusted @keeco/ids host facility"
+      ]
+    },
+    {
+      "source": "open-sse/translator/helpers/maxTokensHelper.ts",
+      "target": "src/omniroute/translator/helpers/maxTokensHelper.ts",
+      "sourceSha256": "d2564fe116e0ca809d840aa39e70209fdd531d5f4cb7672b8e22a4f5264eebdd",
+      "changes": [
+        "ESM .js imports",
+        "Strict TypeScript boundary adaptation",
+        "Inline token defaults instead of importing the application registry"
+      ]
+    },
+    {
+      "source": "open-sse/translator/helpers/claudeServerWebSearch.ts",
+      "target": "src/omniroute/translator/helpers/claudeServerWebSearch.ts",
+      "sourceSha256": "54337b52e0f4ec9a52eb41376ab09724dc790e2736e55bbc15feaa52fc83b555",
+      "changes": ["ESM .js imports", "Strict TypeScript boundary adaptation"]
+    },
+    {
+      "source": "open-sse/translator/helpers/toolStrict.ts",
+      "target": "src/omniroute/translator/helpers/toolStrict.ts",
+      "sourceSha256": "35326caaba864d2ac3acaf3f91bbeda128a4d3154b3de4b3a802da35cec75cd2",
+      "changes": ["ESM .js imports", "Strict TypeScript boundary adaptation"]
+    },
+    {
+      "source": "open-sse/translator/helpers/mediaContentParts.ts",
+      "target": "src/omniroute/translator/helpers/mediaContentParts.ts",
+      "sourceSha256": "f09fe8b11947c7d1c0b07cdab83269273197cce603708353f7055b21f249085d",
+      "changes": ["ESM .js imports", "Strict TypeScript boundary adaptation"]
+    },
+    {
+      "source": "open-sse/translator/helpers/geminiToolCallIds.ts",
+      "target": "src/omniroute/translator/helpers/geminiToolCallIds.ts",
+      "sourceSha256": "48864545382da9455fd771551883454e6bc182212cec754976762c45751572a3",
+      "changes": ["ESM .js imports", "Strict TypeScript boundary adaptation"]
+    },
+    {
+      "source": "open-sse/translator/helpers/geminiFunctionParameters.ts",
+      "target": "src/omniroute/translator/helpers/geminiFunctionParameters.ts",
+      "sourceSha256": "b893c4b4b8d57927d9cb8930e7f2dd706fb7a3911253038d446d1efd9b5a49ec",
+      "changes": ["ESM .js imports", "Strict TypeScript boundary adaptation"]
+    },
+    {
+      "source": "open-sse/config/serviceTier.ts",
+      "target": "src/omniroute/config/serviceTier.ts",
+      "sourceSha256": "9dd75ed48878f55949ea05701ac39dcbe6f6af84bd11ae1353950a52ea5fbe9d",
+      "changes": ["ESM .js imports", "Strict TypeScript boundary adaptation"]
+    },
+    {
+      "source": "open-sse/translator/registry.ts",
+      "target": "src/omniroute/translator/registry.ts",
+      "sourceSha256": "2a137940abd5755cfdb72046c050d1ac90d26c3d8e86ef1ee89fe82c0c9e1c74",
+      "changes": ["ESM .js imports", "Strict TypeScript boundary adaptation"]
+    },
+    {
+      "source": "open-sse/translator/formats.ts",
+      "target": "src/omniroute/translator/formats.ts",
+      "sourceSha256": "8dd2ba635bcd60081cf2d47bd9b2eab2e07555bec22472442c580a77329a7187",
+      "changes": ["ESM .js imports", "Strict TypeScript boundary adaptation"]
+    },
+    {
+      "source": "open-sse/handlers/embeddingStructuredInput.ts",
+      "target": "src/providers/multimodal-embeddings.ts",
+      "sourceSha256": "bcba3564e43a8ed256e1862b3b015ea9968413ef3ba849d9cb49cc8261007889",
+      "changes": [
+        "Adapt structured modality inputs to KeeCo types; strict byte and batch bounds; host-owned media reading; Jina/Gemini/llama.cpp request and response normalization"
+      ]
+    },
+    {
+      "source": "open-sse/handlers/videoGeneration/pollRetry.ts",
+      "target": "src/omniroute/video/poll-retry.ts",
+      "sourceSha256": "4128b79f1d07359188f3b303d469a53607ab56abc4e9fef09f17115abe7f13d6",
+      "changes": ["Keep pure retry-delay helpers; persist next poll time instead of sleeping"]
+    },
+    {
+      "source": "open-sse/handlers/videoGeneration/job.ts",
+      "target": "src/omniroute/video/job-values.ts",
+      "sourceSha256": "a60d5b1e28b1c58184dbd21fc4ffad9e421b9df1959458f9f5c36e1a69df498b",
+      "changes": [
+        "Extract readPath, readStringPath and isDoneStatus without the upstream server and polling loop"
+      ]
+    },
+    {
+      "source": "open-sse/handlers/videoGeneration/job.ts",
+      "target": "src/providers/video.ts",
+      "sourceSha256": "a60d5b1e28b1c58184dbd21fc4ffad9e421b9df1959458f9f5c36e1a69df498b",
+      "changes": [
+        "Adapt sora-job compatible JSON task contract; strict capability and response checks; add Runway task and cancellation adapter"
+      ]
+    },
+    {
+      "source": "open-sse/config/glmProvider.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "193e8dc79d59a092a67b13dcd84bd17ffd807fef295fe359f17287d945acb613",
+      "changes": ["Project API-key endpoint and model metadata into the portable setup catalog"]
+    },
+    {
+      "source": "open-sse/config/providers/registry/bigmodel/index.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "899b7f06ff72dd8b257ad0512972b6ecd40bc4bfb388aa5fd4895e4af7407ae5",
+      "changes": ["Project API-key endpoint and model metadata into the portable setup catalog"]
+    },
+    {
+      "source": "open-sse/config/providers/registry/deepseek/index.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "e9456a1403c9e0437149bb51e053e11fdb157a2efa1973ff1245ef72ff011aa4",
+      "changes": ["Project API-key endpoint and model metadata into the portable setup catalog"]
+    },
+    {
+      "source": "open-sse/config/providers/registry/alibaba/cn/index.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "bd472ac752b04fc066ae721d1f39bfa69dc32e56f068adb163a519cd12ecd781",
+      "changes": ["Project API-key endpoint and model metadata into the portable setup catalog"]
+    },
+    {
+      "source": "open-sse/config/providers/registry/alibaba/index.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "275b189f3956880003dd8286d867d00b8c60bd3df6050741fe88a561be0f1d35",
+      "changes": ["Project API-key endpoint and model metadata into the portable setup catalog"]
+    },
+    {
+      "source": "open-sse/config/providers/registry/openai/index.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "65487529fd7a6d7714348df75db75a00dcb1418e05a86b131852c0dfa5179bce",
+      "changes": ["Project API-key endpoint and model metadata into the portable setup catalog"]
+    },
+    {
+      "source": "open-sse/config/providers/registry/anthropic/index.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "c959f17f61ddce645c5925fe41d22094ded7159a8519e1bd148f4ae074c405d2",
+      "changes": ["Project API-key endpoint and model metadata into the portable setup catalog"]
+    },
+    {
+      "source": "open-sse/config/providers/registry/gemini/index.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "f4217d085218bd73b5bd5dae6d2a82a0b3eb26565ba3a89b103404c633b44e2e",
+      "changes": ["Project API-key endpoint and model metadata into the portable setup catalog"]
+    },
+    {
+      "source": "open-sse/config/providers/registry/volcengine/coding-plan/index.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "ef4129606cc6da5bda43ca76ce7178267226451e8fa917b130d50fb671a4b03c",
+      "changes": [
+        "Project the dedicated Coding Plan endpoint and model metadata into the portable setup catalog"
+      ]
+    },
+    {
+      "source": "open-sse/config/providers/registry/glm/cn/index.ts",
+      "target": "../contracts/src/omniroute/setup-providers.ts",
+      "sourceSha256": "87dc183f2d7a5f368fe96dd1e7342bf6160b7325bbb744b688f419a121e1eff9",
+      "changes": [
+        "Project the China Coding Plan registry entry with its upstream Anthropic transport"
+      ]
+    },
+    {
+      "source": "src/shared/constants/modelSpecs.ts",
+      "target": "../contracts/src/omniroute/model-declarations.ts",
+      "sourceSha256": "62a2a66649827d37dafb184f09162d35cdd993a974628d90d93b71c6c1387767",
+      "changes": [
+        "Project exact model declarations for the setup providers, preferring provider-specific registry fields"
+      ]
+    }
+  ]
+}

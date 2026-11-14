@@ -61,7 +61,17 @@ const MAX_QUEUE_DEPTH = 128;
 
 const utf8Length = (text: string): number => new TextEncoder().encode(text).length;
 
+interface CommitContext<T> {
+  getStore(): T | undefined;
+  run<R>(value: T, task: () => R): R;
+}
+interface CommitScope {
+  active: boolean;
+  guards: readonly SqliteDriverStatement[];
+}
 export interface MobileSqliteDriverOptions {
+  /** The trusted realm supplies its verified async context implementation. */
+  createAsyncContext?<T>(): CommitContext<T>;
   /**
    * Host copy of the database taken before a domain migration applies
    * (desktop parity would take an online backup; platforms differ). Called
@@ -90,6 +100,7 @@ export class MobileSqliteOpenError extends SqliteOwnerError {
 
 export class MobileSqliteDriver implements SqliteDriverPort {
   readonly path: string;
+  private readonly commitContext: CommitContext<readonly CommitScope[]> | undefined;
   private closed = false;
   private closing = false;
   private closeRequested: Promise<void> | undefined;
@@ -106,6 +117,7 @@ export class MobileSqliteDriver implements SqliteDriverPort {
   ) {
     this.path = binding.path;
     this.options = options;
+    this.commitContext = options.createAsyncContext?.<readonly CommitScope[]>();
   }
 
   /**
@@ -160,20 +172,47 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     );
   }
 
-  query(sql: string, params: readonly SqliteDriverValue[] = []): Promise<SqliteDriverResult> {
+  async withCommitGuard<T>(
+    guards: readonly SqliteDriverStatement[],
+    task: () => Promise<T>
+  ): Promise<T> {
+    if (!this.commitContext) throw new Error('mobile_sqlite_commit_context_required');
+    const scope: CommitScope = { active: true, guards: structuredClone(guards) };
+    try {
+      return await this.commitContext.run([...(this.commitContext.getStore() ?? []), scope], task);
+    } finally {
+      scope.active = false;
+    }
+  }
+
+  /** Trusted background owners re-admit durable work using its own sealed Run.
+   * A scheduler wake must not inherit the transient HTTP/bridge caller's scope. */
+  independentWork<T>(task: () => T): T {
+    return this.commitContext ? this.commitContext.run([], task) : task();
+  }
+
+  private guardedBatch(
+    statements: readonly SqliteDriverStatement[],
+    transaction: boolean
+  ): Promise<SqliteDriverResult[]> {
+    const scopes = this.commitContext?.getStore() ?? [];
+    const guards = scopes.flatMap((scope) => [...scope.guards]);
+    const copy = structuredClone([...guards, ...statements, ...guards]);
     return this.enqueue(() => {
-      const statements: SqliteDriverStatement[] = [{ sql, params }];
-      this.assertRequestLimits(statements);
-      return this.executeStatements(statements, false)[0]!;
+      if (scopes.some((scope) => !scope.active))
+        throw new SqliteOwnerError('sqlite_compare_and_swap_failed');
+      this.assertRequestLimits(copy);
+      const result = this.executeStatements(copy, transaction || guards.length > 0);
+      return result.slice(guards.length, guards.length + statements.length);
     });
   }
 
+  async query(sql: string, params: readonly SqliteDriverValue[] = []): Promise<SqliteDriverResult> {
+    return (await this.guardedBatch([{ sql, params }], false))[0]!;
+  }
+
   transaction(statements: readonly SqliteDriverStatement[]): Promise<SqliteDriverResult[]> {
-    const copy = [...statements];
-    return this.enqueue(() => {
-      this.assertRequestLimits(copy);
-      return this.executeStatements(copy, true);
-    });
+    return this.guardedBatch(statements, true);
   }
 
   async migrate(

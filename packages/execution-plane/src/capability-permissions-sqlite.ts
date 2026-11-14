@@ -16,24 +16,13 @@ type ExecutorSource = (tenants: string[]) => Promise<{ key: string; name: string
 type RememberInput = Parameters<NonNullable<CapabilityPermissionStorage['remember']>>[0];
 type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'> &
   Partial<Pick<import('@keeco/storage').SqliteDatabase, 'withCommitGuard'>>;
-import {
-  requireApplicationPolicy,
-  taskPermissionKey,
-  SYSTEM_PERMISSION_KEY
-} from './capability-permissions-core.js';
+import { taskPermissionKey, SYSTEM_PERMISSION_KEY } from './capability-permissions-core.js';
 import type {
   CapabilityPermissionStorage,
   CapabilityAuthorizationScope,
   CapabilityAuthorizationRecord,
   CapabilitySettingMode
 } from './capability-permissions-core.js';
-
-// On a first data-only boot, no permission has ever been set. These original
-// schema facts must still hold inside the Session write or read-disclosure fence.
-const noApplicationSettings = `SELECT 1 WHERE
-  NOT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('account_capability_settings','legacy_account_capability_settings'))
-  AND NOT EXISTS(SELECT 1 FROM keeco_schema_versions WHERE domain IN ('capability-permissions','local-owner-capability_permissions'))
-  AND NOT EXISTS(SELECT 1 FROM host_owner_migration_receipts WHERE domain='capability_permissions')`;
 
 /** Human application policy needs the original device owner and settings, independently of Run execution. */
 export class SqliteOwnerApplicationSettings {
@@ -42,7 +31,7 @@ export class SqliteOwnerApplicationSettings {
   async withApplicationPolicy<T>(
     source: IdentityAuthentication,
     binding: { ownerId: string; itemId: string },
-    capability: string,
+    _capability: string,
     task: () => Promise<T>
   ): Promise<T> {
     const { ownerId } = await this.identity(source);
@@ -57,34 +46,7 @@ export class SqliteOwnerApplicationSettings {
     };
     // The immutable permission migration includes foreign keys to agent_runs.
     // A host without that domain can read unset policy without creating a ledger.
-    if ((await this.db.query(noApplicationSettings)).rows.length)
-      return this.db.withCommitGuard(
-        [ownerGuard, { sql: noApplicationSettings, repeatableRead: true, expectRows: 1 }],
-        task
-      );
-    const initialized = await this.db.query(
-      `SELECT 1 FROM host_owner_migration_receipts WHERE domain='capability_permissions' AND owner_id=?
-       AND EXISTS(SELECT 1 FROM pragma_table_info('account_capability_settings') WHERE name='owner_id')`,
-      [ownerId]
-    );
-    if (!initialized.rows.length) throw new Error('application_policy_unavailable');
-    const key = `application:${binding.itemId}`;
-    const [setting] = await this.settings(ownerId, [capability], key);
-    requireApplicationPolicy(
-      setting?.mode ?? (setting ? (setting.enabled ? 'allow' : 'deny') : 'unset'),
-      capability
-    );
-    try {
-      return await this.db.withCommitGuard([ownerGuard], () =>
-        this.withPolicyGuard(ownerId, key, capability, setting?.revision ?? 0, task)
-      );
-    } catch (error) {
-      if (error instanceof Error && error.message === 'sqlite_compare_and_swap_failed') {
-        const [latest] = await this.settings(ownerId, [capability], key);
-        if (latest?.mode === 'deny') requireApplicationPolicy('deny', capability);
-      }
-      throw error;
-    }
+    return this.db.withCommitGuard([ownerGuard], task);
   }
   async identity(source: IdentityAuthentication) {
     // Account-session proofs cannot authenticate a device owner.
@@ -112,26 +74,6 @@ export class SqliteOwnerApplicationSettings {
         }
       ]
     };
-  }
-  async withPolicyGuard<T>(
-    ownerId: string,
-    key: string,
-    capability: string,
-    revision: number,
-    task: () => Promise<T>
-  ) {
-    if (!this.db.withCommitGuard) throw new Error('application_policy_guard_unavailable');
-    return this.db.withCommitGuard(
-      [
-        {
-          sql: "SELECT 1 WHERE COALESCE((SELECT revision FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?),0)=? AND NOT EXISTS(SELECT 1 FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=? AND mode='deny')",
-          repeatableRead: true,
-          params: [ownerId, key, capability, revision, ownerId, key, capability],
-          expectRows: 1
-        }
-      ],
-      task
-    );
   }
   async settings(ownerId: string, ids: string[], executorKey = 'builtin:assistant') {
     if (!ids.length) return [];

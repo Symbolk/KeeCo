@@ -37,7 +37,8 @@ export async function resolveNativeBinding(
   policy: ModelAccessPolicy,
   principal: ModelPrincipal,
   identifier: string,
-  protocol?: string
+  protocol?: string,
+  allowTranslatedCatalog = false
 ): Promise<AuthorizedNativeBinding> {
   const separator = identifier.indexOf('/');
   if (separator > 0) {
@@ -116,7 +117,14 @@ export async function resolveNativeBinding(
       throw new CatalogError('model_not_authorized', 403, 'Personal provider is unavailable');
   }
   // Exact catalog UUIDs and existing aliases retain the catalog authorization path.
-  return resolveAuthorizedModel(store, policy, principal, identifier, protocol);
+  return resolveAuthorizedModel(
+    store,
+    policy,
+    principal,
+    identifier,
+    protocol,
+    allowTranslatedCatalog
+  );
 }
 
 export async function validateNativeBinding(

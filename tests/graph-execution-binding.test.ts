@@ -433,15 +433,15 @@ describe('graph execution binding authority', () => {
     }
   );
 
-  it.each(['model', 'route', 'member', 'artifact'] as const)(
+  it.each(['model', 'identity', 'member', 'artifact'] as const)(
     'rechecks %s facts on an inherited graph binding',
     async (change) => {
       const f = fixture(),
         first = await f.resolve();
       if (!first.ok) throw new Error(first.message);
       if (change === 'model') f.state.blocked = 'catalog-second';
-      if (change === 'route')
-        f.state.models[1] = { ...f.state.models[1]!, upstreamModelId: 'replacement' };
+      if (change === 'identity')
+        f.state.models[1] = { ...f.state.models[1]!, modelCatalogId: 'replacement' };
       if (change === 'member') f.state.active = false;
       if (change === 'artifact')
         f.state.release = {

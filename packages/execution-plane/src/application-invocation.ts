@@ -2,14 +2,8 @@ import { goalOperationGuards } from './goal-operation-guard.js';
 import { meetingApplicationLaneGuards } from './meeting-application-lane.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
 import { createHash } from 'node:crypto';
-import {
-  executionValueDigest,
-  type BoundTool,
-  type RunRecord,
-  type SqliteRunStore
-} from '@keeco/agent-runtime';
+import { executionValueDigest, type RunRecord, type SqliteRunStore } from '@keeco/agent-runtime';
 import type {
-  AppInvocationCapabilityReference,
   AuthorizationRequest,
   NativeToolDispatchReference,
   Principal
@@ -26,15 +20,7 @@ export class SqliteApplicationInvocation {
     private readonly permissions: CapabilityPermissions,
     private readonly principalOf: (runId: string) => Promise<Principal | null>,
     private readonly withBindingCommitGuard?: AgentBindingUseGuard,
-    private readonly withGoalOperation?: <T>(
-      run: RunRecord,
-      action: () => Promise<T>
-    ) => Promise<T>,
-    /** Resolves only a currently loaded canonical host capability to its business permission. */
-    private readonly applicationOperation?: (
-      run: RunRecord,
-      tool: BoundTool
-    ) => Promise<string | null>
+    private readonly withGoalOperation?: <T>(run: RunRecord, action: () => Promise<T>) => Promise<T>
   ) {}
   async evaluate(request: AuthorizationRequest, run: RunRecord): Promise<boolean> {
     const context = request.context,
@@ -52,9 +38,8 @@ export class SqliteApplicationInvocation {
       request.resource.id !== run.input.principal?.localOwnerAuthentication?.ownerId
     )
       return false;
-    const dispatchCapability = context.application
-      ? `app.${context.application.capabilityId}`
-      : context.capabilityId;
+    if (context.application) return false;
+    const dispatchCapability = context.capabilityId;
     const operation = run.binding?.goalOperation;
     if (
       operation &&
@@ -65,15 +50,12 @@ export class SqliteApplicationInvocation {
     const observed = await this.runs.readNativeToolDispatch(reference);
     const definition = this.permissions.definition(dispatchCapability, run);
     const pin = run.binding?.tools.find((tool) => tool.capability === dispatchCapability);
-    if (context.application) {
-      if (
-        !pin?.application ||
-        executionValueDigest(pin.application) !== executionValueDigest(context.application) ||
-        !this.applicationOperation ||
-        (await this.applicationOperation(run, pin)) !== context.capabilityId
-      )
-        return false;
-    } else if (pin?.application) return false;
+    if (
+      executionValueDigest(context.pluginComponent ?? null) !==
+      executionValueDigest(pin?.component ?? null)
+    )
+      return false;
+    if (pin?.application) return false;
     if (
       !observed ||
       !definition ||
@@ -103,13 +85,11 @@ export class SqliteApplicationInvocation {
     run: RunRecord,
     capability: string,
     args: Record<string, unknown>,
-    reference: NativeToolDispatchReference | undefined,
-    application?: AppInvocationCapabilityReference
+    reference: NativeToolDispatchReference | undefined
   ) {
     if (!reference || !isApplicationPermission(capability))
       throw new Error('application_native_dispatch_required');
-    application = application ? structuredClone(application) : undefined;
-    const dispatchCapability = application ? `app.${application.capabilityId}` : capability;
+    const dispatchCapability = capability;
     const principal = await this.principalOf(run.id);
     const pin = run.binding?.tools.find((tool) => tool.capability === dispatchCapability);
     if (principal?.kind !== 'agent-run' || principal.initiator.kind !== 'local-owner' || !pin)
@@ -122,7 +102,7 @@ export class SqliteApplicationInvocation {
       attemptId: reference.attemptId,
       generation: reference.generation,
       nativeTool: reference,
-      ...(application ? { application } : {}),
+      ...(pin.component ? { pluginComponent: structuredClone(pin.component) } : {}),
       argumentsDigest: executionValueDigest(args)
     };
     const request: AuthorizationRequest = {
@@ -158,50 +138,6 @@ export class SqliteApplicationInvocation {
               reference.callId.slice(5)
             )
           );
-          // Capture the original authority's settings, task decisions and approval rows.
-          // Revalidation below occurs inside these guards; a revoke during collection cannot authorize.
-          const queries = [
-            {
-              sql: 'SELECT revision,enabled,mode,authorization_scope FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?',
-              params: [
-                ownerId,
-                this.permissions.applicationPolicyKey(capability) ?? 'builtin:assistant',
-                this.permissions.applicationPolicyCapability(capability, args)
-              ]
-            },
-            {
-              sql: 'SELECT scope,settings_revision,policy_revision FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=? ORDER BY resource_key',
-              params: [run.id, 'builtin:assistant', dispatchCapability]
-            },
-            {
-              sql: 'SELECT settings_revision,policy_revision FROM capability_run_refusals WHERE run_id=? AND executor_key=? AND capability=? ORDER BY settings_revision,policy_revision',
-              params: [run.id, 'builtin:assistant', dispatchCapability]
-            },
-            {
-              sql: 'SELECT status,arguments_json,tool_name FROM agent_run_tool_approvals WHERE run_id=? AND call_id=?',
-              params: [run.id, reference.callId.slice(5)]
-            }
-          ];
-          if (application)
-            queries.push({
-              sql: 'SELECT revision,enabled,mode,authorization_scope FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?',
-              params: [ownerId, 'builtin:assistant', dispatchCapability]
-            });
-          for (const query of queries) {
-            const rows = (await this.db.query(query.sql, query.params)).rows;
-            if (!rows.length) {
-              guards.push({ ...query, expectRows: 0 });
-              continue;
-            }
-            const columns = Object.keys(rows[0]!);
-            const aggregate = `SELECT json_group_array(json_object(${columns.map((key) => `'${key}',${key}`).join(',')})) AS snapshot FROM (${query.sql})`;
-            const snapshot = (await this.db.query(aggregate, query.params)).rows[0]!['snapshot'];
-            guards.push({
-              sql: `SELECT 1 FROM (${aggregate}) WHERE snapshot=?`,
-              params: [...query.params, snapshot!],
-              expectRows: 1
-            });
-          }
           return this.db.withCommitGuard(guards, async () => {
             const live = await this.runs.getRun(run.id);
             if (!live || !(await this.evaluate(request, live)))

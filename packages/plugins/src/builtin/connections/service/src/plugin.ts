@@ -41,6 +41,7 @@ import { ConnectionRevocationService, REVOKE_OPERATION } from './revocation.js';
 import { ConnectionRefreshService } from './refresh.js';
 import {
   ConnectionInvocationService,
+  type ConnectionInvocationOptions,
   type DeviceOwnerScopeResolver,
   type InvokeAuthorizationPort,
   type RemoteInvokeChannel,
@@ -108,6 +109,8 @@ declare module '@keeco/cordis' {
 
 /** 新模型装配面（§12 过渡期；全部可选，缺席时相应能力诚实不可用）。 */
 export interface ConnectionsNewModelOptions {
+  captureLegacyUse?: NonNullable<ConnectionsOptions['captureLegacyUse']>;
+  captureProviderUse?: NonNullable<ConnectionInvocationOptions['captureProviderUse']>;
   /** 提供方/连接器/认证方式注册表；缺省新建空表。 */
   registry?: ConnectorRegistry;
   /** §5 核心存储；缺席时授权引擎不可用。 */
@@ -285,6 +288,9 @@ export class ConnectionsHost extends Service {
             authorization: options.authorization,
             ...(this.refreshCoordinator ? { refresh: this.refreshCoordinator } : {}),
             ...(options.deviceScope !== undefined ? { deviceScope: options.deviceScope } : {}),
+            ...(options.captureProviderUse
+              ? { captureProviderUse: options.captureProviderUse }
+              : {}),
             ...(options.remoteIndex !== undefined ? { remoteIndex: options.remoteIndex } : {}),
             ...(options.remoteInvoke !== undefined ? { remoteInvoke: options.remoteInvoke } : {})
           })
@@ -506,6 +512,7 @@ export function createConnectionsPlugin(
         ...(options.resolveAccountId ? { resolveAccountId: options.resolveAccountId } : {}),
         ...(options.resolveOwnerId ? { resolveOwnerId: options.resolveOwnerId } : {}),
         ...(options.legacyOwner ? { legacyOwner: options.legacyOwner } : {}),
+        ...(options.captureLegacyUse ? { captureLegacyUse: options.captureLegacyUse } : {}),
         ...(options.registry !== undefined ? { registry: options.registry } : {}),
         ...(options.coreStore !== undefined ? { coreStore: options.coreStore } : {}),
         ...(options.egress !== undefined ? { egress: options.egress } : {}),
@@ -513,6 +520,7 @@ export function createConnectionsPlugin(
         ...(options.authorization !== undefined ? { authorization: options.authorization } : {}),
         ...(options.evaluatorPort !== undefined ? { evaluatorPort: options.evaluatorPort } : {}),
         ...(options.deviceScope !== undefined ? { deviceScope: options.deviceScope } : {}),
+        ...(options.captureProviderUse ? { captureProviderUse: options.captureProviderUse } : {}),
         ...(options.remoteIndex !== undefined ? { remoteIndex: options.remoteIndex } : {}),
         ...(options.remoteInvoke !== undefined ? { remoteInvoke: options.remoteInvoke } : {})
       });

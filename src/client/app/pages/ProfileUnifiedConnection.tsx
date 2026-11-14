@@ -25,12 +25,10 @@ import {
 
 export function ProfileUnifiedConnection({
   compact = false,
-  summary = false,
-  devicesOnly = false
+  summary = false
 }: {
   compact?: boolean;
   summary?: boolean;
-  devicesOnly?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -91,7 +89,6 @@ export function ProfileUnifiedConnection({
       />
     );
   const cloud = query.data.mode === 'cloud';
-  if (devicesOnly && !cloud) return null;
   const current = query.data.connections.filter((connection) => connection.state !== 'revoked');
   const history = query.data.connections.filter((connection) => connection.state === 'revoked');
   const renderConnection = (connection: AccountConnectionView['connections'][number]) => (
@@ -225,7 +222,7 @@ export function ProfileUnifiedConnection({
     </article>
   );
   return (
-    <section className="account-connection" aria-label={interfaceCopy('服务连接')}>
+    <section className="account-connection" aria-label={interfaceCopy(cloud ? '授权本地设备' : '企业连接')}>
       {!summary && (
         <header className="account-connection-heading">
           {!compact && <h2>{cloud ? interfaceCopy('授权本地设备') : interfaceCopy('企业连接')}</h2>}

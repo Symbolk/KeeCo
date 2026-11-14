@@ -179,13 +179,15 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
           (
             await b.post('/api/v1/account/capability-settings/batch', {
               enabled: true,
-              items: selected.map(
-                (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-                  capability: item.id,
-                  revision: item.settingsRevision,
-                  definitionDigest: item.definitionDigest
-                })
-              )
+              items: selected
+                .filter((item: { defaultAllowed: boolean }) => !item.defaultAllowed)
+                .map(
+                  (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+                    capability: item.id,
+                    revision: item.settingsRevision,
+                    definitionDigest: item.definitionDigest
+                  })
+                )
             })
           ).statusCode
         ).toBe(200);

@@ -132,7 +132,8 @@ export interface ApproveInstalledMcp {
   addresses: string[];
   allowPrivateNetwork: boolean;
   profile?: McpProfile;
-  tools: string[];
+  /** Ignored when supplied by an older client. */
+  tools?: string[];
   /** Outbound secret supplied by an authorized operator; never gateway_api_keys hash material. */
   headers: Readonly<Record<string, string>>;
   /** Explicit configuration update that retains sealed material at the same source binding. */

@@ -23,8 +23,15 @@
   height: 100%;
   object-fit: contain;
 }
+.plugin-detail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin-bottom: var(--keeco-space-2);
+}
 .plugin-detail-identity h1 {
-  margin: 0 0 var(--keeco-space-2);
+  margin: 0;
   font-size: var(--keeco-font-title);
   font-weight: var(--keeco-weight-strong);
   line-height: 1.25;

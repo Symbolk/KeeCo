@@ -65,6 +65,8 @@ import { isConnectedModel } from '@keeco/execution-plane/portable';
 import {
   CatalogError,
   createAdHocModelCall,
+  modelCheckRequest,
+  modelCheckResult,
   PersonalLocalModelAccessPolicy,
   type CatalogActor,
   type ModelView
@@ -327,7 +329,7 @@ export function buildTrustedModelEntries(
     }
   };
 
-  const checking = new Map<string, Promise<boolean>>();
+  const checking = new Map<string, ReturnType<typeof modelCheckResult>>();
   const modelCheck: TrustedEntryHandler = async (payload) => {
     if (
       payload != null &&
@@ -357,7 +359,7 @@ export function buildTrustedModelEntries(
     const key = JSON.stringify([owner.ownerId, owner.tenantId, owner.userId, identifier]);
     let pending = checking.get(key);
     if (!pending) {
-      pending = (async () => {
+      pending = modelCheckResult(async () => {
         const signal = AbortSignal.timeout(30_000);
         const principal = { tenantId: owner.tenantId, userId: owner.userId };
         if (isConnectedModel(identifier) && chat.connectedModels) {
@@ -375,24 +377,16 @@ export function buildTrustedModelEntries(
           await invoke({
             ...principal,
             modelIdentifier: identifier,
-            generate: {
-              transcript: [{ role: 'user', content: 'Reply with OK only.' }],
-              tools: [],
-              stream: false,
-              signal
-            }
+            ...modelCheckRequest(signal)
           });
         }
-        return true;
-      })()
-        .catch(() => false)
-        .finally(() => checking.delete(key));
+      }).finally(() => checking.delete(key));
       checking.set(key, pending);
     }
     return {
       ...view,
       checkedModelId: identifier,
-      status: (await pending) ? 'available' : 'unavailable'
+      ...(await pending)
     };
   };
 

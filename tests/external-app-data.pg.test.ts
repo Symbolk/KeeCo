@@ -98,7 +98,7 @@ test('reuses a single PG connection and rolls back ciphertext when authority cha
       expect(await data.read(binding, '', `page-${i}`)).toEqual(new Uint8Array([i]));
     expect(await data.read(binding, '', 'doc')).toEqual(new Uint8Array([4]));
     await data.destroy(binding);
-    expect((await pool.query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+    expect((await pool.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
     await expect(data.provision(binding)).rejects.toThrow('external_app_data_revoked');
   } finally {
     await dropTestSchema(pool, schema);
@@ -176,7 +176,7 @@ test.each(['provision', 'destroy'] as const)(
         await data.write(binding, '', 'original', new Uint8Array([7]));
       }
       const before = (await pool.query('SELECT sealed_payload FROM credential_records')).rows;
-      const beforeContent = (await pool.query('SELECT * FROM external_app_data_records')).rows;
+      const beforeContent = (await pool.query('SELECT * FROM plugin_resource_data_records')).rows;
       guarded.length = 0;
       authorized.length = 0;
       revokeBeforeCommit = true;
@@ -186,7 +186,7 @@ test.each(['provision', 'destroy'] as const)(
       expect((await pool.query('SELECT sealed_payload FROM credential_records')).rows).toEqual(
         before
       );
-      expect((await pool.query('SELECT * FROM external_app_data_records')).rows).toEqual(
+      expect((await pool.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual(
         beforeContent
       );
       // The policy mutation was on the same transaction and rolls back too.
@@ -201,7 +201,7 @@ test.each(['provision', 'destroy'] as const)(
         await expect(data.read(binding, '', 'original')).rejects.toThrow(
           'external_app_data_revoked'
         );
-        expect((await pool.query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+        expect((await pool.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
       } else {
         await data.write(binding, '', 'recovered', new Uint8Array([8]));
         expect(await data.read(binding, '', 'recovered')).toEqual(new Uint8Array([8]));

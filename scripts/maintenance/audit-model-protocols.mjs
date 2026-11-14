@@ -1,5 +1,6 @@
 import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
+import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { SecretsBox } from '@keeco/secrets';
 
 // Read-only catalog scan. Synthetic, bounded upstream calls; no KeeCo test rows,
@@ -63,7 +64,12 @@ async function probe({ row, protocol }) {
     protocol,
     accepted: false
   };
-  const key = box.decrypt(row.credential_ref);
+  const key = new ProviderCredentialResolver(box).resolve({
+    id: row.provider_id,
+    tenantId: row.tenant_id,
+    baseUrl: row.base_url,
+    credentialRef: row.credential_ref
+  });
   const native = protocol === 'anthropic.messages';
   const responses = protocol === 'openai.responses';
   const gemini = protocol === 'gemini.generate_content';

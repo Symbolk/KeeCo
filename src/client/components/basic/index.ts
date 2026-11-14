@@ -66,6 +66,7 @@ export {
   type ProductStatusDomain
 } from './ProductStatus';
 export { RoleTag } from './RoleTag';
+export { ProductTags, type ProductTagKind } from './ProductTags';
 export { RouteErrorBoundary } from './RouteErrorBoundary';
 export { StatusTag } from './StatusTag';
 export { SystemCard, type SystemCardProps } from './SystemCard';

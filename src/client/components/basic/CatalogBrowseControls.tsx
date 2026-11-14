@@ -39,7 +39,7 @@ export function CatalogBrowseControls<Value extends string>({
     <div className="catalog-browse-controls" data-presentation={presentation}>
       <div className="catalog-browse-controls__toolbar">
         <div
-          className="catalog-browse-controls__filters tm-option-switch"
+          className="catalog-browse-controls__filters tm-option-tags"
           role="listbox"
           aria-label={filterLabel}
           aria-orientation="horizontal"

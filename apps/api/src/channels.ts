@@ -1,3 +1,4 @@
+import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   ChannelError,
@@ -154,7 +155,10 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
           'channel_event_unauthorized',
           'Channel event authentication failed.'
         );
-      if (error instanceof ChannelError && error.code === 'channel_event_credentials')
+      if (
+        error instanceof PluginUnavailableError ||
+        (error instanceof ChannelError && error.code === 'channel_event_credentials')
+      )
         return fail(
           reply,
           request,

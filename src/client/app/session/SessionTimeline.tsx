@@ -5,7 +5,7 @@ import { callFamily, record } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
-import { ApplicationDeliveryMessage } from './ApplicationDeliveryMessage';
+import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
@@ -79,7 +79,10 @@ import { completedReplyRun } from './productTaskObservations';
 import { goalStatusLabels, goalAttentionText } from './goalPresentation';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachment } from './SessionAttachment';
-import { SessionMessageApplications } from './applications/SessionMessageApplications';
+import {
+  SessionMessagePlugins,
+  SessionMessageApplications
+} from './applications/SessionMessageApplications';
 import { ArtifactCard } from './ArtifactCard';
 import { SessionResourceName } from './SessionResourceName';
 import { useStreamReveal } from './useStreamReveal';
@@ -144,6 +147,8 @@ interface ItemPayload {
   memory?: { callItemId: string };
   attachmentVersionIds?: string[];
   applications?: unknown;
+  plugins?: unknown;
+  pluginDelivery?: { artifactId: string; mediaType?: string };
   applicationDelivery?: { artifactId: string; mediaType?: string };
   excerpt?: string;
   inputSeq?: number;
@@ -369,6 +374,7 @@ function UserMessageItem({
           {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
         </span>
       ) : null}
+      <SessionMessagePlugins value={payload.plugins} />
       <SessionMessageApplications value={payload.applications} />
       {actions}
     </div>
@@ -1410,13 +1416,20 @@ export default function SessionTimeline({
         return <UserMessageItem key={item.itemId} item={item} actions={userActions(item)} />;
       case 'agent_message': {
         const payload = payloadOf(item);
-        if (payload.lastEventType === 'application.delivery') {
+        if (
+          payload.lastEventType === 'plugin.delivery' ||
+          payload.lastEventType === 'application.delivery'
+        ) {
+          const media =
+            payload.lastEventType === 'plugin.delivery'
+              ? payload.pluginDelivery
+              : payload.applicationDelivery;
           return (
-            <ApplicationDeliveryMessage
+            <PluginDeliveryMessage
               key={item.itemId}
-              title={payload.title ?? interfaceCopy('应用结果')}
+              title={payload.title ?? interfaceCopy('插件结果')}
               text={payload.text ?? ''}
-              {...(payload.applicationDelivery ? { media: payload.applicationDelivery } : {})}
+              {...(media ? { media } : {})}
             />
           );
         }

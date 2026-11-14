@@ -1,5 +1,4 @@
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { PrimaryActionButton } from '@keeco/components/basic';
+import { useSearchParams, Link } from 'react-router-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ConnectionsResultPage.css';
 
@@ -11,7 +10,6 @@ import './ConnectionsResultPage.css';
 export default function ConnectionsResultPage() {
   useInterfaceLanguage();
   const [params] = useSearchParams();
-  const navigate = useNavigate();
   const state = params.get('state') ?? params.get('error') ?? '';
   const failed = params.has('error') || state === 'failed' || state === 'expired';
   const title = failed
@@ -24,15 +22,13 @@ export default function ConnectionsResultPage() {
     <main className="connections-result">
       <h1>{title}</h1>
       {failed ? (
-        <p>{interfaceCopy('授权失败或已过期，可以在连接设置中重试。')}</p>
+        <p>{interfaceCopy('请返回发起授权的插件重试。')}</p>
       ) : state === 'connected' ? (
-        <p>{interfaceCopy('服务已连接，可以在服务连接中管理。')}</p>
+        <p>{interfaceCopy('请返回插件查看已授权的账号。')}</p>
       ) : (
-        <p role="status">{interfaceCopy('请返回服务连接查看状态，未完成时可重新授权。')}</p>
+        <p role="status">{interfaceCopy('请返回发起授权的插件查看进度。')}</p>
       )}
-      <PrimaryActionButton onClick={() => navigate('/profile/connections')}>
-        {interfaceCopy('打开连接设置')}
-      </PrimaryActionButton>
+      <Link to="/settings/capabilities/plugins">{interfaceCopy('打开插件管理')}</Link>
     </main>
   );
 }

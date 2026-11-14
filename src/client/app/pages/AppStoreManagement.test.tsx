@@ -4,13 +4,13 @@ import { ConfigProvider } from 'antd';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppStoreManagement } from './AppStoreManagement';
 import {
-  appStoreManagementApi,
+  pluginResourceManagementApi,
   type ManagedItemDetail,
   type ExternalPublication
-} from '@keeco/shared/api/appStoreManagement';
+} from '@keeco/shared/api/pluginResourceManagement';
 
-vi.mock('@keeco/shared/api/appStoreManagement', () => ({
-  appStoreManagementApi: {
+vi.mock('@keeco/shared/api/pluginResourceManagement', () => ({
+  pluginResourceManagementApi: {
     items: vi.fn(),
     detail: vi.fn(),
     publish: vi.fn(),
@@ -77,10 +77,10 @@ function mount() {
   return client;
 }
 beforeEach(() => {
-  vi.mocked(appStoreManagementApi.items).mockResolvedValue([detail.item]);
-  vi.mocked(appStoreManagementApi.detail).mockResolvedValue(detail);
-  vi.mocked(appStoreManagementApi.publications).mockResolvedValue([publication]);
-  vi.mocked(appStoreManagementApi.publication).mockResolvedValue(publication);
+  vi.mocked(pluginResourceManagementApi.items).mockResolvedValue([detail.item]);
+  vi.mocked(pluginResourceManagementApi.detail).mockResolvedValue(detail);
+  vi.mocked(pluginResourceManagementApi.publications).mockResolvedValue([publication]);
+  vi.mocked(pluginResourceManagementApi.publication).mockResolvedValue(publication);
 });
 afterEach(() => {
   cleanup();
@@ -90,18 +90,18 @@ it('loads management facts without mutating and publishes only the confirmed ver
   mount();
   fireEvent.click(await screen.findByRole('button', { name: '我的技能' }));
   const publish = await screen.findByRole('button', { name: '发布 2.0' });
-  expect(appStoreManagementApi.publish).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.publish).not.toHaveBeenCalled();
   fireEvent.click(publish);
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByText('files.read')).toBeTruthy();
-  expect(appStoreManagementApi.publish).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.publish).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole('button', { name: '确认发布' }));
   await waitFor(() =>
-    expect(appStoreManagementApi.publish).toHaveBeenCalledWith('item', 'v2', 4, undefined)
+    expect(pluginResourceManagementApi.publish).toHaveBeenCalledWith('item', 'v2', 4, undefined)
   );
 });
 it('retains a failed governance confirmation and requires a fresh review after a conflict', async () => {
-  vi.mocked(appStoreManagementApi.withdraw).mockRejectedValueOnce(new Error('版本已变化'));
+  vi.mocked(pluginResourceManagementApi.withdraw).mockRejectedValueOnce(new Error('版本已变化'));
   mount();
   fireEvent.click(await screen.findByRole('button', { name: '我的技能' }));
   fireEvent.click(await screen.findByRole('button', { name: '撤下' }));
@@ -109,17 +109,17 @@ it('retains a failed governance confirmation and requires a fresh review after a
     within(await screen.findByRole('dialog')).getByRole('button', { name: '确认撤下' })
   );
   expect(await screen.findByText('版本已变化')).toBeTruthy();
-  expect(appStoreManagementApi.withdraw).toHaveBeenCalledWith('item', 4, undefined);
-  vi.mocked(appStoreManagementApi.detail).mockResolvedValue({
+  expect(pluginResourceManagementApi.withdraw).toHaveBeenCalledWith('item', 4, undefined);
+  vi.mocked(pluginResourceManagementApi.detail).mockResolvedValue({
     ...detail,
     item: { ...detail.item, head: { versionId: 'v2', revision: 5 } }
   });
   fireEvent.click(screen.getByRole('button', { name: '刷新版本' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(appStoreManagementApi.withdraw).toHaveBeenCalledTimes(1);
+  expect(pluginResourceManagementApi.withdraw).toHaveBeenCalledTimes(1);
 });
 it('shows actual blocked scans and retries only when requested', async () => {
-  vi.mocked(appStoreManagementApi.controlPublication).mockResolvedValue({
+  vi.mocked(pluginResourceManagementApi.controlPublication).mockResolvedValue({
     ...publication,
     status: 'queued',
     failure: null
@@ -129,13 +129,17 @@ it('shows actual blocked scans and retries only when requested', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'SKILL.md' }));
   expect(await screen.findByText('扫描服务尚未配置，配置完成后可重试。')).toBeTruthy();
   expect(screen.getByText('尚无扫描结果')).toBeTruthy();
-  expect(appStoreManagementApi.controlPublication).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.controlPublication).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '重试发布' }));
   fireEvent.click(
     within(await screen.findByRole('dialog')).getByRole('button', { name: '确认重试' })
   );
   await waitFor(() =>
-    expect(appStoreManagementApi.controlPublication).toHaveBeenCalledWith('job', 'retry', undefined)
+    expect(pluginResourceManagementApi.controlPublication).toHaveBeenCalledWith(
+      'job',
+      'retry',
+      undefined
+    )
   );
 });
 it('keeps published components visible when a scan workflow was cancelled', async () => {
@@ -153,8 +157,8 @@ it('keeps published components visible when a scan workflow was cancelled', asyn
     ],
     failure: null
   };
-  vi.mocked(appStoreManagementApi.publications).mockResolvedValue([cancelled]);
-  vi.mocked(appStoreManagementApi.publication).mockResolvedValue(cancelled);
+  vi.mocked(pluginResourceManagementApi.publications).mockResolvedValue([cancelled]);
+  vi.mocked(pluginResourceManagementApi.publication).mockResolvedValue(cancelled);
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
   fireEvent.click(await screen.findByRole('button', { name: 'SKILL.md' }));
@@ -163,9 +167,9 @@ it('keeps published components visible when a scan workflow was cancelled', asyn
 });
 
 it('keeps governance transport on the authenticated principal and sends revision fences', async () => {
-  const { appStoreManagementApi: transport } = await vi.importActual<
-    typeof import('@keeco/shared/api/appStoreManagement')
-  >('@keeco/shared/api/appStoreManagement');
+  const { pluginResourceManagementApi: transport } = await vi.importActual<
+    typeof import('@keeco/shared/api/pluginResourceManagement')
+  >('@keeco/shared/api/pluginResourceManagement');
   const { setActiveTenantScope } = await import('@keeco/shared/api/tenantScope');
   const fetcher = vi.fn().mockImplementation(async () => new Response('{}', { status: 200 }));
   vi.stubGlobal('fetch', fetcher);
@@ -177,11 +181,11 @@ it('keeps governance transport on the authenticated principal and sends revision
     await transport.revoke('item/id', 'version/id', 7);
     await transport.controlPublication('source/id', 'cancel');
     expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
-      '/api/v1/app-store/management/items',
-      '/api/v1/app-store/management/items/item%2Fid/publish',
-      '/api/v1/app-store/management/items/item%2Fid/withdraw',
-      '/api/v1/app-store/management/items/item%2Fid/versions/version%2Fid/revoke',
-      '/api/v1/app-store/external-publications/source%2Fid/cancel'
+      '/api/v1/plugin-resources/management/items',
+      '/api/v1/plugin-resources/management/items/item%2Fid/publish',
+      '/api/v1/plugin-resources/management/items/item%2Fid/withdraw',
+      '/api/v1/plugin-resources/management/items/item%2Fid/versions/version%2Fid/revoke',
+      '/api/v1/plugin-resources/external-publications/source%2Fid/cancel'
     ]);
     expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({
       versionId: 'version/id',
@@ -197,7 +201,7 @@ it('keeps governance transport on the authenticated principal and sends revision
 });
 
 it('recovers an unavailable publication list without inventing a successful scan', async () => {
-  vi.mocked(appStoreManagementApi.publications)
+  vi.mocked(pluginResourceManagementApi.publications)
     .mockRejectedValueOnce(new Error('扫描服务不可用'))
     .mockResolvedValueOnce([]);
   mount();
@@ -206,7 +210,7 @@ it('recovers an unavailable publication list without inventing a successful scan
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await screen.findByText('暂无发布记录');
   expect(screen.queryByText('扫描通过')).toBeNull();
-  expect(appStoreManagementApi.controlPublication).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.controlPublication).not.toHaveBeenCalled();
 });
 
 const publicationPage = () =>
@@ -223,15 +227,15 @@ it('loads older publications from the last server id, retains pages on return, a
     id: 'older',
     components: [{ ...publication.components[0]!, entryPath: 'older/SKILL.md' }]
   };
-  vi.mocked(appStoreManagementApi.publications)
+  vi.mocked(pluginResourceManagementApi.publications)
     .mockResolvedValueOnce(first)
     .mockResolvedValueOnce([older]);
-  vi.mocked(appStoreManagementApi.publication).mockResolvedValue(older);
+  vi.mocked(pluginResourceManagementApi.publication).mockResolvedValue(older);
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
   fireEvent.click(await screen.findByRole('button', { name: '加载更多' }));
   fireEvent.click(await screen.findByRole('button', { name: 'older/SKILL.md' }));
-  expect(appStoreManagementApi.publications).toHaveBeenLastCalledWith(
+  expect(pluginResourceManagementApi.publications).toHaveBeenLastCalledWith(
     expect.anything(),
     undefined,
     { after: 'history-1' }
@@ -241,13 +245,13 @@ it('loads older publications from the last server id, retains pages on return, a
   expect(screen.getByRole('button', { name: 'skill-100/SKILL.md' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'older/SKILL.md' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull();
-  expect(appStoreManagementApi.publications).toHaveBeenCalledTimes(2);
+  expect(pluginResourceManagementApi.publications).toHaveBeenCalledTimes(2);
 });
 
 it('keeps loaded publications on next-page failure and retries the same cursor without duplicate requests', async () => {
   const first = publicationPage();
   let finish!: (value: ExternalPublication[]) => void;
-  vi.mocked(appStoreManagementApi.publications)
+  vi.mocked(pluginResourceManagementApi.publications)
     .mockResolvedValueOnce(first)
     .mockRejectedValueOnce(new Error('历史读取暂时失败'))
     .mockImplementationOnce(
@@ -266,8 +270,8 @@ it('keeps loaded publications on next-page failure and retries the same cursor w
     fireEvent.click(retry);
     fireEvent.click(retry);
   });
-  expect(appStoreManagementApi.publications).toHaveBeenCalledTimes(3);
-  expect(appStoreManagementApi.publications).toHaveBeenLastCalledWith(
+  expect(pluginResourceManagementApi.publications).toHaveBeenCalledTimes(3);
+  expect(pluginResourceManagementApi.publications).toHaveBeenLastCalledWith(
     expect.anything(),
     undefined,
     { after: 'history-1' }
@@ -279,7 +283,7 @@ it('keeps loaded publications on next-page failure and retries the same cursor w
 });
 
 it('retains publication history when a background refresh fails and recovers from the first page', async () => {
-  vi.mocked(appStoreManagementApi.publications)
+  vi.mocked(pluginResourceManagementApi.publications)
     .mockResolvedValueOnce([publication])
     .mockRejectedValueOnce(new Error('刷新失败'))
     .mockResolvedValueOnce([publication]);
@@ -293,7 +297,7 @@ it('retains publication history when a background refresh fails and recovers fro
   expect(screen.getByRole('button', { name: 'SKILL.md' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重试读取' }));
   await waitFor(() => expect(screen.queryByText('刷新失败')).toBeNull());
-  expect(appStoreManagementApi.publications).toHaveBeenLastCalledWith(
+  expect(pluginResourceManagementApi.publications).toHaveBeenLastCalledWith(
     expect.anything(),
     undefined,
     { after: undefined }
@@ -307,8 +311,8 @@ it('opens the actual server publication after uploading from management', async 
     status: 'queued' as const,
     failure: null
   };
-  vi.mocked(appStoreManagementApi.submitPublication).mockResolvedValue(created);
-  vi.mocked(appStoreManagementApi.publication).mockResolvedValue(created);
+  vi.mocked(pluginResourceManagementApi.submitPublication).mockResolvedValue(created);
+  vi.mocked(pluginResourceManagementApi.publication).mockResolvedValue(created);
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
   fireEvent.click(screen.getByRole('button', { name: '上传来源' }));
@@ -326,7 +330,7 @@ it('opens the actual server publication after uploading from management', async 
   fireEvent.change(screen.getByLabelText('发布者'), { target: { value: '作者' } });
   fireEvent.click(screen.getByRole('button', { name: '上传并扫描' }));
   await screen.findByRole('heading', { name: 'SKILL.md' });
-  expect(appStoreManagementApi.publication).toHaveBeenCalledWith(
+  expect(pluginResourceManagementApi.publication).toHaveBeenCalledWith(
     'new-server-publication',
     expect.any(AbortSignal),
     undefined
@@ -338,7 +342,7 @@ it.each([
   undefined,
   { appendVersion: false, withdraw: false, revokeVersion: false, publishVersionIds: [] }
 ])('does not infer governance permission when actions are %j', async (actions) => {
-  vi.mocked(appStoreManagementApi.detail).mockResolvedValue({ ...detail, actions });
+  vi.mocked(pluginResourceManagementApi.detail).mockResolvedValue({ ...detail, actions });
   mount();
   fireEvent.click(await screen.findByRole('button', { name: '我的技能' }));
   await screen.findByText('当前发布版本');
@@ -372,8 +376,8 @@ it('keeps successful scanner coverage separate from source verification and iden
       findings: []
     }
   };
-  vi.mocked(appStoreManagementApi.publications).mockResolvedValue([scanned]);
-  vi.mocked(appStoreManagementApi.publication).mockResolvedValue(scanned);
+  vi.mocked(pluginResourceManagementApi.publications).mockResolvedValue([scanned]);
+  vi.mocked(pluginResourceManagementApi.publication).mockResolvedValue(scanned);
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
   fireEvent.click(await screen.findByRole('button', { name: 'SKILL.md' }));
@@ -396,8 +400,8 @@ it('starts a new version from the actual source and retains an unrelated draft u
     failure: null,
     components: [{ ...publication.components[0]!, entryPath: 'skills/existing/SKILL.md' }]
   };
-  vi.mocked(appStoreManagementApi.publications).mockResolvedValue([existing]);
-  vi.mocked(appStoreManagementApi.publication).mockResolvedValue(existing);
+  vi.mocked(pluginResourceManagementApi.publications).mockResolvedValue([existing]);
+  vi.mocked(pluginResourceManagementApi.publication).mockResolvedValue(existing);
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
   fireEvent.click(screen.getByRole('button', { name: '上传来源' }));
@@ -429,9 +433,9 @@ it('blocks new version submission after source read failure and preserves the dr
     failure: null,
     components: [{ ...publication.components[0]!, entryPath: 'skills/existing/SKILL.md' }]
   };
-  vi.mocked(appStoreManagementApi.publications).mockResolvedValue([existing]);
-  vi.mocked(appStoreManagementApi.publication).mockResolvedValue(existing);
-  vi.mocked(appStoreManagementApi.submitPublication).mockResolvedValue({
+  vi.mocked(pluginResourceManagementApi.publications).mockResolvedValue([existing]);
+  vi.mocked(pluginResourceManagementApi.publication).mockResolvedValue(existing);
+  vi.mocked(pluginResourceManagementApi.submitPublication).mockResolvedValue({
     ...existing,
     id: 'new-version-job',
     status: 'queued'
@@ -459,7 +463,7 @@ it('blocks new version submission after source read failure and preserves the dr
   act(() => query.setState({ status: 'error', error: new Error('来源读取中断') }));
   fireEvent.click(screen.getByRole('button', { name: '上传并扫描' }));
   await screen.findByText('来源状态已变化或暂不可读，请重新读取后提交。');
-  expect(appStoreManagementApi.submitPublication).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.submitPublication).not.toHaveBeenCalled();
   expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('原条目新版');
   fireEvent.click(screen.getByRole('button', { name: '重新读取来源' }));
   await waitFor(() =>
@@ -467,7 +471,7 @@ it('blocks new version submission after source read failure and preserves the dr
   );
   fireEvent.click(screen.getByRole('button', { name: '上传并扫描' }));
   await waitFor(() =>
-    expect(appStoreManagementApi.submitPublication).toHaveBeenCalledWith(
+    expect(pluginResourceManagementApi.submitPublication).toHaveBeenCalledWith(
       expect.objectContaining({
         sourceId: existing.sourceId,
         visibility: 'owner',
@@ -486,8 +490,8 @@ it.each(['revoked', 'scanning'] as const)(
       revokedAt: status === 'revoked' ? '2026-11-01T00:00:00Z' : null,
       status: status === 'scanning' ? ('scanning' as const) : ('published' as const)
     };
-    vi.mocked(appStoreManagementApi.publications).mockResolvedValue([unavailable]);
-    vi.mocked(appStoreManagementApi.publication).mockResolvedValue(unavailable);
+    vi.mocked(pluginResourceManagementApi.publications).mockResolvedValue([unavailable]);
+    vi.mocked(pluginResourceManagementApi.publication).mockResolvedValue(unavailable);
     mount();
     fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
     fireEvent.click(await screen.findByRole('button', { name: 'SKILL.md' }));

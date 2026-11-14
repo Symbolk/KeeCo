@@ -10,6 +10,7 @@ import { newEntityId } from '@keeco/ids';
 import { SecretsError } from '@keeco/secrets';
 import { readResourceIdentity, readResourceAuthenticatedAccount } from '@keeco/identity';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
 let world: Awaited<ReturnType<typeof cloudCredentialWorld>>;
@@ -244,6 +245,196 @@ async function local(
     await rm(root, { recursive: true, force: true });
   }
 }
+
+it('refuses pairing through retired entry points while each plugin is stopped and can revoke the original grants after re-enable', async () => {
+  await local(async ({ send, host, restart, credential }) => {
+    const first = await issue();
+    const linkBody = { authorizationCode: first.authorizationCode, confirmAccountId: accountId };
+    expect((await send('/api/v1/account/connection/connect', linkBody)).statusCode).toBe(200);
+    const original = (await send('/api/v1/account/connection')).json().connections[0];
+    const enterprise = await hostPluginBinding(host, 'enterprise-link');
+    const spare = await issue();
+    await setHostPluginEnabled(host, enterprise.installationId, false);
+    for (const [path, body] of [
+      ['authorization/start', { origin: cloudOrigin }],
+      ['preview', { authorizationCode: spare.authorizationCode }],
+      ['connect', { authorizationCode: spare.authorizationCode, confirmAccountId: accountId }]
+    ] as const)
+      expect((await send('/api/v1/account/connection/' + path, body)).statusCode).toBe(503);
+    const code = JSON.parse(
+      Buffer.from(spare.authorizationCode.slice('keeco-connect:'.length), 'base64url').toString()
+    ).code;
+    const verified = await world.app.inject({
+      method: 'POST',
+      url: '/api/v1/device-access/preview',
+      payload: { code }
+    });
+    expect(verified.statusCode).toBe(200);
+    const enrollment = await send('/api/v1/connectors/devices/enrollments', {
+      targetScope: 'cloud:' + verified.json().tenantId,
+      targetBaseUrl: cloudOrigin,
+      code
+    });
+    expect(enrollment.statusCode, enrollment.body).toBe(503);
+    await setHostPluginEnabled(host, enterprise.installationId, true);
+    expect((await send('/api/v1/account/connection')).json().connections).toContainEqual(
+      expect.objectContaining({ id: original.id, deviceId: original.deviceId, state: 'connected' })
+    );
+    const headers = { cookie, origin: cloudOrigin, host: new URL(cloudOrigin).host };
+    const web = (path: string, body?: object, ownerCookie = cookie) =>
+      world.app.inject({
+        url: '/api/v1/' + path,
+        method: body ? 'POST' : 'GET',
+        headers: { ...headers, cookie: ownerCookie },
+        ...(body ? { payload: body } : {})
+      });
+    // One independent grant on each side so neither revocation can mask a no-op on the other.
+    const otherCode = await issue();
+    const otherKey = randomBytes(32).toString('base64url');
+    const other = await web('connectors/devices/pairing/consume', {
+      code: JSON.parse(
+        Buffer.from(
+          otherCode.authorizationCode.slice('keeco-connect:'.length),
+          'base64url'
+        ).toString()
+      ).code,
+      deviceKey: otherKey,
+      metadata: { ip: null, userAgent: 'isolated' }
+    });
+    expect(other.statusCode).toBe(200);
+    const identity = (key: string) =>
+      world.app.inject({
+        method: 'POST',
+        url: '/api/v1/device-access/identity',
+        headers: { authorization: 'Bearer ' + key }
+      });
+    expect((await identity(otherKey)).statusCode).toBe(200);
+    const installations = (await web('standard-plugins/installations')).json();
+    const device = installations.find(
+      (row: { revision: { packageKey: string } }) =>
+        row.revision.packageKey === '@keeco/bundle-device-link'
+    ).installation;
+    const lifecycle = 'standard-plugins/installations/' + device.id;
+    const authorization = await web('device-access/authorization/start', {
+      deviceName: 'isolated'
+    });
+    expect(authorization.statusCode).toBe(200);
+    const off = await web(lifecycle + '/disable', {
+      expectedControlVersion: device.controlVersion
+    });
+    expect(off.statusCode, off.body).toBe(200);
+    try {
+      await world.restart();
+      await world.app.listen({ host: '127.0.0.1', port: Number(new URL(cloudOrigin).port) });
+      const restoredDevice = await web(lifecycle);
+      expect(restoredDevice.json().installation).toMatchObject({
+        id: device.id,
+        desiredState: 'disabled'
+      });
+      const before = (
+        await world.pool.query(
+          'SELECT attempts,consumed_at FROM identity_pairing_invitations WHERE id=$1',
+          [spare.invitationId]
+        )
+      ).rows[0];
+      for (const [path, body] of [
+        ['account/device-access', {}],
+        [
+          'connectors/devices/enrollments',
+          {
+            targetScope: 'cloud:' + verified.json().tenantId,
+            targetBaseUrl: cloudOrigin,
+            code
+          }
+        ],
+        [
+          'account/device-authorization/approve',
+          { code: authorization.json().userCode, confirmAccountId: accountId }
+        ],
+        [
+          'connectors/devices/pairing/invitations',
+          { protocolVersion: 1, purpose: 'device-connect' }
+        ],
+        [
+          'connectors/devices/pairing/consume',
+          {
+            protocolVersion: 1,
+            code,
+            deviceKey: randomBytes(32).toString('base64url'),
+            metadata: { ip: null, userAgent: 'isolated' }
+          }
+        ]
+      ] as const) {
+        const refused = await web(path, body);
+        expect(refused.statusCode, refused.body).toBe(503);
+      }
+      await issue(legacyCookie);
+      const legacyList = await web('standard-plugins/installations', undefined, legacyCookie);
+      expect(legacyList.statusCode, legacyList.body).toBe(200);
+      const legacyDevice = legacyList
+        .json()
+        .find(
+          (row: { revision: { packageKey: string } }) =>
+            row.revision.packageKey === '@keeco/bundle-device-link'
+        )?.installation;
+      expect(legacyDevice).toMatchObject({
+        owner: { kind: 'account', id: legacyAccountId },
+        desiredState: 'enabled'
+      });
+      expect(legacyDevice.id).not.toBe(device.id);
+      expect((await web(lifecycle, undefined, legacyCookie)).statusCode).toBe(404);
+      expect(
+        (
+          await world.pool.query(
+            'SELECT attempts,consumed_at FROM identity_pairing_invitations WHERE id=$1',
+            [spare.invitationId]
+          )
+        ).rows[0]
+      ).toEqual(before);
+    } finally {
+      expect(
+        (await web(lifecycle + '/enable', { expectedControlVersion: off.json().controlVersion }))
+          .statusCode
+      ).toBe(200);
+    }
+    expect((await web('account/connection')).json().connections).toContainEqual(
+      expect.objectContaining({ deviceId: original.deviceId, state: 'connected' })
+    );
+    expect(
+      (await web('account/device-access/' + other.json().deviceId + '/revoke', {})).json().state
+    ).toBe('revoked');
+    expect((await identity(otherKey)).statusCode).toBe(401);
+    expect((await identity(credential())).statusCode).toBe(200);
+    await setHostPluginEnabled(host, enterprise.installationId, false);
+    await restart();
+    expect(
+      (
+        await send('/api/v1/account/connection/preview', {
+          authorizationCode: spare.authorizationCode
+        })
+      ).statusCode
+    ).toBe(503);
+    const installationPath = '/api/v1/standard-plugins/installations/' + enterprise.installationId;
+    const saved = (await send(installationPath)).json().installation;
+    expect(saved.desiredState).toBe('disabled');
+    expect(
+      (await send(installationPath + '/enable', { expectedControlVersion: saved.controlVersion }))
+        .statusCode
+    ).toBe(200);
+    expect((await send('/api/v1/account/connection')).json().connections[0]).toMatchObject({
+      id: original.id,
+      deviceId: original.deviceId,
+      state: 'connected'
+    });
+    expect(
+      (await send('/api/v1/account/connection/' + original.id + '/revoke', {})).json().state
+    ).toBe('revoked');
+    expect((await identity(credential())).statusCode).toBe(401);
+    expect((await send('/api/v1/account/connection')).json().connections).toContainEqual(
+      expect.objectContaining({ id: original.id, state: 'revoked' })
+    );
+  });
+}, 120000);
 
 it('scopes QR status to the issuing account and reports expiry and revocation without leaking the code', async () => {
   const issued = await issue();

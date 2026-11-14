@@ -1,3 +1,4 @@
+import { nativeBundleFiles } from './helpers/native-bundle-fixture.js';
 import { nativeHostServices } from '../apps/api/src/cordis-native-services.js';
 import { createPluginTarget, type InvocationContext } from '@keeco/agent-runtime';
 import { loadConfig } from '@keeco/config';
@@ -22,7 +23,9 @@ import { cordisPluginCatalog } from '../apps/api/src/cordis-plugin-catalog.js';
 import { cordisSessionItems } from '../apps/api/src/cordis-plugin-views.js';
 import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 
-const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const suite = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
@@ -52,7 +55,9 @@ const source = `export default { name: 'math', inject: ['tools'], apply(ctx, con
 suite('generic Cordis installation business and management closure', () => {
   let pool: Awaited<ReturnType<typeof openMigratedTestPool>>;
   beforeEach(async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!config.database) throw new Error('Test PostgreSQL required');
     pool = await openMigratedTestPool(config.database, cleanup);
   }, 60_000);
@@ -85,20 +90,7 @@ suite('generic Cordis installation business and management closure', () => {
     });
     const content = await lifecycle.service.installPackageContent(
       { name: '@fixtures/math', version: '1.0.0', trust: 'trusted' },
-      archiveFromEntries([
-        { path: 'index.js', bytes: Buffer.from(source) },
-        {
-          path: 'package.json',
-          bytes: Buffer.from(
-            JSON.stringify({
-              name: '@fixtures/math',
-              version: '1.0.0',
-              type: 'module',
-              main: 'index.js'
-            })
-          )
-        }
-      ])
+      archiveFromEntries(nativeBundleFiles('@fixtures/math', '1.0.0', source, 'math'))
     );
     await lifecycle.store.sealContentDigest('test', pkg.id, content.contentDigest);
     await approvePluginFixture(pool, 'test', pkg.id);
@@ -121,20 +113,7 @@ suite('generic Cordis installation business and management closure', () => {
         });
         const bytes = await lifecycle.service.installPackageContent(
           { name: '@fixtures/other', version: '1.0.0', trust: 'trusted' },
-          archiveFromEntries([
-            { path: 'index.js', bytes: Buffer.from(source) },
-            {
-              path: 'package.json',
-              bytes: Buffer.from(
-                JSON.stringify({
-                  name: '@fixtures/other',
-                  version: '1.0.0',
-                  type: 'module',
-                  main: 'index.js'
-                })
-              )
-            }
-          ])
+          archiveFromEntries(nativeBundleFiles('@fixtures/other', '1.0.0', source, 'math'))
         );
         await lifecycle.store.sealContentDigest('test', other.id, bytes.contentDigest);
         await approvePluginFixture(pool, 'test', other.id);
@@ -270,15 +249,7 @@ suite('generic Cordis installation business and management closure', () => {
       });
       const content = await s.lifecycle.service.installPackageContent(
         { name: '@fixtures/math', version, trust: 'trusted' },
-        archiveFromEntries([
-          { path: 'index.js', bytes: Buffer.from(code) },
-          {
-            path: 'package.json',
-            bytes: Buffer.from(
-              JSON.stringify({ name: '@fixtures/math', version, type: 'module', main: 'index.js' })
-            )
-          }
-        ])
+        archiveFromEntries(nativeBundleFiles('@fixtures/math', version, code, 'math'))
       );
       await s.lifecycle.store.sealContentDigest('test', pkg.id, content.contentDigest);
       await approvePluginFixture(s.pool, 'test', pkg.id);

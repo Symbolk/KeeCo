@@ -341,6 +341,7 @@ export function decodeFeishuEvent(
 }
 
 export interface FeishuChannelAdapterOptions {
+  captureInstallation?: (tenantId: string) => Promise<() => Promise<void>>;
   credentials: ChannelCredentialsReader;
   apiBase?: string;
   /** Legacy adapters retain their existing transport. Installed adapters must
@@ -426,7 +427,7 @@ export function renderFeishuCard(content: ChannelContent): FeishuCardV2 {
   });
 }
 
-async function feishuTenantToken(
+export async function feishuTenantToken(
   credentials: { appId: string; appSecret: string },
   apiBase: string,
   request: FeishuChannelRequest
@@ -517,6 +518,7 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
     // Capture before any credential lookup yields. Neither the original object
     // nor an authority callback can retarget the request after it was selected.
     const selected = structuredClone(input);
+    const check = await options.captureInstallation?.(selected.tenantId);
     const resolved = await credentials.resolve('feishu');
     const view = resolved ? { ...resolved } : null;
     const send = async (
@@ -533,6 +535,7 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
             'channel_event_credentials',
             'Feishu delivery credentials changed.'
           );
+        await check?.();
         return request(url, init, phase);
       });
     };
@@ -595,6 +598,7 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
           body,
           new Date()
         );
+        await options.captureInstallation?.(view.tenantId);
         return outcome;
       }
     }

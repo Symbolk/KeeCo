@@ -121,7 +121,7 @@ it('captures and explicitly publishes a real local model descriptor without cred
     expect(capture.body).not.toContain('private-model.example.test');
     const before = await host.app.inject({
       method: 'GET',
-      url: '/api/v1/app-store/management/items',
+      url: '/api/v1/plugin-resources/management/items',
       headers: authorized
     });
     expect(before.body).not.toContain('Declared model');

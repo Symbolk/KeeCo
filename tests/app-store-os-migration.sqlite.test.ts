@@ -52,14 +52,20 @@ it('forward-migrates populated legacy kinds without changing IDs, version bytes,
     const tables = ['store_items', 'store_versions', 'store_item_heads', 'retained_reference'];
     const before = await Promise.all(tables.map((table) => db.query(`SELECT * FROM ${table}`)));
     let catalog = await SqliteAppStoreCatalog.open(db);
-    expect(await Promise.all(tables.map((table) => db.query(`SELECT * FROM ${table}`)))).toEqual(
-      before
-    );
+    expect(
+      await Promise.all(
+        tables.map((table) =>
+          db.query(`SELECT * FROM ${table.replace(/^store_/, 'plugin_resource_')}`)
+        )
+      )
+    ).toEqual(before);
     expect((await db.query('PRAGMA foreign_key_check')).rows).toEqual([]);
     await expect(
-      db.query('UPDATE store_versions SET manifest_json=? WHERE id=?', ['{}', versionId])
+      db.query('UPDATE plugin_resource_versions SET manifest_json=? WHERE id=?', ['{}', versionId])
     ).rejects.toThrow('immutable');
-    await expect(db.query('DELETE FROM store_items WHERE id=?', [itemId])).rejects.toThrow();
+    await expect(
+      db.query('DELETE FROM plugin_resource_items WHERE id=?', [itemId])
+    ).rejects.toThrow();
     const owner = { kind: 'local-owner' as const, id: ownerId };
     const created = await catalog.createItem(owner, {
       kind: 'os-app',
@@ -74,7 +80,9 @@ it('forward-migrates populated legacy kinds without changing IDs, version bytes,
     catalog = await SqliteAppStoreCatalog.open(db);
     expect((await catalog.getItem(owner, created.id))?.kind).toBe('os-app');
     expect(
-      (await db.query('SELECT kind FROM store_items WHERE id=?', [itemId])).rows[0]?.['kind']
+      (await db.query('SELECT kind FROM plugin_resource_items WHERE id=?', [itemId])).rows[0]?.[
+        'kind'
+      ]
     ).toBe('system-app');
     expect((await db.query('PRAGMA foreign_key_check')).rows).toEqual([]);
   } finally {

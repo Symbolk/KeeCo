@@ -8,6 +8,7 @@ export function toStandardPackageSupply(pkg: StandardPluginPackage) {
   // A static inspection never grants execution. Only recognized components survive discovery.
   const paths = pkg.files.map((file) => file.path);
   return {
+    format: 'agent-plugins' as const,
     packageKey: pkg.name,
     digest: pkg.sourceDigest,
     originalVersion: pkg.originalVersion,

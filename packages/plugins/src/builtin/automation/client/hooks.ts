@@ -44,13 +44,17 @@ export function useAutomationTask(id?: string) {
   });
 }
 
-export function useAutomationRuns(taskId?: string, options?: QueryOptions<AutomationRun[]>) {
+export function useAutomationRuns(
+  taskId?: string,
+  options?: QueryOptions<AutomationRun[]>,
+  runId?: string
+) {
   const lifetime = useSurfaceSignal();
   return useQuery<AutomationRun[], ApiError>({
-    queryKey: queryKeys.automation.runs(taskId ?? 'all'),
+    queryKey: [...queryKeys.automation.runs(taskId ?? 'all'), ...(runId ? [runId] : [])],
     queryFn: ({ signal }) =>
       automationApi.listRuns(
-        { taskId },
+        { taskId, runId },
         { signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal }
       ),
     refetchInterval: 5000,

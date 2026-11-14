@@ -6,7 +6,6 @@ import { sessionSubmissionRequestSchema } from './session-inputs.js';
 export const sessionGoalExecutionSchema = z.strictObject({
   modelId: sessionSubmissionRequestSchema.shape.modelId,
   agentId: sessionSubmissionRequestSchema.shape.agentId,
-  applications: sessionSubmissionRequestSchema.shape.applications,
   plugins: sessionSubmissionRequestSchema.shape.plugins,
   connectors: sessionSubmissionRequestSchema.shape.connectors,
   skills: sessionSubmissionRequestSchema.shape.skills,
@@ -16,6 +15,19 @@ export const sessionGoalExecutionSchema = z.strictObject({
   runtimeMode: sessionSubmissionRequestSchema.shape.runtimeMode,
   executionOptions: sessionSubmissionRequestSchema.shape.executionOptions
 });
+export const storedSessionGoalExecutionSchema = z.preprocess((value) => {
+  if (
+    value &&
+    typeof value === 'object' &&
+    'applications' in value &&
+    Array.isArray(value.applications) &&
+    !value.applications.length
+  ) {
+    const { applications: _retired, ...execution } = value;
+    return execution;
+  }
+  return value;
+}, sessionGoalExecutionSchema);
 export type SessionGoalExecution = z.infer<typeof sessionGoalExecutionSchema>;
 
 export const sessionGoalSourceSchema = z.strictObject({

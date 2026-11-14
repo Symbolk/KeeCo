@@ -4,7 +4,12 @@ const isDeepStrictEqual = (left: unknown, right: unknown) =>
   requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import { newEntityId } from '@keeco/ids';
 import { estimateSerializedTextTokens } from '@keeco/agent-protocol';
-import { historyContentDigest, type RunStore, type RunToolEvidence } from '@keeco/agent-runtime';
+import {
+  modelDispatchDigest,
+  historyContentDigest,
+  type RunStore,
+  type RunToolEvidence
+} from '@keeco/agent-runtime';
 import { toolFailureReadbackSupported } from '@keeco/plugins/builtin/sessions';
 import {
   sealModelDispatchInput,
@@ -846,7 +851,8 @@ export function createNativeRunCompaction(
             userId: run.input.principal!.subject.id,
             modelIdentifier: model.identifier,
             modelCatalogId: model.modelCatalogId!,
-            expectedModelFingerprint: model.semanticDigest,
+            expectedModelFingerprint: modelDispatchDigest(model),
+            ingressProtocol: model.routing?.protocol ?? model.routeProtocol,
             modelOrigin: {
               runId,
               ...(run.input.sessionContext
@@ -865,7 +871,11 @@ export function createNativeRunCompaction(
               },
               modelIdentifier: model.identifier,
               modelCatalogId: model.modelCatalogId!,
-              modelSemanticDigest: model.semanticDigest,
+              modelSemanticDigest: modelDispatchDigest(model),
+              modelRouting: {
+                version: 1,
+                protocol: model.routing?.protocol ?? model.routeProtocol
+              },
               agentReleaseId: null,
               tool: null
             },

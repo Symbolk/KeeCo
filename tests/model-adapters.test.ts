@@ -112,33 +112,43 @@ const OPENAI_BODY = {
   usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 }
 };
 
-it('retries a provider-declared output range once and rechecks authorization for both transmissions', async () => {
-  const mock = await mockServer((request, response) => {
-    if (Number(request.body?.max_tokens) > 131072)
-      respondJson(
-        response,
-        { error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,131072]' } },
-        400
-      );
-    else respondJson(response, OPENAI_BODY);
-  });
-  const adapter = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'key' });
-  let authorized = 0,
-    accounted = 0;
-  await adapter.generate({
-    transcript: [{ role: 'user', content: 'hello' }],
-    tools: [],
-    beforeDispatch: async () => {
-      authorized++;
-    },
-    beforeInferenceDispatch: async () => {
-      accounted++;
-    }
-  });
-  expect(mock.requests.map((request) => request.body?.max_tokens)).toEqual([256000, 131072]);
-  expect(authorized).toBe(4);
-  expect(accounted).toBe(2);
-});
+it.each(['openai.chat', 'anthropic.messages'])(
+  'retries a %s provider-declared output range once and rechecks authorization',
+  async (protocol) => {
+    const mock = await mockServer((request, response) => {
+      if (Number(request.body?.max_tokens) > 131072)
+        respondJson(
+          response,
+          { error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,131072]' } },
+          400
+        );
+      else respondJson(response, protocol === 'anthropic.messages' ? ANTHROPIC_BODY : OPENAI_BODY);
+    });
+    const Adapter =
+      protocol === 'anthropic.messages' ? AnthropicMessagesModelAdapter : OpenAIChatModelAdapter;
+    const adapter = new Adapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'key',
+      modelOutputCapacity: 256000
+    });
+    let authorized = 0,
+      accounted = 0;
+    await adapter.generate({
+      transcript: [{ role: 'user', content: 'hello' }],
+      tools: [],
+      beforeDispatch: async () => {
+        authorized++;
+      },
+      beforeInferenceDispatch: async () => {
+        accounted++;
+      }
+    });
+    expect(mock.requests.map((request) => request.body?.max_tokens)).toEqual([256000, 131072]);
+    expect(authorized).toBe(4);
+    expect(accounted).toBe(2);
+  }
+);
 
 it.each([
   ['1210', 'max_tokens参数非法：限制数值范围[1,0]'],

@@ -1,0 +1,82 @@
+import { existsSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
+
+it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml'))(
+  'isolates shared Web Bundle lifetimes by account and restores the original installations',
+  { timeout: 180_000 },
+  async () => {
+    const world = await cloudCredentialWorld();
+    const call = (cookie: string, url: string, payload?: object) =>
+      world.app.inject({
+        url,
+        headers: { cookie, host: 'localhost', origin: 'http://localhost' },
+        ...(payload ? { method: 'POST' as const, payload } : {})
+      });
+    try {
+      const register = async (name: string) => {
+        const response = await call('', '/api/v1/auth/register', {
+          email: `${name}@bundles.example.test`,
+          password: 'Isolated-Bundles-2026'
+        });
+        expect(response.statusCode, response.body).toBe(201);
+        return world.cookieOf(response);
+      };
+      const first = await register('first'),
+        second = await register('second');
+      const routes = [
+        ['sessions', '/api/v1/sessions'],
+        ['projects', '/api/v1/projects'],
+        ['files', '/api/v1/files'],
+        ['todos', '/api/v1/personal-todos'],
+        ['notifications', '/api/v1/notifications']
+      ] as const;
+      for (const [, route] of routes) {
+        const a = await call(first, route),
+          b = await call(second, route);
+        expect(a.statusCode, `${route}: ${a.body}`).toBe(200);
+        expect(b.statusCode, `${route}: ${b.body}`).toBe(200);
+      }
+      const list = await call(first, '/api/v1/standard-plugins/installations');
+      expect(list.statusCode, list.body).toBe(200);
+      const installations = list.json();
+      for (const [name, route] of routes) {
+        const entry = installations.find(
+          (row: { revision: { packageKey: string } }) =>
+            row.revision.packageKey === `@keeco/bundle-${name}`
+        );
+        expect(entry).toBeTruthy();
+        const path = `/api/v1/standard-plugins/installations/${entry.installation.id}`;
+        const stopped = await call(first, path + '/disable', {
+          expectedControlVersion: entry.installation.controlVersion
+        });
+        expect(stopped.statusCode, stopped.body).toBe(200);
+        expect((await call(first, route)).statusCode).toBe(503);
+        expect((await call(second, route)).statusCode).toBe(200);
+        const enabled = await call(first, path + '/enable', {
+          expectedControlVersion: stopped.json().controlVersion
+        });
+        expect(enabled.statusCode, enabled.body).toBe(200);
+        expect((await call(first, route)).statusCode).toBe(200);
+        const foreign = await call(
+          second,
+          `/api/v1/plugins/installations/${entry.installation.id}/permissions`
+        );
+        expect([403, 404]).toContain(foreign.statusCode);
+      }
+      await world.restart();
+      for (const [, route] of routes) {
+        expect((await call(first, route)).statusCode).toBe(200);
+        expect((await call(second, route)).statusCode).toBe(200);
+      }
+      const after = (await call(first, '/api/v1/standard-plugins/installations')).json();
+      expect(
+        after.map((row: { installation: { id: string } }) => row.installation.id).sort()
+      ).toEqual(
+        installations.map((row: { installation: { id: string } }) => row.installation.id).sort()
+      );
+    } finally {
+      await world.close();
+    }
+  }
+);

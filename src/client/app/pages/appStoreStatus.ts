@@ -1,11 +1,11 @@
 import type { AppStoreInstallation } from '@keeco/contracts';
-import type { AppStoreDetail } from '@keeco/shared/api/appStore';
+import type { PluginResourceDetail } from '@keeco/shared/api/pluginResources';
 import { isProductManagedApplication } from './appStorePresentation';
 import { installationStatus } from './appStoreNavigation';
 
 /** Installation receipts, host availability and access are independent facts. */
 export function appStoreStatus(
-  detail: AppStoreDetail,
+  detail: PluginResourceDetail,
   installations: AppStoreInstallation[],
   loading: boolean,
   failed: boolean

@@ -21,6 +21,7 @@ import {
   appStoreEmptyInputSchema,
   appStoreSessionSelectionInputSchema,
   appStoreInstallationQuerySchema,
+  pluginResourceInstallationListQuerySchema,
   appStoreUsageQuerySchema,
   type AppStoreOwner,
   type AppStorePreparationTarget,
@@ -57,6 +58,8 @@ export function registerAppStoreRoutes(
     external?: () => ExternalPublicationService | undefined;
     externalAuthority?: typeof captureExternalPublicationAuthority;
     initialize?: (owner: AppStoreOwner) => Promise<unknown>;
+    /** Owner-private source that is manageable only through its installed Bundle. */
+    calendarSource?: (owner: AppStoreOwner) => Promise<string | undefined>;
     /** Serving-host composition only; never resolves an arbitrary remote target. */
     preparationTarget?: (
       owner: AppStoreOwner,
@@ -76,12 +79,12 @@ export function registerAppStoreRoutes(
       owner: AppStoreOwner,
       request: FastifyRequest
     ) => Promise<unknown>,
-    browse: boolean | 'usage' | 'external-publications' | 'installation' = false,
+    browse: boolean | 'usage' | 'external-publications' | 'installation' | 'installations' = false,
     accepted = false
   ) => {
     app.route({
       method,
-      url: `/api/v1/app-store${path}`,
+      url: `/api/v1/plugin-resources${path}`,
       ...(path === '/external-publications' && method === 'POST'
         ? { bodyLimit: 24 * 1024 * 1024 }
         : {}),
@@ -106,13 +109,66 @@ export function registerAppStoreRoutes(
               ? appStoreExternalPublicationQuerySchema.extend(appStoreTargetQuerySchema.shape)
               : browse === 'usage'
                 ? appStoreUsageQuerySchema.extend(appStoreTargetQuerySchema.shape)
-                : browse === 'installation'
-                  ? appStoreInstallationQuerySchema.extend(appStoreTargetQuerySchema.shape)
-                  : browse
-                    ? appStoreBrowseQuerySchema.extend(appStoreTargetQuerySchema.shape)
-                    : appStoreTargetQuerySchema
+                : browse === 'installations'
+                  ? pluginResourceInstallationListQuerySchema.extend(
+                      appStoreTargetQuerySchema.shape
+                    )
+                  : browse === 'installation'
+                    ? appStoreInstallationQuerySchema.extend(appStoreTargetQuerySchema.shape)
+                    : browse
+                      ? appStoreBrowseQuerySchema.extend(appStoreTargetQuerySchema.shape)
+                      : appStoreTargetQuerySchema
           ).parse(request.query);
           const owner = await service.resolveOwner(principal, query.enterpriseId);
+          const calendar = await options.calendarSource?.(owner);
+          if (calendar) {
+            const id = (request.params as { id?: string }).id;
+            const body = request.body as Partial<AppStorePlanInput> | undefined;
+            const excluded = (itemId: string | undefined) => {
+              if (itemId === calendar) throw new AppStoreError('app_store_not_found');
+            };
+            if (path.startsWith('/items/:id') || path.startsWith('/management/items/:id'))
+              excluded(id);
+            const source = async (id: string) => {
+              const detail = await service.installation(owner, id);
+              excluded(detail.installation.itemId);
+              detail.candidate?.graph.forEach((node) => excluded(node.itemId));
+              detail.effective?.plan.graph.forEach((node) => excluded(node.itemId));
+            };
+            const plan = async (id: string) => {
+              const value = await service.plan(owner, id);
+              excluded(value.itemId);
+              value.graph.forEach((node) => excluded(node.itemId));
+            };
+            if (id && path.startsWith('/installations/:id')) await source(id);
+            if (id && path.startsWith('/plans/:id')) await plan(id);
+            if (id && path.startsWith('/operations/:id')) {
+              const op = await service.operation(owner, id);
+              await source(op.installationId);
+              if (op.planId) await plan(op.planId);
+            }
+            if ((path === '/configuration-graph' || path === '/plans') && body) {
+              excluded(body.itemId);
+              if (body.installationId) await source(body.installationId);
+              if (Array.isArray(body.configuration))
+                body.configuration.forEach((node) => excluded(node?.itemId));
+            }
+            if (path === '/installations')
+              return (
+                await service.listInstallations(
+                  owner,
+                  pluginResourceInstallationListQuerySchema
+                    .extend(appStoreTargetQuerySchema.shape)
+                    .parse(request.query).kind
+                )
+              ).filter((row) => row.itemId !== calendar);
+            if (method === 'GET' && path === '/management/items')
+              return (await service.managedItems(owner)).filter((row) => row.id !== calendar);
+            if (path === '/updates')
+              return {
+                itemIds: (await service.updates(owner)).itemIds.filter((id) => id !== calendar)
+              };
+          }
           const result = await handler(service, owner, request);
           if (accepted) reply.code(202);
           return result;
@@ -246,7 +302,18 @@ export function registerAppStoreRoutes(
     );
   });
   route('GET', '/updates', async (s, o) => s.updates(o));
-  route('GET', '/installations', async (s, o) => s.listInstallations(o));
+  route(
+    'GET',
+    '/installations',
+    async (s, o, r) =>
+      s.listInstallations(
+        o,
+        pluginResourceInstallationListQuerySchema
+          .extend(appStoreTargetQuerySchema.shape)
+          .parse(r.query).kind
+      ),
+    'installations'
+  );
   route(
     'GET',
     '/installations/:id/usage',
@@ -280,12 +347,16 @@ export function registerAppStoreRoutes(
   route('POST', '/configuration-graph', async (s, o, r) => {
     const input = appStoreConfigurationGraphInputSchema.parse(r.body);
     const target = await options.preparationTarget?.(o, input.host);
-    return s.configurationGraph(o, input, target ?? undefined);
+    const graph = await s.configurationGraph(o, input, target ?? undefined);
+    const calendar = await options.calendarSource?.(o);
+    if (calendar && graph.graph.some((node) => node.itemId === calendar))
+      throw new AppStoreError('app_store_not_found');
+    return graph;
   });
   route('POST', '/plans', async (s, o, r) => {
     const input = appStorePlanInputSchema.parse(r.body);
     const target = await options.preparationTarget?.(o, input.host);
-    return s.createPlan(o, input, target ?? undefined);
+    return s.createPlan(o, input, target ?? undefined, await options.calendarSource?.(o));
   });
   route('GET', '/plans/:id', async (s, o, r) => s.plan(o, id(r)));
   route('POST', '/plans/:id/commit', async (s, o, r) =>

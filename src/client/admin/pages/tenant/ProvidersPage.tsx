@@ -1,3 +1,8 @@
+import {
+  ProviderDirectory,
+  ProviderMark
+} from '@keeco/components/advanced/ProviderConnectionFields';
+import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
@@ -66,6 +71,19 @@ export type { ProviderFormValues };
 const { Text } = Typography;
 
 const PROTOCOL_DETAILS: Record<ModelProtocol, { label: string; endpoint: string; note: string }> = {
+  'multimodal.embeddings': {
+    label: '多模态 Embedding',
+    endpoint: '/multimodal-embeddings',
+    note: ''
+  },
+  'jina.embeddings': { label: 'Jina Embeddings', endpoint: '/embeddings', note: '' },
+  'gemini.embeddings': {
+    label: 'Gemini Embeddings',
+    endpoint: '/models/{model}:embedContent',
+    note: ''
+  },
+  'llamacpp.embeddings': { label: 'llama.cpp Embeddings', endpoint: '/embeddings', note: '' },
+
   ...(Object.fromEntries(
     MEDIA_INFERENCE_INTERFACES.map(({ protocol, label, path }) => [
       protocol,
@@ -414,7 +432,9 @@ export default function ProvidersPage() {
     });
   };
 
+  const [presetId, setPresetId] = useState<string>();
   const openCreate = () => {
+    setPresetId(undefined);
     rememberDirectory();
     form.resetFields();
     form.setFieldsValue({
@@ -495,6 +515,9 @@ export default function ProvidersPage() {
       setSaveClearedSecret(submittedSecret);
       setSaveError(redactProviderSecret(errorMessage(error, '保存供应商失败'), values.apiKey));
       return false;
+    } finally {
+      createProvider.reset();
+      updateProvider.reset();
     }
   };
 
@@ -572,11 +595,6 @@ export default function ProvidersPage() {
 
   const isEditMode = editor.open && editor.mode === 'edit';
 
-  const apiKeyLabelForEdit =
-    isEditMode && editingProvider
-      ? `API Key · ${credentialStatusLabel(editingProvider.credentialStatus)}`
-      : undefined;
-
   const configForm = (
     <Form
       form={form}
@@ -592,20 +610,37 @@ export default function ProvidersPage() {
       onFinish={saveProvider}
       scrollToFirstError={{ focus: true }}
     >
-      <ProviderConfigFields
-        editing={isEditMode}
-        showStatus={isEditMode}
-        requireApiKey={editor.mode === 'create'}
-        limitsOptional
-        apiKeyLabel={apiKeyLabelForEdit}
-        apiKeyPlaceholder={isEditMode ? '留空保持不变' : 'sk-...'}
-        apiKeyExtra={isEditMode ? '仅填写新密钥时替换，不回显已保存密钥。' : '保存后不回显原文。'}
-        suffixFields={
-          editor.mode === 'create' ? (
-            <p className="provider-note">创建后为启用状态；保存配置不代表协议或模型已验证。</p>
-          ) : undefined
-        }
-      />
+      {!isEditMode && (
+        <ProviderDirectory
+          value={presetId}
+          onChange={(id) => {
+            const preset = setupProviders.find((item) => item.id === id);
+            setPresetId(id);
+            form.setFieldsValue({
+              providerKey: preset?.id ?? '',
+              name: preset?.label ?? '',
+              baseUrl: preset?.baseUrl ?? '',
+              apiKey: ''
+            });
+            setDirty(true);
+          }}
+        />
+      )}
+      {(isEditMode || presetId) && (
+        <ProviderConfigFields
+          editing={isEditMode}
+          showStatus={isEditMode}
+          requireApiKey={editor.mode === 'create'}
+          limitsOptional
+          saved={editingProvider}
+          apiKeyExtra={isEditMode ? '仅填写新密钥时替换，不回显已保存密钥。' : '保存后不回显原文。'}
+          suffixFields={
+            editor.mode === 'create' ? (
+              <p className="provider-note">创建后为启用状态；保存配置不代表协议或模型已验证。</p>
+            ) : undefined
+          }
+        />
+      )}
     </Form>
   );
 
@@ -684,26 +719,27 @@ export default function ProvidersPage() {
       )}
     </>
   );
-  const footer = drawerTab === 'config' && (editingProvider || editor.mode === 'create') && (
-    <div className="provider-footer">
-      <ProviderSaveErrorAlert error={saveError} secretCleared={saveClearedSecret} />
-      <div className="provider-footer-actions">
-        {saveNotice === 'saved' ? (
-          <span role="status" className="provider-save-result">
-            已保存
-          </span>
-        ) : dirty ? (
-          <span className="provider-dirty">有未保存修改</span>
-        ) : null}
-        <Button type="link" disabled={saving} onClick={dismiss}>
-          取消
-        </Button>
-        <Button type="primary" loading={saving} onClick={() => form.submit()}>
-          {saveError ? '重试保存' : '保存'}
-        </Button>
+  const footer = drawerTab === 'config' &&
+    (editingProvider || (editor.mode === 'create' && presetId)) && (
+      <div className="provider-footer">
+        <ProviderSaveErrorAlert error={saveError} secretCleared={saveClearedSecret} />
+        <div className="provider-footer-actions">
+          {saveNotice === 'saved' ? (
+            <span role="status" className="provider-save-result">
+              已保存
+            </span>
+          ) : dirty ? (
+            <span className="provider-dirty">有未保存修改</span>
+          ) : null}
+          <Button type="link" disabled={saving} onClick={dismiss}>
+            取消
+          </Button>
+          <Button type="primary" loading={saving} onClick={() => form.submit()}>
+            {saveError ? '重试保存' : '保存'}
+          </Button>
+        </div>
       </div>
-    </div>
-  );
+    );
   const page = Math.min(current, Math.max(1, Math.ceil(filteredProviderRows.length / pageSize)));
   const visibleRows = filteredProviderRows.slice((page - 1) * pageSize, page * pageSize);
   return (
@@ -795,6 +831,7 @@ export default function ProvidersPage() {
                       <tr key={provider.id}>
                         <td className="provider-identity">
                           <Button type="link" inline onClick={() => openEdit(provider)}>
+                            <ProviderMark name={provider.name} address={provider.baseUrl} />
                             {provider.name}
                           </Button>
                           <span>{provider.providerKey}</span>

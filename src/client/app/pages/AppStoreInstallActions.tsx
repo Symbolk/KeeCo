@@ -1,3 +1,4 @@
+import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Modal, Select } from '@keeco/components/basic';
@@ -7,7 +8,7 @@ import type {
   AppStorePlan,
   AppStoreSettings
 } from '@keeco/contracts';
-import { appStoreApi, type AppStoreDetail } from '@keeco/shared/api/appStore';
+import { type PluginResourceDetail } from '@keeco/shared/api/pluginResources';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { appStoreUpdateConfiguration } from './appStoreUpdateConfiguration';
@@ -43,20 +44,22 @@ export function AppStoreInstallActions({
   unavailable = false,
   onInstalled
 }: {
-  detail: AppStoreDetail;
+  detail: PluginResourceDetail;
   installations: AppStoreInstallation[];
   queryScope: string[];
   compact?: boolean;
   unavailable?: boolean;
   onInstalled?: (installation: AppStoreInstallation) => void;
 }) {
+  const api = usePluginResourceClient();
+  const source = detail.brandKey === 'feishu';
   const client = useQueryClient();
   const credentialPending = useAppStoreCredentialPending();
   const needsSelection = installations.length > 1;
   const installation = installations.length === 1 ? installations[0] : undefined;
   const state = useQuery({
     queryKey: [...queryScope, 'installation', installation?.id],
-    queryFn: ({ signal }) => appStoreApi.installation(installation!.id, signal),
+    queryFn: ({ signal }) => api.installation(installation!.id, signal),
     enabled: !!installation,
     retry: false,
     refetchInterval: (query) =>
@@ -73,7 +76,7 @@ export function AppStoreInstallActions({
   // Catalog entries may omit availability. Resolve the same detail used by the full page.
   const availability = useQuery({
     queryKey: [...queryScope, 'detail', detail.item.id],
-    queryFn: ({ signal }) => appStoreApi.detail(detail.item.id, signal),
+    queryFn: ({ signal }) => api.detail(detail.item.id, signal),
     enabled: detail.installAvailable === undefined,
     retry: false
   });
@@ -119,7 +122,7 @@ export function AppStoreInstallActions({
   const confirmedPlan = useRef<string | null>(null);
   const [configurationOpen, setConfigurationOpen] = useState(false);
   const [configuration, setConfiguration] = useState<{
-    detail: AppStoreDetail;
+    detail: PluginResourceDetail;
     fence: string;
     values: AppStoreConfigurationDraft;
     host?: AppStorePlan['host'];
@@ -156,13 +159,19 @@ export function AppStoreInstallActions({
     'configuration-graph',
     detail.item.id,
     detail.version.id,
-    graphHost
+    graphHost,
+    current?.id
   ];
   const graphState = useQuery({
     queryKey: graphKey,
     queryFn: async ({ signal }) => {
-      const result = await appStoreApi.configurationGraph(
-        { itemId: detail.item.id, versionId: detail.version.id, host: graphHost! },
+      const result = await api.configurationGraph(
+        {
+          itemId: detail.item.id,
+          versionId: detail.version.id,
+          host: graphHost!,
+          ...(source ? { installationId: current?.id ?? null } : {})
+        },
         signal
       );
       if (
@@ -225,8 +234,7 @@ export function AppStoreInstallActions({
         )
           throw new Error('请返回原安装记录核对提交结果。');
         if (attempt.current?.sent && attempt.current.plan)
-          return (await appStoreApi.commit(attempt.current.plan.id, attempt.current.key))
-            .installation;
+          return (await api.commit(attempt.current.plan.id, attempt.current.key)).installation;
         if (readBlocked || needsSelection || busy) throw new Error('请刷新安装状态后重试。');
         const fields = detail.version.manifest.configuration ?? [];
         const requiresConfiguration =
@@ -301,16 +309,18 @@ export function AppStoreInstallActions({
         if (command === 'update' && current?.desiredState !== 'enabled')
           throw new Error('已停用，无法更新');
         if (!saved.plan) {
-          saved.plan = await appStoreApi.plan(
+          saved.plan = await api.plan(
             detail.item.id,
             detail.version.id,
             effective
               ? {
+                  ...(source ? { installationId: current!.id } : {}),
                   host: effective.plan.host,
                   versionPolicy: current!.versionPolicy,
                   configuration: configured ?? []
                 }
               : {
+                  ...(source ? { installationId: current?.id ?? null } : {}),
                   host: installationHost!,
                   versionPolicy: current?.versionPolicy ?? 'fixed',
                   configuration: configured ?? []
@@ -374,7 +384,7 @@ export function AppStoreInstallActions({
           return undefined;
         }
         saved.sent = true;
-        return (await appStoreApi.commit(saved.plan.id, saved.key)).installation;
+        return (await api.commit(saved.plan.id, saved.key)).installation;
       } catch (error) {
         // Definitive rejection may need a fresh plan; ambiguous delivery keeps its replay key.
         if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
@@ -450,10 +460,14 @@ export function AppStoreInstallActions({
           configurationOpen
             ? configuration?.command === 'update'
               ? '更新配置'
-              : '安装配置'
+              : source
+                ? '配置日历来源'
+                : '安装配置'
             : preview?.command === 'update'
               ? '确认更新'
-              : '确认安装'
+              : source
+                ? '确认连接'
+                : '确认安装'
         }
         overlaySize="standard"
         cancelText="取消"
@@ -462,12 +476,16 @@ export function AppStoreInstallActions({
           configurationOpen
             ? configuration?.command === 'update'
               ? '检查更新'
-              : '检查安装'
+              : source
+                ? '检查连接配置'
+                : '检查安装'
             : action.error
               ? '重试提交'
               : preview?.command === 'update'
                 ? '确认更新'
-                : '确认安装'
+                : source
+                  ? '确认连接'
+                  : '确认安装'
         }
         okButtonProps={{
           disabled:
@@ -718,7 +736,7 @@ export function AppStoreInstallActions({
                 } else action.mutate('install');
               }}
             >
-              安装
+              {source ? '连接日历来源' : '安装'}
             </Button>
           </span>
         )}

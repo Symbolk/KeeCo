@@ -1,99 +1,203 @@
 import { newEntityId } from '@keeco/ids';
+import { estimateNativeUnitUsage, lookupProtocol } from '@keeco/model-adapters';
+import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
 import {
   createNativeModelCall,
+  summarizeModelRequest,
+  createModelProviderFetch,
   type GatewayTraceRecord,
   type TraceSink
 } from '@keeco/model-gateway';
 import type { QuotaGuard } from '@keeco/quota';
 import { MonthlyBudgetError, type UsageMeter } from '@keeco/usage';
-import { createSpendCappedRecorder, enforceSpendGate, enforceTpmGate } from './model-governance.js';
-import { reserveProviderBudget, boundNativeProviderRequest } from './provider-budget.js';
+import {
+  createSpendCappedRecorder,
+  enforceSpendGate,
+  enforceTpmGate
+} from './model-governance-hooks.js';
+import type { ModelGenerateRequest } from '@keeco/agent-protocol';
+import {
+  reserveProviderBudget,
+  reserveProviderUnitBudget,
+  boundNativeProviderRequest
+} from './provider-budget.js';
 
 /** Media and embedding operations share the language gateway's authorization and accounting. */
+export type GovernedNativeOptions = Parameters<typeof createNativeModelCall>[0] & {
+  generation?: ModelGenerateRequest;
+  quotaGuard: QuotaGuard;
+  usageMeter: UsageMeter | null;
+  traceSink: TraceSink | null;
+  onError?: (message: string) => void;
+};
 export function createGovernedNativeModelCall(
-  options: Parameters<typeof createNativeModelCall>[0] & {
-    quotaGuard: QuotaGuard;
-    usageMeter: UsageMeter | null;
-    traceSink: TraceSink | null;
-    onError?: (message: string) => void;
-  }
+  options: GovernedNativeOptions
 ): ReturnType<typeof createNativeModelCall> {
   return createNativeModelCall({
     ...options,
-    onStart: async (binding, principal, request) => {
-      const bounds = boundNativeProviderRequest(binding, request);
-      if (binding.provider.rpmLimit !== null && binding.provider.rpmLimit >= 1)
-        await options.quotaGuard.enforceRequest({
-          tenantId: binding.model.tenantId,
-          subject: `provider:${binding.provider.id}:rpm`,
-          limit: binding.provider.rpmLimit,
-          windowMs: 60_000
-        });
-      await enforceTpmGate(options.quotaGuard, binding, options.onError);
-      await enforceSpendGate(options.quotaGuard, binding, options.onError);
-      const requestId = newEntityId();
-      const event = {
-        id: newEntityId(),
+    fetchMedia: options.fetchMedia ?? createModelProviderFetch({ allowPrivate: false }),
+    fetchImpl:
+      options.fetchImpl ??
+      createModelProviderFetch({
+        allowPrivate: options.policy.personalModelOrigin === 'local-personal'
+      }),
+    onStart: createNativeModelLifecycle(options)
+  });
+}
+
+/** Durable callers persist these IDs before admission; replay reuses the same ledger holds. */
+export function createNativeModelLifecycle(
+  options: GovernedNativeOptions & {
+    durable?: {
+      eventId: string;
+      reservationId: string;
+      startedAt: string;
+      resuming: boolean;
+      settling?: boolean;
+    };
+  }
+): NonNullable<Parameters<typeof createNativeModelCall>[0]['onStart']> {
+  const report = (message: string) => {
+    options.onError?.(message);
+    if (options.durable) throw new Error('video_accounting_retry_required');
+  };
+  return async (binding, principal, request, context) => {
+    const invocation = options.generation?.invocation;
+    let estimatedMeasurements = estimateNativeUnitUsage(request);
+    const role = lookupProtocol(request.protocol)?.role;
+    const configured = (
+      binding.model.pricing?.inferencePricing as
+        Record<string, { unit?: string; reserveQuantity?: string | number }> | undefined
+    )?.[request.protocol];
+    if (role && role !== 'language' && role !== 'embeddings') {
+      if (configured?.unit === 'token') estimatedMeasurements = undefined;
+      else if (configured?.unit === 'request')
+        estimatedMeasurements = [{ unit: 'request', quantity: '1' }];
+      else if (
+        !estimatedMeasurements &&
+        configured?.reserveQuantity &&
+        ['audio_second', 'search_unit'].includes(configured.unit ?? '')
+      ) {
+        const unit: ModelUnitUsage['unit'] =
+          configured.unit === 'audio_second' ? 'audio-second' : 'search-unit';
+        estimatedMeasurements = [{ unit, quantity: String(configured.reserveQuantity) }];
+      }
+    }
+    const bounds = estimatedMeasurements ? undefined : boundNativeProviderRequest(binding, request);
+    if (
+      !options.durable?.resuming &&
+      binding.provider.rpmLimit !== null &&
+      binding.provider.rpmLimit >= 1
+    )
+      await options.quotaGuard.enforceRequest({
         tenantId: binding.model.tenantId,
-        subjectUserId: binding.resourcePrincipal?.userId ?? principal.userId,
-        requestId,
-        modelCatalogId: binding.model.id,
-        modelId: binding.model.modelId,
-        routeId: binding.route.id,
-        providerId: binding.provider.id,
-        protocol: binding.route.protocol
-      };
-      const startedAt = new Date();
-      const base: GatewayTraceRecord = {
-        requestId,
-        traceId: requestId,
-        tenantId: principal.tenantId,
-        userId: principal.userId,
-        status: 'started',
-        stage: 'provider',
-        statusCode: 0,
-        errorReason: null,
-        errorMessage: null,
-        modelCatalogId: binding.model.id,
-        providerId: binding.provider.id,
-        platformModel: binding.model.modelId,
-        upstreamModel: binding.route.upstreamModelId,
-        providerName: binding.provider.name,
+        subject: `provider:${binding.provider.id}:rpm`,
+        limit: binding.provider.rpmLimit,
+        windowMs: 60_000
+      });
+    if (!options.durable?.resuming)
+      await enforceTpmGate(options.quotaGuard, binding, options.onError);
+    if (!options.durable?.resuming)
+      await enforceSpendGate(options.quotaGuard, binding, options.onError);
+    const requestId = context.attemptId;
+    const event = {
+      id: options.durable?.eventId ?? newEntityId(),
+      tenantId: binding.model.tenantId,
+      subjectUserId: binding.resourcePrincipal?.userId ?? principal.userId,
+      requestId,
+      logicalRequestId: context.logicalRequestId,
+      attemptIndex: context.attempt,
+      modelCatalogId: binding.model.id,
+      modelId: binding.model.modelId,
+      routeId: binding.route.id,
+      providerId: binding.provider.id,
+      protocol: binding.route.protocol
+    };
+    const startedAt = new Date(options.durable?.startedAt ?? Date.now());
+    const base: GatewayTraceRecord = {
+      requestId,
+      traceId: invocation?.runId ?? context.logicalRequestId,
+      tenantId: principal.tenantId,
+      userId: principal.userId,
+      status: 'started',
+      stage: 'provider',
+      statusCode: 0,
+      errorReason: null,
+      errorMessage: null,
+      modelCatalogId: binding.model.id,
+      providerId: binding.provider.id,
+      platformModel: binding.model.modelId,
+      upstreamModel: binding.route.upstreamModelId,
+      providerName: binding.provider.name,
+      protocol: binding.route.protocol,
+      streaming:
+        request.operation === 'stream' ||
+        (!(request.body instanceof FormData) && request.body['stream'] === true),
+      callerType: invocation ? 'platform' : 'gateway',
+      agentId: invocation?.agentId ?? null,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      latencyMs: 0,
+      firstChunkLatencyMs: 0,
+      requestSummary: {
+        ...(invocation
+          ? {
+              invocation: {
+                runId: invocation.runId,
+                callId: invocation.callId,
+                attemptId: invocation.attemptId,
+                bindingDigest: invocation.bindingDigest,
+                agentReleaseId: invocation.agentReleaseId
+              }
+            }
+          : {}),
+        ...(options.generation ? summarizeModelRequest(options.generation) : {}),
+        logicalRequestId: context.logicalRequestId,
+        attempt: context.attempt,
+        ingressProtocol: context.ingressProtocol,
+        routingStrategy: context.routingStrategy,
         protocol: binding.route.protocol,
-        streaming:
-          request.operation === 'stream' ||
-          (!(request.body instanceof FormData) && request.body['stream'] === true),
-        callerType: 'gateway',
-        agentId: null,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        latencyMs: 0,
-        firstChunkLatencyMs: 0,
-        requestSummary: {
-          protocol: binding.route.protocol,
-          operation: request.operation ?? 'inference',
-          encoding: request.body instanceof FormData ? 'multipart' : 'json'
-        },
-        responseSummary: {},
-        stageEvents: [],
-        spans: [],
-        startedAt,
-        completedAt: null
-      };
-      const trace = async (record: GatewayTraceRecord) => {
-        try {
-          await options.traceSink?.write(record);
-        } catch {
-          options.onError?.('native model trace write failed');
+        operation: request.operation ?? 'inference',
+        encoding: request.body instanceof FormData ? 'multipart' : 'json'
+      },
+      responseSummary: {},
+      stageEvents: [],
+      spans: [],
+      startedAt,
+      completedAt: null
+    };
+    const trace = async (record: GatewayTraceRecord) => {
+      try {
+        await options.traceSink?.write(record);
+      } catch {
+        report('native model trace write failed');
+      }
+    };
+    if (!options.durable?.resuming) await trace(base);
+    let settlement: Awaited<ReturnType<typeof reserveProviderBudget>> | undefined;
+    let unitSettlement: Awaited<ReturnType<typeof reserveProviderUnitBudget>> | undefined;
+    let reserved = false;
+    return {
+      beforeDispatch: async () => {
+        if (options.generation && request.operation !== 'count_tokens') {
+          const current = { ...options.generation };
+          // Provider counts cannot fund another route's token reservation.
+          if (current.contextBudget?.capacity.routeId !== binding.route.id)
+            delete current.contextBudget;
+          await current.beforeInferenceDispatch?.(current, request.signal);
         }
-      };
-      await trace(base);
-      let settlement: Awaited<ReturnType<typeof reserveProviderBudget>> | undefined;
-      let reserved = false;
-      return {
-        beforeDispatch: async () => {
-          if (request.operation !== 'count_tokens') {
+        if (request.operation !== 'count_tokens') {
+          if (estimatedMeasurements)
+            unitSettlement ??= await reserveProviderUnitBudget(
+              options.quotaGuard,
+              binding,
+              estimatedMeasurements,
+              requestId,
+              options.durable?.reservationId,
+              options.durable?.settling
+            );
+          else
             settlement ??= await reserveProviderBudget(
               options.quotaGuard,
               binding,
@@ -101,146 +205,173 @@ export function createGovernedNativeModelCall(
               bounds,
               requestId
             );
-          }
-          if (
-            !options.usageMeter ||
-            request.operation === 'count_tokens' ||
-            binding.provider.ownerUserId != null
-          )
-            return;
-          // Multipart/media estimates require their own unit pricing. Do not
-          // silently treat media bytes as language tokens.
-          reserved = await options.usageMeter
-            .reserve({
-              ...(options.usageMeter.reconciliation
-                ? {
-                    reconciliation: {
-                      event,
-                      providerTenantId: binding.provider.tenantId,
-                      upstreamModel: binding.route.upstreamModelId
-                    }
-                  }
-                : {}),
-              tenantId: binding.model.tenantId,
-              subjectUserId: binding.resourcePrincipal?.userId ?? principal.userId,
-              requestId,
-              modelCatalogId: binding.model.id,
-              pricing: binding.model.pricing
-                ? { ...binding.model.pricing, providerKey: binding.provider.providerKey }
-                : null,
-              estimatedTokens:
-                request.body instanceof FormData ||
-                ![
-                  'openai.chat',
-                  'openai.responses',
-                  'anthropic.messages',
-                  'gemini.generate_content',
-                  'ark.chat',
-                  'openai.embeddings'
-                ].includes(request.protocol)
-                  ? null
-                  : Math.max(
-                      1,
-                      Math.ceil(Buffer.byteLength(JSON.stringify(request.body), 'utf8') / 4)
-                    )
-            })
-            .catch((error) => {
-              if (error instanceof MonthlyBudgetError) error.publicDetails = { requestId };
-              throw error;
-            });
-        },
-        beforeSend: async () => {
-          if (reserved)
-            await options.usageMeter?.reconciliation?.markDispatched(event.tenantId, requestId);
-        },
-        onResponse: async (upstreamRequestId) => {
-          if (reserved)
-            await options.usageMeter?.reconciliation
-              ?.observeResponse(event.tenantId, requestId, upstreamRequestId)
-              .catch(() =>
-                options.onError?.(`native_response_identity_write_failed requestId=${requestId}`)
-              );
-        },
-        settle: async (receipt) => {
-          if (reserved && receipt.upstreamRequestId)
-            await options.usageMeter?.reconciliation
-              ?.observeResponse(event.tenantId, requestId, receipt.upstreamRequestId)
-              .catch(() =>
-                options.onError?.(`native_response_identity_write_failed requestId=${requestId}`)
-              );
-          await settlement?.(
-            receipt.dispatched === false
-              ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
-              : (receipt.usage ?? null)
-          ).catch((error) =>
-            options.onError?.(`Provider budget settlement unconfirmed: ${String(error)}`)
-          );
-          const usage = receipt.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
-          const errorCode = receipt.errorCode ?? (receipt.usage ? null : 'usage_unavailable');
-          if (options.usageMeter && request.operation !== 'count_tokens') {
-            const recoveryReceipt = {
-              ...event,
-              status: receipt.status,
-              errorCode:
-                receipt.dispatched === false
-                  ? 'admission_refused'
-                  : receipt.usage
-                    ? errorCode
-                    : 'usage_unavailable',
-              usage
-            };
-            if (reserved)
-              await options.usageMeter
-                .saveRecoveryReceipt(recoveryReceipt)
-                .catch(() =>
-                  options.onError?.(`native_recovery_receipt_write_failed requestId=${requestId}`)
-                );
-            try {
-              await createSpendCappedRecorder(
-                options.usageMeter,
-                options.quotaGuard,
-                binding,
-                options.onError
-              ).record(recoveryReceipt);
-            } catch {
-              options.onError?.('native model usage write failed');
-            }
-          }
-          if (
-            request.operation !== 'count_tokens' &&
-            receipt.usage &&
-            binding.provider.tpmLimit &&
-            usage.totalTokens > 0
-          ) {
-            try {
-              await options.quotaGuard.checkRequest({
-                tenantId: binding.model.tenantId,
-                subject: `provider:${binding.provider.id}:tpm`,
-                limit: binding.provider.tpmLimit,
-                windowMs: 60_000,
-                amount: usage.totalTokens
-              });
-            } catch {
-              options.onError?.('native model token accounting failed');
-            }
-          }
-          await trace({
-            ...base,
-            ...usage,
-            status: receipt.status,
-            statusCode: receipt.statusCode,
-            errorReason: errorCode,
-            completedAt: new Date(),
-            latencyMs: Date.now() - startedAt.getTime(),
-            responseSummary: {
-              usageReported: Boolean(receipt.usage),
-              receivedBytes: receipt.receivedBytes,
-              dispatched: receipt.dispatched !== false,
-              upstreamRequestId: receipt.upstreamRequestId ?? null
-            }
-          });
         }
-      };
-    }
-  });
+        if (options.durable?.settling) {
+          reserved = Boolean(options.usageMeter?.reconciliation);
+          return;
+        }
+        if (
+          !options.usageMeter ||
+          request.operation === 'count_tokens' ||
+          binding.provider.ownerUserId != null
+        )
+          return;
+        // Multipart/media estimates require their own unit pricing. Do not
+        // silently treat media bytes as language tokens.
+        reserved = await options.usageMeter
+          .reserve({
+            ...(options.usageMeter.reconciliation
+              ? {
+                  reconciliation: {
+                    event,
+                    providerTenantId: binding.provider.tenantId,
+                    upstreamModel: binding.route.upstreamModelId
+                  }
+                }
+              : {}),
+            tenantId: binding.model.tenantId,
+            subjectUserId: binding.resourcePrincipal?.userId ?? principal.userId,
+            requestId,
+            modelCatalogId: binding.model.id,
+            pricing: binding.model.pricing
+              ? { ...binding.model.pricing, providerKey: binding.provider.providerKey }
+              : null,
+            ...(estimatedMeasurements ? { estimatedMeasurements } : {}),
+            protocol: request.protocol,
+            estimatedTokens:
+              role === 'embeddings' && request.protocol !== 'openai.embeddings'
+                ? binding.model.contextLength && !(request.body instanceof FormData)
+                  ? binding.model.contextLength *
+                    (Array.isArray(request.body['requests'] ?? request.body['input'])
+                      ? ((request.body['requests'] ?? request.body['input']) as unknown[]).length
+                      : 1)
+                  : null
+                : configured?.unit === 'token' && role !== 'language' && role !== 'embeddings'
+                  ? Number.isSafeInteger(Number(configured.reserveQuantity)) &&
+                    Number(configured.reserveQuantity) > 0
+                    ? Number(configured.reserveQuantity)
+                    : null
+                  : request.body instanceof FormData ||
+                      ![
+                        'openai.chat',
+                        'openai.responses',
+                        'anthropic.messages',
+                        'gemini.generate_content',
+                        'ark.chat',
+                        'openai.embeddings'
+                      ].includes(request.protocol)
+                    ? null
+                    : Math.max(
+                        1,
+                        Math.ceil(Buffer.byteLength(JSON.stringify(request.body), 'utf8') / 4)
+                      )
+          })
+          .catch((error) => {
+            if (error instanceof MonthlyBudgetError) error.publicDetails = { requestId };
+            throw error;
+          });
+      },
+      beforeSend: async () => {
+        if (reserved)
+          await options.usageMeter?.reconciliation?.markDispatched(event.tenantId, requestId);
+      },
+      onResponse: async (upstreamRequestId) => {
+        if (reserved)
+          await options.usageMeter?.reconciliation
+            ?.observeResponse(event.tenantId, requestId, upstreamRequestId)
+            .catch(() => report(`native_response_identity_write_failed requestId=${requestId}`));
+      },
+      settle: async (receipt) => {
+        await unitSettlement?.(
+          receipt.dispatched === false
+            ? (estimatedMeasurements?.map((value) => ({ ...value, quantity: '0' })) ?? null)
+            : (receipt.measurements ?? null)
+        ).catch(() => report('native unit budget settlement unconfirmed'));
+        if (reserved && receipt.upstreamRequestId)
+          await options.usageMeter?.reconciliation
+            ?.observeResponse(event.tenantId, requestId, receipt.upstreamRequestId)
+            .catch(() => report(`native_response_identity_write_failed requestId=${requestId}`));
+        await settlement?.(
+          receipt.dispatched === false
+            ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+            : (receipt.usage ?? null)
+        ).catch((error) => report(`Provider budget settlement unconfirmed: ${String(error)}`));
+        const usage = receipt.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+        const reported =
+          configured?.unit === 'token'
+            ? Boolean(receipt.usage)
+            : estimatedMeasurements
+              ? estimatedMeasurements.every((expected) =>
+                  receipt.measurements?.some((actual) => actual.unit === expected.unit)
+                )
+              : Boolean(receipt.usage || receipt.measurements?.length);
+        const errorCode =
+          receipt.errorCode ??
+          (reported || request.operation === 'count_tokens' ? null : 'usage_unavailable');
+        if (options.usageMeter && request.operation !== 'count_tokens') {
+          const recoveryReceipt = {
+            ...event,
+            status: receipt.status,
+            errorCode:
+              receipt.dispatched === false
+                ? 'admission_refused'
+                : reported
+                  ? errorCode
+                  : 'usage_unavailable',
+            usage,
+            ...(receipt.measurements ? { measurements: receipt.measurements } : {})
+          };
+          if (reserved)
+            await options.usageMeter
+              .saveRecoveryReceipt(recoveryReceipt)
+              .catch(() => report(`native_recovery_receipt_write_failed requestId=${requestId}`));
+          try {
+            await createSpendCappedRecorder(
+              options.usageMeter,
+              options.quotaGuard,
+              binding,
+              options.onError,
+              options.durable ? { pricing: binding.model.pricing } : undefined
+            ).record(recoveryReceipt);
+          } catch {
+            report('native model usage write failed');
+          }
+        }
+        if (
+          request.operation !== 'count_tokens' &&
+          receipt.usage &&
+          binding.provider.tpmLimit &&
+          usage.totalTokens > 0
+        ) {
+          try {
+            await options.quotaGuard.checkRequest({
+              tenantId: binding.model.tenantId,
+              subject: `provider:${binding.provider.id}:tpm`,
+              limit: binding.provider.tpmLimit,
+              windowMs: 60_000,
+              amount: usage.totalTokens
+            });
+          } catch {
+            report('native model token accounting failed');
+          }
+        }
+        await trace({
+          ...base,
+          ...usage,
+          status: receipt.status,
+          statusCode: receipt.statusCode,
+          errorReason: errorCode,
+          completedAt: new Date(),
+          latencyMs: Date.now() - startedAt.getTime(),
+          responseSummary: {
+            usageReported: reported,
+            measurements: receipt.measurements ?? null,
+            receivedBytes: receipt.receivedBytes,
+            dispatched: receipt.dispatched !== false,
+            upstreamRequestId: receipt.upstreamRequestId ?? null
+          }
+        });
+      }
+    };
+  };
 }

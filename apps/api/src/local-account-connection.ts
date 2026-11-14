@@ -1,15 +1,10 @@
+import {
+  deviceAuthorizationInputSchema,
+  type DeviceAuthorizationFlow
+} from '@keeco/execution-plane';
+import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import {
-  newSessionToken,
-  type OutboundCredentialPort,
-  type SqliteAccountConnections
-} from '@keeco/identity';
-import {
-  createDeviceAuthorizationFlow,
-  deviceAuthorizationInputSchema
-} from '@keeco/execution-plane';
-
 /**
  * Fastify registrar over the SHARED Node-free device-authorization owner
  * (local-account-connection-core.ts — the same core the mobile trusted host
@@ -22,25 +17,15 @@ import {
 export function registerLocalAccountConnection(
   app: FastifyInstance,
   deps: {
-    links: SqliteAccountConnections;
-    credentials: OutboundCredentialPort;
+    flow(): DeviceAuthorizationFlow;
     actor(request: FastifyRequest): { ownerId?: string } | null;
     coordinate<T>(work: () => Promise<T>): Promise<T>;
-    fetchImpl?: typeof fetch;
   }
 ) {
-  const flow = createDeviceAuthorizationFlow({
-    links: deps.links,
-    credentials: deps.credentials,
-    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
-    newDeviceKey: newSessionToken,
-    deviceName: 'KeeCo 桌面应用',
-    userAgent: 'KeeCo Desktop'
-  });
   app.get('/api/v1/account/connection', async (request, reply) => {
     const ownerId = deps.actor(request)?.ownerId;
     if (!ownerId) return reply.code(401).send();
-    return flow.listConnections(ownerId);
+    return deps.flow().listConnections(ownerId);
   });
   for (const action of ['start', 'status', 'cancel'] as const) {
     app.post(`/api/v1/account/connection/authorization/${action}`, async (request, reply) => {
@@ -53,12 +38,13 @@ export function registerLocalAccountConnection(
         return await deps.coordinate(async () => {
           if (action === 'start') {
             const input = z.strictObject({ origin: z.string().max(2048) }).parse(request.body);
-            return flow.authorizationStart(ownerId, input);
+            return deps.flow().authorizationStart(ownerId, input);
           }
-          if (action === 'cancel') return flow.authorizationCancel(ownerId);
-          return flow.authorizationStatus(ownerId);
+          if (action === 'cancel') return deps.flow().authorizationCancel(ownerId);
+          return deps.flow().authorizationStatus(ownerId);
         });
       } catch (error) {
+        if (error instanceof PluginUnavailableError) throw error;
         return reply.code(409).send({
           error: {
             code: 'device_authorization_not_completed',
@@ -86,9 +72,10 @@ export function registerLocalAccountConnection(
           .send({ error: { code: 'invalid_authorization', message: '授权码格式无效。' } });
       try {
         return await deps.coordinate(async () =>
-          flow.connectWithCode(ownerId, parsed.data, action)
+          deps.flow().connectWithCode(ownerId, parsed.data, action)
         );
       } catch (error) {
+        if (error instanceof PluginUnavailableError) throw error;
         return reply.code(409).send({
           error: {
             code: 'connection_not_completed',
@@ -109,7 +96,9 @@ export function registerLocalAccountConnection(
     if (request.headers.origin !== `${request.protocol}://${request.host}`)
       return reply.code(403).send();
     return deps.coordinate(async () => {
-      const outcome = await flow.revokeConnection(ownerId, (request.params as { id: string }).id);
+      const outcome = await deps
+        .flow()
+        .revokeConnection(ownerId, (request.params as { id: string }).id);
       if (outcome.kind === 'missing') return reply.code(404).send();
       if (outcome.kind === 'proof_unavailable')
         return reply.code(409).send({

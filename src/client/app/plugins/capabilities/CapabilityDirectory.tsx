@@ -37,7 +37,7 @@ export interface CapabilityItem extends Omit<AssetLocalization, 'description'> {
   registered?: boolean;
   unavailableReason?: string;
   sideEffect?: string;
-  provider?: { id: string; name: string; kind: 'builtin' | 'plugin' | 'application' };
+  provider?: { id: string; name: string; kind: 'builtin' | 'plugin' };
 }
 const domains = [
   ['日程', Clock, '本机个人日程；外部日历须另有有效授权。'],
@@ -148,9 +148,7 @@ export function CapabilityDetails({
             {interfaceCopy('由')}
             {capability.provider.kind === 'builtin'
               ? interfaceCopy(' KeeCo 内置插件')
-              : capability.provider.kind === 'application'
-                ? interfaceCopy('应用')
-                : interfaceCopy('插件')}
+              : interfaceCopy('插件')}
             「{capability.provider.name}
             {interfaceCopy('」提供')}
           </p>

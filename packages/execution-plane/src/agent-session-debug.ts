@@ -330,6 +330,7 @@ export class AgentSessionDebugAuthority implements AgentDebugAuthority {
             modelId: model.modelId,
             revisionDigest: model.revisionDigest,
             modelCatalogId: model.catalogId,
+            ...(model.routing ? { routing: model.routing } : {}),
             routeId: model.providerRouteId,
             providerId: model.providerId,
             routeProtocol: model.upstreamProtocol,

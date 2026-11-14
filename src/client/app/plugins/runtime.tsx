@@ -2,6 +2,8 @@ import { SpeechServicesContext } from '@keeco/shared/pluginUI/speech';
 import { speechServices } from '@keeco/plugins/builtin/speech/client/services';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { Context, type Fiber, type Plugin } from '@keeco/cordis';
+import * as React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -31,6 +33,10 @@ import { createConnectionsUIPlugin } from '@keeco/plugins/builtin/connections/cl
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
+import { pluginClientModuleSchema } from '@keeco/contracts';
+import { ClientModuleLoader, type ClientModuleDescriptor } from './clientModules';
+import { dshClientPlugin } from './dshClientAdapter';
+import { ClientPluginFailuresContext } from './clientStatus';
 
 const snapshotSchema = z.object({
   bindings: z.array(
@@ -40,11 +46,17 @@ const snapshotSchema = z.object({
       active: z.boolean(),
       generation: z.string().nullable()
     })
-  )
+  ),
+  modules: z.array(pluginClientModuleSchema).optional()
 });
 export type UIPluginSnapshot = z.infer<typeof snapshotSchema>;
-/** The composition root maps an authenticated descriptor to a trusted local module, never a URL. */
-export function createApplicationUI(initial?: UIPluginSnapshot) {
+/** Browser factories come from bundled modules or approved content-pinned installations. */
+export function createApplicationUI(
+  initial?: UIPluginSnapshot,
+  options: {
+    loader?: Pick<ClientModuleLoader, 'load' | 'dispose'>;
+  } = {}
+) {
   const root = new Context(),
     registry = new UISurfaceRegistry(root),
     meetings = new MeetingUIRegistry(root);
@@ -73,14 +85,25 @@ export function createApplicationUI(initial?: UIPluginSnapshot) {
     ],
     ['keeco.office', { versions: OFFICE_UI_VERSIONS, create: createOfficeUIPlugin }]
   ]);
-  const fibers = new Map<string, { fiber: Fiber; generation: string }>();
+  const fibers = new Map<
+    string,
+    { fiber: Fiber; generation: string; disposeModule?: () => void }
+  >();
+  const failures = new Map<string, string>();
+  let loader = options.loader;
+  let pending: AbortController | undefined;
+  let revision = 0;
   let closed = false;
   let chain: Promise<void> = Promise.resolve();
   const reconcile = (snapshot: UIPluginSnapshot) => {
+    const requested = ++revision;
+    pending?.abort();
     chain = chain
       .catch(() => {})
       .then(async () => {
-        if (closed) return;
+        if (closed || requested !== revision) return;
+        const loading = new AbortController();
+        pending = loading;
         const active = new Map(
           snapshot.bindings
             .filter((b) => {
@@ -91,11 +114,21 @@ export function createApplicationUI(initial?: UIPluginSnapshot) {
             })
             .map((b) => [b.pluginKey, b])
         );
+        const modules = new Map(
+          (snapshot.modules ?? []).map((module) => [
+            `installation:${module.installationId}`,
+            module
+          ])
+        );
         for (const [key, binding] of fibers)
-          if (active.get(key)?.generation !== binding.generation) {
+          if (
+            (modules.get(key)?.generation ?? active.get(key)?.generation) !== binding.generation
+          ) {
             await binding.fiber.dispose();
+            binding.disposeModule?.();
             fibers.delete(key);
           }
+        failures.clear();
         for (const [key, binding] of active)
           if (!fibers.has(key)) {
             const fiber = root.plugin(factories.get(key)!.create());
@@ -107,6 +140,61 @@ export function createApplicationUI(initial?: UIPluginSnapshot) {
               throw error;
             }
           }
+        const waiting = new Map(modules);
+        // Dependency order is determined by approved module IDs, never by network timing.
+        while (waiting.size && !loading.signal.aborted && !closed) {
+          let progressed = false;
+          for (const [key, descriptor] of waiting) {
+            if (fibers.has(key)) {
+              waiting.delete(key);
+              progressed = true;
+              continue;
+            }
+            if (
+              descriptor.dependencies.some((name) =>
+                [...waiting.values()].some((entry) => entry.moduleId === name)
+              )
+            )
+              continue;
+            waiting.delete(key);
+            progressed = true;
+            let loaded: Awaited<ReturnType<ClientModuleLoader['load']>> | undefined;
+            let fiber: Fiber | undefined;
+            try {
+              loader ??= new ClientModuleLoader(document, {
+                react: React,
+                'react/jsx-runtime': jsxRuntime
+              });
+              loaded = await loader.load(descriptor, loading.signal);
+              loading.signal.throwIfAborted();
+              const plugin =
+                descriptor.format === 'dsh-client-v1'
+                  ? dshClientPlugin(loaded.exports, descriptor, registry)
+                  : nativeClientPlugin(loaded.exports, descriptor);
+              fiber = root.plugin(plugin);
+              await fiber;
+              loading.signal.throwIfAborted();
+              fibers.set(key, {
+                fiber,
+                generation: descriptor.generation,
+                disposeModule: loaded.dispose
+              });
+              // Cancellation belongs to the pending attempt only; mounted ownership is the Fiber.
+              loaded = undefined;
+            } catch {
+              await fiber?.dispose();
+              loaded?.dispose();
+              if (!loading.signal.aborted)
+                failures.set(descriptor.installationId, 'client_load_failed');
+            }
+          }
+          if (!progressed) {
+            for (const descriptor of waiting.values())
+              failures.set(descriptor.installationId, 'client_dependency_cycle');
+            break;
+          }
+        }
+        if (pending === loading) pending = undefined;
       });
     return chain;
   };
@@ -117,13 +205,28 @@ export function createApplicationUI(initial?: UIPluginSnapshot) {
     meetings,
     ready,
     reconcile,
+    clientFailures: () => new Map(failures),
     async dispose() {
       closed = true;
+      pending?.abort();
       await chain.catch(() => {});
-      await Promise.all([...fibers.values()].map((b) => b.fiber.dispose()));
+      await Promise.all(
+        [...fibers.values()].map(async (b) => {
+          await b.fiber.dispose();
+          b.disposeModule?.();
+        })
+      );
       fibers.clear();
+      loader?.dispose();
     }
   };
+}
+function nativeClientPlugin(value: unknown, descriptor: ClientModuleDescriptor): Plugin.Object {
+  const source = value as { default?: unknown } | null;
+  const plugin = (source?.default ?? source) as Plugin.Object | null;
+  if (!plugin || typeof plugin.apply !== 'function')
+    throw new Error(`Client plugin has no apply entry: ${descriptor.moduleId}`);
+  return plugin;
 }
 let runtime: ReturnType<typeof createApplicationUI> | undefined;
 function current() {
@@ -187,7 +290,9 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
         }
       }}
     >
-      {children}
+      <ClientPluginFailuresContext.Provider value={instance.clientFailures()}>
+        {children}
+      </ClientPluginFailuresContext.Provider>
     </UIAvailabilityContext.Provider>
   );
 }

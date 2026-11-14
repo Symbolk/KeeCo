@@ -48,7 +48,6 @@ export interface BundledPluginDocument {
 const keyByEntryId: Readonly<Record<string, string>> = {
   'keeco-account-identity': 'identity',
   'keeco-agent-runs': 'agent-loop',
-  'keeco-channel-feishu': 'feishu-channel',
   'keeco-channel-wecom': 'wecom-channel',
   'keeco-channel-wechat': 'wechat-channel',
   'keeco-channel-dingtalk': 'dingtalk-channel',

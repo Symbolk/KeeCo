@@ -57,18 +57,18 @@ export function manageLegacyStatements(
   at: string
 ): { sql: string; params: (string | number | null)[] }[] {
   const predicate = `owner_kind=? AND owner_id=? AND item_id=? AND phase<>'managed'
-    AND EXISTS (SELECT 1 FROM store_source_items s WHERE s.item_id=store_legacy_migrations.item_id
-      AND s.owner_kind=store_legacy_migrations.owner_kind AND s.owner_id=store_legacy_migrations.owner_id
-      AND s.source_identity=store_legacy_migrations.source_identity AND s.source_key=store_legacy_migrations.source_key)`;
+    AND EXISTS (SELECT 1 FROM plugin_resource_source_items s WHERE s.item_id=plugin_resource_legacy_migrations.item_id
+      AND s.owner_kind=plugin_resource_legacy_migrations.owner_kind AND s.owner_id=plugin_resource_legacy_migrations.owner_id
+      AND s.source_identity=plugin_resource_legacy_migrations.source_identity AND s.source_key=plugin_resource_legacy_migrations.source_key)`;
   const owner = [installation.owner.kind, installation.owner.id, installation.itemId];
   return [
     {
-      sql: `INSERT INTO store_legacy_migration_events(id,migration_id,phase,installation_id,control_revision,created_at)
-      SELECT ?,id,'managed',?,?,? FROM store_legacy_migrations WHERE ${predicate}`,
+      sql: `INSERT INTO plugin_resource_legacy_migration_events(id,migration_id,phase,installation_id,control_revision,created_at)
+      SELECT ?,id,'managed',?,?,? FROM plugin_resource_legacy_migrations WHERE ${predicate}`,
       params: [newEntityId(), installation.id, installation.controlRevision, at, ...owner]
     },
     {
-      sql: `UPDATE store_legacy_migrations SET phase='managed',managed_installation_id=?,managed_control_revision=? WHERE ${predicate}`,
+      sql: `UPDATE plugin_resource_legacy_migrations SET phase='managed',managed_installation_id=?,managed_control_revision=? WHERE ${predicate}`,
       params: [installation.id, installation.controlRevision, ...owner]
     }
   ];
@@ -94,17 +94,17 @@ export class SqliteAppStoreLegacyInventory {
       if (prior) return;
       const source = (
         await this.db.query(
-          `SELECT * FROM store_source_items WHERE owner_kind=? AND owner_id=? AND item_id=? AND source_identity='keeco.native-descriptions' AND source_key=?`,
+          `SELECT * FROM plugin_resource_source_items WHERE owner_kind=? AND owner_id=? AND item_id=? AND source_identity='keeco.native-descriptions' AND source_key=?`,
           [owner.kind, owner.id, itemId, sourceKey]
         )
       ).rows[0];
       if (!source) throw new Error('app_store_source_drift');
       const installed = (
         await this.db.query(
-          `SELECT i.record_json FROM store_installations i WHERE i.owner_kind=? AND i.owner_id=? AND i.item_id=?
+          `SELECT i.record_json FROM plugin_resource_installations i WHERE i.owner_kind=? AND i.owner_id=? AND i.item_id=?
             AND (json_extract(i.record_json,'$.effectiveRevisionId') IS NOT NULL
               OR json_extract(i.record_json,'$.desiredState')<>'enabled'
-              OR EXISTS(SELECT 1 FROM store_install_operations o WHERE o.installation_id=i.id
+              OR EXISTS(SELECT 1 FROM plugin_resource_install_operations o WHERE o.installation_id=i.id
                 AND (json_extract(o.record_json,'$.action') IN ('disable','uninstall') OR o.phase='succeeded')))
             ORDER BY i.rowid LIMIT 1`,
           [owner.kind, owner.id, itemId]
@@ -134,7 +134,7 @@ export class SqliteAppStoreLegacyInventory {
         at = new Date().toISOString();
       await this.db.transaction([
         {
-          sql: `INSERT INTO store_legacy_migrations(id,owner_kind,owner_id,item_id,source_identity,source_key,cutoff,facts_json,phase,managed_installation_id,managed_control_revision) VALUES(?,?,?,?,'keeco.native-descriptions',?,?,?,?,?,?)`,
+          sql: `INSERT INTO plugin_resource_legacy_migrations(id,owner_kind,owner_id,item_id,source_identity,source_key,cutoff,facts_json,phase,managed_installation_id,managed_control_revision) VALUES(?,?,?,?,'keeco.native-descriptions',?,?,?,?,?,?)`,
           params: [
             id,
             owner.kind,
@@ -149,7 +149,7 @@ export class SqliteAppStoreLegacyInventory {
           ]
         },
         {
-          sql: `INSERT INTO store_legacy_migration_events(id,migration_id,phase,installation_id,control_revision,created_at) VALUES(?,?,?,?,?,?)`,
+          sql: `INSERT INTO plugin_resource_legacy_migration_events(id,migration_id,phase,installation_id,control_revision,created_at) VALUES(?,?,?,?,?,?)`,
           params: [
             newEntityId(),
             id,
@@ -188,7 +188,7 @@ export class SqliteAppStoreLegacyInventory {
   ) {
     const row = (
       await this.db.query(
-        'SELECT * FROM store_legacy_migrations WHERE owner_kind=? AND owner_id=? AND item_id=?',
+        'SELECT * FROM plugin_resource_legacy_migrations WHERE owner_kind=? AND owner_id=? AND item_id=?',
         [owner.kind, owner.id, itemId]
       )
     ).rows[0];

@@ -1,3 +1,4 @@
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -44,20 +45,7 @@ it('guards stopped-capture publication and persisted unbound audio reads through
     const get = (url: string) => host.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host.app.inject({ method: 'POST', url, headers, payload });
-    const ready = (await host.runtime.context.appStore.meetingHost!.admitted())!;
-    const permissions = `/api/v1/applications/${ready.plan.itemId}/permissions`;
-    const mode = async (capability: string, mode: string) => {
-      const row = (await get(permissions))
-        .json()
-        .capabilities.find((entry: { id: string }) => entry.id === capability);
-      const changed = await post(`${permissions}/mode`, {
-        capability,
-        mode,
-        revision: row.settingsRevision,
-        definitionDigest: row.definitionDigest
-      });
-      expect(changed.statusCode, changed.body).toBe(200);
-    };
+    const ready = (await hostPluginBinding(host, 'meeting'))!;
     await host.runtime.context.personalLocalSessions.store.createSession({
       tenantId: owner.tenantId,
       workspaceId: 'personal',
@@ -86,36 +74,32 @@ it('guards stopped-capture publication and persisted unbound audio reads through
       });
     };
     expect((await upload(newEntityId())).statusCode).toBe(403);
-    await mode('meeting.capture', 'deny');
-    expect((await upload(started.captureId)).statusCode).toBe(403);
-    await mode('meeting.capture', 'allow');
+    await setHostPluginEnabled(host, ready.installationId, false);
+    expect((await upload(started.captureId)).statusCode).toBe(503);
+    await setHostPluginEnabled(host, ready.installationId, true);
     const saved = await upload(started.captureId);
     expect(saved.statusCode, saved.body).toBe(201);
     const id = saved.json().id;
     const ordinary = await upload();
     expect(ordinary.statusCode).toBe(201);
-    await mode('meeting.capture', 'deny');
+    await setHostPluginEnabled(host, ready.installationId, false);
     expect((await get(`/api/self/v1/agent-attachments/detail?attachmentId=${id}`)).statusCode).toBe(
-      200
-    );
-    await mode('meeting.read', 'deny');
-    expect((await get(`/api/self/v1/agent-attachments/detail?attachmentId=${id}`)).statusCode).toBe(
-      403
+      503
     );
     expect(
       (await get(`/api/self/v1/agent-attachments/download?attachmentId=${id}`)).statusCode
-    ).toBe(403);
+    ).toBe(503);
     expect(
       (await get(`/api/self/v1/agent-attachments/detail?attachmentId=${ordinary.json().id}`))
         .statusCode
     ).toBe(200);
     await host.close();
     host = await startPersonalLocal(config, options);
-    await expect.poll(() => host.runtime.context.appStore.meetingHost!.admitted()).toBeTruthy();
+
     expect((await get(`/api/self/v1/agent-attachments/detail?attachmentId=${id}`)).statusCode).toBe(
-      403
+      503
     );
-    await mode('meeting.read', 'allow');
+    await setHostPluginEnabled(host, ready.installationId, true);
     expect((await get(`/api/self/v1/agent-attachments/detail?attachmentId=${id}`)).statusCode).toBe(
       200
     );

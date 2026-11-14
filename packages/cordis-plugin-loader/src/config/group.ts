@@ -20,7 +20,7 @@ export class EntryGroup {
     return this.ctx;
   }
 
-  async create(options: Omit<EntryOptions, 'id'>) {
+  async create(options: Omit<EntryOptions, 'id'> & { id?: string }) {
     const id = this.tree.ensureId(options);
     const entry: Entry = (this.tree.store[id] ??= new Entry(this.ctx.loader));
     // Entry may be moved from another group,
@@ -37,19 +37,22 @@ export class EntryGroup {
     if (index >= 0) config.splice(index, 1);
   }
 
-  remove(id: string, isDispose = false) {
+  async remove(id: string, isDispose = false) {
     const entry = this.tree.store[id];
     if (!entry) return;
-    entry.fiber?.dispose();
+    await entry.dispose();
     if (!isDispose) {
       this.unlink(entry.options);
     }
-    delete this.tree.store[id];
+    if (this.tree.store[id] === entry) delete this.tree.store[id];
     this.context.emit('loader/partial-dispose', entry, entry.options, false);
   }
 
   async update(config: EntryOptions[]) {
-    const oldConfig = this.data as EntryOptions[];
+    // Failed removals remain in the tree even when absent from desired config.
+    const oldConfig = Object.values(this.tree.store)
+      .filter((entry) => entry.parent === this)
+      .map((entry) => entry.options);
     this.data = config;
     const oldMap = Object.fromEntries(oldConfig.map((options) => [options.id, options]));
     const newMap = Object.fromEntries(
@@ -58,23 +61,32 @@ export class EntryGroup {
 
     // update inner plugins
     const ids = Reflect.ownKeys({ ...oldMap, ...newMap }) as string[];
-    await Promise.all(
+    const results = await Promise.allSettled(
       ids.map(async (id) => {
         if (newMap[id]) {
-          await this.create(newMap[id]).catch((error) => {
-            this.ctx.logger.error(error);
-          });
+          await this.create(newMap[id]);
         } else {
-          this.remove(id);
+          await this.remove(id);
         }
       })
     );
+    const errors = results.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason] : []
+    );
+    if (errors.length) throw new AggregateError(errors, 'Loader group update failed');
   }
 
-  stop() {
-    for (const options of this.data) {
-      this.remove(options.id, true);
-    }
+  async stop() {
+    const results = await Promise.allSettled(
+      Object.values(this.tree.store)
+        .filter((entry) => entry.parent === this)
+        .reverse()
+        .map((entry) => this.remove(entry.options.id, true))
+    );
+    const errors = results.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason] : []
+    );
+    if (errors.length) throw new AggregateError(errors, 'Loader group cleanup failed');
   }
 }
 
@@ -89,7 +101,7 @@ export class Group extends EntryGroup {
   ) {
     super(ctx, ctx.fiber.entry!.parent.tree);
     ctx.on('internal/update', (config) => {
-      this.update(config);
+      return this.update(config);
     });
   }
 

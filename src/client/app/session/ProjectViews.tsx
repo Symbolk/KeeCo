@@ -1,3 +1,4 @@
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -84,6 +85,7 @@ export function ProjectOverview({
         'sessions',
         'settings',
         'materials',
+        'templates',
         'files',
         'memory',
         'highlights',
@@ -330,6 +332,17 @@ export function ProjectOverview({
                 contribution={contribution}
               />
             ) : null}
+            {view === 'templates' && (
+              <section>
+                <h2>{interfaceCopy('项目模板库')}</h2>
+                <PluginSurface
+                  key={project.id}
+                  slot="market.section"
+                  id="templates"
+                  project={{ id: project.id, active: project.lifecycle === 'active' }}
+                />
+              </section>
+            )}
             {view === 'memory' ? (
               <ProjectMemory
                 key={project.id}

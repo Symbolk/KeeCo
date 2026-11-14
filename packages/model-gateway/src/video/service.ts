@@ -1,0 +1,666 @@
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
+import { resolvePricingAt } from '@keeco/usage';
+import {
+  validateVideoInput,
+  prepareVideoSubmit,
+  videoTaskPath,
+  videoHeaders,
+  videoCanCancel,
+  parseVideoObservation,
+  computePollRetryDelayMs,
+  parseRetryAfterMs,
+  type NativeReceipt,
+  type VideoObservation
+} from '@keeco/model-adapters';
+import { resolveNativeBinding, validateNativeBinding } from '../native-binding.js';
+import {
+  NativeRouteScheduler,
+  nativeRouteCandidates,
+  readProtocolRouteGraph
+} from '../protocol-routing.js';
+import { readModelContentPolicy, checkModelContent } from '../model-content-policy.js';
+import { createModelProviderFetch } from '../provider-transport.js';
+import type { NativeModelCallDeps } from '../operations.js';
+import type { ModelPrincipal } from '../resolver.js';
+import { VideoJobError, videoJobView, type VideoJob, type VideoJobStore } from './types.js';
+
+type Lifecycle = Awaited<ReturnType<NonNullable<NativeModelCallDeps['onStart']>>>;
+export interface VideoActor extends ModelPrincipal {
+  gatewayKeyId?: string;
+}
+export interface VideoArtifacts {
+  openReader(
+    tenantId: string,
+    id: string,
+    context?: { signal?: AbortSignal }
+  ): Promise<{
+    record: { mediaType: string; sizeBytes: number };
+    reader: { next(): Promise<IteratorResult<Uint8Array>>; close(): Promise<void> };
+  }>;
+
+  put(input: {
+    tenantId: string;
+    createdBy: string;
+    name: string;
+    mediaType: string;
+    content: AsyncIterable<Uint8Array>;
+    idempotencyKey: string;
+  }): Promise<{
+    record: {
+      id: string;
+      tenantId: string;
+      createdBy: string;
+      name: string;
+      mediaType: string;
+      digest?: string | null;
+      blobKey?: string | null;
+    };
+  }>;
+}
+export interface VideoGatewayOptions extends Omit<NativeModelCallDeps, 'onStart'> {
+  jobs: VideoJobStore;
+  artifacts: VideoArtifacts;
+  lifecycle(job: VideoJob, settling: boolean): Promise<Lifecycle>;
+  /** Revalidate persisted gateway key identity/scopes; plaintext bearer tokens are never stored. */
+  authorizeDeferred?: (job: VideoJob) => Promise<void>;
+  now?: () => number;
+  onError?: (code: string) => void;
+}
+const LEASE_MS = 600_000;
+const MAX_RESULT_BYTES = 256 * 1024 * 1024;
+function fail(code: string, status = 409): never {
+  throw new VideoJobError(code, status);
+}
+
+export class VideoGateway {
+  private readonly scheduler = new NativeRouteScheduler();
+  private readonly now: () => number;
+  private readonly fetchProvider: typeof fetch;
+  private readonly fetchPublic: typeof fetch;
+  constructor(private readonly deps: VideoGatewayOptions) {
+    this.now = deps.now ?? Date.now;
+    this.fetchProvider =
+      deps.fetchImpl ??
+      createModelProviderFetch({
+        allowPrivate: deps.policy.personalModelOrigin === 'local-personal'
+      });
+    this.fetchPublic = deps.fetchMedia ?? createModelProviderFetch({ allowPrivate: false });
+  }
+  async create(actor: VideoActor, raw: Record<string, unknown>, key: string) {
+    if (!/^[\x21-\x7e]{1,128}$/.test(key)) fail('video_idempotency_key_required', 400);
+    const input = validateVideoInput(raw);
+    const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const existing = await this.deps.jobs.find(actor, key);
+    if (existing) {
+      if (existing.inputDigest !== digest || existing.gatewayKeyId !== actor.gatewayKeyId)
+        fail('video_idempotency_conflict');
+      await this.authorize(actor, existing);
+      return videoJobView(existing);
+    }
+    const selected = await resolveNativeBinding(
+      this.deps.store,
+      this.deps.policy,
+      actor,
+      input.model,
+      'video.generations'
+    );
+    const graphs = this.graphs();
+    const graph = await readProtocolRouteGraph(graphs, selected);
+    const candidates = await nativeRouteCandidates(
+      this.deps.store,
+      selected,
+      { protocol: 'video.generations', body: { ...input } },
+      graph
+    );
+    const selectedRoute = this.scheduler.order(candidates, graph)[0];
+    if (!selectedRoute) fail('model_route_unavailable', 503);
+    prepareVideoSubmit(selectedRoute.route.protocol, selectedRoute.route.upstreamModelId, input);
+    await this.contentAllowed(selectedRoute.model.tenantId, input);
+    // No secret envelope in task rows. Route and admitted price are immutable for recovery.
+    const binding = {
+      ...selectedRoute,
+      provider: { ...selectedRoute.provider, credentialRef: '' },
+      model: {
+        ...selectedRoute.model,
+        pricing: resolvePricingAt(selectedRoute.model.pricing, new Date(this.now()))
+      }
+    } as VideoJob['binding'];
+    const time = new Date(this.now()).toISOString();
+    const row: VideoJob = {
+      id: newEntityId(),
+      principal: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        ...(actor.accountAuthentication
+          ? { accountAuthentication: actor.accountAuthentication }
+          : {})
+      },
+      ...(actor.gatewayKeyId ? { gatewayKeyId: actor.gatewayKeyId } : {}),
+      idempotencyKey: key,
+      inputDigest: digest,
+      input,
+      binding,
+      graphSnapshot: JSON.stringify(graph),
+      eventId: newEntityId(),
+      reservationId: newEntityId(),
+      state: 'queued',
+      delivery: 'pending',
+      billing: 'pending',
+      cancelRequested: false,
+      errorCode: null,
+      pollFailures: 0,
+      version: 0,
+      createdAt: time,
+      updatedAt: time,
+      nextPollAt: this.now(),
+      leaseToken: null,
+      leaseUntil: 0
+    };
+    const saved = await this.deps.jobs.create(row);
+    if (saved.inputDigest !== digest || saved.gatewayKeyId !== actor.gatewayKeyId)
+      fail('video_idempotency_conflict');
+    return videoJobView(saved);
+  }
+  async content(actor: VideoActor, id: string, signal?: AbortSignal) {
+    const job = await this.owned(actor, id);
+    if (!job.artifactId || job.delivery !== 'ready') fail('video_result_not_ready');
+    await this.contentAllowed(job.binding.model.tenantId, {});
+    return this.deps.artifacts.openReader(actor.tenantId, job.artifactId, signal ? { signal } : {});
+  }
+  async get(actor: VideoActor, id: string) {
+    return videoJobView(await this.owned(actor, id));
+  }
+  async list(actor: VideoActor, model?: string) {
+    const rows = await this.deps.jobs.list(actor, model);
+    const visible = [];
+    for (const row of rows) {
+      try {
+        await this.authorize(actor, row);
+        visible.push(videoJobView(row));
+      } catch (error) {
+        if (!(error instanceof VideoJobError) || error.httpStatus !== 403) throw error;
+      }
+    }
+    return visible;
+  }
+  async cancel(actor: VideoActor, id: string) {
+    const job = await this.owned(actor, id);
+    if (!['queued', 'admitting', 'submitting', 'running'].includes(job.state))
+      return videoJobView(job);
+    if (
+      ['submitting', 'running'].includes(job.state) &&
+      !videoCanCancel(job.binding.route.protocol)
+    )
+      fail('video_cancel_unsupported', 422);
+    await this.deps.jobs.cancel(id, actor, this.now());
+    return this.get(actor, id);
+  }
+  private async owned(actor: VideoActor, id: string) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))
+      fail('video_not_found', 404);
+    const job = await this.deps.jobs.get(id);
+    if (!job || job.principal.tenantId !== actor.tenantId || job.principal.userId !== actor.userId)
+      fail('video_not_found', 404);
+    await this.authorize(actor, job);
+    return job;
+  }
+  private async authorize(actor: VideoActor, job: VideoJob) {
+    if (job.binding.model.id) {
+      const model = await this.deps.store.getModel(
+        job.binding.model.tenantId,
+        job.binding.model.id
+      );
+      if (!model || !(await this.deps.policy.canUse(actor, model)))
+        fail('model_not_authorized', 403);
+    } else {
+      const provider = await this.deps.store.getProvider(
+        job.binding.provider.tenantId,
+        job.binding.provider.id
+      );
+      const subjects = (await this.deps.policy.subjects?.(actor)) ?? [actor];
+      if (
+        !provider?.ownerUserId ||
+        !subjects.some((p) => p.tenantId === provider.tenantId && p.userId === provider.ownerUserId)
+      )
+        fail('model_not_authorized', 403);
+    }
+  }
+  private graphs() {
+    return (
+      this.deps.graphs ??
+      (this.deps.store.getProtocolRouteGraph
+        ? {
+            get: (tenantId: string, id: string) =>
+              this.deps.store.getProtocolRouteGraph!(tenantId, id)
+          }
+        : undefined)
+    );
+  }
+  private async contentAllowed(tenantId: string, body: unknown) {
+    const policy = await readModelContentPolicy(this.deps.store, tenantId);
+    if (policy.dlpEnabled) fail('model_dlp_transport_unsupported', 403);
+    checkModelContent(policy, body, 'input');
+  }
+  private async validateSubmission(job: VideoJob) {
+    await validateNativeBinding(this.deps.store, this.deps.policy, job.principal, job.binding);
+    if (job.gatewayKeyId && !this.deps.authorizeDeferred)
+      fail('video_key_authority_unavailable', 503);
+    await this.deps.authorizeDeferred?.(job);
+    if (
+      JSON.stringify(await readProtocolRouteGraph(this.graphs(), job.binding)) !== job.graphSnapshot
+    )
+      fail('model_revision_drift');
+    await this.contentAllowed(job.binding.model.tenantId, job.input);
+    await this.assertLease(job);
+  }
+  private async assertLease(job: VideoJob) {
+    const current = await this.deps.jobs.get(job.id);
+    if (!current || current.leaseToken !== job.leaseToken || current.leaseUntil <= this.now())
+      fail('video_lease_lost');
+    job.cancelRequested = current.cancelRequested;
+  }
+  private async save(job: VideoJob, release = false) {
+    job.updatedAt = new Date(this.now()).toISOString();
+    if (release) job.leaseUntil = 0;
+    if (!(await this.deps.jobs.save(job, this.now()))) fail('video_lease_lost');
+  }
+  private async providerRequest(job: VideoJob, path: string, init: RequestInit = {}) {
+    await this.assertLease(job);
+    const provider = await this.deps.store.getProvider(
+      job.binding.provider.tenantId,
+      job.binding.provider.id
+    );
+    // Recovery may poll an accepted task after model grants change, but never sends a credential to a changed endpoint/owner.
+    if (
+      !provider ||
+      provider.status !== 'active' ||
+      provider.baseUrl !== job.binding.provider.baseUrl ||
+      provider.tenantId !== job.binding.provider.tenantId ||
+      provider.ownerUserId !== job.binding.provider.ownerUserId
+    )
+      fail('video_provider_unavailable', 503);
+    const base = new URL(provider.baseUrl);
+    if (base.search || base.hash || base.username || base.password)
+      fail('video_provider_invalid', 400);
+    base.pathname =
+      base.pathname.replace(/\/$/, '') +
+      (/\/v\d+(?:beta\d*)?$/.test(base.pathname.replace(/\/$/, '')) ? '' : '/v1') +
+      path;
+    return this.fetchProvider(base, {
+      ...init,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(60_000),
+      headers: {
+        Authorization: `Bearer ${this.deps.credentials.resolve(provider)}`,
+        ...videoHeaders(job.binding.route.protocol),
+        ...(init.body ? { 'content-type': 'application/json' } : {}),
+        ...init.headers
+      }
+    });
+  }
+  private async json(response: Response) {
+    if (!response.body) fail('video_invalid_response', 502);
+    const reader = response.body.getReader();
+    let size = 0;
+    const chunks: Uint8Array[] = [];
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.length;
+        if (size > 1024 * 1024) fail('video_response_too_large', 502);
+        chunks.push(part.value);
+      }
+      return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+    } finally {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+  private finish(
+    job: VideoJob,
+    state: NonNullable<VideoJob['terminalState']>,
+    receipt: NativeReceipt
+  ) {
+    // The digest preserves retry identity; media/prompt bytes are needed only before submission.
+    job.input = {
+      model: job.input.model,
+      prompt: '',
+      seconds: job.input.seconds,
+      size: job.input.size
+    };
+    job.state = 'settling';
+    job.terminalState = state;
+    job.receipt = receipt;
+    job.nextPollAt = this.now();
+    if (state !== 'succeeded') job.delivery = 'unavailable';
+  }
+  private observe(job: VideoJob, observation: VideoObservation) {
+    job.input = {
+      model: job.input.model,
+      prompt: '',
+      seconds: job.input.seconds,
+      size: job.input.size
+    };
+    job.upstreamTaskId = observation.taskId;
+    job.observation = observation;
+    job.errorCode = null;
+    job.pollFailures = 0;
+    if (observation.state === 'running') {
+      job.state = 'running';
+      job.nextPollAt = this.now() + 5000;
+    } else
+      this.finish(job, observation.state, {
+        status: observation.state,
+        statusCode: 200,
+        receivedBytes: 0,
+        dispatched: true,
+        upstreamRequestId: observation.taskId,
+        ...(observation.measurements ? { measurements: observation.measurements } : {})
+      });
+  }
+  /** One bounded pass; every network boundary is preceded by a durable state and fenced lease. */
+  async tick(limit = 4): Promise<number> {
+    let processed = 0;
+    for (; processed < Math.min(16, Math.max(1, limit)); processed++) {
+      const job = await this.deps.jobs.claim(this.now(), LEASE_MS);
+      if (!job) break;
+      try {
+        await this.process(job);
+      } catch (error) {
+        if (error instanceof VideoJobError && error.code === 'video_lease_lost') continue;
+        this.deps.onError?.('video_recovery_retry');
+        job.errorCode = 'video_recovery_retry';
+        job.nextPollAt = this.now() + 30_000;
+        await this.save(job, true).catch(() => {});
+      }
+    }
+    return processed;
+  }
+  private async process(job: VideoJob) {
+    if (['queued', 'admitting'].includes(job.state) && job.cancelRequested) {
+      this.finish(job, 'cancelled', {
+        status: 'cancelled',
+        statusCode: 200,
+        receivedBytes: 0,
+        dispatched: false
+      });
+      await this.save(job);
+    }
+    if (job.state === 'running' && this.now() - Date.parse(job.createdAt) > 72 * 60 * 60 * 1000) {
+      this.finish(job, 'outcome_unknown', {
+        status: 'failed',
+        statusCode: 504,
+        receivedBytes: 0,
+        dispatched: true,
+        upstreamRequestId: job.upstreamTaskId!,
+        errorCode: 'video_poll_expired'
+      });
+      job.errorCode = 'video_poll_expired';
+      await this.save(job);
+    }
+
+    if (job.state === 'submitting') {
+      // A crash after send cannot prove whether the provider accepted. Never submit the prompt again.
+      this.finish(job, 'outcome_unknown', {
+        status: 'failed',
+        statusCode: 502,
+        receivedBytes: 0,
+        dispatched: true,
+        errorCode: 'video_submission_unknown'
+      });
+      job.errorCode = 'video_submission_unknown';
+      await this.save(job);
+    }
+    if (job.state === 'queued' || job.state === 'admitting') {
+      job.state = 'admitting';
+      await this.save(job);
+      let sent = false;
+      try {
+        await this.validateSubmission(job);
+        const lifecycle = await this.deps.lifecycle(job, false);
+        await lifecycle.beforeDispatch?.();
+        await this.validateSubmission(job);
+        if (job.cancelRequested)
+          this.finish(job, 'cancelled', {
+            status: 'cancelled',
+            statusCode: 200,
+            receivedBytes: 0,
+            dispatched: false
+          });
+        else {
+          const wire = prepareVideoSubmit(
+            job.binding.route.protocol,
+            job.binding.route.upstreamModelId,
+            job.input
+          );
+          job.state = 'submitting';
+          await this.save(job);
+          await lifecycle.beforeSend?.();
+          await this.validateSubmission(job);
+          if (job.cancelRequested)
+            this.finish(job, 'cancelled', {
+              status: 'cancelled',
+              statusCode: 200,
+              receivedBytes: 0,
+              dispatched: false
+            });
+          else {
+            sent = true;
+            const response = await this.providerRequest(job, wire.path, {
+              method: 'POST',
+              body: JSON.stringify(wire.body)
+            });
+            if (!response.ok) {
+              await response.body?.cancel();
+              fail('video_submit_rejected', 502);
+            }
+            const raw = await this.json(response);
+            // Runway creation returns only the ID; status appears on subsequent GET.
+            const accepted =
+              job.binding.route.protocol === 'runway.video' && raw && typeof raw === 'object'
+                ? { status: 'PENDING', ...raw }
+                : raw;
+            this.observe(job, parseVideoObservation(job.binding.route.protocol, accepted));
+          }
+        }
+      } catch (error) {
+        if (error instanceof VideoJobError && error.code === 'video_lease_lost') throw error;
+        const dispatched =
+          sent &&
+          !(
+            error &&
+            typeof error === 'object' &&
+            'dispatched' in error &&
+            error.dispatched === false
+          );
+        const code = dispatched ? 'video_submission_unknown' : 'video_admission_refused';
+        this.finish(job, dispatched ? 'outcome_unknown' : 'failed', {
+          status: 'failed',
+          statusCode: dispatched ? 502 : 403,
+          receivedBytes: 0,
+          dispatched,
+          errorCode: code
+        });
+        job.errorCode = code;
+      }
+      await this.save(job);
+      // Persist upstream ID before polling, receipt settlement or delivery.
+      if ((job as VideoJob).state === 'running') {
+        await this.save(job, true);
+        return;
+      }
+    }
+    if (job.state === 'running') {
+      try {
+        await this.assertLease(job);
+        const path = videoTaskPath(job.binding.route.protocol, job.upstreamTaskId!);
+        if (job.cancelRequested && videoCanCancel(job.binding.route.protocol)) {
+          const response = await this.providerRequest(job, path, { method: 'DELETE' });
+          await response.body?.cancel();
+          if (![204, 404].includes(response.status)) fail('video_cancel_retry', 502);
+          this.finish(job, 'cancelled', {
+            status: 'cancelled',
+            statusCode: 200,
+            receivedBytes: 0,
+            dispatched: true,
+            upstreamRequestId: job.upstreamTaskId!,
+            errorCode: 'usage_unavailable'
+          });
+        } else {
+          const response = await this.providerRequest(job, path);
+          if (!response.ok) {
+            const delay = parseRetryAfterMs(response.headers.get('retry-after'), this.now());
+            await response.body?.cancel();
+            job.nextPollAt =
+              this.now() + computePollRetryDelayMs(5000, job.pollFailures + 1, delay);
+            fail('video_poll_retry', 502);
+          }
+          this.observe(
+            job,
+            parseVideoObservation(
+              job.binding.route.protocol,
+              await this.json(response),
+              job.upstreamTaskId
+            )
+          );
+        }
+      } catch (error) {
+        if (error instanceof VideoJobError && error.code === 'video_lease_lost') throw error;
+        job.pollFailures++;
+        job.errorCode = job.cancelRequested ? 'video_cancel_retry' : 'video_poll_retry';
+        job.nextPollAt = Math.max(
+          job.nextPollAt ?? 0,
+          this.now() +
+            (job.pollFailures > 5 ? 300_000 : computePollRetryDelayMs(5000, job.pollFailures))
+        );
+      }
+      await this.save(job);
+    }
+    if (job.state === 'settling') {
+      const lifecycle = await this.deps.lifecycle(job, true);
+      await lifecycle.beforeDispatch?.();
+      await lifecycle.settle(job.receipt!);
+      const unit = (
+        job.binding.model.pricing?.inferencePricing as Record<string, { unit?: string }> | undefined
+      )?.[job.binding.route.protocol]?.unit;
+      job.billing =
+        job.receipt?.dispatched === false ||
+        job.receipt?.measurements?.some(
+          (m) => m.unit === (unit === 'request' ? 'request' : 'video-second')
+        )
+          ? 'recorded'
+          : 'unconfirmed';
+      job.state = job.terminalState!;
+      job.nextPollAt = job.state === 'succeeded' ? this.now() : null;
+      await this.save(job);
+    }
+    if (job.state === 'succeeded' && job.delivery === 'pending') {
+      try {
+        // A bounded recovery download completes an already accepted effect. Current callers
+        // authorize again when reading; an expired original login must not strand paid output.
+        const result = job.observation?.result;
+        if (!result) fail('video_result_unavailable', 502);
+        const response =
+          result.kind === 'provider-content'
+            ? await this.providerRequest(
+                job,
+                `${videoTaskPath(job.binding.route.protocol, job.upstreamTaskId!)}/content`
+              )
+            : await this.fetchPublic(result.url, {
+                redirect: 'manual',
+                signal: AbortSignal.timeout(180_000)
+              });
+        try {
+          if (
+            !response.ok ||
+            !response.body ||
+            Number(response.headers.get('content-length')) > MAX_RESULT_BYTES
+          )
+            fail('video_delivery_retry', 502);
+          const mime = (response.headers.get('content-type') ?? '').split(';')[0]!;
+          if (
+            !['video/mp4', 'video/webm', 'video/quicktime', 'application/octet-stream'].includes(
+              mime
+            )
+          )
+            fail('video_result_type_invalid', 502);
+          const reader = response.body.getReader();
+          const stream = async function* () {
+            let bytes = 0;
+            try {
+              for (;;) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                bytes += chunk.value.length;
+                if (bytes > MAX_RESULT_BYTES) fail('video_result_too_large', 502);
+                yield chunk.value;
+              }
+              if (!bytes) fail('video_result_empty', 502);
+            } finally {
+              await reader.cancel().catch(() => {});
+              reader.releaseLock();
+            }
+          };
+          const name = `video-${job.id}.${mime === 'video/webm' ? 'webm' : 'mp4'}`;
+          const mediaType = mime === 'application/octet-stream' ? 'video/mp4' : mime;
+          const saved = await this.deps.artifacts.put({
+            tenantId: job.principal.tenantId,
+            createdBy: job.principal.userId,
+            name,
+            mediaType,
+            content: stream(),
+            idempotencyKey: `model-video:${job.id}:${job.reservationId}`
+          });
+          if (
+            saved.record.tenantId !== job.principal.tenantId ||
+            saved.record.createdBy !== job.principal.userId ||
+            saved.record.name !== name ||
+            saved.record.mediaType !== mediaType
+          )
+            fail('video_artifact_owner_mismatch');
+          job.artifactId = saved.record.id;
+          job.artifactDigest = saved.record.digest ?? null;
+          job.artifactBlobKey = saved.record.blobKey ?? null;
+          job.delivery = 'ready';
+          job.nextPollAt = null;
+          job.errorCode = null;
+        } finally {
+          if (!response.body?.locked) await response.body?.cancel().catch(() => {});
+        }
+      } catch {
+        job.errorCode = 'video_delivery_retry';
+        job.nextPollAt = this.now() + 60_000;
+      }
+    }
+    if (
+      ['succeeded', 'failed', 'cancelled', 'outcome_unknown'].includes(job.state) &&
+      job.delivery !== 'pending'
+    )
+      job.nextPollAt = null;
+    await this.save(job, true);
+  }
+}
+/** Host-owned lifecycle: restart discovers durable jobs; shutdown drains an in-flight bounded pass. */
+export function startVideoGatewayPump(gateway: VideoGateway, onError?: (code: string) => void) {
+  let closed = false;
+  let active: Promise<unknown> | undefined;
+  const run = () => {
+    if (!closed && !active)
+      active = gateway
+        .tick()
+        .catch(() => onError?.('video_pump_retry'))
+        .finally(() => {
+          active = undefined;
+        });
+  };
+  const timer = setInterval(run, 1000);
+  timer.unref();
+  run();
+  return async () => {
+    closed = true;
+    clearInterval(timer);
+    await active;
+  };
+}

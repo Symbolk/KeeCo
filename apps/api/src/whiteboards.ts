@@ -1,3 +1,4 @@
+import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -26,7 +27,7 @@ export function mountWhiteboards(
   };
   const service = () => {
     const s = resolve();
-    if (!s) throw boardError(503, '白板插件暂不可用。');
+    if (!s) throw new PluginUnavailableError('白板插件');
     return s;
   };
   const origin = (request: FastifyRequest) => {
@@ -115,7 +116,7 @@ export function mountWhiteboards(
         return reply.code(503).send({
           error: {
             code: 'WHITEBOARD_UNAVAILABLE',
-            message: '白板插件暂不可用，请在应用商店重试。',
+            message: '白板插件暂不可用，请在插件设置中重试。',
             requestId: request.id
           }
         });

@@ -52,7 +52,7 @@ import {
   PgSkillPublicationStore,
   type SkillService
 } from '@keeco/plugins/builtin/skills';
-import { modelSemanticDigest } from '@keeco/agent-runtime';
+import { modelDispatchDigest } from '@keeco/agent-runtime';
 import {
   createCreatorCandidateTests,
   PgCreatorTestLedger,
@@ -243,12 +243,13 @@ export function createPersonalCreatorServices(options: {
     return {
       identifier: pin.catalogId,
       revisionDigest: pin.revisionDigest,
-      protocol: pin.upstreamProtocol,
+      protocol: pin.routing?.protocol ?? pin.ingressProtocol,
       contextWindowTokens: pin.contextWindowTokens,
       modelOutputTokens: pin.modelOutputTokens,
-      fingerprint: modelSemanticDigest({
+      fingerprint: modelDispatchDigest({
         identifier: pin.catalogId,
         modelCatalogId: pin.catalogId,
+        routing: { version: 1, protocol: pin.routing?.protocol ?? pin.ingressProtocol },
         routeId: pin.providerRouteId,
         providerId: pin.providerId,
         routeProtocol: pin.upstreamProtocol,
@@ -318,6 +319,7 @@ export function createPersonalCreatorServices(options: {
             userId: input.actor.userId,
             modelIdentifier: pin.identifier,
             expectedModelFingerprint: pin.fingerprint,
+            ingressProtocol: pin.protocol,
             generate: {
               instructions: [
                 ...input.instructions,
@@ -381,6 +383,7 @@ export function createPersonalCreatorServices(options: {
         userId: input.actor.userId,
         modelIdentifier: pin.identifier,
         expectedModelFingerprint: pin.fingerprint,
+        ingressProtocol: pin.protocol,
         generate: {
           instructions: [
             ...input.instructions,
@@ -652,9 +655,10 @@ export function createPersonalCreatorServices(options: {
                   pin.contextWindowTokens > creatorRepairBudget.maxInputReservationTokens
                 )
                   throw new CreatorError('creator_benchmark_model_capacity_required');
-                const fingerprint = modelSemanticDigest({
+                const fingerprint = modelDispatchDigest({
                   identifier: pin.catalogId,
                   modelCatalogId: pin.catalogId,
+                  routing: { version: 1, protocol: pin.routing?.protocol ?? pin.ingressProtocol },
                   routeId: pin.providerRouteId,
                   providerId: pin.providerId,
                   routeProtocol: pin.upstreamProtocol,
@@ -666,6 +670,7 @@ export function createPersonalCreatorServices(options: {
                   tenantId: actor.tenantId,
                   userId: actor.userId,
                   modelIdentifier: pin.catalogId,
+                  ingressProtocol: pin.routing?.protocol ?? pin.ingressProtocol,
                   expectedModelFingerprint: fingerprint,
                   generate: {
                     instructions,

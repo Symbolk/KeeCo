@@ -1,3 +1,4 @@
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 // Actual Git operations in disposable repositories, through the original local
 // host. Directory selection is a host protocol fixture, not a native dialog.
 import { execFile } from 'node:child_process';
@@ -88,23 +89,10 @@ it.each(['rebase', 'cherry-pick', 'revert'] as const)(
       const get = (url: string) => host!.app.inject({ url, headers });
       const post = (url: string, payload: object) =>
         host!.app.inject({ method: 'POST', url, headers, payload });
-      const admitted = await host.runtime.context.appStore.projectsHost!.admitted();
+      const admitted = await hostPluginBinding(host, 'projects');
       expect(admitted).not.toBeNull();
-      const permissionPath = `/api/v1/applications/${admitted!.plan.itemId}/permissions`;
-      const set = async (capability: string, mode: 'allow' | 'deny') => {
-        const permissions = await get(permissionPath);
-        expect(permissions.statusCode, permissions.body).toBe(200);
-        const current = permissions
-          .json()
-          .capabilities.find((entry: { id: string }) => entry.id === capability);
-        const saved = await post(`${permissionPath}/mode`, {
-          capability,
-          mode,
-          revision: current.settingsRevision,
-          definitionDigest: current.definitionDigest
-        });
-        expect(saved.statusCode, saved.body).toBe(200);
-      };
+      const setEnabled = (enabled: boolean) =>
+        setHostPluginEnabled(host!, admitted.installationId, enabled);
       const picked = await post('/api/v1/projects/local-folder/choose', {});
       expect(picked.statusCode, picked.body).toBe(200);
       const created = await post('/api/v1/projects/local-folder/create', {
@@ -135,28 +123,25 @@ it.each(['rebase', 'cherry-pick', 'revert'] as const)(
         text: await readFile(file, 'utf8')
       });
       const paused = await state();
-      await set('projects.files.read', 'deny');
-      expect((await get(operationPath)).statusCode).toBe(403);
-      expect((await get(conflictRead)).statusCode).toBe(403);
+      await setEnabled(false);
+      expect((await get(operationPath)).statusCode).toBe(409);
+      expect((await get(conflictRead)).statusCode).toBe(409);
       await expect(
         host.runtime.context.localCoding.git.operationReview(actor, project.id)
       ).rejects.toThrow();
-      await set('projects.files.read', 'allow');
-      await set('projects.git', 'deny');
-      expect((await post(operationPath, abort)).statusCode).toBe(403);
+      await setEnabled(true);
+      await setEnabled(false);
+      expect((await post(operationPath, abort)).statusCode).toBe(409);
       await expect(
         host.runtime.context.localCoding.git.operate(actor, project.id, abort)
       ).rejects.toThrow();
       expect(await state()).toEqual(paused);
       await host.close();
       host = await startPersonalLocal(config, options);
-      await expect
-        .poll(async () => !!(await host!.runtime.context.appStore.projectsHost!.admitted()))
-        .toBe(true);
-      expect((await post(operationPath, abort)).statusCode).toBe(403);
-      expect((await get(operationPath)).json().revision).toBe(abort.expectedRevision);
+      expect((await post(operationPath, abort)).statusCode).toBe(409);
+      expect((await get(operationPath)).statusCode).toBe(409);
       expect(await state()).toEqual(paused);
-      await set('projects.git', 'allow');
+      await setEnabled(true);
       expect((await post(operationPath, { ...abort, confirmDiscard: false })).statusCode).toBe(400);
       const aborted = await post(operationPath, abort);
       expect(aborted.statusCode, aborted.body).toBe(200);
@@ -186,13 +171,13 @@ it.each(['rebase', 'cherry-pick', 'revert'] as const)(
         acknowledgeMarkers: false
       };
       const unresolved = await state();
-      await set('projects.git', 'deny');
-      expect((await post(conflictPath, resolve)).statusCode).toBe(403);
+      await setEnabled(false);
+      expect((await post(conflictPath, resolve)).statusCode).toBe(409);
       await expect(
         host.runtime.context.localCoding.git.resolveConflict(actor, project.id, resolve)
       ).rejects.toThrow();
       expect(await state()).toEqual(unresolved);
-      await set('projects.git', 'allow');
+      await setEnabled(true);
       const resolved = await post(conflictPath, resolve);
       expect(resolved.statusCode, resolved.body).toBe(200);
       expect((await git('ls-files', '--unmerged')).stdout).toBe('');
@@ -205,13 +190,13 @@ it.each(['rebase', 'cherry-pick', 'revert'] as const)(
         author
       };
       const ready = await state();
-      await set('projects.git', 'deny');
-      expect((await post(operationPath, continuation)).statusCode).toBe(403);
+      await setEnabled(false);
+      expect((await post(operationPath, continuation)).statusCode).toBe(409);
       await expect(
         host.runtime.context.localCoding.git.operate(actor, project.id, continuation)
       ).rejects.toThrow();
       expect(await state()).toEqual(ready);
-      await set('projects.git', 'allow');
+      await setEnabled(true);
       const continued = await post(operationPath, continuation);
       expect(continued.statusCode, continued.body).toBe(200);
       expect(continued.json()).toMatchObject({ state: 'complete', review: { kind: null } });

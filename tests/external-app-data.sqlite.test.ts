@@ -53,7 +53,7 @@ it('persists only sealed content and isolated keys across restart, then retains 
     await expect(data.read(binding, '', 'document')).rejects.toThrow('external_app_data_revoked');
     expect(await data.read(second, '', 'document')).toEqual(new Uint8Array([8, 9]));
     expect(
-      (await db.query('SELECT installation_id FROM external_app_data_records', [])).rows
+      (await db.query('SELECT installation_id FROM plugin_resource_data_records', [])).rows
     ).toEqual([{ installation_id: second.installationId }]);
   } finally {
     await db.close();
@@ -106,7 +106,7 @@ it('fences a queued SQLite write against permission revocation without publishin
     );
     await data.provision(binding);
     await expect(data.write(binding, '', 'document', new Uint8Array([1]))).rejects.toThrow();
-    expect((await db.query('SELECT * FROM external_app_data_records', [])).rows).toEqual([]);
+    expect((await db.query('SELECT * FROM plugin_resource_data_records', [])).rows).toEqual([]);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

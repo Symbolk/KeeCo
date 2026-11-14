@@ -145,6 +145,7 @@ it('compacts through the SQLite model authority and retains original source on r
       model: {
         identifier,
         modelCatalogId: model.data.id,
+        routeProtocol: binding.route.protocol,
         semanticDigest: modelSemanticDigest({
           identifier,
           modelCatalogId: model.data.id,

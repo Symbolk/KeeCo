@@ -129,12 +129,24 @@ describe('SessionTimeline', () => {
     const functions = screen.getByRole('list', { name: '文件的所选功能' });
     expect(within(functions).getByText('查看文件')).toBeTruthy();
     expect(within(functions).getByText('读取内容')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '查看应用' }).getAttribute('href')).toBe(
-      `/market?app=${id(1)}&installation=${id(2)}&tab=installation`
-    );
+    expect(screen.queryByRole('link', { name: '查看应用' })).toBeNull();
     view.rerender(<SessionTimeline {...props} state={structuredClone(snapshot)} />);
     expect(screen.getByText(/版本 1.0.0/)).toBeTruthy();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('renders only the bound plugin operations from a saved input', () => {
+    const snapshot = stateWith([
+      item('input:one', 'user_message', {
+        inputSeq: 1,
+        excerpt: '查看报告',
+        plugins: [{ name: 'Report', version: '1.0', operations: ['read'] }]
+      })
+    ]);
+    render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
+    fireEvent.click(screen.getByText('本轮插件 · Report'));
+    expect(screen.getByText('read')).toBeTruthy();
+    expect(screen.queryByText('write')).toBeNull();
   });
 
   it('does not invent application history for messages without a snapshot and explains unreadable records', () => {

@@ -10,8 +10,8 @@ it('projects market availability from actual Loader Fiber state', async () => {
     { id: 'not-mounted', name: '@test/not-mounted' }
   ]);
   expect(composition.snapshot()).toEqual([
-    { id: 'available', name: '@test/available', active: false },
-    { id: 'not-mounted', name: '@test/not-mounted', active: false }
+    { id: 'available', name: '@test/available', registered: false, active: false },
+    { id: 'not-mounted', name: '@test/not-mounted', registered: false, active: false }
   ]);
   const fiber = await composition.mount({ name: '@test/available', plugin: { apply() {} } });
   expect(composition.snapshot()[0]?.active).toBe(true);

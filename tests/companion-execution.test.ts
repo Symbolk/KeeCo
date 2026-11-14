@@ -1,6 +1,6 @@
 import {
   approveLocalToolCall,
-  grantLocalApplicationPermissions
+  setLocalPluginAvailability
 } from './helpers/local-application-permissions.js';
 import { expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -197,7 +197,7 @@ it('executes the selected companion model through native Session/Run, preserves 
     for (const [turn, explicit] of [undefined, modelIds[1], modelIds[1]].entries()) {
       const toolsBeforeTurn = toolNames.length;
       if (turn === 1) {
-        await grantLocalApplicationPermissions(host, headers, login.owner.ownerId, 'projects', [
+        await setLocalPluginAvailability(host, headers, login.owner.ownerId, 'projects', [
           'projects.create'
         ]);
         settings.delegatedTools = ['project.create'];
@@ -209,7 +209,7 @@ it('executes the selected companion model through native Session/Run, preserves 
         revision++;
       }
       if (turn === 2) {
-        await grantLocalApplicationPermissions(
+        await setLocalPluginAvailability(
           host,
           headers,
           login.owner.ownerId,

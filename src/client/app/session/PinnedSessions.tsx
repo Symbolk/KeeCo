@@ -26,8 +26,7 @@ export function PinnedSessions({
 }) {
   useInterfaceLanguage();
   const pins = useSessionPins();
-  const [rows, setRows] = useState<Record<string, SessionSummary>>({});
-  const [failed, setFailed] = useState<string[]>([]);
+  const [rows, setRows] = useState<Record<string, SessionSummary | null | undefined>>({});
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -43,7 +42,7 @@ export function PinnedSessions({
           const detail = await getSessionDetail(id);
           if (active) setRows((rows) => ({ ...rows, [id]: detail.session }));
         } catch {
-          if (active) setFailed((ids) => [...ids, id]);
+          if (active) setRows((rows) => ({ ...rows, [id]: null }));
         }
       })
     );
@@ -62,7 +61,7 @@ export function PinnedSessions({
         if (!session)
           return (
             <div className="sess-muted sess-project-empty" key={id}>
-              {failed.includes(id) ? (
+              {session === null ? (
                 <>
                   {interfaceCopy('会话暂不可用')}{' '}
                   <ControlButton

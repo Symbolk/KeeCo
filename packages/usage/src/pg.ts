@@ -16,6 +16,9 @@ interface Row {
   id: string;
   tenant_id: string;
   request_id: string;
+  logical_request_id: string | null;
+  attempt_index: number | null;
+  unit_usage: UsageEventInput['measurements'] | null;
   subject_user_id: string | null;
   model_catalog_id: string | null;
   model_id: string;
@@ -39,6 +42,9 @@ function toRecord(row: Row): UsageEventRecord {
     id: row.id,
     tenantId: row.tenant_id,
     requestId: row.request_id,
+    logicalRequestId: row.logical_request_id,
+    attemptIndex: row.attempt_index,
+    ...(row.unit_usage ? { measurements: row.unit_usage } : {}),
     subjectUserId: row.subject_user_id,
     accountId: row.account_id,
     fundingSource:
@@ -175,13 +181,13 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
         `INSERT INTO usage_events (id, tenant_id, request_id, subject_user_id,
          model_catalog_id, model_id, route_id, provider_id, protocol, status,
          error_code, prompt_tokens, completion_tokens, total_tokens,
-         cost_micros, currency, cost_decimal, usage_detail,account_id,funding_kind,funding_owner_id,billing_mode)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$20,$21,$22,$23)
+         cost_micros, currency, cost_decimal, usage_detail,account_id,funding_kind,funding_owner_id,billing_mode,logical_request_id,attempt_index,unit_usage)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$20,$21,$22,$23,$24,$25,$26)
        ON CONFLICT (tenant_id, request_id) DO UPDATE SET
          status=EXCLUDED.status,error_code=EXCLUDED.error_code,prompt_tokens=EXCLUDED.prompt_tokens,
          completion_tokens=EXCLUDED.completion_tokens,total_tokens=EXCLUDED.total_tokens,
          cost_micros=EXCLUDED.cost_micros,currency=EXCLUDED.currency,
-         cost_decimal=EXCLUDED.cost_decimal,usage_detail=EXCLUDED.usage_detail
+         cost_decimal=EXCLUDED.cost_decimal,usage_detail=EXCLUDED.usage_detail,unit_usage=EXCLUDED.unit_usage
        WHERE $19::boolean AND usage_events.cost_decimal IS NULL AND EXCLUDED.cost_decimal IS NOT NULL`,
         [
           input.id,
@@ -208,7 +214,10 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
           accountId,
           fundingKind,
           fundingOwnerId,
-          billingMode
+          billingMode,
+          input.logicalRequestId ?? null,
+          input.attemptIndex ?? null,
+          input.measurements ? JSON.stringify(input.measurements) : null
         ]
       );
       await this.monthlyBudget.settleReceiptInTransaction(client, {

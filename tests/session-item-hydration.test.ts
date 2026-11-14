@@ -53,24 +53,27 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
-  it('preserves host-owned application delivery instead of replacing it with a model receipt', async () => {
-    const s = sources();
-    const delivery = {
-      ...item('app-call'),
-      itemId: 'application-delivery:app-call',
-      payload: {
-        runId: 'run',
-        callId: 'app-call',
-        lastEventType: 'application.delivery',
-        text: '真实简报\n![来源配图](/api/v1/agent-attachments/download?attachmentId=image)',
-        status: 'succeeded'
-      }
-    };
-    expect((await hydrateSessionItems(scope, [delivery], s))[0]?.payload).toMatchObject(
-      delivery.payload
-    );
-    expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
-  });
+  it.each(['application.delivery', 'plugin.delivery'])(
+    'preserves host-owned %s alongside the model receipt',
+    async (lastEventType) => {
+      const s = sources();
+      const delivery = {
+        ...item('app-call'),
+        itemId: 'application-delivery:app-call',
+        payload: {
+          runId: 'run',
+          callId: 'app-call',
+          lastEventType,
+          text: '真实简报\n![来源配图](/api/v1/agent-attachments/download?attachmentId=image)',
+          status: 'succeeded'
+        }
+      };
+      expect((await hydrateSessionItems(scope, [delivery], s))[0]?.payload).toMatchObject(
+        delivery.payload
+      );
+      expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+    }
+  );
   it('decodes a graph string result for display without altering the authoritative output', async () => {
     const s = sources();
     const text = '计算结果是 391。\n"引号"仍是正文';

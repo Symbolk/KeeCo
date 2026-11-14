@@ -1,55 +1,19 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
-import { SqliteRunStore } from '@keeco/agent-runtime';
-import {
-  CapabilityPermissions,
-  SqliteCapabilityPermissionStorage,
-  SqliteApplicationPermissionDeclarations
-} from '@keeco/execution-plane';
-import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { sessionPluginHost } from './helpers/session-plugin-host.js';
 import { appStoreUsageNavigation } from '../apps/api/src/app-store-usage-navigation.js';
 import { sessionApplicationGuardOf } from '../apps/api/src/session-application-policy.js';
 
-it('offers navigation only under the original current owner, session membership and application policy', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'keeco-store-usage-navigation-'));
-  const db = await SqliteDatabase.open(join(root, 'store.sqlite'));
+it('offers navigation only with a live Sessions plugin, the original owner and session membership', async () => {
+  const {
+    owner,
+    database: db,
+    store: sessions,
+    permissions,
+    setEnabled,
+    close
+  } = await sessionPluginHost();
   try {
-    const owner = await ensureTestLocalOwner(db);
-    const runs = await SqliteRunStore.open(db);
-    const sessions = new SqliteSessionStore(db, {
-      bindSessionRun: async () => {
-        throw new Error('No execution in read test');
-      }
-    });
-    await sessions.initialize();
-    const permissions = new CapabilityPermissions(
-      await SqliteCapabilityPermissionStorage.open(db, runs),
-      () => [
-        {
-          id: 'sessions.read',
-          capability: 'sessions.read',
-          title: '读取会话',
-          domain: '会话',
-          sideEffect: 'none',
-          schema: { type: 'object' },
-          registered: true
-        }
-      ]
-    );
-    const itemId = newEntityId(),
-      policyKey = `application:${itemId}`;
-    permissions.attachApplications(
-      await SqliteApplicationPermissionDeclarations.open(db, runs, async () => null, {
-        ownerId: owner.ownerId,
-        itemId,
-        domain: 'sessions'
-      })
-    );
     const application = sessionApplicationGuardOf(permissions);
     const navigate = appStoreUsageNavigation({
       db,
@@ -98,19 +62,7 @@ it('offers navigation only under the original current owner, session membership 
       "UPDATE session_memberships SET status='active' WHERE session_id=? AND principal_id=?",
       [sessionId, owner.userId]
     );
-    const setting = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
-      (entry) => entry.id === 'sessions.read'
-    )!;
-    await permissions.setMode(
-      owner.userId,
-      {
-        capability: 'sessions.read',
-        revision: setting.settingsRevision,
-        definitionDigest: setting.definitionDigest
-      },
-      'deny',
-      policyKey
-    );
+    await setEnabled(false);
     expect(await navigate(owner, sessionId)).toBeNull();
     expect(
       await appStoreUsageNavigation({
@@ -121,7 +73,6 @@ it('offers navigation only under the original current owner, session membership 
       })(owner, sessionId)
     ).toBeNull();
   } finally {
-    await db.close();
-    await rm(root, { recursive: true, force: true });
+    await close();
   }
-});
+}, 60_000);

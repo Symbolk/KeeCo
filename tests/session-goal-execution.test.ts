@@ -45,9 +45,6 @@ async function fixture(
   if (!source.ok) throw Error(source.message);
   const execution: SessionGoalExecution = {
     modelId: 'selected',
-    applications: [
-      { installationId: newEntityId(), revisionId: newEntityId(), capabilityIds: [newEntityId()] }
-    ],
     plugins: [{ installationId: 'installed', controlVersion: 1, operations: ['read'] }],
     connectors: [{ connectorId: 'github', connectionId: newEntityId(), operations: ['read'] }],
     skills: [{ skillId: 'development', revisionId: 'fixed' }],
@@ -133,19 +130,6 @@ it('retains trusted local owner proof and refuses a substituted or missing wake 
 });
 
 const mutations: [string, (input: Input) => Input][] = [
-  [
-    'application installation',
-    (i) => ({ ...i, applications: [{ ...i.applications![0]!, installationId: newEntityId() }] })
-  ],
-  [
-    'application revision',
-    (i) => ({ ...i, applications: [{ ...i.applications![0]!, revisionId: newEntityId() }] })
-  ],
-  [
-    'application capability',
-    (i) => ({ ...i, applications: [{ ...i.applications![0]!, capabilityIds: [newEntityId()] }] })
-  ],
-  ['application removal', (i) => ({ ...i, applications: [] })],
   ['model', (i) => ({ ...i, modelId: 'other' })],
   ['agent', (i) => ({ ...i, agentId: 'other' })],
   [

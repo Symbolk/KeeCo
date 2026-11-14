@@ -1,0 +1,19 @@
+.mcp-registration-form,
+.mcp-registration-form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+}
+.mcp-registration-form {
+  gap: var(--keeco-space-4);
+}
+.mcp-registration-form p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.mcp-registration-actions {
+ display: flex;
+ justify-content: flex-end;
+ flex-wrap: wrap;
+ gap: var(--keeco-space-3);
+}

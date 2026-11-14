@@ -126,7 +126,7 @@ export class LocalPeerDelegation {
   }
   readonly service: RemoteDelegationService;
   readonly execution: RemoteDelegationExecutionPort;
-  private closed = false;
+  private closed = true;
   private readonly authorityFence: DelegationAuthorityFencePort;
   private readonly selfAuthority: DelegationAuthoritySelfSource;
   private readonly credentials = new Map<string, z.infer<typeof PeerCredentialSchema>>();
@@ -856,6 +856,7 @@ export class LocalPeerDelegation {
   }
 
   async targets(ownerId: string) {
+    if (this.closed) return [];
     const items = [];
     for (const pair of await this.options.peer.trust.pairsForOwner(ownerId)) {
       if (pair.state !== 'paired') continue;
@@ -1100,8 +1101,7 @@ export class LocalPeerDelegation {
       inject: ['peerConnections'],
       apply: (ctx) => {
         this.closed = false;
-        this.options.peer = ctx.peerConnections.service;
-        const detach = this.options.peer.attachTasks(this);
+        const detach = ctx.peerConnections.service.attachTasks(this);
         ctx.effect(() => () => {
           this.closed = true;
           this.credentials.clear();

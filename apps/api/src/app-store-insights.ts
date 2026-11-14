@@ -14,7 +14,9 @@ import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
 import { permissionDigest } from '@keeco/plugins/builtin/permissions';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ApplicationCallDeclaration } from '@keeco/execution-plane';
-import { HTTP_APP_SOURCE_KEY } from '@keeco/plugins/composition';
+
+// Read-only identity for investigations of installations predating withdrawal.
+const RETIRED_HTTP_SOURCE_KEY = 'http-service';
 
 /** Reads the original execution/declaration ledger. Never invents a usage event,
  * copies content, prepares an installation, or opens a Session. */
@@ -64,7 +66,7 @@ export function localAppStoreInsights(options: {
         const source = await options.catalog.getSource(installation.owner, item.id, version.id);
         if (
           source?.sourceIdentity === 'keeco.native-descriptions' &&
-          source.sourceKey === HTTP_APP_SOURCE_KEY
+          source.sourceKey === RETIRED_HTTP_SOURCE_KEY
         )
           return 'http';
         if (source?.sourceIdentity === 'keeco.native-descriptions' && source.sourceKey === 'feishu')
@@ -180,7 +182,7 @@ export function localAppStoreInsights(options: {
           );
           if (
             source?.sourceIdentity !== 'keeco.native-descriptions' ||
-            source.sourceKey !== HTTP_APP_SOURCE_KEY
+            source.sourceKey !== RETIRED_HTTP_SOURCE_KEY
           )
             throw new AppStoreError('app_store_unavailable');
           if (

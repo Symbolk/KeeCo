@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage/local';
+import { SqliteModelCatalogStore } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { SqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
@@ -42,6 +43,13 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
       ...base,
       id: newEntityId(),
       requestId: newEntityId(),
+      usage: {
+        ...base.usage,
+        cacheReadTokens: 3,
+        implicitCacheHitTokens: 3,
+        cacheWriteTokens: 0,
+        reasoningTokens: 2
+      },
       costMicros: 1000000n,
       costDecimal: '1',
       currency: 'USD'
@@ -81,6 +89,44 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
       totalTokens: 40,
       unconvertedRequestCount: 1
     });
+    await new SqliteModelCatalogStore(db).initialize();
+    await ledger.record({
+      ...base,
+      id: newEntityId(),
+      requestId: newEntityId(),
+      subjectUserId: newEntityId(),
+      modelId: 'private-model',
+      providerId: 'private-provider'
+    });
+    const history = await stats.snapshot(
+      (v) =>
+        v.history(
+          owner.tenantId,
+          { userId: owner.userId },
+          { provider: '', model: 'storage-contract' }
+        ),
+      owner.tenantId
+    );
+    expect(history.rows).toHaveLength(4);
+    expect(history.models).toEqual([{ value: 'storage-contract', label: 'storage-contract' }]);
+    expect(history.providers).toEqual([{ value: '', label: null }]);
+    expect(history.rows).toContainEqual(
+      expect.objectContaining({
+        currency: 'USD',
+        costDecimal: '1',
+        status: 'succeeded',
+        promptTokens: 4,
+        completionTokens: 6,
+        totalTokens: 10,
+        cacheReadTokens: 3,
+        cacheWriteTokens: 0,
+        reasoningTokens: 2,
+        latencyMs: null
+      })
+    );
+    expect(history.rows).toContainEqual(
+      expect.objectContaining({ currency: 'CNY', costDecimal: '0.000001000001' })
+    );
   } finally {
     await db?.close();
     await rm(directory, { recursive: true, force: true });

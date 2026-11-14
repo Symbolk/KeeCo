@@ -313,7 +313,7 @@ function WorkspaceSearchPanel({
       <div className="os-search-toolbar">
         {!sessionsOnly ? (
           <div
-            className="os-search-categories"
+            className="os-search-categories tm-option-tags"
             role="tablist"
             aria-label={interfaceCopy('搜索范围')}
           >

@@ -1,6 +1,6 @@
 import {
   approveLocalToolCall,
-  grantLocalApplicationPermissions
+  setLocalPluginAvailability
 } from './helpers/local-application-permissions.js';
 import { expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -188,7 +188,7 @@ it('delegates a companion task through the native child ledger and revokes the i
         status: 'enabled'
       });
     }
-    await grantLocalApplicationPermissions(host, headers, login.owner.ownerId, 'projects', [
+    await setLocalPluginAvailability(host, headers, login.owner.ownerId, 'projects', [
       'projects.create'
     ]);
     const ensured = await send('/api/v1/personal-companion', {});

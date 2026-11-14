@@ -209,7 +209,6 @@ export function ReleaseDrawer({
             <div className="agent-workbench-release-channel">
               <Form.Item name="channel" noStyle>
                 <Radio.Group
-                  className="tm-option-switch"
                   optionType="button"
                   buttonStyle="solid"
                   options={Object.entries(RELEASE_CHANNELS).map(([value, item]) => ({

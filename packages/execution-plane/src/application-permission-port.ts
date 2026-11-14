@@ -15,6 +15,26 @@ import type { PermissionOffer } from './capability-permissions-core.js';
 import type { SystemCapability } from './system-capability-catalog.js';
 
 export const applicationDomains = {
+  'knowledge-subscription': ['knowledge.brief', 'knowledge.video'],
+  klein: ['klein.inspect', 'klein.compile', 'klein.install'],
+  appweave: [
+    'appweave.setup',
+    'appweave.skills.install',
+    'appweave.evidence.read',
+    'appweave.database.probe',
+    'appweave.capture',
+    'appweave.context.prepare',
+    'appweave.database.import',
+    'appweave.semantic.prepare',
+    'appweave.skills.prepare',
+    'appweave.tasks.list',
+    'appweave.task.inspect',
+    'appweave.task.read',
+    'appweave.task.write',
+    'appweave.task.collect',
+    'appweave.task.cancel',
+    'appweave.skills.export'
+  ],
   computer: [
     'computer.query',
     'computer.open',
@@ -198,7 +218,7 @@ export function applicationDomain(id: string): keyof typeof applicationDomains |
   );
 }
 export const isApplicationPermission = (id: string) => !!applicationDomain(id);
-/** Canonical dispatch identity, independent of a component's business operation. */
+/** The reserved namespace of retired installations is recognized only for rejection. */
 export const isApplicationDispatch = (id: string) =>
   id.startsWith('app.') && isEntityId(id.slice(4));
 /** Only this native, statically determined dependency is supported. */
@@ -332,6 +352,10 @@ export function snapshotApplicationDependencyParent(
     : structuredClone(parent);
 }
 export interface ApplicationPermissionPort {
+  maintenanceProviderEnabled?(
+    request: SessionMaintenanceSourceRequest,
+    capability: string
+  ): Promise<boolean>;
   withMaintenanceDependencies?<T>(
     request: SessionMaintenanceSourceRequest,
     parent: ApplicationMaintenanceDependencyParent,

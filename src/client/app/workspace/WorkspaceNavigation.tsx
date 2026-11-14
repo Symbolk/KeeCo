@@ -14,7 +14,7 @@ import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
 import { workspaceEntriesForHost } from './workspaceNavEntries';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import { useAppStoreUpdates } from '../pages/useAppStoreUpdates';
+import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 
 export function WorkspaceNavigation({
@@ -27,9 +27,9 @@ export function WorkspaceNavigation({
   activateApplication: (id: string, fallback: string) => void;
 }) {
   useInterfaceLanguage();
-  const updates = useAppStoreUpdates();
   const location = useLocation();
   const mobile = useCompactViewport();
+  const updates = usePluginUpdates(!mobile);
   const entries = workspaceEntriesForHost(hasMobileNativeCarrier());
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
@@ -114,7 +114,7 @@ export function WorkspaceNavigation({
                   active={active}
                   to={retained?.location ?? href}
                   state={retained?.location.state}
-                  updateCount={updates.data?.itemIds.length ?? 0}
+                  updateCount={updates.data?.packageKeys.length ?? 0}
                 />
               );
             return (

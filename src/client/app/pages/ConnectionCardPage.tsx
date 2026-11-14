@@ -26,7 +26,7 @@ import { nativeCodeScanner } from '../../shared/scan/codeScanner';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
 import { AccountWorkContexts } from '@keeco/components/advanced/auth/AccountWorkContexts';
 import { AccountLoginMethods } from '@keeco/components/advanced/auth/AccountLoginMethods';
-import { LocalDeviceAuthorization } from '@keeco/plugins/builtin/connections/client/LocalDeviceAuthorization';
+import { nativeLinkSettings } from './ProfileDeviceConnections';
 import './ConnectionCardPage.css';
 import { ConnectionVerification } from '@keeco/plugins/builtin/connections/client/ConnectionVerification';
 
@@ -36,9 +36,7 @@ export default function ConnectionCardPage() {
   const canInvite = useCan('user.create');
   const [invite, setInvite] = useState(false);
   const account = useAccountConnection();
-  const client = useQueryClient();
   const [scan, setScan] = useState(false);
-  const [connect, setConnect] = useState(false);
   const [notice, setNotice] = useState('');
   const cloud = account.data?.mode === 'cloud';
   return (
@@ -113,7 +111,7 @@ export default function ConnectionCardPage() {
                   interfaceCopy('正在读取…')
                 )}
               </strong>
-              <Link to="/profile/devices">
+              <Link to={nativeLinkSettings('device-link')}>
                 {interfaceCopy('管理设备')}
                 <ArrowUpRight size={17} aria-hidden />
               </Link>
@@ -123,9 +121,9 @@ export default function ConnectionCardPage() {
             <section className="profile-card-enterprises" aria-label={interfaceCopy('企业')}>
               <header>
                 <h2>{interfaceCopy('企业')}</h2>
-                <Button type="text" onClick={() => setConnect(true)}>
+                <Link to={nativeLinkSettings('enterprise-link')}>
                   {interfaceCopy('连接企业')}
-                </Button>
+                </Link>
               </header>
               <ProfileUnifiedConnection compact summary />
             </section>
@@ -182,18 +180,7 @@ export default function ConnectionCardPage() {
       </div>
       {invite && <EnterpriseInviteDialog open onCancel={() => setInvite(false)} />}
       {scan && <SystemScanDialog open onClose={() => setScan(false)} />}
-      {connect && (
-        <LocalDeviceAuthorization
-          open
-          guided
-          initialOrigin=""
-          onClose={() => setConnect(false)}
-          onConnected={() => {
-            setConnect(false);
-            void client.invalidateQueries({ queryKey: ['account-connection'] });
-          }}
-        />
-      )}
+
     </div>
   );
 }

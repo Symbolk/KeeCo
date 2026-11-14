@@ -126,7 +126,6 @@ export interface SubmissionResolver {
   resolveForSubmission(input: {
     /** Trusted execution lane may forbid discovery from expanding its tool ceiling. */
     readonly includeConnectionTools?: boolean;
-    readonly applications?: readonly import('@keeco/contracts').AppSessionSelection[];
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
     readonly submission: RunSubmit;
@@ -220,7 +219,6 @@ export interface SubmissionContext {
   materialProvenance?: import('@keeco/agent-protocol').MaterialInputProvenance;
   readonly sessionAdmission?: import('../store/port.js').SessionRunAdmission;
   readonly sessionContext?: import('../context.js').RunSessionContext;
-  readonly applications?: readonly import('@keeco/contracts').AppSessionSelection[];
   readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
   /**
    * T6 connector selections (Session input): references to the submitter's

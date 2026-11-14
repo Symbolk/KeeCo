@@ -1,7 +1,7 @@
 import { Fragment, useContext } from 'react';
-import { Disclosure, Button, ContentState, CopyableText } from '@keeco/components/basic';
+import { Disclosure, Switch, Button, ContentState, CopyableText } from '@keeco/components/basic';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '../../../shared/auth/AuthContext';
 import { ApiError } from '../../../shared/api/errors';
 import {
@@ -239,6 +239,11 @@ export function TenantComputerUseGuidePage() {
     refetchOnWindowFocus: false,
     gcTime: 0
   });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) =>
+      computerUseApi.setEnabled(enabled, query.data!.setting!.revision),
+    onSettled: () => query.refetch()
+  });
   const capacityQuery = useQuery({
     queryKey: ['ops', tenantId, 'interaction-capacity', user?.accountId, user?.id],
     queryFn: async ({ queryKey, signal }) => {
@@ -283,6 +288,19 @@ export function TenantComputerUseGuidePage() {
       onRefresh={refresh}
       loading={query.isFetching || capacityQuery.isFetching}
     >
+      {query.data?.setting && (
+        <label>
+          启用电脑操作{' '}
+          <Switch
+            aria-label="启用电脑操作"
+            checked={query.data.setting.enabled}
+            loading={toggle.isPending}
+            disabled={!query.data.composed || query.isError}
+            onChange={(value) => toggle.mutate(value)}
+          />
+        </label>
+      )}
+      {toggle.isError && <ContentState tone="error" title="开关更新失败，请刷新后重试。" />}
       {query.isPending && <ContentState title="正在加载电脑操作权限" busy />}
       {query.error && (
         <ContentState

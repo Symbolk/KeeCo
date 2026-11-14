@@ -338,7 +338,7 @@ it('rolls head and evidence back together when insertion fails', async () => {
   const { item, version } = await withPolicy();
   await db.transaction([
     {
-      sql: `CREATE TRIGGER admission_failure BEFORE INSERT ON store_publication_admissions BEGIN SELECT RAISE(ABORT,'deliberate_test_failure'); END`
+      sql: `CREATE TRIGGER admission_failure BEFORE INSERT ON plugin_resource_publication_admissions BEGIN SELECT RAISE(ABORT,'deliberate_test_failure'); END`
     }
   ]);
   await expect(service.publish(owner, item.id, version.id, 0)).rejects.toThrow();

@@ -1,3 +1,4 @@
+import { officeActions } from '@keeco/shared/domain/officeActions';
 import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -372,29 +373,15 @@ const names: Record<string, string> = {
   exec_command: '运行命令',
   'shell.execute': '运行命令'
 };
-const officeActions: Record<string, string> = {
-  create: '创建文档',
-  edit: '编辑文档',
-  compose: '编写文档',
-  inspect: '查看文档',
-  read: '读取文档',
-  export: '导出文档',
-  capabilities: '查看文档处理能力',
-  render: '预览文档',
-  open: '打开文档',
-  transact: '编辑文档',
-  undo: '撤销文档修改',
-  propose: '提出文档修改',
-  listproposals: '查看待确认修改',
-  confirm: '确认文档修改',
-  reject: '拒绝文档修改',
-  startgeneration: '开始生成文档',
-  updateoutline: '更新文档大纲',
-  generatepage: '生成页面'
-};
 function readableToolName(name: string | undefined, language: string): string | undefined {
   if (name && names[name]) return interfaceCopy(names[name], {}, language);
-  if (name === 'keeco-office' || name === 'plugin.keeco-office') return 'KeeCo Office';
+  if (
+    name === 'keeco-office' ||
+    name === 'plugin.keeco-office' ||
+    name === 'KeeCo-Office' ||
+    name === 'KeeCo Office'
+  )
+    return 'KeeCo-Office';
   if (!name || /^(?:plugin\.|[\w-]+:)|^[a-z0-9]+(?:[._-][a-z0-9]+)+$/i.test(name)) return undefined;
   return name;
 }

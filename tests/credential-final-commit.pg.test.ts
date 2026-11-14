@@ -235,7 +235,7 @@ for (const action of ['provision', 'destroy'] as const) {
         await data.write(binding, '', 'original', new Uint8Array([1, 2, 3]));
       }
       const before = (await f.pool.query('SELECT * FROM credential_records')).rows;
-      const content = (await f.pool.query('SELECT * FROM external_app_data_records')).rows;
+      const content = (await f.pool.query('SELECT * FROM plugin_resource_data_records')).rows;
       await f.pool.query(
         `CREATE FUNCTION revoke_at_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE policy SET allowed=false WHERE id='current'; RETURN NEW; END $$`
       );
@@ -244,7 +244,9 @@ for (const action of ['provision', 'destroy'] as const) {
       );
       await expect(data[action](binding)).rejects.toThrow('credential_commit_guard_failed');
       expect((await f.pool.query('SELECT * FROM credential_records')).rows).toEqual(before);
-      expect((await f.pool.query('SELECT * FROM external_app_data_records')).rows).toEqual(content);
+      expect((await f.pool.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual(
+        content
+      );
       await f.pool.query('DROP TRIGGER revoke_at_insert ON credential_records');
       await data[action](binding);
       const key = credentialKey('external-app-data-key', binding.installationId);
@@ -252,7 +254,7 @@ for (const action of ['provision', 'destroy'] as const) {
         state: action === 'destroy' ? 'destroyed' : 'active'
       });
       if (action === 'destroy') {
-        expect((await f.pool.query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+        expect((await f.pool.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
         await expect(data.provision(binding)).rejects.toThrow('external_app_data_revoked');
       }
     } finally {

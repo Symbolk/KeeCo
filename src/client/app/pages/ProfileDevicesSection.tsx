@@ -308,7 +308,7 @@ function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean })
             <section className="devices-list-section" aria-label={interfaceCopy('其他登录设备')}>
               <div className="devices-list-toolbar">
                 <div
-                  className="devices-tabs"
+                  className="devices-tabs tm-option-tags"
                   role="tablist"
                   aria-label={interfaceCopy('设备访问状态')}
                 >

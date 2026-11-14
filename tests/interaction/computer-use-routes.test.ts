@@ -53,6 +53,7 @@ const capabilities: ProviderCapabilities = {
 };
 
 interface ServerOptions {
+  setting?: NonNullable<Parameters<typeof registerInteractionComputerUseStatusRoute>[1]['setting']>;
   principal?: { accountId?: string | undefined } | null;
   allow?: boolean;
   computerUse?: typeof DRIVER | null;
@@ -80,6 +81,7 @@ async function makeServer(options: ServerOptions = {}): Promise<{
       } as SessionPrincipal;
     });
   registerInteractionComputerUseStatusRoute(server, {
+    ...(options.setting ? { setting: options.setting } : {}),
     computerUse: options.computerUse ?? null,
     driverFailure: options.driverFailure ?? null,
     plugin: options.plugin ?? null,
@@ -95,6 +97,36 @@ async function makeServer(options: ServerOptions = {}): Promise<{
 }
 
 describe('computer-use status route (slice ① guidance face)', () => {
+  it('writes the account switch only with same-origin authority and the current revision', async () => {
+    let current = { enabled: false, revision: 2 };
+    const setting = {
+      read: async () => current,
+      set: async (accountId: string, enabled: boolean, revision: number) => {
+        expect(accountId).toBe(ACCOUNT);
+        if (revision !== current.revision) throw new Error('stale');
+        return (current = { enabled, revision: revision + 1 });
+      }
+    };
+    const { server } = await makeServer({ setting });
+    try {
+      const change = (origin: string) =>
+        server.inject({
+          method: 'POST',
+          url: '/api/v1/interactions/computer-use/enabled',
+          headers: { host: 'localhost', origin },
+          payload: { enabled: true, revision: 2 }
+        });
+      expect((await change('http://foreign.test')).statusCode).toBe(403);
+      expect((await change('http://localhost')).json()).toEqual({ enabled: true, revision: 3 });
+      expect((await change('http://localhost')).statusCode).toBe(409);
+      expect(
+        (await server.inject('/api/v1/interactions/computer-use/status')).json().setting
+      ).toEqual(current);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('403 account_resolution_required without an authoritative account', async () => {
     const { server } = await makeServer({ principal: { accountId: undefined } });
     const response = await server.inject({

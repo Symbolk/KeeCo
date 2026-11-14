@@ -58,6 +58,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { SecretsBox } from '@keeco/secrets';
 import { chromium } from 'playwright';
 import { buildApp } from '../../apps/api/dist/app.js';
@@ -184,7 +185,7 @@ let providerApiKey;
   try {
     rows = (
       await shared.query(
-        `SELECT id, provider_key, base_url, credential_ref, owner_user_id
+        `SELECT id, tenant_id, provider_key, base_url, credential_ref, owner_user_id
          FROM keeco.model_providers
          WHERE status = 'active' AND NOT deleted
          ORDER BY (owner_user_id IS NULL) DESC, created_at DESC`
@@ -211,7 +212,12 @@ let providerApiKey;
       : {})
   });
   try {
-    providerApiKey = box.decrypt(row.credential_ref);
+    providerApiKey = new ProviderCredentialResolver(box).resolve({
+      id: row.id,
+      tenantId: row.tenant_id,
+      baseUrl: row.base_url,
+      credentialRef: row.credential_ref
+    });
   } catch (error) {
     throw new Error(
       'BLOCKED (缺凭据): credential for "' + providerKey + '" does not decrypt: ' + error.message,

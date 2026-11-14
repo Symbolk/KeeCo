@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-connectors-http-request
+      name: '@keeco/plugins/builtin/connectors/http-request/connector'

@@ -478,7 +478,10 @@ describe('office theme packages', () => {
     ['columns', 2],
     ['comparison', 2],
     ['decision', 3],
-    ['branch', 3]
+    ['branch', 3],
+    ['architecture', 3],
+    ['pipeline', 3],
+    ['cycle', 3]
   ] as const)(
     'keeps each %s heading and explanation together in an editable layout placeholder',
     (layout, count) => {
@@ -518,6 +521,11 @@ describe('office theme packages', () => {
         expect(xml).toContain(body);
       }
       expect(positions.size).toBe(count);
+      if (layout === 'architecture' || layout === 'pipeline' || layout === 'cycle') {
+        expect(xml.match(/<a:custGeom>/g)!.length).toBeGreaterThanOrEqual(6);
+        expect(svg).toContain('<path');
+        expect(xml).not.toContain('<p:pic>');
+      }
       if (layout === 'branch') {
         expect(xml.match(/<p:cxnSp>/g)).toHaveLength(2);
         expect(xml).toContain('<a:stCxn id="3" idx="3"/><a:endCxn id="4" idx="1"/>');
@@ -579,6 +587,50 @@ describe('office theme packages', () => {
     ).toThrow(/没有图片占位符/);
   });
 
+  it('places an authorized image and native data in separate exhibit placeholders', () => {
+    const pixels = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const assetHost = createNodeHost({ approvedAssets: new Map([['pic', pixels]]) });
+    const source = openDocument(deckFromTheme(officeThemePackage('briefing'), '原稿'), assetHost);
+    const page = {
+      clientRef: 'review',
+      layout: 'exhibit' as const,
+      title: '现场及记录',
+      bullets: ['对照同期观察。'],
+      image: { assetId: 'pic' }
+    };
+    for (const data of [
+      {
+        chart: {
+          chartType: 'bar' as const,
+          categories: ['项目'],
+          series: [{ name: '次数', values: [3] }]
+        }
+      },
+      { table: { rows: 2, columns: 1, cells: [['项目'], ['观察记录']] } }
+    ]) {
+      const { output } = applyCommands(
+        source,
+        composeDeck({
+          title: '记录',
+          designMode: 'newTheme',
+          theme: 'briefing',
+          slides: [{ ...page, ...data }]
+        }),
+        assetHost
+      );
+      const next = openDocument(output, assetHost);
+      const elements = inspectDocument(next).slides.at(-1)!.elements;
+      const img = elements.find((element) => element.kind === 'picture')!;
+      const evidence = elements.find(
+        (element) => element.kind === 'chart' || element.kind === 'table'
+      )!;
+      expect(img.xEmu + img.cxEmu).toBeLessThan(evidence.xEmu);
+      expect(elements.some((element) => element.text.includes('同期观察'))).toBe(true);
+    }
+  });
   it('marks overflowing text and slides that have neither title nor body', () => {
     const crowded = inspectDocument(
       openDocument(
@@ -750,7 +802,11 @@ describe('office theme packages', () => {
       'steps',
       'case-study',
       'decision',
-      'branch'
+      'branch',
+      'architecture',
+      'pipeline',
+      'cycle',
+      'exhibit'
     ]);
   });
 

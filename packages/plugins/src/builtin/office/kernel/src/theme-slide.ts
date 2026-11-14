@@ -1,3 +1,4 @@
+import { isRelationshipDiagram, relationshipShapes } from './relationship-diagrams.js';
 import { branchConnector } from './branch-connector.js';
 /** Fill a shipped layout. Geometry comes from the layout part, not from a generated shape. */
 import { utf8Encode } from './bytes.js';
@@ -398,14 +399,10 @@ export function placeholderSlideXml(
       '当前版式只有标题，正文占位符不够。请为本页选用有正文框的版式并保留原文后重试。'
     );
   const layout = geometry.name;
-  const labeledBodies = [
-    'steps',
-    'case-study',
-    'decision',
-    'branch',
-    'columns',
-    'comparison'
-  ].includes(geometry.name);
+  const labeledBodies =
+    ['steps', 'case-study', 'decision', 'branch', 'columns', 'comparison'].includes(
+      geometry.name
+    ) || isRelationshipDiagram(layout);
   // Keep a one-line conclusion in its title placeholder when it fits at a readable size.
   let titlePt = geometry.titlePt;
   const minimumTitle = Math.min(titlePt, 24);
@@ -439,6 +436,7 @@ export function placeholderSlideXml(
   }
   const shapes = [
     placeholderShape(2, 'Title', 'title', undefined, content.title, titlePt),
+    ...(isRelationshipDiagram(layout) ? [relationshipShapes(layout)] : []),
     ...(branch
       ? geometry.bodies
           .slice(1)

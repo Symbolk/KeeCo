@@ -920,6 +920,10 @@ const THEME_PREVIEW_TITLES: Record<string, string> = {
   quote: '引用',
   end: '结束',
   steps: '处理流程',
+  exhibit: '图文证据',
+  architecture: '分层架构',
+  pipeline: '输入到交付',
+  cycle: '反馈循环',
   branch: '条件分支',
   'case-study': '案例对照',
   decision: '决策与下一步'
@@ -932,6 +936,26 @@ function themePreviewTitle(layout: string): string {
 function themePreviewContent(layout: string, key: string): { bodies?: string[] } {
   if (!key.startsWith('builtin.office.theme.')) return {};
   switch (layout) {
+    case 'architecture':
+      return {
+        bodies: [
+          '交互层\n接收请求，展示交付物。',
+          '编排层\n组织步骤并处理反馈。',
+          '执行层\n调用已授权的工具。'
+        ]
+      };
+    case 'pipeline':
+      return {
+        bodies: ['输入\n提取订单与凭证。', '处理\n核对材料并草拟回复。', '交付\n经办人审核后发送。']
+      };
+    case 'cycle':
+      return {
+        bodies: [
+          '记录结果\n保留经办人修改。',
+          '识别差异\n比较草稿和最终回复。',
+          '调整规则\n用下一批工单验证。'
+        ]
+      };
     case 'branch':
       return {
         bodies: [

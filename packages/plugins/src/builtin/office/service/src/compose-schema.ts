@@ -28,7 +28,7 @@ export const DECK_PLAN_SCHEMA = {
           blocks: {
             type: 'array',
             description:
-              'Named text groups for a new-theme slide. case-study (input and output), columns and comparison take two; steps takes three consecutive stages, branch takes three (condition and two labeled outcomes), decision takes three (choice, evidence, next action). Each is independently editable. Omit bullets.',
+              'Named text groups for a new-theme slide. case-study (input and output), columns and comparison take two; steps takes three consecutive stages, branch takes three (condition and two labeled outcomes), decision takes three (choice, evidence, next action). Architecture takes three layers, top to bottom. Pipeline takes input, processing, delivery. Cycle takes three repeating stages, clockwise. Use these when the relationship fits. Each is independently editable. Omit bullets.',
             items: {
               type: 'object',
               properties: {

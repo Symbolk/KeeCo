@@ -73,6 +73,18 @@ export const officeSlideLayoutLabels: Record<string, string> = {
   get decision() {
     return interfaceCopy('决策与下一步');
   },
+  get exhibit() {
+    return interfaceCopy('图文证据');
+  },
+  get architecture() {
+    return interfaceCopy('分层架构');
+  },
+  get pipeline() {
+    return interfaceCopy('输入到交付');
+  },
+  get cycle() {
+    return interfaceCopy('反馈循环');
+  },
   get branch() {
     return interfaceCopy('条件分支');
   },

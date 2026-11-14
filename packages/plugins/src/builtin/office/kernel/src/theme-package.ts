@@ -1,4 +1,5 @@
 /** Shipped Office theme packages. Runtime fills placeholders; it does not invent layout geometry. */
+import { relationshipLayouts } from './relationship-diagrams.js';
 import { utf8Encode } from './bytes.js';
 import { openDocument } from './document.js';
 import type { KernelHost } from './host.js';
@@ -39,7 +40,11 @@ export const THEME_LAYOUTS = [
   'steps',
   'case-study',
   'decision',
-  'branch'
+  'branch',
+  'architecture',
+  'pipeline',
+  'cycle',
+  'exhibit'
 ] as const;
 export type ThemeLayoutName = (typeof THEME_LAYOUTS)[number];
 
@@ -86,6 +91,15 @@ function pt(x: number, y: number, width: number, height: number): Box {
   return box(x * 12700, y * 12700, width * 12700, height * 12700);
 }
 const diagramLayouts = {
+  ...relationshipLayouts,
+  exhibit: {
+    title: pt(38, 17, 646, 72),
+    bodies: [pt(38, 323, 644, 65)],
+    extras: [
+      { name: 'Evidence image', box: pt(38, 102, 300, 204), type: 'pic', idx: '2' },
+      { name: 'Evidence chart', box: pt(361, 102, 323, 204), type: 'chart', idx: '3' }
+    ]
+  },
   branch: {
     title: pt(38, 25, 644, 68),
     bodies: [pt(38, 170, 218, 132), pt(328, 99, 348, 129), pt(328, 245, 348, 129)]
@@ -121,7 +135,7 @@ const diagramLayouts = {
   }
 } satisfies Pick<
   Record<ThemeLayoutName, LayoutSpec>,
-  'steps' | 'case-study' | 'decision' | 'branch'
+  'steps' | 'case-study' | 'decision' | 'branch' | keyof typeof relationshipLayouts | 'exhibit'
 >;
 
 /** Six compositions. A recolor of one geometry is not a theme. */
@@ -558,11 +572,18 @@ function layoutXml(themeId: OfficeThemeId, name: ThemeLayoutName, spec: LayoutSp
     ...(spec.extras ?? []).flatMap((extra, index) => {
       const slot =
         extra.type === 'pic'
-          ? mediaSlot(10 + index * 2, extra, mask.geom, mask.crop)
+          ? name === 'exhibit'
+            ? mediaSlot(10 + index * 2, extra, 'rect')
+            : mediaSlot(10 + index * 2, extra, mask.geom, mask.crop)
           : extra.type === 'chart'
             ? mediaSlot(10 + index * 2, extra, 'rect') +
-              mediaSlot(16 + index, { ...extra, name: 'Table', type: 'tbl', idx: '3' }, 'rect')
+              mediaSlot(
+                16 + index,
+                { ...extra, name: 'Table', type: 'tbl', idx: name === 'exhibit' ? '4' : '3' },
+                'rect'
+              )
             : '';
+      if (name === 'exhibit') return [slot];
       return [
         slot,
         shapeXml(11 + index * 2, extra.name, extra.box, undefined, undefined, 18, 'accent1')

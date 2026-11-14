@@ -1,3 +1,8 @@
+import {
+  isRelationshipDiagram,
+  relationshipShapes,
+  relationshipLayouts
+} from './relationship-diagrams.js';
 import { branchConnector } from './branch-connector.js';
 import { utf8Encode } from './bytes.js';
 import { OfficeError } from './protocol.js';
@@ -390,7 +395,11 @@ export const SLIDE_LAYOUTS = [
   'end',
   'case-study',
   'decision',
-  'branch'
+  'branch',
+  'architecture',
+  'pipeline',
+  'cycle',
+  'exhibit'
 ] as const;
 export type SlideLayout = (typeof SLIDE_LAYOUTS)[number];
 export const isDeckTheme = (value: unknown): value is DeckTheme =>
@@ -489,6 +498,11 @@ export function themedSlideXml(
 ): Uint8Array {
   if (!isDeckTheme(theme) || !isSlideLayout(layout))
     throw new OfficeError('operationInvalid', 'Unknown presentation theme or layout.');
+  if (layout === 'exhibit')
+    throw new OfficeError(
+      'operationInvalid',
+      '图文证据页需要带图片与图表占位符的主题。请查看当前文稿实际版式。'
+    );
   const preferred = PREFERRED_LAYOUT_ITEMS[layout];
   const p = DECK_THEMES[theme];
   const slotColor = (slot: string) => `<a:schemeClr val="${slot}"/>`;
@@ -630,6 +644,33 @@ export function themedSlideXml(
           90
         );
       else shape('Edge', 926, 0, 34, 540, [], 'accent1', 18, 'accent1');
+    } else if (isRelationshipDiagram(layout)) {
+      shapes.push(relationshipShapes(layout, width, height));
+      const geometry = relationshipLayouts[layout];
+      const place = (
+        box: typeof geometry.title,
+        name: string,
+        lines: string[],
+        size: number,
+        bold = false
+      ) =>
+        shape(
+          name,
+          box.x / 9525,
+          box.y / 9525,
+          box.cx / 9525,
+          box.cy / 9525,
+          lines,
+          'dk1',
+          size,
+          undefined,
+          bold
+        );
+      place(geometry.title, 'Title', [title], 31, true);
+      const count = Math.ceil(bullets.length / 3);
+      geometry.bodies.forEach((box, index) =>
+        place(box, 'Body ' + (index + 2), bullets.slice(index * count, (index + 1) * count), 17)
+      );
     } else if (hero) {
       gradientShape('Hero panel', 594, 0, 366, 540, 'accent1', 'dk1', 90);
       shape(

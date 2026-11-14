@@ -12,5 +12,9 @@ export const officeThemeLayoutNames: Record<string, string> = {
   steps: '步骤',
   'case-study': '案例对照',
   decision: '决策与下一步',
+  exhibit: '图文证据',
+  architecture: '分层架构',
+  pipeline: '输入到交付',
+  cycle: '反馈循环',
   branch: '条件分支'
 };

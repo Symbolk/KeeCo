@@ -15,4 +15,4 @@
 
 `listthemes` 里每个随插件主题（演示、Word、Excel）都带有 `variants`。演示主题另有 `layouts`。`create` 用 `variant` 只换颜色，版式或样式结构不变。`rearrangeTheme` 只用于演示文稿，也可以带同一主题的 `variant`。`default` 或不传是文件自带的配色。内容模板不能带 `variant`。旧的仅换色名称（如 business、tech）是这些变体的 `legacy`。用这些旧名称新建，会得到对应结构主题和该配色，不再生成另一套版式。已有的绝对定位文档仍可换色。
 
-单页版式：封面 cover，目录 agenda，章节 section，条目 bullets，两栏 columns，对比 comparison，图片 picture，数据 data，引用 quote，结束 end，三步流程 steps，案例对照 case-study，决策与下一步 decision，条件分支 branch。一页一个结论。放不下就拆页，不删内容。
+单页版式：封面 cover，目录 agenda，章节 section，条目 bullets，两栏 columns，对比 comparison，图片 picture，数据 data，引用 quote，结束 end，三步流程 steps，案例对照 case-study，决策与下一步 decision，条件分支 branch，分层架构 architecture，输入到交付 pipeline，反馈循环 cycle，图文证据 exhibit。一页一个结论。放不下就拆页，不删内容。

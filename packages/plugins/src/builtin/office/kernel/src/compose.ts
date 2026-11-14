@@ -1,3 +1,4 @@
+import { isRelationshipDiagram } from './relationship-diagrams.js';
 import { assertOfficeControlBudget } from './resource-budget.js';
 import {
   OFFICE_CHART_KINDS,
@@ -157,7 +158,10 @@ export function composeDeck(
       const count =
         spec.layout === 'case-study' || spec.layout === 'columns' || spec.layout === 'comparison'
           ? 2
-          : spec.layout === 'steps' || spec.layout === 'decision' || spec.layout === 'branch'
+          : spec.layout === 'steps' ||
+              spec.layout === 'decision' ||
+              spec.layout === 'branch' ||
+              isRelationshipDiagram(spec.layout ?? '')
             ? 3
             : 0;
       if (
@@ -178,7 +182,7 @@ export function composeDeck(
       ) {
         throw new OfficeError(
           'operationInvalid',
-          'New-theme case-study, columns and comparison require two labeled blocks; steps, branch and decision require three. Supply heading and body for each, without bullets.'
+          'New-theme case-study, columns and comparison require two labeled blocks; steps, branch, decision, architecture, pipeline and cycle require three. Supply heading and body for each, without bullets.'
         );
       }
     }

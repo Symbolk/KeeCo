@@ -8,13 +8,16 @@ import { ToolCallId } from '@keeco/harness/runtime/types';
 import type { NativeTextOptions } from './cordis-native-text.js';
 
 export const nativePluginKey = (installationId: string) => `native-${installationId}`;
-const validator = new Ajv({ strict: true, allErrors: true });
+const validator = new Ajv({ strict: true, allowUnionTypes: true, allErrors: true });
 addFormats(validator);
 const digest = (value: unknown) =>
   `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;
 
 /** No cached registry: every lookup projects the actual live generation. */
-export function nativeCapability(options: NativeTextOptions, installationId: string) {
+export function nativeCapability(
+  options: Pick<NativeTextOptions, 'bootstrap'>,
+  installationId: string
+) {
   const generation = options.bootstrap.installationGeneration(installationId);
   const snapshot = generation?.snapshot(false);
   if (!generation || snapshot?.state !== 'active' || snapshot.admissionClosed) return null;
@@ -81,12 +84,31 @@ export async function ownedNativePlugin(options: NativeTextOptions, tenantId: st
 }
 
 export function nativeExecutorResolver(
-  options: NativeTextOptions
+  options: NativeTextOptions,
+  accepts: (installationId: string) => boolean = () => true
 ): PluginOperationExecutorResolver {
+  return governedNativeExecutorResolver({
+    bootstrap: options.bootstrap,
+    accepts,
+    owned: (actor, id) => ownedNativePlugin(options, actor.tenantId, id)
+  });
+}
+
+/** One dispatch implementation for Bundle installations and host compositions: lease, admission,
+ * original Run identity, model gateway and tool pipeline remain owned by the existing Harness. */
+export function governedNativeExecutorResolver(options: {
+  bootstrap: NativeTextOptions['bootstrap'];
+  accepts?(installationId: string): boolean;
+  owned(
+    actor: { tenantId: string; subjectId: string; subjectKind: 'user' | 'service' },
+    id: string
+  ): ReturnType<typeof ownedNativePlugin>;
+}): PluginOperationExecutorResolver {
   return {
     resolve(key) {
       if (!key.startsWith('native-')) return null;
       const installationId = key.slice('native-'.length);
+      if (options.accepts && !options.accepts(installationId)) return null;
       const capability = nativeCapability(options, installationId);
       if (!capability) return null;
       return {
@@ -109,11 +131,7 @@ export function nativeExecutorResolver(
           sideEffect: op.sideEffect,
           async handler(context) {
             const pin = context.installation;
-            const owned = await ownedNativePlugin(
-              options,
-              context.invocation.principal.tenantId,
-              installationId
-            );
+            const owned = await options.owned(context.invocation.principal, installationId);
             const current = nativeCapability(options, installationId);
             if (
               !pin ||
@@ -160,6 +178,7 @@ export function nativeExecutorResolver(
               const result = await nativeInvocation.run(
                 {
                   invocation: context.invocation,
+                  operation: { name: op.name, argumentsJson: JSON.stringify(args) },
                   installationId,
                   publicationId: owned.generation.publicationId,
                   signal

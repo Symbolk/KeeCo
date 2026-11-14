@@ -41,6 +41,7 @@ export interface CandidateConfigurationDependency {
 export type ModelRouteStrategy = 'native' | 'pass';
 
 export interface CandidateConfigurationModel {
+  readonly routing?: { readonly version: 1; readonly protocol: string };
   readonly dependencyId: string;
   readonly modelId: string;
   readonly catalogId: string;
@@ -238,6 +239,7 @@ function validDependencyPins(values: readonly CandidateConfigurationDependency[]
 function validModelResolutions(values: readonly CandidateConfigurationModel[]): boolean {
   const seen = new Set<string>();
   for (const value of values) {
+    if (value.routing && (value.routing.version !== 1 || !value.routing.protocol)) return false;
     if (
       !requiredValues(
         value.dependencyId,

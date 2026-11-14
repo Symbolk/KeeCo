@@ -78,7 +78,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     });
     const planned = await host.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/plans',
+      url: '/api/v1/plugin-resources/plans',
       headers: authorized,
       payload: {
         itemId: withSkill.receipt.store.item.id,
@@ -91,7 +91,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     expect(planned.statusCode, planned.body).toBe(200);
     const committed = await host.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/plans/${planned.json().id}/commit`,
+      url: `/api/v1/plugin-resources/plans/${planned.json().id}/commit`,
       headers: authorized,
       payload: { idempotencyKey: 'actual-agent-install' }
     });
@@ -112,9 +112,9 @@ it('publishes through the actual local host authenticated Agent release route', 
       }
     };
     const ready = async () => {
-      await host!.runtime.context.appStore.agentHost!.tick();
+      await host!.runtime.context.pluginResources.agentHost!.tick();
       const result = await host!.app.inject({
-        url: `/api/v1/app-store/installations/${installationId}`,
+        url: `/api/v1/plugin-resources/installations/${installationId}`,
         headers: authorized
       });
       expect(result.statusCode, result.body).toBe(200);
@@ -126,7 +126,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     )!;
     const effectiveRevision = async (id: string) => {
       const detail = await host!.app.inject({
-        url: `/api/v1/app-store/installations/${id}`,
+        url: `/api/v1/plugin-resources/installations/${id}`,
         headers: authorized
       });
       expect(detail.statusCode, detail.body).toBe(200);
@@ -135,7 +135,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     const selection = (id: string, allowAgent?: boolean) =>
       host!.app.inject({
         method: 'POST',
-        url: `/api/v1/app-store/installations/${id}/session-selection`,
+        url: `/api/v1/plugin-resources/installations/${id}/session-selection`,
         headers: authorized,
         payload: allowAgent === undefined ? {} : { allowAgent }
       });
@@ -158,7 +158,7 @@ it('publishes through the actual local host authenticated Agent release route', 
       ['?allowAgent=true', true]
     ] as const) {
       const detail = await host.app.inject({
-        url: `/api/v1/app-store/installations/${installationId}${query}`,
+        url: `/api/v1/plugin-resources/installations/${installationId}${query}`,
         headers: authorized
       });
       expect(detail.statusCode, detail.body).toBe(200);
@@ -166,7 +166,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     }
     const secondPlan = await host.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/plans',
+      url: '/api/v1/plugin-resources/plans',
       headers: authorized,
       payload: {
         itemId: withSkill.receipt.store.item.id,
@@ -180,7 +180,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     expect(secondPlan.statusCode, secondPlan.body).toBe(200);
     const secondCommit = await host.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/plans/${secondPlan.json().id}/commit`,
+      url: `/api/v1/plugin-resources/plans/${secondPlan.json().id}/commit`,
       headers: authorized,
       payload: { idempotencyKey: 'second-agent-instance' }
     });
@@ -189,7 +189,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     expect(secondId).not.toBe(installationId);
     await expect
       .poll(async () => {
-        await host!.runtime.context.appStore.agentHost!.tick();
+        await host!.runtime.context.pluginResources.agentHost!.tick();
         return (await selection(secondId, true)).statusCode;
       })
       .toBe(200);
@@ -205,8 +205,8 @@ it('publishes through the actual local host authenticated Agent release route', 
     expect(
       (await host.runtime.context.sqliteDatabase.query('SELECT id FROM agent_runs')).rows
     ).toEqual([]);
-    const installed = host.runtime.context.appStore.agentHost!;
-    const skillPin = await host.runtime.context.appStore.resolveSkillInstallation(
+    const installed = host.runtime.context.pluginResources.agentHost!;
+    const skillPin = await host.runtime.context.pluginResources.resolveSkillInstallation(
       principal,
       installationId
     );
@@ -214,7 +214,7 @@ it('publishes through the actual local host authenticated Agent release route', 
       skillId: skill.skill.id,
       storeInstallation: { installationId, itemId: skill.receipt.item.id }
     });
-    await host.runtime.context.appStore.assertSkillInstallation(principal, skillPin);
+    await host.runtime.context.pluginResources.assertSkillInstallation(principal, skillPin);
     // Catalog metadata only: no adapter, network inference or model response is created.
     const provider = await host.app.inject({
       method: 'POST',
@@ -269,7 +269,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     // No Run may commit, so no model dispatch is possible.
     const database = host.runtime.context.sqliteDatabase;
     await database.query(
-      "CREATE TRIGGER revoke_agent_root_installation AFTER INSERT ON agent_runs BEGIN UPDATE store_installations SET record_json=json_set(record_json,'$.admissionOpen',0); END"
+      "CREATE TRIGGER revoke_agent_root_installation AFTER INSERT ON agent_runs BEGIN UPDATE plugin_resource_installations SET record_json=json_set(record_json,'$.admissionOpen',0); END"
     );
     try {
       await expect(
@@ -285,7 +285,7 @@ it('publishes through the actual local host authenticated Agent release route', 
       expect((await database.query('SELECT id FROM agent_runs')).rows).toEqual([]);
       expect(
         (
-          await host.runtime.context.appStore.installations.get(
+          await host.runtime.context.pluginResources.installations.get(
             { kind: 'local-owner', id: owner.ownerId },
             installationId
           )
@@ -296,7 +296,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     }
 
     await expect(
-      host.runtime.context.appStore.resolveSkillInstallation(
+      host.runtime.context.pluginResources.resolveSkillInstallation(
         {
           ...principal,
           localOwnerAuthentication: {
@@ -322,18 +322,18 @@ it('publishes through the actual local host authenticated Agent release route', 
       ...selected.json(),
       agentInstallationRevisionId: await effectiveRevision(installationId)
     });
-    const reopenedPin = await host.runtime.context.appStore.resolveSkillInstallation(
+    const reopenedPin = await host.runtime.context.pluginResources.resolveSkillInstallation(
       principal,
       installationId
     );
     expect(reopenedPin.skillId).toBe(skillPin.skillId);
     expect(reopenedPin.storeInstallation?.installationId).toBe(installationId);
-    await host.runtime.context.appStore.assertSkillInstallation(principal, skillPin);
-    const current = (await host.runtime.context.appStore.installations.get(
+    await host.runtime.context.pluginResources.assertSkillInstallation(principal, skillPin);
+    const current = (await host.runtime.context.pluginResources.installations.get(
       { kind: 'local-owner', id: owner.ownerId },
       installationId
     ))!;
-    await host.runtime.context.appStore.installations.control(
+    await host.runtime.context.pluginResources.installations.control(
       { kind: 'local-owner', id: owner.ownerId },
       installationId,
       {
@@ -343,7 +343,7 @@ it('publishes through the actual local host authenticated Agent release route', 
       }
     );
     await expect(
-      host.runtime.context.appStore.assertSkillInstallation(principal, skillPin)
+      host.runtime.context.pluginResources.assertSkillInstallation(principal, skillPin)
     ).rejects.toThrow();
     const disabledSelection = await selection(installationId, true);
     expect(disabledSelection.statusCode, disabledSelection.body).toBe(409);
@@ -367,10 +367,10 @@ it('publishes through the actual local host authenticated Agent release route', 
     expect(recovered.json()).toEqual(withSkill.receipt);
     await host.close();
     host = await startPersonalLocal(config, { ...options, admissionRuns: false });
-    expect(host.runtime.context.appStore.agentHost).toBeUndefined();
+    expect(host.runtime.context.pluginResources.agentHost).toBeUndefined();
     const unavailable = await host.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/plans',
+      url: '/api/v1/plugin-resources/plans',
       headers: authorized,
       payload: {
         itemId: withSkill.receipt.store.item.id,

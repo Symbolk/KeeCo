@@ -36,11 +36,12 @@ import {
 import type {
   SessionForkOriginView,
   SessionAttachmentRef,
-  AppSessionSelection,
+  SessionPluginSelection,
   SessionStreamEnvelope,
   SessionTargetAnnotationMark
 } from './types';
 import { seedSessionPreferences } from './sessionDraft';
+import { sessionReturnPath } from './sessionReturnPath';
 import { adoptSessionWorkspace } from '../workspace/workspaceScopeTransfer';
 import { observeProductTasks } from './productTaskObservations';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
@@ -54,7 +55,7 @@ export interface SessionSubmitInput {
   attachments: SessionAttachmentRef[];
   /** 交互面板标记的目标（§12.3）：仅随 steer 发送；steer 可只带标注。 */
   annotations?: SessionTargetAnnotationMark[];
-  applications?: AppSessionSelection[];
+  plugins?: SessionPluginSelection[];
   modelId?: string;
   externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
   externalProjectGrantId?: string;
@@ -836,7 +837,7 @@ export function useSessionView(
               }
             : {}),
           attachmentVersionIds: input.attachments.map((file) => file.fileId),
-          ...(!remoteSession ? { applications: input.applications ?? [] } : {}),
+          ...(!remoteSession ? { plugins: input.plugins ?? [] } : {}),
           kind,
           ...(targetSessionId ? { sessionId: targetSessionId } : {}),
           ...(projectId ? { projectId } : {}),
@@ -879,7 +880,7 @@ export function useSessionView(
               {
                 modelId: input.modelId ?? 'auto',
                 knowledgeBaseIds: input.knowledgeBaseIds ?? [],
-                applications: input.applications ?? [],
+                plugins: input.plugins ?? [],
                 executionOptions: input.executionOptions ?? {},
                 runtimeMode: input.runtimeMode ?? null
               },
@@ -892,9 +893,15 @@ export function useSessionView(
             result.sessionId
           );
           query.delete('project');
+          const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
           navigate(`/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`, {
             replace: true,
-            state: { workspaceContinuation }
+            state: {
+              workspaceContinuation,
+              ...(returnTo && location.state?.purpose === 'automation'
+                ? { sessionReturnTo: returnTo, purpose: 'automation' }
+                : {})
+            }
           });
           return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
         }
@@ -922,6 +929,7 @@ export function useSessionView(
       identity,
       navigate,
       location.search,
+      location.state,
       loadDetail,
       state.liveRun,
       state.session

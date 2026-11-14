@@ -40,7 +40,13 @@ async function fixture() {
     };
     const operation = (await installations.claimPreparation(10_000, scope))!;
     const open = () =>
-      SqliteExternalAppContainers.open(f.db, installations, f.authority, f.credentials);
+      SqliteExternalAppContainers.open(
+        f.db,
+        installations,
+        f.authority,
+        f.credentials,
+        (_owner, task) => task()
+      );
     const containers = await open();
     const key = credentialKey('external-app-data-key', installation.id);
     return { ...f, installations, installation, operation, scope, plan, containers, open, key };
@@ -112,7 +118,7 @@ it('consumes only the original installed container through each exact resource a
       ).rejects.toThrow();
     });
     expect(f.resourceCalls()).toBe(2);
-    const rows = (await f.db.query('SELECT sealed_data FROM external_app_data_records')).rows;
+    const rows = (await f.db.query('SELECT sealed_data FROM plugin_resource_data_records')).rows;
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows)).not.toContain('private calendar');
     await (
@@ -169,7 +175,7 @@ it('rejects a retained container object and a later undeclared write after the u
     await expect(
       retained!.data.write(retained!.binding, '', 'calendar:one', new Uint8Array([1]))
     ).rejects.toThrow();
-    expect((await f.db.query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+    expect((await f.db.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
   } finally {
     await f.close();
   }
@@ -179,14 +185,14 @@ it('rolls back ciphertext when the domain right changes inside the actual write 
   const f = await readyFixture();
   try {
     await f.db.query(
-      'CREATE TRIGGER revoke_domain AFTER INSERT ON external_app_data_records BEGIN UPDATE isolated_domain_grants SET allowed=0; END'
+      'CREATE TRIGGER revoke_domain AFTER INSERT ON plugin_resource_data_records BEGIN UPDATE isolated_domain_grants SET allowed=0; END'
     );
     await expect(
       f.containers.withData(f.use, f.access, async ({ binding, data }) => {
         await data.write(binding, '', 'calendar:one', new Uint8Array([1]));
       })
     ).rejects.toThrow();
-    expect((await f.db.query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+    expect((await f.db.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
     expect((await f.db.query('SELECT allowed FROM isolated_domain_grants')).rows).toEqual([
       { allowed: 1 }
     ]);
@@ -268,7 +274,7 @@ it('rejects detached writes as soon as the callback returns while original crede
     expect(await pending).toBe(false);
     tail.release();
     await completion;
-    expect((await f.db.query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+    expect((await f.db.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
   } finally {
     resource.release();
     tail.release();
@@ -530,7 +536,7 @@ it('retains data on disable and retries uninstall after ciphertext deletion fail
   try {
     const binding = await f.containers.prepare(f.operation, f.scope);
     const before = await f.credentials.readRecord(f.local.tenantId, f.key);
-    await f.db.query('INSERT INTO external_app_data_records VALUES(?,?,?,?)', [
+    await f.db.query('INSERT INTO plugin_resource_data_records VALUES(?,?,?,?)', [
       f.installation.id,
       '',
       'isolated-ciphertext-row',
@@ -550,7 +556,7 @@ it('retains data on disable and retries uninstall after ciphertext deletion fail
     });
     const cleanup = (await f.installations.claimPreparation(10_000, f.scope))!;
     await f.db.query(
-      "CREATE TRIGGER refuse_ciphertext_delete BEFORE DELETE ON external_app_data_records BEGIN SELECT RAISE(ABORT,'storage-unavailable'); END"
+      "CREATE TRIGGER refuse_ciphertext_delete BEFORE DELETE ON plugin_resource_data_records BEGIN SELECT RAISE(ABORT,'storage-unavailable'); END"
     );
     await expect(f.containers.cleanup(cleanup, f.scope)).rejects.toThrow('storage-unavailable');
     expect(await f.credentials.readRecord(f.local.tenantId, f.key)).toEqual({
@@ -560,7 +566,7 @@ it('retains data on disable and retries uninstall after ciphertext deletion fail
     });
     await f.db.query('DROP TRIGGER refuse_ciphertext_delete');
     await (await f.open()).cleanup(cleanup, f.scope);
-    expect((await f.db.query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+    expect((await f.db.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
     expect(await f.credentials.readRecord(f.local.tenantId, f.key)).toEqual({
       version: 1,
       state: 'destroyed',

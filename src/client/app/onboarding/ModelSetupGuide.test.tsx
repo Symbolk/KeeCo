@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import * as apiClient from '@keeco/shared/api/client';
 import { selfMaasProvidersApi } from '@keeco/shared/api';
@@ -28,13 +29,15 @@ function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(
     <QueryClientProvider client={client}>
-      <PersonalWelcomeFlow
-        signedIn
-        modelState="empty"
-        storageKey="navigation"
-        onDismiss={() => {}}
-        onStart={() => {}}
-      />
+      <MemoryRouter>
+        <PersonalWelcomeFlow
+          signedIn
+          modelState="empty"
+          storageKey="navigation"
+          onDismiss={() => {}}
+          onStart={() => {}}
+        />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -42,14 +45,16 @@ it('allows touch dismissal after a model check failure so device connection stay
   const dismiss = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <PersonalWelcomeFlow
-        dialog
-        signedIn
-        modelState="error"
-        storageKey="dismiss-error"
-        onDismiss={dismiss}
-        onStart={() => {}}
-      />
+      <MemoryRouter>
+        <PersonalWelcomeFlow
+          dialog
+          signedIn
+          modelState="error"
+          storageKey="dismiss-error"
+          onDismiss={dismiss}
+          onStart={() => {}}
+        />
+      </MemoryRouter>
     </QueryClientProvider>
   );
   fireEvent.click(screen.getByRole('button', { name: /close|关闭/i }));
@@ -63,22 +68,16 @@ it('opens personal choices without requesting credentials until model configurat
   expect(screen.getByRole('button', { name: '连接设备' })).toBeTruthy();
   expect(selfMaasProvidersApi.list).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '配置模型' }));
-  expect(screen.getByLabelText('API 地址')).toBeTruthy();
-  expect(screen.getByLabelText('默认模型（选填）')).toBeTruthy();
+  expect(screen.getByRole('region', { name: '模型供应商' })).toBeTruthy();
 });
-it('keeps API address and key drafts after going back to personal choices', () => {
+it('keeps a preset key draft after going back to personal choices', () => {
   mount();
   fireEvent.click(screen.getByRole('button', { name: '个人使用' }));
   fireEvent.click(screen.getByRole('button', { name: '配置模型' }));
-  fireEvent.change(screen.getByLabelText('API 地址'), {
-    target: { value: 'https://example.test/v1' }
-  });
+  fireEvent.click(screen.getByRole('button', { name: 'DeepSeek' }));
   fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'draft-not-submitted' } });
   fireEvent.click(screen.getByRole('button', { name: '上一步' }));
   fireEvent.click(screen.getByRole('button', { name: '配置模型' }));
-  expect((screen.getByLabelText('API 地址') as HTMLInputElement).value).toBe(
-    'https://example.test/v1'
-  );
   expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('draft-not-submitted');
 });
 

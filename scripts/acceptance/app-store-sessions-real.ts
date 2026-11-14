@@ -1,3 +1,4 @@
+import { hostPluginBinding } from '../../tests/helpers/host-plugin.js';
 /** Isolated application-policy acceptance through the real authorized model gateway. */
 import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
@@ -97,9 +98,9 @@ try {
     }
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.data.id });
-  const sessionItem = await host.runtime.context.appStore.sessionsHost?.admitted();
+  const sessionItem = await hostPluginBinding(host, 'sessions');
   assert(sessionItem);
-  const permissions = `/api/v1/applications/${sessionItem.plan.itemId}/permissions`;
+  const permissions = `/api/v1/plugins/installations/${sessionItem.installationId}/permissions`;
   const mode = async (capability: string, next: 'allow' | 'deny') => {
     const snapshot = await api<{
       capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];

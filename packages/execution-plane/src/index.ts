@@ -198,6 +198,7 @@ export {
 export { SqliteApplicationInvocation } from './application-invocation.js';
 export {
   applicationDomain,
+  applicationDomains,
   applicationPolicyCapability,
   applicationCallDependencies,
   type ApplicationPermissionPort,
@@ -209,3 +210,4 @@ export {
 } from './application-permission-port.js';
 
 export { webTodoRuntime } from './web-todos.js';
+export { createGovernedVideoGateway } from './model-video-governance.js';

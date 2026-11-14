@@ -1,3 +1,4 @@
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import Fastify from 'fastify';
 import { MonitorService } from '@keeco/monitor';
@@ -97,7 +98,9 @@ describePg('collaboration observations from production execution ledgers', () =>
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
       await migrate(current, resolve('migrations'), schema);
-      api = await buildApp(config);
+      api = await buildApp(config, {
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const register = async (email: string) => {
         const result = await api!.app.inject({
           method: 'POST',
@@ -147,6 +150,9 @@ describePg('collaboration observations from production execution ledgers', () =>
       await pool.query('UPDATE model_providers SET owner_user_id = NULL WHERE id=$1', [
         connected.json().data.id
       ]);
+      await pool.query('UPDATE models SET owner_user_id = NULL WHERE id=$1', [
+        model.json().data.id
+      ]);
 
       // US11 slice (b): the legacy WS is now the session-backed translator and
       // refuses writes on seeded historical rows, so the observation fixtures
@@ -167,7 +173,11 @@ describePg('collaboration observations from production execution ledgers', () =>
         workspaceId: config.runtime.workspaceId,
         now: new Date()
       });
-      worker = await composeExecutionWorker({ context: new Context(), config });
+      worker = await composeExecutionWorker({
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
+        context: new Context(),
+        config
+      });
       const ledger = new PgRunStore(pool);
       const outerLane = new CollaborationService({
         store: collaborationStore,
@@ -379,6 +389,8 @@ describePg('collaboration observations from production execution ledgers', () =>
         id: metered.id,
         tenantId: owner.tenantId,
         requestId: metered.request_id,
+        logicalRequestId: metered.logical_request_id,
+        attemptIndex: metered.attempt_index,
         subjectUserId: owner.userId,
         modelId: metered.model_id,
         protocol: metered.protocol,
@@ -481,7 +493,9 @@ describePg('collaboration observations from production execution ledgers', () =>
           JSON.stringify({
             ...metered,
             id: 'historical-usage',
-            request_id: 'attempt:historical-attempt'
+            request_id: 'attempt:historical-attempt',
+            logical_request_id: null,
+            attempt_index: null
           })
         ]
       );
@@ -678,7 +692,9 @@ describePg('collaboration observations from production execution ledgers', () =>
       await reader.refresh(runId);
       expect(await count()).toBe(changedCount);
 
-      api = await buildApp(config);
+      api = await buildApp(config, {
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       await archive.close();
       archive = archives();
       expect((await archive.inject({ url: usageUrl, headers: owner.headers })).json()).toEqual(

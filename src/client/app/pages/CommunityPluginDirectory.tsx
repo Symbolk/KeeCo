@@ -1,0 +1,95 @@
+import { useQuery } from '@tanstack/react-query';
+import { ExternalLink, Puzzle } from 'lucide-react';
+import { Button, ContentState, GlobalTagList } from '@keeco/components/basic';
+import { isProductTagLabel } from '@keeco/components/basic/ProductTags';
+import { apiGet } from '@keeco/shared/api/client';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { catalogGroups } from './pluginLibraryPresentation';
+
+type CommunityPlugin = {
+  id: string;
+  name: string;
+  summary: string;
+  tags: string[];
+  version: string | null;
+  detailUrl: string;
+};
+
+export function CommunityPluginDirectory({ search, clear }: { search: string; clear: () => void }) {
+  const locale = useInterfaceLanguage().startsWith('en') ? 'en' : 'zh-CN';
+  const { user } = useAuth();
+  const query = useQuery({
+    queryKey: ['community-plugin-directory', authSubjectId(user), user?.tenantId, locale],
+    queryFn: ({ signal }) =>
+      apiGet<{ configured: boolean; plugins: CommunityPlugin[] }>(
+        '/api/v1/plugins/markets/community',
+        { signal, query: { locale } }
+      ),
+    retry: false
+  });
+  if (query.isError)
+    return (
+      <ContentState
+        tone="error"
+        title={copy('无法读取社区插件')}
+        actions={<Button onClick={() => void query.refetch()}>{copy('重试')}</Button>}
+      />
+    );
+  if (!query.data) return <ContentState busy title={copy('正在读取插件')} />;
+  if (!query.data.configured) return <ContentState title={copy('尚未配置灵玑社区插件来源')} />;
+  const term = search.trim().toLocaleLowerCase();
+  const rows = query.data.plugins.filter((p) =>
+    [p.name, p.summary, ...p.tags].join(' ').toLocaleLowerCase().includes(term)
+  );
+  if (!rows.length)
+    return (
+      <ContentState
+        title={copy(term ? '没有匹配的插件' : '此分类暂无可用内容')}
+        actions={term ? <Button onClick={clear}>{copy('清除筛选')}</Button> : undefined}
+      />
+    );
+  // The public Plugin Hub does not declare KeeCo host identities or session-command components.
+  return (
+    <div className="application-catalog-groups" aria-label={copy('灵玑社区')}>
+      <section className="application-catalog-group">
+        <h2>{copy(catalogGroups.other)}</h2>
+        <ul className="application-list">
+          {rows.map((p) => {
+            const tags = p.tags.filter((t) => !isProductTagLabel(t));
+            return (
+              <li key={p.id} className="application-row">
+                <a
+                  className="application-row-main"
+                  href={p.detailUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span className="application-row-mark">
+                    <Puzzle aria-hidden />
+                  </span>
+                  <span className="application-row-copy">
+                    <span className="application-row-title">
+                      <strong>{p.name}</strong>
+                      <ExternalLink size={14} aria-label={copy('在社区查看')} />
+                    </span>
+                    {p.summary && <span className="plugin-card-summary">{p.summary}</span>}
+                    {tags.length > 0 && (
+                      <span className="plugin-card-tags">
+                        <GlobalTagList labels={tags.slice(0, 2)} size="small" />
+                      </span>
+                    )}
+                  </span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <p className="plugin-directory-count">
+        {copy('共 {{count}} 个插件', { count: rows.length })}
+      </p>
+    </div>
+  );
+}

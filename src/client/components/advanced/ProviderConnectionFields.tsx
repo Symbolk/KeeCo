@@ -1,0 +1,297 @@
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, KeyRound, LayoutGrid, SlidersHorizontal } from 'lucide-react';
+import { Button, Form, Input, UnifiedSearchInput } from '@keeco/components/basic';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { llmProviderLogoRecords, resolveModelProviderLogo } from '@keeco/shared/brandLogos';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
+import type { ProviderView } from '@keeco/shared/api';
+import './ProviderConnectionFields.css';
+
+export function ModelSetupHeading({
+  label,
+  onBack,
+  busy
+}: {
+  label: string;
+  onBack?: () => void;
+  busy?: boolean;
+}) {
+  return (
+    <span className="model-setup-heading">
+      {onBack ? (
+        <Button
+          type="text"
+          icon={<ArrowLeft size={18} />}
+          aria-label={interfaceCopy('返回选择模型')}
+          onClick={onBack}
+          disabled={busy}
+        />
+      ) : (
+        <SpectrumIcon name="model" size={24} aria-hidden />
+      )}
+      {label}
+    </span>
+  );
+}
+
+export function ProviderMark({ name, address }: { name: string; address?: string }) {
+  const preset = matchSetupProvider(address);
+  const logos: Record<string, string> = {
+    'glm-cn': 'zhipu',
+    bigmodel: 'zhipu',
+    'alibaba-cn': 'bailian',
+    'volcengine-coding-plan': 'volcengine'
+  };
+  const logo = preset && llmProviderLogoRecords[logos[preset.id] ?? preset.id];
+  return (
+    <BrandLogoAvatar
+      label={name}
+      logo={logo ?? resolveModelProviderLogo(name)}
+      className="provider-connection-mark"
+    />
+  );
+}
+
+const featuredProviders = new Set([
+  'glm-cn',
+  'bigmodel',
+  'deepseek',
+  'alibaba-cn',
+  'volcengine-coding-plan',
+  'openai'
+]);
+
+export function ProviderDirectory({
+  value,
+  onOpenSettings,
+  sharedSearch,
+  disabled,
+  onChange
+}: {
+  value?: string;
+  onOpenSettings?: (destination: 'directory' | 'custom') => void;
+  sharedSearch?: string;
+  disabled?: boolean;
+  onChange(id?: string): void;
+}) {
+  const [search, setSearch] = useState('');
+  const directory = useRef<HTMLElement>(null);
+  const nextFocus = useRef<string | undefined>(undefined);
+  const preset = setupProviders.find((item) => item.id === value);
+  const query = (sharedSearch ?? search).trim().toLowerCase();
+  const choices = onOpenSettings
+    ? setupProviders.filter((item) => featuredProviders.has(item.id))
+    : setupProviders.filter((item) =>
+        [
+          item.id,
+          item.label,
+          interfaceCopy(item.label),
+          item.baseUrl,
+          item.protocol,
+          item.suggestedModel
+        ].some((term) => term.toLowerCase().includes(query))
+      );
+
+  useEffect(() => {
+    if (nextFocus.current) {
+      directory.current
+        ?.querySelector<HTMLElement>(`[data-choice="${nextFocus.current}"]`)
+        ?.focus();
+      nextFocus.current = undefined;
+    }
+  }, [value]);
+
+  const select = (id: string) => {
+    nextFocus.current = 'change';
+    onChange(id);
+  };
+  return (
+    <section
+      ref={directory}
+      className="provider-directory-picker"
+      aria-label={interfaceCopy('模型供应商')}
+    >
+      {value ? (
+        <div className="provider-directory-selected">
+          {preset ? (
+            <ProviderMark name={preset.label} address={preset.baseUrl} />
+          ) : (
+            <span className="provider-custom-icon">
+              <SlidersHorizontal size={18} aria-hidden />
+            </span>
+          )}
+          <div>
+            <strong>{interfaceCopy(preset?.label ?? '自定义供应商')}</strong>
+            {preset && <small>{preset.baseUrl}</small>}
+          </div>
+          <Button
+            disabled={disabled}
+            data-choice="change"
+            variant="outlined"
+            size="small"
+            onClick={() => {
+              nextFocus.current = value;
+              onChange(undefined);
+            }}
+          >
+            {interfaceCopy('更换供应商')}
+          </Button>
+        </div>
+      ) : (
+        <>
+          {!onOpenSettings && sharedSearch === undefined && (
+            <div className="provider-directory-tools">
+              <UnifiedSearchInput
+                type="search"
+                aria-label={interfaceCopy('搜索供应商')}
+                placeholder={interfaceCopy('搜索供应商')}
+                value={search}
+                onChange={setSearch}
+                allowClear
+              />
+            </div>
+          )}
+          {!choices.length && <span role="status">{interfaceCopy('没有匹配的供应商')}</span>}
+          <div
+            className={`provider-directory-grid${onOpenSettings ? ' provider-directory-quick' : ''}`}
+          >
+            {choices.map((item) => (
+              <Button
+                key={item.id}
+                disabled={disabled}
+                data-choice={item.id}
+                className="provider-directory-choice"
+                variant="outlined"
+                aria-label={interfaceCopy(item.label)}
+                onClick={() => select(item.id)}
+              >
+                <ProviderMark name={item.label} address={item.baseUrl} />
+                <span className="provider-directory-copy">
+                  <strong>{interfaceCopy(item.label)}</strong>
+                  <small title={item.baseUrl}>{new URL(item.baseUrl).host}</small>
+                </span>
+                <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
+              </Button>
+            ))}
+            {sharedSearch === undefined &&
+              [
+                ...(onOpenSettings
+                  ? [
+                      {
+                        id: 'directory' as const,
+                        label: '更多供应商',
+                        detail: '浏览全部供应商',
+                        Icon: LayoutGrid
+                      }
+                    ]
+                  : []),
+                {
+                  id: 'custom' as const,
+                  label: '自定义供应商',
+                  detail: '填写服务地址和接口格式',
+                  Icon: SlidersHorizontal
+                }
+              ].map(({ id, label, detail, Icon }) => (
+                <Button
+                  key={id}
+                  disabled={disabled}
+                  data-choice={id}
+                  variant="outlined"
+                  className="provider-directory-choice provider-directory-action"
+                  aria-label={interfaceCopy(label)}
+                  onClick={() => (onOpenSettings ? onOpenSettings(id) : select(id))}
+                >
+                  <span className="provider-custom-icon">
+                    <Icon size={19} aria-hidden />
+                  </span>
+                  <span className="provider-directory-copy">
+                    <strong>{interfaceCopy(label)}</strong>
+                    <small>{interfaceCopy(detail)}</small>
+                  </span>
+                  <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
+                </Button>
+              ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function changedConnectionOrigin(saved?: string, current?: string) {
+  try {
+    return Boolean(saved && current && new URL(saved).origin !== new URL(current).origin);
+  } catch {
+    return false;
+  }
+}
+
+export function ProviderKeyField({
+  saved,
+  label = 'API Key',
+  required = true
+}: {
+  saved?: Pick<ProviderView, 'baseUrl' | 'credentialStatus' | 'apiKeyPreview'>;
+  label?: string;
+  required?: boolean;
+}) {
+  const form = Form.useFormInstance();
+  const baseUrl = Form.useWatch('baseUrl', { form, preserve: true });
+  const changed = changedConnectionOrigin(saved?.baseUrl, baseUrl);
+  const [replacementFor, setReplacementFor] = useState<typeof saved>();
+  const replacing = saved !== undefined && replacementFor === saved;
+  const canKeep = saved?.credentialStatus === 'ok' && !changed;
+  if (canKeep && !replacing)
+    return (
+      <Form.Item key="saved" label={label}>
+        <div className="provider-credential-status">
+          <KeyRound size={16} aria-hidden />
+          <span>
+            {saved?.apiKeyPreview && <code>{saved.apiKeyPreview}</code>}
+            <small>{interfaceCopy('已加密保存')}</small>
+          </span>
+          <Button size="small" variant="outlined" onClick={() => setReplacementFor(saved)}>
+            {interfaceCopy('更换密钥')}
+          </Button>
+        </div>
+      </Form.Item>
+    );
+  return (
+    <Form.Item
+      key="input"
+      label={label}
+      name="apiKey"
+      preserve={false}
+      extra={
+        changed ? (
+          interfaceCopy('服务地址已跨站，更换连接需要输入新密钥。')
+        ) : canKeep ? (
+          <Button
+            type="link"
+            inline
+            onClick={() => {
+              form.setFieldValue('apiKey', '');
+              setReplacementFor(undefined);
+            }}
+          >
+            {interfaceCopy('保留已有密钥')}
+          </Button>
+        ) : saved?.credentialStatus === 'unavailable' ? (
+          interfaceCopy('无法读取已保存的密钥，请重新输入。')
+        ) : undefined
+      }
+      rules={[
+        {
+          required: required || changed || replacing,
+          whitespace: true,
+          message: interfaceCopy('请填写 API Key')
+        }
+      ]}
+    >
+      <Input.Password autoComplete="new-password" placeholder={interfaceCopy('粘贴 API Key')} />
+    </Form.Item>
+  );
+}

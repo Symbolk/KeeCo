@@ -62,7 +62,7 @@ const LegacySessionRedirect = lazy(() => import('./session/LegacySessionRedirect
 const DesktopWorkspace = lazy(() => import('./workspace/DesktopWorkspace'));
 const DesktopHomePage = lazy(() => import('./desktop/DesktopHomePage'));
 const AutomationPage = lazy(() => import('./pages/AutomationPage'));
-const AppStorePage = lazy(() => import('./pages/AppStorePage'));
+const CapabilitiesPage = lazy(() => import('./pages/CapabilitiesPage'));
 const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
@@ -125,19 +125,19 @@ const applicationPageRoutes: RouteObject[] = [
   // 2026-11 自动化设计：任务详情页。静态段 new/edit 优先，UUID 段落在此匹配。
   { path: '/automations/:taskId', element: <AutomationPage /> },
   { path: '/automations/create/*', element: <LegacyAutomationConversationRedirect /> },
-  { path: '/market', element: <AppStorePage /> },
-  { path: '/market/agents', element: <AppStorePage /> },
+  { path: '/market', element: <CapabilitiesPage /> },
+  { path: '/market/agents', element: <CapabilitiesPage /> },
   { path: '/market/agents/detail', element: <Navigate to="/market/agents" replace /> },
   { path: '/market/workflows/detail', element: <Navigate to="/market/workflows" replace /> },
   { path: '/market/models/detail', element: <Navigate to="/market/models" replace /> },
-  { path: marketModelsPath, element: <AppStorePage /> },
-  { path: '/market/skills', element: <AppStorePage /> },
+  { path: marketModelsPath, element: <CapabilitiesPage /> },
+  { path: '/market/skills', element: <CapabilitiesPage /> },
   { path: '/market/genui', element: <Navigate to="/settings" replace /> },
-  { path: marketWorkflowsPath, element: <AppStorePage /> },
-  { path: marketPluginsPath, element: <AppStorePage /> },
+  { path: marketWorkflowsPath, element: <CapabilitiesPage /> },
+  { path: marketPluginsPath, element: <CapabilitiesPage /> },
   { path: marketPluginDetailPath, element: <Navigate to="/market/plugins" replace /> },
   { path: marketSkillDetailPath, element: <Navigate to="/market/skills" replace /> },
-  { path: '/market/:section', element: <AppStorePage /> },
+  { path: '/market/:section', element: <CapabilitiesPage /> },
   {
     path: marketAgentEditorPath,
     element: (
@@ -228,7 +228,7 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings', element: <SettingsPage /> },
-  { path: '/settings/capabilities/:category', element: <AppStorePage /> },
+  { path: '/settings/capabilities/:category', element: <CapabilitiesPage /> },
   { path: '/settings/models', element: <ModelSettingsPage /> },
   { path: '/settings/companion', element: <CompanionSettingsPage /> }
 ];

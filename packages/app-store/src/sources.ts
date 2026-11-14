@@ -185,7 +185,7 @@ export async function sourceReservation(
     };
     statements.push(
       {
-        sql: `INSERT INTO store_items(id,owner_kind,owner_id,kind,name,summary,publisher_name,visibility,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+        sql: `INSERT INTO plugin_resource_items(id,owner_kind,owner_id,kind,name,summary,publisher_name,visibility,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
         params: [
           item.id,
           owner.kind,
@@ -199,11 +199,11 @@ export async function sourceReservation(
         ]
       },
       {
-        sql: 'INSERT INTO store_item_heads(item_id,version_id,revision) VALUES(?,NULL,0)',
+        sql: 'INSERT INTO plugin_resource_item_heads(item_id,version_id,revision) VALUES(?,NULL,0)',
         params: [item.id]
       },
       {
-        sql: 'INSERT INTO store_source_items(owner_kind,owner_id,source_identity,source_key,item_id) VALUES(?,?,?,?,?)',
+        sql: 'INSERT INTO plugin_resource_source_items(owner_kind,owner_id,source_identity,source_key,item_id) VALUES(?,?,?,?,?)',
         params: [owner.kind, owner.id, input.sourceIdentity, input.sourceKey, item.id]
       }
     );
@@ -235,7 +235,7 @@ export async function sourceReservation(
   };
   statements.push(
     {
-      sql: 'INSERT INTO store_versions(id,item_id,label,artifact_digest,manifest_json,created_at) VALUES(?,?,?,?,?,?)',
+      sql: 'INSERT INTO plugin_resource_versions(id,item_id,label,artifact_digest,manifest_json,created_at) VALUES(?,?,?,?,?,?)',
       params: [
         version.id,
         item.id,
@@ -246,7 +246,7 @@ export async function sourceReservation(
       ]
     },
     {
-      sql: 'INSERT INTO store_source_revisions(item_id,source_revision,version_id,definition_json) VALUES(?,?,?,?)',
+      sql: 'INSERT INTO plugin_resource_source_revisions(item_id,source_revision,version_id,definition_json) VALUES(?,?,?,?)',
       params: [item.id, input.revision, version.id, JSON.stringify(input)]
     }
   );

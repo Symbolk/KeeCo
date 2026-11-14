@@ -40,6 +40,7 @@ export function sessionCommandSupply(definition: SessionCommandDefinition): Stan
     packageKey: `keeco-command-${definition.id}`,
     digest: hash(JSON.stringify({ files: [['plugin.json', digest]], directories: [] })),
     originalVersion: definition.version,
+    format: 'agent-plugins',
     originalManifest: manifest,
     components: [
       {
@@ -203,7 +204,7 @@ export class SessionCommandPlugins implements StandardResourceOwner {
         row.installation.scopeId === actor.subjectId &&
         !row.installation.revokedAt &&
         row.installation.desiredState === 'enabled' &&
-        row.installation.observedState === 'active' &&
+        ['active', 'partially_active'].includes(row.installation.observedState) &&
         row.control.phase === 'idle' &&
         row.revision.components.some((c) => c.kind === 'session-command')
     );

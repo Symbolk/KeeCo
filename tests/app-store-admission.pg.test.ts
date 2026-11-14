@@ -56,7 +56,7 @@ it('retains exact proof through a new connection and fences concurrent withdrawa
 it('rolls evidence insertion and head publication back on SQL failure', async () => {
   const { item, version } = await draft();
   await fixture.pool.query(
-    `ALTER TABLE store_publication_admissions ADD CONSTRAINT deliberate_test_failure CHECK(head_revision<0)`
+    `ALTER TABLE plugin_resource_publication_admissions ADD CONSTRAINT deliberate_test_failure CHECK(head_revision<0)`
   );
   await expect(service.publish(owner, item.id, version.id, 0)).rejects.toThrow();
   expect((await fixture.catalog.getItem(owner, item.id))?.head.versionId).toBeNull();

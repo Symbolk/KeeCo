@@ -333,7 +333,7 @@ export class AppStoreFeishuHost {
               implementations: [
                 {
                   entryId: prepared?.entryId ?? 'keeco-feishu-application-release',
-                  name: '@keeco/plugins/builtin/connectors/feishu/provider',
+                  name: '@keeco/plugins/builtin/feishu',
                   version: '2.0.0',
                   abi: cleanup ? 'keeco-feishu-application-release-v1' : ABI,
                   incarnation

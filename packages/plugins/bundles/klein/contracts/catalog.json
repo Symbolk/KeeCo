@@ -1,0 +1,65 @@
+{
+  "tools": [
+    {
+      "name": "klein.inspect",
+      "description": "Inspect the source of the current authorized local project and report the supported compilation profile. No website is opened.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "Authorized local project ID. Omit to use the current session project."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "klein.compile",
+      "description": "Compile the current authorized Plane source into an independent KeeCo Bundle package. Returns compiledPluginId, coverage and tool contracts. Does not install or change the website.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "Authorized local project ID. Omit to use the current session project."
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "klein.install",
+      "description": "Install a previously compiled plugin using its compiledPluginId and bind its runtime to the origin of an existing browser resource in this session. Returns installationId and operations. Never opens another tab.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "compiledPluginId": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string",
+            "description": "Existing browser resource ID in this session, already open on the target website."
+          }
+        },
+        "required": ["compiledPluginId", "resourceId"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ]
+}

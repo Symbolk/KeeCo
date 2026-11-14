@@ -14,7 +14,7 @@ it('atomically retains PostgreSQL legacy inventory when stop fails and preserves
     )!;
     const migrationId = newEntityId();
     await f.pool.query(
-      "INSERT INTO store_legacy_migrations(id,owner_kind,owner_id,item_id,source_identity,source_key,cutoff,facts_json,phase) VALUES($1,$2,$3,$4,'keeco.native-descriptions','agenda',$5,$6,'retained')",
+      "INSERT INTO plugin_resource_legacy_migrations(id,owner_kind,owner_id,item_id,source_identity,source_key,cutoff,facts_json,phase) VALUES($1,$2,$3,$4,'keeco.native-descriptions','agenda',$5,$6,'retained')",
       [
         migrationId,
         owner.kind,
@@ -40,7 +40,7 @@ it('atomically retains PostgreSQL legacy inventory when stop fails and preserves
       "CREATE FUNCTION isolated_fail_legacy() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated_failure'; END $$"
     );
     await f.pool.query(
-      'CREATE TRIGGER isolated_fail_legacy BEFORE INSERT ON store_legacy_migration_events FOR EACH ROW EXECUTE FUNCTION isolated_fail_legacy()'
+      'CREATE TRIGGER isolated_fail_legacy BEFORE INSERT ON plugin_resource_legacy_migration_events FOR EACH ROW EXECUTE FUNCTION isolated_fail_legacy()'
     );
     const stop = {
       action: 'disable' as const,
@@ -49,18 +49,22 @@ it('atomically retains PostgreSQL legacy inventory when stop fails and preserves
     };
     await expect(f.store.control(owner, committed.installation.id, stop)).rejects.toThrow();
     expect(await f.store.get(owner, committed.installation.id)).toEqual(committed.installation);
-    expect((await f.pool.query('SELECT phase FROM store_legacy_migrations')).rows).toEqual([
-      { phase: 'retained' }
-    ]);
-    await f.pool.query('DROP TRIGGER isolated_fail_legacy ON store_legacy_migration_events');
+    expect(
+      (await f.pool.query('SELECT phase FROM plugin_resource_legacy_migrations')).rows
+    ).toEqual([{ phase: 'retained' }]);
+    await f.pool.query(
+      'DROP TRIGGER isolated_fail_legacy ON plugin_resource_legacy_migration_events'
+    );
     await f.store.control(owner, committed.installation.id, stop);
-    expect((await f.pool.query('SELECT phase FROM store_legacy_migrations')).rows).toEqual([
-      { phase: 'managed' }
-    ]);
+    expect(
+      (await f.pool.query('SELECT phase FROM plugin_resource_legacy_migrations')).rows
+    ).toEqual([{ phase: 'managed' }]);
     await expect(
-      f.pool.query("UPDATE store_legacy_migrations SET phase='retained'")
+      f.pool.query("UPDATE plugin_resource_legacy_migrations SET phase='retained'")
     ).rejects.toThrow();
-    await expect(f.pool.query('DELETE FROM store_legacy_migration_events')).rejects.toThrow();
+    await expect(
+      f.pool.query('DELETE FROM plugin_resource_legacy_migration_events')
+    ).rejects.toThrow();
   } finally {
     await f.close();
   }

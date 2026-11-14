@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
 import { newEntityId } from '@keeco/ids';
-import { runtimeTools } from '../runtime/contract.mjs';
+import { runtimeTools } from '../../../packages/plugins/bundles/appweave/runtime/contract.mjs';
 
 test(
   'generated skill executes in OS isolation through the existing authenticated tab',
@@ -47,8 +47,12 @@ test(
         { id: 'write', description: 'Write', effect: 'write', inputSchema: { type: 'object' } }
       ]
     };
-    await cp(new URL('../runtime', import.meta.url), join(root, 'runtime'), { recursive: true });
-    await writeFile(join(root, 'runtime/skill.json'), JSON.stringify(manifest));
+    await cp(
+      new URL('../../../packages/plugins/bundles/appweave/runtime', import.meta.url),
+      join(root, 'runtime'),
+      { recursive: true }
+    );
+    await writeFile(join(source, 'skill.json'), JSON.stringify(manifest));
     await symlink(
       dirname(dirname(createRequire(import.meta.url).resolve('tsx/package.json'))),
       join(root, 'node_modules'),
@@ -76,10 +80,10 @@ export const operations = Object.fromEntries(['read', 'write'].map(operationId =
   return { runId: ctx.runId, operationId, status: 'success', complete: true, data: { ...data, filesDenied, forkDenied, networkDenied, state } };
 }]));`
     );
-    const { createApplicationEngine } = await import(
+    const { createPluginEngine } = await import(
       pathToFileURL(join(root, 'runtime/host-adapter.mjs')).href
     );
-    const engine = await createApplicationEngine({
+    const engine = await createPluginEngine({
       configuration: { skillRoot: source },
       evidenceDirectory: join(root, 'evidence')
     });

@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { ApplicationError } from '@keeco/app-store';
+import { StandardPluginError } from '@keeco/plugin-platform';
 import type { SqliteDatabase } from '@keeco/storage';
 import { PersonalSkillOwner, type SkillService } from '@keeco/skills';
 import type { ArtifactService, ArtifactReferenceRetainer } from '@keeco/artifacts';
@@ -94,7 +94,6 @@ import {
   type ProviderCredentialResolver
 } from '@keeco/model-gateway';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
-import { openLocalDataPluginHost } from './local-data-plugin.js';
 import { localDataGateway, dataGenerationBody } from './local-data-models.js';
 import {
   dataApplicationAccess,
@@ -107,13 +106,13 @@ import {
   validateRecordedDataSource
 } from './local-data-source-consumption.js';
 import {
-  dataApplicationEntry,
-  validateDataApplicationBinding,
-  dataApplicationContextOf,
-  validateDataApplicationModule,
-  type DataApplicationBinding,
-  type DataApplicationPort
-} from './local-data-application-binding.js';
+  dataPluginEntry,
+  validateDataPluginBinding,
+  dataPluginContextOf,
+  validateDataPluginModule,
+  type DataPluginBinding,
+  type DataPluginPort
+} from './local-data-plugin-binding.js';
 import {
   assertSessionEvidenceSourceScope,
   assertSessionMaintenanceEvidenceScope,
@@ -180,10 +179,7 @@ export async function mountLocalDataChat(options: {
     catalog: ModelCatalogStore;
     credentials: ProviderCredentialResolver;
   } | null>;
-  application?: DataApplicationPort;
-  standardOwners?: Parameters<typeof openLocalDataPluginHost>[0]['owners'];
-  isMcpOwnedReady?(bindingId: string): boolean;
-  standardReady?(service: import('@keeco/plugin-platform').StandardPluginService): void;
+  plugin?: DataPluginPort;
 }) {
   const { app, db, runs } = options;
   const incarnation = newEntityId();
@@ -194,15 +190,15 @@ export async function mountLocalDataChat(options: {
     for (const listener of disposeListeners) listener();
     disposeListeners.clear();
   });
-  const requireApplication = () => {
-    if (!options.application || closed) throw new Error('data_application_unavailable');
-    return options.application;
+  const requirePlugin = () => {
+    if (!options.plugin || closed) throw new Error('data_plugin_unavailable');
+    return options.plugin;
   };
-  const resolveApplication = async (actor: StandardActor) => {
+  const resolvePlugin = async (actor: StandardActor) => {
     if (!(await validActor(actor))) throw new Error('data_account_unavailable');
-    const binding = await requireApplication().resolve(actor);
-    if (!binding) throw new Error('data_application_unavailable');
-    await requireApplication().assert(actor, binding);
+    const binding = await requirePlugin().resolve(actor);
+    if (!binding) throw new Error('data_plugin_unavailable');
+    await requirePlugin().assert(actor, binding);
     return binding;
   };
   type DataCallAuthority = {
@@ -232,55 +228,6 @@ export async function mountLocalDataChat(options: {
       throw new Error('session_authorization_revoked');
     return run;
   };
-  const host = await openLocalDataPluginHost({
-    app,
-    database: db,
-    artifacts: () => options.artifacts,
-    ...(options.standardOwners ? { owners: options.standardOwners } : {}),
-    ...(options.isMcpOwnedReady ? { isMcpOwnedReady: options.isMcpOwnedReady } : {}),
-    ...(options.standardReady ? { onService: options.standardReady } : {}),
-    resolveActor: async (request) =>
-      request.localActor
-        ? actorOf({
-            tenantId: request.localActor.tenantId,
-            workspaceId: options.workspaceId,
-            subject: { kind: 'user', id: request.localActor.userId },
-            source: 'http-session',
-            delegatedBy: null
-          })
-        : null,
-    authority: {
-      authorize: async (actor, _action, target) => {
-        if (!(await validActor(actor))) return false;
-        if (target.scopeKind === 'user' && target.scopeId !== actor.subjectId) return false;
-        if (target.scopeKind === 'workspace' && target.scopeId !== options.workspaceId)
-          return false;
-        if (target.installationId) {
-          const installation = await host.store.transactStandard(actor.tenantId, (state) =>
-            state.installations.find((i) => i.id === target.installationId)
-          );
-          return (
-            !!installation &&
-            (installation.scopeKind === 'tenant' ||
-              (installation.scopeKind === 'user' && installation.scopeId === actor.subjectId) ||
-              (installation.scopeKind === 'workspace' &&
-                installation.scopeId === options.workspaceId))
-          );
-        }
-        return true;
-      }
-    },
-    publisher: () => null,
-    authorizeRun: async (actor, runId) => {
-      try {
-        await runFor(actor, runId);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    ports: () => ({})
-  });
   const budget = await SqliteDataModelBudget.open(db);
   const settings = await DataSettingsStore.open(db);
   const answerLedger = await DataAnswerLedger.open(db);
@@ -311,20 +258,20 @@ export async function mountLocalDataChat(options: {
     task: () => Promise<T>
   ) => {
     try {
-      const binding = await resolveApplication(actor);
-      return await requireApplication().withCommit(actor, binding, () =>
+      const binding = await resolvePlugin(actor);
+      return await requirePlugin().withCommit(actor, binding, () =>
         withDataApplicationPolicy(options.permissions, db, actor.subjectId, capability, task)
       );
     } catch (error) {
       if (
-        (error instanceof ApplicationError &&
-          ['app_unavailable', 'app_conflict', 'app_revoked'].includes(error.code)) ||
-        (error instanceof Error && error.message === 'data_application_unavailable')
+        (error instanceof StandardPluginError &&
+          ['owner_unavailable', 'conflict', 'cas_conflict'].includes(error.code)) ||
+        (error instanceof Error && error.message === 'data_plugin_unavailable')
       )
         return reply.code(409).send({
           error: {
-            code: 'data_application_unavailable',
-            message: '数据应用当前不可用，请在“我的应用”中检查启用状态或重试加载。'
+            code: 'data_plugin_unavailable',
+            message: '数据插件当前不可用，请在插件中心检查启用状态或重试加载。'
           }
         });
       throw error;
@@ -481,7 +428,7 @@ export async function mountLocalDataChat(options: {
   const perform = async (
     pin: Pick<TrustedServicePin, 'actor' | 'runId'> & {
       context: Pick<StandardResourceContext, 'installationId' | 'revisionDigest'>;
-      application: DataApplicationBinding;
+      application: DataPluginBinding;
     },
     raw: unknown,
     signal: AbortSignal
@@ -497,9 +444,9 @@ export async function mountLocalDataChat(options: {
     if (!who) throw new Error('data_account_unavailable');
     const application = pin.application;
     if (application.installationId !== pin.context.installationId)
-      throw new Error('data_application_scope_mismatch');
+      throw new Error('data_plugin_scope_mismatch');
     const withCommit = <T>(task: () => Promise<T>) =>
-      requireApplication().withCommit(pin.actor, application, task);
+      requirePlugin().withCommit(pin.actor, application, task);
     // Original source owners use their own DB handle. Keep the application
     // predicates active through source consumption and metadata commit, not only data indexing.
     const { database: dataDb, withAccess: withSourceAccess } = dataApplicationAccess(
@@ -508,7 +455,7 @@ export async function mountLocalDataChat(options: {
       pin.actor.subjectId,
       input.tool,
       withCommit,
-      () => requireApplication().assert(pin.actor, application)
+      () => requirePlugin().assert(pin.actor, application)
     );
     const sourceRun = await runFor(pin.actor, pin.runId);
     const projectSessionId = sourceRun.input.sessionContext?.sessionId;
@@ -531,7 +478,7 @@ export async function mountLocalDataChat(options: {
         input.args as Record<string, unknown>,
         call?.runId === run.id ? call.callId : undefined
       );
-      await requireApplication().assert(pin.actor, application);
+      await requirePlugin().assert(pin.actor, application);
     };
     const withCallSourceDependencies = async <T>(task: () => Promise<T>) => {
       const run = await runFor(pin.actor, pin.runId);
@@ -1061,11 +1008,11 @@ export async function mountLocalDataChat(options: {
     )
       throw new Error('data_operation_invalid');
     const actor = actorOf(principal);
-    const application = await resolveApplication(actor);
+    const application = await resolvePlugin(actor);
     publish(true);
     const who = await validActor(actor);
     if (!who) throw new Error('data_account_unavailable');
-    return dataApplicationEntry(
+    return dataPluginEntry(
       application,
       [...selection.operations],
       await settings.read(who.ownerId)
@@ -1117,17 +1064,13 @@ export async function mountLocalDataChat(options: {
         const { invocation: _internal, ...args } = command.input;
         dataChatSchemas[command.capabilityId as DataChatTool].parse(args);
         await options.permissions.assertCall(run, command.capabilityId, args, command.callId);
-        const application = await validateDataApplicationBinding(
-          requireApplication(),
-          actor,
-          entry
-        );
+        const application = await validateDataPluginBinding(requirePlugin(), actor, entry);
         const context = {
           installationId: application.installationId,
-          revisionDigest: application.artifactDigest
+          revisionDigest: application.packageDigest
         };
         if (context.installationId !== application.installationId)
-          throw new Error('data_application_scope_mismatch');
+          throw new Error('data_plugin_scope_mismatch');
         await withDataApplicationPolicy(
           options.permissions,
           db,
@@ -1161,7 +1104,7 @@ export async function mountLocalDataChat(options: {
             )
           );
           completed = true;
-          const output = await requireApplication().withCommit(actor, application, () =>
+          const output = await requirePlugin().withCommit(actor, application, () =>
             withDataApplicationPolicy(
               options.permissions,
               db,
@@ -1225,7 +1168,7 @@ export async function mountLocalDataChat(options: {
   const validateBinding = async (entry: BoundSessionPlugin, principal: ExecutionPrincipal) => {
     const actor = actorOf(principal);
     if (!(await validActor(actor))) throw new Error('data_account_unavailable');
-    await validateDataApplicationModule(requireApplication(), actor, entry);
+    await validateDataPluginModule(requirePlugin(), actor, entry);
   };
   const resolveAppSource = async (run: RunRecord, capability: string) => {
     const current = await runs.getRun(run.id);
@@ -1235,10 +1178,10 @@ export async function mountLocalDataChat(options: {
       !isBindingIntact(current.binding) ||
       !isDeepStrictEqual(current.binding, run.binding) ||
       !isDeepStrictEqual(current.input.principal, current.binding.principal) ||
-      !tool?.application
+      !tool?.plugin
     )
       throw new Error('data_model_binding_changed');
-    return requireApplication().resolveInvocation(actorOf(current.binding.principal), tool);
+    return requirePlugin().resolveInvocation(actorOf(current.binding.principal), tool);
   };
   const resolveSourceOperation = async (run: RunRecord, capability: string) =>
     (await resolveAppSource(run, capability))?.operation ?? null;
@@ -1339,11 +1282,11 @@ export async function mountLocalDataChat(options: {
     };
     assertSourceScope();
     const application = await (async () => {
-      if (receipt.tool.startsWith('app.')) {
+      if (sourceRun.binding?.tools.find((bound) => bound.capability === receipt.tool)?.plugin) {
         const resolved = await resolveAppSource(sourceRun, receipt.tool);
         if (!resolved || resolved.operation !== tool)
           throw new Error('data_model_operation_not_bound');
-        return resolved.application;
+        return resolved.plugin;
       }
       const entry = sourceRun.binding!.pluginComposition?.find((item) =>
         isDataSelection(item.selection)
@@ -1355,13 +1298,13 @@ export async function mountLocalDataChat(options: {
         !sourceRun.binding!.tools.some((item) => item.capability === tool)
       )
         throw new Error('data_model_operation_not_bound');
-      const original = dataApplicationContextOf(entry);
-      if (!original) throw new Error('data_application_binding_required');
-      return requireApplication().resolveHistorical(actor, original);
+      const original = dataPluginContextOf(entry);
+      if (!original) throw new Error('data_plugin_binding_required');
+      return requirePlugin().resolveHistorical(actor, original);
     })();
     const scope = {
       installationId: application.installationId,
-      revisionDigest: application.artifactDigest
+      revisionDigest: application.packageDigest
     };
     const who = await validActor(actor);
     const sessionId = sourceRun.input.sessionContext?.sessionId;
@@ -1390,7 +1333,7 @@ export async function mountLocalDataChat(options: {
           throw new Error('data_history_source_changed');
         assertSourceScope();
       }
-      await requireApplication().assert(actor, application);
+      await requirePlugin().assert(actor, application);
       if (maintenance && (await validActor(actor))?.ownerId !== invocation.subjectId)
         throw new Error('data_account_unavailable');
       controller.throwIfAborted();
@@ -1403,7 +1346,7 @@ export async function mountLocalDataChat(options: {
       managementScope: 'own' as const
     };
     const consume = () =>
-      requireApplication().withCommit(actor, application, () =>
+      requirePlugin().withCommit(actor, application, () =>
         withDataApplicationPolicy(options.permissions, db, actor.subjectId, tool, async () => {
           await validate();
           if (
@@ -1549,7 +1492,7 @@ export async function mountLocalDataChat(options: {
       // Retain the original application/version SQL guards and host lifetime
       // throughout dependency selection as well as disclosure. Nested checks
       // can use that exact admission without rediscovering the installation.
-      await requireApplication().withCommit(actor, application, async () => {
+      await requirePlugin().withCommit(actor, application, async () => {
         await validate();
         await withDependencies(consume);
         if (maintenance) await validate();
@@ -1612,6 +1555,7 @@ export async function mountLocalDataChat(options: {
   });
   const compose = async (principal: ExecutionPrincipal, selection: SessionPluginSelection) => {
     const entry = await selected(principal, selection);
+    const pin = dataPluginContextOf(entry)!;
     return {
       composition: [entry],
       tools: dataChatCapabilities
@@ -1620,7 +1564,13 @@ export async function mountLocalDataChat(options: {
           capability: capability.id,
           capabilityVersion: capability.version,
           operations: [],
-          plugin: null,
+          plugin: {
+            installationId: pin.installationId,
+            installationControlVersion: pin.controlVersion,
+            packageKey: pin.packageKey,
+            packageVersion: `content:${pin.packageDigest}`,
+            packageDigest: pin.packageDigest
+          },
           sessionPlugin: selection,
           cordis: {
             sourceNamespace: 'keeco-data',
@@ -1637,14 +1587,17 @@ export async function mountLocalDataChat(options: {
   ): Promise<SessionPluginSelection[]> => {
     if (principal.subject.kind !== 'user') return [];
     const actor = actorOf(principal);
-    if (!options.application) return [];
-    const application = await options.application.resolve(actor);
+    if (!options.plugin) return [];
+    const application = await options.plugin.resolve(actor);
     if (!application) return [];
-    await options.application.assert(actor, application);
+    await options.plugin.assert(actor, application);
     publish(true);
     const state = await options.permissions.contextsFor(
       actor.subjectId,
-      Object.keys(dataChatSchemas)
+      Object.keys(dataChatSchemas),
+      'builtin:assistant',
+      undefined,
+      false
     );
     const operations = dataSessionOperations(state.capabilities);
     return operations.length
@@ -1653,8 +1606,8 @@ export async function mountLocalDataChat(options: {
   };
   const catalog = async (actor: StandardActor): Promise<CordisPluginDocument[]> => {
     if (!(await validActor(actor))) throw new Error('data_account_unavailable');
-    const application = options.application ? await options.application.resolve(actor) : null;
-    if (application) await requireApplication().assert(actor, application);
+    const application = options.plugin ? await options.plugin.resolve(actor) : null;
+    if (application) await requirePlugin().assert(actor, application);
     const enabled = !!application;
     publish(enabled);
     const selection = {
@@ -1705,7 +1658,7 @@ export async function mountLocalDataChat(options: {
           ? {
               sessionExecution: {
                 selection,
-                version: application!.artifactDigest,
+                version: application!.packageDigest,
                 defaultForSession: true
               }
             }
@@ -1714,20 +1667,7 @@ export async function mountLocalDataChat(options: {
       }
     ];
   };
-  // Installation lifecycle is owned by the standard application API.
-  app.post('/api/v1/session-plugins/lifecycle', async (_request, reply) =>
-    reply.code(410).send({ error: { code: 'builtin_application_lifecycle_retired' } })
-  );
   const sweep = async () => {
-    const rows = (
-      await db.query(
-        "SELECT s.run_id,s.pin FROM trusted_service_runs s LEFT JOIN agent_runs r ON r.id=s.run_id WHERE s.closed=0 AND (r.id IS NULL OR r.status IN ('succeeded','failed','canceled')) LIMIT 100"
-      )
-    ).rows;
-    for (const row of rows) {
-      const pin = JSON.parse(String(row.pin)) as TrustedServicePin;
-      await host.owner.finish(pin.actor, String(row.run_id));
-    }
     if (
       (
         await db.query(
@@ -1742,7 +1682,6 @@ export async function mountLocalDataChat(options: {
         }
       ]);
     }
-    await host.service.reconcileTransitions();
   };
   await sweep();
   let sweeping: Promise<void> | undefined;
@@ -1759,7 +1698,6 @@ export async function mountLocalDataChat(options: {
     await sweeping;
   });
   return {
-    host,
     onDispose(callback: () => void) {
       if (closed) {
         callback();
@@ -1782,7 +1720,7 @@ export async function mountLocalDataChat(options: {
         { kind: 'executing' }
       >
     ) {
-      if (closed) throw new Error('data_application_unavailable');
+      if (closed) throw new Error('data_plugin_unavailable');
       const current = callAuthority.getStore();
       if (!current?.directory || capability !== 'data.directory.sync') return null;
       if (

@@ -293,17 +293,6 @@
     font-weight 160ms ease;
 }
 
-.tm-login-mode-beta {
-  display: inline-flex;
-  align-items: center;
-  min-height: 16px;
-  padding: 0;
-  color: var(--tm-login-card-muted);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
 .tm-login-options {
   display: flex;
   align-items: center;

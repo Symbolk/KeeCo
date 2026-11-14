@@ -149,7 +149,7 @@ async function archiveUnlocked(
     | 'cost_currency'
     | 'latency_ms'
     | 'created_at'
-  >;
+  > & { logical_request_id: string | null };
   const encoded: {
     row: LedgerTrace;
     revision: string;
@@ -197,7 +197,12 @@ async function archiveUnlocked(
         cost_cents,
         cost_currency,
         latency_ms,
-        created_at
+        created_at,
+        logical_request_id:
+          typeof (trace.request_snapshot as { logicalRequestId?: unknown } | null)
+            ?.logicalRequestId === 'string'
+            ? (trace.request_snapshot as { logicalRequestId: string }).logicalRequestId
+            : null
       },
       revision,
       key,
@@ -233,8 +238,8 @@ async function archiveUnlocked(
            tenant_id, request_id, archive_key, sha256, bytes, source, user_id,
            user_display_name, model_catalog_id, status, prompt_tokens,
            completion_tokens, total_tokens, cost_cents, cost_currency,
-           latency_ms, created_at
-         ) VALUES ($1,$2,$3,$4,$5,'hot',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+           latency_ms, created_at, logical_request_id
+         ) VALUES ($1,$2,$3,$4,$5,'hot',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
          ON CONFLICT (tenant_id, request_id) DO NOTHING`,
         [
           options.tenantId,
@@ -253,7 +258,8 @@ async function archiveUnlocked(
           row.cost_cents,
           row.cost_currency,
           row.latency_ms,
-          row.created_at
+          row.created_at,
+          row.logical_request_id
         ]
       );
     }

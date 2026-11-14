@@ -88,6 +88,15 @@ export class PgModelCatalogSources implements ModelCatalogSourceStore {
               sourceCanonical(modelSourceSemantic(change.kind, change.before)))
         )
           sourceDrift();
+        if (change.kind === 'provider' && change.before && change.after && current) {
+          const old = change.before as import('./types.js').ProviderRecord;
+          const next = change.after as import('./types.js').ProviderRecord;
+          if (
+            (next.baseUrl !== old.baseUrl || next.credentialRef !== old.credentialRef) &&
+            (current as import('./types.js').ProviderRecord).credentialRef !== old.credentialRef
+          )
+            sourceDrift();
+        }
         const previous = await this.getSourceEvidence(row.tenantId, change.kind, row.id, db);
         // Validate continuity before writes; evidence of the actual normalized row is appended below.
         planModelSourceEvidence(author, change, previous);

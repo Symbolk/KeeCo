@@ -8,10 +8,27 @@
  * agent-runtime ModelClient loop.
  */
 
-export type ProtocolRole = 'language' | 'embeddings' | 'rerank' | 'image' | 'audio';
+export type ProtocolRole = 'language' | 'embeddings' | 'rerank' | 'image' | 'audio' | 'video';
 export type ContentModality = 'text' | 'image' | 'audio' | 'video' | 'document';
 export type RequestEncoding = 'json' | 'multipart';
 export type ResponseEncoding = 'json' | 'sse' | 'binary';
+export const MULTIMODAL_EMBEDDING_PROVIDERS = [
+  'jina.embeddings',
+  'gemini.embeddings',
+  'llamacpp.embeddings'
+] as const;
+export function supportsEmbeddingTranslation(ingress: string, upstream: string): boolean {
+  return (
+    ingress === 'multimodal.embeddings' &&
+    MULTIMODAL_EMBEDDING_PROVIDERS.some((id) => id === upstream)
+  );
+}
+
+export function supportsVideoTranslation(ingress: string, upstream: string): boolean {
+  return (
+    ingress === 'video.generations' && ['omniroute.video-job', 'runway.video'].includes(upstream)
+  );
+}
 
 export interface ProtocolOperation {
   readonly name: string;
@@ -197,6 +214,63 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
     operations: [{ name: 'inference', path: '/rerank', billable: true }],
     nativeClients: []
   },
+  ...(
+    [
+      'multimodal.embeddings',
+      'jina.embeddings',
+      'gemini.embeddings',
+      'llamacpp.embeddings'
+    ] as const
+  ).map((id): ProtocolDescriptor => ({
+    id,
+    role: 'embeddings',
+    path:
+      id === 'gemini.embeddings'
+        ? '/models/{model}:embedContent'
+        : id === 'multimodal.embeddings'
+          ? '/multimodal-embeddings'
+          : '/embeddings',
+    encoding: 'json',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['text', 'image', 'audio', 'video', 'document'],
+    modelClient: false,
+    ingress: id === 'multimodal.embeddings' ? languageIngress('/multimodal-embeddings') : [],
+    operations:
+      id === 'gemini.embeddings'
+        ? [
+            { name: 'inference', path: '/models/{model}:embedContent', billable: true },
+            { name: 'batch', path: '/models/{model}:batchEmbedContents', billable: true }
+          ]
+        : [
+            {
+              name: 'inference',
+              path: id === 'multimodal.embeddings' ? '/multimodal-embeddings' : '/embeddings',
+              billable: true
+            }
+          ],
+    nativeClients: []
+  })),
+  ...(['video.generations', 'omniroute.video-job', 'runway.video'] as const).map(
+    (id): ProtocolDescriptor => ({
+      id,
+      role: 'video',
+      path: '/videos',
+      encoding: 'json',
+      response: 'json',
+      streaming: false,
+      nonStreaming: true,
+      tools: false,
+      modalities: ['text', 'image', 'video'],
+      modelClient: false,
+      ingress: id === 'video.generations' ? languageIngress('/videos') : [],
+      // Asynchronous operations must use the durable gateway, never synchronous inference.
+      operations: [],
+      nativeClients: []
+    })
+  ),
   {
     id: 'openai.images.generations',
     role: 'image',

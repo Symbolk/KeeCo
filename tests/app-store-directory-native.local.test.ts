@@ -1,3 +1,4 @@
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -73,9 +74,6 @@ it('enforces native contact CRUD permissions and retains original contacts acros
     expect(authorities.size).toBe(1);
     native = [...natives][0]!;
     permissions = [...authorities][0]!;
-    await expect
-      .poll(async () => !!(await host!.runtime.context.appStore.directoryHost?.admitted()))
-      .toBe(true);
   };
   try {
     await start();
@@ -87,24 +85,9 @@ it('enforces native contact CRUD permissions and retains original contacts acros
       cookie: `isolated_directory_native=${boot.token}`
     };
     const get = (url: string) => host!.app.inject({ url, headers });
-    const post = (url: string, payload: object) =>
-      host!.app.inject({ method: 'POST', url, headers, payload });
-    const directory = (await get('/api/v1/app-store/items?category=builtin-app'))
-      .json()
-      .find((row: { item: { name: string } }) => row.item.name === '成员与通讯录');
-    const endpoint = `/api/v1/applications/${directory.item.id}/permissions`;
-    const set = async (capability: string, mode: 'allow' | 'deny') => {
-      const current = (await get(endpoint))
-        .json()
-        .capabilities.find((row: { id: string }) => row.id === capability);
-      const result = await post(`${endpoint}/mode`, {
-        capability,
-        mode,
-        revision: current.settingsRevision,
-        definitionDigest: current.definitionDigest
-      });
-      expect(result.statusCode, result.body).toBe(200);
-    };
+    const directory = await hostPluginBinding(host!, 'directory');
+    const set = (enabled: boolean) =>
+      setHostPluginEnabled(host!, directory.installationId, enabled);
     const capabilities = [
       'directory.read',
       'directory.create',
@@ -135,6 +118,7 @@ it('enforces native contact CRUD permissions and retains original contacts acros
         localOwnerAuthentication: proof.facts.localOwnerAuthentication
       };
       const budget = { maxCalls: 40, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host!, 'directory');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -145,6 +129,7 @@ it('enforces native contact CRUD permissions and retains original contacts acros
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          component,
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -335,18 +320,24 @@ it('enforces native contact CRUD permissions and retains original contacts acros
       await host!.runtime.context.sqliteDatabase.query('SELECT id FROM identity_accounts')
     ).rows;
     let execution = await openRun();
-    const create = await execution.prepare(
+    let create = await execution.prepare(
       'directory.create',
       { name: '林一', email: 'lin@example.com', phone: '+86 10000', notes: '个人联系人' },
       'create'
     );
     await expect(create.forged()).rejects.toThrow();
-    await set('directory.create', 'deny');
-    await expect(create.invoke()).rejects.toThrow(
-      /capability_permission_denied|application_call_declaration_required/
-    );
+    await set(false);
+    await expect(create.invoke()).rejects.toThrow();
+    expect((await get('/api/v1/personal-contacts')).statusCode).toBe(409);
+    expect((await execution.finish()).settled).toBe(true);
+    await set(true);
     expect((await get('/api/v1/personal-contacts')).json().contacts).toEqual([]);
-    await set('directory.create', 'allow');
+    execution = await openRun();
+    create = await execution.prepare(
+      'directory.create',
+      { name: '林一', email: 'lin@example.com', phone: '+86 10000', notes: '个人联系人' },
+      'create'
+    );
     const created = await create.invoke();
     const contact = created.contact as {
       id: string;
@@ -358,12 +349,6 @@ it('enforces native contact CRUD permissions and retains original contacts acros
     expect(contact).not.toHaveProperty('accountId');
     expect((await create.invoke()).contact).toEqual(contact);
     const read = await execution.prepare('directory.read', { query: '' }, 'read');
-    expect((await read.invoke()).contacts).toEqual([contact]);
-    await set('directory.read', 'deny');
-    await expect(read.invoke()).rejects.toThrow(
-      /capability_permission_denied|application_call_declaration_required/
-    );
-    await set('directory.read', 'allow');
     expect((await read.invoke()).contacts).toEqual([contact]);
     const update = await execution.prepare(
       'directory.update',
@@ -377,11 +362,9 @@ it('enforces native contact CRUD permissions and retains original contacts acros
       },
       'update'
     );
-    await set('directory.update', 'deny');
-    await expect(update.invoke()).rejects.toThrow(
-      /capability_permission_denied|application_call_declaration_required/
-    );
-    expect((await read.invoke()).contacts).toEqual([contact]);
+    await set(false);
+    await expect(update.invoke()).rejects.toThrow();
+    await expect(read.invoke()).rejects.toThrow();
     expect((await execution.finish()).settled).toBe(true);
     const originalNative = native!;
     await host!.close();
@@ -391,13 +374,9 @@ it('enforces native contact CRUD permissions and retains original contacts acros
     await expect(originalNative.invokeTool('directory.read', {}, execution.run)).rejects.toThrow(
       'native_tool_owner_closed'
     );
+    expect((await get('/api/v1/personal-contacts')).statusCode).toBe(409);
+    await set(true);
     expect((await get('/api/v1/personal-contacts')).json().contacts).toEqual([contact]);
-    expect(
-      (await get(endpoint))
-        .json()
-        .capabilities.find((row: { id: string }) => row.id === 'directory.update').mode
-    ).toBe('deny');
-    await set('directory.update', 'allow');
     execution = await openRun();
     const resumedUpdate = await execution.prepare(
       'directory.update',
@@ -419,17 +398,22 @@ it('enforces native contact CRUD permissions and retains original contacts acros
       createdAt: contact.createdAt
     });
     expect((await resumedUpdate.invoke()).contact).toEqual(updated);
-    const remove = await execution.prepare(
+    let remove = await execution.prepare(
       'directory.delete',
       { id: contact.id, expectedRevision: 2 },
       'remove'
     );
-    await set('directory.delete', 'deny');
-    await expect(remove.invoke()).rejects.toThrow(
-      /capability_permission_denied|application_call_declaration_required/
-    );
+    await set(false);
+    await expect(remove.invoke()).rejects.toThrow();
+    expect((await execution.finish()).settled).toBe(true);
+    await set(true);
     expect((await get('/api/v1/personal-contacts')).json().contacts).toEqual([updated]);
-    await set('directory.delete', 'allow');
+    execution = await openRun();
+    remove = await execution.prepare(
+      'directory.delete',
+      { id: contact.id, expectedRevision: 2 },
+      'remove'
+    );
     const removed = await remove.invoke();
     expect(removed).toEqual({ id: contact.id, deleted: true, revision: 3 });
     expect(await remove.invoke()).toEqual(removed);

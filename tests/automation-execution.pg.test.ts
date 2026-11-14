@@ -1,3 +1,4 @@
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
@@ -200,7 +201,9 @@ describePg('published automation through API and independent worker', () => {
       logging: { level: 'silent' },
       secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
     });
-    built = await buildApp(config);
+    built = await buildApp(config, {
+      modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+    });
     const registered = await built.app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
@@ -849,6 +852,7 @@ describePg('published automation through API and independent worker', () => {
       [task.id]
     );
     worker = await composeExecutionWorker({
+      modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
       context: new Context(),
       config,
       mountAutomation,
@@ -892,6 +896,7 @@ describePg('published automation through API and independent worker', () => {
       await built!.app.close();
       built = undefined;
       worker = await composeExecutionWorker({
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,
         mountAutomation,
@@ -975,6 +980,7 @@ describePg('published automation through API and independent worker', () => {
     await pool.query("UPDATE identity_users SET status='disabled' WHERE id=$1", [userId]);
     await until(async () => Date.now() > due.getTime());
     worker = await composeExecutionWorker({
+      modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
       context: new Context(),
       config,
       mountAutomation,

@@ -28,6 +28,9 @@ export interface UsageEventInput {
   readonly tenantId: string;
   /** Idempotency identity of the model request (e.g. `<runId>:<callId>`). */
   readonly requestId: string;
+  /** Host-generated logical request; requestId remains the unique billable attempt. */
+  readonly logicalRequestId?: string | null;
+  readonly attemptIndex?: number | null;
   readonly subjectUserId?: string | null;
   readonly modelCatalogId?: string | null;
   readonly modelId: string;
@@ -37,6 +40,7 @@ export interface UsageEventInput {
   readonly status: UsageStatus;
   readonly errorCode?: string | null;
   readonly usage: TokenUsage;
+  readonly measurements?: readonly import('@keeco/contracts/model-usage').ModelUnitUsage[];
   /** Micro-units (1e-6) of `currency`; null = no pricing on record. */
   readonly costMicros?: bigint | null;
   /** Authoritative decimal currency units (up to 12 places); never a JS number. */

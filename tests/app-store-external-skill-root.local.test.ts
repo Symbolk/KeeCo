@@ -54,12 +54,15 @@ it('scans, installs, selects and restores an external skill through the actual i
     const headers = { ...origin, cookie: String(boot.headers['set-cookie']).split(';')[0]! };
     const post = (url: string, payload: Record<string, unknown>) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
-    const queued = await post('/api/v1/app-store/external-publications', externalPackage());
+    const queued = await post('/api/v1/plugin-resources/external-publications', externalPackage());
     expect(queued.statusCode, queued.body).toBe(202);
     const publication = await externalStatus(host.app, headers, queued.json().id);
     expect(publication.status, JSON.stringify(publication)).toBe('published');
     const { itemId, versionId } = publication.components[0];
-    const detail = await host.app.inject({ url: `/api/v1/app-store/items/${itemId}`, headers });
+    const detail = await host.app.inject({
+      url: `/api/v1/plugin-resources/items/${itemId}`,
+      headers
+    });
     expect(detail.statusCode, detail.body).toBe(200);
     expect(detail.json().installationHosts).toEqual(['desktop']);
     const owner = (await host.owners.current())!;
@@ -69,7 +72,7 @@ it('scans, installs, selects and restores an external skill through the actual i
     expect(
       (await skills.listSkills(owner.tenantId)).filter((s) => s.key === `external.${itemId}`)
     ).toEqual([]);
-    const planned = await post('/api/v1/app-store/plans', {
+    const planned = await post('/api/v1/plugin-resources/plans', {
       itemId,
       versionId,
       host: 'desktop',
@@ -77,11 +80,11 @@ it('scans, installs, selects and restores an external skill through the actual i
       configuration: []
     });
     expect(planned.statusCode, planned.body).toBe(200);
-    const committed = await post(`/api/v1/app-store/plans/${planned.json().id}/commit`, {
+    const committed = await post(`/api/v1/plugin-resources/plans/${planned.json().id}/commit`, {
       idempotencyKey: 'install-external'
     });
     expect(committed.statusCode, committed.body).toBe(200);
-    const path = `/api/v1/app-store/installations/${committed.json().installation.id}`;
+    const path = `/api/v1/plugin-resources/installations/${committed.json().installation.id}`;
     const selection = () => post(`${path}/session-selection`, {});
     await expect.poll(async () => (await selection()).statusCode, { timeout: 10000 }).toBe(200);
     const selected = (await selection()).json();
@@ -107,7 +110,7 @@ it('scans, installs, selects and restores an external skill through the actual i
       }))
     });
     const revoked = await post(
-      `/api/v1/app-store/external-publications/${publication.id}/revoke`,
+      `/api/v1/plugin-resources/external-publications/${publication.id}/revoke`,
       {}
     );
     expect(revoked.statusCode, revoked.body).toBe(200);

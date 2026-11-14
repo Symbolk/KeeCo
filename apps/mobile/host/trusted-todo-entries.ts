@@ -1,11 +1,6 @@
 import { mobileTodoPayloads } from '@keeco/contracts/mobile-native-bridge';
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import {
-  previouslyPublishedTodoSharing,
-  todoApplicationDescription,
-  todoApplicationDescriptions
-} from '@keeco/plugins/composition/todo-application';
-import {
   TodoRepository,
   TodoError,
   todoDetailsMigration,
@@ -13,7 +8,7 @@ import {
   type TodoRow
 } from '@keeco/plugins/builtin/personal-todos/portable';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
-import { openTrustedBuiltin, type TrustedBuiltinInput } from './trusted-builtin-application.js';
+import { openTrustedBuiltin, type TrustedBuiltinInput } from './trusted-builtin-plugin.js';
 export async function openTrustedTodos(input: TrustedBuiltinInput) {
   const db = input.driver;
   await db.migrate('personal_todos', 1, [{ script: true, sql: todoInitialMigration }]);
@@ -28,16 +23,7 @@ export async function openTrustedTodos(input: TrustedBuiltinInput) {
   const application = await openTrustedBuiltin({
     ...input,
     domain: 'todos',
-    destination: '本机待办',
-    definitions: todoApplicationDescriptions(),
-    retainedDefinitions: [previouslyPublishedTodoSharing()],
-    definition: todoApplicationDescription(),
-    implementation: {
-      entryId: 'keeco-personal-todos',
-      name: '@keeco/plugins/builtin/personal-todos',
-      version: '0.1.0',
-      abi: 'keeco-todos-local-v1'
-    }
+    destination: '本机待办'
   });
   async function access(capability = 'todos.read') {
     const { owner: live, driver } = await application.admit(capability);

@@ -65,6 +65,10 @@ export function registerCapabilityPermissionRoutes(
       .safeParse(request.body);
     if (!input.success)
       return reply.code(400).send({ error: { code: 'invalid_capability_setting' } });
+    if (permissions.usesProviderAvailability(input.data.capability)) {
+      source(request);
+      return reply.code(410).send({ error: { code: 'use_installation_switch' } });
+    }
     try {
       return await permissions.setMode(
         source(request),
@@ -88,6 +92,10 @@ export function registerCapabilityPermissionRoutes(
       .safeParse(request.body);
     if (!input.success)
       return reply.code(400).send({ error: { code: 'invalid_capability_setting' } });
+    if (permissions.usesProviderAvailability(input.data.capability)) {
+      source(request);
+      return reply.code(410).send({ error: { code: 'use_installation_switch' } });
+    }
     try {
       return await permissions.setEnabled(
         source(request),
@@ -121,6 +129,10 @@ export function registerCapabilityPermissionRoutes(
       .safeParse(request.body);
     if (!input.success)
       return reply.code(400).send({ error: { code: 'invalid_capability_batch' } });
+    if (input.data.items.some((item) => permissions.usesProviderAvailability(item.capability))) {
+      source(request);
+      return reply.code(410).send({ error: { code: 'use_installation_switch' } });
+    }
     try {
       return await permissions.setEnabledBatch(
         source(request),
@@ -147,6 +159,8 @@ export function registerCapabilityPermissionRoutes(
     if (!input.success) return reply.code(400).send({ error: { code: 'invalid_authorization' } });
     const actor = source(request),
       definition = permissions.definition(input.data.capability);
+    if (permissions.usesProviderAvailability(input.data.capability))
+      return reply.code(410).send({ error: { code: 'use_installation_switch' } });
     // Exact call scopes can only originate from a trusted pending call.
     if (!definition?.delegated || input.data.scope.kind !== 'resources')
       return reply.code(400).send({ error: { code: 'pending_call_required' } });

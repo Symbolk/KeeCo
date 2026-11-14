@@ -117,6 +117,17 @@ it.skipIf(!existsSync(filename))(
       expect(results.flat().filter((name) => name === files[0]).length).toBe(1);
       expect(await databaseStatus(pool, schema)).toBe('ready');
       expect(await migrate(pool, directory, schema)).toEqual([]);
+      const companion = '0383_personal_todo_details.sql';
+      await pool.query(
+        'ALTER TABLE personal_todos DROP COLUMN details, DROP COLUMN initial_payload, DROP COLUMN activity, DROP COLUMN comment_receipts, DROP COLUMN series, DROP COLUMN deleted'
+      );
+      await pool.query('DELETE FROM keeco_schema_migrations WHERE name=$1', [companion]);
+      expect(await migrate(pool, directory, schema)).toEqual([companion]);
+      expect(await databaseStatus(pool, schema)).toBe('ready');
+      const unexpected = join(directory, '0383_unrecognized.sql');
+      await writeFile(unexpected, 'SELECT 1;');
+      await expect(migrate(pool, directory, schema)).rejects.toThrow('Duplicate migration version');
+      await rm(unexpected);
       const nextVersion = Number(files.at(-1)!.slice(0, 4)) + 1;
       const failureName = `${String(nextVersion).padStart(4, '0')}_failure.sql`;
       await writeFile(

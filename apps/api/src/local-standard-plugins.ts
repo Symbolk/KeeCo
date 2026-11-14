@@ -21,6 +21,7 @@ import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
 import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
+import { localPluginOwner } from './local-plugin-owner.js';
 
 /** SQLite supplies durability and trusted identity; the lifecycle, MCP owner,
  * API routes, execution target and tool bridge are the shared implementations. */
@@ -101,7 +102,9 @@ export async function openLocalStandardPlugins(options: {
   });
   const target = createPluginTarget([], 'standard-mcp', [createMcpPluginExecutorResolver(owner)]);
   const catalog = new StandardMcpPluginCatalog({
-    standard: await SqliteStandardPluginStore.open(database),
+    standard: await SqliteStandardPluginStore.open(database, (tenantId) =>
+      localPluginOwner(database, tenantId)
+    ),
     installed: store,
     isOwnedReady: (id) => owner.isOwnedReady(id)
   });
@@ -116,6 +119,11 @@ export async function openLocalStandardPlugins(options: {
   let session: StandardMcpSession | undefined;
   return {
     owner,
+    // Expose operator-registered names only. Paths, default arguments and the
+    // internal Node host for bundled package scripts stay in this process.
+    customMcpPrograms: [...new Set((config.mcp?.executables ?? []).map((row) => row.id))].filter(
+      (name) => name !== '.' && name !== '..' && !/[\s\\/:]/u.test(name)
+    ),
     store,
     intents,
     target,

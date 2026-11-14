@@ -111,9 +111,7 @@ describe('Agent Plugins 1.0.0 format and admission separation', () => {
       expect(handoff.registration).toBeNull();
       expect(handoff.trust).toBe('untrusted');
       expect(handoff.package.originalVersion).toBe(version ?? null);
-      expect(handoff.package.admission.reasons.includes('platform_requires_semver')).toBe(
-        version !== '2.3.4'
-      );
+      expect(handoff.package.admission.reasons.includes('platform_requires_semver')).toBe(false);
       const store = new InMemoryImportStore();
       const row = await store.save({
         manifest: inspected.manifest,
@@ -255,6 +253,8 @@ describe('portable MCP static configuration', () => {
   });
   it.each([
     { type: 'stdio', command: 'node script.js' },
+    { type: 'stdio', executableId: 'approved-process', isolationProfile: 'default' },
+    { type: 'stdio', command: 'node', executableId: 'approved-process' },
     { type: 'stdio', command: '/usr/bin/node' },
     { type: 'stdio', command: 'x', cwd: '${PLUGIN_DATA}/../escape' },
     { type: 'stdio', command: 'x', env: { PLUGIN_ROOT: 'override' } },

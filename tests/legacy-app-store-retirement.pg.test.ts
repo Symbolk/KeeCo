@@ -11,6 +11,8 @@ it('does not expose old store routes in the real web composition', async () => {
     expect(registered.statusCode, registered.body).toBe(201);
     const headers = { cookie: world.cookieOf(registered), origin: 'http://localhost' };
     for (const url of [
+      '/api/v1/app-store/items',
+      '/api/v1/app-store/installations',
       '/api/v1/plugin-market/catalog',
       '/api/v1/plugin-market/offers',
       '/api/v1/plugin-market/installations',
@@ -28,7 +30,7 @@ it('does not expose old store routes in the real web composition', async () => {
         expect(response.statusCode, `${method} ${url}: ${response.body}`).toBe(404);
       }
     }
-    const store = await world.app.inject({ url: '/api/v1/app-store/items', headers });
+    const store = await world.app.inject({ url: '/api/v1/plugin-resources/items', headers });
     expect(store.statusCode, store.body).toBe(200);
   } finally {
     await world.close();

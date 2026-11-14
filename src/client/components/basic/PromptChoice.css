@@ -1,0 +1,28 @@
+.keeco-prompt-choice,
+.keeco-prompt-choice.ant-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  height: auto;
+  min-height: var(--keeco-space-12);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  white-space: normal;
+  text-align: start;
+}
+.keeco-prompt-choice-arrow {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--keeco-space-7, 28px);
+  height: var(--keeco-space-7, 28px);
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-bg-fill);
+}

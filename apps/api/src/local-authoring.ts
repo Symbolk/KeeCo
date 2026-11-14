@@ -113,7 +113,21 @@ export async function openLocalAuthoring(options: {
     optimizers.register(skillOptimizerContribution()),
     optimizers.register(agentOptimizerContribution())
   ];
-  app.addHook('onClose', () => {
+  let closed = false;
+  const recoveries = new Set<Promise<unknown>>();
+  const recovering = async <T>(task: () => Promise<T>): Promise<T> => {
+    if (closed) throw new CreatorError('creator_code_binding_required');
+    const pending = task();
+    recoveries.add(pending);
+    try {
+      return await pending;
+    } finally {
+      recoveries.delete(pending);
+    }
+  };
+  app.addHook('onClose', async () => {
+    closed = true;
+    await Promise.allSettled([...archives.values(), ...recoveries]);
     for (const release of releases.reverse()) release();
   });
   const archives = new Map<
@@ -121,6 +135,7 @@ export async function openLocalAuthoring(options: {
     Promise<{ creator: CreatorCodeArchive; optimization: OptimizationCodeArchive }>
   >();
   const archiveFor = (actor: { tenantId: string; userId: string }) => {
+    if (closed) throw new CreatorError('creator_code_binding_required');
     const key = JSON.stringify([actor.tenantId, actor.userId]);
     let pending = archives.get(key);
     if (!pending) {
@@ -280,10 +295,12 @@ export async function openLocalAuthoring(options: {
     skills: options.skills.service,
     code: {
       async load(pin: CreatorPin) {
-        const actor = await options.actor();
-        if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
-          throw new CreatorError('creator_code_binding_required');
-        return (await archiveFor(actor)).creator.load(pin);
+        return recovering(async () => {
+          const actor = await options.actor();
+          if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
+            throw new CreatorError('creator_code_binding_required');
+          return (await archiveFor(actor)).creator.load(pin);
+        });
       }
     },
     storage: {
@@ -321,12 +338,14 @@ export async function openLocalAuthoring(options: {
         ).rows.length > 0
     }
   });
-  optimizers.setRecovery(async (pin) => {
-    const actor = await options.actor();
-    if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
-      throw new OptimizationError('optimization_code_binding_required');
-    return (await (await archiveFor(actor)).optimization.load(pin)).contribution;
-  });
+  optimizers.setRecovery((pin) =>
+    recovering(async () => {
+      const actor = await options.actor();
+      if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
+        throw new OptimizationError('optimization_code_binding_required');
+      return (await (await archiveFor(actor)).optimization.load(pin)).contribution;
+    })
+  );
   const ako = await SqliteAkoStore.open(db);
   const optimization = createPersonalOptimizationServices({
     execution,

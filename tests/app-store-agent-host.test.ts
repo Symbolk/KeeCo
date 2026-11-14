@@ -754,7 +754,7 @@ it('rolls back native tool data when its installation is revoked in the same res
           await w.db.transaction([
             { sql: "INSERT INTO test_agent_consumption VALUES ('late')" },
             {
-              sql: "UPDATE store_installations SET record_json=json_set(record_json,'$.admissionOpen',0) WHERE id=?",
+              sql: "UPDATE plugin_resource_installations SET record_json=json_set(record_json,'$.admissionOpen',0) WHERE id=?",
               params: [w.id]
             }
           ]);
@@ -1192,7 +1192,7 @@ it.each(['agent', 'skill', 'host'] as const)(
     });
     expect(
       (
-        await w.db.query('SELECT * FROM store_install_receipts WHERE operation_id=?', [
+        await w.db.query('SELECT * FROM plugin_resource_install_receipts WHERE operation_id=?', [
           committed.operation.id
         ])
       ).rows
@@ -1267,11 +1267,11 @@ it.each(['agent', 'skill', 'installation', 'version'] as const)(
             }
           : change === 'installation'
             ? {
-                sql: "UPDATE store_installations SET record_json=json_set(record_json,'$.admissionOpen',0) WHERE id=?",
+                sql: "UPDATE plugin_resource_installations SET record_json=json_set(record_json,'$.admissionOpen',0) WHERE id=?",
                 params: [id]
               }
             : {
-                sql: "UPDATE store_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id=?",
+                sql: "UPDATE plugin_resource_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id=?",
                 params: [w.first.version.id]
               };
     await expect(

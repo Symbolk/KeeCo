@@ -314,3 +314,14 @@
 .account-connection-row:last-child {
   border-bottom: 0;
 }
+
+.native-link-shortcut {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  color: inherit;
+  text-decoration: none;
+}
+.native-link-shortcut span { flex: 1; }
+.native-link-shortcut:hover span { text-decoration: underline; }

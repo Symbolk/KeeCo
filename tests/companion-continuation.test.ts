@@ -8,7 +8,6 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import { findNativeSessionsApplication } from '@keeco/plugins/composition';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 // Deterministic transport checks persistence, policy renewal and failure handling,
@@ -160,30 +159,6 @@ it('continues without a page, recovers after restart and requires explicit polic
         status: 'enabled'
       });
     }
-    const sessions = await findNativeSessionsApplication(host.runtime.context.appStore.catalog, {
-      kind: 'local-owner',
-      id: login.owner.ownerId
-    });
-    expect(sessions).toBeTruthy();
-    const permissionPath = `/api/v1/applications/${sessions!.item.id}/permissions`;
-    const capabilities = (await host.app.inject({ url: permissionPath, headers })).json()
-      .capabilities as {
-      id: string;
-      settingsRevision: number;
-      definitionDigest: string;
-    }[];
-    const granted = await send(`${permissionPath}/batch`, {
-      enabled: true,
-      items: ['sessions.read', 'sessions.create', 'sessions.send'].map((id) => {
-        const permission = capabilities.find((item) => item.id === id)!;
-        return {
-          capability: permission.id,
-          revision: permission.settingsRevision,
-          definitionDigest: permission.definitionDigest
-        };
-      })
-    });
-    expect(granted.statusCode, granted.body).toBe(200);
     const ensured = await send('/api/v1/personal-companion', {});
     expect(ensured.statusCode, ensured.body).toBe(200);
     const sessionId = ensured.json().companion.sessionId;
@@ -230,7 +205,8 @@ it('continues without a page, recovers after restart and requires explicit polic
       ).rows;
     await expect
       .poll(async () => (await runs()).filter((row) => row.status === 'succeeded').length, {
-        timeout: 50000,
+        // A busy session schedules its next host wake 30 seconds later.
+        timeout: 90_000,
         interval: 250
       })
       .toBeGreaterThanOrEqual(2);

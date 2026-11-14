@@ -1,3 +1,4 @@
+import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -13,7 +14,7 @@ import {
   TextArea
 } from '@keeco/components/basic';
 import { appStoreSettingsSchema, type AppStorePlan, type AppStoreSettings } from '@keeco/contracts';
-import { appStoreApi, type AppStoreInstallationDetail } from '@keeco/shared/api/appStore';
+import { type PluginResourceInstallationDetail } from '@keeco/shared/api/pluginResources';
 import { ApiError } from '@keeco/shared/api/errors';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -31,15 +32,15 @@ import {
 
 const copy = (value: string) => interfaceCopy(value);
 type Props = {
-  installation: AppStoreInstallationDetail;
+  installation: PluginResourceInstallationDetail;
   queryScope: string[];
   unavailable?: boolean;
 };
 type Draft = Record<string, Record<string, string | number | boolean | null>>;
 const conflict = '安装状态已变化，请刷新后重新检查。';
 function sameSettingsRevision(
-  current: AppStoreInstallationDetail,
-  base: AppStoreInstallationDetail
+  current: PluginResourceInstallationDetail,
+  base: PluginResourceInstallationDetail
 ) {
   return (
     current.installation.id === base.installation.id &&
@@ -108,6 +109,7 @@ function InstallationSettingsForm({
   queryScope,
   unavailable = false
 }: Props) {
+  const api = usePluginResourceClient();
   const client = useQueryClient();
   const credentialPending = useAppStoreCredentialPending();
   const [base, setBase] = useState(detail);
@@ -133,14 +135,15 @@ function InstallationSettingsForm({
         if (unavailable) throw new Error(copy('安装信息暂不可读取，请刷新后重试。'));
         if (stale || inactive) throw new Error(copy(conflict));
         const configuration = configurationFrom(plan, draft);
-        const current = await appStoreApi.installation(base.installation.id);
+        const current = await api.installation(base.installation.id);
         if (
           !sameSettingsRevision(current, base) ||
           current.installation.desiredState !== 'enabled' ||
           ['pending', 'preparing'].includes(current.operation.phase)
         )
           throw new Error(copy(conflict));
-        const next = await appStoreApi.plan(plan.itemId, plan.versionId, {
+        const next = await api.plan(plan.itemId, plan.versionId, {
+          installationId: base.installation.id,
           host: plan.host,
           versionPolicy: policy,
           configuration
@@ -170,7 +173,7 @@ function InstallationSettingsForm({
       running.current = true;
       try {
         commitSent.current = true;
-        return await appStoreApi.commit(preview.id, key.current);
+        return await api.commit(preview.id, key.current);
       } finally {
         running.current = false;
       }
@@ -199,7 +202,7 @@ function InstallationSettingsForm({
   });
   const reload = useMutation({
     mutationFn: async () => {
-      const next = await appStoreApi.installation(base.installation.id);
+      const next = await api.installation(base.installation.id);
       if (!next.effective) throw new Error(copy('尚无生效配置，请稍后重新载入。'));
       return next;
     },

@@ -63,6 +63,10 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
       ...manifest,
       dependencies: [{ itemId: dep.item.id, versionId: dep.version.id }]
     });
+    await expect(
+      store.createPlan(owner, input(root.item.id, root.version.id), testHost, dep.item.id)
+    ).rejects.toMatchObject({ code: 'app_store_not_found' });
+    expect((await db.query('SELECT id FROM plugin_resource_install_plans')).rows).toHaveLength(0);
     const plan = await store.createPlan(owner, input(root.item.id, root.version.id), testHost);
     expect(plan.graph).toHaveLength(2);
     expect(plan.graph.map((n) => n.versionId)).toContain(dep.version.id);
@@ -595,12 +599,12 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     const plan = await store.createPlan(owner, input(item.id, version.id), testHost);
     await db.transaction([
       {
-        sql: `CREATE TRIGGER reject_install_command BEFORE INSERT ON store_install_commands BEGIN SELECT RAISE(ABORT,'test rollback'); END`
+        sql: `CREATE TRIGGER reject_install_command BEFORE INSERT ON plugin_resource_install_commands BEGIN SELECT RAISE(ABORT,'test rollback'); END`
       }
     ]);
     await expect(store.commit(owner, plan.id, 'install')).rejects.toThrow();
     expect(await store.list(owner)).toEqual([]);
-    expect((await db.query('SELECT id FROM store_install_operations')).rows).toEqual([]);
+    expect((await db.query('SELECT id FROM plugin_resource_install_operations')).rows).toEqual([]);
     await db.transaction([{ sql: 'DROP TRIGGER reject_install_command' }]);
     const accepted = await store.commit(owner, plan.id, 'install');
     now = new Date(now.getTime() + 300001);
@@ -799,7 +803,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     );
     const history = (
       await db.query(
-        'SELECT record_json FROM store_install_operation_events WHERE operation_id=? ORDER BY rowid',
+        'SELECT record_json FROM plugin_resource_install_operation_events WHERE operation_id=? ORDER BY rowid',
         [cleanup.id]
       )
     ).rows.map((row) => JSON.parse(String(row['record_json'])));
@@ -845,7 +849,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     const claim = (await store.claimPreparation(30000, await testScope(store, owner)))!;
     await db.transaction([
       {
-        sql: `CREATE TRIGGER reject_receipt BEFORE INSERT ON store_install_receipts BEGIN SELECT RAISE(ABORT,'test receipt rollback'); END`
+        sql: `CREATE TRIGGER reject_receipt BEFORE INSERT ON plugin_resource_install_receipts BEGIN SELECT RAISE(ABORT,'test receipt rollback'); END`
       }
     ]);
     await expect(
@@ -858,7 +862,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     ).rejects.toThrow();
     expect((await store.get(owner, accepted.installation.id))?.effectiveRevisionId).toBeNull();
     expect((await store.getOperation(owner, claim.id))?.phase).toBe('preparing');
-    expect((await db.query('SELECT id FROM store_install_revisions')).rows).toEqual([]);
+    expect((await db.query('SELECT id FROM plugin_resource_install_revisions')).rows).toEqual([]);
     await db.transaction([{ sql: 'DROP TRIGGER reject_receipt' }]);
     expect(
       await store.completePreparation(
@@ -869,9 +873,13 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
       )
     ).toBe(true);
     await expect(
-      db.transaction([{ sql: 'UPDATE store_install_revisions SET record_json=?', params: ['{}'] }])
+      db.transaction([
+        { sql: 'UPDATE plugin_resource_install_revisions SET record_json=?', params: ['{}'] }
+      ])
     ).rejects.toThrow();
-    await expect(db.transaction([{ sql: 'DELETE FROM store_install_plans' }])).rejects.toThrow();
+    await expect(
+      db.transaction([{ sql: 'DELETE FROM plugin_resource_install_plans' }])
+    ).rejects.toThrow();
   });
 
   it('detects dependency cycles even with otherwise published immutable records', async () => {
@@ -894,7 +902,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     // Only test seeding writes known immutable version identities, so the graph can contain a cycle.
     await db.transaction([
       {
-        sql: 'INSERT INTO store_versions(id,item_id,label,artifact_digest,manifest_json,created_at,published_at) VALUES(?,?,?,?,?,?,?)',
+        sql: 'INSERT INTO plugin_resource_versions(id,item_id,label,artifact_digest,manifest_json,created_at,published_at) VALUES(?,?,?,?,?,?,?)',
         params: [
           leftVersion,
           left.id,
@@ -909,7 +917,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
         ]
       },
       {
-        sql: 'INSERT INTO store_versions(id,item_id,label,artifact_digest,manifest_json,created_at,published_at) VALUES(?,?,?,?,?,?,?)',
+        sql: 'INSERT INTO plugin_resource_versions(id,item_id,label,artifact_digest,manifest_json,created_at,published_at) VALUES(?,?,?,?,?,?,?)',
         params: [
           rightVersion,
           right.id,
@@ -924,11 +932,11 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
         ]
       },
       {
-        sql: 'UPDATE store_item_heads SET version_id=?,revision=1 WHERE item_id=?',
+        sql: 'UPDATE plugin_resource_item_heads SET version_id=?,revision=1 WHERE item_id=?',
         params: [leftVersion, left.id]
       },
       {
-        sql: 'UPDATE store_item_heads SET version_id=?,revision=1 WHERE item_id=?',
+        sql: 'UPDATE plugin_resource_item_heads SET version_id=?,revision=1 WHERE item_id=?',
         params: [rightVersion, right.id]
       }
     ]);
@@ -967,7 +975,9 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     expect((await store.get(owner, accepted.installation.id))?.operationId).toBe(
       disabled.operation.id
     );
-    expect((await db.query('SELECT id FROM store_install_revisions')).rows).toHaveLength(0);
+    expect((await db.query('SELECT id FROM plugin_resource_install_revisions')).rows).toHaveLength(
+      0
+    );
   });
 
   it('requires a visible published head again when committing a tombstone reinstall', async () => {

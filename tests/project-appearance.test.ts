@@ -1,3 +1,4 @@
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -128,9 +129,7 @@ it('persists validated project marks, preserves omitted values, and upgrades leg
     expect((await get(created.id)).json().project.appearance).toEqual(defaultProjectAppearance);
     await runtime.close();
     runtime = await boot();
-    await expect
-      .poll(() => runtime!.runtime.context.appStore.projectsHost?.admitted())
-      .toBeTruthy();
+    await expect.poll(() => hostPluginBinding(runtime!, 'projects')).toBeTruthy();
     const restarted = await get(created.id);
     expect(restarted.statusCode, restarted.body).toBe(200);
     expect(restarted.json().project.appearance).toEqual(defaultProjectAppearance);

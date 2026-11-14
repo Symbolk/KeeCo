@@ -73,6 +73,7 @@ export {
 export type { ContextBudgetPolicy } from './context-budget.js';
 export { ProviderCredentialResolver } from './credentials.js';
 export type { SealedCredentialBox } from './credentials.js';
+export { modelCheckRequest, modelCheckResult } from './model-readiness.js';
 export { CatalogError } from './catalog/types.js';
 export { ProviderProbe } from './discovery.js';
 export type {

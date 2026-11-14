@@ -217,27 +217,39 @@ describe.runIf(externalScannerPlatform)(
         const { chmod, appendFile } = await import('node:fs/promises');
         const { setTimeout: delay } = await import('node:timers/promises');
         const { scanner, tempDirectory } = await setup();
-        const running = scanner.scan(input());
+        const controller = new AbortController();
+        const deadline = setTimeout(() => controller.abort(), 25000);
+        let settled = false;
+        const running = scanner.scan(input(), controller.signal).finally(() => {
+          settled = true;
+        });
         let changed = false;
-        for (let attempt = 0; attempt < 1000 && !changed; attempt++) {
-          for (const directory of await readdir(tempDirectory)) {
-            const file = join(tempDirectory, directory, target);
-            try {
-              await chmod(file, 0o600);
-              await appendFile(file, '\n');
-              changed = true;
-              break;
-            } catch {
-              /* private staging not yet written */
+        try {
+          // Engine verification and staging may outlive an arbitrary polling
+          // count. Observe the actual scan lifetime, including its deadline.
+          while (!settled && !changed) {
+            for (const directory of await readdir(tempDirectory)) {
+              const file = join(tempDirectory, directory, target);
+              try {
+                await chmod(file, 0o600);
+                await appendFile(file, '\n');
+                changed = true;
+                break;
+              } catch {
+                /* private staging not yet written */
+              }
             }
+            if (!changed && !settled) await delay(10);
           }
-          if (!changed) await delay(10);
+          const result = await running;
+          expect(changed, JSON.stringify(result)).toBe(true);
+          expect(result.status).toBe('failed');
+          expect(['rules-integrity', 'inventory-mismatch']).toContain(result.reason);
+          expect(await readdir(tempDirectory)).toEqual([]);
+        } finally {
+          clearTimeout(deadline);
+          await scanner.dispose();
         }
-        const result = await running;
-        expect(changed).toBe(true);
-        expect(result.status).toBe('failed');
-        expect(['rules-integrity', 'inventory-mismatch']).toContain(result.reason);
-        expect(await readdir(tempDirectory)).toEqual([]);
       },
       30000
     );

@@ -205,6 +205,9 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
                     <strong>{countLabel(summary.requests)}</strong>
                     <small>
                       成功 {countLabel(summary.success)} · 失败 {countLabel(summary.failure)}
+                      {(summary.attempts ?? summary.requests) !== summary.requests
+                        ? ` · 调用 ${countLabel(summary.attempts!)} 次`
+                        : ''}
                     </small>
                   </div>
                 </div>
@@ -438,13 +441,13 @@ function MissingDetail({
     ['已知 Token', countLabel(summary.tokens) + (summary.missingTokens ? '（部分）' : '')],
     ['已知费用', moneyLabel(summary)]
   ];
-  if (summary.missingCost) rows.push(['缺少费用', summary.missingCost + ' 条请求']);
-  if (summary.missingTokens) rows.push(['缺少 Token', summary.missingTokens + ' 条请求']);
+  if (summary.missingCost) rows.push(['缺少费用', summary.missingCost + ' 次调用']);
+  if (summary.missingTokens) rows.push(['缺少 Token', summary.missingTokens + ' 次调用']);
   if (summary.missingRate)
     rows.push([
       '缺少汇率',
       summary.missingRate +
-        ' 条请求' +
+        ' 次调用' +
         (summary.missingRateCurrencies?.length
           ? ' · ' + summary.missingRateCurrencies.join('、')
           : '')

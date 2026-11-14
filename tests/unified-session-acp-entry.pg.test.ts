@@ -14,16 +14,13 @@
  * boundary where the A2A plugin silently dropped routeRun via a TS
  * excess-property spread bypass).
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
- * the PG describe skips silently without .local/test-database.yaml.
  */
-import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { newEntityId } from '@keeco/ids';
 import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
 import { Context } from '@keeco/cordis';
@@ -52,7 +49,7 @@ import {
 } from '@keeco/protocol-acp';
 import { SessionAcpProjection, acpConversationSourceId } from '../apps/cli/src/acp-session.js';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -61,37 +58,6 @@ afterEach(async () => {
 
 const TENANT = 'tenant-acp-entry';
 const WORKSPACE = 'ws-1';
-
-async function freshSchema(): Promise<Pool> {
-  const config = await loadConfig(configPath);
-  if (!config.database) throw new Error('Missing test database');
-  const schema = `acp_entry_${randomBytes(8).toString('hex')}`;
-  const database = { ...config.database, schema };
-  const pool = createPool(database, () => {});
-  cleanup.push(async () => {
-    try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
-    } finally {
-      await pool.end();
-    }
-  });
-  await migrate(pool, resolve('migrations'), schema);
-  return pool;
-}
-
-interface Harness {
-  pool: Pool;
-  store: PgSessionStore;
-  admission: PgSessionAdmission;
-  projection: SessionAcpProjection;
-}
-
-async function harness(): Promise<Harness> {
-  const pool = await freshSchema();
-  const store = new PgSessionStore(pool);
-  const admission = new PgSessionAdmission(pool);
-  return { pool, store, admission, projection: new SessionAcpProjection({ store, admission }) };
-}
 
 /** A real pending agent_runs row — the durable fact the projection binds. */
 async function insertRun(pool: Pool, id: string): Promise<void> {
@@ -138,8 +104,26 @@ function editorTurn(input: {
 }
 
 describePg('US11 acp session projection (editor turn = child Run + participant facts)', () => {
+  const closeSchema: (() => Promise<unknown>)[] = [];
+  let h: { pool: Pool; store: PgSessionStore; projection: SessionAcpProjection };
+  beforeAll(async () => {
+    const config = await loadConfig(configPath);
+    if (!config.database) throw new Error('Missing test database');
+    const pool = await openMigratedTestPool(config.database, closeSchema);
+    const store = new PgSessionStore(pool);
+    const admission = new PgSessionAdmission(pool);
+    h = { pool, store, projection: new SessionAcpProjection({ store, admission }) };
+  }, 60_000);
+  afterEach(async () => {
+    // This suite owns the entire schema. Reset both the event log (no session
+    // foreign key) and the two roots so each case sees an empty ledger.
+    await h.pool.query('TRUNCATE session_events, sessions, agent_runs CASCADE');
+  });
+  afterAll(async () => {
+    for (const close of closeSchema) await close();
+  }, 60_000);
+
   it('converges one Session per conversation with roster facts and a parentless child run', async () => {
-    const h = await harness();
     const runId = newEntityId();
     await insertRun(h.pool, runId);
     await h.projection.projectEditorTurn(editorTurn({ runId }));
@@ -191,7 +175,6 @@ describePg('US11 acp session projection (editor turn = child Run + participant f
   });
 
   it('a second turn in the same conversation binds another child — never a mainline', async () => {
-    const h = await harness();
     const first = newEntityId();
     const second = newEntityId();
     await insertRun(h.pool, first);
@@ -226,7 +209,6 @@ describePg('US11 acp session projection (editor turn = child Run + participant f
   });
 
   it('namespaces conversation keys by agent, scope and protocol session', async () => {
-    const h = await harness();
     const runId = newEntityId();
     await insertRun(h.pool, runId);
     await h.projection.projectEditorTurn(editorTurn({ runId }));
@@ -257,7 +239,6 @@ describePg('US11 acp session projection (editor turn = child Run + participant f
   });
 
   it('machine principals own their conversations as service principals', async () => {
-    const h = await harness();
     const runId = newEntityId();
     await insertRun(h.pool, runId);
     await h.projection.projectEditorTurn(
@@ -274,7 +255,6 @@ describePg('US11 acp session projection (editor turn = child Run + participant f
   });
 
   it('free agents leave no roster row — provenance stays in the run facts', async () => {
-    const h = await harness();
     const runId = newEntityId();
     await insertRun(h.pool, runId);
     await h.projection.projectEditorTurn(editorTurn({ runId, agent: null }));
@@ -294,7 +274,6 @@ describePg('US11 acp session projection (editor turn = child Run + participant f
   });
 
   it('replaying the same turn projects nothing new', async () => {
-    const h = await harness();
     const runId = newEntityId();
     await insertRun(h.pool, runId);
     await h.projection.projectEditorTurn(editorTurn({ runId }));
@@ -315,7 +294,6 @@ describePg('US11 acp session projection (editor turn = child Run + participant f
   });
 
   it('fails honestly when the run already belongs to another session', async () => {
-    const h = await harness();
     const runId = newEntityId();
     await insertRun(h.pool, runId);
     await h.projection.projectEditorTurn(editorTurn({ runId, sessionId: 'sess-a' }));

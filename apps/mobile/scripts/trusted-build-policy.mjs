@@ -1,6 +1,7 @@
 /** Both native engines run the same portable dependency closure and async ownership model. */
 export const trustedSupportedSyntax = { 'async-await': false, 'async-generator': false };
 export const trustedForbiddenInputs = [
+  { pattern: /packages\/app-store\/src\//u, label: 'retired application installation system' },
   { pattern: /(^|\/)node_modules\/pg\//u, label: 'pg (PostgreSQL client)' },
   {
     pattern: /packages\/cordis-plugin-loader\/src\/(internal|platform-node)\.ts$/u,

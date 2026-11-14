@@ -10,6 +10,7 @@ export function registerWebDeviceAccess(
     accounts: Pick<AccountIdentityStorePort, 'resolve'>;
     devices: DeviceTrustPort;
     access: PgDeviceAccess;
+    admitDevicePlugin?(proof: import('@keeco/identity').AccountAuthentication): Promise<void>;
     readCookie(request: FastifyRequest): string | null;
   }
 ) {
@@ -70,6 +71,7 @@ export function registerWebDeviceAccess(
       return reply
         .code(401)
         .send({ error: { code: 'web_login_required', message: '请先在 Web 登录。' } });
+    await deps.admitDevicePlugin?.(principal.authentication);
     const invitation = await deps.devices.createPairingInvitation({
       token,
       purpose: 'device-connect',

@@ -36,7 +36,7 @@ const dummyCapabilityRegistrations = {
   provided: () => ({})
 };
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 
 async function waitFor(check: () => Promise<boolean> | boolean, timeoutMs = 20_000) {
   const started = Date.now();

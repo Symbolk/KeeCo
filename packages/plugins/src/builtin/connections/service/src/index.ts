@@ -6,6 +6,7 @@ export {
   ConnectorEffectUnknownError,
   ConnectionsService,
   effectiveConnectionStatus,
+  parseLegacyConnectionRecord,
   type ConnectorAdapter,
   type ManagedConnectorProvider,
   type ConnectionCaller,

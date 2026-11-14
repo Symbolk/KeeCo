@@ -25,8 +25,23 @@ export type NativeModelCall = (input: {
   request: NativeModelRequest;
 }) => Promise<NativeModelResult>;
 
+export type EmbeddingMediaSource =
+  { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string };
+export type EmbeddingContent =
+  | { type: 'text'; text: string }
+  | { type: 'image' | 'audio' | 'video' | 'document'; source: EmbeddingMediaSource };
+/** Each top-level item produces one vector; a content group deliberately fuses its parts. */
+export type MultimodalEmbeddingItem =
+  EmbeddingContent | { type: 'multimodal'; content: EmbeddingContent[] };
 export interface EmbeddingRequest {
-  input: string | string[] | number[] | number[][];
+  input: string | string[] | number[] | number[][] | MultimodalEmbeddingItem[];
+  protocol?: 'openai.embeddings' | 'multimodal.embeddings';
+  task?:
+    | 'retrieval.query'
+    | 'retrieval.passage'
+    | 'classification'
+    | 'clustering'
+    | 'semantic_similarity';
   dimensions?: number;
   encodingFormat?: 'float' | 'base64';
   signal?: AbortSignal;

@@ -46,7 +46,7 @@ export type SearchRow = QueryResultRow & {
 type SearchSource = {
   category: WorkspaceSearchResult['category'];
   sql: string;
-  applicationCatalog?: boolean;
+  pluginCatalog?: boolean;
 };
 
 // Each source applies the same actor restriction as its owning product surface.
@@ -310,8 +310,8 @@ function href(row: SearchRow): string {
       return `/market/workflow?id=${id}`;
     case 'plugin':
       return `/market/plugin?id=${id}&sourceId=${encodeURIComponent(row.scope ?? '')}`;
-    case 'store-application':
-      return `/market?id=${id}`;
+    case 'standard-plugin':
+      return `/market/plugins?plugin=${encodeURIComponent(row.scope!)}`;
     case 'model':
       return '/market/models';
     case 'automation':
@@ -383,8 +383,9 @@ export function registerWorkspaceSearchRoutes(
     pool: Pool | null;
     contentStore?: DocumentContentStore | undefined;
     resolveActor: (request: FastifyRequest) => Actor | null;
-    searchApplications?: (
-      request: FastifyRequest,
+    searchPlugins?: (
+      actor: Actor,
+      language: 'zh' | 'en',
       query: string,
       take: number
     ) => Promise<SearchRow[]>;
@@ -409,7 +410,7 @@ export function registerWorkspaceSearchRoutes(
     }
     const query = parsed.data.query.toLocaleLowerCase();
     let selected: SearchSource[] = sources
-      .concat([{ category: 'capabilities', sql: '', applicationCatalog: true }])
+      .concat([{ category: 'capabilities', sql: '', pluginCatalog: true }])
       .filter(
         (source) => parsed.data.category === 'all' || source.category === parsed.data.category
       );
@@ -443,9 +444,14 @@ export function registerWorkspaceSearchRoutes(
     const subjects = request.resourceActors ?? [actor];
     const settled = await Promise.allSettled(
       selected.map(async (source) => {
-        if (source.applicationCatalog) {
-          if (!options.searchApplications) throw new Error('app_store_search_unavailable');
-          const rows = await options.searchApplications(request, query, limit + offset + 1);
+        if (source.pluginCatalog) {
+          if (!options.searchPlugins) throw new Error('plugin_search_unavailable');
+          const rows = await options.searchPlugins(
+            actor,
+            parsed.data.language,
+            query,
+            limit + offset + 1
+          );
           return { rows };
         }
         const pages = await Promise.all(

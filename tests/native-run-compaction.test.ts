@@ -17,7 +17,11 @@ import {
 import { GoalModelBudgetError } from '../packages/execution-plane/src/goal-model-budget.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { agentRuntimeTools } from '@keeco/plugins/builtin/sessions';
-import { historyContentDigest, type RunToolEvidence } from '@keeco/agent-runtime';
+import {
+  modelSemanticDigest,
+  historyContentDigest,
+  type RunToolEvidence
+} from '@keeco/agent-runtime';
 
 const capacity = async () => ({
   modelId: 'catalog',
@@ -63,10 +67,19 @@ async function fixture(
 ) {
   const f = await evidenceFixture();
   f.run.status = 'running';
+  const model = {
+    identifier: 'model',
+    modelCatalogId: 'catalog',
+    routeId: 'route',
+    providerId: 'fixture-provider',
+    routeProtocol: 'openai.chat',
+    upstreamModelId: 'model',
+    providerBaseUrl: 'https://fixture.invalid/v1'
+  };
   f.run.binding = {
     ...f.run.binding!,
     closureDigest: 'binding',
-    model: { identifier: 'model', modelCatalogId: 'catalog', semanticDigest: 'sealed' } as never
+    model: { ...model, semanticDigest: modelSemanticDigest(model) }
   };
   const session = Session.create(SessionId('compaction'));
   session.append('user/message', user('只修复解析器；不要发布。'), { surfaceOp: 'append' });

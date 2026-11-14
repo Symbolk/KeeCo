@@ -7,11 +7,12 @@ import {
 } from '@keeco/channels';
 
 /** A loaded channel Fiber is not usable until its database credentials pass the adapter's local checks. */
-function hasChannelCredentials(provider: ChannelProvider, view: ChannelCredentialsView): boolean {
+function hasChannelCredentials(
+  provider: Exclude<ChannelProvider, 'feishu'>,
+  view: ChannelCredentialsView
+): boolean {
   const present = (value: string) => value.trim().length > 0;
   switch (provider) {
-    case 'feishu':
-      return present(view.verificationToken) || present(view.encryptKey);
     case 'wecom':
       return present(view.appId) && present(view.verificationToken) && present(view.encryptKey);
     case 'wechat':
@@ -31,6 +32,8 @@ export async function unavailableBundledChannels(
   const unavailable = new Set<string>();
   await Promise.all(
     CHANNEL_PROVIDERS.map(async (provider) => {
+      // Feishu is a multi-feature Bundle; messaging credentials only govern messaging.
+      if (provider === 'feishu') return;
       let view: ChannelCredentialsView | null;
       try {
         view = await reader.resolve(provider);

@@ -18,7 +18,9 @@ export function prepareConversationEvent(
   sessionId: string
 ): AppendEventInput {
   if (!event.itemId || event.type === 'process.updated') return event;
-  const { kind, payload } = sessionEventItemShape(event)!;
+  const shape = sessionEventItemShape(event);
+  if (!shape) return event;
+  const { kind, payload } = shape;
   const process = projectSessionProcess({
     itemId: event.itemId,
     sessionId,
@@ -35,6 +37,7 @@ export function prepareConversationEvent(
 /** Old durable records use the same host adapter without rewriting history. */
 export function conversationEvent(row: SessionEventRow): SessionConversationEvent | null {
   if (!row.itemId) return null;
+  if (!sessionEventItemShape(row)) return null;
   const original = object(row.payload);
   const projected = object(prepareConversationEvent(row, row.sessionId).payload);
   const parsed = sessionProcessSchema.safeParse(

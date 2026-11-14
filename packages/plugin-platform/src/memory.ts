@@ -43,8 +43,34 @@ function applyPatch(
  */
 export class InMemoryPluginPlatformStore implements PluginPlatformStore, StandardPluginStore {
   readonly standardDurability = 'memory' as const;
+  async ownerOf(tenantId: string) {
+    return { kind: 'enterprise' as const, id: tenantId };
+  }
   private readonly standard = new Map<string, StandardState>();
   private readonly standardTransitionLocks = new Set<string>();
+  async activeStandardInstallations(
+    limit: number,
+    after?: { tenantId: string; installationId: string }
+  ) {
+    return [...this.installations.values()]
+      .filter(
+        (row) =>
+          row.desiredState === 'enabled' &&
+          ['active', 'partially_active'].includes(row.observedState)
+      )
+      .map((row) => ({ tenantId: row.tenantId, installationId: row.id }))
+      .filter(
+        (row) =>
+          !after ||
+          row.tenantId > after.tenantId ||
+          (row.tenantId === after.tenantId && row.installationId > after.installationId)
+      )
+      .sort(
+        (a, b) =>
+          a.tenantId.localeCompare(b.tenantId) || a.installationId.localeCompare(b.installationId)
+      )
+      .slice(0, limit);
+  }
   async pendingStandardTransitions(
     limit: number,
     after?: { tenantId: string; installationId: string }
@@ -88,7 +114,8 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
     const state = structuredClone(this.standard.get(tenantId) ?? emptyStandardState());
     state.packages = structuredClone(
       [...this.packages.values()].filter(
-        (row) => row.tenantId === tenantId && row.sourceNamespace === 'agent-plugins'
+        (row) =>
+          row.tenantId === tenantId && ['agent-plugins', 'bundle'].includes(row.sourceNamespace)
       )
     );
     state.installations = structuredClone(

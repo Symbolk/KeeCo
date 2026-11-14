@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-connector-tencent-meeting
+      name: '@keeco/plugins/builtin/connections/tencent-meeting'

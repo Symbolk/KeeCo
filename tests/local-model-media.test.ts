@@ -1,6 +1,6 @@
 import {
   approveLocalToolCall,
-  grantLocalApplicationPermissions
+  setLocalPluginAvailability
 } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -161,7 +161,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
       expect(r.statusCode, r.body).toBe(status);
       return r.json();
     };
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'sessions', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'sessions', [
       'sessions.create',
       'sessions.send',
       'sessions.read'
@@ -215,9 +215,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         })
       )
     });
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'files', [
-      'files.read'
-    ]);
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'files', ['files.read']);
     const ids: string[] = [];
     for (const op of ['session.model.media', 'session.model.embed']) {
       operation = op;

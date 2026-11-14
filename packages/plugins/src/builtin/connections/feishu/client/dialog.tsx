@@ -22,6 +22,7 @@ export function FeishuConnectionDialog({
   onClose,
   onConnected,
   onSelectCalendar,
+  renewAccount,
   returnAfterAuthorization = false,
   assertActive
 }: {
@@ -29,6 +30,7 @@ export function FeishuConnectionDialog({
   onClose: () => void;
   onConnected: () => Promise<void>;
   onSelectCalendar: (connectionId: string, calendarId: string) => Promise<void>;
+  renewAccount?: {id:string;label:string};
   returnAfterAuthorization?: boolean;
   assertActive: () => void;
 }) {
@@ -176,7 +178,7 @@ export function FeishuConnectionDialog({
 
   return (
     <Modal
-      title={`${label}日历`}
+      title={renewAccount ? '重新授权 · ' + renewAccount.label : `${label}日历`}
       open={open}
       overlaySize="compact"
       onCancel={close}
@@ -258,9 +260,9 @@ export function FeishuConnectionDialog({
                 <Button
                   type="primary"
                   disabled={busy || awaiting}
-                  onClick={() => startAuthorization()}
+                  onClick={() => startAuthorization(renewAccount?.id)}
                 >
-                  {status.phase === 'configured' ? '继续授权' : '授权' + label}
+                  {renewAccount ? '重新授权' : status.phase === 'configured' ? '继续授权' : '授权' + label}
                 </Button>
               )}
               {awaiting && (
@@ -294,7 +296,7 @@ export function FeishuConnectionDialog({
                 </div>
               )}
               {status.phase === 'failed' && <p role="status">授权未完成，请重试</p>}
-              {status.connections.map((connection) => (
+              {!renewAccount && status.connections.map((connection) => (
                 <div key={connection.id} className="feishu-connection-row">
                   <span>
                     {connection.label}
@@ -353,7 +355,7 @@ export function FeishuConnectionDialog({
                   </div>
                 </div>
               ))}
-              {!awaiting && !status.application?.managed && (
+              {!renewAccount && !awaiting && !status.application?.managed && (
                 <Button
                   type="text"
                   disabled={busy}

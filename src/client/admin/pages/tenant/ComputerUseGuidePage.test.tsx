@@ -6,10 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import ComputerUseGuidePage from './ComputerUseGuidePage';
 import type { ComputerUseStatus } from '../../../shared/api/interactions';
 
-const statusApi = vi.hoisted(() => ({ status: vi.fn(), capacity: vi.fn() }));
+const statusApi = vi.hoisted(() => ({ status: vi.fn(), setEnabled: vi.fn(), capacity: vi.fn() }));
 
 vi.mock('../../../shared/api/interactions', () => ({
-  computerUseApi: { status: (...args: unknown[]) => statusApi.status(...args) },
+  computerUseApi: {
+    setEnabled: statusApi.setEnabled,
+    status: (...args: unknown[]) => statusApi.status(...args)
+  },
   interactionOpsApi: { status: (...args: unknown[]) => statusApi.capacity(...args) }
 }));
 
@@ -60,6 +63,24 @@ describe('Computer Use authorization', () => {
     cleanup();
     statusApi.status.mockReset();
     statusApi.capacity.mockReset();
+  });
+
+  it('toggles one account-level switch using the displayed revision', async () => {
+    statusApi.status.mockResolvedValue({
+      ...grantedStatus,
+      setting: { enabled: false, revision: 2 }
+    });
+    statusApi.setEnabled.mockImplementation(async () => {
+      statusApi.status.mockResolvedValue({
+        ...grantedStatus,
+        setting: { enabled: true, revision: 3 }
+      });
+    });
+    mount();
+    const toggle = await screen.findByRole('switch', { name: '启用电脑操作' });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    expect(statusApi.setEnabled).toHaveBeenCalledWith(true, 2);
   });
 
   it('shows reported permissions, probe time and pinned driver details', async () => {

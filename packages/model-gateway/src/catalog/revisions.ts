@@ -13,6 +13,7 @@ import { CatalogError } from './types.js';
 const digestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 const pinSchema = z
   .object({
+    routing: z.object({ version: z.literal(1), protocol: z.string().min(1) }).optional(),
     modelId: z.string().min(1),
     catalogId: z.string().min(1),
     providerId: z.string().min(1),
@@ -69,6 +70,7 @@ function pinOf({ model, route, provider }: AuthorizedModelBinding): ModelPublica
   }
   const complianceTags = [...new Set(route.complianceTags)].sort();
   return pinSchema.parse({
+    routing: { version: 1, protocol: route.protocol },
     modelId: model.modelId,
     catalogId: model.id,
     providerId: provider.id,
@@ -178,11 +180,14 @@ export class ModelPublicationRevisionService {
       this.catalog,
       this.policy,
       actor,
-      revision.catalogId
+      revision.catalogId,
+      revision.routing?.protocol ?? revision.ingressProtocol,
+      true
     );
-    if (revisionOf(actor.tenantId, pinOf(live)).revisionDigest !== revision.revisionDigest) {
-      throw new CatalogError('model_revision_drift', 409, 'Model changed; capture a new revision');
-    }
+    // Published physical facts remain immutable evidence. Both old and new
+    // releases authorize the same catalog identity; the gateway owns live routes.
+    if (live.model.id !== revision.catalogId)
+      throw new CatalogError('model_revision_drift', 409, 'Model identity changed');
     return revision;
   }
 }

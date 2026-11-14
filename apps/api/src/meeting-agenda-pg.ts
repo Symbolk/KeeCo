@@ -88,7 +88,7 @@ export async function mountPgMeetingAgenda(options: {
         const rules = await Promise.all(
           required.map(async ({ key, capability }) => ({
             capability,
-            itemId: (await context.appStore.nativeSource.initializeKey(owner, key)).item.id
+            itemId: (await context.pluginResources.nativeSource.initializeKey(owner, key)).item.id
           }))
         );
         return pgTransaction(pool, (client) =>

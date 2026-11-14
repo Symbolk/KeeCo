@@ -1,5 +1,6 @@
 import { CatalogItem, CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { ProductTags, productTagLabel } from '@keeco/components/basic/ProductTags';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { PluginDisplayDocument } from './display';
 import type {
@@ -9,7 +10,8 @@ import type {
 } from './localizedProductProps';
 import './plugin-ui.css';
 import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
-import { isLingjiPlugin, pluginServiceProvider } from './pluginCapabilities';
+import { displayProductTags, lingjiEntries, lingjiHostProduct } from './pluginProductTags';
+import { LingjiPreview } from './LingjiPreview';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
 import { PluginProductDetail } from './PluginProductDetail';
 import { usePluginProductDisplay } from './productPresentation';
@@ -24,9 +26,7 @@ export function CommunityProductDetail({ viewport = 'desktop', ...props }: Produ
 }
 
 const sourceLabels = {
-  get bundled() {
-    return interfaceCopy('官方');
-  },
+  bundled: '',
   get enterprise() {
     return interfaceCopy('企业');
   },
@@ -44,14 +44,21 @@ export function CommunityProductCard({
 }: ProductCardProps) {
   useInterfaceLanguage();
   const product = usePluginProductDisplay(document.product);
+  const tags = displayProductTags(document);
   const open = onOpen ?? (href ? () => window.location.assign(href) : () => undefined);
   return (
     <CatalogItem
       className={variant === 'compact' ? 'is-compact' : undefined}
       interactionRole="button"
-      ariaLabel={ariaLabel ?? `${product.name} ${sourceLabels[product.distributionSource]}`}
+      ariaLabel={
+        ariaLabel ??
+        [product.name, ...tags.map(productTagLabel), sourceLabels[product.distributionSource]]
+          .filter(Boolean)
+          .join(' ')
+      }
       item={{
         title: product.name,
+        titleTags: <ProductTags tags={tags} />,
         enterpriseProvided: product.distributionSource === 'enterprise',
         description: product.summary,
         icon: <PluginIdentityIcon product={product} />,
@@ -100,43 +107,38 @@ export function CommunityProductList({
       </div>
     );
   const visible = documents.filter((document) => document?.product?.packageKey);
-  if (!visible.length)
+  if (!visible.length && !groupByCapability)
     return (
       <div>
         <h3>{emptyTitle}</h3>
         <p>{emptyDetail}</p>
       </div>
     );
+  const renderCard = (document: PluginDisplayDocument) => (
+    <CommunityProductCard
+      key={`${document.product.sourceNamespace}:${document.product.packageKey}`}
+      document={document}
+      href={hrefFor?.(document)}
+      onOpen={onOpen ? () => onOpen(document) : undefined}
+    />
+  );
   const renderRows = (rows: PluginDisplayDocument[]) => (
     <div className="plugin-catalog-list" data-viewport={viewport} data-layout={layout}>
-      {rows.map((document) => (
-        <CommunityProductCard
-          key={`${document.product.sourceNamespace}:${document.product.packageKey}`}
-          document={document}
-          href={hrefFor?.(document)}
-          onOpen={onOpen ? () => onOpen(document) : undefined}
-        />
-      ))}
+      {rows.map(renderCard)}
     </div>
   );
+  const hostKey = ({ product }: PluginDisplayDocument) =>
+    product.sourceNamespace === 'bundled' ? product.packageKey : undefined;
+  const remaining = visible.filter((item) => !lingjiHostProduct(hostKey(item)));
   const groups = groupByCapability
     ? [
-        { label: interfaceCopy('灵玑专区'), rows: visible.filter(isLingjiPlugin) },
         {
-          label: interfaceCopy('应用服务'),
-          rows: visible.filter((item) => pluginServiceProvider(item))
-        },
-        {
-          label: interfaceCopy('工具与创作'),
-          rows: visible.filter(
-            (item) => item.product.sourceNamespace === 'bundled' && !pluginServiceProvider(item)
-          )
+          label: interfaceCopy('KeeCo 内置'),
+          rows: remaining.filter((item) => item.product.distributionSource === 'bundled')
         },
         {
           label: interfaceCopy('扩展插件'),
-          rows: visible.filter(
-            (item) => item.product.sourceNamespace !== 'bundled' && !isLingjiPlugin(item)
-          )
+          rows: remaining.filter((item) => item.product.distributionSource !== 'bundled')
         }
       ]
     : [];
@@ -144,6 +146,14 @@ export function CommunityProductList({
     <CatalogLayout layout={layout} surface="plain" density="gallery" iconTone="transparent">
       {groupByCapability ? (
         <div className="plugin-catalog-groups">
+          <section>
+            <h2>{interfaceCopy('灵玑专区')}</h2>
+            <div className="plugin-catalog-list" data-viewport={viewport} data-layout={layout}>
+              {lingjiEntries(visible, hostKey).map(({ entry, item }) =>
+                item ? renderCard(item) : <LingjiPreview key={entry.key} entry={entry} />
+              )}
+            </div>
+          </section>
           {groups
             .filter((group) => group.rows.length)
             .map((group) => (

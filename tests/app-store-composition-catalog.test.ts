@@ -109,7 +109,9 @@ for (const backend of ['sqlite', 'pg'] as const) {
       });
       await f.publish(composed('external', 'component'));
       const root = await f.publish(composed('external'));
-      const response = await app.inject('/api/v1/app-store/items?category=external-app&limit=1');
+      const response = await app.inject(
+        '/api/v1/plugin-resources/items?category=external-app&limit=1'
+      );
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject([
         {
@@ -119,7 +121,7 @@ for (const backend of ['sqlite', 'pg'] as const) {
         }
       ]);
       expect(response.json()).toHaveLength(1);
-      const detail = await app.inject(`/api/v1/app-store/items/${root.itemId}`);
+      const detail = await app.inject(`/api/v1/plugin-resources/items/${root.itemId}`);
       expect(detail.statusCode).toBe(200);
       expect(detail.json()).toMatchObject({
         version: { id: root.versionId },

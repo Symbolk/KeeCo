@@ -1,3 +1,4 @@
+import type { ModelUsageHistoryQuery } from '@keeco/contracts/model-usage';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { billingPeriod } from '@keeco/usage';
 import { allocateUsageCents } from './usage-breakdown.js';
@@ -236,6 +237,36 @@ export function registerUsageStatisticsRoutes(
         platform ? null : actor.tenantId
       );
     };
+  app.get<{ Querystring: ModelUsageHistoryQuery }>(
+    '/api/self/v1/usage/history',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          properties: {
+            provider: { type: 'string', maxLength: 1024 },
+            model: { type: 'string', maxLength: 1024 },
+            before: { type: 'string', format: 'date-time', maxLength: 40 },
+            beforeId: { type: 'string', minLength: 1, maxLength: 256 }
+          },
+          dependencies: { before: ['beforeId'], beforeId: ['before'] }
+        }
+      }
+    },
+    async (request, reply) => {
+      const actor = options.resolveActor(request);
+      if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
+      if (!(await options.authorize(actor, 'usage.view_self')))
+        return reply.code(403).send({ error: { code: 'forbidden' } });
+      reply.header('cache-control', 'private, no-store');
+      return options.store.snapshot(async (view) => {
+        const subject = await view.selfFilter(actor.tenantId, actor.id);
+        if (!subject)
+          return reply.code(403).send({ error: { code: 'account_authentication_required' } });
+        return view.history(actor.tenantId, subject, request.query);
+      }, actor.tenantId);
+    }
+  );
   app.get('/api/center/v1/usage/statistics', handler('platform'));
   app.get('/api/v1/usage/statistics', handler('tenant'));
   app.get('/api/self/v1/usage/statistics', handler('self'));

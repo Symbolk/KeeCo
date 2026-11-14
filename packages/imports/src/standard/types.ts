@@ -104,10 +104,6 @@ export function validPackagePath(path: string): boolean {
     path.split('/').every((part) => part !== '' && part !== '.' && part !== '..')
   );
 }
-export function isPlatformVersion(value: string | null): boolean {
-  return value !== null && /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(value);
-}
-
 export function hasControlCharacters(value: string): boolean {
   return [...value].some(
     (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127

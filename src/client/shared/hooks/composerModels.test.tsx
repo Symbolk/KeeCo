@@ -109,9 +109,15 @@ describe('personal providers in the collaboration model picker', () => {
     expect(discovery).not.toHaveBeenCalled();
   });
   it('discovers models for direct execution without loading standard assets or writing catalog entries', async () => {
-    const { catalog, discovery, wrapper } = setup();
+    const { listProviders, catalog, discovery, wrapper } = setup();
     // Discovery also works when the optional saved catalog cannot be loaded.
     catalog.mockRejectedValue(new Error('catalog unavailable'));
+    listProviders.mockResolvedValue({
+      data: [
+        { ...providers[0]!, baseUrl: 'https://open.bigmodel.cn/api/anthropic/v1' },
+        providers[1]!
+      ]
+    });
     discovery.mockResolvedValue({ data: [{ id: 'GLM-5' }, { id: 'vendor/unknown-model' }] });
     const create = vi.spyOn(selfMaasCatalogApi, 'create');
     const { result } = renderHook(
@@ -122,7 +128,7 @@ describe('personal providers in the collaboration model picker', () => {
     expect(discovery).not.toHaveBeenCalled();
     act(() => result.current.loadProviderModels('personal-a'));
     await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
-    expect(discovery).toHaveBeenCalledWith('personal-a');
+    expect(discovery).toHaveBeenCalledWith('personal-a', 'anthropic.messages');
     const discovered = result.current.data!.filter((model) => model.personalDirect);
     expect(discovered.map((model) => model.modelId)).toEqual([
       'personal/personal-a/GLM-5',

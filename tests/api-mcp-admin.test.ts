@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { managementCookie } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -24,6 +25,7 @@ import type { InvocationContext } from '@keeco/protocol-mcp';
 
 import { buildSupply } from './fixtures/mcp-installed/helpers.js';
 import { buildApp } from '../apps/api/src/app.js';
+import { pgPluginOwner } from '@keeco/identity';
 import {
   registerTrustedPluginExecutor,
   trustedPluginExecutors,
@@ -39,12 +41,16 @@ import {
  * mirrored PG directory subjects).
  */
 
+const defaultTenantId = newEntityId();
+const foreignTenantId = newEntityId();
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-const databaseConfigPath = resolve('.local/test-database.yaml');
+const databaseConfigPath = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfigPath) ? describe : describe.skip;
 
 let pgDatabase: DatabaseConfig | null = null;
@@ -88,7 +94,7 @@ async function pgDatabaseOnce(): Promise<DatabaseConfig> {
 
 type Built = Awaited<ReturnType<typeof buildApp>>;
 
-async function appWithPgIdentity(roles: string[] = ['tenant_admin'], tenantId = 'local') {
+async function appWithPgIdentity(roles: string[] = ['tenant_admin'], tenantId = defaultTenantId) {
   const database = await pgDatabaseOnce();
   const accountPool = createPool(database, () => {});
   cleanup.push(() => accountPool.end());
@@ -114,6 +120,7 @@ async function appWithPgIdentity(roles: string[] = ['tenant_admin'], tenantId = 
   const built = await buildApp(
     configSchema.parse({
       logging: { level: 'silent' },
+      runtime: { tenantId },
       database,
       artifacts: { directory: blobDir },
       secrets: { masterKey: generateMasterKey() }
@@ -155,15 +162,18 @@ async function seedInstalledMcpPackage(
   blobDir: string,
   subjectId: string,
   url: string,
-  tenantId = 'local'
+  tenantId = defaultTenantId
 ) {
   const pool = createPool({ ...database, maxConnections: 2 }, () => {});
   cleanup.push(() => pool.end());
   const artifacts = new ArtifactService(new PgArtifactMetaStore(pool), new FsBlobStore(blobDir));
-  const service = new StandardPluginService(new PgPluginPlatformStore(pool), {
-    artifacts,
-    authority: { authorize: () => Promise.resolve(true) }
-  });
+  const service = new StandardPluginService(
+    new PgPluginPlatformStore(pool, (tenantId) => pgPluginOwner(pool, tenantId)),
+    {
+      artifacts,
+      authority: { authorize: () => Promise.resolve(true) }
+    }
+  );
   const actor = { tenantId, subjectId, subjectKind: 'user' as const };
   // A unique package key per run: the content-addressed artifact is then
   // genuinely new, so its bytes are uploaded into THIS run's blob directory —
@@ -247,6 +257,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     const blobDir = sharedBlobDir;
     const config = configSchema.parse({
       logging: { level: 'silent' },
+      runtime: { tenantId: defaultTenantId },
       database,
       artifacts: { directory: blobDir },
       secrets: { masterKey: generateMasterKey() },
@@ -333,7 +344,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     expect(created.statusCode).toBe(201);
     const approval = created.json().data;
     expect(approval).toMatchObject({
-      tenantId: 'local',
+      tenantId: defaultTenantId,
       installationId: installation.id,
       componentId: 'mcp:remote',
       packageDigest: revision.digest,
@@ -345,7 +356,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     expect(JSON.stringify(approval)).not.toContain('sealedHeaders');
     expect(JSON.stringify(approval)).not.toContain('operator-secret');
     expect(approval.principal).toMatchObject({
-      tenantId: 'local',
+      tenantId: defaultTenantId,
       workspaceId: 'default',
       subjectId: userId,
       subjectKind: 'user'
@@ -404,15 +415,15 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     const database = await pgDatabaseOnce();
     // Two full apps over one schema — one per tenant — so every assertion
     // rides the REAL routes and stores, no test-side handles.
-    const localApp = await appWithPgIdentity(['tenant_admin'], 'local');
-    const foreignApp = await appWithPgIdentity(['tenant_admin'], 'other');
+    const localApp = await appWithPgIdentity(['tenant_admin'], defaultTenantId);
+    const foreignApp = await appWithPgIdentity(['tenant_admin'], foreignTenantId);
     const foreignUrl = 'https://foreign.example.com/server';
     const { revision, installation } = await seedInstalledMcpPackage(
       database,
       foreignApp.blobDir,
       foreignApp.userId,
       foreignUrl,
-      'other'
+      foreignTenantId
     );
     const approved = await post(foreignApp.server, '/api/v1/mcp/approvals', foreignApp.cookie, {
       ...APPROVE_BODY,
@@ -423,7 +434,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
       expectedRevision: null
     });
     expect(approved.statusCode).toBe(201);
-    expect(approved.json().data).toMatchObject({ tenantId: 'other', status: 'approved' });
+    expect(approved.json().data).toMatchObject({ tenantId: foreignTenantId, status: 'approved' });
 
     // The foreign tenant sees its own approval — the row demonstrably exists,
     // so the local emptiness below is SCOPING, not absence.
@@ -483,7 +494,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     if (!decisions) throw new Error('decision registry not assembled');
     const invocation = {
       principal: {
-        tenantId: 'local',
+        tenantId: defaultTenantId,
         workspaceId: 'default',
         subjectId: userId,
         subjectKind: 'user',
@@ -576,14 +587,21 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     });
     expect(after.json().data).toHaveLength(0);
     // The foreign-tenant entry was never listed nor settleable from here.
-    const [privateRow] = await decisions.list('local', 'default', 'other-user');
+    const [privateRow] = await decisions.list(defaultTenantId, 'default', 'other-user');
     expect(
-      await decisions.settle(privateRow!.requestId, 'local', 'default', 'accept', {}, userId)
+      await decisions.settle(
+        privateRow!.requestId,
+        defaultTenantId,
+        'default',
+        'accept',
+        {},
+        userId
+      )
     ).toBe(false);
     expect(
       await decisions.settle(
         privateRow!.requestId,
-        'local',
+        defaultTenantId,
         'default',
         'cancel',
         undefined,
@@ -593,7 +611,14 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     await expect(otherUser).resolves.toEqual({ nonce: 'other', action: 'cancel' });
     const [foreignRow] = await decisions.list('tenant-other', 'default', userId);
     expect(
-      await decisions.settle(foreignRow!.requestId, 'local', 'default', 'cancel', undefined, userId)
+      await decisions.settle(
+        foreignRow!.requestId,
+        defaultTenantId,
+        'default',
+        'cancel',
+        undefined,
+        userId
+      )
     ).toBe(false);
     expect(
       await decisions.settle(

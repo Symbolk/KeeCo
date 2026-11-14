@@ -1,5 +1,6 @@
-import type { AppInvocationCapabilityReference } from './app-instance.js';
+import type { AppInvocationCapabilityReference } from './retired-application.js';
 import type { NativeToolDispatchReference } from './native-tool-dispatch.js';
+import type { PluginComponentBinding } from './plugin-definition.js';
 import { z } from 'zod';
 import type { OwnerScopeRef, Principal } from './principal.js';
 
@@ -62,8 +63,10 @@ export interface AuthorizationRequest {
     readonly attemptId?: string;
     readonly generation?: number;
     readonly nativeTool?: NativeToolDispatchReference;
-    /** Canonical source resolved by the host from the sealed native tool, never arguments. */
+    /** Present in historical contexts. An archived Application pin cannot authorize a call. */
     readonly application?: AppInvocationCapabilityReference;
+    /** Exact installed plugin contribution resolved from the sealed execution binding. */
+    readonly pluginComponent?: PluginComponentBinding;
     readonly argumentsDigest?: string;
     /** Proposed sublicense conditions; the original agent evaluator resolves all rights. */
     readonly licenseIssuance?: {

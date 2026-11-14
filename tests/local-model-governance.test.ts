@@ -9,7 +9,11 @@ import { creatorDigest } from '@keeco/creator-runtime';
 import { SqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import { withModelInvocationOrigin, type InvocationContext } from '@keeco/agent-runtime';
 import { configSchema } from '@keeco/config';
-import { ProviderCredentialResolver, TenantScopeModelAccessPolicy } from '@keeco/model-gateway';
+import {
+  ProviderCredentialResolver,
+  TenantScopeModelAccessPolicy,
+  createModelProviderFetch
+} from '@keeco/model-gateway';
 import {
   modelOriginForActor,
   createGovernedAdHocModelCall,
@@ -129,6 +133,7 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
       native.generate({ transcript: [], tools: [], stream: false })
     ).rejects.toMatchObject({ code: 'quota_exceeded' });
     const auxiliary = createGovernedAdHocModelCall({
+      fetchImpl: createModelProviderFetch({ allowPrivate: true }),
       store,
       credentials,
       policy: new TenantScopeModelAccessPolicy(store, async (actor) => [actor]),
@@ -145,14 +150,15 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
       })
     ).rejects.toMatchObject({ code: 'quota_exceeded' });
     expect(requests).toBe(1);
-    expect(wrapped).toBe(1);
+    // Logical wrappers observe refusals too; only the actual send consumes provider usage.
+    expect(wrapped).toBe(3);
     expect(
       (
         await host.runtime.context.sqliteDatabase.query(
           'SELECT count(*) AS n FROM data_model_traces'
         )
       ).rows[0]?.n
-    ).toBe(1);
+    ).toBe(3);
     await post(`/api/v1/model-providers/update?scope=own&id=${p.data.id}`, { rpmLimit: null });
     await post(`/api/v1/models/update?scope=own&id=${m.data.id}`, {
       contextLength: 10000,
@@ -180,6 +186,7 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
     };
     const goalId = newEntityId();
     const scoped = createGovernedAdHocModelCall({
+      fetchImpl: createModelProviderFetch({ allowPrivate: true }),
       store,
       credentials,
       policy: new TenantScopeModelAccessPolicy(store, async (actor) => [actor]),
@@ -256,6 +263,7 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
     expect(recovered.modelOrigin).toEqual(origin);
     const freshCatalog = host.runtime.context.personalLocalModelCatalog.catalog;
     const resumed = createGovernedAdHocModelCall({
+      fetchImpl: createModelProviderFetch({ allowPrivate: true }),
       store: freshCatalog,
       policy: new TenantScopeModelAccessPolicy(freshCatalog, async (actor) => [actor]),
       credentials: new ProviderCredentialResolver(await host.secrets!.box()),

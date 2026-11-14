@@ -30,6 +30,7 @@ export { decimalToPicos, formatPicos, picosToMicros } from './money.js';
 export {
   computeCostMicros,
   computeCostPicos,
+  computeUnitCostPicos,
   resolvePricingAt,
   formatMicros,
   parsePriceToNanos

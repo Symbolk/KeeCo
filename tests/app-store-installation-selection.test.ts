@@ -129,7 +129,11 @@ it('sqlite: a sealed revision remains consumable after update and withdrawal, wi
         current,
         scope,
         async () =>
-          (await f.sqlite!.query('SELECT id FROM store_versions WHERE id=?', [f.version.id])).rows,
+          (
+            await f.sqlite!.query('SELECT id FROM plugin_resource_versions WHERE id=?', [
+              f.version.id
+            ])
+          ).rows,
         pinned
       );
     await expect(consume()).resolves.toEqual([{ id: f.version.id }]);
@@ -173,11 +177,11 @@ it.each(['installation', 'version'] as const)(
               { sql: "INSERT INTO test_bound_consumer_receipts VALUES ('rejected')" },
               changed === 'installation'
                 ? {
-                    sql: "UPDATE store_installations SET record_json=json_set(record_json,'$.admissionOpen',0) WHERE id=?",
+                    sql: "UPDATE plugin_resource_installations SET record_json=json_set(record_json,'$.admissionOpen',0) WHERE id=?",
                     params: [current.id]
                   }
                 : {
-                    sql: "UPDATE store_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id=?",
+                    sql: "UPDATE plugin_resource_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id=?",
                     params: [f.version.id]
                   }
             ]),
@@ -340,11 +344,18 @@ for (const engine of ['sqlite', 'pg'] as const) {
       if (f.sqlite) {
         const current = (await f.store.get(f.owner, installed.installation.id))!;
         await f.store.withUseCommitGuard!(current, await testScope(f.store, f.owner), async () => {
-          expect((await f.sqlite!.query('SELECT id FROM store_installations')).rows).toHaveLength(
-            1
-          );
+          expect(
+            (await f.sqlite!.query('SELECT id FROM plugin_resource_installations')).rows
+          ).toHaveLength(1);
         });
       }
+      expect(await f.catalog.installedResource(f.owner, installed.installation.id)).toMatchObject({
+        item: { id: f.item.id, kind: 'skill' },
+        version: { id: f.version.id }
+      });
+      expect(await f.catalog.installedResource(f.publisher, installed.installation.id)).toBeNull();
+      expect(await f.store.list(f.owner, 'skill')).toHaveLength(1);
+      expect(await f.store.list(f.owner, 'agent')).toEqual([]);
       const retainedUpdate = await f.plan(installed.installation.id);
       expect(retainedUpdate.installationId).toBe(installed.installation.id);
       await f.store.commit(f.owner, retainedUpdate.id, 'retained-update');
@@ -361,6 +372,26 @@ for (const engine of ['sqlite', 'pg'] as const) {
       await f.finish();
       const query = async (sql: string) =>
         f.sqlite ? (await f.sqlite.query(sql)).rows : (await f.pg!.query(sql)).rows;
+      // Recreate the pre-cutover names around a real prepared installation.
+      const names = (
+        await query(
+          f.sqlite
+            ? "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'plugin_resource_%'"
+            : "SELECT tablename AS name FROM pg_tables WHERE schemaname=current_schema() AND tablename LIKE 'plugin_resource_%'"
+        )
+      ).map((row) => String(row.name));
+      for (const name of names) {
+        if (!/^plugin_resource_[a-z_]+$/.test(name)) throw new Error('unexpected fixture table');
+        const previous =
+          name === 'plugin_resource_data_records'
+            ? 'external_app_data_records'
+            : ['plugin_resource_calendar_sources', 'plugin_resource_external_containers'].includes(
+                  name
+                )
+              ? name.replace('plugin_resource_', 'app_store_')
+              : name.replace('plugin_resource_', 'store_');
+        await query(`ALTER TABLE ${name} RENAME TO ${previous}`);
+      }
       // Reconstitute the original unique table constraint before exercising the forward migration.
       if (f.sqlite) {
         const create = oldSchema.find(({ sql }) =>
@@ -415,14 +446,32 @@ for (const engine of ['sqlite', 'pg'] as const) {
         await f.pg!.query(
           await readFile('migrations/0380_app_store_installation_instances.sql', 'utf8')
         );
-      expect(await Promise.all(tables.map((table) => query(`SELECT * FROM ${table}`)))).toEqual(
-        before
-      );
+      if (f.sqlite) {
+        // Model the ledger on the old binary, then reopen through the real upgrade.
+        await f.sqlite.transaction([
+          { sql: "DELETE FROM keeco_schema_versions WHERE domain='plugin-resources'" },
+          { sql: "DELETE FROM keeco_domain_migrations WHERE domain='plugin-resources'" }
+        ]);
+        const db = f.sqlite;
+        await SqliteAppStoreCatalog.open({
+          query: db.query.bind(db),
+          transaction: db.transaction.bind(db),
+          migrate: db.migrate.bind(db),
+          coordinate: db.coordinate.bind(db)
+        });
+      } else await f.pg!.query(await readFile('migrations/0410_plugin_resources.sql', 'utf8'));
+      expect(
+        await Promise.all(
+          tables.map((table) =>
+            query(`SELECT * FROM ${table.replace(/^store_/, 'plugin_resource_')}`)
+          )
+        )
+      ).toEqual(before);
       if (f.sqlite) expect(await query('PRAGMA foreign_key_check')).toEqual([]);
       await expect(
-        query('UPDATE store_install_plans SET record_json=record_json')
+        query('UPDATE plugin_resource_install_plans SET record_json=record_json')
       ).rejects.toThrow();
-      await expect(query('DELETE FROM store_install_revisions')).rejects.toThrow();
+      await expect(query('DELETE FROM plugin_resource_install_revisions')).rejects.toThrow();
       expect(await f.store.commit(f.owner, accepted.operation.planId!, 'before-upgrade')).toEqual(
         accepted
       );

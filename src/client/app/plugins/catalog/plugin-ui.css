@@ -3,6 +3,21 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
+.lingji-preview {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  font-size: var(--keeco-font-body);
+}
+.lingji-preview strong {
+  margin-inline-end: var(--keeco-space-1);
+  font-weight: var(--keeco-weight-medium);
+}
+.lingji-preview p {
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
 .plugin-catalog-list[data-layout='grid'] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--keeco-space-3);

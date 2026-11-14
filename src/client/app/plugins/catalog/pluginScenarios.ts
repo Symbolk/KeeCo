@@ -2,9 +2,15 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { PluginDisplayDocument } from './display';
 
 /** Authored examples for mounted first-party capabilities. They are drafts, not execution grants. */
-export function pluginScenarios(product: PluginDisplayDocument['product']): string[] {
+export function pluginScenarios(
+  product: Pick<PluginDisplayDocument['product'], 'sourceNamespace' | 'packageKey'>
+): string[] {
   if (product.sourceNamespace !== 'bundled') return [];
   const examples: Record<string, string[]> = {
+    'system-calendar': ['查看我明天的日程，列出时间和地点。'],
+    'personal-todos': ['列出我尚未完成的待办，按到期时间排序。'],
+    'personal-files': ['查找我最近使用的文件。'],
+    'data-chat': ['查看我有权使用的数据源，帮我了解有哪些数据。'],
     whiteboard: [
       '把我分享的白板内容整理成一张流程图，保留原有文字。',
       '检查我选中的白板图形和连接关系，帮我理清步骤。',
@@ -20,7 +26,7 @@ export function pluginScenarios(product: PluginDisplayDocument['product']): stri
       '查看这个 Gitee 合并请求，归纳主要改动。',
       '读取这个 Gitee 仓库的分支，帮我确认要使用的版本。'
     ],
-    'connector-feishu': [
+    feishu: [
       '查看我已授权的飞书日历，列出今天的日程。',
       '整理这周飞书日历里的会议，按日期列出时间和主题。',
       '查看下一场飞书日历会议的时间和地点。'

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "compiler": {
+    "repository": "https://github.com/SuZipei/mcp-compiler",
+    "branch": "main",
+    "commit": "db0c293f214592c4125111b3088311885c97fd6f",
+    "entry": "fcompiler.cli"
+  }
+}

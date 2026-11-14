@@ -1400,7 +1400,7 @@ export interface ToolOutputDefinition {
 export interface CapabilityProvider {
   readonly id: string;
   readonly name: string;
-  readonly kind: 'builtin' | 'plugin' | 'application';
+  readonly kind: 'builtin' | 'plugin';
 }
 
 /** A registered tool: its schema plus the execution function. */
@@ -2153,7 +2153,12 @@ export class ToolRuntime extends Service {
    * @param definition - tool schema, execution, and optional finalization/presentation callbacks.
    * @returns the exact disposer that unregisters the tool.
    */
-  register(definition: ToolDefinition): () => void {
+  register(definition: ToolDefinition, options?: Readonly<Record<string, never>>): () => void {
+    if (
+      options !== undefined &&
+      (options === null || typeof options !== 'object' || Object.keys(options).length)
+    )
+      throw new TypeError('Conditional tool registration requires an explicit host adapter');
     const name = definition.name;
     // Native/MCP inputs retain their full JSON Schema (including Zod bounds,
     // references and unions). The limited output/defineTool DSL is not their

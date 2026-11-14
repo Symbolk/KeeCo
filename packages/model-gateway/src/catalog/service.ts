@@ -1,3 +1,5 @@
+import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
+import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import { applyProviderPatch, applyModelPatch, applyRoutePatch } from './record-patches.js';
 import type { ModelSourceChange } from './source-types.js';
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
@@ -5,6 +7,7 @@ import { resolveDefaultModelIdentifier } from '../default-model.js';
 // Deep import into the PURE protocol registry (not the adapter barrel): the
 // barrel pulls the provider factories and node:timers, which would break the
 // Node-free mobile closure that loads this service.
+import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { lookupProtocol } from '@keeco/model-adapters/providers/catalog';
 import { newEntityId } from '@keeco/ids';
 import type { ProviderProbePort, DiscoveredModel } from './types.js';
@@ -122,6 +125,8 @@ export interface ProviderView {
 }
 
 export interface ModelView extends AssetLocalization {
+  readonly catalogProviderId?: string;
+  readonly providerName?: string;
   readonly modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;
   readonly modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   readonly tenantId: string;
@@ -208,22 +213,29 @@ export class ModelCatalogService {
   // ---- providers ----
 
   async createProvider(actor: CatalogActor, input: ProviderInput): Promise<ProviderView> {
-    if (input.providerKey.length === 0 || input.baseUrl.length === 0)
+    if (input.providerKey.length === 0 || !isProviderEndpoint(input.baseUrl))
       throw new CatalogError(
         'modelhub_invalid_request',
         400,
-        'providerKey and baseUrl are required'
+        'A provider key and an HTTP(S) or WSS endpoint without credentials, query or fragment are required'
       );
     const ownerUserId = scopeOwner(actor, requiredScope(actor));
+    const id = newEntityId();
     const record: ProviderRecord = {
       createdAt: new Date(),
       updatedAt: new Date(),
-      id: newEntityId(),
+      id,
       tenantId: actor.tenantId,
       providerKey: input.providerKey,
       name: input.name,
       baseUrl: input.baseUrl,
-      credentialRef: input.apiKey ? this.credentials.seal(input.apiKey) : '',
+      credentialRef: input.apiKey
+        ? this.credentials.seal(input.apiKey, {
+            id,
+            tenantId: actor.tenantId,
+            baseUrl: input.baseUrl
+          })
+        : '',
       rpmLimit: input.rpmLimit ?? null,
       tpmLimit: input.tpmLimit ?? null,
       spendLimitMicros: input.spendLimitMicros ?? null,
@@ -270,7 +282,32 @@ export class ModelCatalogService {
     id: string,
     input: ProviderUpdateInput
   ): Promise<ProviderView> {
+    const prior = await this.mustSeeProvider(actor, id);
+    const baseUrl = input.baseUrl ?? prior.baseUrl;
+    if (input.baseUrl !== undefined && !isProviderEndpoint(baseUrl)) {
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        400,
+        'Enter an endpoint without embedded credentials, query or fragment'
+      );
+    }
+    if (
+      prior.credentialRef &&
+      baseUrl !== prior.baseUrl &&
+      (!isProviderEndpoint(prior.baseUrl) ||
+        new URL(prior.baseUrl).origin !== new URL(baseUrl).origin) &&
+      !input.apiKey?.trim()
+    ) {
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        400,
+        'Changing the connection origin requires a new API Key'
+      );
+    }
     const patch = {
+      ...(input.apiKey?.trim() || input.baseUrl !== undefined
+        ? { expectedConnection: { credentialRef: prior.credentialRef, baseUrl: prior.baseUrl } }
+        : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
       ...(input.rpmLimit !== undefined ? { rpmLimit: input.rpmLimit } : {}),
@@ -278,12 +315,19 @@ export class ModelCatalogService {
       ...(input.spendLimitMicros !== undefined ? { spendLimitMicros: input.spendLimitMicros } : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
       // apiKey is write-only: present → re-seal; absent → leave the stored one.
-      ...(input.apiKey !== undefined && input.apiKey !== null
-        ? { credentialRef: this.credentials.seal(input.apiKey) }
+      ...(input.apiKey?.trim()
+        ? {
+            credentialRef: this.credentials.seal(input.apiKey, {
+              id,
+              tenantId: actor.tenantId,
+              baseUrl
+            })
+          }
         : {})
     };
-    const prior = actor.sourceAuthor ? await this.mustSeeProvider(actor, id) : null;
-    const next = prior ? { ...applyProviderPatch(prior, patch), updatedAt: new Date() } : null;
+    const next = actor.sourceAuthor
+      ? { ...applyProviderPatch(prior, patch), updatedAt: new Date() }
+      : null;
     const updated =
       next && (await this.authored(actor, [{ kind: 'provider', before: prior, after: next }]))
         ? next
@@ -319,7 +363,7 @@ export class ModelCatalogService {
   async discoverModels(
     actor: CatalogActor,
     providerId: string,
-    protocol?: 'openai.chat' | 'anthropic.messages'
+    protocol?: LanguageProtocol
   ): Promise<DiscoveredModel[]> {
     const provider = await this.mustSeeProvider(actor, providerId);
     return this.probe.discoverModels(provider, protocol);
@@ -441,7 +485,18 @@ export class ModelCatalogService {
       ...(options.status !== undefined ? { status: options.status } : {}),
       ...(options.page !== undefined ? { page: options.page } : {})
     });
-    return rows.map((row) => this.modelView(row));
+    return Promise.all(
+      rows.map(async (row) => ({
+        ...this.modelView(row),
+        nativeProtocols: [
+          ...new Set(
+            (await this.store.listRoutes(row.tenantId, row.id))
+              .filter((route) => route.status === 'enabled')
+              .map((route) => route.protocol)
+          )
+        ]
+      }))
+    );
   }
 
   async getModel(actor: CatalogActor, id: string): Promise<ModelView> {
@@ -586,6 +641,7 @@ export class ModelCatalogService {
       return this.policy.canUse(principal, row);
     };
     const visible: ModelView[] = [];
+    const providerViews = new Map<string, { providerName?: string; catalogProviderId?: string }>();
     for (const row of rows) {
       if (await keep(row)) {
         const routes = await this.store.listRoutes(row.tenantId, row.id);
@@ -597,8 +653,18 @@ export class ModelCatalogService {
           )
         ];
         const enterpriseProvided = (await this.policy.isEnterpriseResource?.(row)) === true;
+        const providerKey = JSON.stringify([row.tenantId, row.providerId]);
+        if (!providerViews.has(providerKey)) {
+          const provider = await this.store.getProvider(row.tenantId, row.providerId);
+          const preset = matchSetupProvider(provider?.baseUrl);
+          providerViews.set(providerKey, {
+            ...(provider ? { providerName: provider.name } : {}),
+            ...(preset ? { catalogProviderId: preset.id } : {})
+          });
+        }
         visible.push({
           ...this.modelView(row),
+          ...providerViews.get(providerKey),
           enterpriseProvided,
           modelAccessSource: enterpriseProvided
             ? 'enterprise'

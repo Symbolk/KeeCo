@@ -1,0 +1,239 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { expect, it } from 'vitest';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import {
+  BundleHostOwner,
+  InMemoryPluginPlatformStore,
+  StandardPluginService
+} from '@keeco/plugin-platform';
+import { PackageStore } from '@keeco/harness';
+import { HarnessBootstrap } from '@keeco/execution-plane';
+import { toBundlePackageSupply } from '@keeco/imports';
+import { fixtureResolver } from './fixtures/dsh-run-path/helpers.js';
+
+it.each([false, true])(
+  'disposes the approved Bundle scope without releasing another owner’s replacement (replacement=%s)',
+  async (replace) => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-bundle-owner-'));
+    const host = new HarnessBootstrap({ role: 'api', ownerId: 'isolated-test-host' });
+    host.useInstallationServices(async () => {
+      throw new Error('A different owner must not supply services');
+    });
+    let mountedServices = 0;
+    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+    const actor = { tenantId: 'owner', subjectId: 'operator', subjectKind: 'user' as const };
+    const owner: BundleHostOwner = new BundleHostOwner({
+      host,
+      store: new PackageStore(join(root, 'packages')),
+      runtimeRoot: join(root, 'runtime'),
+      service: () => service,
+      hostPeers: ['cordis', 'harness'].map((name) => ({
+        name: '@keeco/' + name,
+        version: '0.1.0',
+        directory: resolve('packages', name)
+      })),
+      services: () => [
+        {
+          name: 'bundle-owned-services',
+          apply(ctx) {
+            ctx.effect(() => {
+              mountedServices++;
+              return () => {
+                mountedServices--;
+              };
+            });
+          }
+        }
+      ],
+      read: async (context, id) => {
+        const { stream } = await artifacts.open(context.actor.tenantId, id);
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+        return Buffer.concat(chunks);
+      }
+    });
+    const service: StandardPluginService = new StandardPluginService(
+      new InMemoryPluginPlatformStore(),
+      { artifacts, authority: { authorize: async () => true }, owners: { 'bundle-host': owner } }
+    );
+    try {
+      const supply = toBundlePackageSupply([
+        {
+          path: 'package.json',
+          content: Buffer.from(
+            JSON.stringify({
+              name: '@test/owned-bundle',
+              version: '1.0.0',
+              type: 'module',
+              exports: './index.js',
+              peerDependencies: { '@keeco/harness': '0.1.0' },
+              keeco: { runtime: { schemaVersion: 1, bundle: { patch: 'cordis.patch.yml' } } }
+            })
+          )
+        },
+        {
+          path: 'cordis.patch.yml',
+          content: Buffer.from('- insert:\n    - id: example\n      name: "@test/owned-bundle"\n')
+        },
+        {
+          path: 'index.js',
+          content: Buffer.from(`import { defineTool } from '@keeco/harness/runtime/tools';
+        export const inject=['tools']; export function apply(ctx) {ctx.tools.register(defineTool({
+          name:'bundle_double',description:'Double',parameters:{value:{type:'number'}},
+          output:{schema:{type:'number'},render:(_,value)=>[{type:'text',text:String(value)}]},execute:async({value})=>value*2
+        }));}`)
+        }
+      ]);
+      const revision = await service.importPackage(actor, supply, 'source');
+      const installed = await service.install(actor, {
+        packageId: revision.packageId,
+        idempotencyKey: 'install'
+      });
+      await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
+      const active = await service.enable(actor, installed.id, installed.controlVersion);
+      expect(active.observedState).toBe('active');
+      expect(owner.isReady(active.id)).toBe(true);
+      expect(mountedServices).toBe(1);
+      const unrelatedOwner = new BundleHostOwner({
+        host,
+        store: new PackageStore(join(root, 'unrelated-packages')),
+        runtimeRoot: join(root, 'unrelated-runtime'),
+        service: () => service,
+        hostPeers: [],
+        read: async () => {
+          throw new Error('Unrelated owner must not read these assets');
+        }
+      });
+      expect(unrelatedOwner.isReady(active.id)).toBe(false);
+      await unrelatedOwner.close();
+      expect(owner.isReady(active.id)).toBe(true);
+      const generation = host.installationGeneration(active.id)!;
+      expect(generation.internalContext().tools.get('bundle_double')).toBeDefined();
+      expect(host.activeGeneration).toBeUndefined();
+      const replacement = replace
+        ? await host.mountCandidate({
+            role: 'api',
+            ownerId: host.ownerId,
+            installationId: active.id,
+            publicationId: 'replacement-publication',
+            candidateId: 'replacement',
+            entries: [],
+            moduleResolver: fixtureResolver(new Map()),
+            spec: { hostServices: [] }
+          })
+        : undefined;
+      if (replacement) {
+        host.switchInstallation(active.id, 'replacement', {
+          publicationId: replacement.publicationId
+        });
+        expect(owner.isReady(active.id)).toBe(false);
+      }
+      await service.setCodeApproval(actor, revision.packageId, revision.digest, false);
+      expect(host.installationGeneration(active.id)).toBe(replacement);
+      if (replacement) expect(replacement.state).toBe('active');
+      expect(owner.isReady(active.id)).toBe(false);
+      expect((await service.inspect(actor, active.id)).installation.observedState).toBe(
+        'installed_disabled'
+      );
+      expect(generation.state).toBe('released');
+      expect(mountedServices).toBe(0);
+    } finally {
+      await owner.close();
+      await host.closeAndConfirm();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+it('restores an enabled Bundle from its immutable revision after host shutdown, and rechecks the original actor', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-bundle-restore-'));
+  const store = new InMemoryPluginPlatformStore();
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const actor = { tenantId: 'owner', subjectId: 'operator', subjectKind: 'user' as const };
+  let allowed = true;
+  const opened: { host: HarnessBootstrap; owner: BundleHostOwner }[] = [];
+  const open = (index: number) => {
+    const host = new HarnessBootstrap({ role: 'api', ownerId: 'exclusive-personal-host' });
+    const owner: BundleHostOwner = new BundleHostOwner({
+      host,
+      store: new PackageStore(join(root, String(index), 'content')),
+      runtimeRoot: join(root, String(index), 'runtime'),
+      hostPeers: [],
+      service: () => service,
+      read: async (context, id) => {
+        const { stream } = await artifacts.open(context.actor.tenantId, id);
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+        return Buffer.concat(chunks);
+      }
+    });
+    const service: StandardPluginService = new StandardPluginService(store, {
+      artifacts,
+      authority: { authorize: async () => allowed },
+      owners: { 'bundle-host': owner }
+    });
+    opened.push({ host, owner });
+    return { service, owner, host };
+  };
+  try {
+    const first = open(1);
+    const revision = await first.service.importPackage(
+      actor,
+      toBundlePackageSupply([
+        {
+          path: 'package.json',
+          content: Buffer.from(
+            JSON.stringify({
+              name: 'restart-fixture',
+              version: '1.0.0',
+              keeco: { runtime: { schemaVersion: 1, bundle: { patch: 'patch.json' } } }
+            })
+          )
+        },
+        { path: 'patch.json', content: Buffer.from('[]') }
+      ]),
+      'import'
+    );
+    const installed = await first.service.install(actor, {
+      packageId: revision.packageId,
+      idempotencyKey: 'install'
+    });
+    await first.service.setCodeApproval(actor, revision.packageId, revision.digest, true);
+    await first.service.enable(actor, installed.id, installed.controlVersion);
+    const oldGeneration = first.host.installationGeneration(installed.id)!.id;
+    await first.owner.close();
+    await first.host.closeAndConfirm();
+    const second = open(2);
+    expect(await second.service.restoreProcessResources(['bundle-host'])).toEqual({
+      restored: 1,
+      failed: 0
+    });
+    expect(second.owner.isReady(installed.id)).toBe(true);
+    const restored = await second.service.inspect(actor, installed.id);
+    expect(restored.control.acquisitions[0]!.resourceId).toBe(
+      second.host.installationGeneration(installed.id)!.id
+    );
+    expect(restored.control.acquisitions[0]!.resourceId).not.toBe(oldGeneration);
+    await second.owner.close();
+    await second.host.closeAndConfirm();
+    allowed = false;
+    const third = open(3);
+    expect(await third.service.restoreProcessResources(['bundle-host'])).toEqual({
+      restored: 0,
+      failed: 1
+    });
+    expect(third.owner.isReady(installed.id)).toBe(false);
+    allowed = true;
+    expect((await third.service.inspect(actor, installed.id)).installation.observedState).toBe(
+      'failed'
+    );
+  } finally {
+    for (const item of opened) {
+      await item.owner.close();
+      await item.host.closeAndConfirm();
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});

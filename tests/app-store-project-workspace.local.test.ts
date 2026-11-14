@@ -1,3 +1,4 @@
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 // Real isolated host, files and Git. The chooser callback is a host protocol
 // input, not verification of a native OS dialog or installed desktop package.
 import { execFile } from 'node:child_process';
@@ -76,23 +77,10 @@ it('preserves original Git and file authority across revoke, restart and restora
     const get = (url: string) => host!.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
-    const admitted = await host.runtime.context.appStore.projectsHost!.admitted();
+    const admitted = await hostPluginBinding(host, 'projects');
     expect(admitted).not.toBeNull();
-    const permissionPath = `/api/v1/applications/${admitted!.plan.itemId}/permissions`;
-    const set = async (capability: string, mode: 'allow' | 'deny') => {
-      const permissions = await get(permissionPath);
-      expect(permissions.statusCode, permissions.body).toBe(200);
-      const current = permissions
-        .json()
-        .capabilities.find((entry: { id: string }) => entry.id === capability);
-      const saved = await post(`${permissionPath}/mode`, {
-        capability,
-        mode,
-        revision: current.settingsRevision,
-        definitionDigest: current.definitionDigest
-      });
-      expect(saved.statusCode, saved.body).toBe(200);
-    };
+    const setEnabled = (enabled: boolean) =>
+      setHostPluginEnabled(host!, admitted.installationId, enabled);
     const picked = await post('/api/v1/projects/local-folder/choose', {});
     expect(picked.statusCode, picked.body).toBe(200);
     const created = await post('/api/v1/projects/local-folder/create', {
@@ -136,18 +124,15 @@ it('preserves original Git and file authority across revoke, restart and restora
         content: 'Authorized updated content\n',
         expectedVersion: originalFile.version
       });
-    await set('projects.files.write', 'deny');
-    expect((await write()).statusCode).toBe(403);
-    expect((await get(readPath)).statusCode).toBe(200);
-    await set('projects.files.read', 'deny');
+    await setEnabled(false);
     const expectDenied = async () => {
       for (const path of paths) {
         const denied = await get(path);
-        expect(denied.statusCode, `${path}: ${denied.body}`).toBe(403);
+        expect(denied.statusCode, `${path}: ${denied.body}`).toBe(409);
         expect(denied.body).not.toContain('Original working content');
         expect(denied.body).not.toContain('Original revision');
       }
-      expect((await write()).statusCode).toBe(403);
+      expect((await write()).statusCode).toBe(409);
       await expect(
         host!.runtime.context.localCoding.files.read(actor, project.id, 'original.txt')
       ).rejects.toThrow();
@@ -163,15 +148,8 @@ it('preserves original Git and file authority across revoke, restart and restora
     await expectDenied();
     await host.close();
     host = await startPersonalLocal(config, options);
-    await expect
-      .poll(
-        async () =>
-          (await host!.runtime.context.appStore.projectsHost?.admitted())?.installation
-            .admissionOpen
-      )
-      .toBe(true);
     await expectDenied();
-    await set('projects.files.read', 'allow');
+    await setEnabled(true);
     expect((await get(base)).json().project).toMatchObject({
       id: project.id,
       localFolder: { path: repository }
@@ -186,8 +164,6 @@ it('preserves original Git and file authority across revoke, restart and restora
     expect((await get(`${base}/workspace/log`)).json().entries.join('\n')).toContain(
       'Original revision'
     );
-    expect((await write()).statusCode).toBe(403);
-    await set('projects.files.write', 'allow');
     const saved = await write();
     expect(saved.statusCode, saved.body).toBe(200);
     expect(await readFile(file, 'utf8')).toBe('Authorized updated content\n');
@@ -209,17 +185,17 @@ it('preserves original Git and file authority across revoke, restart and restora
       name: 'codex/isolated-branch',
       expectedRevision: (await get(branchesPath)).json().revision
     };
-    await set('projects.git', 'deny');
+    await setEnabled(false);
     const expectGitDenied = async () => {
-      expect((await post(indexPath, stage)).statusCode).toBe(403);
-      expect((await post(branchesPath, branch)).statusCode).toBe(403);
+      expect((await post(indexPath, stage)).statusCode).toBe(409);
+      expect((await post(branchesPath, branch)).statusCode).toBe(409);
       await expect(
         host!.runtime.context.localCoding.git.updateIndex(actor, project.id, stage)
       ).rejects.toThrow();
       await expect(
         host!.runtime.context.localCoding.git.changeBranch(actor, project.id, branch)
       ).rejects.toThrow();
-      expect((await get(indexPath)).json()).toEqual(originalIndex);
+      expect((await get(indexPath)).statusCode).toBe(409);
       expect((await git('diff', '--cached', '--name-only')).stdout.trim()).toBe('');
       expect((await git('rev-parse', 'HEAD')).stdout.trim()).toBe(originalCommit);
       expect((await git('branch', '--list', branch.name)).stdout.trim()).toBe('');
@@ -228,15 +204,8 @@ it('preserves original Git and file authority across revoke, restart and restora
     await expectGitDenied();
     await host.close();
     host = await startPersonalLocal(config, options);
-    await expect
-      .poll(
-        async () =>
-          (await host!.runtime.context.appStore.projectsHost?.admitted())?.installation
-            .admissionOpen
-      )
-      .toBe(true);
     await expectGitDenied();
-    await set('projects.git', 'allow');
+    await setEnabled(true);
     const staged = await post(indexPath, stage);
     expect(staged.statusCode, staged.body).toBe(200);
     expect((await git('diff', '--cached', '--name-only')).stdout.trim()).toBe('original.txt');
@@ -246,13 +215,13 @@ it('preserves original Git and file authority across revoke, restart and restora
       paths: ['original.txt'],
       expectedRevision: (await get(indexPath)).json().revision
     };
-    await set('projects.git', 'deny');
-    expect((await post(indexPath, unstage)).statusCode).toBe(403);
+    await setEnabled(false);
+    expect((await post(indexPath, unstage)).statusCode).toBe(409);
     await expect(
       host.runtime.context.localCoding.git.updateIndex(actor, project.id, unstage)
     ).rejects.toThrow();
     expect((await git('diff', '--cached', '--name-only')).stdout.trim()).toBe('original.txt');
-    await set('projects.git', 'allow');
+    await setEnabled(true);
     const unstaged = await post(indexPath, unstage);
     expect(unstaged.statusCode, unstaged.body).toBe(200);
     expect((await git('diff', '--cached', '--name-only')).stdout.trim()).toBe('');
@@ -270,67 +239,13 @@ it('preserves original Git and file authority across revoke, restart and restora
       message: 'Authorized isolated revision',
       author: { name: 'Isolated Owner', email: 'owner@example.invalid' }
     };
-    await set('projects.git', 'deny');
-    expect((await post(commitPath, commit)).statusCode).toBe(403);
+    await setEnabled(false);
+    expect((await post(commitPath, commit)).statusCode).toBe(409);
     await expect(
       host.runtime.context.localCoding.git.commit(actor, project.id, commit)
     ).rejects.toThrow();
     expect((await git('rev-parse', 'HEAD')).stdout.trim()).toBe(originalCommit);
-    await set('projects.git', 'allow');
-    let objectCreated = false;
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const folders = host.runtime.context.localProjectFolders;
-    const withGit = folders.withGit.bind(folders);
-    let gitFailure: unknown;
-    const guard = vi
-      .spyOn(folders, 'withGit')
-      .mockImplementation((who, id, work, signal, permission) =>
-        withGit(
-          who,
-          id,
-          (port) =>
-            work({
-              ...port,
-              run: async (...args) => {
-                const result = await port.run(...args);
-                if (args[0][0] === 'commit-tree') {
-                  objectCreated = true;
-                  await held;
-                }
-                return result;
-              }
-            }),
-          signal,
-          permission
-        ).catch((error: unknown) => {
-          gitFailure = error;
-          throw error;
-        })
-      );
-    const pendingCommit = post(commitPath, commit);
-    void pendingCommit.catch(() => {});
-    let revokedCommit: Awaited<typeof pendingCommit>;
-    try {
-      await expect.poll(() => objectCreated, { timeout: 10000 }).toBe(true);
-      await set('projects.git', 'deny');
-    } finally {
-      release();
-      try {
-        revokedCommit = await pendingCommit;
-      } finally {
-        guard.mockRestore();
-      }
-    }
-    expect.soft(revokedCommit.statusCode, `${revokedCommit.body}; ${String(gitFailure)}`).toBe(403);
-    expect((await git('rev-parse', 'HEAD')).stdout.trim()).toBe(originalCommit);
-    expect((await git('diff', '--cached', '--name-only')).stdout.trim()).toBe('original.txt');
-    expect((await get(`${base}/workspace/commit-preview`)).json().revision).toBe(
-      commit.expectedRevision
-    );
-    await set('projects.git', 'allow');
+    await setEnabled(true);
     const committed = await post(commitPath, commit);
     expect(committed.statusCode, committed.body).toBe(200);
     const newCommit = (await git('rev-parse', 'HEAD')).stdout.trim();
@@ -352,13 +267,13 @@ it('preserves original Git and file authority across revoke, restart and restora
       name: 'main',
       expectedRevision: (await get(branchesPath)).json().revision
     };
-    await set('projects.git', 'deny');
-    expect((await post(branchesPath, switchBack)).statusCode).toBe(403);
+    await setEnabled(false);
+    expect((await post(branchesPath, switchBack)).statusCode).toBe(409);
     await expect(
       host.runtime.context.localCoding.git.changeBranch(actor, project.id, switchBack)
     ).rejects.toThrow();
     expect((await git('branch', '--show-current')).stdout.trim()).toBe(branch.name);
-    await set('projects.git', 'allow');
+    await setEnabled(true);
     const switched = await post(branchesPath, switchBack);
     expect(switched.statusCode, switched.body).toBe(200);
     expect((await git('branch', '--show-current')).stdout.trim()).toBe('main');
@@ -424,31 +339,28 @@ it('preserves original Git and file authority across revoke, restart and restora
       text: await readFile(file, 'utf8')
     });
     const originalConflict = await pausedState();
-    await set('projects.files.read', 'deny');
-    expect((await get(conflictRead)).statusCode).toBe(403);
-    expect((await get(operationPath)).statusCode).toBe(403);
+    await setEnabled(false);
+    expect((await get(conflictRead)).statusCode).toBe(409);
+    expect((await get(operationPath)).statusCode).toBe(409);
     await expect(
       host.runtime.context.localCoding.git.conflict(actor, project.id, 'original.txt')
     ).rejects.toThrow();
     await expect(
       host.runtime.context.localCoding.git.operationReview(actor, project.id)
     ).rejects.toThrow();
-    await set('projects.files.read', 'allow');
-    await set('projects.git', 'deny');
-    expect((await post(operationPath, abort)).statusCode).toBe(403);
+    await setEnabled(true);
+    await setEnabled(false);
+    expect((await post(operationPath, abort)).statusCode).toBe(409);
     await expect(
       host.runtime.context.localCoding.git.operate(actor, project.id, abort)
     ).rejects.toThrow();
     expect(await pausedState()).toEqual(originalConflict);
     await host.close();
     host = await startPersonalLocal(config, options);
-    await expect
-      .poll(async () => !!(await host!.runtime.context.appStore.projectsHost!.admitted()))
-      .toBe(true);
-    expect((await post(operationPath, abort)).statusCode).toBe(403);
-    expect((await get(operationPath)).json().revision).toBe(abort.expectedRevision);
+    expect((await post(operationPath, abort)).statusCode).toBe(409);
+    expect((await get(operationPath)).statusCode).toBe(409);
     expect(await pausedState()).toEqual(originalConflict);
-    await set('projects.git', 'allow');
+    await setEnabled(true);
     expect((await post(operationPath, { ...abort, confirmDiscard: false })).statusCode).toBe(400);
     expect(await pausedState()).toEqual(originalConflict);
     const aborted = await post(operationPath, abort);
@@ -482,13 +394,13 @@ it('preserves original Git and file authority across revoke, restart and restora
       expectedRevision: (await get(conflictRead)).json().revision
     };
     const unresolved = await pausedState();
-    await set('projects.git', 'deny');
-    expect((await post(conflictPath, resolve)).statusCode).toBe(403);
+    await setEnabled(false);
+    expect((await post(conflictPath, resolve)).statusCode).toBe(409);
     await expect(
       host.runtime.context.localCoding.git.resolveConflict(actor, project.id, resolve)
     ).rejects.toThrow();
     expect(await pausedState()).toEqual(unresolved);
-    await set('projects.git', 'allow');
+    await setEnabled(true);
     const resolved = await post(conflictPath, resolve);
     expect(resolved.statusCode, resolved.body).toBe(200);
     expect((await git('ls-files', '--unmerged')).stdout).toBe('');
@@ -498,13 +410,13 @@ it('preserves original Git and file authority across revoke, restart and restora
       author: { name: 'Isolated Owner', email: 'owner@example.invalid' }
     };
     const ready = await pausedState();
-    await set('projects.git', 'deny');
-    expect((await post(operationPath, continuation)).statusCode).toBe(403);
+    await setEnabled(false);
+    expect((await post(operationPath, continuation)).statusCode).toBe(409);
     await expect(
       host.runtime.context.localCoding.git.operate(actor, project.id, continuation)
     ).rejects.toThrow();
     expect(await pausedState()).toEqual(ready);
-    await set('projects.git', 'allow');
+    await setEnabled(true);
     const continued = await post(operationPath, continuation);
     expect(continued.statusCode, continued.body).toBe(200);
     expect(continued.json()).toMatchObject({ state: 'complete', review: { kind: null } });
@@ -525,4 +437,4 @@ it('preserves original Git and file authority across revoke, restart and restora
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, 180_000);

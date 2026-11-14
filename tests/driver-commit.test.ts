@@ -41,7 +41,10 @@ const principal = {
 
 for (const backend of ['memory', 'pg'] as const) {
   const suite =
-    backend === 'pg' && !existsSync('.local/test-database.yaml') ? describe.skip : describe;
+    backend === 'pg' &&
+    !existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+      ? describe.skip
+      : describe;
   suite(`${backend} atomic driver commits`, () => {
     let store: RunStore;
     let other: RunStore;
@@ -49,7 +52,9 @@ for (const backend of ['memory', 'pg'] as const) {
     beforeEach(async () => {
       if (backend === 'memory') store = other = new InMemoryRunStore();
       else {
-        const config = await loadConfig('.local/test-database.yaml');
+        const config = await loadConfig(
+          process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+        );
         if (!config.database) throw new Error('Integration database required');
         const schema = `driver_commit_${randomBytes(8).toString('hex')}`;
         const database = { ...config.database, schema };

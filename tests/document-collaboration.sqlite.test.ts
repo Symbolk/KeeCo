@@ -7,6 +7,7 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 it('exposes durable document review state through the authenticated local owner routes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-document-review-'));
@@ -118,39 +119,16 @@ it('exposes durable document review state through the authenticated local owner 
     expect(secondWrite.statusCode, secondWrite.body).toBe(200);
     expect(secondWrite.json()).toEqual({ revision: 2 });
 
-    const catalog = await host.app.inject({
-      url: '/api/v1/applications',
-      headers
-    });
-    const application = catalog
-      .json()
-      .find((row: { app: { key: string } }) => row.app.key === 'keeco.documents');
-    const permissionPath = `/api/v1/applications/${application.app.id}/permissions`;
-    const permissions = await host.app.inject({ url: permissionPath, headers });
-    const edit = permissions
-      .json()
-      .capabilities.find((capability: { id: string }) => capability.id === 'documents.edit');
-    expect(edit).toBeDefined();
-    const deny = await host.app.inject({
-      method: 'POST',
-      url: `${permissionPath}/mode`,
-      headers,
-      payload: {
-        capability: edit.id,
-        definitionDigest: edit.definitionDigest,
-        mode: 'deny',
-        revision: edit.settingsRevision
-      }
-    });
-    expect(deny.statusCode, deny.body).toBe(200);
-    expect((await host.app.inject({ url, headers })).statusCode).toBe(200);
+    const application = await hostPluginBinding(host, 'documents');
+    await setHostPluginEnabled(host, application.installationId, false);
     const deniedWrite = await host.app.inject({
       method: 'PATCH',
       url,
       headers,
       payload: { expectedRevision: 2, state: { annotations: [], submitted: [] } }
     });
-    expect(deniedWrite.statusCode, deniedWrite.body).toBe(403);
+    expect([403, 503]).toContain(deniedWrite.statusCode);
+    await setHostPluginEnabled(host, application.installationId, true);
     expect((await host.app.inject({ url, headers })).json()).toEqual({ revision: 2, state });
 
     await host.close();

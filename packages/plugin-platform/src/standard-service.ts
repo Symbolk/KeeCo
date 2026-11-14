@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import type { PluginOwner } from '@keeco/contracts';
+import { sha256Hex, sha256BytesHex } from '@keeco/contracts/sha256';
 import { newEntityId } from '@keeco/ids';
 import type { PluginInstallationRecord, PluginScopeKind } from './types.js';
 import type {
@@ -17,10 +18,15 @@ import type {
   StandardAcquisition,
   StandardControl
 } from './standard-types.js';
-import { StandardPluginError, StandardResourceDrainPending } from './standard-types.js';
+import type { StandardComponent } from './standard-types.js';
+import {
+  standardInstallationInScope,
+  StandardPluginError,
+  StandardResourceDrainPending
+} from './standard-types.js';
 
 const hash = (bytes: Uint8Array | string): string =>
-  `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+  `sha256:${typeof bytes === 'string' ? sha256Hex(bytes) : sha256BytesHex(bytes)}`;
 const fail = (code: StandardPluginError['code'], message: string): never => {
   throw new StandardPluginError(code, message);
 };
@@ -67,12 +73,7 @@ export interface StandardPluginServiceOptions {
   artifacts: StandardArtifactPort;
   authority: StandardAuthority;
   /** Explicit component owners; this service never evaluates package code or claims state-only activation. */
-  owners?: Partial<
-    Record<
-      'agent-skill' | 'mcp-server' | 'trusted-service' | 'session-command',
-      StandardResourceOwner
-    >
-  >;
+  owners?: Partial<Record<StandardComponent['kind'], StandardResourceOwner>>;
   now?: () => Date;
 }
 export class StandardPluginService {
@@ -106,6 +107,46 @@ export class StandardPluginService {
   ): Promise<void> {
     return this.authorize(actor, action, target);
   }
+  /** Trust is a digest-bound operator decision, independent of import/install/enable. */
+  async setCodeApproval(
+    actor: StandardActor,
+    packageId: string,
+    digest: string,
+    approved: boolean
+  ): Promise<void> {
+    await this.authorize(actor, 'trust', { packageId });
+    const affected = await this.store.transactStandard(actor.tenantId, (state) => {
+      const rev = revision(state, packageId);
+      if (rev.digest !== digest) fail('conflict', 'Package changed since code review');
+      this.audit(state, actor, approved ? 'code_approved' : 'code_revoked', undefined, {
+        packageId,
+        digest
+      });
+      return state.installations
+        .filter(
+          (row) =>
+            row.packageId === packageId &&
+            ['active', 'partially_active', 'activating'].includes(row.observedState)
+        )
+        .map((row) => ({ id: row.id, version: row.controlVersion }));
+    });
+    if (!approved) for (const row of affected) await this.disable(actor, row.id, row.version);
+  }
+  async codeApproved(
+    context: Pick<StandardResourceContext, 'actor' | 'packageId' | 'revisionDigest'>
+  ): Promise<boolean> {
+    return this.store.transactStandard(context.actor.tenantId, (state) => {
+      const decision = [...state.audits]
+        .reverse()
+        .find(
+          (row) =>
+            ['code_approved', 'code_revoked'].includes(row.action) &&
+            row.detail.packageId === context.packageId &&
+            row.detail.digest === context.revisionDigest
+        );
+      return decision?.action === 'code_approved';
+    });
+  }
   private audit(
     state: StandardState,
     actor: StandardActor,
@@ -125,7 +166,8 @@ export class StandardPluginService {
       detail: { ...(row ? { controlVersion: row.controlVersion } : {}), ...detail }
     });
   }
-  private async checkAssets(actor: StandardActor, assets: StandardAssetRecord[]): Promise<void> {
+  /** Revalidate exact persisted asset receipts, including optimized consumer projections. */
+  async checkAssets(actor: StandardActor, assets: StandardAssetRecord[]): Promise<void> {
     for (const asset of assets) {
       let found: Awaited<ReturnType<StandardArtifactPort['get']>>;
       try {
@@ -143,12 +185,19 @@ export class StandardPluginService {
         fail('asset_unavailable', 'Bound artifact tenant, readiness or bytes changed');
     }
   }
+  /** A private archive must go back to its authenticated owner’s catalog. */
+  async isCatalogOwner(actor: StandardActor, expected: PluginOwner): Promise<boolean> {
+    const owner = await this.store.ownerOf(actor.tenantId);
+    return owner.kind === expected.kind && owner.id === expected.id;
+  }
+
   /** Supply must be produced by the imports parser/reader adapter, never request-body descriptors. */
   async importPackage(
     actor: StandardActor,
     supplied: StandardPackageSupply,
     idempotencyKey: string,
-    expectedHeadDigest: string | null = null
+    expectedHeadDigest: string | null = null,
+    expectedOwner?: PluginOwner
   ): Promise<StandardRevision> {
     // Copy before the first await: a caller cannot mutate uploaded bytes/descriptors mid-import.
     const supply = structuredClone(supplied);
@@ -156,6 +205,9 @@ export class StandardPluginService {
     if (!idempotencyKey || idempotencyKey.length > 200)
       fail('invalid_package', 'Invalid idempotency key');
     await this.authorize(actor, 'import', { packageKey: supply.packageKey });
+    const owner = await this.store.ownerOf(actor.tenantId);
+    if (expectedOwner && (owner.kind !== expectedOwner.kind || owner.id !== expectedOwner.id))
+      fail('unauthorized', 'Personal catalog is required for this import');
     const job = await this.store.transactStandard(actor.tenantId, (state) => {
       const old = state.imports.find((value) => value.idempotencyKey === idempotencyKey);
       if (old) {
@@ -245,6 +297,7 @@ export class StandardPluginService {
             fail('conflict', 'Package head changed; review and supply its explicit digest');
           const packageId = newEntityId();
           result = {
+            owner,
             packageId,
             tenantId: actor.tenantId,
             packageKey: supply.packageKey,
@@ -259,13 +312,14 @@ export class StandardPluginService {
           };
           state.revisions.push(result);
           state.packages.push({
+            owner,
             id: packageId,
             tenantId: actor.tenantId,
-            sourceNamespace: 'agent-plugins',
+            sourceNamespace: supply.format,
             packageKey: supply.packageKey,
             version: `content:${supply.digest}`,
             digest: supply.digest,
-            kind: 'agent-plugins',
+            kind: supply.format,
             trust: 'untrusted',
             manifest: {
               originalVersion: supply.originalVersion,
@@ -312,7 +366,12 @@ export class StandardPluginService {
       !/^[A-Za-z]:/.test(path) &&
       path.split('/').length <= 16 &&
       path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
-    if (!supply.packageKey || supply.files.length > 512 || supply.directories.length > 512)
+    if (
+      !supply.packageKey ||
+      !['bundle', 'agent-plugins'].includes(supply.format) ||
+      supply.files.length > 4096 ||
+      supply.directories.length > 4096
+    )
       fail('invalid_package', 'Invalid package inventory');
     let total = 0;
     const paths = new Set<string>();
@@ -321,14 +380,17 @@ export class StandardPluginService {
       if (
         !pathOk(file.path) ||
         paths.has(file.path) ||
-        file.content.byteLength > 2 * 1024 * 1024 ||
+        file.content.byteLength > 8 * 1024 * 1024 ||
         hash(file.content) !== file.digest ||
         file.mediaType.length > 200
       )
         fail('invalid_package', 'Invalid package bytes');
       paths.add(file.path);
     }
-    if (total > 16 * 1024 * 1024 || !paths.has('plugin.json'))
+    if (
+      total > 64 * 1024 * 1024 ||
+      !paths.has(supply.format === 'bundle' ? 'package.json' : 'plugin.json')
+    )
       fail('invalid_package', 'Invalid package size or manifest');
     if (
       supply.directories.some((path) => !pathOk(path) || paths.has(path)) ||
@@ -349,9 +411,14 @@ export class StandardPluginService {
       if (
         !component.id ||
         ids.has(component.id) ||
-        !['agent-skill', 'mcp-server', 'trusted-service', 'session-command'].includes(
-          component.kind
-        ) ||
+        ![
+          'agent-skill',
+          'mcp-server',
+          'trusted-service',
+          'session-command',
+          'client-module',
+          'bundle-host'
+        ].includes(component.kind) ||
         component.assetPaths.some((path) => !paths.has(path))
       )
         fail('invalid_package', 'Invalid component mapping');
@@ -411,6 +478,7 @@ export class StandardPluginService {
       }
       const now = this.now().toISOString();
       const row: PluginInstallationRecord = {
+        owner: target.owner,
         id: newEntityId(),
         tenantId: actor.tenantId,
         packageId: target.packageId,
@@ -466,15 +534,60 @@ export class StandardPluginService {
       )
     );
   }
+  /** Return only packages the caller can update to a revision exposed by the catalog. */
+  async updatablePackages(actor: StandardActor, builtinDigests: ReadonlyMap<string, string>) {
+    await this.authorize(actor, 'read');
+    const candidates = await this.store.transactStandard(actor.tenantId, (state) => {
+      const heads = new Map<string, StandardRevision>();
+      for (const revision of state.revisions) {
+        const shipped = builtinDigests.get(revision.packageKey);
+        if (shipped && revision.digest !== shipped) continue;
+        if (revision.sequence > (heads.get(revision.packageKey)?.sequence ?? 0))
+          heads.set(revision.packageKey, revision);
+      }
+      const revisions = new Map(state.revisions.map((rev) => [rev.packageId, rev]));
+      return state.installations.flatMap((row) => {
+        const current = revisions.get(row.packageId);
+        const head = current && heads.get(current.packageKey);
+        if (
+          !current ||
+          !head ||
+          head.sequence <= current.sequence ||
+          row.observedState === 'tombstoned'
+        )
+          return [];
+        return [
+          {
+            packageKey: current.packageKey,
+            installationId: row.id,
+            scopeKind: row.scopeKind,
+            scopeId: row.scopeId,
+            targetPackageId: head.packageId
+          }
+        ];
+      });
+    });
+    const packages = new Set<string>();
+    for (const target of candidates) {
+      if (
+        !packages.has(target.packageKey) &&
+        (await this.options.authority.authorize(actor, 'read', target)) &&
+        (await this.options.authority.authorize(actor, 'upgrade', target))
+      )
+        packages.add(target.packageKey);
+    }
+    return [...packages].sort();
+  }
   async listInstallations(actor: StandardActor): Promise<
     {
       installation: PluginInstallationRecord;
       control: StandardControl;
       revision: StandardRevision;
+      codeApproved: boolean;
     }[]
   > {
     await this.authorize(actor, 'read');
-    return this.store.transactStandard(actor.tenantId, (state) =>
+    const rows = await this.store.transactStandard(actor.tenantId, (state) =>
       state.installations.map((row) => {
         const control =
           state.controls.find((value) => value.installationId === row.id) ??
@@ -482,18 +595,144 @@ export class StandardPluginService {
         return structuredClone({
           installation: row,
           control,
-          revision: revision(state, row.packageId)
+          revision: revision(state, row.packageId),
+          codeApproved:
+            state.audits.findLast(
+              (audit) =>
+                ['code_approved', 'code_revoked'].includes(audit.action) &&
+                audit.detail.packageId === row.packageId &&
+                audit.detail.digest === revision(state, row.packageId).digest
+            )?.action === 'code_approved'
         });
       })
     );
+    const visible = [];
+    for (const row of rows)
+      if (
+        await this.options.authority.authorize(actor, 'read', {
+          installationId: row.installation.id,
+          scopeKind: row.installation.scopeKind,
+          scopeId: row.installation.scopeId
+        })
+      )
+        visible.push(row);
+    return visible;
   }
-  private owner(
-    kind: 'agent-skill' | 'mcp-server' | 'trusted-service' | 'session-command'
-  ): StandardResourceOwner {
+  private owner(kind: StandardComponent['kind']): StandardResourceOwner {
     return (
       this.options.owners?.[kind] ??
       fail('owner_unavailable', `External ${kind} owner is not configured`)
     );
+  }
+  /** The exclusive personal host calls this before serving requests. It restores process resources
+   * with the initiating actor's current authority and the already approved immutable revision. */
+  async restoreProcessResources(kinds: readonly StandardComponent['kind'][]) {
+    const result = { restored: 0, failed: 0 };
+    let after: { tenantId: string; installationId: string } | undefined;
+    for (;;) {
+      const targets = await this.store.activeStandardInstallations(100, after);
+      if (!targets.length) return result;
+      for (const target of targets) {
+        after = target;
+        await this.store.withStandardTransitionLock(
+          target.tenantId,
+          target.installationId,
+          async () => {
+            const snapshot = await this.store.transactStandard(target.tenantId, (state) => {
+              const { row, control } = installation(state, target.installationId);
+              if (control.phase !== 'idle' || row.desiredState !== 'enabled') return null;
+              const audit =
+                state.audits.findLast(
+                  (entry) => entry.installationId === row.id && entry.action === 'enable_requested'
+                ) ?? fail('conflict', 'Enabled installation has no initiating actor');
+              return {
+                row,
+                control,
+                revision: revision(state, row.packageId),
+                actor: {
+                  tenantId: target.tenantId,
+                  subjectId: audit.actorId,
+                  subjectKind: audit.actorKind
+                }
+              };
+            });
+            if (!snapshot) return;
+            for (const acquisition of snapshot.control.acquisitions.filter(
+              (row) => !row.released
+            )) {
+              const ctx = this.context(
+                snapshot.actor,
+                target.installationId,
+                acquisition,
+                snapshot.revision
+              );
+              if (!kinds.includes(ctx.component.kind)) continue;
+              const owner = this.owner(ctx.component.kind);
+              let receipt: { resourceId: string; acquisitionKey: string } | undefined;
+              let failure: StandardAcquisition['failure'];
+              try {
+                await this.authorize(snapshot.actor, 'enable', {
+                  installationId: target.installationId,
+                  componentId: ctx.component.id
+                });
+                await this.checkAssets(snapshot.actor, ctx.assets);
+                receipt = await owner.acquire(ctx);
+                if (!receipt.resourceId || receipt.acquisitionKey !== acquisition.key)
+                  throw new Error('Invalid restoration receipt');
+                await this.authorize(snapshot.actor, 'enable', {
+                  installationId: target.installationId,
+                  componentId: ctx.component.id
+                });
+              } catch (cause) {
+                // A failed release keeps its receipt and blocks startup: no orphan can be reported as stopped.
+                await owner.release(ctx);
+                failure =
+                  cause instanceof StandardPluginError && cause.code === 'unauthorized'
+                    ? 'permission_denied'
+                    : 'host_unavailable';
+              }
+              await this.store.transactStandard(target.tenantId, (state) => {
+                const { row, control } = installation(state, target.installationId);
+                cas(row, snapshot.row.controlVersion);
+                const current = control.acquisitions.find(
+                  (entry) => entry.key === acquisition.key
+                )!;
+                if (failure) {
+                  current.released = true;
+                  current.failure = failure;
+                  result.failed++;
+                } else {
+                  current.resourceId = receipt!.resourceId;
+                  result.restored++;
+                }
+                const failures = control.acquisitions.filter((entry) => entry.failure).length;
+                row.observedState = failures
+                  ? failures === control.acquisitions.length
+                    ? 'failed'
+                    : 'partially_active'
+                  : 'active';
+                row.lastError = failures ? 'component_failed' : null;
+                this.audit(
+                  state,
+                  snapshot.actor,
+                  failure ? 'component_restore_failed' : 'component_restored',
+                  row,
+                  {
+                    componentId: current.componentId,
+                    ...(failure
+                      ? { reason: failure }
+                      : {
+                          resourceId: current.resourceId,
+                          packageDigest: snapshot.revision.digest
+                        })
+                  }
+                );
+              });
+            }
+          }
+        );
+      }
+    }
   }
   private context(
     actor: StandardActor,
@@ -518,13 +757,29 @@ export class StandardPluginService {
   async enable(
     actor: StandardActor,
     id: string,
-    expectedControlVersion: number
+    expectedControlVersion: number,
+    approvedDigest?: string
   ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, 'enable', { installationId: id });
     const snapshot = await this.inspect(actor, id);
     cas(snapshot.installation, expectedControlVersion);
-    await this.checkAssets(actor, snapshot.revision.assets);
-    for (const component of snapshot.revision.components) this.owner(component.kind);
+    if (approvedDigest !== undefined) {
+      if (snapshot.revision.digest !== approvedDigest)
+        fail('conflict', 'Package changed since enable was requested');
+      await this.authorize(actor, 'trust', { packageId: snapshot.installation.packageId });
+    }
+    await this.checkAssets(
+      actor,
+      snapshot.revision.assets.filter((asset) =>
+        ['plugin.json', 'package.json'].includes(asset.path)
+      )
+    );
+    // An unavailable owner affects its contributions, not other independent components.
+    if (
+      snapshot.revision.components.length &&
+      snapshot.revision.components.every((component) => !this.options.owners?.[component.kind])
+    )
+      this.owner(snapshot.revision.components[0]!.kind);
     await this.authorize(actor, 'enable', { installationId: id });
     const operationId = newEntityId();
     return this.store.withStandardTransitionLock(actor.tenantId, id, async () => {
@@ -534,13 +789,22 @@ export class StandardPluginService {
         if (row.observedState === 'tombstoned') fail('conflict', 'Installation revoked');
         if (
           control.phase !== 'idle' ||
-          row.observedState === 'active' ||
+          ['active', 'partially_active'].includes(row.observedState) ||
           control.acquisitions.some((value) => !value.released)
         )
           fail('operation_pending', 'Release existing resources before enabling');
+        if (approvedDigest !== undefined) {
+          const rev = revision(state, row.packageId);
+          if (rev.digest !== approvedDigest)
+            fail('conflict', 'Package changed since enable was requested');
+          this.audit(state, actor, 'code_approved', undefined, {
+            packageId: row.packageId,
+            digest: approvedDigest
+          });
+        }
         row.controlVersion++;
         row.desiredState = 'enabled';
-        row.observedState = 'installed_disabled';
+        row.observedState = 'activating';
         row.lastError = null;
         row.updatedAt = this.now().toISOString();
         control.phase = 'activating';
@@ -581,37 +845,84 @@ export class StandardPluginService {
             fail('cas_conflict', 'Activation superseded');
           return revision(state, acquisition.packageId);
         });
-        await this.checkAssets(actor, rev.assets);
         const ctx = this.context(actor, id, acquisition, rev);
-        const owner = this.owner(ctx.component.kind);
-        const receipt = await ownerOperation(owner, 'activation_failed', () => owner.acquire(ctx));
-        if (receipt.acquisitionKey !== acquisition.key || !receipt.resourceId)
-          fail('activation_failed', 'Invalid owner receipt');
+        const owner = this.options.owners?.[ctx.component.kind];
+        let receipt: { resourceId: string; acquisitionKey: string } | undefined;
+        let failure: StandardAcquisition['failure'];
+        try {
+          await this.checkAssets(actor, ctx.assets);
+          if (!owner) fail('owner_unavailable', 'Component owner is not configured');
+          receipt = await ownerOperation(owner!, 'activation_failed', () => owner!.acquire(ctx));
+          await this.checkAssets(actor, ctx.assets);
+          if (receipt.acquisitionKey !== acquisition.key || !receipt.resourceId)
+            fail('activation_failed', 'Invalid owner receipt');
+        } catch (error) {
+          // CAS and authority failures affect the operation as a whole. Resource
+          // failures can be isolated only after fencing a possibly late acquire.
+          if (
+            error instanceof StandardPluginError &&
+            ['cas_conflict', 'unauthorized'].includes(error.code)
+          )
+            throw error;
+          if (owner) await ownerOperation(owner, 'release_failed', () => owner.release(ctx));
+          failure =
+            error instanceof StandardPluginError
+              ? (error.reason ??
+                (error.code === 'owner_unavailable' ? 'host_unavailable' : 'component_failed'))
+              : 'component_failed';
+        }
         await this.store.transactStandard(actor.tenantId, (state) => {
-          const { control } = installation(state, id);
+          const { row, control } = installation(state, id);
           if (control.operationId !== operationId || control.phase !== 'activating')
             fail(
               'cas_conflict',
               'Activation superseded; releasing operation owns the durable acquisition key'
             );
-          control.acquisitions.find((row) => row.key === acquisition.key)!.resourceId =
-            receipt.resourceId;
+          const current = control.acquisitions.find((row) => row.key === acquisition.key)!;
+          if (failure) {
+            current.failure = failure;
+            current.released = true;
+            this.audit(state, actor, 'component_failed', row, {
+              componentId: current.componentId,
+              reason: failure
+            });
+          } else {
+            current.resourceId = receipt!.resourceId;
+            this.audit(state, actor, 'component_acquired', row, {
+              componentId: current.componentId,
+              resourceId: current.resourceId,
+              packageDigest: snapshot.revision.digest
+            });
+          }
         });
       }
-      await this.checkAssets(actor, snapshot.revision.assets);
+      await this.checkAssets(
+        actor,
+        snapshot.revision.assets.filter((asset) =>
+          ['plugin.json', 'package.json'].includes(asset.path)
+        )
+      );
       await this.authorize(actor, 'enable', { installationId: id });
       return await this.store.transactStandard(actor.tenantId, (state) => {
         const { row, control } = installation(state, id);
         if (
           control.operationId !== operationId ||
           control.phase !== 'activating' ||
-          control.acquisitions.some((value) => !value.resourceId || value.released)
+          control.acquisitions.some((value) =>
+            value.failure ? !value.released : !value.resourceId || value.released
+          )
         )
           fail('cas_conflict', 'Activation superseded');
         control.phase = 'idle';
         control.operation = null;
         control.operationId = null;
-        row.observedState = 'active';
+        const failures = control.acquisitions.filter((value) => value.failure);
+        row.observedState = failures.length
+          ? failures.length === control.acquisitions.length
+            ? 'failed'
+            : 'partially_active'
+          : 'active';
+        row.lastError = failures.length ? 'component_failed' : null;
         row.activatedAt = this.now().toISOString();
         row.updatedAt = this.now().toISOString();
         this.audit(state, actor, 'enabled', row);
@@ -878,6 +1189,7 @@ export class StandardPluginService {
       return this.disable(actor, id, expected);
     if (current.control.phase === 'releasing' || current.control.phase === 'release_failed')
       return this.finishRelease(actor, id, current.control.operationId!);
+    if (current.installation.observedState === 'failed') return this.disable(actor, id, expected);
     return current.installation;
   }
   /** Internal recovery only: clean interrupted activation or finish a durable release. */
@@ -1001,7 +1313,7 @@ export class StandardPluginService {
         const rev = revision(state, row.packageId);
         if (
           row.desiredState !== 'enabled' ||
-          row.observedState !== 'active' ||
+          !['active', 'partially_active'].includes(row.observedState) ||
           control.phase !== 'idle' ||
           rev.digest !== digest
         )
@@ -1016,5 +1328,70 @@ export class StandardPluginService {
     await this.checkAssets(actor, context.assets);
     await this.authorize(actor, 'invoke', { installationId: id, componentId });
     return read();
+  }
+
+  /** Resolve a skill owner receipt from trusted storage even when Session holds only its revision ID. */
+  async authorizeSkillRevision(actor: StandardActor, workspaceId: string, revisionId: string) {
+    const receipt = await this.store.transactStandard(actor.tenantId, (state) => {
+      for (const control of state.controls) {
+        const acquisition = control.acquisitions.find(
+          (entry) => !entry.released && entry.resourceId === revisionId
+        );
+        if (!acquisition) continue;
+        const { row } = installation(state, control.installationId);
+        const rev = revision(state, row.packageId);
+        if (
+          standardInstallationInScope(row, actor, workspaceId) &&
+          acquisition.packageId === rev.packageId &&
+          rev.components.some(
+            (part) => part.id === acquisition.componentId && part.kind === 'agent-skill'
+          )
+        )
+          return { id: row.id, version: row.controlVersion, digest: rev.digest, acquisition };
+      }
+      return fail('unauthorized', 'No admitted skill installation in this scope');
+    });
+    const current = await this.authorizeComponent(
+      actor,
+      receipt.id,
+      receipt.acquisition.componentId,
+      receipt.version,
+      receipt.digest
+    );
+    if (current.acquisitionKey !== receipt.acquisition.key)
+      fail('conflict', 'The skill installation changed');
+    return {
+      installationId: receipt.id,
+      controlVersion: receipt.version,
+      packageDigest: receipt.digest
+    };
+  }
+
+  async componentBinding(
+    actor: StandardActor,
+    id: string,
+    componentId: string
+  ): Promise<import('./standard-types.js').PluginComponentBinding> {
+    const snapshot = await this.inspect(actor, id);
+    await this.authorizeComponent(
+      actor,
+      id,
+      componentId,
+      snapshot.installation.controlVersion,
+      snapshot.revision.digest
+    );
+    const acquisition = snapshot.control.acquisitions.find(
+      (row) => row.componentId === componentId && !row.released && row.resourceId
+    );
+    if (!acquisition?.resourceId) fail('conflict', 'Plugin contribution is unavailable');
+    return {
+      installationId: id,
+      packageId: snapshot.revision.packageId,
+      packageKey: snapshot.revision.packageKey,
+      packageDigest: snapshot.revision.digest,
+      controlVersion: snapshot.installation.controlVersion,
+      componentId,
+      resourceId: acquisition!.resourceId!
+    };
   }
 }

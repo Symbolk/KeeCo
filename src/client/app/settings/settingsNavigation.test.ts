@@ -69,7 +69,7 @@ it('exposes a dedicated model destination on Web, desktop and native hosts', () 
   expect(settingsSectionFor('/profile/model-access')).toBe('models');
 });
 
-it.each(['agents', 'plugins', 'skills', 'mcp', 'applications'])(
+it.each(['agents', 'plugins', 'skills', 'mcp'])(
   'exposes %s management on all hosts without conflating discovery',
   (category) => {
     const path = `/settings/capabilities/${category}`;
@@ -89,6 +89,6 @@ it('keeps permissions within each capability and exposes no authorization overvi
   for (const options of [{}, { local: true }, { native: true }]) {
     const items = translatedSettingsGroups(options).flatMap((group) => group.items);
     expect(items.some((item) => item.id === 'authorizations')).toBe(false);
-    expect(items.some((item) => item.href === '/settings/capabilities/applications')).toBe(true);
+    expect(items.some((item) => item.href === '/settings/capabilities/applications')).toBe(false);
   }
 });

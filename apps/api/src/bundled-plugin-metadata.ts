@@ -1,5 +1,26 @@
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
-  ['connector-feishu', '飞书日历', '读取已授权的飞书日历与日程。', ['日历']],
+  ['system-calendar', '系统日历', '通过获准的设备接口读取和更新系统日历。', ['日历', '设备']],
+  ['sessions', '共享会话服务', '维护会话、输入队列与执行记录，供已授权的会话插件使用。', ['会话']],
+  ['projects', '项目资源服务', '维护项目、文件与工作区的共享存储及权限边界。', ['项目', '文件']],
+  [
+    'appweave',
+    '灵玑•织语',
+    '从授权网站或数据库结构提炼业务模型，开发有证据来源的技能。',
+    ['技能', '数据库']
+  ],
+  [
+    'klein',
+    '灵玑•Klein',
+    '检查已授权的 Plane 项目源码，编译独立的网站插件并绑定当前会话的网站标签。',
+    ['源码编译', '开发']
+  ],
+  [
+    'knowledge-subscription',
+    '知识订阅',
+    '将带来源的新闻简报和视频交付到当前会话。',
+    ['新闻', '技能']
+  ],
+  ['feishu', '飞书', '连接飞书日历、消息和组织通讯录。', ['飞书', '日历']],
   [
     'connector-tencent-meeting',
     '腾讯会议',
@@ -177,7 +198,6 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ],
   ['credentials', '凭据', '加密保存插件和服务连接所需的凭据，按授权提供使用。', ['凭据', '授权']],
   ['channel-registry', '渠道注册', '管理渠道适配器的注册、替换与撤销。', ['渠道', '连接']],
-  ['feishu-channel', '飞书渠道', '接收并发送已授权的飞书消息。', ['渠道', '飞书']],
   ['wecom-channel', '企业微信渠道', '接收并发送已授权的企业微信消息。', ['渠道', '企业微信']],
   ['wechat-channel', '微信渠道', '提供已配置微信公众号的消息适配。', ['渠道', '微信']],
   ['dingtalk-channel', '钉钉渠道', '发送已授权的钉钉消息。', ['渠道', '钉钉']],
@@ -201,7 +221,7 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ['conversion', '技能提炼', '把任务执行经验整理为待审核的技能候选。', ['任务', '技能']],
   ['governed-keys', '受管网关密钥', '管理服务账户使用的受管模型网关密钥。', ['身份', '模型']],
   ['a2a', 'A2A 协议', '为已发布智能体提供授权的 A2A 入口。', ['协议', '智能体']],
-  ['app-store', '应用商店', '管理应用目录、版本与安装记录。', ['工具']],
+  ['app-store', '资源发布与安装', '管理已发布资源的版本、安装记录和访问权限。', ['工具']],
   ['model-routing', '模型路由', '按已保存的路由选择可用模型。', ['模型']],
   ['personal-todos', '待办事项', '记录待办、到期时间及完成状态。', ['任务']],
   ['notifications', '通知', '读取和更新当前主体的通知状态。', ['任务']],
@@ -232,10 +252,9 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ['connectors-http-request', 'HTTP 请求适配', '按外部服务定义发送 HTTP 请求。', ['网络']],
   ['connectors-github', 'GitHub 服务适配', '提供 GitHub 外部应用的服务端操作。', ['工具']],
   ['connectors-gitee', 'Gitee 服务适配', '提供 Gitee 外部应用的服务端操作。', ['工具']],
-  ['connectors-feishu', '飞书服务适配', '提供飞书外部应用的服务端操作。', ['飞书']],
   ['data-chat', '数据分析', '在会话中查询已授权的数据源。', ['数据']],
   ['personal-contacts', '个人通讯录', '查询和维护本机所有者的联系人。', ['通讯录']],
-  ['app-store-external-containers', '外部应用数据', '按安装记录隔离外部应用的数据。', ['存储']]
+  ['app-store-external-containers', '插件数据存储', '按安装记录隔离插件的加密数据。', ['存储']]
 ];
 
 export const bundledPluginMetadata = new Map(

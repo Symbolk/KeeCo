@@ -52,6 +52,12 @@ it('persists owner-scoped commands and missed occurrences, fences recovery and p
     await store.write(actor, { prompt: 'Next only', patchFields: ['prompt'] }, task.id);
     const first = await store.claim(1000);
     expect(first?.input.prompt).toBe('Original');
+    expect(await store.listRuns(actor, undefined, 1, first!.run.id)).toMatchObject([
+      { id: first!.run.id, schedule: command.schedule, agentId: command.agentId }
+    ]);
+    expect(
+      await store.listRuns({ ...actor, userId: newEntityId() }, undefined, 1, first!.run.id)
+    ).toEqual([]);
     expect(await store.finish(first!, 'succeeded')).toBe(false);
     expect(await store.savePrepared(first!, { seal: 'immutable' })).toBe(true);
     expect(await store.savePrepared(first!, { seal: 'changed' })).toBe(false);

@@ -39,6 +39,7 @@ export async function resolveRequestResourceActor(
     // verifies its exact sealed bytes, workspace permission and active generation.
     [/^\/api\/(?:self\/)?v1\/plugins\/([^/]+)\/tools\/text\.normalize$/, 'plugin_installations'],
     [/^\/api\/v1\/projects\/([^/]+)(?:\/|$)/, 'projects'],
+    [/^\/api\/v1\/highlights\/([^/]+)(?:\/|$)/, 'highlights'],
     [/^\/api\/v1\/runs\/([^/]+)(?:\/|$)/, 'agent_runs'],
     [/^\/api\/v1\/agents\/([^/]+)(?:\/|$)/, 'agents'],
     [/^\/api\/v1\/skill\/revisions\/([^/]+)\/publication-revisions$/, 'skill_revisions'],
@@ -110,6 +111,14 @@ export async function resolveRequestResourceActor(
     request.body && typeof request.body === 'object'
       ? (request.body as Record<string, unknown>)
       : {};
+  if (!target && path === '/api/v1/highlights' && request.method === 'POST') {
+    const scope = body.scope as
+      { kind?: unknown; sessionId?: unknown; projectId?: unknown } | undefined;
+    if (scope?.kind === 'session' && typeof scope.sessionId === 'string')
+      target = { table: 'sessions', id: scope.sessionId };
+    else if (scope?.kind === 'project' && typeof scope.projectId === 'string')
+      target = { table: 'projects', id: scope.projectId };
+  }
   // Workflow and installation operations follow the actual resource, without
   // asking the account to switch contexts. Account-level reads/removal remain
   // available after membership loss; installation references are owner-scoped.

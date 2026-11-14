@@ -16,7 +16,9 @@ import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 const pluginSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
 const mcpSchema = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
@@ -83,7 +85,7 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
         headers
       });
       expect(capabilities.statusCode, capabilities.body).toBe(200);
-      expect(capabilities.json()).toEqual({ import: true, catalog: false });
+      expect(capabilities.json()).toEqual({ import: true, catalog: true });
       const packageKey = 'worker-mcp-probe';
       const imported = await app.app.inject({
         method: 'POST',

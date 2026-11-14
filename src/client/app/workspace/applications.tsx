@@ -93,9 +93,6 @@ export function applicationForLocation(
   if (isSettingsManagedPath(pathname)) {
     return desktopApplications.find((item) => item.id === 'settings')!;
   }
-  if (pathname === '/profile/connections' || pathname === '/profile/model-access') {
-    return desktopApplications.find((item) => item.id === 'market')!;
-  }
   const managed = resolveManagementRoute(pathname);
   if (managed) {
     const application = managementDesktopApplications.find(

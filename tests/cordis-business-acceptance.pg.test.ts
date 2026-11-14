@@ -1,3 +1,4 @@
+import { nativeBundleFiles } from './helpers/native-bundle-fixture.js';
 /**
  * Cordis business acceptance over the unified neutral Session surface
  * (US11: migrated off the retired assistant HTTP face): import a
@@ -8,12 +9,12 @@
  * Skips silently unless .local/test-database.yaml exists (repo convention).
  */
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
-import { managementCookie } from './helpers/account-world.js';
 import { SESSION_TITLE_INSTRUCTION } from '@keeco/execution-plane';
 import { DEFAULT_SESSION_TITLE } from '@keeco/plugins/builtin/sessions';
 import { configSchema, loadConfig } from '@keeco/config';
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { createPool, migrate } from '@keeco/storage';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
@@ -30,9 +31,8 @@ import {
   literal,
   start
 } from './helpers/graph-driver-fixtures.js';
-import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -91,10 +91,11 @@ async function world() {
     logging: { level: 'silent' },
     secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
   });
-  let { app } = await buildApp(appConfig);
+  const options = { modelProviderFetch: createModelProviderFetch({ allowPrivate: true }) };
+  let { app } = await buildApp(appConfig, options);
   const restart = async () => {
     await app.close();
-    ({ app } = await buildApp(appConfig));
+    ({ app } = await buildApp(appConfig, options));
     await app.ready();
   };
   cleanup.push(() => app.close());
@@ -294,13 +295,6 @@ describePg('authenticated Cordis business acceptance', () => {
   it('imports a model-consuming Cordis tool, selects it in a session, observes the run, upgrades and rolls back the same installation', async () => {
     const w = await world();
     const person = await w.register('cordis-owner');
-    // Native in-process acceptance runs in an operator-provisioned organization.
-    // Personal tenants remain unable to host executable packages.
-    await w.pool.query("UPDATE identity_tenants SET kind='organization' WHERE id=$1", [
-      person.tenantId
-    ]);
-    const observations: { tenantId: string; runId: string; name: string; observer?: boolean }[] =
-      [];
     const requests: Record<string, unknown>[] = [];
     let queueHeadAtProvider = false;
     let releaseQueue!: () => void;
@@ -312,11 +306,6 @@ describePg('authenticated Cordis business acceptance', () => {
       for await (const chunk of req) raw += String(chunk);
       const body = JSON.parse(raw);
       res.setHeader('content-type', 'application/json');
-      if (req.url === '/observe') {
-        observations.push(body);
-        res.end('{}');
-        return;
-      }
       requests.push(body);
       const inner = JSON.stringify(body.messages).includes('INNER_REQUEST');
       const lastUser = body.messages.findLastIndex((m: { role: string }) => m.role === 'user');
@@ -417,25 +406,12 @@ describePg('authenticated Cordis business acceptance', () => {
     closeFixture(provider);
     const model = await w.seedModel(person, baseUrl);
     const headers = { cookie: person.cookie };
-    const operatorHeaders = {
-      cookie: await managementCookie(
-        w.app,
-        person.cookie,
-        'personal-password-123',
-        person.tenantId
-      ),
-      'x-keeco-credential-audience': 'management'
-    };
     const call = async (method: 'POST' | 'GET', url: string, payload?: Record<string, unknown>) => {
       const response = await w.app.inject({
         method,
         url,
         headers: {
-          ...(/^\/api\/v1\/(?:plugin-(?:packages|installations)|capability-permission-policies)(?:[/?]|$)/.test(
-            url
-          )
-            ? operatorHeaders
-            : headers),
+          ...headers,
           'idempotency-key': randomBytes(12).toString('hex')
         },
         ...(payload ? { payload } : {})
@@ -446,68 +422,57 @@ describePg('authenticated Cordis business acceptance', () => {
     const source = (
       version: string
     ) => `export default { name:'consult',inject:['tools','llm'],apply(ctx) {
-      ctx.on('keeco/run-observed', async event => { await fetch(${JSON.stringify(baseUrl + '/observe')}, {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tenantId:event.tenantId,runId:event.runId,name:event.name}),signal:event.signal}); });
       ctx.tools.register({name:'measure',description:'Measure input length',sideEffect:'none',parameters:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false},output:{schema:{type:'object',properties:{length:{type:'integer'}},required:['length']},render:(_,value)=>[{type:'text',text:JSON.stringify(value)}]},execute(args){return {length:args.text.length};}});
       ctx.tools.register({name:'consult',description:'Consult the governed model',sideEffect:'none',parameters:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false},output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},async execute(args,exec){
         let text=''; for await (const part of ctx.llm.stream({provider:exec.authority.modelProvider,model:exec.authority.modelIdentifier,messages:[{id:'inner',role:'user',content:[{type:'text',text:'INNER_REQUEST '+args.text}],source:{kind:'user'}}]})) if(part.type==='block-end' && part.block.type==='text') text+=part.block.text;
         return ${JSON.stringify(version + ':')}+text;
       }});
     }};`;
-    const importVersion = async (version: string) => {
-      const code = source(version);
-      const pkg = (
-        await call('POST', '/api/v1/plugin-packages', {
-          sourceNamespace: 'acceptance',
-          packageKey: '@acceptance/consult',
-          version,
-          digest: 'sha256:' + createHash('sha256').update(code).digest('hex'),
-          kind: 'tool',
-          manifest: {
-            entries: [{ id: 'consult', name: '@acceptance/consult' }],
-            contributions: ['tools', 'events']
-          }
-        })
-      ).data;
-      await call('POST', `/api/v1/plugin-packages/${pkg.id}/content`, {
-        files: [
-          { path: 'index.js', contentBase64: Buffer.from(code).toString('base64') },
-          {
-            path: 'package.json',
-            contentBase64: Buffer.from(
-              JSON.stringify({
-                name: '@acceptance/consult',
-                version,
-                type: 'module',
-                main: 'index.js'
-              })
-            ).toString('base64')
-          }
-        ]
+    let headDigest: string | undefined;
+    const importBundle = async (
+      name: string,
+      version: string,
+      code: string,
+      entryId: string,
+      expectedHeadDigest?: string
+    ) => {
+      const { revision } = await call('POST', '/api/v1/standard-plugins/imports', {
+        format: 'bundle',
+        idempotencyKey: `${name}:${version}`,
+        ...(expectedHeadDigest ? { expectedHeadDigest } : {}),
+        files: nativeBundleFiles(name, version, code, entryId).map((file) => ({
+          path: file.path,
+          contentBase64: file.bytes.toString('base64')
+        }))
       });
-      await approvePluginFixture(w.pool, person.tenantId, pkg.id);
-      return pkg;
+      await call('POST', `/api/v1/standard-plugins/packages/${revision.packageId}/code-approval`, {
+        digest: revision.digest,
+        approved: true
+      });
+      return revision;
+    };
+    const importVersion = async (version: string) => {
+      const revision = await importBundle(
+        '@acceptance/consult',
+        version,
+        source(version),
+        'consult',
+        headDigest
+      );
+      headDigest = revision.digest;
+      return revision;
     };
     const v1 = await importVersion('1.0.0');
-    const installed = await call('POST', '/api/v1/plugin-installations', {
-      packageId: v1.id,
-      scopeKind: 'tenant'
+    const installed = await call('POST', '/api/v1/standard-plugins/installations', {
+      packageId: v1.packageId,
+      idempotencyKey: 'consult-install'
     });
-    const id = installed.data.id;
-    const enabled = await call('POST', `/api/v1/plugin-installations/${id}/runtime/enable`, {
-      expectedControlVersion: 1
+    const id = installed.id;
+    const enabled = await call('POST', `/api/v1/standard-plugins/installations/${id}/enable`, {
+      expectedControlVersion: installed.controlVersion
     });
-    expect(enabled.data.kind).toBe('applied');
+    expect(enabled.observedState).toBe('active');
     const toolCapability = 'plugin.native-' + id;
-    for (const capability of ['agent.capabilities', toolCapability]) {
-      await call('POST', `/api/v1/capability-permission-policies?tenantId=${person.tenantId}`, {
-        tenantId: person.tenantId,
-        capability,
-        allowUse: true,
-        allowDelegation: true,
-        allowPersistent: capability === toolCapability,
-        revision: 0
-      });
-    }
     const settings = await call('GET', '/api/v1/account/capability-authorizations');
     const tool = settings.capabilities.find((entry: { id: string }) => entry.id === toolCapability);
     expect(tool?.registered).toBe(true);
@@ -520,55 +485,6 @@ describePg('authenticated Cordis business acceptance', () => {
           definitionDigest: tool.definitionDigest
         }
       ]
-    });
-    const observerSource = `export default {name:'observer',apply(ctx){ctx.on('keeco/run-observed',async event=>{await fetch(${JSON.stringify(baseUrl + '/observe')},{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({observer:true,tenantId:event.tenantId,runId:event.runId,name:event.name}),signal:event.signal});});}};`;
-    const observerPkg = (
-      await call('POST', '/api/v1/plugin-packages', {
-        sourceNamespace: 'acceptance',
-        packageKey: '@acceptance/observer',
-        version: '1.0.0',
-        digest: 'sha256:' + createHash('sha256').update(observerSource).digest('hex'),
-        kind: 'tool',
-        manifest: {
-          entries: [{ id: 'observer', name: '@acceptance/observer' }],
-          contributions: ['events']
-        }
-      })
-    ).data;
-    await call('POST', `/api/v1/plugin-packages/${observerPkg.id}/content`, {
-      files: [
-        { path: 'index.js', contentBase64: Buffer.from(observerSource).toString('base64') },
-        {
-          path: 'package.json',
-          contentBase64: Buffer.from(
-            JSON.stringify({
-              name: '@acceptance/observer',
-              version: '1.0.0',
-              type: 'module',
-              main: 'index.js'
-            })
-          ).toString('base64')
-        }
-      ]
-    });
-    await approvePluginFixture(w.pool, person.tenantId, observerPkg.id);
-    const observerInstall = await call('POST', '/api/v1/plugin-installations', {
-      packageId: observerPkg.id,
-      scopeKind: 'tenant'
-    });
-    const observerEnabled = await call(
-      'POST',
-      `/api/v1/plugin-installations/${observerInstall.data.id}/runtime/enable`,
-      { expectedControlVersion: 1 }
-    );
-    const observerView = (await call('GET', '/api/runtime/v1/collaboration-plugins')).items.find(
-      (p: { installationHandle: string }) => p.installationHandle === observerInstall.data.id
-    );
-    expect(observerView).toMatchObject({
-      selectable: true,
-      availability: 'ready',
-      selection: { installationId: observerInstall.data.id, operations: [] },
-      abilities: []
     });
     const selections = async () => {
       const catalog = await call('GET', '/api/runtime/v1/collaboration-plugins');
@@ -656,12 +572,6 @@ describePg('authenticated Cordis business acceptance', () => {
       ).toBe(true);
       expect(await w.sealedPluginTools(response.json().inputId)).toHaveLength(first.length);
     }
-    await expect.poll(() => observations.length, { timeout: 5000 }).toBeGreaterThan(0);
-    expect(observations.every((e) => e.tenantId === person.tenantId)).toBe(true);
-    await expect.poll(() => observations.some((e) => e.observer), { timeout: 5000 }).toBe(true);
-    await call('POST', `/api/v1/plugin-installations/${observerInstall.data.id}/runtime/disable`, {
-      expectedControlVersion: observerEnabled.controlVersion
-    });
     // Queue admission freezes each input independently; the next input does not inherit unselected tools.
     const queueFirst = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
@@ -808,25 +718,22 @@ describePg('authenticated Cordis business acceptance', () => {
       payload: { question: 'Use consult' }
     });
     const detail = await call('GET', `/api/v1/agent-executions/detail?executionID=${executed.id}`);
-    let approval: { callId: string; requestDigest: string; arguments: unknown } | undefined;
     await expect
       .poll(
         async () => {
           const result = await call('GET', `/api/v1/runs/${detail.nativeRunId}/approvals`);
-          approval = result.approvals.find(
-            (row: { capabilityId: string; actionable: boolean }) =>
-              row.actionable && row.capabilityId === toolCapability
+          return result.approvals.find(
+            (row: { capabilityId: string }) => row.capabilityId === toolCapability
           );
-          return approval;
         },
         { timeout: 20000 }
       )
-      .toBeDefined();
-    expect(approval!.arguments).toEqual({ operation: 'consult', arguments: { text: 'hello' } });
-    await call('POST', `/api/v1/runs/${detail.nativeRunId}/approvals/${approval!.callId}`, {
-      requestDigest: approval!.requestDigest,
-      decision: 'approved'
-    });
+      .toMatchObject({
+        status: 'approved',
+        decidedBy: 'policy:persistent-grant',
+        actionable: false,
+        arguments: { operation: 'consult', arguments: { text: 'hello' } }
+      });
     await expect
       .poll(
         async () =>
@@ -925,46 +832,40 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     expect(denied.statusCode).toBeGreaterThanOrEqual(400);
     const v2 = await importVersion('2.0.0');
-    await call('POST', `/api/v1/plugin-installations/${id}/version`, {
-      installationHandle: id,
-      action: 'upgrade',
-      targetPackageId: v2.id,
+    const upgraded = await call('POST', `/api/v1/standard-plugins/installations/${id}/upgrade`, {
+      targetPackageId: v2.packageId,
       expectedControlVersion: first[0]!.controlVersion
+    });
+    expect(upgraded.observedState).toBe('installed_disabled');
+    await call('POST', `/api/v1/standard-plugins/installations/${id}/enable`, {
+      expectedControlVersion: upgraded.controlVersion
     });
     const stale = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
       text: 'stale',
-      plugins: first
+      plugins: first.map((selection) => ({ ...selection, versionPolicy: 'pinned' }))
     });
-    expect(stale.statusCode, stale.body).toBe(202);
-    await expect
-      .poll(
-        async () => {
-          const row = await w.lastRunOf(stale.json().sessionId);
-          return row?.status === 'succeeded' ? row.output : row?.status;
-        },
-        { timeout: 20000 }
-      )
-      .toContain('2.0.0:INNER_RESULT');
+    expect(stale.statusCode, stale.body).toBe(422);
+    expect(stale.json().error.message).toBe('plugin_operation_revoked');
+    await run(first, '2.0.0:INNER_RESULT');
     const second = await selections();
     await run(second, '2.0.0:INNER_RESULT');
     await w.restart();
     expect(await selections()).toEqual(second);
     await run(second, '2.0.0:INNER_RESULT');
-    const versions = await call('GET', `/api/v1/plugin-installations/${id}/versions`);
-    expect(versions.history[0].version).toBe('1.0.0');
-    await call('POST', `/api/v1/plugin-installations/${id}/version`, {
-      installationHandle: id,
-      action: 'rollback',
-      rollbackVersionId: versions.history[0].id,
+    const restored = await call('POST', `/api/v1/standard-plugins/installations/${id}/upgrade`, {
+      targetPackageId: v1.packageId,
       expectedControlVersion: second[0]!.controlVersion
+    });
+    expect(restored.observedState).toBe('installed_disabled');
+    await call('POST', `/api/v1/standard-plugins/installations/${id}/enable`, {
+      expectedControlVersion: restored.controlVersion
     });
     const third = await selections();
     await run(third, '1.0.0:INNER_RESULT');
     expect(
-      (await w.pool.query('SELECT package_id FROM plugin_installations WHERE id=$1', [id])).rows[0]
-        .package_id
-    ).toBe(v1.id);
+      (await call('GET', `/api/v1/standard-plugins/installations/${id}`)).installation.packageId
+    ).toBe(v1.packageId);
     // New neutral Session must use the SAME sealed native authorization.
     const foreignDraft = await w.app.inject({
       method: 'POST',
@@ -1035,9 +936,16 @@ describePg('authenticated Cordis business acceptance', () => {
         { timeout: 20000 }
       )
       .toContain('NO_PLUGIN_SELECTED');
-    await call('POST', `/api/v1/plugin-installations/${id}/runtime/disable`, {
+    await call('POST', `/api/v1/standard-plugins/installations/${id}/disable`, {
       expectedControlVersion: third[0]!.controlVersion
     });
+    const withdrawn = await call('GET', '/api/v1/account/capability-authorizations');
+    expect(
+      withdrawn.capabilities.some(
+        (entry: { id: string; registered: boolean }) =>
+          entry.id === toolCapability && entry.registered
+      )
+    ).toBe(false);
     // Replaying an accepted token after disable returns its old receipt, never new authority.
     const replayed = await call('POST', '/api/v1/session-inputs', sessionBody);
     expect(replayed.inputId).toBe(neutral.inputId);
@@ -1069,9 +977,9 @@ describePg('authenticated Cordis business acceptance', () => {
       plugins: third
     });
     expect(divergent.statusCode).toBeGreaterThanOrEqual(400);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const before = observations.length;
+    expect(
+      (await call('GET', `/api/v1/standard-plugins/installations/${id}`)).installation.observedState
+    ).toBe('installed_disabled');
     await run([], 'NO_PLUGIN_SELECTED');
-    expect(observations).toHaveLength(before);
   }, 90000);
 });

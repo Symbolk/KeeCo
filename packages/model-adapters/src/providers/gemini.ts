@@ -1,3 +1,5 @@
+import { geminiBase } from './endpoint-base.js';
+export { geminiBase } from './endpoint-base.js';
 import { materializeModelInput } from './content.js';
 import { outputContent } from './output-content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
@@ -13,16 +15,6 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
-
-const VERSION_SEGMENT = /\/v\d+[a-z]*$/i;
-
-export function geminiBase(baseUrl: string): string {
-  let trimmed = baseUrl.replace(/\/+$/, '');
-  if (/\/openai$/i.test(trimmed)) trimmed = trimmed.replace(/\/openai$/i, '');
-  if (/\/v1$/i.test(trimmed)) trimmed = trimmed.replace(/\/v1$/i, '/v1beta');
-  else if (!VERSION_SEGMENT.test(trimmed)) trimmed = `${trimmed}/v1beta`;
-  return trimmed;
-}
 
 function parseGeminiBody(body: Record<string, unknown>): ProviderTurn {
   const candidate = asRecord(asArray(body['candidates'])?.[0]);

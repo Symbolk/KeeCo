@@ -1,5 +1,5 @@
 import { deliveryRetryReady } from './admission.js';
-import { inputApplicationSnapshots } from './application-snapshots.js';
+import { inputPluginHistory } from './plugin-history.js';
 import { commitSessionTransaction } from './commit-policy-pg.js';
 import { goalAdmissionFence, goalAdmissionMatches, goalAdmissionRecord } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
@@ -430,7 +430,13 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           [input.tenantId, input.actor.id, input.submissionToken]
         )
       ).rows[0]!;
-      if (String(raced['payload_digest']) !== input.payloadDigest) {
+      if (
+        String(raced['payload_digest']) !== input.payloadDigest &&
+        !(
+          raced['receipt'] &&
+          String(raced['payload_digest']) === input.legacyEmptyApplicationsDigest
+        )
+      ) {
         await client.query('ROLLBACK');
         return { outcome: 'submission_conflict' };
       }
@@ -921,7 +927,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           input.actor.id,
           `input:${inputId}`,
           JSON.stringify({
-            ...inputApplicationSnapshots(input.actor.authorityCeiling),
+            ...inputPluginHistory(input.actor.authorityCeiling),
             inputId,
             inputSeq,
             kind: input.kind,

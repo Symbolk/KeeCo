@@ -6,6 +6,7 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import type { PeerGrantView } from '@keeco/contracts';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 it('keeps application and peer session revocation effective across actual TLS requests and host restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-peer-application-'));
@@ -56,28 +57,9 @@ it('keeps application and peer session revocation effective across actual TLS re
         method: 'GET',
         query: {}
       });
-    const get = (url: string) => owner.runtime.app.inject({ url, headers: owner.headers });
-    const items = await get('/api/v1/app-store/items?category=builtin-app');
-    expect(items.statusCode, items.body).toBe(200);
-    const sessions = items
-      .json()
-      .find((row: { item: { name: string } }) => row.item.name === '会话与消息');
-    expect(sessions).toBeTruthy();
-    const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
-    const mode = async (mode: 'allow' | 'deny') => {
-      const state = await get(permissionPath);
-      expect(state.statusCode, state.body).toBe(200);
-      const row = state
-        .json()
-        .capabilities.find((capability: { id: string }) => capability.id === 'sessions.read');
-      const result = await owner.post(`${permissionPath}/mode`, {
-        capability: 'sessions.read',
-        mode,
-        revision: row.settingsRevision,
-        definitionDigest: row.definitionDigest
-      });
-      expect(result.statusCode, result.body).toBe(200);
-    };
+    const sessions = await hostPluginBinding(owner.runtime, 'sessions');
+    const mode = (value: 'allow' | 'deny') =>
+      setHostPluginEnabled(owner.runtime, sessions.installationId, value === 'allow');
     const expectRead = async () => {
       const response = await read();
       expect(response.statusCode, response.body).toBe(200);
@@ -93,7 +75,7 @@ it('keeps application and peer session revocation effective across actual TLS re
     const expectApplicationDenied = async () => {
       const response = await read();
       expect(response.statusCode, response.body).toBe(200);
-      expect(response.json().status, response.body).toBe(403);
+      expect(response.json().status, response.body).toBe(503);
       expect(response.body).not.toContain('Private retained peer history');
       const directory = await reader.command<{ groups: { sessions: unknown[] }[] }>(
         'sessions-list'

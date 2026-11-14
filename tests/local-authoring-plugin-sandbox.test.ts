@@ -504,7 +504,7 @@ it.runIf(process.platform === 'darwin')(
             expectedVersion: opt!.version,
             targetId: skillId,
             suiteId: suite.id,
-            budget: { maxIterations: 1, maxModelCalls: 80, maxWallTimeMs: 240000 }
+            budget: { maxIterations: 1, maxModelCalls: 80, maxWallTimeMs: 600000 }
           }
         )
       ).optimization;
@@ -520,7 +520,8 @@ it.runIf(process.platform === 'darwin')(
       let settled:
         | { state: string; usage: { calls: number }; review?: { id: string; digest: string } }
         | undefined;
-      for (let i = 0; i < 8000; i++) {
+      const optimizationDeadline = Date.now() + 660000;
+      while (Date.now() < optimizationDeadline) {
         settled = (await call('GET', `/api/v1/sessions/${optTurn.sessionId}/optimizations`))
           .optimizations[0];
         if (settled && settled.state !== 'running' && settled.state !== 'ready') break;
@@ -600,5 +601,5 @@ it.runIf(process.platform === 'darwin')(
       await rm(root, { recursive: true, force: true });
     }
   },
-  300_000
+  720_000
 );

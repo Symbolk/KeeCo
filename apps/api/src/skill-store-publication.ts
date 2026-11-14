@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { AppStoreError } from '@keeco/app-store';
 import { SkillError, type SkillService } from '@keeco/plugins/builtin/skills';
-import type { AppStoreServices, SkillAppStoreSource } from '@keeco/plugins/composition';
+import type { PluginResourceServices, SkillAppStoreSource } from '@keeco/plugins/composition';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import { resolveAppStorePrincipal } from './app-store.js';
 import { sameOrigin } from './management-credentials.js';
@@ -10,11 +10,11 @@ export function registerSkillStorePublication(
   app: FastifyInstance,
   skills: SkillService,
   source: SkillAppStoreSource,
-  services: AppStoreServices,
-  current: () => AppStoreServices | undefined
+  services: PluginResourceServices,
+  current: () => PluginResourceServices | undefined
 ) {
   app.post(
-    '/api/v1/skill/revisions/:id/store-publications',
+    '/api/v1/skill/revisions/:id/plugin-publications',
     {
       schema: {
         params: {

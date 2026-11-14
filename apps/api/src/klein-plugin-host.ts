@@ -1,0 +1,209 @@
+import { mkdir, readFile, writeFile, lstat, realpath } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import { toBundlePackageSupply } from '@keeco/imports';
+import type { HostBundle } from '@keeco/plugins/composition';
+import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
+import type { PluginBrowserHost } from './plugin-browser-host.js';
+import { installGeneratedBundle } from './generated-bundle.js';
+import { decodePluginFiles, pluginFilesSchema } from './plugin-upload.js';
+
+const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const uploadSchema = z.strictObject({ files: pluginFilesSchema });
+export interface KleinToolchain {
+  compilerRoot: string;
+  python?: string;
+}
+
+const templates = {
+  'index.mjs': 'compiler/engine/plugin.mjs',
+  'skills/use-compiled-plugin/SKILL.md': 'compiler/engine/SKILL.md'
+};
+
+/** Generated code uses the standard Bundle owner. Only the desktop binding is host-local. */
+export class KleinPluginHost {
+  private producerFiles = new Map<string, string>();
+  private readonly templateHashes = new Map<string, string>();
+  private readonly profiles = new Map<string, Record<string, unknown>>();
+  private upstream?: { compiler: string; patch: string };
+  private layout?: (profile: Record<string, unknown>) => Record<string, unknown>;
+  readonly toolchain: KleinToolchain;
+  constructor(
+    private readonly options: {
+      browser: PluginBrowserHost;
+      service(): StandardPluginService;
+      directory: string;
+      toolchain?: KleinToolchain;
+    }
+  ) {
+    this.toolchain = options.toolchain ?? {
+      compilerRoot: join(options.directory, 'toolchain/compiler')
+    };
+  }
+  async initialize(bundle: HostBundle) {
+    const files = bundle.supply.files.map((file) => ({ path: file.path, bytes: file.content }));
+    const directory = await this.materializeFiles(bundle.supply.digest, files);
+    this.producerFiles = new Map(
+      files.map((file) => [join(directory, file.path), hash(file.bytes)])
+    );
+    for (const [path, source] of Object.entries(templates)) {
+      const digest = this.producerFiles.get(join(directory, source));
+      if (!digest) throw Error('klein_runtime_template_missing');
+      this.templateHashes.set(path, digest);
+    }
+    const lock = JSON.parse(await readFile(join(directory, 'compiler/upstream.lock.json'), 'utf8'));
+    this.upstream = {
+      compiler: lock.compiler.commit,
+      patch: this.producerFiles.get(
+        join(directory, 'compiler/patches/compiler-service-classes.patch')
+      )!
+    };
+    this.layout = (
+      await import(pathToFileURL(join(directory, 'compiler/bundle-layout.mjs')).href)
+    ).bundleLayout;
+    for (const file of files.filter((file) =>
+      /^compiler\/profiles\/[^/]+\.json$/.test(file.path)
+    )) {
+      const profile = JSON.parse(Buffer.from(file.bytes).toString('utf8'));
+      this.profiles.set(profile.key, profile);
+    }
+    return { directory, configuration: { ...this.toolchain, path: process.env.PATH ?? '' } };
+  }
+  private parse(upload: unknown) {
+    const supply = toBundlePackageSupply(decodePluginFiles(uploadSchema.parse(upload).files));
+    const text = (path: string) => {
+      const file = supply.files.find((file) => file.path === path);
+      if (!file) throw Error('klein_plugin_asset_missing');
+      return Buffer.from(file.content).toString('utf8');
+    };
+    const profile = this.profiles.get(supply.packageKey);
+    if (!profile || !this.layout || !/^\d+\.\d+\.\d+$/.test(supply.originalVersion))
+      throw Error('klein_plugin_profile_invalid');
+    const layout = this.layout({ ...profile, version: supply.originalVersion });
+    for (const [path, value] of Object.entries(layout))
+      if (!isDeepStrictEqual(JSON.parse(text(path)), value))
+        throw Error('klein_plugin_layout_changed');
+    const allowed = new Set([
+      ...Object.keys(layout),
+      ...this.templateHashes.keys(),
+      'contracts/catalog.json',
+      'contracts/interfaces.json',
+      'contracts/dependencies.json',
+      'provenance.json'
+    ]);
+    if (supply.files.some((file) => !allowed.has(file.path)))
+      throw Error('klein_plugin_unexpected_asset');
+    for (const [path, digest] of this.templateHashes)
+      if (supply.files.find((file) => file.path === path)?.digest !== 'sha256:' + digest)
+        throw Error('klein_plugin_runtime_not_trusted');
+    const catalog = text('contracts/catalog.json');
+    const provenance = JSON.parse(text('provenance.json'));
+    const tools = z
+      .array(
+        z.object({
+          name: z.string().min(1),
+          description: z.string(),
+          request: z.object({ method: z.literal('GET'), path: z.string() }),
+          inputSchema: z.object({ type: z.literal('object') }),
+          outputSchema: z.record(z.string(), z.unknown())
+        })
+      )
+      .min(1)
+      .parse(JSON.parse(catalog).tools);
+    const operations = tools.map((tool) => tool.name);
+    const exports = z
+      .array(z.object({ method: z.literal('GET'), path: z.string() }))
+      .parse(profile.exports);
+    if (
+      tools.length !== exports.length ||
+      exports.some((exp) => tools.filter((tool) => tool.request.path === exp.path).length !== 1) ||
+      !this.upstream ||
+      provenance.commits.compiler !== this.upstream.compiler ||
+      provenance.compilerPatchSha256 !== this.upstream.patch ||
+      !isDeepStrictEqual(provenance.profile, { ...profile, version: supply.originalVersion })
+    )
+      throw Error('klein_plugin_profile_changed');
+    const hashes = z
+      .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/))
+      .parse(provenance.sourceHashes);
+    if (
+      !Object.keys(hashes).length ||
+      Object.keys(hashes).some(
+        (path) =>
+          path.startsWith('/') ||
+          path.split(/[\\/]/).some((part) => !part || part === '..' || part === '.')
+      )
+    )
+      throw Error('klein_plugin_source_invalid');
+    if (
+      provenance.schema !== 'keeco.klein-plugin/1' ||
+      provenance.catalogSha256 !== hash(Buffer.from(catalog)) ||
+      !isDeepStrictEqual(provenance.exports, operations) ||
+      new Set(operations).size !== operations.length
+    )
+      throw Error('klein_plugin_contract_invalid');
+    return { supply, operations };
+  }
+  validate(upload: unknown) {
+    const { supply } = this.parse(upload);
+    return { packageKey: supply.packageKey, artifactDigest: supply.digest };
+  }
+  async installGenerated(input: {
+    actor: StandardActor;
+    compiledPluginId: string;
+    package: z.infer<typeof uploadSchema>;
+    expectedArtifactDigest: string;
+    origin: string;
+    assertCurrent(): Promise<void>;
+  }) {
+    const { supply, operations } = this.parse(input.package);
+    if (supply.digest !== input.expectedArtifactDigest) throw Error('klein_plugin_changed');
+    const result = await installGeneratedBundle(this.options.service(), this.options.browser, {
+      ...input,
+      supply,
+      producer: 'klein',
+      receipt: input.compiledPluginId
+    });
+    return { ...result, operations };
+  }
+  async validateProgram(id: string) {
+    if (id !== 'bundle.klein') throw Error('klein_plugin_dispatch_required');
+    for (const [path, digest] of this.producerFiles)
+      if ((await lstat(path)).isSymbolicLink() || hash(await readFile(path)) !== digest)
+        throw Error('klein_package_materialization_changed');
+  }
+  private async materializeFiles(
+    digest: string,
+    files: readonly { path: string; bytes: Uint8Array }[]
+  ) {
+    const directory = join(this.options.directory, 'packages', digest.slice(7));
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const physicalRoot = await realpath(this.options.directory);
+    if ((await realpath(directory)) !== join(physicalRoot, 'packages', digest.slice(7)))
+      throw Error('klein_package_directory_changed');
+    for (const file of files) {
+      const location = join(directory, file.path);
+      await mkdir(dirname(location), { recursive: true, mode: 0o700 });
+      if (
+        (await realpath(dirname(location))) !== join(await realpath(directory), dirname(file.path))
+      )
+        throw Error('klein_package_directory_changed');
+      try {
+        const stat = await lstat(location);
+        if (
+          !stat.isFile() ||
+          stat.isSymbolicLink() ||
+          hash(await readFile(location)) !== hash(file.bytes)
+        )
+          throw Error('klein_package_materialization_changed');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        await writeFile(location, file.bytes, { flag: 'wx', mode: 0o600 });
+      }
+    }
+    return directory;
+  }
+}

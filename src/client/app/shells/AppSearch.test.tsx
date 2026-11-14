@@ -40,7 +40,7 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 
 vi.mock('@tanstack/react-query', () => ({
   useQuery: (options: { queryKey: string[] }) =>
-    options.queryKey[0] === 'app-store'
+    options.queryKey[0] === 'search-plugin-catalog'
       ? sharedMock.useStorePlugins(options)
       : sharedMock.useSessions(options)
 }));
@@ -119,12 +119,12 @@ describe('AppSearch', () => {
     sharedMock.useStorePlugins.mockReturnValue({
       data: [
         {
-          item: {
-            id: 'plugin-1',
-            name: '飞书周报插件',
-            summary: '同步到飞书',
-            publisherName: 'KeeCo'
-          }
+          packageId: 'id-1',
+          packageKey: 'plugin-1',
+          components: [],
+          name: '飞书周报插件',
+          summary: '同步到飞书',
+          publisher: 'KeeCo'
         }
       ],
       isLoading: false
@@ -183,7 +183,7 @@ describe('AppSearch', () => {
       target: { value: '周报' }
     });
 
-    expect(screen.getByText('登录后搜索会话与应用商店内容')).toBeTruthy();
+    expect(screen.getByText('登录后搜索会话与能力')).toBeTruthy();
     expect(screen.queryByText('周报助手')).toBeNull();
     expect(sharedMock.useSessions).toHaveBeenLastCalledWith(
       expect.objectContaining({ queryKey: ['sessions', 'app-search'], enabled: false })
@@ -202,9 +202,7 @@ describe('AppSearch', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /飞书周报插件/ }));
     await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe(
-        '/market?category=plugin&item=plugin-1'
-      )
+      expect(screen.getByTestId('location').textContent).toBe('/market/plugins?plugin=plugin-1')
     );
   });
 

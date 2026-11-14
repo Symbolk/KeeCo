@@ -1,3 +1,4 @@
+import { modelSemanticDigest } from '@keeco/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import { ProviderHttpError } from '@keeco/agent-runtime';
@@ -40,10 +41,19 @@ describe('native overflow dispatch and restart', () => {
     ];
     const f = await evidenceFixture();
     f.run.status = 'running';
+    const model = {
+      identifier: 'model',
+      modelCatalogId: 'catalog',
+      routeId: 'route',
+      providerId: 'fixture-provider',
+      routeProtocol: 'openai.chat',
+      upstreamModelId: 'model',
+      providerBaseUrl: 'https://fixture.invalid/v1'
+    };
     f.run.binding = {
       ...f.run.binding!,
       closureDigest: 'binding',
-      model: { identifier: 'model', modelCatalogId: 'catalog', semanticDigest: 'sealed' } as never
+      model: { ...model, semanticDigest: modelSemanticDigest(model) }
     };
     const runId = f.run.id;
     const table = new FixtureSessionTable();

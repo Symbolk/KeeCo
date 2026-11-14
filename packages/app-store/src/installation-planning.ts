@@ -22,11 +22,11 @@ type GraphNode = AppStorePlan['graph'][number];
 
 // Only the same installation's actual effective revision conveys retention.
 // Pending/failed intent and historical revisions do not contribute nodes.
-const effectiveGraph = `FROM store_installations binding
-  JOIN store_install_revisions effective
+const effectiveGraph = `FROM plugin_resource_installations binding
+  JOIN plugin_resource_install_revisions effective
     ON effective.id=json_extract(binding.record_json,'$.effectiveRevisionId')
     AND effective.installation_id=binding.id
-  JOIN store_install_plans source ON source.id=effective.plan_id
+  JOIN plugin_resource_install_plans source ON source.id=effective.plan_id
     AND source.owner_kind=binding.owner_kind AND source.owner_id=binding.owner_id
     AND source.item_id=binding.item_id
   JOIN json_each(source.record_json,'$.graph') retained
@@ -102,7 +102,7 @@ export class InstallationPlanning {
     const graph = await resolveInstallationGraph(plan, async (itemId, versionId) => {
       const row = (
         await this.db.query(
-          'SELECT artifact_digest,manifest_json,revoked_at FROM store_versions WHERE item_id=? AND id=?',
+          'SELECT artifact_digest,manifest_json,revoked_at FROM plugin_resource_versions WHERE item_id=? AND id=?',
           [itemId, versionId]
         )
       ).rows[0];
@@ -139,13 +139,13 @@ export class InstallationPlanning {
     if (retained) {
       return plan.graph.map((node) => ({
         repeatableRead: true,
-        sql: `SELECT v.id FROM store_versions v JOIN store_items i ON i.id=v.item_id
+        sql: `SELECT v.id FROM plugin_resource_versions v JOIN plugin_resource_items i ON i.id=v.item_id
           WHERE v.item_id=? AND v.id=? AND v.published_at IS NOT NULL AND v.revoked_at IS NULL
           AND v.artifact_digest=? AND v.manifest_json=?
           AND ((i.owner_kind=? AND i.owner_id=?) OR (i.visibility='public'
-            AND NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id
+            AND NOT EXISTS(SELECT 1 FROM plugin_resource_source_revisions sr WHERE sr.version_id=v.id
               AND json_extract(sr.definition_json,'$.item.visibility') <> 'public')))
-          AND EXISTS(SELECT 1 FROM store_install_revisions r JOIN store_install_plans p ON p.id=r.plan_id
+          AND EXISTS(SELECT 1 FROM plugin_resource_install_revisions r JOIN plugin_resource_install_plans p ON p.id=r.plan_id
             JOIN json_each(p.record_json,'$.graph') g WHERE r.id=? AND r.installation_id=? AND p.id=?
             AND json_extract(g.value,'$.itemId')=v.item_id AND json_extract(g.value,'$.versionId')=v.id)`,
         params: [
@@ -164,12 +164,12 @@ export class InstallationPlanning {
     }
     return plan.graph.map((node) => ({
       repeatableRead: true,
-      sql: `SELECT v.id FROM store_versions v JOIN store_items i ON i.id=v.item_id
-        JOIN store_item_heads h ON h.item_id=i.id
+      sql: `SELECT v.id FROM plugin_resource_versions v JOIN plugin_resource_items i ON i.id=v.item_id
+        JOIN plugin_resource_item_heads h ON h.item_id=i.id
         WHERE v.item_id=? AND v.id=? AND v.published_at IS NOT NULL AND v.revoked_at IS NULL
         AND v.artifact_digest=? AND v.manifest_json=?
-        AND ((i.owner_kind=? AND i.owner_id=?) OR (i.visibility='public' AND NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id AND json_extract(sr.definition_json,'$.item.visibility') <> 'public') AND
-          (EXISTS(SELECT 1 FROM store_versions head WHERE head.id=h.version_id
+        AND ((i.owner_kind=? AND i.owner_id=?) OR (i.visibility='public' AND NOT EXISTS(SELECT 1 FROM plugin_resource_source_revisions sr WHERE sr.version_id=v.id AND json_extract(sr.definition_json,'$.item.visibility') <> 'public') AND
+          (EXISTS(SELECT 1 FROM plugin_resource_versions head WHERE head.id=h.version_id
             AND head.published_at IS NOT NULL AND head.revoked_at IS NULL)
            OR EXISTS(SELECT 1 ${effectiveGraph}
              AND json_extract(retained.value,'$.itemId')=v.item_id
@@ -217,10 +217,10 @@ export class InstallationPlanning {
   ): Promise<InstallationDeclaration> {
     const row = (
       await this.db.query(
-        `SELECT v.*,i.name AS item_name,i.kind AS item_kind,i.owner_kind,i.owner_id,i.visibility, NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id AND json_extract(sr.definition_json,'$.item.visibility') <> 'public') AS source_public,
+        `SELECT v.*,i.name AS item_name,i.kind AS item_kind,i.owner_kind,i.owner_id,i.visibility, NOT EXISTS(SELECT 1 FROM plugin_resource_source_revisions sr WHERE sr.version_id=v.id AND json_extract(sr.definition_json,'$.item.visibility') <> 'public') AS source_public,
       head.published_at AS head_published,head.revoked_at AS head_revoked
-      FROM store_versions v JOIN store_items i ON i.id=v.item_id
-      JOIN store_item_heads h ON h.item_id=i.id LEFT JOIN store_versions head ON head.id=h.version_id
+      FROM plugin_resource_versions v JOIN plugin_resource_items i ON i.id=v.item_id
+      JOIN plugin_resource_item_heads h ON h.item_id=i.id LEFT JOIN plugin_resource_versions head ON head.id=h.version_id
       WHERE v.item_id=? AND v.id=?`,
         [itemId, versionId]
       )

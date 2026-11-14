@@ -66,7 +66,9 @@ const taskOf = (row: TaskRow): AutomationTask => ({
   updatedAt: row.updated_at.toISOString()
 });
 const runOf = (row: RunRow): AutomationRun => ({
-  ...(row.input?.name ? { taskName: row.input.name } : {}),
+  ...(row.input?.name
+    ? { taskName: row.input.name, agentId: row.input.agentId, schedule: row.input.schedule }
+    : {}),
   ...(row.session_id
     ? { sessionId: row.session_id, pendingInteraction: row.pending_interaction === true }
     : {}),
@@ -310,7 +312,12 @@ export class PgAutomationStore implements AutomationStore {
       await this.skipUnclaimed(client, taskId, now, 'task_deleted');
     });
   }
-  async listRuns(actor: AutomationActor, taskId?: string, limit = 50): Promise<AutomationRun[]> {
+  async listRuns(
+    actor: AutomationActor,
+    taskId?: string,
+    limit = 50,
+    runId?: string
+  ): Promise<AutomationRun[]> {
     actor = actorSchema.parse(actor);
     const result = await this.pool.query<RunRow>(
       `SELECT r.*, a.session_id,
@@ -322,8 +329,9 @@ export class PgAutomationStore implements AutomationStore {
         FROM automation_runs r LEFT JOIN session_aliases a ON a.tenant_id=r.tenant_id
           AND a.source_kind='agent-execution' AND a.source_id=r.id
         WHERE r.tenant_id=$1 AND r.owner_user_id=$2 AND ($3::text IS NULL OR r.task_id=$3)
+          AND ($5::text IS NULL OR r.id=$5)
         ORDER BY r.created_at DESC,r.id DESC LIMIT $4`,
-      [actor.tenantId, actor.userId, taskId ?? null, boundedLimit(limit)]
+      [actor.tenantId, actor.userId, taskId ?? null, boundedLimit(limit), runId ?? null]
     );
     return result.rows.map(runOf);
   }

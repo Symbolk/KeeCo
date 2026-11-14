@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button, Form, Input, Modal, Select } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -27,6 +28,7 @@ export function NewDocumentButton({
   subtle?: boolean;
   onOpen(entry: FileEntry): boolean | Promise<boolean>;
 }) {
+  const location = useLocation();
   const readOnly = useFileReadOnlyPresentation();
   const [open, setOpen] = useState(false),
     [title, setTitle] = useState(''),
@@ -141,6 +143,15 @@ export function NewDocumentButton({
           if (!busy) setOpen(false);
         }}
       >
+        {!busy && !pending.current && (
+          <Link
+            to="/files?section=templates"
+            state={{ materialsReturn: location.pathname + location.search }}
+            onClick={() => setOpen(false)}
+          >
+            {interfaceCopy('从模板新建')}
+          </Link>
+        )}
         <Form layout="vertical">
           <Form.Item label={interfaceCopy('名称')}>
             <Input

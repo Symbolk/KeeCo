@@ -1,0 +1,21 @@
+{
+  "name": "@keeco/bundle-device-link",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KeeCo 设备连接",
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": [
+          "desktop",
+          "mobile",
+          "web"
+        ],
+        "patch": [
+          "cordis.patch.yml"
+        ]
+      }
+    }
+  }
+}

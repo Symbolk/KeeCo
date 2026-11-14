@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,11 +6,14 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
+import { resolvePersonalDataRoot } from '@keeco/storage/dataroot';
+import { SqliteDatabase } from '@keeco/storage/local';
 import { operationScopes } from '@keeco/contracts';
 import { SqliteConnectionCoreStore } from '@keeco/connections';
 import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { SqliteAppStoreCredentialReferences } from '@keeco/app-store';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 
 // Real local composition/HTTP/SQLite/sealing; seeded authorization metadata is
 // a protocol fixture, not evidence of a successful Feishu platform authorization.
@@ -73,12 +77,28 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     const get = (url: string) => host!.app.inject({ url, headers });
     const post = (url: string, payload: Record<string, unknown>) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
-    const catalog = await get('/api/v1/app-store/items?category=external-app');
+    const catalog = await get('/api/v1/plugin-resources/items?category=external-app');
     expect(catalog.statusCode, catalog.body).toBe(200);
-    const item = catalog
-      .json()
-      .find((entry: { item: { name: string } }) => entry.item.name === '飞书').item;
-    const detail = await get(`/api/v1/app-store/items/${item.id}`);
+    expect(catalog.json().some((entry: { brandKey?: string }) => entry.brandKey === 'feishu')).toBe(
+      false
+    );
+    const { item } = await host.runtime.context.pluginResources.nativeSource.initializeKey(
+      { kind: 'local-owner', id: boot.owner.ownerId },
+      'feishu'
+    );
+    const feishuId = (await hostPluginBinding(host, 'feishu')).installationId;
+    let base = `/api/v1/plugins/installations/${feishuId}/feishu-calendar`;
+    expect((await get(`/api/v1/plugin-resources/items/${item.id}`)).statusCode).toBe(404);
+    expect(
+      (await get(`/api/v1/plugins/installations/${newEntityId()}/feishu-calendar/items/${item.id}`))
+        .statusCode
+    ).toBe(404);
+    const detail = await get(`${base}/items/${item.id}`);
+    const initialized = await post('/api/v1/plugin-resources/initialize', {});
+    expect(initialized.statusCode, initialized.body).toBe(200);
+    expect(
+      initialized.json().items.some((row: { item: { id: string } }) => row.item.id === item.id)
+    ).toBe(false);
     expect(detail.json().installationHosts).toEqual(['desktop']);
     expect(detail.json().installAvailable).toBe(true);
     expect(detail.json().version.manifest.configuration).toEqual([
@@ -91,8 +111,9 @@ it('installs Feishu through the real local ledger, isolates containers and resto
         configureAt: 'usage'
       }
     ]);
-    const path = `/api/v1/app-store/items/${item.id}/credential-options?configurationKey=credential`;
-    expect((await get(path)).json()).toMatchObject({
+    const credentialPath = () =>
+      `${base}/items/${item.id}/credential-options?configurationKey=credential`;
+    expect((await get(credentialPath())).json()).toMatchObject({
       options: [],
       authorizationProvider: 'feishu'
     });
@@ -136,12 +157,12 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       credentialKey('connection', row.connectionId),
       () => ({ token: 'isolated-feishu-secret' })
     );
-    const listed = await get(path);
+    const listed = await get(credentialPath());
     expect(listed.statusCode, listed.body).toBe(200);
     expect(listed.json().options).toMatchObject([
       { externalAuthorizationId: row.connectionId, available: true }
     ]);
-    const issued = await post(`/api/v1/app-store/items/${item.id}/credential-references`, {
+    const issued = await post(`${base}/items/${item.id}/credential-references`, {
       configurationKey: 'credential',
       externalAuthorizationId: row.connectionId
     });
@@ -188,7 +209,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
           identity: { kind: 'app', clientId: providerApp.clientId, tenantKey }
         })
       );
-      const issued = await post(`/api/v1/app-store/items/${item.id}/credential-references`, {
+      const issued = await post(`${base}/items/${item.id}/credential-references`, {
         configurationKey: 'applicationCredential',
         externalAuthorizationId: application.connectionId
       });
@@ -222,19 +243,16 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       credentialKey('connection', otherTenantConnection.connectionId),
       () => ({ token: 'isolated-other-tenant' })
     );
-    const otherTenantReference = await post(
-      `/api/v1/app-store/items/${item.id}/credential-references`,
-      {
-        configurationKey: 'credential',
-        externalAuthorizationId: otherTenantConnection.connectionId
-      }
-    );
+    const otherTenantReference = await post(`${base}/items/${item.id}/credential-references`, {
+      configurationKey: 'credential',
+      externalAuthorizationId: otherTenantConnection.connectionId
+    });
     expect(otherTenantReference.statusCode, otherTenantReference.body).toBe(200);
     for (const [primaryRef, wrongRef] of [
       [otherTenantReference.json().secretRef, applicationRef],
       [ref, await applicationReference(otherApp, 'isolated-tenant')]
     ]) {
-      const rejected = await post('/api/v1/app-store/plans', {
+      const rejected = await post(`${base}/plans`, {
         itemId: item.id,
         versionId: detail.json().version.id,
         host: 'desktop',
@@ -253,11 +271,11 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       expect(rejected.json()).toMatchObject({
         error: { code: 'app_store_external_identity_mismatch' }
       });
-      expect(await host.runtime.context.appStore.installations.list(owner)).not.toEqual(
+      expect(await host.runtime.context.pluginResources.installations.list(owner)).not.toEqual(
         expect.arrayContaining([expect.objectContaining({ itemId: item.id })])
       );
     }
-    const plan = await post('/api/v1/app-store/plans', {
+    const plan = await post(`${base}/plans`, {
       itemId: item.id,
       versionId: detail.json().version.id,
       host: 'desktop',
@@ -274,10 +292,17 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       ]
     });
     expect(plan.statusCode, plan.body).toBe(200);
+    expect(
+      (
+        await post(`/api/v1/plugin-resources/plans/${plan.json().id}/commit`, {
+          idempotencyKey: 'bypass'
+        })
+      ).statusCode
+    ).toBe(404);
     const prepareFailure = vi
-      .spyOn(host.runtime.context.appStoreExternalContainers, 'prepareCalendars')
+      .spyOn(host.runtime.context.pluginResourceExternalContainers, 'prepareCalendars')
       .mockRejectedValueOnce(new Error('isolated_prepare_failure'));
-    const committed = await post(`/api/v1/app-store/plans/${plan.json().id}/commit`, {
+    const committed = await post(`${base}/plans/${plan.json().id}/commit`, {
       idempotencyKey: 'feishu-install'
     });
     expect(committed.statusCode, committed.body).toBe(200);
@@ -287,8 +312,8 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       await expect
         .poll(
           async () => {
-            await host!.runtime.context.appStore.feishuHost!.tick();
-            const value = (await get(`/api/v1/app-store/installations/${id}`)).json();
+            await host!.runtime.context.pluginResources.feishuHost!.tick();
+            const value = (await get(`${base}/installations/${id}`)).json();
             return {
               state: value.installation?.realizationState,
               error: value.operation?.errorCode
@@ -297,25 +322,29 @@ it('installs Feishu through the real local ledger, isolates containers and resto
           { timeout: 15_000 }
         )
         .toMatchObject({ state: 'ready' });
-      return host!.runtime.context.appStore.feishuHost!.resolve(owner, id);
+      return host!.runtime.context.pluginResources.feishuHost!.resolve(owner, id);
     };
     await expect
       .poll(async () => {
-        await host!.runtime.context.appStore.feishuHost!.tick();
-        return (await get(`/api/v1/app-store/installations/${installationId}`)).json().installation
+        await host!.runtime.context.pluginResources.feishuHost!.tick();
+        return (await get(`${base}/installations/${installationId}`)).json().installation
           .realizationState;
       })
       .toBe('failed');
     await expect(
-      host.runtime.context.appStore.feishuHost!.resolve(owner, installationId)
+      host.runtime.context.pluginResources.feishuHost!.resolve(owner, installationId)
     ).rejects.toBeTruthy();
     prepareFailure.mockRestore();
-    const failed = (await get(`/api/v1/app-store/installations/${installationId}`)).json();
-    const retried = await post(`/api/v1/app-store/operations/${failed.operation.id}/retry`, {});
+    const failed = (await get(`${base}/installations/${installationId}`)).json();
+    expect(
+      (await post(`/api/v1/plugin-resources/operations/${failed.operation.id}/retry`, {}))
+        .statusCode
+    ).toBe(404);
+    const retried = await post(`${base}/operations/${failed.operation.id}/retry`, {});
     expect(retried.statusCode, retried.body).toBe(200);
     const installed = await ready();
     expect(
-      (await get(`/api/v1/app-store/installations/${installationId}/uninstall-impact`)).json()
+      (await get(`${base}/installations/${installationId}/uninstall-impact`)).json()
     ).toMatchObject({
       available: true,
       effects: {
@@ -325,22 +354,10 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       }
     });
     expect(installed.plan.graph[0]!.settings.calendarIds).toEqual(['calendar-one']);
-    const builtin = (await get('/api/v1/app-store/items?category=builtin-app')).json();
-    const agendaId = builtin.find((entry: { item: { name: string } }) => entry.item.name === '日程')
-      .item.id;
-    const policy = `/api/v1/applications/${agendaId}/permissions`;
-    const mode = async (value: 'allow' | 'deny') => {
-      const capability = (await get(policy))
-        .json()
-        .capabilities.find((entry: { id: string }) => entry.id === 'agenda.events.read');
-      const result = await post(`${policy}/mode`, {
-        capability: capability.id,
-        mode: value,
-        revision: capability.settingsRevision,
-        definitionDigest: capability.definitionDigest
-      });
-      expect(result.statusCode, result.body).toBe(200);
-    };
+    const agenda = await hostPluginBinding(host, 'agenda');
+    const mode = AsyncResource.bind(async (value: 'allow' | 'deny') =>
+      setHostPluginEnabled(host!, agenda.installationId, value === 'allow')
+    );
     // Governed provider transport fixture, not a live Feishu account acceptance.
     const providerFetch = vi.fn(async (request: Request) => {
       expect(new URL(request.url).origin).toBe('https://open.feishu.cn');
@@ -366,10 +383,8 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     const transport = host.runtime.context.connections.registry.providerOf('feishu')!.transport!;
     const prepare = vi.spyOn(transport, 'prepare').mockResolvedValue({ send: providerFetch });
     try {
-      const endpoint = `/api/v1/app-store/installations/${installationId}/feishu-calendars`;
-      const consent = await get(
-        `/api/v1/app-store/installations/${installationId}/feishu-authorization`
-      );
+      const endpoint = `${base}/installations/${installationId}/feishu-calendars`;
+      const consent = await get(`${base}/installations/${installationId}/feishu-authorization`);
       expect(consent.statusCode, consent.body).toBe(200);
       expect(consent.json()).toMatchObject({
         connectionId: row.connectionId,
@@ -380,7 +395,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       });
       for (const operation of ['update', 'delete']) {
         const writeConsent = await get(
-          `/api/v1/app-store/installations/${installationId}/feishu-authorization?operation=${operation}`
+          `${base}/installations/${installationId}/feishu-authorization?operation=${operation}`
         );
         expect(writeConsent.statusCode, writeConsent.body).toBe(200);
         expect(writeConsent.json()).toMatchObject({
@@ -394,7 +409,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       expect(
         (
           await get(
-            `/api/v1/app-store/installations/${installationId}/feishu-authorization?operation=send-message`
+            `${base}/installations/${installationId}/feishu-authorization?operation=send-message`
           )
         ).statusCode
       ).toBe(400);
@@ -484,7 +499,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
             sourceId: installedSource.id
           })
         ).statusCode
-      ).toBe(403);
+      ).toBe(503);
       expect(providerFetch).toHaveBeenCalledTimes(beforeDenied);
       await mode('allow');
       providerFetch.mockImplementationOnce(async () => {
@@ -492,7 +507,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
         return eventResponse();
       });
       const revoked = await post(endpoint, readRequest);
-      // The revoked SQL policy also vetoes the mandatory response audit. The
+      // The disabled agenda plugin vetoes the mandatory response audit. The
       // gateway fails closed as unavailable and must not return provider data.
       expect(revoked.statusCode, revoked.body).toBe(503);
       expect(revoked.body).not.toContain('external-event-one');
@@ -547,7 +562,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       const renewed = await post(endpoint, readRequest);
       expect(renewed.statusCode, renewed.body).toBe(200);
       expect((await core.connectionOf(row.connectionId))?.credentialRevision).toBe(2);
-      const platformPath = `/api/v1/app-store/installations/${installationId}/feishu-platform`;
+      const platformPath = `${base}/installations/${installationId}/feishu-platform`;
       const primaryScopes = [...(await core.connectionOf(row.connectionId))!.grantedScopes];
       await core.updateConnection(row.connectionId, { status: 'revoked' });
       providerFetch.mockImplementationOnce(async (request) => {
@@ -586,7 +601,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       const platformCalls = providerFetch.mock.calls.length;
       expect((await get(platformPath)).statusCode).toBe(403);
       expect(providerFetch).toHaveBeenCalledTimes(platformCalls);
-      const appOptionsPath = `/api/v1/app-store/items/${item.id}/credential-options?configurationKey=applicationCredential&secretRef=${applicationRef}`;
+      const appOptionsPath = `${base}/items/${item.id}/credential-options?configurationKey=applicationCredential&secretRef=${applicationRef}`;
       expect((await get(appOptionsPath)).json().selected.available).toBe(false);
       providerFetch.mockImplementationOnce(async () => eventResponse());
       const independentRead = await post(endpoint, readRequest);
@@ -614,14 +629,15 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       revisionId: installed.revision.id,
       scope: installed.scope
     };
-    const sources = await host.runtime.context.appStoreExternalContainers.calendarSources(use);
+    const sources =
+      await host.runtime.context.pluginResourceExternalContainers.calendarSources(use);
     expect(sources).toMatchObject([{ calendarId: 'calendar-one', provider: 'feishu' }]);
     const containerBinding = sources[0]!.data;
     const containerKey = credentialKey('external-app-data-key', installationId);
     const originalKey = await credentials.readRecord(current.tenantId, containerKey);
     expect(originalKey).toMatchObject({ state: 'active', binding: containerBinding });
     // A second explicit install retains distinct installation/source IDs and keys.
-    const secondPlan = await post('/api/v1/app-store/plans', {
+    const secondPlan = await post(`${base}/plans`, {
       itemId: item.id,
       installationId: null,
       versionId: detail.json().version.id,
@@ -635,24 +651,23 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       ]
     });
     expect(secondPlan.statusCode, secondPlan.body).toBe(200);
-    const second = await post(`/api/v1/app-store/plans/${secondPlan.json().id}/commit`, {
+    const second = await post(`${base}/plans/${secondPlan.json().id}/commit`, {
       idempotencyKey: 'feishu-second-install'
     });
     expect(second.statusCode, second.body).toBe(200);
     const secondId = second.json().installation.id;
     expect(secondId).not.toBe(installationId);
     const secondReady = await ready(secondId);
-    expect(
-      (await get(`/api/v1/app-store/installations/${secondId}/feishu-platform`)).json()
-    ).toEqual({
+    expect((await get(`${base}/installations/${secondId}/feishu-platform`)).json()).toEqual({
       status: 'application-authorization-required'
     });
-    const secondSources = await host.runtime.context.appStoreExternalContainers.calendarSources({
-      owner,
-      installationId: secondId,
-      revisionId: secondReady.revision.id,
-      scope: secondReady.scope
-    });
+    const secondSources =
+      await host.runtime.context.pluginResourceExternalContainers.calendarSources({
+        owner,
+        installationId: secondId,
+        revisionId: secondReady.revision.id,
+        scope: secondReady.scope
+      });
     expect(secondSources[0]!.sourceId).not.toBe(sources[0]!.sourceId);
     expect(
       await credentials.readRecord(
@@ -661,14 +676,29 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       )
     ).not.toEqual(originalKey);
     await expect(
-      host.runtime.context.appStore.feishuHost!.resolve(
+      host.runtime.context.pluginResources.feishuHost!.resolve(
         { kind: 'local-owner', id: newEntityId() },
         installationId
       )
     ).rejects.toMatchObject({ code: 'app_store_forbidden' });
     await host.close();
+    // Model a pre-plugin owner with two installed sources, sealed keys and an existing grant.
+    // Only the standard plugin ledger is absent on their first upgraded boot.
+    const offline = await SqliteDatabase.open(
+      resolvePersonalDataRoot(config.personal!.dataRoot!).databaseFile
+    );
+    try {
+      await offline.query('DELETE FROM standard_plugin_state WHERE tenant_id=?', [
+        current.tenantId
+      ]);
+    } finally {
+      await offline.close();
+    }
     host = await startPersonalLocal(config, options);
-    const selected = await get(`${path}&secretRef=${ref}`);
+    const migratedPlugin = await hostPluginBinding(host, 'feishu');
+    expect(migratedPlugin.installationId).not.toBe(feishuId);
+    base = `/api/v1/plugins/installations/${migratedPlugin.installationId}/feishu-calendar`;
+    const selected = await get(`${credentialPath()}&secretRef=${ref}`);
     expect(selected.statusCode, selected.body).toBe(200);
     expect(selected.json().selected).toMatchObject({
       secretRef: ref,
@@ -679,15 +709,16 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     expect(
       (
         await get(
-          `/api/v1/app-store/items/${item.id}/credential-options?configurationKey=applicationCredential&secretRef=${applicationRef}`
+          `${base}/items/${item.id}/credential-options?configurationKey=applicationCredential&secretRef=${applicationRef}`
         )
       ).json().selected.available
     ).toBe(false);
-    const restoredSources = await host.runtime.context.appStoreExternalContainers.calendarSources({
-      ...use,
-      revisionId: restored.revision.id,
-      scope: restored.scope
-    });
+    const restoredSources =
+      await host.runtime.context.pluginResourceExternalContainers.calendarSources({
+        ...use,
+        revisionId: restored.revision.id,
+        scope: restored.scope
+      });
     expect(restoredSources[0]!.sourceId).toBe(sources[0]!.sourceId);
     const restartedCredentials = await SqliteCredentialStore.open(
       host.runtime.context.sqliteDatabase,
@@ -697,8 +728,8 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       originalKey
     );
     const control = async (id: string, action: string) => {
-      const current = (await get(`/api/v1/app-store/installations/${id}`)).json();
-      const response = await post(`/api/v1/app-store/installations/${id}/control`, {
+      const current = (await get(`${base}/installations/${id}`)).json();
+      const response = await post(`${base}/installations/${id}/control`, {
         action,
         expectedRevision: current.installation.controlRevision,
         idempotencyKey: `${action}:${id}:${current.installation.controlRevision}`
@@ -707,12 +738,12 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     };
     await control(installationId, 'disable');
     await expect(
-      host.runtime.context.appStore.feishuHost!.resolve(owner, installationId)
+      host.runtime.context.pluginResources.feishuHost!.resolve(owner, installationId)
     ).rejects.toBeTruthy();
     await expect
       .poll(async () => {
-        await host!.runtime.context.appStore.feishuHost!.tick();
-        return (await get(`/api/v1/app-store/installations/${installationId}`)).json().installation
+        await host!.runtime.context.pluginResources.feishuHost!.tick();
+        return (await get(`${base}/installations/${installationId}`)).json().installation
           .realizationState;
       })
       .toBe('disabled');
@@ -722,6 +753,39 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     await control(installationId, 'enable');
     await ready();
     const restartedCore = new SqliteConnectionCoreStore(host.runtime.context.sqliteDatabase);
+    const plugin = await hostPluginBinding(host, 'feishu');
+    const actor = {
+      tenantId: current.tenantId,
+      subjectId: current.userId,
+      subjectKind: 'user' as const
+    };
+    const originalGrant = await restartedCore.connectionOf(row.connectionId);
+    const paused = await host.pluginPlatform!.service.disable(
+      actor,
+      plugin.installationId,
+      plugin.controlVersion
+    );
+    expect((await get(credentialPath())).statusCode).toBeGreaterThanOrEqual(400);
+    expect(
+      (await post(`${base}/installations/${installationId}/control`, {})).statusCode
+    ).toBeGreaterThanOrEqual(400);
+    await expect(
+      host.runtime.context.pluginResourceExternalContainers.calendarSources(use)
+    ).rejects.toThrow();
+    expect(host.runtime.context.connections.registry.providerOf('feishu')).toBeNull();
+    expect(
+      host.runtime.context.connections.registry.connectorOf('feishu-documents-personal')
+    ).toBeNull();
+    expect(host.runtime.context.connections.registry.authMethodOf('client-credentials')).toBeNull();
+    expect((await get('/api/v1/connectors/feishu')).statusCode).toBe(503);
+    await expect(
+      host.runtime.context.pluginResources.feishuHost!.resolve(owner, installationId)
+    ).rejects.toBeTruthy();
+    await host.pluginPlatform!.service.enable(actor, plugin.installationId, paused.controlVersion);
+    expect((await hostPluginBinding(host, 'feishu')).resourceId).not.toBe(plugin.resourceId);
+    expect(await restartedCore.connectionOf(row.connectionId)).toEqual(originalGrant);
+    expect((await get('/api/v1/connectors/feishu')).statusCode).toBe(200);
+    await ready();
     const otherAccount = await restartedCore.upsertExternalAccount({
       providerId: 'feishu',
       providerAppId: app.appId,
@@ -730,20 +794,26 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       label: 'Other user'
     });
     await restartedCore.updateConnection(row.connectionId, { externalAccountId: otherAccount.id });
-    expect((await get(`${path}&secretRef=${ref}`)).json().selected.available).toBe(false);
+    expect((await get(`${credentialPath()}&secretRef=${ref}`)).json().selected.available).toBe(
+      false
+    );
     await restartedCore.updateConnection(row.connectionId, { externalAccountId: account.id });
-    expect((await get(`${path}&secretRef=${ref}`)).json().selected.available).toBe(true);
+    expect((await get(`${credentialPath()}&secretRef=${ref}`)).json().selected.available).toBe(
+      true
+    );
     await restartedCore.updateConnection(row.connectionId, { status: 'revoked' });
-    expect((await get(`${path}&secretRef=${ref}`)).json().selected.available).toBe(false);
+    expect((await get(`${credentialPath()}&secretRef=${ref}`)).json().selected.available).toBe(
+      false
+    );
     await expect(
-      host.runtime.context.appStore.feishuHost!.resolve(owner, installationId)
+      host.runtime.context.pluginResources.feishuHost!.resolve(owner, installationId)
     ).rejects.toBeTruthy();
     // Cleanup remains possible after external authorization is revoked.
     await control(installationId, 'uninstall');
     await expect
       .poll(async () => {
-        await host!.runtime.context.appStore.feishuHost!.tick();
-        return (await get(`/api/v1/app-store/installations/${installationId}`)).json().installation
+        await host!.runtime.context.pluginResources.feishuHost!.tick();
+        return (await get(`${base}/installations/${installationId}`)).json().installation
           .realizationState;
       })
       .toBe('uninstalled');
@@ -761,15 +831,18 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     await control(secondId, 'uninstall');
     await expect
       .poll(async () => {
-        await host!.runtime.context.appStore.feishuHost!.tick();
-        return (await get(`/api/v1/app-store/installations/${secondId}`)).json().installation
+        await host!.runtime.context.pluginResources.feishuHost!.tick();
+        return (await get(`${base}/installations/${secondId}`)).json().installation
           .realizationState;
       })
       .toBe('uninstalled');
     expect(listed.body + issued.body + selected.body).not.toContain('isolated-feishu-secret');
+    const revokedReference = await post(`${base}/credential-references/${ref}/revoke`, {});
+    expect(revokedReference.statusCode, revokedReference.body).toBe(200);
+    expect(revokedReference.json()).toEqual({ revoked: true });
   } finally {
     await host?.close();
     key.fill(0);
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 90000);

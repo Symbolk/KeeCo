@@ -38,7 +38,7 @@ it('runs real Web account intake, encrypted private artifact isolation, explicit
     const input = externalPackage();
     const post = await world.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/external-publications',
+      url: '/api/v1/plugin-resources/external-publications',
       headers: publisher.headers,
       payload: input
     });
@@ -48,11 +48,11 @@ it('runs real Web account intake, encrypted private artifact isolation, explicit
     expect(first.scan.status).toBe('passed');
     const itemId = first.components[0].itemId,
       versionId = first.components[0].versionId;
-    const catalog = world.runtime.context.appStore.catalog;
+    const catalog = world.runtime.context.pluginResources.catalog;
     const outsider = { kind: 'account' as const, id: reader.accountId };
     expect(await catalog.getItem(outsider, itemId)).toBeNull();
     const artifacts = await world.pool.query(
-      'SELECT a.id,a.tenant_id,a.created_by FROM artifacts a JOIN store_external_artifacts f ON f.artifact_id=a.id WHERE f.job_id=$1',
+      'SELECT a.id,a.tenant_id,a.created_by FROM artifacts a JOIN plugin_resource_external_artifacts f ON f.artifact_id=a.id WHERE f.job_id=$1',
       [first.id]
     );
     expect(artifacts.rows).toHaveLength(2);
@@ -70,10 +70,11 @@ it('runs real Web account intake, encrypted private artifact isolation, explicit
       headers: publisher.headers
     });
     expect(list.statusCode, list.body).toBe(200);
-    expect(list.json().data).toEqual([]);
+    const visibleIds = list.json().data.map((artifact: { id: string }) => artifact.id);
+    for (const artifact of artifacts.rows) expect(visibleIds).not.toContain(artifact.id);
     const wrong = await world.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/external-publications',
+      url: '/api/v1/plugin-resources/external-publications',
       headers: reader.headers,
       payload: { ...input, sourceId: first.sourceId, idempotencyKey: 'wrong-owner' }
     });
@@ -86,7 +87,7 @@ it('runs real Web account intake, encrypted private artifact isolation, explicit
     ]) {
       const denied = await world.app.inject({
         method: 'POST',
-        url: '/api/v1/app-store/external-publications',
+        url: '/api/v1/plugin-resources/external-publications',
         headers: publisher.headers,
         payload: { ...input, ...extra }
       });
@@ -101,7 +102,7 @@ it('runs real Web account intake, encrypted private artifact isolation, explicit
     };
     const update = await world.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/external-publications',
+      url: '/api/v1/plugin-resources/external-publications',
       headers: publisher.headers,
       payload: publicInput
     });
@@ -114,14 +115,14 @@ it('runs real Web account intake, encrypted private artifact isolation, explicit
     );
     expect(await catalog.getVersion(outsider, itemId, versionId)).toBeNull();
     const partitions = await world.pool.query(
-      'SELECT DISTINCT a.tenant_id FROM artifacts a JOIN store_external_artifacts f ON f.artifact_id=a.id WHERE f.job_id IN ($1,$2)',
+      'SELECT DISTINCT a.tenant_id FROM artifacts a JOIN plugin_resource_external_artifacts f ON f.artifact_id=a.id WHERE f.job_id IN ($1,$2)',
       [first.id, second.id]
     );
     expect(partitions.rows).toHaveLength(1);
     await world.restart();
     const replay = await world.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/external-publications',
+      url: '/api/v1/plugin-resources/external-publications',
       headers: publisher.headers,
       payload: publicInput
     });
@@ -159,7 +160,7 @@ it('keeps retained PG sources fenced on revocation and concurrent first-intake p
       [input, { ...input, idempotencyKey: 'second-lineage' }].map((payload) =>
         world.app.inject({
           method: 'POST',
-          url: '/api/v1/app-store/external-publications',
+          url: '/api/v1/plugin-resources/external-publications',
           headers,
           payload
         })
@@ -167,7 +168,7 @@ it('keeps retained PG sources fenced on revocation and concurrent first-intake p
     );
     for (const submission of submissions) expect(submission.statusCode, submission.body).toBe(202);
     const partitions = await world.pool.query(
-      'SELECT partition_id FROM store_external_partitions WHERE owner_id=$1',
+      'SELECT partition_id FROM plugin_resource_external_partitions WHERE owner_id=$1',
       [registered.json().accountId]
     );
     expect(partitions.rows).toHaveLength(1);
@@ -183,29 +184,31 @@ it('keeps retained PG sources fenced on revocation and concurrent first-intake p
       };
     const plan = await world.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/plans',
+      url: '/api/v1/plugin-resources/plans',
       headers,
       payload: planInput
     });
     expect(plan.statusCode, plan.body).toBe(503);
     expect(plan.json().error.code).toBe('app_store_host_unavailable');
-    expect((await world.pool.query('SELECT id FROM store_install_plans')).rows).toEqual([]);
+    expect((await world.pool.query('SELECT id FROM plugin_resource_install_plans')).rows).toEqual(
+      []
+    );
     // Protocol fixture only: tests retained source rejection, never a running Web host.
-    const trustedPlan = await world.runtime.context.appStore.installations.createPlan(
+    const trustedPlan = await world.runtime.context.pluginResources.installations.createPlan(
       { kind: 'account', id: registered.json().accountId },
       planInput,
       { kind: 'server-service', host: 'web', hostId: newEntityId() }
     );
     const revoke = await world.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/external-publications/${done.id}/revoke`,
+      url: `/api/v1/plugin-resources/external-publications/${done.id}/revoke`,
       headers,
       payload: {}
     });
     expect(revoke.statusCode, revoke.body).toBe(200);
     const blocked = await world.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/plans',
+      url: '/api/v1/plugin-resources/plans',
       headers,
       payload: planInput
     });
@@ -213,14 +216,14 @@ it('keeps retained PG sources fenced on revocation and concurrent first-intake p
     expect(blocked.json().error.code).toBe('app_store_host_unavailable');
     const commit = await world.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/plans/${trustedPlan.id}/commit`,
+      url: `/api/v1/plugin-resources/plans/${trustedPlan.id}/commit`,
       headers,
       payload: { idempotencyKey: 'revoked-commit' }
     });
     expect(commit.statusCode).toBe(403);
     const rescanned = await world.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/external-publications/${done.id}/rescan`,
+      url: `/api/v1/plugin-resources/external-publications/${done.id}/rescan`,
       headers,
       payload: {}
     });

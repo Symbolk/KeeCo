@@ -80,7 +80,7 @@ describe('MCP plugin executor: PluginExecutionTarget → InstalledMcpOwner → l
     await peer.close();
   });
 
-  it('declares nothing before activation and projects only approved, live tools afterwards', async () => {
+  it('declares nothing before activation and projects the active server catalog afterwards', async () => {
     expect(target.canExecute(CAPABILITY)).toBe(true);
     expect(runtime.executor.operations).toEqual([]);
     const idle = target.describeCapability(CAPABILITY)!;
@@ -96,7 +96,7 @@ describe('MCP plugin executor: PluginExecutionTarget → InstalledMcpOwner → l
     expect(liveSchema['additionalProperties']).toBe(false);
     expect(
       (liveSchema['properties'] as Record<string, { enum: string[] }>)['operation']!.enum
-    ).toEqual(['echo', 'error', 'hang', 'whoami']);
+    ).toEqual(['confirm', 'echo', 'error', 'hang', 'unapproved', 'whoami']);
     expect(liveSchema['required']).toEqual(['arguments', 'operation']);
     expect(runtime.executor.operations.every((op) => op.sideEffect === 'external-unknown')).toBe(
       true
@@ -261,9 +261,9 @@ describe('MCP plugin executor: PluginExecutionTarget → InstalledMcpOwner → l
         invocationFor(row, revision, {
           callId: 'unapproved',
           attemptId: 'att_unapproved000001',
-          operations: ['unapproved']
+          operations: ['not-advertised']
         }),
-        'unapproved',
+        'not-advertised',
         {}
       )
     );

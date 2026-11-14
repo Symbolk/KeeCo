@@ -86,7 +86,7 @@ export async function readOwnedProject(
   projectId: string,
   lock = false
 ): Promise<(Row & { owner_account_id: string }) | null> {
-  const accountId = await projectOwnerAccount(db, actor);
+  const accountId = await projectOwnerAccount(db, actor, lock);
   if (!accountId) return null;
   const result = await db.query<Row & { owner_account_id: string }>(
     `SELECT p.*, (SELECT count(*) FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
@@ -188,6 +188,15 @@ export async function createImportedProject(
 
 export class PgProjects implements ProjectRepository {
   constructor(private readonly pool: Pool) {}
+  async withActiveProject<T>(actor: ProjectActor, id: string, work: () => Promise<T>) {
+    return pgTransaction(this.pool, async (client) => {
+      const project = await readOwnedProject(client, actor, id, true);
+      if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
+      if (project.lifecycle !== 'active')
+        throw new ProjectError('project_archived', '项目已归档。');
+      return work();
+    });
+  }
   async list(actor: ProjectActor): Promise<ProjectCatalogView> {
     if (!(await projectsReady(pgExecutor(this.pool))))
       return { available: false, unavailableReason: 'service_unavailable', projects: [] };

@@ -208,3 +208,9 @@ acp: null
 #   freshMs: 60000
 #   maxStaleMs: 86400000
 modelHub: null
+
+# Optional, read-only Lingji community plugin catalog. Configure the authorized
+# community API origin and, if different, its browser-facing origin.
+# pluginCommunity:
+#   origin: https://community.example.org
+#   publicOrigin: https://community.example.org

@@ -1,4 +1,4 @@
-import { App } from '@keeco/components/basic';
+import { App, ConfigProvider } from '@keeco/components/basic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -43,9 +43,11 @@ function show() {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <App>
-          <StandardPluginManagement packageKey="calendar" />
-        </App>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <App>
+            <StandardPluginManagement packageKey="calendar" />
+          </App>
+        </ConfigProvider>
       </QueryClientProvider>
     </MemoryRouter>
   );
@@ -84,17 +86,39 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('enables a code plugin with one switch bound to the displayed revision', async () => {
+  const current = {
+    ...structuredClone(snapshot),
+    codeApproved: false,
+    revision: {
+      ...snapshot.revision,
+      components: [{ id: 'host', name: 'Calendar', kind: 'bundle-host', descriptor: {} }]
+    }
+  };
+  vi.mocked(apiGet).mockResolvedValue([current] as never);
+  vi.mocked(apiCommand).mockResolvedValue({} as never);
+  show();
+  fireEvent.click(await screen.findByRole('switch', { name: '启用插件' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledExactlyOnceWith(
+      `/api/v1/standard-plugins/installations/${current.installation.id}/enable`,
+      {
+        expectedControlVersion: current.installation.controlVersion,
+        approvedDigest: current.revision.digest
+      }
+    )
+  );
+});
 it('saves a bearer credential, reloads its non-secret method, and preserves it on later edits', async () => {
   show();
   const addresses = await screen.findByLabelText('Calendar 允许的 IP 地址');
   fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
-  fireEvent.change(screen.getByLabelText('Calendar 允许的工具名'), { target: { value: 'read' } });
   await selectOption(screen.getByRole('combobox', { name: 'Calendar MCP 协议版本' }), '2025-06-18');
   await selectOption(screen.getByRole('combobox', { name: 'Calendar 凭据方式' }), 'Bearer Token');
   fireEvent.change(screen.getByLabelText('Calendar 连接凭据'), {
     target: { value: 'isolated-secret' }
   });
-  fireEvent.click(screen.getByRole('button', { name: '保存连接授权' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
   await waitFor(() =>
     expect(apiCommand).toHaveBeenCalledWith(
       '/api/v1/mcp/approvals',
@@ -105,16 +129,14 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
       })
     )
   );
-  await screen.findByText('连接已授权');
+  await screen.findByText('已配置连接');
   cleanup();
   show();
-  await screen.findByText('连接已授权');
+  await screen.findByText('已配置连接');
   expect(screen.queryByDisplayValue('isolated-secret')).toBeNull();
-  expect(screen.getByRole('heading', { name: '连接授权' })).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Calendar 允许的工具名'), {
-    target: { value: 'read, search' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '保存连接授权' }));
+  expect(screen.getByRole('heading', { name: '连接设置' })).toBeTruthy();
+  expect(screen.queryByLabelText('Calendar 允许的工具名')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
   await waitFor(() =>
     expect(apiCommand).toHaveBeenLastCalledWith(
       '/api/v1/mcp/approvals',
@@ -122,8 +144,7 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
         headers: {},
         preserveCredentials: true,
         expectedRevision: 1,
-        profile: '2025-06-18',
-        tools: ['read', 'search']
+        profile: '2025-06-18'
       })
     )
   );
@@ -132,8 +153,8 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
 it('keeps installation controls accessible when approval reads fail', async () => {
   approvalFailure = true;
   show();
-  await screen.findByText('无法读取连接授权');
-  expect((screen.getByRole('button', { name: '启用插件' }) as HTMLButtonElement).disabled).toBe(
+  await screen.findByText('无法读取连接配置');
+  expect((screen.getByRole('switch', { name: '启用插件' }) as HTMLButtonElement).disabled).toBe(
     false
   );
   expect(screen.queryByText('连接尚未授权或已撤销')).toBeNull();
@@ -145,12 +166,11 @@ it('retains a failed authorization draft for retry', async () => {
   fireEvent.change(await screen.findByLabelText('Calendar 允许的 IP 地址'), {
     target: { value: '203.0.113.1' }
   });
-  fireEvent.change(screen.getByLabelText('Calendar 允许的工具名'), { target: { value: 'read' } });
   await selectOption(screen.getByRole('combobox', { name: 'Calendar 凭据方式' }), 'API Key');
   fireEvent.change(screen.getByLabelText('Calendar 连接凭据'), {
     target: { value: 'retry-secret' }
   });
-  fireEvent.click(screen.getByRole('button', { name: '保存连接授权' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
   await screen.findByRole('alert');
   expect(screen.getByDisplayValue('retry-secret')).toBeTruthy();
   expect(apiCommand).toHaveBeenCalledWith(
@@ -195,7 +215,7 @@ it('reloads a failed transition before recovering and retains the failure across
     return {} as never;
   });
   show();
-  fireEvent.click(await screen.findByRole('button', { name: '启用插件' }));
+  fireEvent.click(await screen.findByRole('switch', { name: '启用插件' }));
   await screen.findByText(
     '无法连接插件服务或启动插件程序。请检查服务和程序配置，恢复安装后再启用。'
   );
@@ -214,7 +234,7 @@ it('reloads a failed transition before recovering and retains the failure across
     )
   );
   await waitFor(() => expect(screen.queryByRole('button', { name: '恢复安装' })).toBeNull());
-  expect(screen.getByRole('button', { name: '启用插件' })).toBeTruthy();
+  expect(screen.getByRole('switch', { name: '启用插件' })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -230,19 +250,19 @@ it('keeps the authorization draft when the post-command state read fails and req
     throw new ApiError(0, 'offline');
   });
   show();
-  fireEvent.change(await screen.findByLabelText('Calendar 允许的工具名'), {
+  fireEvent.change(await screen.findByLabelText('Calendar 允许的 IP 地址'), {
     target: { value: 'kept_draft' }
   });
-  fireEvent.click(screen.getByRole('button', { name: '启用插件' }));
+  fireEvent.click(screen.getByRole('switch', { name: '启用插件' }));
   await screen.findByText('无法确认最新安装状态。已有内容已保留，请刷新后继续。');
   expect(screen.getByDisplayValue('kept_draft')).toBeTruthy();
-  expect((screen.getByRole('button', { name: '启用插件' }) as HTMLButtonElement).disabled).toBe(
+  expect((screen.getByRole('switch', { name: '启用插件' }) as HTMLButtonElement).disabled).toBe(
     true
   );
   readFailure = false;
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
   await waitFor(() =>
-    expect((screen.getByRole('button', { name: '启用插件' }) as HTMLButtonElement).disabled).toBe(
+    expect((screen.getByRole('switch', { name: '启用插件' }) as HTMLButtonElement).disabled).toBe(
       false
     )
   );

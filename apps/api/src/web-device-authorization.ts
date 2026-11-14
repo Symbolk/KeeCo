@@ -30,6 +30,7 @@ export function registerWebDeviceAuthorization(
     pool: Pool;
     accounts: Pick<AccountIdentityStorePort, 'resolve'>;
     access: PgDeviceAccess;
+    admitDevicePlugin?(proof: import('@keeco/identity').AccountAuthentication): Promise<void>;
     readCookie(request: FastifyRequest): string | null;
   }
 ) {
@@ -92,6 +93,7 @@ export function registerWebDeviceAuthorization(
       if (!admit(request, 20)) return reply.code(429).send(failure);
       const principal = await deps.accounts.resolve(deps.readCookie(request) ?? '');
       if (!principal) return reply.code(401).send({ error: { message: '请先登录 KeeCo。' } });
+      await deps.admitDevicePlugin?.(principal.authentication);
       const body = (
         action === 'approve'
           ? codeInput.extend({ confirmAccountId: z.string().min(1).max(200) })

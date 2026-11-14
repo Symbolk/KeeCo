@@ -61,7 +61,7 @@ it('captures actual legacy facts once and atomically makes an explicit stop perm
     );
     const installed = await installations.commit(scope, plan.id, 'legacy-pending');
     await db.query(
-      "CREATE TRIGGER fail_legacy_event BEFORE INSERT ON store_legacy_migration_events WHEN NEW.phase='managed' BEGIN SELECT RAISE(ABORT,'isolated_failure'); END"
+      "CREATE TRIGGER fail_legacy_event BEFORE INSERT ON plugin_resource_legacy_migration_events WHEN NEW.phase='managed' BEGIN SELECT RAISE(ABORT,'isolated_failure'); END"
     );
     const stop = {
       action: 'disable' as const,
@@ -84,9 +84,13 @@ it('captures actual legacy facts once and atomically makes an explicit stop perm
       phase: 'managed',
       facts
     });
-    await expect(db.query("UPDATE store_legacy_migrations SET phase='retained'")).rejects.toThrow();
-    await expect(db.query("UPDATE store_legacy_migrations SET facts_json='{}'")).rejects.toThrow();
-    await expect(db.query('DELETE FROM store_legacy_migration_events')).rejects.toThrow();
+    await expect(
+      db.query("UPDATE plugin_resource_legacy_migrations SET phase='retained'")
+    ).rejects.toThrow();
+    await expect(
+      db.query("UPDATE plugin_resource_legacy_migrations SET facts_json='{}'")
+    ).rejects.toThrow();
+    await expect(db.query('DELETE FROM plugin_resource_legacy_migration_events')).rejects.toThrow();
     expect((await todos.list(owner.ownerId)).todos.map((item) => item.id)).toEqual([todo.id]);
     todos.dispose();
   } finally {

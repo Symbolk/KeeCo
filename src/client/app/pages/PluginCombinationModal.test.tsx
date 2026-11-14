@@ -163,7 +163,7 @@ it('shows every available plugin in direct collaboration without Agent selection
     ...catalogItems[0],
     id: 'keeco-office',
     pluginKey: 'keeco-office',
-    name: 'KeeCo Office',
+    name: 'KeeCo-Office',
     summary: '在 Document 中创建、检查、修改、导出 Office 文档。'
   };
   catalogItems.push(office);
@@ -186,7 +186,7 @@ it('shows every available plugin in direct collaboration without Agent selection
     expect(screen.queryByRole('tab', { name: '已装配' })).toBeNull();
     expect(screen.getByRole('tab', { name: '推荐' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '社区发现' })).toBeTruthy();
-    expect(screen.getByText('KeeCo Office')).toBeTruthy();
+    expect(screen.getByText('KeeCo-Office')).toBeTruthy();
     expect(screen.getByText('插件 1')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '添加' })).toBeNull();
     expect(screen.queryByText('已安装的 Cordis 插件按需接入协作')).toBeNull();
@@ -198,7 +198,7 @@ it('shows every available plugin in direct collaboration without Agent selection
     expect(screen.getByText('没有找到匹配的已安装插件')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '社区发现' }));
     expect(screen.getByText('社区插件暂未接入')).toBeTruthy();
-    expect(screen.queryByText('KeeCo Office')).toBeNull();
+    expect(screen.queryByText('KeeCo-Office')).toBeNull();
     const callsAtCommunity = catalogHookCallCount;
     fireEvent.click(screen.getByRole('tab', { name: '推荐' }));
     expect(screen.getByText('推荐目录尚未接入')).toBeTruthy();
@@ -255,7 +255,7 @@ it('does not claim plugins are available when the live catalog projection is abs
       </ConfigProvider>
     );
     expect(screen.getByText('暂无可用插件')).toBeTruthy();
-    expect(screen.queryByText('KeeCo Office')).toBeNull();
+    expect(screen.queryByText('KeeCo-Office')).toBeNull();
   } finally {
     catalogItems.push(...previous);
   }

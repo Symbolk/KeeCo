@@ -5,11 +5,11 @@ import { AppStoreManagement } from './AppStoreManagement';
 import { ApiError } from '@keeco/shared/api/errors';
 import { AuthContext, type AuthContextValue, type AuthUser } from '@keeco/shared/auth/AuthContext';
 import {
-  appStoreManagementApi,
+  pluginResourceManagementApi,
   type ExternalPublication
-} from '@keeco/shared/api/appStoreManagement';
-vi.mock('@keeco/shared/api/appStoreManagement', () => ({
-  appStoreManagementApi: {
+} from '@keeco/shared/api/pluginResourceManagement';
+vi.mock('@keeco/shared/api/pluginResourceManagement', () => ({
+  pluginResourceManagementApi: {
     targets: vi.fn(),
     activateTarget: vi.fn(),
     items: vi.fn(),
@@ -64,15 +64,17 @@ it('isolates a pending personal publication page when switching to enterprise ma
     }) as ExternalPublication;
   let resolve!: (value: ExternalPublication[]) => void;
   let oldSignal: AbortSignal | undefined;
-  vi.mocked(appStoreManagementApi.publications).mockImplementation((signal, enterprise, page) => {
-    if (enterprise) return Promise.resolve([job('enterprise-record')]);
-    if (!page?.after)
-      return Promise.resolve(Array.from({ length: 100 }, (_, i) => job(`personal-${i}`)));
-    oldSignal = signal;
-    return new Promise((done) => {
-      resolve = done;
-    });
-  });
+  vi.mocked(pluginResourceManagementApi.publications).mockImplementation(
+    (signal, enterprise, page) => {
+      if (enterprise) return Promise.resolve([job('enterprise-record')]);
+      if (!page?.after)
+        return Promise.resolve(Array.from({ length: 100 }, (_, i) => job(`personal-${i}`)));
+      oldSignal = signal;
+      return new Promise((done) => {
+        resolve = done;
+      });
+    }
+  );
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '发布与扫描' }));
   fireEvent.click(await screen.findByRole('button', { name: '加载更多' }));
@@ -84,17 +86,20 @@ it('isolates a pending personal publication page when switching to enterprise ma
   await act(async () => resolve([job('late-personal')]));
   expect(screen.queryByRole('button', { name: 'late-personal/SKILL.md' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'personal-0/SKILL.md' })).toBeNull();
-  expect(appStoreManagementApi.publications).toHaveBeenLastCalledWith(
+  expect(pluginResourceManagementApi.publications).toHaveBeenLastCalledWith(
     expect.anything(),
     'enterprise-a',
     { after: undefined }
   );
 });
 beforeEach(() => {
-  vi.mocked(appStoreManagementApi.targets).mockResolvedValue({ scopes: [candidate], active: null });
-  vi.mocked(appStoreManagementApi.activateTarget).mockResolvedValue({ active: candidate });
-  vi.mocked(appStoreManagementApi.items).mockResolvedValue([]);
-  vi.mocked(appStoreManagementApi.publications).mockResolvedValue([]);
+  vi.mocked(pluginResourceManagementApi.targets).mockResolvedValue({
+    scopes: [candidate],
+    active: null
+  });
+  vi.mocked(pluginResourceManagementApi.activateTarget).mockResolvedValue({ active: candidate });
+  vi.mocked(pluginResourceManagementApi.items).mockResolvedValue([]);
+  vi.mocked(pluginResourceManagementApi.publications).mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -103,24 +108,27 @@ afterEach(() => {
 it('loads Web candidates read-only, preserves personal default, and verifies a selected enterprise without role guesses', async () => {
   mount();
   await screen.findByRole('combobox', { name: '管理对象' });
-  expect(appStoreManagementApi.activateTarget).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.activateTarget).not.toHaveBeenCalled();
   await selectEnterprise();
   await waitFor(() =>
-    expect(appStoreManagementApi.activateTarget).toHaveBeenCalledWith('enterprise-a')
+    expect(pluginResourceManagementApi.activateTarget).toHaveBeenCalledWith('enterprise-a')
   );
   await waitFor(() =>
-    expect(appStoreManagementApi.items).toHaveBeenCalledWith(expect.anything(), 'enterprise-a')
+    expect(pluginResourceManagementApi.items).toHaveBeenCalledWith(
+      expect.anything(),
+      'enterprise-a'
+    )
   );
   expect(await screen.findByText('暂无可管理条目')).toBeTruthy();
 });
 it('does not load or show enterprise targets for local owners', async () => {
   mount({ ...web, kind: 'local-owner', ownerId: 'local', accountId: undefined });
   await screen.findByText('暂无可管理条目');
-  expect(appStoreManagementApi.targets).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.targets).not.toHaveBeenCalled();
   expect(screen.queryByRole('combobox', { name: '管理对象' })).toBeNull();
 });
 it('retains a denied target with recovery and never presents denial as an empty list', async () => {
-  vi.mocked(appStoreManagementApi.items).mockImplementation(async (_signal, target) => {
+  vi.mocked(pluginResourceManagementApi.items).mockImplementation(async (_signal, target) => {
     if (target) throw new ApiError(403, 'Forbidden');
     return [];
   });
@@ -129,19 +137,19 @@ it('retains a denied target with recovery and never presents denial as an empty 
   await screen.findByText('此企业的应用管理访问被拒绝，请确认权限后重试。');
   expect(screen.queryByText('暂无可管理条目')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '重新验证管理权限' }));
-  await waitFor(() => expect(appStoreManagementApi.activateTarget).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(pluginResourceManagementApi.activateTarget).toHaveBeenCalledTimes(2));
   fireEvent.click(screen.getByRole('button', { name: '返回个人管理' }));
   await screen.findByText('暂无可管理条目');
 });
 it('rejects mismatched active scope and suppresses a previous account activation result', async () => {
-  vi.mocked(appStoreManagementApi.activateTarget).mockResolvedValueOnce({
+  vi.mocked(pluginResourceManagementApi.activateTarget).mockResolvedValueOnce({
     active: { ...candidate, tenantId: 'wrong' }
   });
   const view = mount();
   await selectEnterprise();
   await screen.findByText('管理授权与所选企业不匹配，请重新验证。');
   let resolve!: (value: { active: typeof candidate }) => void;
-  vi.mocked(appStoreManagementApi.activateTarget).mockImplementation(
+  vi.mocked(pluginResourceManagementApi.activateTarget).mockImplementation(
     () =>
       new Promise((r) => {
         resolve = r;
@@ -151,7 +159,9 @@ it('rejects mismatched active scope and suppresses a previous account activation
   view.changeUser({ ...web, accountId: 'account-b' });
   await act(async () => resolve({ active: candidate }));
   expect(
-    vi.mocked(appStoreManagementApi.items).mock.calls.some((call) => call[1] === 'enterprise-a')
+    vi
+      .mocked(pluginResourceManagementApi.items)
+      .mock.calls.some((call) => call[1] === 'enterprise-a')
   ).toBe(false);
 });
 it('requires an explicit discard before switching away from an upload draft', async () => {
@@ -161,12 +171,12 @@ it('requires an explicit discard before switching away from an upload draft', as
   fireEvent.change(screen.getByLabelText('名称'), { target: { value: '未提交技能' } });
   await selectEnterprise();
   expect(await screen.findByRole('dialog')).toBeTruthy();
-  expect(appStoreManagementApi.activateTarget).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.activateTarget).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
   expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('未提交技能');
   await selectEnterprise();
   fireEvent.click(screen.getByRole('button', { name: '放弃并切换' }));
-  await waitFor(() => expect(appStoreManagementApi.activateTarget).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(pluginResourceManagementApi.activateTarget).toHaveBeenCalledTimes(1));
 });
 it('guards duplicate activation and retains the upload draft through expired-credential recovery', async () => {
   mount();
@@ -178,7 +188,7 @@ it('guards duplicate activation and retains the upload draft through expired-cre
   act(() => window.dispatchEvent(new Event('keeco:management-session-expired')));
   expect(screen.queryByRole('textbox', { name: '名称' })).toBeNull();
   let resolve!: (value: { active: typeof candidate }) => void;
-  vi.mocked(appStoreManagementApi.activateTarget).mockImplementation(
+  vi.mocked(pluginResourceManagementApi.activateTarget).mockImplementation(
     () =>
       new Promise((r) => {
         resolve = r;
@@ -187,7 +197,7 @@ it('guards duplicate activation and retains the upload draft through expired-cre
   const retry = screen.getByRole('button', { name: '重新验证管理权限' });
   fireEvent.click(retry);
   fireEvent.click(retry);
-  expect(appStoreManagementApi.activateTarget).toHaveBeenCalledTimes(2);
+  expect(pluginResourceManagementApi.activateTarget).toHaveBeenCalledTimes(2);
   await act(async () => resolve({ active: candidate }));
   expect(((await screen.findByRole('textbox', { name: '名称' })) as HTMLInputElement).value).toBe(
     '企业草稿'
@@ -195,7 +205,7 @@ it('guards duplicate activation and retains the upload draft through expired-cre
 });
 it('does not let an old upload completion navigate the new target after confirmed discard', async () => {
   let resolve!: (value: ExternalPublication) => void;
-  vi.mocked(appStoreManagementApi.submitPublication).mockImplementation(
+  vi.mocked(pluginResourceManagementApi.submitPublication).mockImplementation(
     () =>
       new Promise((r) => {
         resolve = r;
@@ -219,10 +229,12 @@ it('does not let an old upload completion navigate the new target after confirme
   ])
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(screen.getByRole('button', { name: '上传并扫描' }));
-  await waitFor(() => expect(appStoreManagementApi.submitPublication).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(pluginResourceManagementApi.submitPublication).toHaveBeenCalledTimes(1)
+  );
   await selectEnterprise();
   fireEvent.click(screen.getByRole('button', { name: '放弃并切换' }));
   await screen.findByText('暂无可管理条目');
   await act(async () => resolve({ id: 'old-personal-publication' } as ExternalPublication));
-  expect(appStoreManagementApi.publication).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.publication).not.toHaveBeenCalled();
 });

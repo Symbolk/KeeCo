@@ -1,3 +1,9 @@
+import {
+  hostPluginAuthority,
+  hostPluginBinding,
+  stopHostPluginDuring,
+  setHostPluginEnabled
+} from './helpers/host-plugin.js';
 import { expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -46,12 +52,11 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
   );
   try {
     const owner = (await host.owners.current())!,
-      db = host.runtime.context.sqliteDatabase,
-      apps = host.runtime.context.appStore;
+      db = host.runtime.context.sqliteDatabase;
     const runs = await SqliteRunStore.open(db, {
       sessions: new PgMirroringSessionLedgerQueries(db)
     });
-    const ready = (await apps.whiteboardHost!.admitted())!;
+    const ready = await hostPluginBinding(host, 'whiteboard');
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, runs),
       () =>
@@ -69,29 +74,16 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
     permissions.attachApplications(
       await SqliteApplicationPermissionDeclarations.open(db, runs, async () => null, {
         ownerId: owner.ownerId,
-        itemId: ready.plan.itemId,
+        itemId: ready.installationId,
         domain: 'whiteboard'
       })
     );
-    const mode = async (capability: string, enabled: boolean) => {
-      const policyKey = `application:${ready.plan.itemId}`;
-      const row = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
-        (row) => row.id === capability
-      )!;
-      await permissions.setEnabled(
-        owner.userId,
-        capability,
-        enabled,
-        row.settingsRevision,
-        policyKey
-      );
-    };
     const meta = new SqliteArtifactMetaStore(db),
       blobs = new FsBlobStore(resolvePersonalDataRoot(join(root, 'data')).objectsDir),
       artifacts = new ArtifactService(meta, blobs),
       attachmentOwner = new DocumentHostAttachments(artifacts, meta);
     const authority = localWhiteboardAuthority({
-      appStore: apps,
+      plugin: () => hostPluginAuthority(host, 'whiteboard'),
       owner: () => host.owners.current(),
       policy: (_id, permission, work) =>
         permissions.withApplicationPolicy(owner.userId, permission, work),
@@ -107,7 +99,7 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
       owner: () => host.owners.current(),
       application: authority
     });
-    const service = host.runtime.context.whiteboard;
+    let service = host.runtime.context.whiteboard;
     const human = { ownerId: owner.ownerId, source: 'human' as const };
     let board = await service.create(human, 'Snapshot');
     board = await service.command(human, board.id, {
@@ -139,8 +131,7 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
       (error) => ({ error })
     );
     await reached;
-    await mode('whiteboard.share', false);
-    release();
+    await stopHostPluginDuring(host, ready.installationId, release);
     expect(await pending).toHaveProperty('error');
     expect(
       (
@@ -150,7 +141,9 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
       ).rows
     ).toEqual([]);
     blobs.commit = originalCommit;
-    await mode('whiteboard.share', true);
+    await setHostPluginEnabled(host, ready.installationId, true);
+    await expect(service.read(human, board.id)).rejects.toThrow('白板插件暂不可用');
+    service = host.runtime.context.whiteboard;
     await expect(material.publish(owner, board.id, selection)).rejects.toThrow('恢复');
     // Original recovery retires guarded interrupted bytes; then exact-key retry is legal.
     const recovery = new ArtifactService(meta, blobs, () => new Date(Date.now() + 16 * 60_000));
@@ -262,13 +255,14 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
         (error) => ({ error })
       );
     await readReached;
-    await mode('whiteboard.read', false);
-    releaseRead();
+    await stopHostPluginDuring(host, ready.installationId, releaseRead);
     expect(await reading).toHaveProperty('error');
     expect(await material.read(owner, ordinary.artifactId!, async () => 'ordinary')).toBe(
       'ordinary'
     );
-    await mode('whiteboard.read', true);
+    await setHostPluginEnabled(host, ready.installationId, true);
+    await expect(service.read(human, board.id)).rejects.toThrow('白板插件暂不可用');
+    service = host.runtime.context.whiteboard;
     // Historical pixels remain a valid historical source after an authorized board edit.
     await service.command(human, board.id, {
       action: 'rename',

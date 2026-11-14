@@ -168,7 +168,7 @@ describe('shared Session draft debug transport', () => {
       expect(mocks.submit).toHaveBeenCalledWith({
         text: '第一轮',
         attachments: [],
-        applications: [],
+        plugins: [],
         agentDebug: reference
       })
     );

@@ -1,0 +1,37 @@
+{
+  "key": "plane",
+  "name": "Plane",
+  "sourcePackage": "plane",
+  "version": "0.1.0",
+  "sourceRoots": [
+    "apps/web/core/services",
+    "apps/web/services",
+    "packages/services",
+    "packages/constants",
+    "packages/types"
+  ],
+  "defines": { "VITE_API_BASE_URL": "" },
+  "moduleBindings": {
+    "@plane/constants": "packages/constants/src/index.ts",
+    "@plane/types": "packages/types/src/index.ts",
+    "@plane/services": "packages/services/src/index.ts"
+  },
+  "exports": [
+    { "method": "GET", "path": "/api/users/me/workspaces/" },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{path_0}/projects/",
+      "parameterDescriptions": {
+        "path_0": "workspaceSlug: use the workspace's slug field returned by the workspaces tool."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{path_0}/projects/{path_1}/",
+      "parameterDescriptions": {
+        "path_0": "workspaceSlug: use the workspace's slug field returned by the workspaces tool.",
+        "path_1": "projectId: use the project's UUID from its id field returned by the project list. Do not use identifier (such as KLEIN), project name, or slug."
+      }
+    }
+  ]
+}

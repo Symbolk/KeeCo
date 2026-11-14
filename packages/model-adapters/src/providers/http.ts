@@ -16,12 +16,7 @@ function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-const VERSION_SEGMENT = /\/v\d+[a-z]*$/i;
-
-export function versionedBase(baseUrl: string, fallback = '/v1'): string {
-  const trimmed = baseUrl.replace(/\/+$/, '');
-  return VERSION_SEGMENT.test(trimmed) ? trimmed : `${trimmed}${fallback}`;
-}
+export { versionedBase } from './endpoint-base.js';
 
 /**
  * `touch` re-arms the timeout: a streamed answer is limited by how long the
@@ -125,7 +120,7 @@ function classifyHttpStatus(status: number): ProviderHttpError {
   return new ProviderHttpError('provider_http_error', status, `model provider HTTP ${status}`);
 }
 
-async function classifyHttpFailure(response: Response): Promise<ProviderHttpError> {
+export async function classifyHttpFailure(response: Response): Promise<ProviderHttpError> {
   // Inspect only bounded structured codes. Upstream messages can echo account
   // IDs, credentials or prompts; never propagate them into public run history.
   if (response.status === 400 || response.status === 403 || response.status === 502) {
@@ -141,7 +136,10 @@ async function classifyHttpFailure(response: Response): Promise<ProviderHttpErro
         'message' in error &&
         typeof error.message === 'string'
       ) {
-        const range = /^max_tokens参数非法：限制数值范围\[1,([1-9]\d{0,8})\]$/.exec(error.message);
+        // The Messages endpoint wraps the same range in [1210][message][request-id].
+        const message =
+          /^\[1210\]\[(.+)\]\[[-a-zA-Z0-9_]{1,128}\]$/.exec(error.message)?.[1] ?? error.message;
+        const range = /^max_tokens参数非法：限制数值范围\[1,([1-9]\d{0,8})\]$/.exec(message);
         if (range) return new ProviderOutputLimitError(Number(range[1]));
       }
       if (
@@ -214,6 +212,9 @@ export interface ProviderStreamResult {
 }
 
 interface ProviderPostInput {
+  dispatch?: import('./types.js').ProviderProtocolDispatch;
+  protocol?: string;
+  operation?: string;
   inference?: boolean;
   url: string;
   headers: Record<string, string>;
@@ -230,7 +231,7 @@ export async function postProvider(
   let streaming = false;
   try {
     await validateModelDispatch(input.request, deadline.signal);
-    if (input.inference) {
+    if (input.inference && !input.dispatch) {
       await input.request.beforeInferenceDispatch?.(input.request, deadline.signal);
       // Reservation/entry may await; revalidate after it without repeating its side effects.
       await validateModelDispatch(input.request, deadline.signal);
@@ -251,13 +252,28 @@ async function send(
   const { signal, timeout } = deadline;
   let response: Response;
   try {
-    response = await fetch(input.url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...input.headers },
-      body: JSON.stringify(input.body),
-      redirect: 'manual',
-      signal
-    });
+    if (input.dispatch) {
+      if (!input.protocol) throw new Error('model_protocol_required');
+      const result = await input.dispatch(
+        {
+          protocol: input.protocol,
+          ...(input.operation ? { operation: input.operation } : {}),
+          body: input.body as Record<string, unknown>,
+          headers: input.headers,
+          signal
+        },
+        input.request,
+        { headers: input.headers, query: Object.fromEntries(new URL(input.url).searchParams) }
+      );
+      response = new Response(result.body, { status: result.status, headers: result.headers });
+    } else
+      response = await fetch(input.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...input.headers },
+        body: JSON.stringify(input.body),
+        redirect: 'manual',
+        signal
+      });
   } catch (error) {
     if (error instanceof ProviderHttpError) throw error;
     if (error instanceof Error && error.name === 'TimeoutError')
@@ -267,6 +283,7 @@ async function send(
         `model provider timed out after ${input.timeoutMs}ms`
       );
     if (signal.aborted) throw classifyAbort(signal, input.timeoutMs);
+    if (input.dispatch) throw error; // Preserve trusted gateway authorization and quota refusals.
     throw new ProviderHttpError('provider_unreachable', 0, 'model provider unreachable');
   }
   if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {

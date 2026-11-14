@@ -39,7 +39,9 @@ describe('tags wiring without a database', () => {
   });
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('tags wiring (PostgreSQL + session identity)', () => {

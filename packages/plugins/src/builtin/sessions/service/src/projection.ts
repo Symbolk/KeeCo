@@ -113,6 +113,7 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'history.user_message': 'user_message',
   'history.agent_message': 'agent_message',
   'agent.message.committed': 'agent_message',
+  'plugin.delivery': 'agent_message',
   'application.delivery': 'agent_message',
   'agent.message.interrupted': 'agent_message',
   'external.message.updated': 'agent_message',
@@ -156,6 +157,47 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
  * `run.started` is intentionally absent: a run starting is not a semantic row
  * (UX §5) — `run.settled` creates the run's agent_message item. */
 const NOTICE_EVENT_TYPES = new Set(['goal.created', 'goal.woken', 'goal.stopped']);
+
+const isPluginHostEventType = (type: string) =>
+  ['plugin.delivery', 'plugin.progress', 'application.delivery', 'application.progress'].includes(
+    type
+  );
+
+/** Delivery and progress rows are authored by the corresponding in-process host.
+ * Validate ledger provenance on replay as well as the live projection. */
+export function pluginHostEventKind(row: AppendEventInput): 'delivery' | 'progress' | null {
+  const legacy = row.type === 'application.delivery' || row.type === 'application.progress';
+  const kind =
+    row.type === 'plugin.delivery' || row.type === 'application.delivery'
+      ? 'delivery'
+      : row.type === 'plugin.progress' || row.type === 'application.progress'
+        ? 'progress'
+        : null;
+  if (
+    !kind ||
+    row.actor.type !== 'service' ||
+    row.actor.id !== (legacy ? 'application-host' : 'plugin-host') ||
+    row.source.kind !== 'run' ||
+    row.source.eventId !== row.eventId
+  )
+    return null;
+  const cause = row.cause as { runId?: unknown; callId?: unknown } | null;
+  const payload = row.payload as { runId?: unknown; callId?: unknown } | null;
+  if (
+    !cause ||
+    !payload ||
+    cause.runId !== row.source.id ||
+    typeof cause.callId !== 'string' ||
+    !cause.callId ||
+    cause.callId !== payload.callId ||
+    cause.runId !== payload.runId
+  )
+    return null;
+  const itemId = legacy
+    ? `application-${kind}:${cause.callId}`
+    : `plugin-${kind}:${cause.runId}:${cause.callId}`;
+  return row.itemId === itemId ? kind : null;
+}
 
 const runItemPayload = (row: AppendEventInput): Record<string, unknown> => {
   const payload = (row.payload ?? {}) as Record<string, unknown>;
@@ -201,6 +243,9 @@ export function sessionEventItemShape(row: AppendEventInput): {
   payload: Record<string, unknown>;
 } | null {
   if (row.itemId === null || row.itemId === undefined) return null;
+  // Host-owned item IDs cannot be overwritten by a foreign event on replay.
+  const reserved = /^(?:plugin|application)-(?:delivery|progress):/.test(row.itemId);
+  if ((reserved || isPluginHostEventType(row.type)) && !pluginHostEventKind(row)) return null;
   const kind =
     row.itemId.startsWith('input:') &&
     row.actor.type === 'service' &&
@@ -309,7 +354,9 @@ export class SessionItemProjection {
   private foldOf(row: SessionEventRow): Omit<ItemFoldInput, 'now'> | null {
     const audience = row.audience ?? 'members';
     if (row.itemId !== null && row.itemId !== undefined) {
-      const { kind, payload } = sessionEventItemShape(row)!;
+      const shape = sessionEventItemShape(row);
+      if (!shape) return null;
+      const { kind, payload } = shape;
       return {
         itemId: row.itemId,
         kind,

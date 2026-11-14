@@ -1,3 +1,4 @@
+import { isSetupLanguageProtocol } from '@keeco/contracts/language-protocol';
 import { mobileNativePersonalResponse } from './mobileNativePersonal';
 import { mobileNativeTodoResponse } from './mobileNativeTodos';
 import { accountLinkViewSchema, type AccountLinkView } from '@keeco/contracts';
@@ -807,6 +808,60 @@ export async function handleMobileNativeApiRequest(
   const barePath = querySeparator >= 0 ? path.slice(0, querySeparator) : path;
   const query = new URLSearchParams(querySeparator >= 0 ? path.slice(querySeparator + 1) : '');
   const route = `${method} ${barePath}`;
+  if (barePath.startsWith('/api/v1/standard-plugins/')) {
+    try {
+      if (route === 'GET /api/v1/standard-plugins/capabilities')
+        return jsonResponse(200, { import: false, catalog: true });
+      if (
+        route === 'GET /api/v1/standard-plugins/packages' ||
+        route === 'GET /api/v1/standard-plugins/installations'
+      )
+        return jsonResponse(
+          200,
+          await bridge.request(
+            route.endsWith('/packages') ? 'plugin.packages.list' : 'plugin.installations.list',
+            null,
+            options
+          )
+        );
+      const control =
+        /^\/api\/v1\/standard-plugins\/installations\/([^/]+)\/(enable|disable|revoke)$/u.exec(
+          barePath
+        );
+      const inspect = /^\/api\/v1\/standard-plugins\/installations\/([^/]+)$/u.exec(barePath);
+      const trust = /^\/api\/v1\/standard-plugins\/packages\/([^/]+)\/code-approval$/u.exec(
+        barePath
+      );
+      if (method === 'POST' && control)
+        return jsonResponse(
+          200,
+          await bridge.request(
+            'plugin.installations.control',
+            { ...(isObject(body) ? body : {}), id: control[1], action: control[2] },
+            options
+          )
+        );
+      if (method === 'POST' && trust)
+        return jsonResponse(
+          200,
+          await bridge.request(
+            'plugin.packages.code-approval',
+            { ...(isObject(body) ? body : {}), id: trust[1] },
+            options
+          )
+        );
+      if (method === 'GET' && inspect)
+        return jsonResponse(
+          200,
+          await bridge.request('plugin.installations.inspect', { id: inspect[1] }, options)
+        );
+      return jsonResponse(501, {
+        error: { code: 'plugin_operation_unavailable', message: '当前设备尚不支持此插件操作。' }
+      });
+    } catch (error) {
+      return bridgeFailureResponse(error, path);
+    }
+  }
   if (route === 'GET /api/v1/ui-plugins') {
     try {
       return jsonResponse(200, await bridge.request('runtime.ui.snapshot', null, options));
@@ -1608,9 +1663,7 @@ export async function handleMobileNativeApiRequest(
         !isObject(body) ||
         typeof body['providerId'] !== 'string' ||
         !body['providerId'] ||
-        (body['protocol'] !== undefined &&
-          body['protocol'] !== 'openai.chat' &&
-          body['protocol'] !== 'anthropic.messages')
+        (body['protocol'] !== undefined && !isSetupLanguageProtocol(body['protocol']))
       ) {
         return jsonResponse(400, {
           error: { code: 'provider_invalid', message: '模型连接参数无效' }

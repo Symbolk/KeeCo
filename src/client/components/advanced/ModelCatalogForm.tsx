@@ -29,6 +29,7 @@ import type {
   ModelSpecView
 } from '../../shared/api';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { modelTypeLabel } from '@keeco/shared/modelConfiguration';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { MEDIA_INFERENCE_INTERFACES } from '../../shared/domain/protocolRouteGraph';
 import { formatTokenWindow } from '../../shared/format';
@@ -883,7 +884,13 @@ function ModelSpecSummary({ spec, onReplace }: { spec: ModelSpecView; onReplace:
       : spec.modelSource === 'closed'
         ? interfaceCopy('闭源')
         : interfaceCopy('未知');
-  const abilities = [...spec.modelTypes, ...spec.modelFeatures].filter(Boolean).join(' / ');
+  const abilities = [
+    ...new Set([
+      ...spec.modelTypes.map(modelTypeLabel),
+      ...spec.modalities.map(modelTypeLabel),
+      ...spec.modelFeatures
+    ])
+  ];
   const context = spec.contextWindow
     ? `${formatTokenWindow(spec.contextWindow)} ${interfaceCopy('上下文')}`
     : interfaceCopy('上下文未公布');
@@ -893,11 +900,14 @@ function ModelSpecSummary({ spec, onReplace }: { spec: ModelSpecView; onReplace:
         <strong>{spec.officialName || spec.displayName || spec.baseModelName}</strong>
         <Button onClick={onReplace}>{interfaceCopy('更换')}</Button>
       </header>
-      <p>
-        {[spec.publisher || spec.vendor, source, abilities, context].filter(Boolean).join(' · ')}
-      </p>
+      <p>{[spec.publisher || spec.vendor, source, context].filter(Boolean).join(' · ')}</p>
       <p>
         {interfaceCopy('基础模型')}：{spec.baseModelName}
+      </p>
+      <p className="model-catalog-abilities">
+        {abilities.map((label) => (
+          <span key={label}>{label}</span>
+        ))}
       </p>
     </article>
   );

@@ -137,6 +137,14 @@ describe('providers', () => {
     // An owner-scoped delete cannot touch another user's row.
     expect(await store.deleteProvider(tenant, 'p1', 'user-2')).toBe('missing');
     expect(await store.deleteProvider(tenant, 'p1', 'user-1')).toBe('deleted');
+    expect(
+      (
+        await database.query(
+          "SELECT json_extract(record, '$.credentialRef') AS key FROM model_catalog_entries WHERE id=? AND deleted=1",
+          ['p1']
+        )
+      ).rows[0]?.['key']
+    ).toBe('');
     expect(await store.deleteProvider(tenant, 'p1', 'user-1')).toBe('missing');
 
     await provider({ id: 'p3', providerKey: 'beta' });

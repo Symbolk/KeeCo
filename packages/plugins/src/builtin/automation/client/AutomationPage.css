@@ -232,8 +232,6 @@
   align-items: center;
   justify-content: center;
   gap: 14px;
-  border-top: 1px solid var(--automation-soft-line);
-  border-bottom: 1px solid var(--automation-soft-line);
   text-align: left;
 }
 

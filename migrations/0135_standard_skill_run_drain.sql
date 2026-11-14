@@ -31,7 +31,7 @@ BEGIN
      WHERE owner.tenant_id = NEW.tenant_id
        AND owner.revision_id = pin->>'revisionId'
       FOR SHARE OF installation;
-    IF FOUND AND (owner_state <> 'active' OR desired <> 'enabled' OR observed NOT IN ('active','partially_active')) THEN
+    IF FOUND AND (owner_state <> 'active' OR desired <> 'enabled' OR observed <> 'active') THEN
       RAISE EXCEPTION 'standard skill revision % is not accepting new runs',
         pin->>'revisionId' USING ERRCODE = '23514';
     END IF;

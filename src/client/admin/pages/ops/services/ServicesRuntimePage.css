@@ -1,24 +1,63 @@
-/* 服务监控页 —— 复用实例页的双面板/监控卡样式 + 专属调整 */
+/* 服务监控页 —— 左栏：节点工具行 + 服务清单；右栏：服务详情与指标曲线 */
 
-.ops-services-monitor-page .instances-master {
+/* ---------- 左右布局 ---------- */
+.ops-services-layout {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--keeco-space-3, 12px);
   align-items: start;
   min-height: calc(100vh - 190px);
+  min-width: 0;
 }
 
-/* ---------- 左面板 ---------- */
-.instances-left {
+.ops-services-layout > *,
+.ops-services-detail > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 页面级提示横贯两栏 */
+.ops-services-banner {
+  grid-column: 1 / -1;
+}
+
+/* ---------- 左栏：工具行 + 服务清单 ---------- */
+.ops-services-left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3, 12px);
+  max-height: calc(100vh - 190px);
+}
+
+.ops-services-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2, 8px);
+}
+
+.ops-services-toolbar strong {
+  overflow-wrap: anywhere;
+}
+
+.ops-services-toolbar-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3, 12px);
+  flex-wrap: wrap;
+}
+
+.ops-services-list {
   background: var(--keeco-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid var(--ant-color-border-secondary);
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 190px);
+  min-height: 0;
 }
 
-.instances-left-title {
+.ops-services-list-title {
   padding: 10px 12px;
   font-weight: 600;
   font-size: 13px;
@@ -26,20 +65,20 @@
   border-bottom: 1px solid var(--ant-color-border-secondary);
 }
 
-.instances-left-list {
+.ops-services-list-body {
   overflow-y: auto;
   flex: 1;
   padding: 6px;
 }
 
-.instances-left-item {
+.ops-services-list-item {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   margin-bottom: 2px;
 }
 
-.instances-left-item-dot {
+.ops-services-list-item-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -47,19 +86,13 @@
   flex: none;
 }
 
-.instances-left-item-body {
+.ops-services-list-item-body {
   min-width: 0;
   flex: 1;
 }
 
-.instances-left-item-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.instances-left-item-id {
+.ops-services-list-item-id {
+  display: block;
   font-weight: 600;
   font-size: 13px;
   color: var(--ant-color-text);
@@ -69,18 +102,20 @@
   max-width: 140px;
 }
 
-.instances-left-item-meta {
+.ops-services-list-item-meta {
   font-size: 12px;
   color: var(--ant-color-text-tertiary);
   margin-top: 3px;
 }
 
-/* ---------- 右面板 ---------- */
-.services-right {
+/* ---------- 右栏：服务详情与指标 ---------- */
+.ops-services-detail {
+  display: grid;
+  gap: var(--keeco-space-3, 12px);
   min-width: 0;
 }
 
-.instances-right-empty {
+.ops-services-detail-empty {
   background: var(--keeco-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid var(--ant-color-border-secondary);
@@ -90,167 +125,10 @@
   justify-content: center;
 }
 
-.services-right-node {
-  color: var(--ant-color-text-tertiary);
-  font-size: 12px;
-}
-
-/* ---------- 监控卡 ---------- */
-
-.instances-monitor-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 10px;
-}
-
-.instances-monitor-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-@media (max-width: 1200px) {
-  .instances-monitor-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.instances-monitor-card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.instances-monitor-card-title {
-  font-size: 13px;
-  color: var(--ant-color-text-secondary);
-}
-
-.instances-monitor-zoom {
-  color: var(--ant-color-text-quaternary);
-}
-
-.instances-monitor-value {
-  font-size: 26px;
-  font-weight: 600;
-  color: var(--ant-color-text);
-  margin: 4px 0 2px;
-}
-
-.instances-monitor-chart {
-  height: 96px;
-}
-
-.instances-monitor-modal-toolbar {
-  display: flex;
-  justify-content: flex-end;
-}
-
-/* ---------- 窄屏 ---------- */
-@media (max-width: 900px) {
-  .ops-services-monitor-page .instances-master {
-    grid-template-columns: 1fr;
-  }
-
-  .instances-left {
-    max-height: none;
-  }
-}
-/* ---------- 元数据卡（上部） ---------- */
-.services-meta-card {
-  margin-bottom: 0;
-}
-
-.services-meta-node {
-  font-weight: 600;
-  color: var(--ant-color-text);
-}
-
-.services-meta-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.services-meta-tag {
-  cursor: pointer;
-}
-
-/* ---------- 时间范围条 ---------- */
-.services-range-card {
-  margin-bottom: 0;
-}
-
-.services-timerange {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--keeco-space-2);
-  width: 100%;
-  justify-content: space-between;
-}
-
-.services-timerange-presets {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-/* ---------- 放大弹窗时间说明 ---------- */
-.services-modal-time {
-  color: var(--ant-color-text-tertiary);
-  font-size: 12px;
-}
-
-.services-modal-time-custom {
-  margin-left: 8px;
-}
-
-/* ---------- 服务元数据卡（随选中服务动态变化） ---------- */
-.services-meta-title {
-  font-weight: 600;
-}
-
-.services-meta-muted {
-  color: var(--ant-color-text-tertiary);
-  font-size: 12px;
-}
-
-.services-meta-cmd {
-  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  font-size: 12px;
-  color: var(--ant-color-text-secondary);
-  word-break: break-all;
-}
-
-.services-meta-footer {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--ant-color-border-secondary);
-  font-size: 12px;
-  color: var(--ant-color-text-tertiary);
-}
-
-.services-meta-node-host {
-  margin-left: 4px;
-}
-
-/* ---------- 页头工具行 ---------- */
-.ops-services-toolbar {
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.ops-services-toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-/* ---------- 指标分区头 ---------- */
+/* ---------- 指标分区 ---------- */
 .ops-services-metrics {
-  gap: 12px;
+  display: grid;
+  gap: var(--keeco-space-3, 12px);
 }
 
 .ops-services-metrics-head {
@@ -267,21 +145,102 @@
   color: var(--ant-color-text);
 }
 
-/* ---------- 指标卡均值说明 / 弹窗最新采样 ---------- */
-.instances-monitor-sub {
+/* ---------- 指标卡 ---------- */
+.services-monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1200px) {
+  .services-monitor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.services-monitor-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.services-monitor-card-title {
+  font-size: 13px;
+  color: var(--ant-color-text-secondary);
+}
+
+.services-monitor-zoom {
+  color: var(--ant-color-text-quaternary);
+}
+
+.services-monitor-value {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--ant-color-text);
+  margin: 4px 0 2px;
+}
+
+.services-monitor-chart {
+  height: 96px;
+}
+
+/* 指标卡均值说明 / 弹窗最新采样 */
+.services-monitor-sub {
   font-size: var(--keeco-font-caption);
   color: var(--ant-color-text-tertiary);
   margin-bottom: 4px;
 }
 
-.instances-monitor-modal-value {
+.services-monitor-modal-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.services-monitor-modal-value {
   font-size: var(--keeco-font-display);
   font-weight: 600;
   color: var(--ant-color-text);
   margin-top: 12px;
 }
 
-/* ---------- 元数据卡状态 ---------- */
+/* ---------- 时间范围条 ---------- */
+.services-timerange {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  width: 100%;
+  justify-content: space-between;
+}
+
+.services-timerange-presets {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* 时间范围时区标注 */
+.services-timerange-tz {
+  font-size: var(--keeco-font-caption);
+  white-space: nowrap;
+}
+
+/* ---------- 元数据卡（随选中服务动态变化） ---------- */
+.services-meta-title {
+  font-weight: 600;
+}
+
+.services-meta-muted {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+}
+
+.services-meta-cmd {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 12px;
+  color: var(--ant-color-text-secondary);
+  word-break: break-all;
+}
+
 .services-meta-status {
   display: inline-flex;
   align-items: center;
@@ -290,26 +249,30 @@
   color: var(--ant-color-text-secondary);
 }
 
-/* ---------- 时间范围时区标注 ---------- */
-.services-timerange-tz {
-  font-size: var(--keeco-font-caption);
-  white-space: nowrap;
-}
-
-/* ---------- 本机部署服务 Tag 列表（host 元数据卡） ---------- */
+/* 本机部署服务 Tag 列表（host 元数据卡） */
 .services-meta-deployed {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.services-meta-deployed-tag {
-  cursor: pointer;
-  margin-inline-end: 0;
-  transition: all 0.2s;
+/* ---------- 放大弹窗时间说明 ---------- */
+.services-modal-time {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
 }
 
-.services-meta-deployed-tag:hover {
-  opacity: 0.85;
-  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.2);
+.services-modal-time-custom {
+  margin-left: 8px;
+}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 900px) {
+  .ops-services-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .ops-services-left {
+    max-height: none;
+  }
 }

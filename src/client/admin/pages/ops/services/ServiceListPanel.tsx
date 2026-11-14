@@ -38,30 +38,28 @@ export function ServiceListPanel({
   onSelect: (service: OpsService) => void;
 }) {
   return (
-    <div className="instances-left">
-      <div className="instances-left-title">服务</div>
-      <div className="instances-left-list" aria-label="服务清单">
+    <div className="ops-services-list">
+      <div className="ops-services-list-title">服务</div>
+      <div className="ops-services-list-body" aria-label="服务清单">
         {services.map((service) => {
           const selected = service.id === selectedId;
           return (
             <ActionSurface
               key={service.id}
-              className="instances-left-item"
+              className="ops-services-list-item"
               selected={selected}
               aria-label={`${service.name} ${TYPE_LABELS[service.type] ?? service.type} ${STATUS_LABELS[service.status]}`}
               onActivate={() => onSelect(service)}
             >
               <span
-                className="instances-left-item-dot"
+                className="ops-services-list-item-dot"
                 style={{ background: STATUS_COLORS[service.status] }}
               />
-              <div className="instances-left-item-body">
-                <div className="instances-left-item-top">
-                  <Tooltip title={service.name}>
-                    <span className="instances-left-item-id">{shortName(service.name)}</span>
-                  </Tooltip>
-                </div>
-                <div className="instances-left-item-meta">
+              <div className="ops-services-list-item-body">
+                <Tooltip title={service.name}>
+                  <span className="ops-services-list-item-id">{shortName(service.name)}</span>
+                </Tooltip>
+                <div className="ops-services-list-item-meta">
                   {TYPE_LABELS[service.type] ?? service.type} · {STATUS_LABELS[service.status]}
                 </div>
               </div>

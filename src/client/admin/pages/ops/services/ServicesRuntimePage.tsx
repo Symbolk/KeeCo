@@ -1,6 +1,6 @@
 /**
  * 平台「实例与运行时 · 服务监控」页（设计 57:735 族）。
- * 左：服务清单（真实采集状态）｜右：服务元数据（宿主/容器/进程/未知）+
+ * 左栏：节点工具行 + 服务清单（真实采集状态）｜右栏：服务元数据（宿主/容器/进程/未知）+
  * 时间范围 + 主要/更多指标曲线（真实采样；均值与最新采样区分；刷新失败保留原结果）。
  * 只读监控：不提供重启或部署操作。
  */
@@ -185,7 +185,7 @@ function ServiceMetaCard({ service }: { service: OpsService }) {
   return (
     <Card
       size="small"
-      className="instances-card services-meta-card"
+      className="services-meta-card"
       title={
         <span className="services-meta-title">
           {service.name} · {TYPE_LABELS[service.type] ?? service.type}
@@ -194,7 +194,7 @@ function ServiceMetaCard({ service }: { service: OpsService }) {
       extra={
         <span className="services-meta-status">
           <span
-            className="instances-left-item-dot"
+            className="ops-services-list-item-dot"
             style={{ background: STATUS_COLORS[service.status] }}
           />
           {STATUS_LABELS[service.status]}
@@ -296,21 +296,10 @@ export function ServicesRuntimePage(): ReactElement {
         />
       )}
       {data && (
-        <div className="keeco-resource-stack">
-          <div className="keeco-resource-toolbar ops-services-toolbar">
-            <strong>节点 {data.node.name}</strong>
-            <div className="ops-services-toolbar-right">
-              <Typography.Text type="secondary">
-                服务清单更新于 {formatClock(data.generatedAt)}
-              </Typography.Text>
-              <Button loading={monitor.isFetching} onClick={refreshAll}>
-                刷新
-              </Button>
-            </div>
-          </div>
-
+        <div className="ops-services-layout">
           {monitorStale && (
             <Alert
+              className="ops-services-banner"
               type="error"
               showIcon
               title="刷新失败，已保留上次服务清单"
@@ -319,6 +308,7 @@ export function ServicesRuntimePage(): ReactElement {
           )}
           {!data.monitoring.available && (
             <Alert
+              className="ops-services-banner"
               type="warning"
               showIcon
               title="监控尚未接入"
@@ -326,9 +316,21 @@ export function ServicesRuntimePage(): ReactElement {
             />
           )}
 
-          <div className="instances-master">
+          <div className="ops-services-left">
+            <div className="ops-services-toolbar">
+              <strong>节点 {data.node.name}</strong>
+              <div className="ops-services-toolbar-meta">
+                <Typography.Text type="secondary">
+                  服务清单更新于 {formatClock(data.generatedAt)}
+                </Typography.Text>
+                <Button loading={monitor.isFetching} onClick={refreshAll}>
+                  刷新
+                </Button>
+              </div>
+            </div>
+
             {services.length === 0 ? (
-              <div className="instances-left">
+              <div className="ops-services-list">
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无服务" />
               </div>
             ) : (
@@ -341,120 +343,121 @@ export function ServicesRuntimePage(): ReactElement {
                 }}
               />
             )}
-            <div className="services-right">
-              {removedNotice && (
-                <Alert
-                  type="info"
-                  showIcon
-                  title={removedNotice}
-                  closable
-                  onClose={() => setRemovedNotice(null)}
+          </div>
+
+          <div className="ops-services-detail">
+            {removedNotice && (
+              <Alert
+                type="info"
+                showIcon
+                title={removedNotice}
+                closable
+                onClose={() => setRemovedNotice(null)}
+              />
+            )}
+            {!selected ? (
+              <div className="ops-services-detail-empty">
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="当前节点未返回可监控的服务。"
                 />
-              )}
-              {!selected ? (
-                <div className="instances-right instances-right-empty">
-                  <Empty
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description="当前节点未返回可监控的服务。"
+              </div>
+            ) : (
+              <>
+                <ServiceMetaCard service={selected} />
+
+                <Card size="small" className="services-range-card">
+                  <TimeRangeBar value={range} onChange={setRange} />
+                </Card>
+
+                {selected.status === 'error' && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    title="监控采集未成功；这不一定表示服务已经停止。服务运行状态以可用元数据为准。"
+                    description={selected.statusReason}
                   />
-                </div>
-              ) : (
-                <>
-                  <ServiceMetaCard service={selected} />
+                )}
 
-                  <Card size="small" className="instances-card services-range-card">
-                    <TimeRangeBar value={range} onChange={setRange} />
-                  </Card>
-
-                  {selected.status === 'error' && (
-                    <Alert
-                      type="warning"
-                      showIcon
-                      title="监控采集未成功；这不一定表示服务已经停止。服务运行状态以可用元数据为准。"
-                      description={selected.statusReason}
+                {metricsDenied ? (
+                  <ContentState title="无权查看服务指标" />
+                ) : metrics.error && !metrics.data ? (
+                  <Card size="small">
+                    <ContentState
+                      tone="error"
+                      title="指标加载失败"
+                      description={metrics.error.message}
+                      actions={
+                        <Button type="text" onClick={() => void metrics.refetch()}>
+                          重试
+                        </Button>
+                      }
                     />
-                  )}
-
-                  {metricsDenied ? (
-                    <ContentState title="无权查看服务指标" />
-                  ) : metrics.error && !metrics.data ? (
-                    <Card size="small" className="instances-card">
+                  </Card>
+                ) : selected.metrics.length === 0 ? (
+                  <Card size="small">
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description="该服务暂无可用指标。"
+                    />
+                  </Card>
+                ) : (
+                  <div className="ops-services-metrics">
+                    <div className="ops-services-metrics-head">
+                      <span className="ops-services-metrics-title">主要指标</span>
+                      <Typography.Text type="secondary">
+                        采样至{' '}
+                        {formatClock(metrics.data?.lastSampleAt ?? data.monitoring.lastSampleAt)}
+                      </Typography.Text>
+                    </div>
+                    <MetricCardGroup
+                      metrics={mainMetrics}
+                      series={series}
+                      loading={metrics.isFetching}
+                      onEnlarge={(metric) => setEnlarged(metric.key)}
+                    />
+                    {moreMetrics.length > 0 && (
+                      <>
+                        <div className="ops-services-metrics-head">
+                          <span className="ops-services-metrics-title">更多指标</span>
+                        </div>
+                        <MetricCardGroup
+                          metrics={moreMetrics}
+                          series={series}
+                          loading={metrics.isFetching}
+                          onEnlarge={(metric) => setEnlarged(metric.key)}
+                        />
+                      </>
+                    )}
+                    {!metrics.isFetching && !hasAnySample && (
                       <ContentState
-                        tone="error"
-                        title="指标加载失败"
-                        description={metrics.error.message}
+                        title="所选时间范围内没有采样"
+                        description={
+                          range.from !== null
+                            ? '监控采样仅保留最近一段时间；可改用较短的时间范围。'
+                            : '可调整时间范围或稍后刷新。'
+                        }
                         actions={
-                          <Button type="text" onClick={() => void metrics.refetch()}>
-                            重试
-                          </Button>
+                          range.from !== null ? (
+                            <Button type="text" onClick={() => setRange(DEFAULT_MONITOR_RANGE)}>
+                              调整时间范围
+                            </Button>
+                          ) : undefined
                         }
                       />
-                    </Card>
-                  ) : selected.metrics.length === 0 ? (
-                    <Card size="small" className="instances-card">
-                      <Empty
-                        image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description="该服务暂无可用指标。"
+                    )}
+                    {metricsStale && (
+                      <Alert
+                        type="error"
+                        showIcon
+                        title="刷新失败，保留原曲线。"
+                        description={`上次成功采样 ${formatClock(metrics.data?.lastSampleAt ?? null)}`}
                       />
-                    </Card>
-                  ) : (
-                    <div className="keeco-resource-stack ops-services-metrics">
-                      <div className="ops-services-metrics-head">
-                        <span className="ops-services-metrics-title">主要指标</span>
-                        <Typography.Text type="secondary">
-                          采样至{' '}
-                          {formatClock(metrics.data?.lastSampleAt ?? data.monitoring.lastSampleAt)}
-                        </Typography.Text>
-                      </div>
-                      <MetricCardGroup
-                        metrics={mainMetrics}
-                        series={series}
-                        loading={metrics.isFetching}
-                        onEnlarge={(metric) => setEnlarged(metric.key)}
-                      />
-                      {moreMetrics.length > 0 && (
-                        <>
-                          <div className="ops-services-metrics-head">
-                            <span className="ops-services-metrics-title">更多指标</span>
-                          </div>
-                          <MetricCardGroup
-                            metrics={moreMetrics}
-                            series={series}
-                            loading={metrics.isFetching}
-                            onEnlarge={(metric) => setEnlarged(metric.key)}
-                          />
-                        </>
-                      )}
-                      {!metrics.isFetching && !hasAnySample && (
-                        <ContentState
-                          title="所选时间范围内没有采样"
-                          description={
-                            range.from !== null
-                              ? '监控采样仅保留最近一段时间；可改用较短的时间范围。'
-                              : '可调整时间范围或稍后刷新。'
-                          }
-                          actions={
-                            range.from !== null ? (
-                              <Button type="text" onClick={() => setRange(DEFAULT_MONITOR_RANGE)}>
-                                调整时间范围
-                              </Button>
-                            ) : undefined
-                          }
-                        />
-                      )}
-                      {metricsStale && (
-                        <Alert
-                          type="error"
-                          showIcon
-                          title="刷新失败，保留原曲线。"
-                          description={`上次成功采样 ${formatClock(metrics.data?.lastSampleAt ?? null)}`}
-                        />
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

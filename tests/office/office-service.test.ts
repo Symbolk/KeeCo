@@ -2491,10 +2491,28 @@ describe('generation state machine', () => {
           { pageIndex: 1, plan: { slides: [{ bullets: ['这段不能塞进标题页'] }] } },
           'title-only-body'
         )
-      ).rejects.toThrow(/正文占位符不够/);
+      ).rejects.toThrow(/只有标题.*选用有正文框的版式.*保留原文/);
       const after = await inspectView(context);
       expect(after.version).toBe(before.version);
       expect(after.digest).toBe(before.digest);
+      await invoke(
+        'updateoutline',
+        {
+          outline: {
+            title: '只有标题',
+            pages: [{ title: '分隔', purpose: '保留结论', layout: 'bullets' }]
+          }
+        },
+        'choose-body-layout'
+      );
+      await invoke(
+        'generatepage',
+        { pageIndex: 1, plan: { slides: [{ bullets: ['这段不能塞进标题页'] }] } },
+        'retry-with-body'
+      );
+      const saved = await inspectView(context);
+      expect(saved.metadata.slides).toHaveLength(1);
+      expect(JSON.stringify(saved.metadata.slides)).toContain('这段不能塞进标题页');
     }
   );
 

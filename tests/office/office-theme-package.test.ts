@@ -821,7 +821,7 @@ describe('office theme packages', () => {
           title: '要点',
           layout: 'bullets',
           theme: 'briefing',
-          bullets: ['收入增长']
+          bullets: ['收入增长', '成本下降']
         }
       ],
       host,
@@ -832,6 +832,11 @@ describe('office theme packages', () => {
     expect(title?.yEmu).toBe(280000);
     expect(title?.text).toBe('要点');
     expect(title?.transformEditable).toBe(false);
+    const slide = next.model.slides[1]!;
+    const xml = new TextDecoder().decode(next.parts.get(slide.partName));
+    expect(xml).toMatch(
+      /收入增长<\/a:t>.*?<a:spcBef><a:spcPts val="[1-9]\d*"\/><\/a:spcBef>.*?成本下降<\/a:t>/s
+    );
   });
 
   it('reads the shipped briefing file', () => {

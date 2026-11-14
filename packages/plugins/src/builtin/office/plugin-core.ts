@@ -30,6 +30,12 @@ import {
   type OfficeServiceOptions
 } from '@keeco/office/portable';
 
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
 export interface OfficePluginOptions extends Omit<OfficeServiceOptions, 'compute'> {
   computeFactory: () => {
     run<T>(job: ComputeJob, signal?: AbortSignal): Promise<T>;
@@ -135,7 +141,37 @@ export class OfficeHost extends Service {
     body: string,
     key: string
   ) {
-    return this.enter(() => this.service.invokeWithContext(context, operation, body, key));
+    return this.enter(async () => {
+      const result = await this.service.invokeWithContext(context, operation, body, key);
+      if (context.source !== 'model') return result;
+      const receipt = record(result);
+      if (!receipt) return result;
+      let guide: string | undefined;
+      if (operation === 'create' && receipt.format === 'pptx') {
+        guide = record(receipt.template)?.kind === 'template' ? 'template-pptx' : 'report-pptx';
+      } else if (operation === 'generatepage') {
+        const generation = record(record(receipt.metadata)?.generation);
+        if (generation?.status === 'completed') guide = 'finished-check';
+      } else if (
+        (operation === 'listtemplates' || operation === 'listthemes') &&
+        record(JSON.parse(body))?.format === 'pptx'
+      ) {
+        guide = 'theme-guide';
+      }
+      const skill =
+        guide &&
+        this.options.skillDefinitions?.find((entry) => entry.key === `builtin.office.${guide}`);
+      return skill
+        ? {
+            ...receipt,
+            authoringGuide: {
+              key: skill.key,
+              version: skill.version,
+              instruction: skill.instruction
+            }
+          }
+        : result;
+    });
   }
 
   invoke(actor: DocumentActor, operation: string, body: string, key: string) {

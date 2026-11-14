@@ -288,8 +288,8 @@ export function layoutGeometry(
   return undefined;
 }
 
-function assertFits(box: Box, text: string, fontSizePt: number, layout: string): void {
-  if (!text) return;
+function spareHeightPt(box: Box, text: string, fontSizePt: number, layout: string): number {
+  if (!text) return 0;
   const element = { cxEmu: box.cx, cyEmu: box.cy, fontSize: fontSizePt, text } as ElementModel;
   const fit = textOccupancy(element, [{ text, fontSizePt }]);
   if (fit.estimatedMaxLines > 0 && fit.estimatedLines > fit.estimatedMaxLines)
@@ -297,6 +297,7 @@ function assertFits(box: Box, text: string, fontSizePt: number, layout: string):
       'operationInvalid',
       `${layout} 的占位符放不下这段内容。请改版式或拆页，不要删掉内容。`
     );
+  return Math.max(0, fit.availableHeightPt - fit.estimatedHeightPt);
 }
 
 function esc(value: string): string {
@@ -309,15 +310,20 @@ function placeholderShape(
   type: string,
   idx: string | undefined,
   text: string,
-  size: number
+  size: number,
+  spareHeight = 0
 ): string {
   const mark = `<p:ph type="${type}"${idx ? ` idx="${idx}"` : ''}/>`;
+  const lines = text.split('\n');
+  // Space separate points within the available box. Keep tight layouts and titles intact.
+  const gap =
+    lines.length > 1 ? Math.floor(100 * Math.min(size * 0.4, spareHeight / (lines.length - 1))) : 0;
+  const separator = gap ? `<a:pPr><a:spcBef><a:spcPts val="${gap}"/></a:spcBef></a:pPr>` : '';
   const body = text
-    ? text
-        .split('\n')
+    ? lines
         .map(
-          (line) =>
-            `<a:p><a:r><a:rPr lang="zh-CN" sz="${size * 100}"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill><a:latin typeface="${type === 'title' ? '+mj-lt' : '+mn-lt'}"/><a:ea typeface="${type === 'title' ? '+mj-ea' : '+mn-ea'}"/></a:rPr><a:t>${esc(line)}</a:t></a:r></a:p>`
+          (line, index) =>
+            `<a:p>${index ? separator : ''}<a:r><a:rPr lang="zh-CN" sz="${size * 100}"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill><a:latin typeface="${type === 'title' ? '+mj-lt' : '+mn-lt'}"/><a:ea typeface="${type === 'title' ? '+mj-ea' : '+mn-ea'}"/></a:rPr><a:t>${esc(line)}</a:t></a:r></a:p>`
         )
         .join('')
     : `<a:p><a:endParaRPr lang="zh-CN" sz="${size * 100}"/></a:p>`;
@@ -340,12 +346,12 @@ export function placeholderSlideXml(
   const bodies = content.bodies ?? [];
   const slots = geometry.bodies.length === 0 ? bodies : bodySlots(bodies, geometry.bodies.length);
   if (slots.length > geometry.bodies.length)
-    throw new OfficeError('operationInvalid', `${geometry.part} 的正文占位符不够。`);
+    throw new OfficeError(
+      'operationInvalid',
+      '当前版式只有标题，正文占位符不够。请为本页选用有正文框的版式并保留原文后重试。'
+    );
   const layout = geometry.part;
-  assertFits(geometry.title, content.title, geometry.titlePt, layout);
-  slots.forEach((text, index) =>
-    assertFits(geometry.bodies[index]!, text, geometry.bodyPt, layout)
-  );
+  spareHeightPt(geometry.title, content.title, geometry.titlePt, layout);
   const shapes = [
     placeholderShape(2, 'Title', 'title', undefined, content.title, geometry.titlePt),
     ...slots.map((text, index) =>
@@ -355,7 +361,8 @@ export function placeholderSlideXml(
         'body',
         String(index + 1),
         text,
-        geometry.bodyPt
+        geometry.bodyPt,
+        spareHeightPt(geometry.bodies[index]!, text, geometry.bodyPt, layout)
       )
     )
   ];

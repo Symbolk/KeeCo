@@ -11,6 +11,12 @@ export const OFFICE_CREATE_GUIDANCE =
 export const OFFICE_REPLY_GUIDANCE =
   'In user-facing progress and final replies refer to documents by filename and saved progress. The version/digest pair is an internal concurrency checkpoint, not a new published edition on each edit. A Run pins its execution contract while the same working document accumulates saves. Document/resource/slide/element IDs, digests, plugin keys and package part names are tool addressing data: copy them unchanged in tool arguments, but do not repeat them in prose or report tables unless the user explicitly requests technical diagnostics. Describe verified page counts, titles and actual text instead. The application provides the file card and download controls; never invent a download URL.';
 
+const PPTX_STORY_GUIDANCE =
+  'For a new presentation, consult listtemplates(format=pptx, kind=template) when choosing a content structure. Use a matching authorized templateId at create and preserve its pages. If none fits, use the selected or saved theme. Follow the built-in authoringGuide in the creation receipt. Build the outline around what this audience needs to understand or decide. A product scenario should follow a person from a concrete task through the product to a recognizable output or decision. Label illustrative workflows as examples. Ground product claims and comparisons in the supplied material. Chart quantities only when sourced or explicitly requested as fictional data; otherwise show how the outcome would be assessed. Honor requested templates and slide counts. With a free outline, spend pages on evidence and examples; use an agenda or divider only when it helps navigation. End with a specific takeaway or next step.';
+
+const PPTX_PROGRESS_GUIDANCE =
+  'The document card tracks pages. Continue routine saves, page generation, layout retries and checks with tool calls alone. In chat, briefly state the chosen angle, then surface a substantive finding, a change to the deliverable or a decision the reader needs to make. Honor requests for detailed updates. For a requested presentation file, inspect the saved content, render to check the layout and export the same document. After successful export, name the file and its main takeaway; omit the page-by-page recap unless requested.';
+
 /** Keep compose and transact shapes distinct; long Word documents commit one section at a time. */
 export const DOCX_AUTHORING_GUIDANCE =
   'For existing DOCX formatting, inspect once then batch the requested changes. For an entire heading/paragraph use {type:"setRunStyle",blockId,fontSizePt:16,bold:true} WITHOUT start/count; this includes all punctuation. Partial ranges use start/count plus expectedText copied from the inspected range. Paragraph spacing fields belong directly on {type:"setParagraphStyle",blockId,lineSpacingPercent:150,spaceAfterPt:6}, never in a format object. Verify every run against textBaseFormat, not just the paragraph format summary, which may represent only the first run. ' +
@@ -28,7 +34,10 @@ export const PPTX_INSERT_SLIDE_GUIDANCE =
   'Bulk insertSlide may continue overflowing content onto subsequent slides in order. generatepage instead saves exactly one outline page and refuses content that cannot fit. Never drop content to pass layout checks. ' +
   'setTextBody accepts elementId, paragraphs:[{runs:[{text:"..."}]}] and optional stylePolicy. Use it to fill an empty text box, and do not include expectedText. ' +
   'replaceText.expectedText must be the exact current non-empty text. ' +
-  'Use capabilities to read the current command and template guides.';
+  'Use capabilities to read the current command and template guides. ' +
+  PPTX_STORY_GUIDANCE +
+  ' ' +
+  PPTX_PROGRESS_GUIDANCE;
 
 export const SOURCE_EDIT_GUIDANCE =
   'For code, Markdown and text, a transact command batch may contain one to one hundred replaceSourceText commands, or one to one hundred patchSourceRange commands. All commands refer to the same inspected source revision and must not overlap. Prefer batched exact replacements for multiple edits; find must match the inspected text exactly, including whitespace. Do not guess source offsets: inspect with sourceSearch to obtain Unicode scalar indexes. Do not mix replacement and range commands. Use the version and digest from the latest successful receipt.';
@@ -42,16 +51,26 @@ export interface OfficeTool {
 const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   capabilities:
     'Discover document formats, commands, built-in usage/template/style guides and fidelity coverage. Optional arguments.format selects docx, xlsx, pptx, pdf, markdown, text or code; omit it for the format-neutral catalog. This reads tool metadata, not a document.',
-  compose: 'Apply an explicit atomic bulk composition plan. ' + DOCX_AUTHORING_GUIDANCE,
+  compose:
+    'Apply an explicit atomic bulk composition plan. ' +
+    DOCX_AUTHORING_GUIDANCE +
+    ' ' +
+    PPTX_STORY_GUIDANCE,
   confirm: 'Apply a stored proposal after the human reviewer has accepted that exact proposal.',
   create:
+    'For a new PPT, first discover office.listtemplates and check the available content templates. Use a matching templateId or choose a theme if none fits the task. ' +
     OFFICE_CREATE_GUIDANCE +
     ' ' +
     'Create a document with an explicit format (docx, xlsx, pptx, markdown, text or code). title sets the filename stem. Optional theme is a shipped theme id. Optional template is {templateId, revisionId?}. Optional variant recolors a shipped theme and is refused for a content template or an unknown id; omit it to keep the file colors. For DOCX, optional plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} saves the complete initial body atomically. Otherwise write the body with compose or transact after creation. ' +
-    DOCX_AUTHORING_GUIDANCE,
+    DOCX_AUTHORING_GUIDANCE +
+    ' ' +
+    PPTX_STORY_GUIDANCE +
+    ' ' +
+    PPTX_PROGRESS_GUIDANCE,
   export: 'Publish the exact current document as a downloadable platform attachment.',
   generatepage:
-    'Generate EXACTLY ONE PPTX slide using the saved outline. Always pass generationId from startgeneration/inspect and an explicit one-based pageIndex. Wait for each page to succeed before requesting the next page; do not batch several dependent pages in one model response. Retrying the same page content preserves the saved result; changed content explicitly replaces that page. Theme and designMode belong to the outline, never to an individual slide. Text layouts use available geometry, not a fixed bullet count; agenda supports a two-column directory. There is no automatic pagination in this operation. If content cannot fit, the error identifies the layout or text box. Adjust the pending outline/layout or content grouping, preserving all requested information, and retry the same pageIndex. Inspect existing progress after an interruption; do not recreate completed pages.',
+    'Generate EXACTLY ONE PPTX slide using the saved outline. Always pass generationId from startgeneration/inspect and an explicit one-based pageIndex. Wait for each page to succeed before requesting the next page; do not batch several dependent pages in one model response. Retrying the same page content preserves the saved result; changed content explicitly replaces that page. Theme and designMode belong to the outline, never to an individual slide. Text layouts use available geometry, not a fixed bullet count; agenda supports a two-column directory. There is no automatic pagination in this operation. If content cannot fit, the error identifies the layout or text box. Adjust the pending outline/layout or content grouping, preserving all requested information, and retry the same pageIndex. Inspect existing progress after an interruption; do not recreate completed pages. ' +
+    PPTX_PROGRESS_GUIDANCE,
   inspect:
     'Read an existing working document by its observed documentId. Optional targetVersion reads that exact saved revision; omitting it reads the current head.',
   listproposals: 'List immutable proposals and candidate inspect views for human review.',
@@ -62,7 +81,8 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   render:
     'Read a native preview. For PPTX pass documentId and a top-level slideId from inspect, NOT target:{slideId}. Omit baseVersion/baseDigest for a normal preview; targetVersion optionally pins a saved revision. PPT returns vector slides and PDF returns original bytes. For a DOCX embedded PNG/JPEG, first inspect its blocks[].images, then pass target:{blockId,imageId}; this requires whole-document read authority and cannot expand a selected-text grant. The returned protected attachment preserves the original image bytes. Optional targetVersion pins a saved revision and cannot be combined with theme/commands preview. Before a presentation exists, pass theme and title only: the result preview.attachmentId is that title on the theme cover, and no document is created. Word and Excel have no drawing on this path. An unknown theme or a title that does not fit the cover is refused.',
   startgeneration:
-    'Start a resumable PPTX workflow. Pass documentId and outline:{title,designMode,pages:[{title,purpose,templateSlideId?}]}. preserveTemplate pages require inspected templateSlideId and forbid layout; newTheme pages use supported layout names and outline.theme. Do not pass baseVersion/baseDigest here. DOCX uses create and transact.',
+    'Start a resumable PPTX workflow. Pass documentId and outline:{title,designMode,pages:[{title,purpose,templateSlideId?}]}. preserveTemplate pages require inspected templateSlideId and forbid layout; newTheme pages use supported layout names and outline.theme. Do not pass baseVersion/baseDigest here. DOCX uses create and transact. ' +
+    PPTX_STORY_GUIDANCE,
   transact:
     'Apply an atomic format-specific command batch to the current document. XLSX numeric cell: {type:"setTableCell",sheetId,cell,number:120}; text uses value:"收入" instead of number. Formula: {type:"setFormula",sheetId,cell,formula:"=B2-B3"}. Never pass valueType or numeric value. Discover format commands with capabilities before using an unfamiliar shape.',
   undo: 'Undo the latest document change without deleting history.',
@@ -70,7 +90,8 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   previewtemplate:
     'Read page previews for one template the current user can use. Fields: template {templateId, revisionId?}, optional variant. Returns the live revision number and, for a presentation, up to 12 page drawings. A theme file with no content slides is drawn once per layout. variant recolors a shipped theme before drawing. Word and Excel return no drawings. A missing or unconfirmed enterprise template is refused. This does not create a document.',
   listtemplates:
-    'List Office templates the current user can use. Optional format (pptx, docx, xlsx), kind (template or theme), tag and source (personal, enterprise, builtin). An empty list means none are available; it does not mean the Office plugin is disabled.',
+    '创建 PPT 演示文稿时，先查可用的幻灯片内容模板，例如周报、路演和专项汇报。' +
+    ' List Office templates the current user can use. Optional format (pptx, docx, xlsx), kind (template or theme), tag and source (personal, enterprise, builtin). An empty list means none are available; it does not mean the Office plugin is disabled.',
   listthemes:
     'List Office themes shipped with the plugin and any themes available to the current user. Optional format pptx, docx or xlsx. Each shipped theme includes scenes and variants. A presentation theme also includes layouts. Pass a variant id to create for any of the three formats, or to rearrangeTheme for a presentation. A variant only changes colors. An unknown variant, or a variant on a content template, is refused. Omit variant to keep the file colors. Preview a presentation choice with render, using the user title. Word and Excel have no drawing on that path.',
   savetemplate:

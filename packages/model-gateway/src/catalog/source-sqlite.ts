@@ -164,6 +164,16 @@ export class SqliteModelCatalogSources implements ModelCatalogSourceStore {
         const row = change.after ?? change.before;
         if (!row) sourceDrift();
         const before = await this.guards(change.kind, change.before, row.id, row.tenantId);
+        if (change.kind === 'provider' && change.before && change.after && before.current) {
+          const old = change.before as import('./types.js').ProviderRecord;
+          const next = change.after as import('./types.js').ProviderRecord;
+          if (
+            (next.baseUrl !== old.baseUrl || next.credentialRef !== old.credentialRef) &&
+            (before.current as import('./types.js').ProviderRecord).credentialRef !==
+              old.credentialRef
+          )
+            sourceDrift();
+        }
         const previous = await this.getSourceEvidence(row.tenantId, change.kind, row.id);
         const evidence = planModelSourceEvidence(author, change, previous);
         statements.push(
@@ -184,7 +194,7 @@ export class SqliteModelCatalogSources implements ModelCatalogSourceStore {
           statements.push(catalogSourceEntryStatement(change.kind, next));
         } else
           statements.push({
-            sql: 'UPDATE model_catalog_entries SET deleted=1,updated_at=? WHERE tenant_id=? AND id=? AND entity=? AND deleted=0',
+            sql: `UPDATE model_catalog_entries SET deleted=1,updated_at=?${change.kind === 'provider' ? ",record=json_set(record, '$.credentialRef', '')" : ''} WHERE tenant_id=? AND id=? AND entity=? AND deleted=0`,
             params: [Date.now(), row.tenantId, row.id, change.kind],
             expectRows: 1
           });

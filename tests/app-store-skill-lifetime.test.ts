@@ -13,7 +13,7 @@ import {
 } from '@keeco/skills';
 import {
   SkillAppStoreSource,
-  appStoreRegistration,
+  pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration
 } from '@keeco/plugins/composition';
@@ -26,8 +26,8 @@ it('dispatches only the known Skill producer and refuses captured source calls a
   ]);
   try {
     await composition.mount(sqliteOwnerRegistration(join(root, 'isolated.sqlite')));
-    const fiber = await composition.mount(appStoreRegistration({ sqlite: true }));
-    const services = ctx.appStore,
+    const fiber = await composition.mount(pluginResourceRegistration({ sqlite: true }));
+    const services = ctx.pluginResources,
       db = ctx.sqliteDatabase;
     const skills = new SkillService(await SqliteSkillStore.open(db)),
       pins = new SkillPublicationService(skills, await SqliteSkillPublicationStore.open(db));
@@ -80,7 +80,7 @@ it('dispatches only the known Skill producer and refuses captured source calls a
     const mapped = await services.catalog.getSource(owner, receipt.item.id, receipt.version.id);
     const { itemId: _item, versionId: _version, ...definition } = mapped!;
     const corrupt = () =>
-      db.query('UPDATE store_source_revisions SET definition_json=? WHERE version_id=?', [
+      db.query('UPDATE plugin_resource_source_revisions SET definition_json=? WHERE version_id=?', [
         JSON.stringify({ ...definition, sourceIdentity: 'unrecognized.producer' }),
         receipt.version.id
       ]);
@@ -92,21 +92,23 @@ it('dispatches only the known Skill producer and refuses captured source calls a
     await expect(services.management.commit(owner, plan.id, 'corrupt')).rejects.toMatchObject({
       code: 'app_store_admission_denied'
     });
-    await db.query('UPDATE store_source_revisions SET definition_json=? WHERE version_id=?', [
-      JSON.stringify(definition),
-      receipt.version.id
-    ]);
+    await db.query(
+      'UPDATE plugin_resource_source_revisions SET definition_json=? WHERE version_id=?',
+      [JSON.stringify(definition), receipt.version.id]
+    );
     await fiber.dispose();
     await expect(source.publish(command)).rejects.toMatchObject({ code: 'app_store_unavailable' });
-    const replacement = ctx.plugin(appStoreRegistration({ sqlite: true }).plugin);
+    const replacement = ctx.plugin(pluginResourceRegistration({ sqlite: true }).plugin);
     await replacement;
     await expect(source.publish(command)).rejects.toMatchObject({ code: 'app_store_unavailable' });
     await expect(
-      ctx.appStore.management.commit(owner, plan.id, 'replacement')
+      ctx.pluginResources.management.commit(owner, plan.id, 'replacement')
     ).rejects.toMatchObject({
       code: 'app_store_unavailable'
     });
-    expect((await db.query('SELECT COUNT(*) AS n FROM store_versions')).rows[0]?.n).toBe(1);
+    expect((await db.query('SELECT COUNT(*) AS n FROM plugin_resource_versions')).rows[0]?.n).toBe(
+      1
+    );
     await replacement.dispose();
     expect((await db.query('SELECT 1 AS alive')).rows).toEqual([{ alive: 1 }]);
   } finally {

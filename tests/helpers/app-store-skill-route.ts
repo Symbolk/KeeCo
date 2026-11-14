@@ -15,7 +15,7 @@ export async function publishSkillThroughRoot(
   });
   expect(create.statusCode, create.body).toBe(201);
   const skill = create.json();
-  const url = `/api/v1/skill/revisions/${skill.latestRevisionId}/store-publications${target}`;
+  const url = `/api/v1/skill/revisions/${skill.latestRevisionId}/plugin-publications${target}`;
   const payload = { idempotencyKey: 'initial-store-publication' };
   const result = await app.inject({ method: 'POST', url, headers, payload });
   expect(result.statusCode, result.body).toBe(200);

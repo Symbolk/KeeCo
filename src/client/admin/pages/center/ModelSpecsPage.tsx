@@ -1,3 +1,4 @@
+import { ProviderMark } from '@keeco/components/advanced/ProviderConnectionFields';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import type { ModelSource, ModelSpecView, UpsertModelSpecRequest } from '@keeco/shared/api';
@@ -387,9 +388,13 @@ export default function ModelSpecsPage() {
               render: (_, model) => (
                 <span className="keeco-model-identity-cell">
                   <Button type="text" onClick={() => openAsset(model.id)}>
+                    <ProviderMark name={model.publisher || model.vendor} />
                     {model.displayName || model.officialName || model.id}
                   </Button>
                   <span className="keeco-model-asset-id">{assetIdentifier(model)}</span>
+                  {model.modalities.length > 0 && (
+                    <span className="keeco-model-meta">{modalityText(model.modalities)}</span>
+                  )}
                 </span>
               )
             },

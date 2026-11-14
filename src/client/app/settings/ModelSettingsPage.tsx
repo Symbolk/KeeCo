@@ -1,6 +1,19 @@
-import { Button, ContentState } from '@keeco/components/basic';
-import { useSearchParams } from 'react-router-dom';
+import { ModelUsageHistory } from './ModelUsageHistory';
+import { Button, ContentState, Modal, UnifiedSearchInput } from '@keeco/components/basic';
+import { useEffect, useRef, useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
+import {
+  ProviderDirectory,
+  ProviderMark
+} from '@keeco/components/advanced/ProviderConnectionFields';
+import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
+import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
+import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { startupModelKey } from '../onboarding/modelReadiness';
 import { SettingsTabs } from '@keeco/components/advanced/SettingsTabs';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -16,12 +29,24 @@ export default function ModelSettingsPage() {
   const layout = useSettingsLayout();
   const { user } = useAuth();
   const subjectId = authSubjectId(user);
+  const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const connect = params.get('connect');
+  const fromSetup = location.state?.fromModelSetup === true;
+  const openConnection = (choice?: string) => {
+    const next = new URLSearchParams(params);
+    next.set('tab', 'services');
+    if (choice) next.set('connect', choice);
+    else next.delete('connect');
+    setParams(next, { replace: Boolean(connect), state: choice ? location.state : null });
+  };
   const requested = params.get('tab');
   const active =
     requested === 'connected'
       ? 'services'
-      : ['services', 'voice', 'routing'].includes(requested ?? '')
+      : ['services', 'history', 'voice', 'routing'].includes(requested ?? '')
         ? requested!
         : 'defaults';
   return (
@@ -33,6 +58,7 @@ export default function ModelSettingsPage() {
         onChange={(tab) =>
           setParams((current) => {
             const next = new URLSearchParams(current);
+            next.delete('connect');
             if (tab === 'defaults') next.delete('tab');
             else next.set('tab', tab);
             return next;
@@ -42,12 +68,46 @@ export default function ModelSettingsPage() {
           {
             key: 'defaults',
             label: interfaceCopy('默认模型'),
-            children: <PersonalModelSettings view="default" />
+            children: (
+              <DefaultModelSetup
+                inline
+                onConfigure={() => {
+                  const next = new URLSearchParams({ tab: 'services', connect: 'directory' });
+                  setParams(next, { state: { fromModelSetup: true } });
+                }}
+              />
+            )
           },
           {
             key: 'services',
             label: interfaceCopy('模型服务'),
-            children: <PersonalModelSettings view="services" />
+            children: (
+              <ProviderSettingsConnection
+                choice={connect ?? 'directory'}
+                active={active === 'services'}
+                fromSetup={fromSetup}
+                openConnection={openConnection}
+                onSaved={(defaultSaved) => {
+                  if (defaultSaved && subjectId) {
+                    void queryClient.invalidateQueries({
+                      queryKey: [
+                        user?.kind === 'local-owner' ? 'local-owner' : 'account',
+                        subjectId,
+                        'default-model'
+                      ]
+                    });
+                    void queryClient.invalidateQueries({ queryKey: startupModelKey(subjectId) });
+                  }
+                  if (fromSetup && defaultSaved) navigate(-1);
+                  else openConnection();
+                }}
+              />
+            )
+          },
+          {
+            key: 'history',
+            label: interfaceCopy('使用记录'),
+            children: <ModelUsageHistory active={active === 'history'} />
           },
           {
             key: 'voice',
@@ -55,6 +115,18 @@ export default function ModelSettingsPage() {
             children: (
               <div className="keeco-appearance">
                 <VoiceInputSettings showIntro={false} />
+                <Button
+                  type="link"
+                  onClick={() =>
+                    setParams((current) => {
+                      const next = new URLSearchParams(current);
+                      next.set('tab', 'services');
+                      return next;
+                    })
+                  }
+                >
+                  {interfaceCopy('管理转写模型与供应商')}
+                </Button>
               </div>
             )
           },
@@ -66,6 +138,112 @@ export default function ModelSettingsPage() {
         ]}
       />
     </main>
+  );
+}
+
+function ProviderSettingsConnection({
+  choice,
+  active,
+  fromSetup,
+  openConnection,
+  onSaved
+}: {
+  choice: string;
+  active: boolean;
+  fromSetup: boolean;
+  openConnection(choice?: string): void;
+  onSaved(defaultSaved: boolean): void;
+}) {
+  const preset = setupProviders.find((entry) => entry.id === choice);
+  const custom = choice === 'custom';
+  const title = interfaceCopy(preset?.label ?? '自定义供应商');
+  const [busy, setBusy] = useState(false);
+  const foreground = useDesktopWindow()?.foreground !== false;
+  const [visibleChoice, setVisibleChoice] = useState<string>();
+  useEffect(() => {
+    if (!active || !foreground || (!custom && !preset)) return;
+    // A restored workspace surface must be visible before its dialog claims focus.
+    const frame = requestAnimationFrame(() => setVisibleChoice(choice));
+    return () => {
+      cancelAnimationFrame(frame);
+      setVisibleChoice(undefined);
+    };
+  }, [active, foreground, choice, custom, preset]);
+  const [search, setSearch] = useState('');
+  const services = useRef<HTMLDivElement>(null);
+  return (
+    <div className="model-settings-services" ref={services}>
+      <div className="provider-directory-tools">
+        <UnifiedSearchInput
+          type="search"
+          aria-label={interfaceCopy('搜索模型或供应商')}
+          placeholder={interfaceCopy('搜索模型或供应商')}
+          value={search}
+          onChange={setSearch}
+          allowClear
+        />
+        <Button
+          variant="outlined"
+          data-choice="custom"
+          icon={<SlidersHorizontal size={15} />}
+          onClick={() => openConnection('custom')}
+        >
+          {interfaceCopy('自定义供应商')}
+        </Button>
+      </div>
+      <PersonalModelSettings view="services" sharedSearch={search} />
+      <section className="model-settings-directory" aria-label={interfaceCopy('供应商目录')}>
+        <h2>{interfaceCopy('供应商目录')}</h2>
+        <ProviderDirectory sharedSearch={search} onChange={openConnection} />
+      </section>
+      {active && foreground && visibleChoice === choice && (custom || preset) && (
+        <Modal
+          open
+          className="model-settings-dialog"
+          overlaySize="form"
+          footer={null}
+          keyboard={!busy}
+          closable={!busy}
+          mask={{ closable: false }}
+          onCancel={() => {
+            if (busy) return;
+            openConnection('directory');
+            requestAnimationFrame(() => {
+              const section = services.current;
+              const button =
+                section?.querySelector<HTMLElement>(`[data-choice="${choice}"]`) ??
+                section?.querySelector<HTMLElement>('input');
+              button?.focus();
+            });
+          }}
+          title={
+            <span className="model-settings-dialog-title">
+              {preset ? (
+                <ProviderMark name={preset.label} address={preset.baseUrl} />
+              ) : (
+                <SlidersHorizontal size={21} aria-hidden />
+              )}
+              <span>
+                {title}
+                {preset && <small>{new URL(preset.baseUrl).host}</small>}
+              </span>
+            </span>
+          }
+        >
+          <ModelSetupWizard
+            key={choice}
+            embedded
+            manage
+            fixedChoice={choice}
+            chatSetup={fromSetup}
+            storageKey="model-service-settings"
+            onClose={() => openConnection('directory')}
+            onBusyChange={setBusy}
+            onConnected={onSaved}
+          />
+        </Modal>
+      )}
+    </div>
   );
 }
 

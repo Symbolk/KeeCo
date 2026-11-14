@@ -1,3 +1,5 @@
+import { readModelUsageHistory, type UsageHistorySubject } from './model-usage-history.js';
+import type { ModelUsageHistoryQuery } from '@keeco/contracts/model-usage';
 import type { Pool, PoolClient } from 'pg';
 import { AccountParticipationService } from '@keeco/identity';
 import { MonthlyBudgetService } from '@keeco/usage';
@@ -41,6 +43,15 @@ class PgUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
     private readonly pool: Pool,
     private readonly client: PoolClient
   ) {}
+  async history(tenantId: string, subject: UsageHistorySubject, filters: ModelUsageHistoryQuery) {
+    return readModelUsageHistory(
+      'postgresql',
+      async (sql, params) => (await this.client.query(sql, params)).rows,
+      tenantId,
+      subject,
+      filters
+    );
+  }
   async cycleDay(tenantId: string) {
     return (
       (

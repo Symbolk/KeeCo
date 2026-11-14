@@ -4,6 +4,22 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./omniroute/*": {
+      "types": "./dist/omniroute/*.d.ts",
+      "import": "./dist/omniroute/*.js"
+    },
+    "./provider-endpoint": {
+      "types": "./dist/provider-endpoint.d.ts",
+      "import": "./dist/provider-endpoint.js"
+    },
+    "./language-protocol": {
+      "types": "./dist/language-protocol.d.ts",
+      "import": "./dist/language-protocol.js"
+    },
+    "./model-usage": {
+      "types": "./dist/model-usage.d.ts",
+      "import": "./dist/model-usage.js"
+    },
     "./local-browser-access": {
       "types": "./dist/local-browser-access.d.ts",
       "import": "./dist/local-browser-access.js"

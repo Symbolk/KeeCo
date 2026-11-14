@@ -1,4 +1,5 @@
 import type { DocumentHostAttachments } from './document-attachments.js';
+import { AsyncResource } from 'node:async_hooks';
 import { newEntityId } from '@keeco/ids';
 import {
   PEER_SESSION_ATTACHMENT_CHUNK_BYTES,
@@ -38,6 +39,8 @@ const same = (a: PeerSessionBinding, b: PeerSessionBinding) =>
 export class PeerSessionAttachments {
   private readonly uploads = new Map<string, Upload>();
   private readonly commits = new Set<Promise<void>>();
+  private readonly commitLifetime = new AsyncResource('keeco-peer-session-attachments');
+  private closed = false;
   private readonly reads = new Map<string, { bytes: Buffer; touched: number; digest: string }>();
   constructor(
     private readonly db: SessionSqliteDatabase,
@@ -55,7 +58,9 @@ export class PeerSessionAttachments {
     ]);
   }
   async close() {
+    this.closed = true;
     await Promise.allSettled(this.commits);
+    this.commitLifetime.emitDestroy();
     this.uploads.clear();
     this.reads.clear();
   }
@@ -156,6 +161,7 @@ export class PeerSessionAttachments {
     operation: PeerSessionAttachmentOperation,
     raw: unknown
   ) {
+    if (this.closed) throw new PeerTrustError('peer_resource_denied');
     // Cancellation keeps the original peer grant authority even when new work is denied.
     const action = () => this.requestAuthorized(actor, binding, operation, raw);
     if (operation === 'cancel') return action();
@@ -296,14 +302,18 @@ export class PeerSessionAttachments {
     if (upload.received !== upload.bytes.length)
       throw new PeerTrustError('peer_attachment_incomplete', 409);
     upload.busy = true;
-    // Keep a separate commit authorization scope alive until publication ends.
-    const commit = this.withSession(actor, binding, true, () =>
-      this.withApplication(actor, 'sessions.send', () =>
-        new SqliteSessionPeerAccess(this.db).guard(binding, 'attachment.submit', () =>
-          this.publish(actor, binding, uploadId, upload, now)
+    // The service owns this work beyond the HTTP response. Establish fresh
+    // session, Bundle and peer-grant guards inside that lifetime.
+    const commit = this.commitLifetime
+      .runInAsyncScope(() =>
+        this.withSession(actor, binding, true, () =>
+          this.withApplication(actor, 'sessions.send', () =>
+            new SqliteSessionPeerAccess(this.db).guard(binding, 'attachment.submit', () =>
+              this.publish(actor, binding, uploadId, upload, now)
+            )
+          )
         )
       )
-    )
       .catch(() => {
         upload.error = 'peer_attachment_commit_failed';
       })

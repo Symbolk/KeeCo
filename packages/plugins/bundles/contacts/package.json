@@ -1,0 +1,19 @@
+{
+  "name": "@keeco/bundle-contacts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "通讯录",
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": [
+          "mobile"
+        ],
+        "patch": [
+          "cordis.patch.yml"
+        ]
+      }
+    }
+  }
+}

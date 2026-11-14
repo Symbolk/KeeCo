@@ -1,3 +1,4 @@
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
@@ -28,10 +29,14 @@ async function until(check: () => Promise<boolean>) {
   throw new Error('Execution did not converge');
 }
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 describePg('archived preferences with the current execution worker', () => {
   it('consumes actor defaults, explicit overrides and frozen plans without rereading settings on recovery', async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `defaults_${randomBytes(8).toString('hex')}`;
     const database = boundedTestDatabase(loaded.database, schema);
@@ -64,7 +69,9 @@ describePg('archived preferences with the current execution worker', () => {
         logging: { level: 'silent' },
         secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
       });
-      api = await buildApp(config);
+      api = await buildApp(config, {
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const register = async (email: string) => {
         const result = await api!.app.inject({
           method: 'POST',
@@ -172,7 +179,11 @@ describePg('archived preferences with the current execution worker', () => {
       expect([404, 'ECONNRESET']).toContain(refused);
       expect((await pool.query('SELECT 1 FROM agent_runs')).rowCount).toBe(0);
       expect(requests).toHaveLength(0);
-      worker = await composeExecutionWorker({ context: new Context(), config });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const scope = { tenantId: owner.tenantId, workspaceId: config.runtime.workspaceId };
       const principal = {
         subjectKind: 'user' as const,
@@ -329,7 +340,11 @@ describePg('archived preferences with the current execution worker', () => {
       const accepted = await store.getEntryPlan(collaborationId, ref.planId, ref.planRevision);
       expect((await store.getOuterRun(accepted!.confirmedRunId!))?.innerRunId).toBeNull();
       await worker.close();
-      worker = await composeExecutionWorker({ context: new Context(), config });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const unavailableDefaults = {
         read: vi.fn().mockRejectedValue(new Error('settings offline')),
         write: defaults.write.bind(defaults)

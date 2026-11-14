@@ -31,18 +31,6 @@ function server(name: string, raw: unknown): StandardServer {
   if (!isObject(raw)) throw new Error('MCP server must be an object');
   const paths: StandardServer['paths'] = [];
   if (raw['type'] === 'stdio') {
-    if ('executableId' in raw || 'isolationProfile' in raw) {
-      // B06/V89 executable identity: the declaration names an operator-approved
-      // executable id that the composition root's process host resolves at
-      // activation — never a package file, so no path derivation applies.
-      // Structural typing only: the owner re-reads the verified bytes and
-      // denies semantic violations (empty id, over-long values) as
-      // invalid_mcp_artifact — static registration must not pre-empt that.
-      closed(raw, ['type', 'executableId', 'isolationProfile']);
-      if (typeof raw['executableId'] !== 'string' || typeof raw['isolationProfile'] !== 'string')
-        throw new Error('Invalid executable identity');
-      return { kind: 'mcp-server', name, config: structuredClone(raw) as StandardMcpServer, paths };
-    }
     closed(raw, ['type', 'command', 'args', 'env', 'cwd']);
     const command = raw['command'];
     if (

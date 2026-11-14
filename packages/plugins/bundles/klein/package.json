@@ -1,0 +1,19 @@
+{
+  "name": "@keeco/bundle-klein",
+  "version": "1.0.0",
+  "private": true,
+  "description": "灵玑•Klein",
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": [
+          "desktop"
+        ],
+        "patch": [
+          "cordis.patch.yml"
+        ]
+      }
+    }
+  }
+}

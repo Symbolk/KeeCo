@@ -34,20 +34,3 @@
   font-size: var(--keeco-font-caption);
   margin-top: var(--keeco-space-3);
 }
-
-.automation-result-heading {
-  display: grid;
-  gap: var(--keeco-space-1);
-  padding-bottom: var(--keeco-space-3);
-  border-bottom: 1px solid var(--keeco-color-split);
-}
-.automation-result-heading h2 {
-  margin: 0;
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-medium);
-}
-.automation-result-heading time {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-}

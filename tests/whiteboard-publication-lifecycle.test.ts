@@ -56,9 +56,7 @@ it.each(['disposal', 'unexpected'] as const)(
         expect(response.statusCode, response.body).toBe(200);
         return response.json();
       };
-      await expect
-        .poll(async () => !!(await running.runtime.context.appStore.whiteboardHost!.admitted()))
-        .toBe(true);
+      await expect.poll(async () => !!(await hostPluginBinding(running, 'whiteboard'))).toBe(true);
       let board = await post('/api/v1/whiteboards', { title: 'Disposal boundary' });
       board = await post(`/api/v1/whiteboards/${board.id}`, {
         action: 'apply',
@@ -136,7 +134,7 @@ it.each(['disposal', 'unexpected'] as const)(
       ).toEqual([]);
       expect(response.statusCode).toBe(503);
       expect(response.json()).toMatchObject({
-        error: { code: 'WHITEBOARD_UNAVAILABLE', message: '白板插件暂不可用，请在应用商店重试。' }
+        error: { code: 'WHITEBOARD_UNAVAILABLE', message: '白板插件暂不可用，请在插件设置中重试。' }
       });
       const owner = (await running.owners.current())!;
       const artifacts = new ArtifactService(
@@ -163,3 +161,4 @@ it.each(['disposal', 'unexpected'] as const)(
   },
   120_000
 );
+import { hostPluginBinding } from './helpers/host-plugin.js';

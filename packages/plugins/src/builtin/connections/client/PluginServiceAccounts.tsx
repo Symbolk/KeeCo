@@ -34,7 +34,16 @@ const methodLabels = {
   'provider-authorization': '服务网页授权'
 };
 
-export function PluginServiceAccounts({ provider }: { provider: PluginAccountProvider }) {
+export function PluginServiceAccounts({
+  provider,
+  embedded = false,
+  readOnly = false
+}: {
+  provider: PluginAccountProvider;
+  /** Omit the section title when a parent already names 连接与授权. */
+  embedded?: boolean;
+  readOnly?: boolean;
+}) {
   useInterfaceLanguage();
   const { user } = useAuth();
   const client = useQueryClient();
@@ -93,18 +102,20 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
   return (
     <section className="plugin-service-accounts" aria-label={interfaceCopy('账号与授权')}>
       <header>
-        <h2>{interfaceCopy('账号与授权')}</h2>
-        <Button
-          type="text"
-          disabled={!service || accounts.isPending || accounts.isError}
-          onClick={() => {
-            setTarget(undefined);
-            setOpen(true);
-          }}
-        >
-          {interfaceCopy('连接账号')}
-        </Button>
-        {repository && connections.some((item) => item.status === 'active') && (
+        {!embedded && <h2>{interfaceCopy('账号与授权')}</h2>}
+        {!readOnly && (
+          <Button
+            type="text"
+            disabled={!service || accounts.isPending || accounts.isError}
+            onClick={() => {
+              setTarget(undefined);
+              setOpen(true);
+            }}
+          >
+            {interfaceCopy('连接账号')}
+          </Button>
+        )}
+        {!readOnly && repository && connections.some((item) => item.status === 'active') && (
           <Button type="text" onClick={() => setRepositories(true)}>
             {interfaceCopy('代码仓库')}
           </Button>
@@ -190,7 +201,7 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
                       .join('、') || interfaceCopy('未授权')}
                   </dd>
                 </dl>
-                {owner && connection.status !== 'revoked' && (
+                {!readOnly && owner && connection.status !== 'revoked' && (
                   <div className="plugin-service-account-actions">
                     {repository && (
                       <Button

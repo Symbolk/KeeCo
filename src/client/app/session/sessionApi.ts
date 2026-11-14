@@ -31,7 +31,7 @@ import type {
   SessionForkOriginView,
   SessionItemView,
   SessionMembersView,
-  AppSessionSelection,
+  SessionPluginSelection,
   SessionStreamEnvelope,
   SessionSubmissionAccepted,
   SessionSubmissionStatus,
@@ -109,7 +109,7 @@ export interface SessionSubmitInputRequest {
    * Session 边界终审（steer_content_invalid）。普通发送不带此字段。
    */
   content?: { text?: string; annotations?: SessionSteerAnnotation[] };
-  applications?: AppSessionSelection[];
+  plugins?: SessionPluginSelection[];
   connectors?: import('@keeco/contracts').SessionConnectorSelection[];
   modelId?: string;
   agentId?: string;

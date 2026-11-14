@@ -1,13 +1,13 @@
-import type { AppStoreServices } from '@keeco/plugins/composition';
+import type { LocalPluginAdmission } from './local-plugin-authority.js';
 import type { WhiteboardApplicationGuard } from '@keeco/plugins/builtin/whiteboard';
 import { SqliteOwnerError } from '@keeco/storage';
-import { AppStoreError } from '@keeco/app-store';
+import { StandardPluginError } from '@keeco/plugin-platform';
 
 const failure = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode, applicationPublicMessage: message });
 /** Original owner and application authority, enclosing the original native invocation when present. */
 export function localWhiteboardAuthority(options: {
-  appStore: AppStoreServices;
+  plugin(): LocalPluginAdmission;
   owner(): Promise<{ ownerId: string; userId: string; tenantId: string } | null>;
   policy<T>(ownerId: string, permission: string, action: () => Promise<T>): Promise<T>;
   fence(): Promise<void>;
@@ -17,27 +17,32 @@ export function localWhiteboardAuthority(options: {
       const owner = await options.owner();
       if (!owner || owner.ownerId !== actor.ownerId)
         throw failure(403, '白板不属于当前本机所有者。');
-      const admitted = await options.appStore.whiteboardHost?.admitted();
-      const guard = options.appStore.installations.withUseCommitGuard;
-      if (!admitted || !guard) throw failure(503, '白板暂不可用，请在应用商店查看状态或重试。');
-      return (await guard.call(
-        options.appStore.installations,
-        admitted.installation,
-        admitted.scope,
-        () =>
-          options.policy(owner.ownerId, permission, async () => {
-            actor.signal?.throwIfAborted();
-            const result = await action();
-            actor.signal?.throwIfAborted();
-            await options.fence();
-            actor.signal?.throwIfAborted();
-            return result;
-          })
+      const principal = {
+        tenantId: owner.tenantId,
+        subjectId: owner.userId,
+        subjectKind: 'user' as const
+      };
+      const admitted =
+        actor.invocation?.kind === 'agent'
+          ? actor.invocation.context.pluginComponent
+          : await options.plugin().resolve(principal);
+      if (!admitted) throw failure(503, '白板暂不可用，请在插件中心查看状态或重试。');
+      await options.plugin().assert(principal, admitted);
+      return (await options.plugin().withCommit(principal, admitted, () =>
+        options.policy(owner.ownerId, permission, async () => {
+          actor.signal?.throwIfAborted();
+          const result = await action();
+          actor.signal?.throwIfAborted();
+          await options.fence();
+          actor.signal?.throwIfAborted();
+          return result;
+        })
       )) as Awaited<ReturnType<typeof action>>;
     } catch (error) {
       if (
         (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed') ||
-        (error instanceof AppStoreError && error.code === 'app_store_operation_stale')
+        (error instanceof StandardPluginError &&
+          ['conflict', 'owner_unavailable', 'unauthorized'].includes(error.code))
       )
         throw failure(409, '白板状态或权限已变更，请重试。');
       throw error;

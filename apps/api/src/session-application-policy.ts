@@ -3,6 +3,7 @@ import type { SessionTitleSourceFact } from '@keeco/execution-plane';
 import type { SessionTitleResult } from '@keeco/plugins/builtin/sessions';
 import { derivationSourceAllowed, readingPositionOf } from '@keeco/plugins/builtin/sessions';
 import type { SqliteStatement } from '@keeco/storage';
+import { PluginUnavailableError } from './plugin-errors.js';
 
 /** The four approved Sessions application permissions (task-8 decisions D1/D2). */
 export const SESSION_APPLICATION_PERMISSIONS = [
@@ -54,7 +55,7 @@ export interface SessionHttpApplication {
 
 export class SessionApplicationUnavailable extends Error {
   readonly statusCode = 503;
-  readonly applicationPublicMessage = '会话权限服务不可用。';
+  readonly applicationPublicMessage = '会话插件暂不可用，请在插件中心查看状态。';
   constructor() {
     super('session_application_unavailable');
   }
@@ -107,6 +108,12 @@ export interface SessionApplicationFailure {
  * thrown error). Any other error keeps its original propagation path.
  */
 export const sessionApplicationFailureOf = (error: unknown): SessionApplicationFailure | null => {
+  if (error instanceof PluginUnavailableError)
+    return {
+      status: 503,
+      code: 'session_application_unavailable',
+      message: error.pluginPublicMessage
+    };
   if (
     error instanceof SessionApplicationUnavailable ||
     (error instanceof Error && error.message === 'application_policy_unavailable')

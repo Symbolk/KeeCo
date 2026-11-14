@@ -4,7 +4,7 @@ import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
 it('uses real account and management sessions with live enterprise membership and permission', async () => {
   const world = await cloudCredentialWorld();
-  const path = '/api/v1/app-store/management/items';
+  const path = '/api/v1/plugin-resources/management/items';
   const input = {
     kind: 'skill',
     name: 'Private draft',
@@ -59,7 +59,11 @@ it('uses real account and management sessions with live enterprise membership an
     const item = created.json();
     expect(isEntityId(item.id)).toBe(true);
     expect(
-      (await world.pool.query('SELECT id,owner_id FROM store_items WHERE id=$1', [item.id])).rows
+      (
+        await world.pool.query('SELECT id,owner_id FROM plugin_resource_items WHERE id=$1', [
+          item.id
+        ])
+      ).rows
     ).toEqual([{ id: item.id, owner_id: alice.accountId }]);
     expect(item.owner).toEqual({ kind: 'account', id: alice.accountId });
     expect(
@@ -156,7 +160,7 @@ it('uses real account and management sessions with live enterprise membership an
     expect(enterprise.json().owner).toEqual({ kind: 'enterprise', id: tenant });
     const nativeEnterprise = await world.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/initialize?enterpriseId=${tenant}`,
+      url: `/api/v1/plugin-resources/initialize?enterpriseId=${tenant}`,
       headers: { ...headers, origin: 'http://localhost' },
       payload: {}
     });
@@ -255,8 +259,8 @@ it('uses real account and management sessions with live enterprise membership an
 it('initializes private native catalog only on authenticated POST and preserves IDs across real root restart', async () => {
   const world = await cloudCredentialWorld();
   try {
-    const initialize = '/api/v1/app-store/initialize',
-      browse = '/api/v1/app-store/items';
+    const initialize = '/api/v1/plugin-resources/initialize',
+      browse = '/api/v1/plugin-resources/items';
     expect(
       (await world.app.inject({ method: 'POST', url: initialize, payload: {} })).statusCode
     ).toBe(401);
@@ -284,7 +288,10 @@ it('initializes private native catalog only on authenticated POST and preserves 
     const headers = { cookie: a.cookie, origin: 'http://localhost' };
     const installations = async (cookie: string) =>
       (
-        await world.app.inject({ url: '/api/v1/app-store/installations', headers: { cookie } })
+        await world.app.inject({
+          url: '/api/v1/plugin-resources/installations',
+          headers: { cookie }
+        })
       ).json();
     expect(
       (
@@ -298,10 +305,10 @@ it('initializes private native catalog only on authenticated POST and preserves 
     ).toBe(403);
     const get = () => world.app.inject({ url: browse, headers });
     expect((await get()).json()).toEqual([]);
-    expect((await world.pool.query('SELECT * FROM store_items')).rows).toEqual([]);
+    expect((await world.pool.query('SELECT * FROM plugin_resource_items')).rows).toEqual([]);
     const foreignDraft = await world.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/management/items',
+      url: '/api/v1/plugin-resources/management/items',
       headers: { ...headers, origin: 'https://foreign.invalid' },
       payload: {
         kind: 'skill',
@@ -312,7 +319,7 @@ it('initializes private native catalog only on authenticated POST and preserves 
       }
     });
     expect.soft(foreignDraft.statusCode, foreignDraft.body).toBe(403);
-    expect((await world.pool.query('SELECT * FROM store_items')).rows).toEqual([]);
+    expect((await world.pool.query('SELECT * FROM plugin_resource_items')).rows).toEqual([]);
 
     expect(
       (
@@ -324,7 +331,7 @@ it('initializes private native catalog only on authenticated POST and preserves 
         })
       ).statusCode
     ).toBe(403);
-    expect((await world.pool.query('SELECT * FROM store_items')).rows).toEqual([]);
+    expect((await world.pool.query('SELECT * FROM plugin_resource_items')).rows).toEqual([]);
     for (const payload of [
       { owner: { kind: 'account', id: b.accountId } },
       { sourceIdentity: 'keeco.native-descriptions' },
@@ -353,15 +360,16 @@ it('initializes private native catalog only on authenticated POST and preserves 
     });
     expect(initialized.statusCode, initialized.body).toBe(200);
     const rows = (await get()).json();
-    // The generic HTTP service remains in the source inventory, outside the app catalog.
     const httpSource = await world.pool.query(
-      "SELECT item_id FROM store_source_items WHERE source_key='http-service'"
+      "SELECT item_id FROM plugin_resource_source_items WHERE source_key='http-service'"
     );
-    expect(httpSource.rows).toHaveLength(1);
-    expect(rows.map((r: { item: { id: string } }) => r.item.id)).not.toContain(
-      httpSource.rows[0].item_id
+    expect(httpSource.rows).toHaveLength(0);
+    const feishu = await world.pool.query(
+      "SELECT item_id FROM plugin_resource_source_items WHERE owner_kind='account' AND owner_id=$1 AND source_key='feishu'",
+      [a.accountId]
     );
-    expect(rows).toHaveLength(13);
+    expect(feishu.rows).toEqual([]);
+    expect(rows).toHaveLength(12);
     expect(
       rows.filter((r: { item: { kind: string } }) => r.item.kind === 'system-app')
     ).toHaveLength(8);
@@ -378,21 +386,15 @@ it('initializes private native catalog only on authenticated POST and preserves 
       ).statusCode
     ).toBe(404);
     const todo = await world.pool.query(
-      `SELECT item_id FROM store_source_items WHERE owner_kind='account' AND owner_id=$1
+      `SELECT item_id FROM plugin_resource_source_items WHERE owner_kind='account' AND owner_id=$1
        AND source_identity='keeco.native-descriptions' AND source_key='todos'`,
       [a.accountId]
     );
     expect(todo.rows).toHaveLength(1);
     const prepared = await installations(a.cookie);
-    expect(prepared).toMatchObject([
-      {
-        owner: { kind: 'account', id: a.accountId },
-        itemId: todo.rows[0].item_id,
-        admissionOpen: true,
-        realizationState: 'ready',
-        target: { kind: 'server-service', host: 'web' }
-      }
-    ]);
+    // Catalog initialization preserves descriptions; current Bundle assembly
+    // does not manufacture installations in the retired native store.
+    expect(prepared).toEqual([]);
     expect(await installations(b.cookie)).toEqual([]);
     const first = rows[0];
     for (const [suffix, payload] of [
@@ -412,7 +414,7 @@ it('initializes private native catalog only on authenticated POST and preserves 
         (
           await world.app.inject({
             method: 'POST',
-            url: `/api/v1/app-store/management/items/${first.item.id}/${suffix}`,
+            url: `/api/v1/plugin-resources/management/items/${first.item.id}/${suffix}`,
             headers,
             payload
           })

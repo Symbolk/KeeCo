@@ -11,6 +11,7 @@ export interface CatalogItemData {
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
   enterpriseProvided?: boolean;
   title: string;
+  titleTags?: ReactNode;
   identifier?: string;
   description: string;
   icon: ReactNode;
@@ -121,6 +122,7 @@ export function CatalogItem({
           ) : (
             <strong className="catalog-item__title">{item.title}</strong>
           )}
+          {item.titleTags}
           {item.status ? <span className="catalog-item__status">{item.status}</span> : null}
           <span className="catalog-item__source">{item.source}</span>
         </div>

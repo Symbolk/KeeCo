@@ -481,11 +481,11 @@ for (const adapter of ['sqlite', 'postgres'] as const) {
         createdAt: timestamp
       };
       await query(
-        'INSERT INTO store_install_plans(id,owner_kind,owner_id,item_id,record_json) VALUES(?,?,?,?,?)',
+        'INSERT INTO plugin_resource_install_plans(id,owner_kind,owner_id,item_id,record_json) VALUES(?,?,?,?,?)',
         [legacyPlan.id, owner.kind, owner.id, c.item.id, legacyPlanJson]
       );
       await query(
-        'INSERT INTO store_installations(id,owner_kind,owner_id,item_id,control_revision,operation_id,record_json) VALUES(?,?,?,?,?,?,?)',
+        'INSERT INTO plugin_resource_installations(id,owner_kind,owner_id,item_id,control_revision,operation_id,record_json) VALUES(?,?,?,?,?,?,?)',
         [
           installationId,
           owner.kind,
@@ -497,7 +497,7 @@ for (const adapter of ['sqlite', 'postgres'] as const) {
         ]
       );
       await query(
-        'INSERT INTO store_install_operations(id,installation_id,owner_kind,owner_id,plan_id,phase,control_revision,attempt,lease_until,record_json,event_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO plugin_resource_install_operations(id,installation_id,owner_kind,owner_id,plan_id,phase,control_revision,attempt,lease_until,record_json,event_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
         [
           operationId,
           installationId,
@@ -513,7 +513,7 @@ for (const adapter of ['sqlite', 'postgres'] as const) {
         ]
       );
       await query(
-        'INSERT INTO store_install_revisions(id,installation_id,plan_id,record_json) VALUES(?,?,?,?)',
+        'INSERT INTO plugin_resource_install_revisions(id,installation_id,plan_id,record_json) VALUES(?,?,?,?)',
         [revisionId, installationId, legacyPlan.id, JSON.stringify(revision)]
       );
       expect(await store.claimPreparation(5_000, c.scope)).toBeNull();
@@ -530,8 +530,11 @@ for (const adapter of ['sqlite', 'postgres'] as const) {
       expect(committed.installation.effectiveRevisionId).toBeNull();
       expect(committed.installation.admissionOpen).toBe(false);
       expect(
-        (await query('SELECT record_json FROM store_install_plans WHERE id=?', [legacyPlan.id]))
-          .rows[0]?.record_json
+        (
+          await query('SELECT record_json FROM plugin_resource_install_plans WHERE id=?', [
+            legacyPlan.id
+          ])
+        ).rows[0]?.record_json
       ).toBe(legacyPlanJson);
       expect((await store.getRevision(owner, revisionId))?.evidence).toEqual(revision.evidence);
       expect((await store.getOperation(owner, operationId))?.phase).toBe('superseded');
@@ -570,13 +573,13 @@ for (const adapter of ['sqlite', 'postgres'] as const) {
     });
     it('refuses missing trusted targets before creating a plan', async () => {
       const c = await candidate();
-      const before = (await query('SELECT id FROM store_install_plans')).rows;
+      const before = (await query('SELECT id FROM plugin_resource_install_plans')).rows;
       const management = new AppStoreManagementService(catalog, store, {});
       await expect(management.createPlan(owner, c.input)).rejects.toMatchObject({
         code: 'app_store_host_unavailable'
       });
       expect(await store.list(owner)).toEqual([]);
-      expect((await query('SELECT id FROM store_install_plans')).rows).toEqual(before);
+      expect((await query('SELECT id FROM plugin_resource_install_plans')).rows).toEqual(before);
     });
   });
 }

@@ -24,7 +24,7 @@ export async function credentialConsumptionGuards(
     });
   };
   await snapshot(
-    'store_credential_references',
+    'plugin_resource_credential_references',
     [
       'owner_kind',
       'owner_id',
@@ -96,7 +96,7 @@ export async function credentialConsumptionGuards(
       beforeCommit: true
     },
     {
-      sql: `SELECT v.id FROM store_versions v JOIN store_items i ON i.id=v.item_id
+      sql: `SELECT v.id FROM plugin_resource_versions v JOIN plugin_resource_items i ON i.id=v.item_id
         WHERE v.id=? AND v.item_id=? AND v.published_at IS NOT NULL AND v.revoked_at IS NULL
           AND i.owner_kind=? AND i.owner_id=?`,
       params: [versionId, reference.audience.itemId, reference.owner.kind, reference.owner.id],

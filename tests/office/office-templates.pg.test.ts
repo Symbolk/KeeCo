@@ -10,10 +10,11 @@ import {
   pgOfficeTemplateCatalog
 } from '../../packages/plugins/src/builtin/office/template-catalog.js';
 
-const test = existsSync('.local/test-database.yaml') ? it : it.skip;
+const configPath = process.env['OFFICE_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml';
+const test = existsSync(configPath) ? it : it.skip;
 
 test('stores a personal brand kit in PostgreSQL', async () => {
-  const loaded = await loadConfig('.local/test-database.yaml');
+  const loaded = await loadConfig(configPath);
   if (!loaded.database) throw new Error('isolated_test_database_required');
   const schema = `office_brands_${randomBytes(8).toString('hex')}`;
   const pool = createPool({ ...loaded.database, schema }, () => {});
@@ -46,7 +47,7 @@ test('stores a personal brand kit in PostgreSQL', async () => {
 });
 
 test('stores a personal template revision in PostgreSQL and refuses it after revoke', async () => {
-  const loaded = await loadConfig('.local/test-database.yaml');
+  const loaded = await loadConfig(configPath);
   if (!loaded.database) throw new Error('isolated_test_database_required');
   const schema = `office_templates_${randomBytes(8).toString('hex')}`;
   const pool = createPool({ ...loaded.database, schema }, () => {});
@@ -54,6 +55,7 @@ test('stores a personal template revision in PostgreSQL and refuses it after rev
   try {
     await pool.query(`CREATE SCHEMA "${schema}"`);
     await pool.query(await readFile('migrations/0339_office_templates.sql', 'utf8'));
+    await pool.query(await readFile('migrations/0409_office_project_templates.sql', 'utf8'));
     const catalog = pgOfficeTemplateCatalog(
       async (sql, params) =>
         (await pool.query(sql, params as never[])).rows as Record<string, unknown>[],
@@ -69,6 +71,25 @@ test('stores a personal template revision in PostgreSQL and refuses it after rev
       bytes: new Uint8Array([1, 2, 3, 4]),
       manifestStatus: 'confirmed'
     });
+    const a = catalog.forProject(newEntityId());
+    const b = catalog.forProject(newEntityId());
+    const privateRow = await a.save({
+      actor: person,
+      key: 'internal',
+      name: '内部',
+      format: 'docx',
+      kind: 'template',
+      bytes: new Uint8Array([7])
+    });
+    expect((await a.list(person, {})).map((item) => item.templateId)).toEqual([
+      privateRow.templateId
+    ]);
+    expect(await b.list(person, {})).toEqual([]);
+    await expect(catalog.resolve(person, privateRow)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(b.resolve(person, privateRow)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      catalog.resolve({ ...person, userId: newEntityId() }, saved)
+    ).rejects.toMatchObject({ code: 'not_found' });
     const resolved = await catalog.resolve(person, { templateId: saved.templateId });
     expect(resolved.bytes).toEqual(new Uint8Array([1, 2, 3, 4]));
     await catalog.revoke(person, saved.revisionId);
@@ -82,7 +103,7 @@ test('stores a personal template revision in PostgreSQL and refuses it after rev
 });
 
 test('commits PostgreSQL metadata and receipts on one acquired connection and rolls back interruption', async () => {
-  const loaded = await loadConfig('.local/test-database.yaml');
+  const loaded = await loadConfig(configPath);
   if (!loaded.database) throw new Error('isolated_test_database_required');
   const schema = `office_receipts_${randomBytes(8).toString('hex')}`;
   const pool = createPool({ ...loaded.database, schema }, () => {});
@@ -92,7 +113,8 @@ test('commits PostgreSQL metadata and receipts on one acquired connection and ro
     for (const file of [
       '0339_office_templates.sql',
       '0341_office_brand_kits.sql',
-      '0373_office_template_receipts.sql'
+      '0373_office_template_receipts.sql',
+      '0409_office_project_templates.sql'
     ])
       await pool.query(await readFile(`migrations/${file}`, 'utf8'));
     const query = async (sql: string, params: readonly unknown[]) =>

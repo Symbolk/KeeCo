@@ -201,7 +201,7 @@ it('preserves an explicit empty source set and rejects owner changes or mutated 
     await f.db.query('CREATE TABLE source_consumer_effects(value TEXT NOT NULL)');
     await f.db
       .query(`CREATE TRIGGER revoke_source_during_write AFTER INSERT ON source_consumer_effects
-      BEGIN UPDATE store_installations SET record_json=json_set(record_json,'$.admissionOpen',json('false'));
+      BEGIN UPDATE plugin_resource_installations SET record_json=json_set(record_json,'$.admissionOpen',json('false'));
       END`);
     await expect(
       f.bindings.withCommitGuard(f.principal, [bound], async () => {

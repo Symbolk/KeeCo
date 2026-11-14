@@ -120,6 +120,50 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       app.inject(
         '/api/self/v1/usage/statistics?period=billing&sections=totals,by_model,by_agent,by_user,trend_basic'
       );
+    it('pages personal call history across tied microsecond timestamps, keeping foreign rows and filter choices private', async () => {
+      const endpoint = '/api/self/v1/usage/history';
+      const provider = newEntityId();
+      for (let n = 0; n < 27; n++)
+        await event('historical-model', '0.000000000001', 7, {
+          at: '2026-01-01T00:00:00.123456Z',
+          currency: 'USD'
+        });
+      await pool.query('UPDATE usage_events SET provider_id=$1', [provider]);
+      await event('another-model', '0', 0);
+      await event('private', '999', 10, { owner: other });
+      const readHistory = async (params: Record<string, string>) => {
+        const res = await app.inject(endpoint + '?' + new URLSearchParams(params));
+        expect(res.statusCode, res.body).toBe(200);
+        return res.json();
+      };
+      const page = await readHistory({ provider, model: 'historical-model', userId: other });
+      expect(page.rows).toHaveLength(25);
+      expect(page.rows[0]).toMatchObject({
+        totalTokens: 7,
+        costDecimal: '0.000000000001',
+        currency: 'USD',
+        modelLabel: 'historical-model'
+      });
+      expect(page.models).toEqual([{ value: 'historical-model', label: 'historical-model' }]);
+      expect(page.next.before).toBe('2026-01-01T00:00:00.123456Z');
+      const rest = await readHistory({ provider, model: 'historical-model', ...page.next });
+      expect(rest.rows).toHaveLength(2);
+      expect(rest.next).toBeNull();
+      expect(new Set([...page.rows, ...rest.rows].map((row) => row.id)).size).toBe(27);
+      const unknown = await readHistory({ provider: '' });
+      expect(unknown.rows).toHaveLength(1);
+      expect(unknown.rows[0].modelLabel).toBe('another-model');
+      await pool.query(
+        "UPDATE usage_events SET error_code='usage_unavailable', cost_decimal=NULL WHERE model_id='another-model'"
+      );
+      expect((await readHistory({ provider: '' })).rows[0]).toMatchObject({
+        totalTokens: null,
+        costDecimal: null
+      });
+      expect((await app.inject(endpoint + '?beforeId=a')).statusCode).toBe(400);
+      allowed = false;
+      expect((await app.inject(endpoint)).statusCode).toBe(403);
+    });
     it('reconciles refunds, cache tokens, missing attribution, Shanghai boundaries and quota in one response', async () => {
       await event('a', '0.005', 10);
       await event('b', '0.005', 20);

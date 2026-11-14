@@ -535,7 +535,7 @@ test is never counted as a native pass.
 - 公开人的入口增加 `device.execution.status`、`device.execution.permission.request`、`device.execution.query`、`device.execution.disconnect`；query 只接受 `{kind:'system-info'}` 或 `{kind:'package-info',packages:[...]}`，没有 user/owner/grant/shell 字段。
 - 原生 submit 请求为 `{operation:'query',incarnation,timeoutMs,query}`；timeoutMs 最多 5000，最多 16 个去重包名，请求最大 8 KiB、结果最大 32 KiB。字段和返回包顺序按共享 schema 检查；结果经过原应用权威复核后才发布。handle/nonce/request code 均为协议标识，不是业务实体 ID。
 - 描述的 `readQueries` 独立于屏幕能力 `capabilities.available`。当前屏幕 available=false、actions=[]；OS 未授权、非前台、失联、不支持时 readQueries=false。原生 SDK 固定 13.1.5，准入 Android SDK >=30 / Shizuku API >=13 / UID 2000 / user 0；不加载 root/Sui 路径。
-- `computer.query` 复用原应用权限域与 owner/安装/声明权威，新随包修订 `.2` 不修改 `.1`，已有固定旧安装不能直接调用新增权限。直接人的查询不制造 Run；未来智能体接入仍须原 native-call 声明与授权，本轮没有注册 Agent 查询工具。
+- `computer.query` 在提交查询和交付结果前校验同一位设备所有者、已启用的设备插件安装及其控制版本，以及原生查询授权。插件停用后，新的查询和在途结果都会被拒绝。用户直接查询不创建 Run。
 - Binder death、撤权、暂停和期限到达使旧结果失效；SDK 的授权缓存不作为派发/返回依据，使用官方服务 AIDL 重新检查。取消只抑制本轮结果，无法证明 Binder 已物理停止。
 - 解绑异常或队列拒绝保留原服务 release ledger，status 显示 cleanupPending；不能新绑定，close 重试原句柄。宿主只有在 ledger 清空且工作线程终止后才通过释放门禁。disconnect 的 `stopConfirmed` 始终 false，不能当作后台停止确认。
 - 实际设备、ROM 包可见性、OS 对话框、后台与性能验收见 过程记录（本地记录，不随源码分发），构建和协议测试不代表这些项目通过。

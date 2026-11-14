@@ -1,3 +1,6 @@
+import { Context } from '@keeco/cordis';
+import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
+import { openTrustedPluginRegistry } from '../apps/mobile/host/trusted-plugin-registry.js';
 // Real isolated SQLite owners, installation/declarations/policies and resource leases.
 // The native protocol fixture is NOT Binder, device, model or performance validation.
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -16,7 +19,7 @@ import {
   openTrustedDeviceExecution,
   deviceCapabilityDefinitions
 } from '../apps/mobile/host/trusted-device-execution-entries.js';
-import { openTrustedDeviceApplication } from '../apps/mobile/host/trusted-device-application.js';
+import { openTrustedDevicePlugin } from '../apps/mobile/host/trusted-device-plugin.js';
 import {
   deviceExecutionRequestSchema,
   type DeviceExecutionRequest
@@ -38,6 +41,15 @@ async function fixture(readOnly = false) {
     await SqliteCapabilityPermissionStorage.open(db, runs),
     catalog.list
   );
+  const composition = openComposition(new Context(), mobileProfile);
+  const plugins = await openTrustedPluginRegistry({
+    driver: db,
+    runs,
+    permissions,
+    resolve: async () => owner,
+    composition
+  });
+  let reopenedComposition: ReturnType<typeof openComposition> | undefined;
   let sink = (_raw: string) => {},
     sequence = 0,
     incarnation = 'protocol-fixture-1';
@@ -57,8 +69,7 @@ async function fixture(readOnly = false) {
       migrate: db.migrate.bind(db),
       close: async () => {}
     },
-    runs,
-    permissions,
+    plugins,
     resolve: async () => owner,
     active: () => true,
     randomToken: () => randomBytes(32).toString('base64url'),
@@ -203,14 +214,35 @@ async function fixture(readOnly = false) {
       corruptOpen = true;
     },
     catalog,
-    reopenApplication: async () =>
-      openTrustedDeviceApplication({
-        ...options,
-        permissions: new CapabilityPermissions(
-          await SqliteCapabilityPermissionStorage.open(db, runs),
-          catalog.list
-        )
-      }),
+    disableDevicePlugin: async () => {
+      const scope = await host.plugin.current();
+      await host.plugin.service.disable(
+        { tenantId: owner.scope.tenantId, subjectId: owner.scope.userId, subjectKind: 'user' },
+        scope.installationId,
+        scope.controlRevision
+      );
+    },
+    reopenPlugin: async () => {
+      await host.close();
+      await composition.dispose();
+      reopenedComposition = openComposition(new Context(), mobileProfile);
+      const permissions = new CapabilityPermissions(
+        await SqliteCapabilityPermissionStorage.open(db, runs),
+        catalog.list
+      );
+      const plugins = await openTrustedPluginRegistry({
+        driver: db,
+        runs,
+        permissions,
+        resolve: async () => owner,
+        composition: reopenedComposition
+      });
+      return openTrustedDevicePlugin({
+        plugins,
+        facility: options.facility,
+        active: options.active
+      });
+    },
     call: (name: string, args: unknown = null) =>
       host.entries.get(`device.execution.${name}`)!(args),
     beforeReply: (f: () => Promise<void>) => {
@@ -225,13 +257,15 @@ async function fixture(readOnly = false) {
     async close() {
       beforeReply = undefined;
       await host.close();
+      await composition.dispose();
+      await reopenedComposition?.dispose();
       await db.close();
       await rm(root, { recursive: true, force: true });
     }
   };
 }
 
-it('prepares the original installed application and runs a direct human action without creating a Run', async () => {
+it('prepares the original installed Bundle and runs a direct human action without creating a Run', async () => {
   const f = await fixture();
   try {
     const opened = (await f.call('open', { appRef: 'org.example.test' })) as { resourceId: string };
@@ -250,7 +284,13 @@ it('prepares the original installed application and runs a direct human action w
     });
     await expect(f.call('act', args)).rejects.toThrow('already_submitted');
     expect((await f.db.query('SELECT id FROM agent_runs')).rows).toHaveLength(0);
-    expect((await f.db.query('SELECT id FROM store_installations')).rows).toHaveLength(1);
+    expect(
+      (
+        await f.db.query(
+          "SELECT json_extract(i.value,'$.id') id FROM standard_plugin_state s,json_each(s.state,'$.installations') i"
+        )
+      ).rows
+    ).toHaveLength(1);
     expect(f.requests.find((r) => r.operation === 'human-act')).not.toHaveProperty(
       'envelope.runId'
     );
@@ -262,23 +302,19 @@ it('prepares the original installed application and runs a direct human action w
   }
 });
 
-it('blocks a changed application policy at publication while retaining cleanup', async () => {
+it('withholds the observation after the device plugin stops and still closes its resource', async () => {
   const f = await fixture();
   try {
     const opened = (await f.call('open', { appRef: 'org.example.test' })) as { resourceId: string };
-    f.beforeReply(async () => {
-      await f.permissions.setEnabled(
-        f.owner.userId,
-        'computer.observe',
-        false,
-        0,
-        f.permissions.applicationPolicyKey('computer.observe')
-      );
-    });
+    f.beforeReply(f.disableDevicePlugin);
     await expect(
       f.call('observe', { resourceId: opened.resourceId, request: { modes: ['image'] } })
-    ).rejects.toThrow('权限已关闭');
+    ).rejects.toMatchObject({ code: 'conflict' });
     expect(f.requests.filter((r) => r.operation === 'human-observe')).toHaveLength(1);
+    f.beforeReply(async () => {});
+    expect(await f.call('close', { resourceId: opened.resourceId })).toMatchObject({
+      status: 'closed'
+    });
   } finally {
     await f.close();
   }
@@ -386,7 +422,7 @@ it('binds mobile application declarations to the real native-call writer and ins
     const definition = f.catalog.list().find((entry) => entry.id === capability)!;
     const args = { appRef: 'org.example.test' },
       offer = (await f.permissions.offer(run, capability, args))!;
-    const declarations = f.host.application.declarations;
+    const declarations = f.host.plugin.declarations;
     await expect(
       declarations.declare({ ...reference, writerFence: 'wrong' }, run, definition, args, offer)
     ).rejects.toThrow();
@@ -401,20 +437,17 @@ it('binds mobile application declarations to the real native-call writer and ins
         reference.callId
       )
     ).toBe(false);
-    const scope = await f.host.application.current();
-    const actor = { kind: 'local-owner' as const, id: f.owner.ownerId };
-    const installation = (await f.host.application.installations.get(actor, scope.installationId))!;
-    const item = (await f.host.application.catalog.getItem(actor, installation.itemId))!;
-    await f.host.application.catalog.revokeVersion(
-      actor,
-      item.id,
-      scope.versionId,
-      item.head.revision
-    );
-    await expect(f.host.application.current()).rejects.toThrow('not_admitted');
+    const scope = await f.host.plugin.current();
+    const actor = {
+      tenantId: f.owner.scope.tenantId,
+      subjectId: f.owner.scope.userId,
+      subjectKind: 'user' as const
+    };
+    await f.host.plugin.service.disable(actor, scope.installationId, scope.controlRevision);
+    await expect(f.host.plugin.current()).rejects.toThrow();
     await expect(
       declarations.matches(run, capability, args, offer, reference.callId)
-    ).rejects.toThrow('not_admitted');
+    ).rejects.toThrow();
   } finally {
     await f.close();
   }
@@ -431,19 +464,12 @@ it('refuses a second physical display open before any native side effect', async
   }
 });
 
-it('keeps the installed version usable after publication withdrawal and host recreation', async () => {
+it('restores the same Bundle contribution through actual host recreation', async () => {
   const f = await fixture();
   try {
     await f.call('describe');
-    const expected = await f.host.application.current();
-    const actor = { kind: 'local-owner' as const, id: f.owner.ownerId };
-    const installation = (await f.host.application.installations.get(
-      actor,
-      expected.installationId
-    ))!;
-    const item = (await f.host.application.catalog.getItem(actor, installation.itemId))!;
-    await f.host.application.catalog.withdraw(actor, item.id, item.head.revision);
-    const reopened = await f.reopenApplication();
+    const expected = await f.host.plugin.current();
+    const reopened = await f.reopenPlugin();
     expect(await reopened.current()).toEqual(expected);
   } finally {
     await f.close();
@@ -492,7 +518,7 @@ it('returns a transport-safe quarantine result when native open evidence is inva
   }
 });
 
-it('queries through the original application policy with screen operations unavailable and no Run', async () => {
+it('allows the enabled device plugin to query without screen access or a Run, then honors a stop', async () => {
   const f = await fixture(true);
   try {
     expect(await f.call('query', { kind: 'system-info' })).toMatchObject({
@@ -505,14 +531,10 @@ it('queries through the original application policy with screen operations unava
     await expect(f.call('open', { appRef: 'org.example.app' })).rejects.toThrow();
     expect(f.requests).toHaveLength(0);
     expect((await f.db.query('SELECT count(*) AS n FROM agent_runs')).rows[0]?.n).toBe(0);
-    await f.permissions.setEnabled(
-      f.owner.userId,
-      'computer.query',
-      false,
-      0,
-      f.permissions.applicationPolicyKey('computer.query')
-    );
-    await expect(f.call('query', { kind: 'system-info' })).rejects.toThrow();
+    await f.disableDevicePlugin();
+    await expect(f.call('query', { kind: 'system-info' })).rejects.toMatchObject({
+      code: 'conflict'
+    });
     expect(f.queryRequests).toHaveLength(2);
     expect(await f.call('disconnect', {})).toMatchObject({ stopConfirmed: false });
   } finally {
@@ -520,20 +542,13 @@ it('queries through the original application policy with screen operations unava
   }
 });
 
-it.each(['policy', 'os', 'binder', 'owner'] as const)(
+it.each(['plugin', 'os', 'binder', 'owner'] as const)(
   'suppresses a query result after %s authority changes',
   async (change) => {
     const f = await fixture(true);
     try {
       f.beforeReply(async () => {
-        if (change === 'policy')
-          await f.permissions.setEnabled(
-            f.owner.userId,
-            'computer.query',
-            false,
-            0,
-            f.permissions.applicationPolicyKey('computer.query')
-          );
+        if (change === 'plugin') await f.disableDevicePlugin();
         if (change === 'os') f.revokeOs();
         if (change === 'binder') f.restart();
         if (change === 'owner') f.changeOwner();
@@ -546,40 +561,19 @@ it.each(['policy', 'os', 'binder', 'owner'] as const)(
   }
 );
 
-it('does not add computer.query to a previously fixed .1 application installation', async () => {
+it('rejects unknown Bundle capabilities and preserves an explicit stop on recreation', async () => {
   const f = await fixture(true);
   try {
-    const { NativeAppStoreSourceCore } =
-      await import('../packages/plugins/src/composition/app-store-native-core.js');
-    const { legacyDeviceApplicationDescription } =
-      await import('../packages/plugins/src/composition/app-store-device-definition.js');
-    const catalog = f.host.application.catalog;
-    class PreviousSource extends NativeAppStoreSourceCore {
-      constructor() {
-        const previous = [legacyDeviceApplicationDescription()];
-        super(catalog, previous, previous);
-      }
-    }
-    const owner = { kind: 'local-owner' as const, id: f.owner.ownerId };
-    const { item, version } = await new PreviousSource().initializeKey(owner, 'computer');
-    const plan = await f.host.application.installations.createPlan(
-      owner,
-      {
-        itemId: item.id,
-        versionId: version.id,
-        host: 'mobile',
-        versionPolicy: 'fixed',
-        configuration: []
-      },
-      { kind: 'local-device', host: 'mobile', hostId: f.owner.deviceId }
+    await expect(f.host.plugin.current('computer.unknown')).rejects.toThrow();
+    const scope = await f.host.plugin.current('computer.query');
+    await f.host.plugin.service.disable(
+      { tenantId: f.owner.scope.tenantId, subjectId: f.owner.scope.userId, subjectKind: 'user' },
+      scope.installationId,
+      scope.controlRevision
     );
-    await f.host.application.installations.commit(owner, plan.id, 'previous-install');
-    await expect(f.call('query', { kind: 'system-info' })).rejects.toThrow(
-      'device_permission_not_declared'
-    );
+    const reopened = await f.reopenPlugin();
+    await expect(reopened.current('computer.query')).rejects.toThrow();
     expect(f.queryRequests).toHaveLength(0);
-    const installed = await f.host.application.current();
-    expect(installed.versionId).toBe(version.id);
   } finally {
     await f.close();
   }

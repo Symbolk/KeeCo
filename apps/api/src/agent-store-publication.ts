@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { Principal } from '@keeco/contracts';
 import { AppStoreError } from '@keeco/app-store';
-import type { AgentAppStoreSource, AppStoreServices } from '@keeco/plugins/composition';
+import type { AgentAppStoreSource, PluginResourceServices } from '@keeco/plugins/composition';
 import {
   AgentPlatformError,
   type AgentLifecycleService,
@@ -24,8 +24,8 @@ export function agentStorePublisher(
   source: AgentAppStoreSource,
   store: AgentPlatformStore,
   lifecycle: AgentLifecycleService,
-  services: AppStoreServices,
-  current: () => AppStoreServices | undefined
+  services: PluginResourceServices,
+  current: () => PluginResourceServices | undefined
 ) {
   return async (
     request: FastifyRequest,

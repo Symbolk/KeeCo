@@ -1,10 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { AppStoreFeishuCalendarAuthorization } from './AppStoreFeishuCalendarAuthorization';
 
 const dialog = vi.hoisted(() => ({ props: undefined as unknown }));
-vi.mock('@keeco/shared/api/appStore', () => ({ appStoreApi: { feishuAuthorization: vi.fn() } }));
+vi.mock('@keeco/shared/api/pluginResources', () => ({
+  pluginResourcesApi: { feishuAuthorization: vi.fn() }
+}));
 vi.mock('./AppStoreExternalAuthorization', () => ({
   AppStoreExternalAuthorization: (props: unknown) => {
     dialog.props = props;
@@ -31,14 +33,18 @@ type Dialog = {
   onClose(): void;
 };
 it('requests only the selected operation on the exact identity and verifies returned consent', async () => {
-  vi.mocked(appStoreApi.feishuAuthorization)
+  vi.mocked(pluginResourcesApi.feishuAuthorization)
     .mockResolvedValueOnce(required)
     .mockResolvedValueOnce({ ...required, missingScopes: [] });
   render(<AppStoreFeishuCalendarAuthorization installationId="installation" disabled={false} />);
-  expect(appStoreApi.feishuAuthorization).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.feishuAuthorization).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '修改日程授权' }));
   await screen.findByRole('dialog');
-  expect(appStoreApi.feishuAuthorization).toHaveBeenCalledWith('installation', undefined, 'update');
+  expect(pluginResourcesApi.feishuAuthorization).toHaveBeenCalledWith(
+    'installation',
+    undefined,
+    'update'
+  );
   expect(dialog.props).toMatchObject({
     connectionId: required.connectionId,
     appId: required.providerAppId,
@@ -48,23 +54,23 @@ it('requests only the selected operation on the exact identity and verifies retu
     connectionId: 'different',
     appId: required.providerAppId
   });
-  expect(appStoreApi.feishuAuthorization).toHaveBeenCalledTimes(1);
+  expect(pluginResourcesApi.feishuAuthorization).toHaveBeenCalledTimes(1);
   (dialog.props as Dialog).onAuthorized({
     connectionId: required.connectionId,
     appId: required.providerAppId
   });
   await screen.findByText('飞书授权已具备所选范围；使用时仍需日程权限与日历访问权限。');
-  expect(appStoreApi.feishuAuthorization).toHaveBeenCalledTimes(2);
+  expect(pluginResourcesApi.feishuAuthorization).toHaveBeenCalledTimes(2);
 });
 it('keeps incomplete consent visible and lets cancellation discard late completion', async () => {
-  vi.mocked(appStoreApi.feishuAuthorization).mockResolvedValue(required);
+  vi.mocked(pluginResourcesApi.feishuAuthorization).mockResolvedValue(required);
   render(<AppStoreFeishuCalendarAuthorization installationId="installation" disabled={false} />);
   fireEvent.click(screen.getByRole('button', { name: '修改日程授权' }));
   await screen.findByRole('dialog');
   const original = dialog.props as Dialog;
   original.onClose();
   original.onAuthorized({ connectionId: required.connectionId, appId: required.providerAppId });
-  expect(appStoreApi.feishuAuthorization).toHaveBeenCalledTimes(1);
+  expect(pluginResourcesApi.feishuAuthorization).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: '修改日程授权' }));
   await screen.findByRole('dialog');
@@ -79,7 +85,7 @@ it('keeps incomplete consent visible and lets cancellation discard late completi
 });
 it('ignores a late authorization requirement when the installation changes', async () => {
   let complete!: (value: typeof required) => void;
-  vi.mocked(appStoreApi.feishuAuthorization).mockReturnValue(
+  vi.mocked(pluginResourcesApi.feishuAuthorization).mockReturnValue(
     new Promise((resolve) => {
       complete = resolve;
     })

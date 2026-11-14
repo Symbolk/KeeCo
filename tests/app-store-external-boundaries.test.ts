@@ -168,7 +168,7 @@ test('binds multi-skill components to the complete package and retries only unfi
     });
     const queued = await w.service.submit(w.actor, input);
     await w.db!.query(
-      "CREATE TRIGGER reject_second_external BEFORE INSERT ON store_publication_admissions WHEN (SELECT name FROM store_items WHERE id=NEW.item_id)='Second' BEGIN SELECT RAISE(ABORT,'isolated_admission_failure'); END"
+      "CREATE TRIGGER reject_second_external BEFORE INSERT ON plugin_resource_publication_admissions WHEN (SELECT name FROM plugin_resource_items WHERE id=NEW.item_id)='Second' BEGIN SELECT RAISE(ABORT,'isolated_admission_failure'); END"
     );
     await w.service.runOnce();
     const partial = await w.service.detail(w.owner, queued.id);

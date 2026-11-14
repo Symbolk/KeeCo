@@ -1,4 +1,5 @@
 import { migrateAssetRecord, mergeAssetLocalization } from '@keeco/contracts';
+import { CatalogError } from './types.js';
 import { newEntityId } from '@keeco/ids';
 import { gatewaySecurityPolicySchema } from '../security-policy.js';
 import type {
@@ -86,6 +87,12 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
     const record = this.providers.get(id);
     if (!record || record.tenantId !== tenantId) return null;
     if (ownerUserId !== undefined && record.ownerUserId !== ownerUserId) return null;
+    if (
+      patch.expectedConnection &&
+      (patch.expectedConnection.baseUrl !== record.baseUrl ||
+        patch.expectedConnection.credentialRef !== record.credentialRef)
+    )
+      throw new CatalogError('modelhub_conflict', 409, 'Connection changed, reload before saving');
     const updated: ProviderRecord = {
       ...record,
       ...(patch.name !== undefined ? { name: patch.name } : {}),

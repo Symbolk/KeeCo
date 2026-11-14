@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import type {} from '@keeco/cordis';
-import { AppStoreError, type AppStoreInstallations } from '@keeco/app-store';
+import {
+  migratePluginResources,
+  AppStoreError,
+  type AppStoreInstallations
+} from '@keeco/app-store';
 import type {
   AppStoreOperation,
   AppStorePreparationScope,
@@ -82,7 +86,7 @@ export interface ExternalAppContainerData {
 
 declare module '@keeco/cordis' {
   interface Context {
-    appStoreExternalContainers: SqliteExternalAppContainers;
+    pluginResourceExternalContainers: SqliteExternalAppContainers;
   }
 }
 
@@ -99,66 +103,32 @@ export class SqliteExternalAppContainers {
     private readonly installations: AppStoreInstallations,
     private readonly authority: LocalAppStoreCredentialAuthority,
     private readonly credentials: CredentialStore,
-    private readonly storage: SqliteExternalAppDataStorage
+    private readonly storage: SqliteExternalAppDataStorage,
+    private readonly withPlugin: <T>(owner: AppStoreOwner, task: () => Promise<T>) => Promise<T>
   ) {}
 
   static async open(
     db: SqliteDatabase,
     installations: AppStoreInstallations,
     authority: LocalAppStoreCredentialAuthority,
-    credentials: CredentialStore
+    credentials: CredentialStore,
+    withPlugin: <T>(owner: AppStoreOwner, task: () => Promise<T>) => Promise<T>
   ) {
-    await db.migrate('app-store-external-containers', 1, [
-      {
-        sql: `CREATE TABLE app_store_external_containers (
-        installation_id TEXT PRIMARY KEY REFERENCES store_installations(id),
-        binding_json TEXT NOT NULL,
-        initial_operation_id TEXT NOT NULL REFERENCES store_install_operations(id),
-        initial_plan_id TEXT NOT NULL REFERENCES store_install_plans(id),
-        initial_secret_ref TEXT NOT NULL REFERENCES store_credential_references(id))`
-      },
-      {
-        sql: `CREATE TRIGGER app_store_external_container_no_update BEFORE UPDATE ON app_store_external_containers
-        BEGIN SELECT RAISE(ABORT,'external_container_binding_immutable'); END`
-      },
-      {
-        sql: `CREATE TRIGGER app_store_external_container_no_delete BEFORE DELETE ON app_store_external_containers
-        BEGIN SELECT RAISE(ABORT,'external_container_binding_immutable'); END`
-      }
-    ]);
-    // Forward-only derived identity mapping. Selection remains in the original
-    // immutable installation plan, not in this table or a second installation ledger.
-    await db.migrate('app-store-calendar-sources', 1, [
-      {
-        sql: `CREATE TABLE app_store_calendar_sources (
-        source_id TEXT PRIMARY KEY,
-        installation_id TEXT NOT NULL REFERENCES app_store_external_containers(installation_id),
-        calendar_id TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        UNIQUE(installation_id,calendar_id))`
-      },
-      {
-        sql: `CREATE TRIGGER app_store_calendar_source_no_update BEFORE UPDATE ON app_store_calendar_sources
-        BEGIN SELECT RAISE(ABORT,'calendar_source_identity_immutable'); END`
-      },
-      {
-        sql: `CREATE TRIGGER app_store_calendar_source_no_delete BEFORE DELETE ON app_store_calendar_sources
-        BEGIN SELECT RAISE(ABORT,'calendar_source_identity_immutable'); END`
-      }
-    ]);
+    await migratePluginResources(db);
     return new SqliteExternalAppContainers(
       db,
       installations,
       authority,
       credentials,
-      await SqliteExternalAppDataStorage.open(db)
+      await SqliteExternalAppDataStorage.open(db),
+      withPlugin
     );
   }
 
   private async binding(owner: AppStoreOwner, installationId: string) {
     const row = (
       await this.db.query(
-        'SELECT binding_json FROM app_store_external_containers WHERE installation_id=?',
+        'SELECT binding_json FROM plugin_resource_external_containers WHERE installation_id=?',
         [installationId]
       )
     ).rows[0];
@@ -222,152 +192,155 @@ export class SqliteExternalAppContainers {
       throw new AppStoreError('app_store_host_unavailable');
     let active = true;
     try {
-      return await this.withLifetime(() =>
-        this.db.withReadConsumerGuard(async () => {
-          const installation = await this.installations.get(use.owner, use.installationId);
-          const revision = await this.installations.getAdmittedRevision(
-            use.owner,
-            use.installationId,
-            use.scope,
-            use.revisionId
-          );
-          if (!installation || !revision || revision.id !== use.revisionId)
-            throw new AppStoreError('app_store_operation_stale');
-          const plan = await this.installations.getPlan(use.owner, revision.planId);
-          const credential = plan?.graph.find((node) => node.itemId === plan.itemId)?.settings
-            .credential;
-          if (
-            !plan ||
-            !credential ||
-            typeof credential !== 'object' ||
-            !('secretRef' in credential)
-          )
-            throw new AppStoreError('app_store_configuration_invalid');
-          return guard.call(
-            this.installations,
-            installation,
-            use.scope,
-            () =>
-              this.authority.consume(
-                use.owner,
-                {
-                  itemId: plan.itemId,
-                  configurationKey: 'credential',
-                  secretRef: credential.secretRef
-                },
-                async (reference) => {
-                  const identity = reference.externalIdentity;
-                  if (identity?.providerId !== 'feishu')
-                    throw new AppStoreError('app_store_forbidden');
-                  const binding = bindingSchema.parse({
-                    installationId: installation.id,
-                    owner: reference.owner,
-                    tenantId: reference.tenantId,
-                    providerAppId: identity.providerAppId,
-                    externalAccountId: identity.externalAccountId
-                  });
-                  if (
-                    JSON.stringify(await this.binding(use.owner, installation.id)) !==
-                    JSON.stringify(binding)
-                  )
-                    throw new AppStoreError('app_store_forbidden');
-                  const assert = async (
-                    candidate: ExternalAppDataBinding,
-                    action: string,
-                    scope: { partition: string; resourceKey?: string }
-                  ) => {
+      return await this.withPlugin(use.owner, () =>
+        this.withLifetime(() =>
+          this.db.withReadConsumerGuard(async () => {
+            const installation = await this.installations.get(use.owner, use.installationId);
+            const revision = await this.installations.getAdmittedRevision(
+              use.owner,
+              use.installationId,
+              use.scope,
+              use.revisionId
+            );
+            if (!installation || !revision || revision.id !== use.revisionId)
+              throw new AppStoreError('app_store_operation_stale');
+            const plan = await this.installations.getPlan(use.owner, revision.planId);
+            const credential = plan?.graph.find((node) => node.itemId === plan.itemId)?.settings
+              .credential;
+            if (
+              !plan ||
+              !credential ||
+              typeof credential !== 'object' ||
+              !('secretRef' in credential)
+            )
+              throw new AppStoreError('app_store_configuration_invalid');
+            return guard.call(
+              this.installations,
+              installation,
+              use.scope,
+              () =>
+                this.authority.consume(
+                  use.owner,
+                  {
+                    itemId: plan.itemId,
+                    configurationKey: 'credential',
+                    secretRef: credential.secretRef
+                  },
+                  async (reference) => {
+                    const identity = reference.externalIdentity;
+                    if (identity?.providerId !== 'feishu')
+                      throw new AppStoreError('app_store_forbidden');
+                    const binding = bindingSchema.parse({
+                      installationId: installation.id,
+                      owner: reference.owner,
+                      tenantId: reference.tenantId,
+                      providerAppId: identity.providerAppId,
+                      externalAccountId: identity.externalAccountId
+                    });
                     if (
-                      !active ||
-                      this.lifetime.signal.aborted ||
-                      JSON.stringify(bindingSchema.parse(candidate)) !== JSON.stringify(binding) ||
-                      !resources.some(
-                        (resource) =>
-                          resource.partition === scope.partition &&
-                          resource.resourceKey === scope.resourceKey &&
-                          resource.actions.some((allowed) => allowed === action)
-                      )
+                      JSON.stringify(await this.binding(use.owner, installation.id)) !==
+                      JSON.stringify(binding)
                     )
                       throw new AppStoreError('app_store_forbidden');
-                    await this.db.query('SELECT 1');
-                  };
-                  const data = new ExternalAppData(
-                    this.credentials,
-                    this.storage,
-                    assert,
-                    async (candidate, action, scope, _reader, work) => {
-                      await assert(candidate, action, scope);
-                      return work();
-                    }
-                  );
-                  const invoke = async <R>(
-                    candidate: ExternalAppDataBinding,
-                    partition: string,
-                    resourceKey: string,
-                    action: 'read' | 'write',
-                    work: () => Promise<R>
-                  ): Promise<R> => {
-                    await assert(candidate, action, { partition, resourceKey });
-                    return withResource(
-                      Object.freeze({ partition, resourceKey, action }),
-                      async () => {
-                        await assert(candidate, action, { partition, resourceKey });
-                        const result = await work();
-                        await assert(candidate, action, { partition, resourceKey });
-                        return result;
+                    const assert = async (
+                      candidate: ExternalAppDataBinding,
+                      action: string,
+                      scope: { partition: string; resourceKey?: string }
+                    ) => {
+                      if (
+                        !active ||
+                        this.lifetime.signal.aborted ||
+                        JSON.stringify(bindingSchema.parse(candidate)) !==
+                          JSON.stringify(binding) ||
+                        !resources.some(
+                          (resource) =>
+                            resource.partition === scope.partition &&
+                            resource.resourceKey === scope.resourceKey &&
+                            resource.actions.some((allowed) => allowed === action)
+                        )
+                      )
+                        throw new AppStoreError('app_store_forbidden');
+                      await this.db.query('SELECT 1');
+                    };
+                    const data = new ExternalAppData(
+                      this.credentials,
+                      this.storage,
+                      assert,
+                      async (candidate, action, scope, _reader, work) => {
+                        await assert(candidate, action, scope);
+                        return work();
                       }
                     );
-                  };
-                  const value: ExternalAppContainerData = {
-                    binding: structuredClone(binding),
-                    data: {
-                      read: async (candidate, partition, resourceKey) => {
-                        const selected = bindingSchema.parse(candidate);
-                        let plaintext: Uint8Array | null = null;
-                        try {
-                          return await invoke(
-                            selected,
-                            partition,
-                            resourceKey,
-                            'read',
-                            async () => {
-                              plaintext = await data.read(selected, partition, resourceKey);
-                              return plaintext;
-                            }
-                          );
-                        } catch (error) {
-                          (plaintext as Uint8Array | null)?.fill(0);
-                          throw error;
+                    const invoke = async <R>(
+                      candidate: ExternalAppDataBinding,
+                      partition: string,
+                      resourceKey: string,
+                      action: 'read' | 'write',
+                      work: () => Promise<R>
+                    ): Promise<R> => {
+                      await assert(candidate, action, { partition, resourceKey });
+                      return withResource(
+                        Object.freeze({ partition, resourceKey, action }),
+                        async () => {
+                          await assert(candidate, action, { partition, resourceKey });
+                          const result = await work();
+                          await assert(candidate, action, { partition, resourceKey });
+                          return result;
                         }
-                      },
-                      write: async (candidate, partition, resourceKey, bytes) => {
-                        const selected = bindingSchema.parse(candidate);
-                        if (!(bytes instanceof Uint8Array) || bytes.byteLength > 16 * 1024 * 1024)
-                          throw new Error('external_app_data_size_invalid');
-                        // Snapshot before the first authority wait, as the underlying
-                        // encrypted store does at its own direct entry boundary.
-                        const submitted = new Uint8Array(bytes);
-                        try {
-                          await invoke(selected, partition, resourceKey, 'write', () =>
-                            data.write(selected, partition, resourceKey, submitted)
-                          );
-                        } finally {
-                          submitted.fill(0);
+                      );
+                    };
+                    const value: ExternalAppContainerData = {
+                      binding: structuredClone(binding),
+                      data: {
+                        read: async (candidate, partition, resourceKey) => {
+                          const selected = bindingSchema.parse(candidate);
+                          let plaintext: Uint8Array | null = null;
+                          try {
+                            return await invoke(
+                              selected,
+                              partition,
+                              resourceKey,
+                              'read',
+                              async () => {
+                                plaintext = await data.read(selected, partition, resourceKey);
+                                return plaintext;
+                              }
+                            );
+                          } catch (error) {
+                            (plaintext as Uint8Array | null)?.fill(0);
+                            throw error;
+                          }
+                        },
+                        write: async (candidate, partition, resourceKey, bytes) => {
+                          const selected = bindingSchema.parse(candidate);
+                          if (!(bytes instanceof Uint8Array) || bytes.byteLength > 16 * 1024 * 1024)
+                            throw new Error('external_app_data_size_invalid');
+                          // Snapshot before the first authority wait, as the underlying
+                          // encrypted store does at its own direct entry boundary.
+                          const submitted = new Uint8Array(bytes);
+                          try {
+                            await invoke(selected, partition, resourceKey, 'write', () =>
+                              data.write(selected, partition, resourceKey, submitted)
+                            );
+                          } finally {
+                            submitted.fill(0);
+                          }
                         }
                       }
+                    };
+                    try {
+                      // Its own fence closes when the domain callback returns, before
+                      // the enclosing credential authority begins asynchronous tail checks.
+                      return await this.withLifetime(() => task(value));
+                    } finally {
+                      active = false;
                     }
-                  };
-                  try {
-                    // Its own fence closes when the domain callback returns, before
-                    // the enclosing credential authority begins asynchronous tail checks.
-                    return await this.withLifetime(() => task(value));
-                  } finally {
-                    active = false;
                   }
-                }
-              ),
-            use.revisionId
-          ) as Promise<T>;
-        })
+                ),
+              use.revisionId
+            ) as Promise<T>;
+          })
+        )
       );
     } finally {
       active = false;
@@ -414,7 +387,7 @@ export class SqliteExternalAppContainers {
       if (ids.length)
         await this.db.transaction(
           ids.map((calendarId) => ({
-            sql: `INSERT INTO app_store_calendar_sources(source_id,installation_id,calendar_id,created_at)
+            sql: `INSERT INTO plugin_resource_calendar_sources(source_id,installation_id,calendar_id,created_at)
           VALUES(?,?,?,?) ON CONFLICT(installation_id,calendar_id) DO NOTHING`,
             params: [newEntityId(), binding.installationId, calendarId, new Date().toISOString()]
           }))
@@ -511,7 +484,7 @@ export class SqliteExternalAppContainers {
     if (!selected.length) return [];
     const rows = (
       await this.db.query(
-        `SELECT source_id,calendar_id,created_at FROM app_store_calendar_sources
+        `SELECT source_id,calendar_id,created_at FROM plugin_resource_calendar_sources
          WHERE installation_id=? AND calendar_id IN (${selected.map(() => '?').join(',')})`,
         [binding.installationId, ...selected]
       )
@@ -563,7 +536,7 @@ export class SqliteExternalAppContainers {
             externalAccountId: identity.externalAccountId
           });
           await this.db.query(
-            `INSERT INTO app_store_external_containers
+            `INSERT INTO plugin_resource_external_containers
           (installation_id,binding_json,initial_operation_id,initial_plan_id,initial_secret_ref)
           VALUES(?,?,?,?,?) ON CONFLICT(installation_id) DO NOTHING`,
             [operation.installationId, JSON.stringify(binding), operation.id, plan.id, reference.id]

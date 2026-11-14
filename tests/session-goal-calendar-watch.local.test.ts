@@ -7,6 +7,7 @@ import { SessionGoalContinuation } from '@keeco/session';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 it('recovers a delegated calendar watch on the desktop host and fences duplicate and stopped observations', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-goal-watch-')),
@@ -192,28 +193,9 @@ it('recovers a delegated calendar watch on the desktop host and fences duplicate
       .poll(async () => (await read()).revision, { timeout: 15000 })
       .toBeGreaterThan(resumed.revision);
     expect((await read()).status).toBe('active');
-    const storePermissions = (await ok(get('/api/v1/app-store/items?category=builtin-app'))).find(
-      (row: { item: { name: string } }) => row.item.name === '日程'
-    );
-    const permissionPath = '/api/v1/applications/' + storePermissions.item.id + '/permissions';
-    const readPermission = async () =>
-      (await ok(get(permissionPath))).capabilities.find(
-        (item: { id: string }) => item.id === 'agenda.events.read'
-      );
-    const permission = await readPermission();
-    const setMode = async (mode: string) => {
-      const current = await readPermission();
-      await ok(
-        post(permissionPath + '/mode', {
-          capability: current.id,
-          mode,
-          revision: current.settingsRevision,
-          definitionDigest: current.definitionDigest
-        })
-      );
-    };
-    await setMode('deny');
-    expect((await get(sessionAgenda)).statusCode).toBe(403);
+    const storePermissions = await hostPluginBinding(host, 'agenda');
+    await setHostPluginEnabled(host, storePermissions.installationId, false);
+    expect((await get(sessionAgenda)).statusCode).toBe(503);
     await expect
       .poll(async () => (await read()).attention?.reason, { timeout: 15000 })
       .toBe('calendar_watch_unavailable');
@@ -221,7 +203,7 @@ it('recovers a delegated calendar watch on the desktop host and fences duplicate
     const scheduler = wakes.mock.contexts[previousWake];
     if (!(scheduler instanceof SessionGoalContinuation)) throw new Error('goal scheduler missing');
     const trigger = wakes.mock.calls[previousWake]!;
-    await setMode(permission.mode);
+    await setHostPluginEnabled(host, storePermissions.installationId, true);
     await control('stopped');
     expect((await scheduler.wakeOne(...trigger)).outcome).toBe('conflict');
     await host.close();

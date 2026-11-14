@@ -60,17 +60,65 @@ it('rejects an incomplete folder without sending an import', async () => {
     target: { files: [new File(['text'], 'README.md')] }
   });
   fireEvent.click(screen.getByRole('button', { name: '导入插件目录' }));
-  await screen.findByText('请选择根目录包含 plugin.json 的完整插件目录。');
+  await screen.findByText('请选择包含 plugin.json、package.json 或 SKILL.md 的目录。');
   expect(apiCommand).not.toHaveBeenCalled();
 });
 
-it('does not stage an import when the host lacks the catalog and installation surface', async () => {
-  vi.mocked(apiGet).mockResolvedValue({ import: true, catalog: false });
+it('does not stage an import when the host has no import capability', async () => {
+  vi.mocked(apiGet).mockResolvedValue({ import: false, catalog: true });
   render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
-  await screen.findByText('此宿主尚未装配标准插件目录与安装界面。');
+  await waitFor(() => expect(apiGet).toHaveBeenCalled());
   expect((screen.getByLabelText('插件目录') as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole('button', { name: '导入插件目录' }) as HTMLButtonElement).disabled).toBe(
     true
   );
   expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('imports a standalone SKILL.md through the plugin package endpoint', async () => {
+  const imported = vi.fn();
+  vi.mocked(apiCommand).mockResolvedValue({
+    revision: { packageId: 'skill', packageKey: 'notes' }
+  });
+  render(<StandardPluginImportModal onClose={() => {}} onImported={imported} />);
+  const input = screen.getByLabelText('技能文件') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, {
+    target: { files: [new File(['---\nname: notes\ndescription: Notes\n---\nNotes'], 'SKILL.md')] }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '导入插件目录' }));
+  await waitFor(() => expect(imported).toHaveBeenCalled());
+  expect(apiCommand).toHaveBeenCalledWith(
+    '/api/v1/standard-plugins/imports',
+    expect.objectContaining({
+      format: 'skill',
+      files: [expect.objectContaining({ path: 'SKILL.md' })]
+    }),
+    expect.anything()
+  );
+});
+
+it('requires explicit confirmation against the current digest before importing a new skill version', async () => {
+  const imported = vi.fn();
+  const digest = 'sha256:' + '1'.repeat(64);
+  vi.mocked(apiCommand)
+    .mockRejectedValueOnce(
+      new ApiError(409, 'Conflict', {
+        error: { code: 'skill_version_exists', expectedHeadDigest: digest }
+      })
+    )
+    .mockResolvedValueOnce({ revision: { packageId: 'second', packageKey: 'notes' } });
+  render(<StandardPluginImportModal onClose={() => {}} onImported={imported} />);
+  const input = screen.getByLabelText('技能文件') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { files: [new File(['new instruction'], 'SKILL.md')] } });
+  fireEvent.click(screen.getByRole('button', { name: '导入插件目录' }));
+  const update = await screen.findByRole('button', { name: '导入新版本' });
+  expect(apiCommand).toHaveBeenCalledTimes(1);
+  fireEvent.click(update);
+  await waitFor(() => expect(imported).toHaveBeenCalled());
+  expect(vi.mocked(apiCommand).mock.calls[1]![1]).toMatchObject({
+    format: 'skill',
+    expectedHeadDigest: digest
+  });
 });

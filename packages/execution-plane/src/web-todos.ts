@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/app-store';
 import {
   executionValueDigest,
   nativeToolDispatchQuery,
   PgRunStore,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
-import { readResourceIdentity, serverInstanceId } from '@keeco/identity';
+import { readResourceIdentity } from '@keeco/identity';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
-import { WebTodoInstallations } from '@keeco/plugins/composition';
+import { readHostBundle } from '@keeco/plugins/composition';
+import { webPluginComponents } from './web-plugin-components.js';
 import {
   PersonalTodos,
   personalTodoTools,
@@ -23,7 +23,7 @@ type AgentUse = Extract<ApplicationInvocation, { kind: 'agent' }>;
 
 /** The Web API and its worker mount the same account-owned repository and restore
  * authority from the original Run, native call and installed implementation. */
-export function webTodoRuntime(
+export async function webTodoRuntime(
   pool: Pool,
   catalog: SystemCapabilitySource | undefined,
   current: () => PersonalTodos | undefined
@@ -51,17 +51,17 @@ export function webTodoRuntime(
     hostAuthority: 'account',
     proofActive: async (p) => Boolean(await owner(p, false))
   });
-  let target: Promise<string> | undefined;
-  const installations = new WebTodoInstallations({
-    catalog: new PgAppStoreCatalog(pool),
-    installations: new PgAppStoreInstallations(pool),
-    current,
-    hostId: () =>
-      (target ??= serverInstanceId(pool).catch((error) => {
-        target = undefined;
-        throw error;
-      })),
-    owner
+  const bundle = await readHostBundle('todos');
+  const components = webPluginComponents({
+    pool,
+    bundles: [
+      {
+        packageKey: bundle.supply.packageKey,
+        digest: bundle.supply.digest,
+        capabilities: ['todos.read', 'todos.create', 'todos.update', 'todos.delete'],
+        current
+      }
+    ]
   });
   const issued = new WeakSet<AgentUse>();
   const service = PersonalTodos.postgres(
@@ -91,7 +91,7 @@ export function webTodoRuntime(
         native.runId !== run.id ||
         !binding ||
         !tool ||
-        tool.applicationSources?.length !== 1 ||
+        !tool.component ||
         principal?.kind !== 'agent-run' ||
         principal.initiator.kind !== 'account' ||
         account?.kind !== 'account-session' ||
@@ -103,7 +103,7 @@ export function webTodoRuntime(
         throw new Error('application_native_dispatch_required');
       const ref = structuredClone(native),
         original = structuredClone(args);
-      const itemId = tool.applicationSources[0]!.itemId;
+      const itemId = tool.component!.installationId;
       const context = Object.freeze({
         capabilityId: capability,
         operation: capability,
@@ -112,10 +112,11 @@ export function webTodoRuntime(
         attemptId: ref.attemptId,
         generation: ref.generation,
         nativeTool: ref,
+        pluginComponent: structuredClone(tool.component!),
         argumentsDigest: executionValueDigest(original)
       });
       const withCommitGuard = async <T>(action: () => Promise<T>) =>
-        installations.bindings.withCommitGuard(binding.principal, [tool], () =>
+        components.withCommitGuard(binding.principal, [tool], () =>
           pgTransaction(pool, async (client) => {
             const permissions = new CapabilityPermissions(client as unknown as Pool, catalog);
             const verify = async () => {
@@ -143,7 +144,7 @@ export function webTodoRuntime(
                 throw new Error('application_dispatch_invalid');
               await permissions.assertCall(run, capability, original, ref.callId.slice(5));
             };
-            // A membership revocation or approval change must await this exact domain transaction.
+            // A membership revocation must await this exact domain transaction.
             if (run.input.sessionContext) {
               const membership = await client.query(
                 `SELECT 1 FROM sessions s JOIN session_memberships m ON m.session_id=s.id
@@ -153,10 +154,6 @@ export function webTodoRuntime(
               );
               if (!membership.rowCount) throw new Error('session_authorization_revoked');
             }
-            await client.query(
-              'SELECT 1 FROM agent_run_tool_approvals WHERE run_id=$1 AND call_id=$2 FOR SHARE',
-              [run.id, ref.callId.slice(5)]
-            );
             return permissions.withApplicationPolicyOn(
               account,
               capability,
@@ -184,5 +181,5 @@ export function webTodoRuntime(
     },
     '账号个人待办'
   );
-  return { service, tools, installations };
+  return { service, tools, components };
 }

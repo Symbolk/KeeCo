@@ -19,6 +19,12 @@ export const definitionSchema = z.strictObject({
   schedule: scheduleSchema,
   enabled: z.boolean().default(false),
   source: z.enum(['manual', 'conversation', 'agent_authored']).default('manual'),
+  /**
+   * 2026-11 automation design: owner in-app notification once a run settles
+   * (succeeded or failed). Stored inside the definition so it follows the
+   * write receipts, digest and occurrence snapshots like every other field.
+   */
+  notifyOnCompletion: z.boolean().default(false),
   researchConsent: agentResearchSchema.optional(),
   /**
    * B08: optional per-task execution budget forwarded into the native Run
@@ -38,6 +44,7 @@ export const fields = [
   'schedule',
   'enabled',
   'source',
+  'notifyOnCompletion',
   'budget',
   'researchConsent'
 ] as const;
@@ -63,6 +70,8 @@ export interface AutomationTask extends TaskDefinition {
 export interface AutomationRun {
   /** Name frozen with the occurrence, including after the task is deleted. */
   taskName?: string;
+  agentId?: string;
+  schedule?: TaskDefinition['schedule'];
   sessionId?: string;
   pendingInteraction?: boolean;
   id: string;

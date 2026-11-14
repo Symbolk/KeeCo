@@ -23,11 +23,11 @@ type GraphNode = AppStorePlan['graph'][number];
 
 // Only the same installation's actual effective revision conveys retention.
 // Pending/failed intent and historical revisions do not contribute nodes.
-const effectiveGraph = (offset = 0): string => `FROM store_installations binding
-  JOIN store_install_revisions effective
+const effectiveGraph = (offset = 0): string => `FROM plugin_resource_installations binding
+  JOIN plugin_resource_install_revisions effective
     ON effective.id=(binding.record_json::jsonb->>'effectiveRevisionId')
     AND effective.installation_id=binding.id
-  JOIN store_install_plans source ON source.id=effective.plan_id
+  JOIN plugin_resource_install_plans source ON source.id=effective.plan_id
     AND source.owner_kind=binding.owner_kind AND source.owner_id=binding.owner_id
     AND source.item_id=binding.item_id
   CROSS JOIN LATERAL jsonb_array_elements(source.record_json::jsonb->'graph') AS retained(value)
@@ -79,7 +79,7 @@ export class PgInstallationPlanning {
     const graph = await resolveInstallationGraph(plan, async (itemId, versionId) => {
       const row = (
         await pgExecutor(this.pool).query(
-          'SELECT artifact_digest,manifest_json,revoked_at FROM store_versions WHERE item_id=$1 AND id=$2',
+          'SELECT artifact_digest,manifest_json,revoked_at FROM plugin_resource_versions WHERE item_id=$1 AND id=$2',
           [itemId, versionId]
         )
       ).rows[0];
@@ -108,12 +108,12 @@ export class PgInstallationPlanning {
   /** Predicates run again inside the write transaction, even with owner coordination. */
   guards(plan: AppStorePlan): AppStorePgStatement[] {
     return plan.graph.map((node) => ({
-      sql: `SELECT v.id FROM store_versions v JOIN store_items i ON i.id=v.item_id
-        JOIN store_item_heads h ON h.item_id=i.id
+      sql: `SELECT v.id FROM plugin_resource_versions v JOIN plugin_resource_items i ON i.id=v.item_id
+        JOIN plugin_resource_item_heads h ON h.item_id=i.id
         WHERE v.item_id=$1 AND v.id=$2 AND v.published_at IS NOT NULL AND v.revoked_at IS NULL
         AND v.artifact_digest=$3 AND v.manifest_json=$4
-        AND ((i.owner_kind=$5 AND i.owner_id=$6) OR (i.visibility='public' AND NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id AND sr.definition_json::jsonb->'item'->>'visibility' <> 'public') AND
-          (EXISTS(SELECT 1 FROM store_versions head WHERE head.id=h.version_id
+        AND ((i.owner_kind=$5 AND i.owner_id=$6) OR (i.visibility='public' AND NOT EXISTS(SELECT 1 FROM plugin_resource_source_revisions sr WHERE sr.version_id=v.id AND sr.definition_json::jsonb->'item'->>'visibility' <> 'public') AND
+          (EXISTS(SELECT 1 FROM plugin_resource_versions head WHERE head.id=h.version_id
             AND head.published_at IS NOT NULL AND head.revoked_at IS NULL)
            OR EXISTS(SELECT 1 ${effectiveGraph(6)}
              AND (retained.value::jsonb->>'itemId')=v.item_id
@@ -161,10 +161,10 @@ export class PgInstallationPlanning {
   ): Promise<InstallationDeclaration> {
     const row = (
       await pgExecutor(this.pool).query(
-        `SELECT v.*,i.name AS item_name,i.kind AS item_kind,i.owner_kind,i.owner_id,i.visibility, NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id AND sr.definition_json::jsonb->'item'->>'visibility' <> 'public') AS source_public,
+        `SELECT v.*,i.name AS item_name,i.kind AS item_kind,i.owner_kind,i.owner_id,i.visibility, NOT EXISTS(SELECT 1 FROM plugin_resource_source_revisions sr WHERE sr.version_id=v.id AND sr.definition_json::jsonb->'item'->>'visibility' <> 'public') AS source_public,
       head.published_at AS head_published,head.revoked_at AS head_revoked
-      FROM store_versions v JOIN store_items i ON i.id=v.item_id
-      JOIN store_item_heads h ON h.item_id=i.id LEFT JOIN store_versions head ON head.id=h.version_id
+      FROM plugin_resource_versions v JOIN plugin_resource_items i ON i.id=v.item_id
+      JOIN plugin_resource_item_heads h ON h.item_id=i.id LEFT JOIN plugin_resource_versions head ON head.id=h.version_id
       WHERE v.item_id=$1 AND v.id=$2`,
         [itemId, versionId]
       )

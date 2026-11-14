@@ -1,4 +1,4 @@
-import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -161,7 +161,7 @@ it('loads a published meeting skill and reads the full transcript through author
       )
     ).data;
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'meeting', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'meeting', [
       'meeting.read'
     ]);
     const draft = await call('POST', '/api/v1/session-drafts', {}, 201);

@@ -7,7 +7,7 @@ import type {
   AppStoreManifest
 } from '@keeco/contracts';
 import type { ConnectionInvocationService } from '@keeco/connections';
-import { FEISHU_APP_REVISION, type AppStoreServices } from '@keeco/plugins/composition';
+import { FEISHU_APP_REVISION, type PluginResourceServices } from '@keeco/plugins/composition';
 import type { AuthorizationPortService } from '@keeco/identity';
 import type { LocalAppStoreCredentialAuthority } from './app-store-credential-authority.js';
 import type {
@@ -30,7 +30,7 @@ export function feishuAgendaCapabilities(manifest: AppStoreManifest): string[] {
 /** Root assembly of the existing domain, installed source, encrypted cache and
  * original Run authorities. No synthetic run, delegated human or provider token. */
 export async function localFeishuAgenda(options: {
-  store: AppStoreServices;
+  store: PluginResourceServices;
   credentials: LocalAppStoreCredentialAuthority;
   containers(): SqliteExternalAppContainers | undefined;
   runs: Pick<SqliteRunStore, 'getRun'>;

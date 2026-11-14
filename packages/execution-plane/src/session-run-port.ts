@@ -14,6 +14,7 @@ import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal
 import { inheritedTaskMode } from './harness/task-mode.js';
 import {
   sessionPluginSelectionKey,
+  type SessionPluginHistory,
   type SessionPluginSelection,
   type SessionDocumentReference
 } from '@keeco/contracts';
@@ -48,6 +49,30 @@ import {
   modeRevision,
   runtimeModeSelectionId
 } from '@keeco/plugins/builtin/agents';
+
+/** Capture only the user's explicit choices after authority sealed the binding. */
+function selectedPluginHistory(
+  binding: ExecutionBinding,
+  selections: readonly SessionPluginSelection[]
+): SessionPluginHistory {
+  return selections.flatMap((selection) => {
+    const key = sessionPluginSelectionKey(selection);
+    const entry = binding.pluginComposition?.find(
+      (row) => sessionPluginSelectionKey(row.selection) === key
+    );
+    const tool = binding.tools.find(
+      (row) => row.sessionPlugin && sessionPluginSelectionKey(row.sessionPlugin) === key
+    );
+    const name = entry?.entry.name ?? tool?.plugin?.packageKey ?? tool?.cordis?.packageKey;
+    const version = entry?.version ?? tool?.plugin?.packageVersion ?? tool?.cordis?.version;
+    if (!name || !version) return [];
+    // Component-qualified operation IDs share a human-readable operation suffix.
+    const operations = (entry?.selection ?? tool!.sessionPlugin!).operations.map(
+      (id) => id.slice(id.lastIndexOf('#') + 1) || id
+    );
+    return [{ name, version, operations }];
+  });
+}
 
 interface KnowledgeReferenceContext {
   sources: {
@@ -335,7 +360,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.agents?.length ||
           input.externalAgent ||
-          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
@@ -355,7 +379,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.runtimeMode ||
           input.skills?.length ||
-          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length ||
           input.resourceReferences?.length ||
@@ -370,10 +393,7 @@ export function createAgentRunSessionExecutionPort(options: {
       // the automatic lane. Other service lanes retain their consent gate.
       if (
         !selectedByUser &&
-        (input.applications?.length ||
-          input.plugins.length ||
-          input.connectors?.length ||
-          input.skills?.length)
+        (input.plugins.length || input.connectors?.length || input.skills?.length)
       )
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
@@ -432,7 +452,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agents?.length ||
           (!companionPolicy && input.skills?.length) ||
           input.connectors?.length ||
-          input.applications?.length ||
           input.plugins?.length ||
           (input.parentRunId && !companionAllows('session.delegate')) ||
           input.runtimeMode ||
@@ -462,7 +481,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.agentDebug ||
           input.agents?.length ||
-          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
@@ -516,7 +534,6 @@ export function createAgentRunSessionExecutionPort(options: {
         if (
           input.agents?.length ||
           input.agentId ||
-          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length
         )
@@ -1045,7 +1062,6 @@ export function createAgentRunSessionExecutionPort(options: {
         },
         {
           principal,
-          ...(input.applications ? { applications: input.applications } : {}),
           plugins,
           includeConnectionTools:
             !decision &&
@@ -1097,6 +1113,9 @@ export function createAgentRunSessionExecutionPort(options: {
       ];
       return {
         ok: true,
+        ...(input.plugins?.length
+          ? { pluginHistory: selectedPluginHistory(result.binding, input.plugins) }
+          : {}),
         ...(input.retryRunId ? { recoveryRunId: input.retryRunId } : {}),
         ...(companionPolicy ? { companionPolicy: companionPolicy.stamp } : {}),
         ...(commandBinding ? { commandBinding } : {}),
@@ -1735,7 +1754,8 @@ export function createAgentRunSessionExecutionPort(options: {
                   : work();
               prepared = await prepareAttachmentInput({
                 attachment,
-                protocol: saved.model?.routeProtocol ?? 'openai.chat',
+                protocol:
+                  saved.model?.routing?.protocol ?? saved.model?.routeProtocol ?? 'openai.chat',
                 ...(options.session.understandAttachment
                   ? {
                       understand: () =>

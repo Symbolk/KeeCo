@@ -1,11 +1,9 @@
-import { newEntityId } from '@keeco/ids';
 import { AgentRunService } from '@keeco/agent-runtime';
 import { describe, expect, it } from 'vitest';
 import {
   AGENT,
   AGENT_IDS,
   driveAgentRun,
-  makeAuthority,
   PRINCIPAL,
   refusalOf,
   SCOPE,
@@ -21,66 +19,6 @@ import {
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: skill instructions reach the model (round-5 item 4)', () => {
-  it('loads application-only instructions into external reference context at the model boundary', async () => {
-    const application = {
-      kind: 'invocation' as const,
-      installationId: newEntityId(),
-      versionId: newEntityId(),
-      revisionId: newEntityId(),
-      capabilityId: newEntityId(),
-      componentKey: 'review',
-      controlRevision: 1
-    };
-    const text = 'Application review instructions';
-    const pin = {
-      application,
-      artifactDigest: sha('package'),
-      entry: 'skills/review/SKILL.md',
-      entryDigest: sha(text)
-    };
-    const fixture = makeAuthority({
-      responses: [{ content: 'reviewed', toolCalls: [] }],
-      deps: () => ({
-        applications: {
-          resolve: async () => [],
-          revalidate: async () => undefined,
-          withCommitGuard: async (_principal, _tools, work) => work(),
-          resolveInstructions: async () => [pin],
-          revalidateInstruction: async () => undefined,
-          readInstruction: async () => ({
-            revisionId: application.capabilityId,
-            text,
-            sourceTrust: 'external' as const
-          }),
-          withInstructionCommitGuard: async (_principal, _pins, work) => work()
-        }
-      })
-    });
-    const result = await fixture.service.submit(
-      { idempotencyKey: 'application-instruction-model', prompt: 'review', tools: [] },
-      {
-        principal: PRINCIPAL,
-        applications: [
-          {
-            installationId: application.installationId,
-            revisionId: application.revisionId,
-            capabilityIds: [application.capabilityId]
-          }
-        ]
-      }
-    );
-    expect(result.outcome).toBe('created');
-    if (result.outcome !== 'created') throw new Error('submission refused');
-    expect(result.run.binding?.skills).toEqual([]);
-    await fixture.service.dispatchAll();
-    expect((await fixture.store.getRun(result.run.id))?.status).toBe('succeeded');
-    const request = fixture.model!.requests[0]!;
-    expect((request.instructions ?? []).some((entry) => entry.includes(text))).toBe(false);
-    expect(
-      request.transcript.some((entry) => entry.role === 'user' && entry.content.includes(text))
-    ).toBe(true);
-  });
-
   it('two agents with different skills produce different captured model calls', async () => {
     const textA = 'Skill A: answer with method alpha.';
     const textB = 'Skill B: answer with method beta.';

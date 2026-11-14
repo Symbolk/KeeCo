@@ -273,3 +273,63 @@ export function formatMicros(micros: bigint): string {
   const frac = (abs % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '');
   return `${negative ? '-' : ''}${whole.toString()}${frac ? `.${frac}` : ''}`;
 }
+/** Unit prices are authored catalog data, never supplied by the inference caller. */
+export function computeUnitCostPicos(
+  pricing: Record<string, unknown> | null | undefined,
+  measurements: readonly import('@keeco/contracts/model-usage').ModelUnitUsage[],
+  protocol?: string
+): { currency: string; picos: bigint } | null {
+  // Reuse the management page's existing per-protocol pricing contract.
+  const inference = pricing?.inferencePricing;
+  const configured =
+    protocol && inference && typeof inference === 'object'
+      ? (inference as Record<string, unknown>)[protocol]
+      : undefined;
+  if (configured && typeof configured === 'object' && !Array.isArray(configured)) {
+    const entry = configured as Record<string, unknown>;
+    const mapping: Record<string, string> = {
+      request: 'request',
+      image: 'image',
+      input_character: 'character',
+      audio_second: 'audio-second',
+      video_second: 'video-second',
+      search_unit: 'search-unit'
+    };
+    const unit = mapping[String(entry.unit)];
+    const measured = measurements.find((value) => value.unit === unit);
+    const quantity = measured ? parsePriceToPicos(measured.quantity) : null;
+    const rate = parsePriceToPicos(entry.pricePerUnit);
+    const currency = pricing?.currency ?? pricing?.inputCurrency;
+    if (
+      !measured ||
+      quantity === null ||
+      rate === null ||
+      typeof currency !== 'string' ||
+      !currency
+    )
+      return null;
+    return { currency, picos: (quantity * rate + 500_000_000_000n) / 1_000_000_000_000n };
+  }
+  if (
+    !pricing ||
+    typeof pricing.currency !== 'string' ||
+    !pricing.currency ||
+    !measurements.length ||
+    !pricing.units ||
+    typeof pricing.units !== 'object' ||
+    Array.isArray(pricing.units)
+  )
+    return null;
+  const rates = pricing.units as Record<string, unknown>;
+  let numerator = 0n;
+  const seen = new Set<string>();
+  for (const measurement of measurements) {
+    if (seen.has(measurement.unit)) throw new Error('Duplicate model usage unit');
+    seen.add(measurement.unit);
+    const quantity = parsePriceToPicos(measurement.quantity),
+      rate = parsePriceToPicos(rates[measurement.unit]);
+    if (quantity === null || rate === null) return null;
+    numerator += quantity * rate;
+  }
+  return { currency: pricing.currency, picos: (numerator + 500_000_000_000n) / 1_000_000_000_000n };
+}

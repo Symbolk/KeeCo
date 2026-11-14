@@ -92,8 +92,8 @@ describe('WorkflowCreateModal', () => {
     expect(screen.queryByLabelText('显示名称 · English')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '名称与目标的多语言' }));
     expect(screen.getByLabelText('显示名称 · English')).not.toBeNull();
-    expect(screen.getByRole('button', { name: '在 KeeCo 中描述需求' }).hasAttribute('disabled')).toBe(
-      true
-    );
+    expect(
+      screen.getByRole('button', { name: '在 KeeCo 中描述需求' }).hasAttribute('disabled')
+    ).toBe(true);
   });
 });

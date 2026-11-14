@@ -47,6 +47,7 @@ export interface SessionMediaRequest {
     | 'openai.audio.speech'
     | 'openai.audio.transcriptions'
     | 'openai.audio.translations'
+    | 'video.generations'
     | 'cohere.rerank';
   parameters: Record<string, unknown>;
   files?: Array<{
@@ -291,7 +292,7 @@ export function sessionRuntimeTools(options: {
       id: 'session.model.media',
       sideEffect: 'external-unknown',
       description:
-        'Call an explicitly selected authorized media model: image generation/editing, speech, transcription/translation, or rerank. Use provider-native JSON parameters and owned attachment references for multipart file/image/mask fields. Generated binary media returns durable attachment references. Never replaces the conversation model. A failed uncertain generation must not be blindly repeated.',
+        'Call an explicitly selected authorized media model: image generation/editing, speech, transcription/translation, rerank, or durable video jobs. For video.generations use parameters.action=create with prompt, seconds, size and a stable requestKey; action=get or cancel uses jobId. Keep the returned job ID and poll it; do not resubmit pending/unknown jobs. Use provider-native JSON parameters and owned attachment references for multipart file/image/mask fields. Generated binary media returns durable attachment references. Never replaces the conversation model. A failed uncertain generation must not be blindly repeated.',
       schema: z.strictObject({
         model: z.string().min(1),
         protocol: z.enum([
@@ -301,7 +302,8 @@ export function sessionRuntimeTools(options: {
           'openai.audio.speech',
           'openai.audio.transcriptions',
           'openai.audio.translations',
-          'cohere.rerank'
+          'cohere.rerank',
+          'video.generations'
         ]),
         parameters: z.record(z.string(), z.unknown()),
         files: z
@@ -325,15 +327,47 @@ export function sessionRuntimeTools(options: {
       id: 'session.model.embed',
       sideEffect: 'none',
       description:
-        'Generate embeddings with an explicitly selected, authorized embedding model for indexing, retrieval or vector comparison. Requires a separate embedding route; never replaces the agent conversation model. Returns indexed vectors and provider-reported usage.',
+        'Generate text or multimodal embeddings with an explicitly selected, authorized embedding model. Structured input is an array of text/media items; a multimodal item with content fuses its parts into one vector. Media sources use HTTPS URLs or bounded base64 for indexing, retrieval or vector comparison. Requires a separate embedding route; never replaces the agent conversation model. Returns indexed vectors and provider-reported usage.',
       schema: z.strictObject({
         model: z.string().min(1),
         input: z.union([
           z.string().min(1),
           z.array(z.string().min(1)).min(1),
           z.array(z.number().int().nonnegative()).min(1),
-          z.array(z.array(z.number().int().nonnegative()).min(1)).min(1)
+          z.array(z.array(z.number().int().nonnegative()).min(1)).min(1),
+          z
+            .array(
+              z.union([
+                z.strictObject({ type: z.literal('text'), text: z.string() }),
+                z.strictObject({
+                  type: z.enum(['image', 'audio', 'video', 'document']),
+                  source: z.union([
+                    z.strictObject({ type: z.literal('url'), url: z.string().url() }),
+                    z.strictObject({
+                      type: z.literal('base64'),
+                      media_type: z.string(),
+                      data: z.string()
+                    })
+                  ])
+                }),
+                z.strictObject({
+                  type: z.literal('multimodal'),
+                  content: z.array(z.record(z.string(), z.unknown())).min(1).max(32)
+                })
+              ])
+            )
+            .min(1)
+            .max(32)
         ]),
+        task: z
+          .enum([
+            'retrieval.query',
+            'retrieval.passage',
+            'classification',
+            'clustering',
+            'semantic_similarity'
+          ])
+          .optional(),
         dimensions: z.number().int().positive().optional(),
         encodingFormat: z.enum(['float', 'base64']).optional()
       }),

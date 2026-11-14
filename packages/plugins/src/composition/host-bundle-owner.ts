@@ -1,0 +1,255 @@
+import { newEntityId } from '@keeco/ids';
+import type { Composition } from './mount.js';
+import type { HostBundle } from './host-bundle.js';
+import {
+  StandardPluginError,
+  type StandardActor,
+  type StandardPluginService,
+  type StandardResourceContext,
+  type StandardResourceOwner
+} from '@keeco/plugin-platform/portable';
+export interface PluginLifetime {
+  readonly active: boolean;
+  onDispose(callback: () => void): () => void;
+}
+
+const unavailableLifetime: PluginLifetime = {
+  active: false,
+  onDispose(callback) {
+    callback();
+    return () => {};
+  }
+};
+
+/** Resource owner for trusted factories already registered with the root Loader.
+ * It owns no second configuration store, driver registry or business service. */
+export class HostBundleOwner implements StandardResourceOwner {
+  private readonly resources = new Map<
+    string,
+    {
+      id: string;
+      context: StandardResourceContext;
+      bundle: HostBundle;
+      lifetime: PluginLifetime;
+      listeners: Set<() => void>;
+    }
+  >();
+  private readonly claims = new Map<string, string>();
+  private readonly fenced = new Set<string>();
+  constructor(
+    private readonly options: {
+      bundles: readonly HostBundle[];
+      composition: Composition;
+      platform: string;
+      /** Account installations own admission to a host-managed multi-tenant service. */
+      ownership?: 'exclusive' | 'shared';
+      service(): StandardPluginService;
+    }
+  ) {}
+
+  accepts(context: StandardResourceContext): boolean {
+    return this.ownsDigest(context.revisionDigest);
+  }
+  ownsDigest(digest: string): boolean {
+    return this.options.bundles.some((bundle) => bundle.supply.digest === digest);
+  }
+
+  available(digest: string): boolean {
+    const bundle = this.options.bundles.find((row) => row.supply.digest === digest);
+    if (!bundle || (bundle.platforms.length && !bundle.platforms.includes(this.options.platform)))
+      return false;
+    const entries = this.options.composition.snapshot();
+    return bundle.entries.every((entry) =>
+      entries.some(
+        (row) =>
+          row.id === entry.id && row.name === entry.name && row.registered !== false && row.active
+      )
+    );
+  }
+
+  lifetime(packageKey: string, installationId?: string): PluginLifetime {
+    return (
+      [...this.resources.values()].find(
+        (row) =>
+          row.bundle.supply.packageKey === packageKey &&
+          (!installationId || row.context.installationId === installationId)
+      )?.lifetime ?? unavailableLifetime
+    );
+  }
+
+  private async current(context: StandardResourceContext) {
+    if (this.fenced.has(context.acquisitionKey))
+      throw new Error('Host Bundle acquisition was released');
+    const service = this.options.service();
+    const state = await service.inspect(context.actor, context.installationId);
+    if (
+      state.installation.desiredState !== 'enabled' ||
+      state.revision.digest !== context.revisionDigest ||
+      state.installation.controlVersion !== context.controlVersion ||
+      !['activating', 'active', 'partially_active'].includes(state.installation.observedState) ||
+      !state.control.acquisitions.some(
+        (row) => row.key === context.acquisitionKey && !row.released
+      ) ||
+      !(await service.codeApproved(context))
+    )
+      throw new Error('Host Bundle activation changed');
+    return state;
+  }
+
+  async acquire(context: StandardResourceContext) {
+    const bundle = this.options.bundles.find(
+      (bundle) => bundle.supply.digest === context.revisionDigest
+    );
+    if (!bundle || context.component.kind !== 'bundle-host' || context.component.id !== 'host')
+      throw new StandardPluginError('invalid_package', 'Unknown host Bundle');
+    if (bundle.platforms.length && !bundle.platforms.includes(this.options.platform))
+      throw new StandardPluginError('owner_unavailable', 'Bundle is unavailable on this host');
+    const persisted = await this.current(context);
+    const existing = this.resources.get(context.acquisitionKey);
+    if (existing) {
+      if (!this.ready(context.installationId, existing.id))
+        throw new Error('Host Bundle has lost its services');
+      return { resourceId: existing.id, acquisitionKey: context.acquisitionKey };
+    }
+    const snapshot = this.options.composition.snapshot();
+    for (const entry of bundle.entries) {
+      if (
+        !snapshot.some(
+          (row) => row.id === entry.id && row.name === entry.name && row.registered !== false
+        ) ||
+        (this.options.ownership === 'shared'
+          ? !snapshot.some((row) => row.id === entry.id && row.active)
+          : this.claims.has(entry.id))
+      )
+        throw new Error('Host Bundle entry is unavailable or already owned');
+    }
+    // Restoring the same durable acquisition preserves accepted Run references.
+    // The process lifetime is new; stop/re-enable creates a different acquisition.
+    const id =
+      persisted.control.acquisitions.find((row) => row.key === context.acquisitionKey)
+        ?.resourceId ?? newEntityId();
+    const listeners = new Set<() => void>();
+    const ready = () => this.ready(context.installationId, id);
+    const lifetime: PluginLifetime = {
+      get active() {
+        return ready();
+      },
+      onDispose(callback) {
+        if (!ready()) {
+          callback();
+          return () => {};
+        }
+        listeners.add(callback);
+        return () => {
+          listeners.delete(callback);
+        };
+      }
+    };
+    const resource = { id, context, bundle, lifetime, listeners };
+    this.resources.set(context.acquisitionKey, resource);
+    if (this.options.ownership !== 'shared')
+      for (const entry of bundle.entries) this.claims.set(entry.id, context.acquisitionKey);
+    try {
+      if (this.options.ownership !== 'shared')
+        for (const entry of bundle.entries)
+          await this.options.composition.setEnabled(entry.id, true);
+      await this.current(context);
+      if (!this.ready(context.installationId, resource.id))
+        throw new Error('Host Bundle services are unavailable');
+      return { resourceId: resource.id, acquisitionKey: context.acquisitionKey };
+    } catch (error) {
+      await this.release(context);
+      throw error;
+    }
+  }
+
+  ready(installationId: string, resourceId: string): boolean {
+    const resource = [...this.resources.values()].find(
+      (row) => row.context.installationId === installationId && row.id === resourceId
+    );
+    return (
+      !!resource &&
+      !this.fenced.has(resource.context.acquisitionKey) &&
+      resource.bundle.entries.every((entry) =>
+        this.options.composition
+          .snapshot()
+          .some((row) => row.id === entry.id && row.name === entry.name && row.active)
+      ) &&
+      !this.options.composition.healthIssues(resource.bundle.entries.map((entry) => entry.id))
+        .length
+    );
+  }
+
+  async release(context: StandardResourceContext): Promise<void> {
+    this.fenced.add(context.acquisitionKey);
+    const resource = this.resources.get(context.acquisitionKey);
+    if (!resource) return;
+    for (const listener of resource.listeners) listener();
+    resource.listeners.clear();
+    for (const entry of this.options.ownership === 'shared'
+      ? []
+      : [...resource.bundle.entries].reverse()) {
+      if (this.claims.get(entry.id) !== context.acquisitionKey)
+        throw new Error('Host Bundle resource ownership changed');
+      await this.options.composition.setEnabled(entry.id, false);
+    }
+    if (this.options.ownership !== 'shared')
+      for (const entry of resource.bundle.entries) this.claims.delete(entry.id);
+    this.resources.delete(context.acquisitionKey);
+  }
+}
+
+export function selectBundleOwner(
+  host: HostBundleOwner,
+  external: StandardResourceOwner
+): StandardResourceOwner {
+  const owner = (context: StandardResourceContext): StandardResourceOwner =>
+    host.accepts(context) ? host : external;
+  return {
+    acquire: (context) => owner(context).acquire(context),
+    prepareRelease: async (context) => {
+      await owner(context).prepareRelease?.(context);
+    },
+    release: (context) => owner(context).release(context)
+  };
+}
+
+/** Initial selection is a host Profile decision. A restart never overrides a user's stop or trust withdrawal. */
+export async function initializeHostBundle(
+  service: StandardPluginService,
+  actor: StandardActor,
+  bundle: HostBundle,
+  options: { enabled?: boolean; scopeKind?: 'tenant' | 'user' } = {}
+) {
+  const scopeKind = options.scopeKind ?? 'user';
+  const scopeId = scopeKind === 'user' ? actor.subjectId : null;
+  const installed = (await service.listInstallations(actor)).find(
+    (row) =>
+      row.revision.packageKey === bundle.supply.packageKey &&
+      row.installation.scopeKind === scopeKind &&
+      row.installation.scopeId === scopeId
+  );
+  if (installed) return installed.installation;
+  const revision = await service.importPackage(
+    actor,
+    bundle.supply,
+    `host:${bundle.supply.digest}`
+  );
+  await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
+  const installation = await service.install(actor, {
+    packageId: revision.packageId,
+    idempotencyKey: `host:${bundle.supply.packageKey}${scopeKind === 'tenant' ? ':tenant' : ''}`,
+    scopeKind,
+    scopeId
+  });
+  if (options.enabled === false || installation.controlVersion !== 1) return installation;
+  try {
+    return await service.enable(actor, installation.id, installation.controlVersion);
+  } catch (error) {
+    // Another first request, or the user's explicit lifecycle operation, won.
+    // Observe its committed intent; do not retry enable over a newer control.
+    if (error instanceof StandardPluginError && error.code === 'cas_conflict')
+      return (await service.inspect(actor, installation.id)).installation;
+    throw error;
+  }
+}

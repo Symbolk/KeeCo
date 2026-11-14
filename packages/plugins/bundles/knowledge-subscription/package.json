@@ -1,0 +1,19 @@
+{
+  "name": "@keeco/bundle-knowledge-subscription",
+  "version": "0.4.0",
+  "private": true,
+  "description": "知识订阅",
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": [
+          "desktop"
+        ],
+        "patch": [
+          "cordis.patch.yml"
+        ]
+      }
+    }
+  }
+}

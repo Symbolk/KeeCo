@@ -21,7 +21,7 @@ export class PgExternalPublicationStore extends ExternalPublicationStore {
       guard: (id, generation, attemptId, now, work) =>
         pgCoordinatedTransaction(pool, `external-job:${id}`, async () => {
           const result = await pgExecutor(pool).query(
-            "SELECT id FROM store_external_jobs WHERE id=$1 AND generation=$2 AND attempt_id IS NOT DISTINCT FROM $3::text AND lease_until>GREATEST($4,EXTRACT(EPOCH FROM clock_timestamp())*1000) AND revoked_at IS NULL AND status IN ('awaiting-upload','scanning','publishing') FOR UPDATE",
+            "SELECT id FROM plugin_resource_external_jobs WHERE id=$1 AND generation=$2 AND attempt_id IS NOT DISTINCT FROM $3::text AND lease_until>GREATEST($4,EXTRACT(EPOCH FROM clock_timestamp())*1000) AND revoked_at IS NULL AND status IN ('awaiting-upload','scanning','publishing') FOR UPDATE",
             [id, generation, attemptId, now]
           );
           if (!result.rowCount) throw new AppStoreError('app_store_operation_stale');

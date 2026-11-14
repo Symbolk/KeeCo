@@ -57,6 +57,7 @@ describe('resource permission registry', () => {
     expect(Object.keys(STANDARD_ACTION_PERMISSIONS).sort()).toEqual(
       [
         'import',
+        'trust',
         'install',
         'enable',
         'disable',

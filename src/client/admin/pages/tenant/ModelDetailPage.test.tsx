@@ -64,41 +64,50 @@ it('saves a ModelHub parameter DSL as structured protocol capability data', asyn
   cleanup();
 });
 
-const { catalogRows, providerRows, refetch, protocolRouteGraphData } = vi.hoisted(() => ({
-  catalogRows: [] as Array<Record<string, unknown>>,
-  providerRows: [] as Array<Record<string, unknown>>,
-  refetch: vi.fn(),
-  protocolRouteGraphData: {
-    modelId: 'model-1',
-    protocols: [
-      'openai.chat',
-      'openai.responses',
-      'anthropic.messages',
-      'gemini.generate_content',
-      'openai.embeddings',
-      'ark.chat'
-    ],
-    edges: Array.from({ length: 36 }, (_, index) => ({
-      ingressProtocol: [
+const { catalogRows, providerRows, refetch, protocolRouteGraphData, saveGraph, verifyGraph } =
+  vi.hoisted(() => ({
+    catalogRows: [] as Array<Record<string, unknown>>,
+    providerRows: [] as Array<Record<string, unknown>>,
+    refetch: vi.fn(),
+    saveGraph: vi.fn<(graph: unknown) => Promise<void>>().mockResolvedValue(undefined),
+    verifyGraph: vi.fn(async () => ({
+      status: 'ok',
+      failedCount: 0,
+      okCount: 1,
+      openEdgeCount: 1,
+      edges: []
+    })),
+    protocolRouteGraphData: {
+      modelId: 'model-1',
+      protocols: [
         'openai.chat',
         'openai.responses',
         'anthropic.messages',
         'gemini.generate_content',
         'openai.embeddings',
         'ark.chat'
-      ][Math.floor(index / 6)],
-      upstreamProtocol: [
-        'openai.chat',
-        'openai.responses',
-        'anthropic.messages',
-        'gemini.generate_content',
-        'openai.embeddings',
-        'ark.chat'
-      ][index % 6],
-      strategy: index === 0 ? 'native' : 'reject'
-    }))
-  }
-}));
+      ],
+      edges: Array.from({ length: 36 }, (_, index) => ({
+        ingressProtocol: [
+          'openai.chat',
+          'openai.responses',
+          'anthropic.messages',
+          'gemini.generate_content',
+          'openai.embeddings',
+          'ark.chat'
+        ][Math.floor(index / 6)],
+        upstreamProtocol: [
+          'openai.chat',
+          'openai.responses',
+          'anthropic.messages',
+          'gemini.generate_content',
+          'openai.embeddings',
+          'ark.chat'
+        ][index % 6],
+        strategy: index === 0 ? 'native' : 'reject'
+      }))
+    }
+  }));
 
 vi.mock('@keeco/shared/auth', () => ({
   useCan: () => true,
@@ -135,12 +144,14 @@ vi.mock('@keeco/shared/hooks', () => ({
   }),
   useProviders: () => ({ data: providerRows, isLoading: false, error: null, refetch }),
   useUpdateCatalog: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateProtocolRouteGraph: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useVerifyProtocolRouteGraph: () => ({ isPending: false, mutateAsync: vi.fn() })
+  useUpdateProtocolRouteGraph: () => ({ isPending: false, mutateAsync: saveGraph }),
+  useVerifyProtocolRouteGraph: () => ({ isPending: false, mutateAsync: verifyGraph })
 }));
 
 describe('ModelDetailPage', () => {
   beforeEach(() => {
+    saveGraph.mockClear();
+    verifyGraph.mockClear();
     catalogRows.length = 0;
     providerRows.length = 0;
     vi.stubGlobal(
@@ -251,6 +262,36 @@ describe('ModelDetailPage', () => {
     expect(screen.getByText('1 条开放路由 · 其余 35 组协议组合拒绝')).toBeTruthy();
     expect(screen.queryByText('渠道配置')).toBeNull();
     expect(screen.queryByText('Token 价格')).toBeNull();
+  });
+
+  it('saves weighted routing and retry limits through the existing graph management API', async () => {
+    renderWithQueryClient(
+      <AntdApp>
+        <MemoryRouter
+          initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=protocol']}
+        >
+          <Routes>
+            <Route path="/tenant/models" element={<ModelDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    );
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '路由策略' }));
+    fireEvent.click(screen.getByText('同优先级按权重分配'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '最大尝试次数' }));
+    fireEvent.click(screen.getByText('3', { selector: '.ant-select-item-option-content' }));
+    expect(screen.getByText('有未保存修改')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '保存路由' }));
+    await waitFor(() =>
+      expect(saveGraph).toHaveBeenCalledWith(
+        expect.objectContaining({
+          modelId: 'model-1',
+          edges: protocolRouteGraphData.edges,
+          routing: expect.objectContaining({ version: 1, strategy: 'weighted', maxAttempts: 3 })
+        })
+      )
+    );
+    expect(verifyGraph).toHaveBeenCalledWith(saveGraph.mock.calls[0]![0]);
   });
 
   it('keeps each original currency on narrow pricing rows, including a zero price', () => {

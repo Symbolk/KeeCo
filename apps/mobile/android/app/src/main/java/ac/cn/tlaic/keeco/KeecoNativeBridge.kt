@@ -103,7 +103,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 20L
+    private const val PROTOCOL_MINOR = 21L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -123,6 +123,7 @@ object KeecoNativeBridge {
     private val PROVIDER_SAVE_FIELDS = listOf(
         "providerId", "providerKey", "name", "baseUrl", "apiKey", "status"
     )
+    private val MODEL_SETUP_PROTOCOLS = setOf("openai.chat", "openai.responses", "anthropic.messages", "gemini.generate_content")
     private val MODEL_SAVE_FIELDS = listOf(
         "id", "providerId", "modelId", "upstreamModelId", "protocol", "displayName", "contextLength", "maxOutputTokens"
     )
@@ -187,6 +188,11 @@ object KeecoNativeBridge {
         "result.read",
         "result.release",
         "runtime.ui.snapshot",
+        "plugin.packages.list",
+        "plugin.packages.code-approval",
+        "plugin.installations.list",
+        "plugin.installations.inspect",
+        "plugin.installations.control",
         "runtime.modes",
         "model.settings.get",
         "model.settings.save",
@@ -307,6 +313,11 @@ object KeecoNativeBridge {
         "result.read" to "result.read",
         "result.release" to "result.release",
         "runtime.ui.snapshot" to "runtime.ui.snapshot",
+        "plugin.packages.list" to "plugin.packages.list",
+        "plugin.packages.code-approval" to "plugin.packages.code-approval",
+        "plugin.installations.list" to "plugin.installations.list",
+        "plugin.installations.inspect" to "plugin.installations.inspect",
+        "plugin.installations.control" to "plugin.installations.control",
         "runtime.modes" to "runtime.modes",
         "model.settings.get" to "model.settings.get",
         "model.settings.save" to "model.settings.save",
@@ -549,7 +560,7 @@ object KeecoNativeBridge {
                 TrustedWire.write(payload)
             }
             "project.list", "owner.current", "model.settings.get", "model.default.get", "agent.catalog",
-            "session.draft.create", "runtime.modes", "runtime.ui.snapshot",
+            "session.draft.create", "runtime.modes", "runtime.ui.snapshot", "plugin.packages.list", "plugin.installations.list",
             "account.connection.list", "account.connection.authorization.status",
             "account.connection.authorization.cancel" -> {
                 if (payload != null) {
@@ -557,6 +568,12 @@ object KeecoNativeBridge {
                     return
                 }
                 "null"
+            }
+            "plugin.installations.inspect", "plugin.installations.control", "plugin.packages.code-approval" -> {
+                if (payload == null || !validPluginPayload(operation, payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
+                }
+                TrustedWire.write(payload)
             }
             "project.get", "project.create", "project.sessions", "project.sessionPages", "session.search" -> {
                 if (payload == null || !validNavigationPayload(operation, payload)) {
@@ -734,7 +751,7 @@ object KeecoNativeBridge {
                 val protocol = payload?.get("protocol")
                 if (payload == null || payload.keys.any { it != "providerId" && it != "protocol" } ||
                     providerId !is String || providerId.isEmpty() || providerId.length > 256 ||
-                    (protocol != null && protocol != "openai.chat" && protocol != "anthropic.messages")) {
+                    (protocol != null && protocol !in MODEL_SETUP_PROTOCOLS)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
                 }
@@ -1025,7 +1042,7 @@ object KeecoNativeBridge {
             if (value !is String || value.isBlank() || value.length > 255) return false
         }
         val protocol = payload["protocol"]
-        if (protocol != null && protocol != "openai.chat" && protocol != "anthropic.messages") return false
+        if (protocol != null && protocol !in MODEL_SETUP_PROTOCOLS && protocol != "dashscope.asr.realtime") return false
         val displayName = payload["displayName"]
         if (displayName != null &&
             !validAssetText(displayName, 200)
@@ -1123,6 +1140,18 @@ object KeecoNativeBridge {
         val keys = stringKeys(payload) ?: return false
         if (keys.size != 1 || keys[0] != "token") return false
         return bounded(payload["token"], 1, 200)
+    }
+
+    private fun validPluginPayload(operation: String, payload: Map<*, *>): Boolean {
+        val id = payload["id"] as? String ?: return false
+        if (!id.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"))) return false
+        if (operation == "plugin.installations.inspect") return payload.keys == setOf("id")
+        if (operation == "plugin.packages.code-approval") return payload.keys == setOf("id", "digest", "approved") &&
+            (payload["digest"] as? String)?.matches(Regex("^sha256:[a-f0-9]{64}$")) == true && payload["approved"] is Boolean
+        if (payload.keys.any { it !in setOf("id", "action", "expectedControlVersion", "reason") } || payload["action"] !in setOf("enable", "disable", "revoke")) return false
+        val revision = (payload["expectedControlVersion"] as? Number)?.toDouble() ?: return false
+        if (!revision.isFinite() || revision < 1 || revision > 9007199254740991.0 || revision % 1.0 != 0.0) return false
+        return !payload.containsKey("reason") || (payload["reason"] is String && (payload["reason"] as String).length <= 500)
     }
 
     /** session.list takes null or { cursor?: 1..512, limit?: 1..100 }. */

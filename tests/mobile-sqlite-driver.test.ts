@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -105,6 +106,63 @@ describe('data: mobile sqlite driver conformance', () => {
         await handle.cleanup();
       }
     });
+  }
+});
+
+it('fences writes after asynchronous plugin revocation and refuses escaped work without leaking authority', async () => {
+  const handle = await openMobileDriver({
+    createAsyncContext: <T>() => new AsyncLocalStorage<T>()
+  });
+  const db = handle.driver;
+  try {
+    await db.transaction([
+      { sql: 'CREATE TABLE admission(active INTEGER NOT NULL)' },
+      { sql: 'INSERT INTO admission VALUES(1)' },
+      { sql: 'CREATE TABLE guarded_content(value TEXT)' }
+    ]);
+    const guards = [{ sql: 'SELECT active FROM admission WHERE active=1', expectRows: 1 }];
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const work = db.withCommitGuard(guards, async () => {
+      entered.resolve();
+      await gate.promise;
+      await db.query("INSERT INTO guarded_content VALUES('stale')");
+    });
+    const rejected = expect(work).rejects.toMatchObject({ code: 'sqlite_compare_and_swap_failed' });
+    await entered.promise;
+    // This independent operation must not inherit the suspended call's guard.
+    await db.query('UPDATE admission SET active=0');
+    gate.resolve();
+    await rejected;
+    expect((await db.query('SELECT * FROM guarded_content')).rows).toEqual([]);
+    await db.query('UPDATE admission SET active=1');
+    // Both pre- and post-statement guards run in the same native transaction.
+    await expect(
+      db.withCommitGuard(guards, () =>
+        db.transaction([
+          { sql: "INSERT INTO guarded_content VALUES('rolled back')" },
+          { sql: 'UPDATE admission SET active=0' }
+        ])
+      )
+    ).rejects.toMatchObject({ code: 'sqlite_compare_and_swap_failed' });
+    expect((await db.query('SELECT * FROM guarded_content')).rows).toEqual([]);
+    expect((await db.query('SELECT active FROM admission')).rows).toEqual([{ active: 1 }]);
+    const detachedGate = Promise.withResolvers<void>();
+    let detached!: Promise<unknown>;
+    await db.withCommitGuard(guards, async () => {
+      detached = detachedGate.promise.then(() =>
+        db.query("INSERT INTO guarded_content VALUES('escaped')")
+      );
+      await db.query("INSERT INTO guarded_content VALUES('current')");
+    });
+    const escaped = expect(detached).rejects.toMatchObject({
+      code: 'sqlite_compare_and_swap_failed'
+    });
+    detachedGate.resolve();
+    await escaped;
+    expect((await db.query('SELECT * FROM guarded_content')).rows).toEqual([{ value: 'current' }]);
+  } finally {
+    await handle.cleanup();
   }
 });
 

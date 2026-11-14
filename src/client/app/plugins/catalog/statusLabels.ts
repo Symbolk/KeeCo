@@ -4,6 +4,9 @@ export const pluginStatusLabels: Record<string, string> = {
   get active() {
     return interfaceCopy('已启用');
   },
+  get partially_active() {
+    return interfaceCopy('部分可用');
+  },
   get activating() {
     return interfaceCopy('启用中');
   },

@@ -1,4 +1,4 @@
-import { redactMaterial } from '../engine/material.mjs';
+import { redactMaterial } from '../../../packages/plugins/bundles/appweave/engine/material.mjs';
 /* global AbortController */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,18 +7,22 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Buffer } from 'node:buffer';
 import { newEntityId } from '@keeco/ids';
-import { readApplicationPackage } from '../../../scripts/read-application-package.mjs';
-import { openState, inside, jsonFile, digest } from '../engine/state.mjs';
-import { createApplicationEngine } from '../engine/host-adapter.mjs';
-import { loadUpstream } from '../engine/upstream.mjs';
+import {
+  openState,
+  inside,
+  jsonFile,
+  digest
+} from '../../../packages/plugins/bundles/appweave/engine/state.mjs';
+import { createPluginEngine } from '../../../packages/plugins/bundles/appweave/engine/host-adapter.mjs';
+import { loadUpstream } from '../../../packages/plugins/bundles/appweave/engine/upstream.mjs';
 import {
   prepareSkills,
   collectSkills,
   importDatabase,
   prepareSemantic,
   collectSemantic
-} from '../engine/pipeline.mjs';
-import { exportSkill } from '../engine/export.mjs';
+} from '../../../packages/plugins/bundles/appweave/engine/pipeline.mjs';
+import { exportSkill } from '../../../packages/plugins/bundles/appweave/engine/export.mjs';
 
 const upstreamRoot = process.env.APPWEAVE_UPSTREAM_ROOT;
 const configuration = upstreamRoot
@@ -28,15 +32,6 @@ const configuration = upstreamRoot
     }
   : null;
 const task = (store, kind, source = []) => store.create(kind, newEntityId(), source);
-
-test('native app manifest exposes independent optional browser and required engine', async () => {
-  const { parsed } = await readApplicationPackage(new URL('../app', import.meta.url).pathname);
-  assert.equal(parsed.definition.key, 'lingji.appweave');
-  assert.equal(
-    parsed.definition.requirements.connections.find((c) => c.key === 'appweave-browser').required,
-    false
-  );
-});
 
 test('task identities, persistence, idempotency and path boundaries', async () => {
   const root = await mkdtemp(join(tmpdir(), 'appweave-state-test-'));
@@ -268,10 +263,10 @@ test(
       const exported = await exportSkill(store, current, 'fixture-skill', upstream);
       assert.equal(exported.executable, true);
       assert.ok(exported.package.files.some((f) => f.path.endsWith('/runtime/http.ts')));
-      assert.ok(exported.package.files.some((f) => f.path === 'app.yaml'));
+      assert.ok(exported.package.files.some((f) => f.path === 'package.json'));
       const provenance = JSON.parse(
         Buffer.from(
-          exported.package.files.find((f) => f.path === 'provenance.json').base64,
+          exported.package.files.find((f) => f.path === 'provenance.json').contentBase64,
           'base64'
         )
       );
@@ -299,7 +294,7 @@ test(
   { skip: !configuration },
   async () => {
     const directory = await mkdtemp(join(tmpdir(), 'appweave-engine-test-'));
-    const engine = await createApplicationEngine({ configuration, evidenceDirectory: directory });
+    const engine = await createPluginEngine({ configuration, evidenceDirectory: directory });
     const call = (toolName, args = {}, extra = {}) =>
       engine.call({
         toolName,

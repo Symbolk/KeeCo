@@ -1,3 +1,4 @@
+import { hostPluginBinding } from '../../tests/helpers/host-plugin.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -173,9 +174,9 @@ export async function runMeetingQuality(
     let skills: PublishedSkill[] = [];
     {
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-      const meeting = await host.runtime.context.appStore.meetingHost?.admitted();
+      const meeting = await hostPluginBinding(host, 'meeting');
       assert.ok(meeting);
-      const path = `/api/v1/applications/${meeting.plan.itemId}/permissions`;
+      const path = `/api/v1/plugins/installations/${meeting.installationId}/permissions`;
       const { capabilities } = await call<{
         capabilities: Array<{ id: string; settingsRevision: number; definitionDigest: string }>;
       }>('GET', path);

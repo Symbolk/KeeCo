@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-whiteboard
+      name: '@keeco/plugins/builtin/whiteboard'

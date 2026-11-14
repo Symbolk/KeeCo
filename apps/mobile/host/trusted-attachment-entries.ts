@@ -1,3 +1,4 @@
+import { BundleArtifactBlobs, withBundleArtifactReads } from './bundle-artifacts.js';
 import { newEntityId } from '@keeco/ids';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import {
@@ -58,7 +59,10 @@ export async function openTrustedAttachments(
   const meta = new SqliteArtifactMetaStore(driver);
   await meta.initialize();
   const blobs = new MobileArtifactBlobStore(files);
-  const artifactService = new ArtifactService(meta, blobs);
+  const artifactService = new ArtifactService(
+    meta,
+    withBundleArtifactReads(blobs, await BundleArtifactBlobs.open(driver))
+  );
   const checkResources = (bytes: number) => {
     if (bytes > 16 * 1024 * 1024)
       throw new DocumentError('document_invalid', '文件超过本机处理预算。');
@@ -315,6 +319,7 @@ export async function openTrustedAttachments(
   });
   return {
     entries,
+    artifacts: artifactService,
     attachments,
     publishDeviceFrame(
       expectedOwner: string,

@@ -1,3 +1,4 @@
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
@@ -61,7 +62,9 @@ describe('model catalog wiring without a database', () => {
 });
 
 const tenantId = newEntityId();
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
@@ -69,10 +72,15 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
     server: FastifyInstance;
     cookie: (email: string) => Promise<string>;
   }> {
-    const { built, config, identity, accounts } = await accountWorld(cleanup, 'model_catalog', {
-      runtime: { tenantId },
-      secrets: { masterKey: TEST_MASTER_KEY }
-    });
+    const { built, config, identity, accounts } = await accountWorld(
+      cleanup,
+      'model_catalog',
+      {
+        runtime: { tenantId },
+        secrets: { masterKey: TEST_MASTER_KEY }
+      },
+      { modelProviderFetch: createModelProviderFetch({ allowPrivate: true }) }
+    );
     await identity.createUser({
       email: 'member@example.com',
       displayName: 'Member',

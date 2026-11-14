@@ -78,7 +78,7 @@ try {
     const pathname = new URL(request.url ?? '/', origin).pathname;
     if (
       request.method === 'GET' &&
-      pathname.startsWith('/api/v1/app-store/') &&
+      pathname.startsWith('/api/v1/plugin-resources/') &&
       faults.includes(pathname)
     ) {
       response.writeHead(503, { 'content-type': 'application/json' });

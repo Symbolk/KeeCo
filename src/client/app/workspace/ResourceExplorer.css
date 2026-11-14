@@ -304,28 +304,6 @@
 .memory-explorer .memory-document-heading {
   margin-top: 0;
 }
-.automation-explorer.workspace-app-page {
-  min-height: 0;
-  background: var(--os-surface);
-}
-.automation-explorer .automation-shell {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-}
-.automation-explorer-tools {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-.automation-explorer .automation-suggestions {
-  margin-top: 32px;
-}
-.automation-explorer .automation-suggestion-heading h2 {
-  font-size: 17px;
-}
 .market-page.workspace-market-page.workspace-market-shell {
   padding: 0;
   overflow: hidden;
@@ -384,12 +362,6 @@
 }
 .os-market .compact-market-categories strong {
   font-size: 11px;
-}
-@media (max-width: 640px) {
-  .automation-explorer-tools {
-    flex-wrap: wrap;
-    gap: 12px;
-  }
 }
 .memory-explorer .resource-toolbar {
   flex-wrap: wrap;

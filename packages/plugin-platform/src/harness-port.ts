@@ -24,8 +24,7 @@ import {
   compileNativeProfile,
   configurationRevision,
   defaultDeploymentPolicy,
-  legacyCompositionToLayer,
-  loadBundleLayer,
+  loadPackageProfileLayers,
   parsePatchDocument,
   sanitizeReason,
   type ArchiveEntry,
@@ -33,9 +32,8 @@ import {
   type CompiledProfile,
   type ConfigurationRevisionRecord,
   type DeploymentPatchPolicy,
-  type DshPackageMetadata,
+  type BundlePackageManifest,
   type EntryOptions,
-  type LegacyCompositionEntry,
   type ManagementOutcome,
   type ManagementRequest,
   type PackageDescriptor,
@@ -1096,8 +1094,6 @@ export class HarnessInstallationService {
       packageStore: this.options.packageStore
     });
     const closure: PackageDescriptor[] = [];
-    const layers: ProfileLayer[] = [];
-    const legacyBase: LegacyCompositionEntry[] = [];
     for (const record of packages) {
       if (record.trust !== 'trusted' || record.status !== 'available')
         throw new HarnessOperationError({
@@ -1119,17 +1115,12 @@ export class HarnessInstallationService {
             .map((dependency) => [dependency.packageKey, dependency.version!])
         )
       };
-      const manifest = (record.manifest ?? {}) as DshPackageMetadata & {
-        readonly entries?: unknown;
-      };
-      // PackageDescriptor.dsh carries the whole DSH metadata wrapper, so the
-      // manifest's inner `dsh` value re-wraps here.
-      const withDsh: PackageDescriptor =
-        manifest.dsh === undefined ? descriptor : { ...descriptor, dsh: { dsh: manifest.dsh } };
+      const manifest = record.manifest as BundlePackageManifest;
+      const withManifest: PackageDescriptor = { ...descriptor, manifest };
       let contentDir: string | undefined;
       let tree: PackageDescriptor;
       if (record.contentDigest !== undefined) {
-        const sealed: PackageDescriptor = { ...withDsh, contentDigest: record.contentDigest };
+        const sealed: PackageDescriptor = { ...withManifest, contentDigest: record.contentDigest };
         if (await this.options.packageStore.hasContent(sealed)) {
           contentDir = this.options.packageStore.contentDir(sealed);
           tree = sealed;
@@ -1138,46 +1129,21 @@ export class HarnessInstallationService {
             code: HarnessErrorCode.dependencyMissing,
             phase: 'validate',
             installationId: installation.id,
-            reason: `package ${withDsh.name}@${withDsh.version} sealed content ${record.contentDigest.slice(0, 12)} is not installed; the pinned bytes are gone`,
+            reason: `package ${withManifest.name}@${withManifest.version} sealed content ${record.contentDigest.slice(0, 12)} is not installed; the pinned bytes are gone`,
             retryable: false
           });
         }
       } else {
-        // Pre-0149 rows: locate by (name, version) refusing ambiguity, then
-        // adopt the tree's OWN digest as the identity (re-installing content
-        // seals the column and retires this path).
-        const found = await this.options.packageStore.findDependencyContent(
-          withDsh.name,
-          withDsh.version
-        );
-        if (found) {
-          contentDir = this.options.packageStore.contentDir(found);
-          tree = { ...withDsh, contentDigest: found.contentDigest };
-        } else {
-          throw new HarnessOperationError({
-            code: HarnessErrorCode.dependencyMissing,
-            phase: 'validate',
-            installationId: installation.id,
-            reason: `package ${withDsh.name}@${withDsh.version} has no installed content; install content to seal its identity`,
-            retryable: false
-          });
-        }
+        throw new HarnessOperationError({
+          code: HarnessErrorCode.dependencyMissing,
+          phase: 'validate',
+          installationId: installation.id,
+          reason: `package ${withManifest.name}@${withManifest.version} has no sealed content identity`,
+          retryable: false
+        });
       }
       closure.push(tree);
-      await resolver.add(tree, contentDir);
-      if (manifest.dsh?.bundle?.patch !== undefined) {
-        // Native DSH bundle package: its declared patch files, resolved
-        // relative to the package directory, are approved deployment config.
-        layers.push(await loadBundleLayer(contentDir, manifest, this.policy));
-        continue;
-      }
-      // Pre-DSH package: its declared entries become ONE explicitly-legacy
-      // layer with strict id semantics; a package without usable declared
-      // entries mounts its root module under its package key. Either way it
-      // never displays as a current DSH Bundle (C02.6/C02.12).
-      const declared = Array.isArray(manifest.entries) ? manifest.entries : undefined;
-      if (declared?.every(isLegacyEntry)) legacyBase.push(...declared);
-      else legacyBase.push({ id: record.packageKey, name: descriptor.name });
+      await resolver.addPackage(tree, contentDir);
     }
     // R07.1: expand to the FULL dependency graph — every graph-level
     // transitive edge must resolve to installed content (bundled nested
@@ -1199,12 +1165,17 @@ export class HarnessInstallationService {
           retryable: false
         });
       if (platformNames.has(member.name)) continue;
-      await resolver.add(member, this.options.packageStore.contentDir(member));
+      await resolver.addPackage(member, this.options.packageStore.contentDir(member));
     }
-    if (legacyBase.length)
-      layers.push(
-        legacyCompositionToLayer(legacyBase, [], `installation-${installation.id}-legacy`)
-      );
+    const sealedRoot = closure[0]!;
+    const layers: ProfileLayer[] = await loadPackageProfileLayers(
+      { descriptor: sealedRoot, directory: this.options.packageStore.contentDir(sealedRoot) },
+      graph.map((descriptor) => ({
+        descriptor,
+        directory: this.options.packageStore.contentDir(descriptor)
+      })),
+      this.policy
+    );
     if (asset.trim() !== '') {
       // The installation's own overlay is user-submitted: `!!js` expressions
       // are refused at parse time (C02.7), never silently dropped.
@@ -1217,7 +1188,7 @@ export class HarnessInstallationService {
     }
     const compiled = await compileNativeProfile(layers, {
       policy: this.policy,
-      resolveModule: (entry) => resolver.has(entry.name),
+      resolveModule: (entry) => resolver.canResolve(entry.name),
       assignRole: () => this.options.role,
       requiredRoles: [this.options.role]
     });
@@ -1576,13 +1547,6 @@ function derivePublicationId(
     )
     .digest('hex');
   return `sha256:${digest}`;
-}
-
-/** A manifest row usable as a legacy composition entry (strict: id+name). */
-function isLegacyEntry(value: unknown): value is LegacyCompositionEntry {
-  if (typeof value !== 'object' || value === null) return false;
-  const row = value as { readonly id?: unknown; readonly name?: unknown };
-  return typeof row.id === 'string' && row.id !== '' && typeof row.name === 'string';
 }
 
 /**

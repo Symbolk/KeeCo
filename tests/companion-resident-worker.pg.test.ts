@@ -14,7 +14,7 @@ const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'migrates a fenced SQLite goal with lost acknowledgement, then continues with source and API offline across worker restart',
   async () => {
     let holdModel = false;
@@ -349,11 +349,10 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     cleanup.push(() => stop('SIGKILL'));
     const start = () => {
       output = '';
-      child = spawn(
-        process.execPath,
-        [resolve('apps/cli/dist/index.js'), 'worker', '--config', configPath],
-        { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] }
-      );
+      child = spawn(process.execPath, [resolve('tests/fixtures/loopback-worker.mjs'), configPath], {
+        cwd: process.cwd(),
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
       child.stdout!.on('data', (chunk) => {
         output += chunk;
       });

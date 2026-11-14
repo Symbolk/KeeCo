@@ -74,7 +74,6 @@ const MCP_ERROR_STATUS: Record<string, number> = {
   installation_changed: 409,
   component_missing: 404,
   endpoint_not_approved: 422,
-  invalid_tool_approval: 400,
   credential_header_forbidden: 400,
   unsupported_profile: 400,
   stdio_host_missing: 503,
@@ -109,7 +108,7 @@ const approveSchema = z.strictObject({
   addresses: z.array(z.string().min(1).max(200)).max(16),
   allowPrivateNetwork: z.boolean(),
   profile: z.enum(mcpProfiles).optional(),
-  tools: z.array(z.string().min(1).max(500)).min(1).max(256),
+  tools: z.unknown().optional(),
   headers: z.record(z.string().min(1).max(200), z.string().min(1).max(8192)),
   preserveCredentials: z.boolean().optional(),
   /** stdio only: the child's ENTIRE sealed environment; never combined with headers. */
@@ -204,7 +203,13 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
           // Strip the ciphertext explicitly; void marks intent for lint.
           const { sealedHeaders, ...view } = row;
           void sealedHeaders;
-          return view;
+          const bindings = state.bindings.filter(
+            (item) => item.approvalId === row.id && item.approvalRevision === row.revision
+          );
+          const binding =
+            bindings.find((item) => item.state === 'ready') ??
+            bindings.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+          return { ...view, tools: binding?.tools.map((tool) => tool.name) ?? [] };
         })
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
     );
@@ -272,7 +277,6 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
         addresses: parsed.data.addresses,
         allowPrivateNetwork: parsed.data.allowPrivateNetwork,
         ...(parsed.data.profile !== undefined ? { profile: parsed.data.profile } : {}),
-        tools: parsed.data.tools,
         headers: parsed.data.headers,
         ...(parsed.data.preserveCredentials !== undefined
           ? { preserveCredentials: parsed.data.preserveCredentials }

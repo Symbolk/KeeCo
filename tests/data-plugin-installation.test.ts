@@ -13,22 +13,25 @@ import {
 } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
 import { sessionRunner } from './fixtures/data-plugin/session.js';
-import { openLocalDataPluginHost } from '../apps/api/src/local-data-plugin.js';
+import { openLocalPluginHost } from '../apps/api/src/local-plugin-platform.js';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 const keys = generateKeyPairSync('ed25519');
 const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
 let artifacts: ArtifactService;
 let root: string,
   db: SqliteDatabase,
   app: ReturnType<typeof Fastify>,
-  host: Awaited<ReturnType<typeof openLocalDataPluginHost>>,
+  host: Awaited<ReturnType<typeof openLocalPluginHost>>,
   authorized = true;
 const hash = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
 async function open(sealedContext?: () => Promise<StandardResourceContext | null>) {
   db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  const owner = await ensureTestLocalOwner(db);
+  Object.assign(actor, { tenantId: owner.tenantId, subjectId: owner.userId });
   app = Fastify();
   const meta = new SqliteArtifactMetaStore(db);
   await meta.initialize();
-  host = await openLocalDataPluginHost({
+  host = await openLocalPluginHost({
     app,
     database: db,
     artifacts: (references) =>
@@ -203,7 +206,12 @@ it('rejects tampered supply, untrusted publisher and unsupported ABI before code
     url: `/api/v1/standard-plugins/installations/${installation.id}/enable`,
     payload: { expectedControlVersion: installation.controlVersion }
   });
-  expect(activated.statusCode).not.toBe(200);
+  expect(activated.statusCode, activated.body).toBe(200);
+  expect(activated.json()).toMatchObject({
+    observedState: 'failed',
+    lastError: 'component_failed'
+  });
+  await expect(host.owner.bind(actor, installation.id, newEntityId(), {})).rejects.toThrow();
   manifest.extensions['keeco.trusted-service'].abi = 'future';
   files[0]!.contentBase64 = Buffer.from(JSON.stringify(manifest)).toString('base64');
   expect(
@@ -238,7 +246,7 @@ it('serializes SQLite adapters and rolls back failed state callbacks', async () 
   expect(await host.store.pendingStandardTransitions(10)).toEqual([]);
 });
 
-it('recovers a persisted failed activation after owner acquired but the process lost its acknowledgement', async () => {
+it('recovers a persisted failed activation after acquisition acknowledgement and cleanup fail', async () => {
   const { revision } = await post('imports', { idempotencyKey: 'v1', files: bundle('1.0.0') });
   const installation = await post('installations', {
     packageId: revision.packageId,
@@ -251,6 +259,7 @@ it('recovers a persisted failed activation after owner acquired but the process 
     await acquire(context);
     throw new Error('lost-ack');
   });
+  vi.spyOn(host.owner, 'release').mockRejectedValueOnce(new Error('cleanup-unconfirmed'));
   await expect(
     host.service.enable(actor, installation.id, installation.controlVersion)
   ).rejects.toThrow();
@@ -260,9 +269,10 @@ it('recovers a persisted failed activation after owner acquired but the process 
   await app.close();
   await db.close();
   await open();
+  // Opening the current host performs durable transition recovery before returning.
   const result = await host.service.reconcileTransitions();
   expect(result.failed).toEqual([]);
-  expect(result.completed).toBe(1);
+  expect(result.completed).toBe(0);
   const recovered = await host.service.inspect(actor, installation.id);
   expect(recovered.installation.observedState).toBe('installed_disabled');
   expect(

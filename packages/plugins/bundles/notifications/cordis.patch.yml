@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-notifications
+      name: '@keeco/plugins/builtin/notifications'

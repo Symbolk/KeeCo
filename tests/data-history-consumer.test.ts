@@ -37,9 +37,9 @@ import {
 } from '@keeco/execution-plane';
 import { mountLocalDataChat } from '../apps/api/src/local-data-chat.js';
 import {
-  dataApplicationEntry,
-  type DataApplicationBinding
-} from '../apps/api/src/local-data-application-binding.js';
+  dataPluginEntry,
+  type DataPluginBinding
+} from '../apps/api/src/local-data-plugin-binding.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import {
@@ -135,18 +135,19 @@ async function world(
       readMode: 'conditional'
     };
   }
-  const binding: DataApplicationBinding = {
+  const binding: DataPluginBinding = {
     installationId: newEntityId(),
-    appId: newEntityId(),
-    versionId: newEntityId(),
-    artifactDigest: `sha256:${'a'.repeat(64)}`,
-    revisionId: newEntityId(),
-    controlRevision: 0
+    packageKey: '@keeco/bundle-data' as const,
+    componentId: 'host' as const,
+    packageId: newEntityId(),
+    packageDigest: `sha256:${'a'.repeat(64)}`,
+    resourceId: newEntityId(),
+    controlVersion: 1
   };
   const laterBinding = {
     ...binding,
-    versionId: newEntityId(),
-    artifactDigest: `sha256:${'b'.repeat(64)}`
+    packageId: newEntityId(),
+    packageDigest: `sha256:${'b'.repeat(64)}`
   };
   const authority = await (
     await SqliteAuthorityCeilingSource.open(db)
@@ -173,7 +174,7 @@ async function world(
     subjectId: owner.ownerId,
     operationId: sourceId,
     installationId: binding.installationId,
-    releaseDigest: binding.artifactDigest,
+    releaseDigest: binding.packageDigest,
     sessionId
   };
   const attachmentValue = {
@@ -239,7 +240,7 @@ async function world(
     binding: {
       ...base.binding!,
       principal,
-      pluginComposition: [dataApplicationEntry(binding, [tool])],
+      pluginComposition: [dataPluginEntry(binding, [tool])],
       tools: [{ capability: tool, capabilityVersion: '1', plugin: null, operations: [tool] }]
     }
   };
@@ -249,7 +250,7 @@ async function world(
     status: 'running',
     binding: {
       ...sourceRun.binding!,
-      pluginComposition: [dataApplicationEntry(laterBinding, [tool])]
+      pluginComposition: [dataPluginEntry(laterBinding, [tool])]
     },
     input: {
       ...sourceRun.input,
@@ -334,7 +335,7 @@ async function world(
     );
   const application = {
     resolve: vi.fn(async () => laterBinding),
-    resolveHistorical: vi.fn(async (_actor: unknown, candidate: DataApplicationBinding) => {
+    resolveHistorical: vi.fn(async (_actor: unknown, candidate: DataPluginBinding) => {
       expect(candidate).toEqual(binding);
       await application.assert(_actor, candidate);
       return binding;
@@ -342,13 +343,13 @@ async function world(
     resolveInvocation: async () => {
       throw new Error('canonical invocation is outside this retained-resource fixture');
     },
-    assert: vi.fn(async (_actor: unknown, candidate: DataApplicationBinding) => {
+    assert: vi.fn(async (_actor: unknown, candidate: DataPluginBinding) => {
       expect(candidate).toEqual(binding);
       await guard('application', () => db.query('SELECT 1'));
     }),
     withCommit: async <T>(
       _actor: unknown,
-      candidate: DataApplicationBinding,
+      candidate: DataPluginBinding,
       task: () => Promise<T>
     ) => {
       expect(candidate).toEqual(binding);
@@ -372,7 +373,7 @@ async function world(
     publishCapabilities: () => {},
     identity,
     gateway: async () => null,
-    application,
+    plugin: application,
     ...(project
       ? {
           projectFiles: {
@@ -652,7 +653,7 @@ it('rejects the closed host before accessing original attachment bytes', async (
   const w = await world();
   await w.app.close();
   const read = vi.spyOn(w.attachments, 'read');
-  await expect(w.read()).rejects.toThrow('data_application_unavailable');
+  await expect(w.read()).rejects.toThrow('data_plugin_unavailable');
   expect(read).not.toHaveBeenCalled();
 });
 

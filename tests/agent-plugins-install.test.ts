@@ -99,6 +99,132 @@ async function installed(h: ReturnType<typeof setup>, source = supply()) {
   return { revision, row };
 }
 describe('standard plugin durable installation boundary', () => {
+  it('only reports newer installable revisions for visible, upgradable installations', async () => {
+    const h = setup();
+    const { revision, row } = await installed(h);
+    const secondInstall = await h.service.install(actor, {
+      packageId: revision.packageId,
+      scopeKind: 'user',
+      scopeId: actor.subjectId,
+      idempotencyKey: 'personal'
+    });
+    expect(await h.service.updatablePackages(actor, new Map())).toEqual([]);
+    const next = await h.service.importPackage(
+      actor,
+      supply('next', 'changed'),
+      'next',
+      revision.digest
+    );
+    const readOnly = new StandardPluginService(h.store, {
+      ...h.options,
+      authority: { authorize: async (_actor, action) => action === 'read' }
+    });
+    expect(await readOnly.updatablePackages(actor, new Map())).toEqual([]);
+    const hidden = new StandardPluginService(h.store, {
+      ...h.options,
+      authority: { authorize: async (_actor, _action, target) => !target.installationId }
+    });
+    expect(await hidden.updatablePackages(actor, new Map())).toEqual([]);
+    expect(
+      await h.service.updatablePackages(actor, new Map([['sample', revision.digest]]))
+    ).toEqual([]);
+    expect(await h.service.updatablePackages(actor, new Map())).toEqual(['sample']);
+    await h.service.upgrade(actor, row.id, row.controlVersion, next.packageId);
+    expect(await h.service.updatablePackages(actor, new Map())).toEqual(['sample']);
+    await h.service.revoke(actor, secondInstall.id, secondInstall.controlVersion, 'removed');
+    expect(await h.service.updatablePackages(actor, new Map())).toEqual([]);
+  });
+  it('keeps a healthy Skill available when only the MCP artifact is unavailable', async () => {
+    const f = ownerFixture();
+    const h = setup(undefined, f.owner);
+    const { row, revision } = await installed(h);
+    const asset = revision.assets.find((entry) => entry.path === 'mcp.json')!;
+    await h.meta.updateStatus(actor.tenantId, asset.artifactId, { status: 'deleted' }, new Date());
+    const active = await h.service.enable(actor, row.id, row.controlVersion);
+    expect(active.observedState).toBe('partially_active');
+    expect([...f.live.values()]).toEqual(['skill:hello']);
+    await expect(
+      h.service.authorizeComponent(
+        actor,
+        row.id,
+        'skill:hello',
+        active.controlVersion,
+        revision.digest
+      )
+    ).resolves.toMatchObject({ component: { id: 'skill:hello' } });
+  });
+  it('keeps a Skill callable when an independent MCP fails, and persists its failure', async () => {
+    const f = ownerFixture();
+    const acquire = f.owner.acquire;
+    f.owner.acquire = async (ctx) => {
+      if (ctx.component.kind === 'mcp-server') {
+        f.live.set(ctx.acquisitionKey, ctx.component.id);
+        throw new Error('remote unavailable');
+      }
+      return acquire(ctx);
+    };
+    const h = setup(undefined, f.owner);
+    const { row, revision } = await installed(h);
+    const active = await h.service.enable(actor, row.id, row.controlVersion);
+    expect(active.observedState).toBe('partially_active');
+    expect(f.live.size).toBe(1);
+    const reopened = new StandardPluginService(h.store, h.options);
+    const snapshot = await reopened.inspect(actor, row.id);
+    expect(snapshot.control.phase).toBe('idle');
+    expect(snapshot.control.acquisitions.find((a) => a.componentId === 'mcp:remote')).toMatchObject(
+      {
+        failure: 'component_failed',
+        released: true,
+        resourceId: null
+      }
+    );
+    await expect(
+      reopened.authorizeComponent(
+        actor,
+        row.id,
+        'skill:hello',
+        active.controlVersion,
+        revision.digest
+      )
+    ).resolves.toMatchObject({ component: { id: 'skill:hello' } });
+    await expect(
+      reopened.authorizeComponent(
+        actor,
+        row.id,
+        'mcp:remote',
+        active.controlVersion,
+        revision.digest
+      )
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await reopened.disable(actor, row.id, active.controlVersion);
+    expect(f.live.size).toBe(0);
+  });
+
+  it('does not claim partial availability until failed acquisitions are fenced', async () => {
+    const f = ownerFixture();
+    const acquire = f.owner.acquire;
+    const release = f.owner.release;
+    f.owner.acquire = async (ctx) => {
+      const receipt = await acquire(ctx);
+      if (ctx.component.kind === 'mcp-server') throw new Error('partial acquire');
+      return receipt;
+    };
+    f.owner.release = async () => {
+      throw new Error('cleanup unconfirmed');
+    };
+    const h = setup(undefined, f.owner);
+    const { row } = await installed(h);
+    await expect(h.service.enable(actor, row.id, row.controlVersion)).rejects.toMatchObject({
+      code: 'release_failed'
+    });
+    const pending = await h.service.inspect(actor, row.id);
+    expect(pending.installation.observedState).toBe('failed');
+    expect(pending.control.acquisitions.some((a) => !a.released)).toBe(true);
+    f.owner.release = release;
+    await h.service.recover(actor, row.id, pending.installation.controlVersion);
+    expect(f.live.size).toBe(0);
+  });
+
   it('preflights every component before releasing any when a sealed skill run is draining', async () => {
     const h = setup();
     const events: string[] = [];
@@ -288,7 +414,9 @@ describe('standard plugin durable installation boundary', () => {
     let rejectCommit = true;
     const store: StandardPluginStore = {
       standardDurability: 'memory',
+      ownerOf: (tenantId) => base.ownerOf(tenantId),
       pendingStandardTransitions: (limit, after) => base.pendingStandardTransitions(limit, after),
+      activeStandardInstallations: (limit, after) => base.activeStandardInstallations(limit, after),
       withStandardTransitionLock: (tenant, id, run) =>
         base.withStandardTransitionLock(tenant, id, run),
       transactStandard: <T>(tenant: string, mutate: (s: StandardState) => T) =>

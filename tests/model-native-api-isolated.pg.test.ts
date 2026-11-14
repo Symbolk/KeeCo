@@ -10,6 +10,7 @@ import { createPool, migrate, PgFairScheduler } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { PgBudgetReservations } from '@keeco/quota';
 import { buildApp } from '../apps/api/src/app.js';
+import { createModelProviderFetch } from '@keeco/model-gateway';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('native gateway in the actual API assembly (isolated DB/files/cookie)', () => {
@@ -65,7 +66,8 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
           identity: { cookieName: `keeco_${schema}` },
           logging: { level: 'silent' },
           secrets: { masterKey: randomBytes(32).toString('base64') }
-        })
+        }),
+        { modelProviderFetch: createModelProviderFetch({ allowPrivate: true }) }
       );
       const registered = await api.app.inject({
         method: 'POST',
@@ -225,6 +227,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
       // The billing assertions below exercise a platform-funded provider;
       // personal providers deliberately bypass the platform monthly ledger.
       await pool.query('UPDATE model_providers SET owner_user_id=NULL');
+      await pool.query('UPDATE models SET owner_user_id=NULL');
       await pool.query(
         `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit)
         VALUES ($1,1000,1,1000,1)`,

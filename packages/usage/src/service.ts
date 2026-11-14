@@ -1,4 +1,9 @@
-import { computeCostPicos, parsePriceToPicos, resolvePricingAt } from './pricing.js';
+import {
+  computeCostPicos,
+  computeUnitCostPicos,
+  parsePriceToPicos,
+  resolvePricingAt
+} from './pricing.js';
 import { formatPicos, picosToMicros } from './money.js';
 import { MonthlyBudgetError, type MonthlyBudgetService } from './monthly-budget.js';
 import type { UsageStore } from './port.js';
@@ -91,6 +96,8 @@ export class UsageMeter implements UsageRecorder {
     modelCatalogId: string | null;
     pricing: Record<string, unknown> | null;
     estimatedTokens: number | null;
+    protocol?: string;
+    estimatedMeasurements?: readonly import('@keeco/contracts/model-usage').ModelUnitUsage[];
   }): Promise<boolean> {
     const pricing = resolvePricingAt(input.pricing, this.now());
     if (!this.monthly || !(await this.monthly.isManaged(input.tenantId))) {
@@ -99,6 +106,23 @@ export class UsageMeter implements UsageRecorder {
       return false;
     }
     if (!input.subjectUserId) throw new MonthlyBudgetError('billing_subject_unavailable', 403);
+    if (input.estimatedMeasurements) {
+      const price = computeUnitCostPicos(pricing, input.estimatedMeasurements, input.protocol);
+      if (!price) throw new MonthlyBudgetError('billing_media_price_unavailable', 503);
+      await this.monthly.reserve({
+        ...(input.accountId ? { accountId: input.accountId } : {}),
+        tenantId: input.tenantId,
+        userId: input.subjectUserId,
+        requestId: input.requestId,
+        currency: price.currency,
+        estimatedTokens: 0n,
+        estimatedCost: formatPicos(price.picos),
+        pricingSnapshot: pricing!,
+        ...(input.modelCatalogId ? { modelCatalogId: input.modelCatalogId } : {}),
+        ...(input.reconciliation ? { reconciliation: input.reconciliation } : {})
+      });
+      return true;
+    }
     if (input.estimatedTokens === null)
       throw new MonthlyBudgetError('billing_media_price_unavailable', 503);
     if (!Number.isSafeInteger(input.estimatedTokens) || input.estimatedTokens < 0)
@@ -136,6 +160,14 @@ export class UsageMeter implements UsageRecorder {
   async record(
     input: Omit<UsageEventInput, 'costMicros' | 'costDecimal' | 'currency'>
   ): Promise<UsageRecordOutcome> {
+    return this.recordWithPricing(input);
+  }
+
+  /** Trusted durable callers replay their admitted price; managed reservation snapshots remain authoritative. */
+  async recordWithPricing(
+    input: Omit<UsageEventInput, 'costMicros' | 'costDecimal' | 'currency'>,
+    snapshot?: { pricing: Record<string, unknown> | null }
+  ): Promise<UsageRecordOutcome> {
     const pinned = await this.monthly?.pricingForReceipt(
       input.tenantId,
       input.requestId,
@@ -143,24 +175,31 @@ export class UsageMeter implements UsageRecorder {
     );
     const pricing =
       pinned ??
-      (this.pricing
-        ? await this.pricing.pricingFor({
-            tenantId: input.tenantId,
-            modelCatalogId: input.modelCatalogId ?? null,
-            modelId: input.modelId,
-            providerId: input.providerId ?? null
-          })
-        : null);
+      (snapshot
+        ? snapshot.pricing
+        : this.pricing
+          ? await this.pricing.pricingFor({
+              tenantId: input.tenantId,
+              modelCatalogId: input.modelCatalogId ?? null,
+              modelId: input.modelId,
+              providerId: input.providerId ?? null
+            })
+          : null);
     // An absent provider usage report is not evidence of a free operation.
+    const inference = pricing?.inferencePricing as Record<string, { unit?: string }> | undefined;
     const cost =
       input.errorCode === 'usage_unavailable'
         ? null
-        : computeCostPicos(pricing, input.usage, {
-            protocol: input.protocol,
-            ...(typeof pricing?.providerKey === 'string'
-              ? { providerKey: pricing.providerKey }
-              : {})
-          });
+        : input.errorCode === 'admission_refused' && typeof pricing?.currency === 'string'
+          ? { currency: pricing.currency, picos: 0n }
+          : input.measurements?.length && inference?.[input.protocol]?.unit !== 'token'
+            ? computeUnitCostPicos(pricing, input.measurements, input.protocol)
+            : computeCostPicos(pricing, input.usage, {
+                protocol: input.protocol,
+                ...(typeof pricing?.providerKey === 'string'
+                  ? { providerKey: pricing.providerKey }
+                  : {})
+              });
     const settled = await this.store.record({
       ...input,
       // Fresh metered traffic is platform billing even without a monthly cap.

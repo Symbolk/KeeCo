@@ -344,4 +344,39 @@ suite('enterprise session monitoring', () => {
       permitted = true;
     }
   });
+  it('associates native request UUIDs with their logical attempt in hot and archived traces', async () => {
+    const attempt = newEntityId(),
+      hot = newEntityId(),
+      cold = newEntityId();
+    const logical = 'attempt:' + attempt;
+    await pool.query(
+      "INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,kind,dispatch_state) VALUES($1,'native-monitor',$2,'provider','model','completed')",
+      [run, attempt]
+    );
+    await pool.query(
+      "INSERT INTO request_traces(request_id,tenant_id,user_id,request_snapshot) VALUES($1,$2,$3,jsonb_build_object('logicalRequestId',$4::text))",
+      [hot, tenant, owner, logical]
+    );
+    await pool.query(
+      "INSERT INTO trace_archive_ledger(tenant_id,request_id,archive_key,sha256,bytes,user_id,status,created_at,logical_request_id) VALUES($1,$2,'native-key','digest',1,$3,'succeeded',now(),$4)",
+      [tenant, cold, owner, logical]
+    );
+    for (const id of [hot, cold])
+      expect((await get('?q=' + id)).json()).toMatchObject({ total: 1, sessions: [{ id: other }] });
+    const eventId = newEntityId();
+    await store.appendEvents({ tenantId: tenant }, other, [
+      {
+        eventId,
+        type: 'call.updated',
+        source: { kind: 'run', id: run, eventId },
+        actor: { type: 'agent', id: run },
+        payload: { kind: 'model', callId: 'native-monitor' },
+        occurredAt: new Date()
+      }
+    ]);
+    const event = (await get('/' + other + '/events'))
+      .json()
+      .events.find((e: { callId?: string }) => e.callId === 'native-monitor');
+    expect(new Set(event.requests)).toEqual(new Set([hot, cold]));
+  });
 });

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { NewDocumentButton } from './NewDocumentButton';
 
 const api = vi.hoisted(() => ({ capabilities: vi.fn(), invoke: vi.fn(), mobile: false }));
@@ -30,7 +31,11 @@ const saved = { documentId: 'original-server-id', name: '原稿.docx', format: '
 it('keeps an uncertain submitted request immutable and retries its original key and arguments', async () => {
   api.invoke.mockRejectedValueOnce(new Error('响应丢失')).mockResolvedValueOnce(saved);
   const onOpen = vi.fn().mockResolvedValue(true);
-  render(<NewDocumentButton onOpen={onOpen} />);
+  render(
+    <MemoryRouter>
+      <NewDocumentButton onOpen={onOpen} />
+    </MemoryRouter>
+  );
   fireEvent.click(screen.getByRole('button', { name: '新建' }));
   fireEvent.change(await screen.findByRole('textbox', { name: '名称' }), {
     target: { value: '原稿' }
@@ -54,7 +59,11 @@ it('keeps an uncertain submitted request immutable and retries its original key 
 it('reopens the saved result without issuing another create after opening fails', async () => {
   api.invoke.mockResolvedValue(saved);
   const onOpen = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-  render(<NewDocumentButton onOpen={onOpen} />);
+  render(
+    <MemoryRouter>
+      <NewDocumentButton onOpen={onOpen} />
+    </MemoryRouter>
+  );
   fireEvent.click(screen.getByRole('button', { name: '新建' }));
   fireEvent.change(await screen.findByRole('textbox', { name: '名称' }), {
     target: { value: '原稿' }
@@ -71,7 +80,11 @@ it('reopens the saved result without issuing another create after opening fails'
 });
 it('does not offer content creation on the mobile presentation', () => {
   api.mobile = true;
-  render(<NewDocumentButton onOpen={() => true} />);
+  render(
+    <MemoryRouter>
+      <NewDocumentButton onOpen={() => true} />
+    </MemoryRouter>
+  );
   expect(screen.queryByRole('button')).toBeNull();
   expect(api.capabilities).not.toHaveBeenCalled();
 });

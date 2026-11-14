@@ -14,7 +14,7 @@ const identities: Record<string, { icon: LucideIcon; tone: string }> = {
   speech: { icon: Mic, tone: 'rose' },
   meeting: { icon: spectrumIcons.meeting, tone: 'blue' },
   'meeting-agenda': { icon: spectrumIcons.calendar, tone: 'amber' },
-  'connector-feishu': { icon: spectrumIcons.calendar, tone: 'blue' },
+  feishu: { icon: spectrumIcons.calendar, tone: 'blue' },
   'connector-tencent-meeting': { icon: spectrumIcons.meeting, tone: 'blue' },
   'connector-http-request': { icon: spectrumIcons.webpage, tone: 'teal' },
   'connector-github': { icon: GitBranch, tone: 'neutral' },
@@ -42,7 +42,7 @@ export function PluginIdentityIcon({ product }: { product: PluginDisplayDocument
       : spectrumIcons.plugin);
   const bundledLogo =
     product.sourceNamespace === 'bundled'
-      ? product.packageKey === 'connector-feishu'
+      ? product.packageKey === 'feishu'
         ? feishuLogo
         : product.packageKey === 'connector-tencent-meeting'
           ? tencentMeetingLogo

@@ -54,11 +54,11 @@ describe('execution-binding authority: dispatch revalidation (shared fact core)'
     });
   });
 
-  it('refuses model semantic drift between sealing and dispatch (model_route_drift)', async () => {
+  it('refuses logical model identity drift between sealing and dispatch (model_route_drift)', async () => {
     const fixture = makeAuthority();
     const claim = await claimRun(fixture);
-    // Same identifier, same ids — different route semantics underneath.
-    fixture.state.resolvedViews.set(MODEL_A, { ...VIEW_A, routeId: 'rte_drifted0001' });
+    // A route may change; a different logical catalog is never a fallback.
+    fixture.state.resolvedViews.set(MODEL_A, { ...VIEW_A, modelCatalogId: 'mca_drifted0001' });
     expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
       ok: false,
       reason: 'model_route_drift'

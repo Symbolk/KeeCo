@@ -14,7 +14,7 @@ function wasShown(subjectId: string) {
 
 /** Only the fresh native composer prompts; explicit recovery is always available. */
 export function useModelSetupPrompt(subjectId: string | undefined, needsSetup: boolean) {
-  const [openFor, setOpenFor] = useState<string>();
+  const [prompt, setPrompt] = useState<{ subjectId: string; automatic: boolean }>();
   const priorSubject = useRef(subjectId);
   const markShown = (id: string) => {
     shown.add(id);
@@ -27,15 +27,19 @@ export function useModelSetupPrompt(subjectId: string | undefined, needsSetup: b
   useEffect(() => {
     if (priorSubject.current !== subjectId) {
       priorSubject.current = subjectId;
-      setOpenFor(undefined);
+      setPrompt(undefined);
     }
     if (!subjectId || !needsSetup || wasShown(subjectId)) return;
     markShown(subjectId);
-    setOpenFor(subjectId);
+    setPrompt({ subjectId, automatic: true });
   }, [subjectId, needsSetup]);
   const setOpen = (open: boolean) => {
-    if (subjectId && (open || openFor === subjectId)) markShown(subjectId);
-    setOpenFor(open ? subjectId : undefined);
+    if (subjectId && (open || prompt?.subjectId === subjectId)) markShown(subjectId);
+    setPrompt(open && subjectId ? { subjectId, automatic: false } : undefined);
   };
-  return [Boolean(subjectId && openFor === subjectId), setOpen] as const;
+  return [
+    Boolean(subjectId && prompt?.subjectId === subjectId),
+    setOpen,
+    prompt?.automatic === true
+  ] as const;
 }

@@ -20,6 +20,8 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import type { FileEntry } from './FileEntries';
+import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
+export { personalFileHref };
 
 export const materialSections = [
   { key: 'all', label: '全部', href: '/files', icon: spectrumIcons.collection },
@@ -37,6 +39,7 @@ export function materialSection(pathname: string, search: string) {
   const params = new URLSearchParams(search);
   if (pathname === '/files') {
     const section = params.get('section');
+    if (section === 'templates') return 'templates';
     if (section === 'tenant' || section === 'results' || section === 'self') return section;
     return ['folderId', 'fileId', 'type'].some((k) => params.has(k)) ? 'self' : 'all';
   }
@@ -49,11 +52,6 @@ const RecentContext = createContext<{
   forget: (href: string) => void;
 } | null>(null);
 export const useMaterialHistory = () => useContext(RecentContext);
-export function personalFileHref(entry: Pick<FileEntry, 'id' | 'kind' | 'parentId'>) {
-  const params = new URLSearchParams({ section: 'self', fileKind: entry.kind, fileId: entry.id });
-  if (entry.parentId) params.set('folderId', entry.parentId);
-  return '/files?' + params;
-}
 export function MaterialHistory({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const storageKey = 'keeco.materials.recent:' + user?.tenantId + ':' + authSubjectId(user);

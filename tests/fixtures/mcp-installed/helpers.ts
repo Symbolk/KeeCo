@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createMcpHandler } from '@modelcontextprotocol/server';
@@ -43,8 +44,8 @@ export const OPERATOR_SECRET = 'Bearer operator-approved-secret-0001';
 export const BUNDLE_SECRET = 'Bearer bundle-declared-secret-must-never-leave';
 
 export const actor: StandardActor = {
-  tenantId: 'tenant-alpha',
-  subjectId: 'operator-one',
+  tenantId: newEntityId(),
+  subjectId: newEntityId(),
   subjectKind: 'user'
 };
 export const principal: InstalledMcpPrincipal = {
@@ -134,9 +135,8 @@ export async function loopbackPeer(): Promise<LoopbackPeer> {
 
 /**
  * A standard Agent Plugins package whose mcp.json declares the loopback peer
- * (and a decoy secret). A stdio declaration names the operator-approved
- * executable identity (B06/V89) — `executableId` + `isolationProfile`, the
- * only stdio shape the owner's configuration parser accepts.
+ * (and a decoy secret). Standard stdio commands are mapped by the fixture
+ * host to its approved executable; the package never supplies host identity.
  */
 export function buildSupply(
   url: string,
@@ -144,16 +144,14 @@ export function buildSupply(
     transport?: 'streamable-http' | 'stdio';
     marker?: string;
     name?: string;
-    executableId?: string;
-    isolationProfile?: string;
+    command?: string;
   } = {}
 ) {
   const config =
     options.transport === 'stdio'
       ? {
           type: 'stdio',
-          executableId: options.executableId ?? 'mcp-fixture',
-          isolationProfile: options.isolationProfile ?? 'default'
+          command: options.command ?? 'mcp-fixture'
         }
       : { type: 'streamable-http', url, headers: { Authorization: BUNDLE_SECRET } };
   const parsed = parseAgentPluginPackage({
@@ -250,6 +248,12 @@ export function harness(options: HarnessOptions = {}) {
     policy,
     secrets,
     intents,
+    standardStdio: {
+      async prepare(_context, config) {
+        if (config['command'] !== 'mcp-fixture') throw new Error('Unapproved fixture command');
+        return { executableId: 'mcp-fixture', isolationProfile: 'default' };
+      }
+    },
     ...(options.limits ? { limits: options.limits } : {}),
     ...(options.activationTimeoutMs ? { activationTimeoutMs: options.activationTimeoutMs } : {}),
     ...(options.ownerLeaseTtlMs ? { ownerLeaseTtlMs: options.ownerLeaseTtlMs } : {}),

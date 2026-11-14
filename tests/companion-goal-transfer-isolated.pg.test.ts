@@ -16,8 +16,8 @@ const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-it.skipIf(!existsSync('.local/test-database.yaml'))(
-  'transfers concurrent SQLite goals through a single PG connection with bounded UTF-8 context',
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
+  'transfers concurrent SQLite goals through the bounded PG plugin composition with bounded UTF-8 context',
   async () => {
     const base = await loadConfig(
       process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
@@ -25,7 +25,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     if (!base.database) throw new Error('Independent test database required');
     const pool = await openMigratedTestPool(base.database, cleanup);
     const schema = (await pool.query('SELECT current_schema() AS name')).rows[0].name;
-    const database = boundedTestDatabase({ ...base.database, maxConnections: 1 }, schema);
+    // The current Web composition requires a second connection for plugin
+    // transition ownership; the single-connection profile omits those services.
+    const database = boundedTestDatabase({ ...base.database, maxConnections: 2 }, schema);
     const directory = await mkdtemp(join(tmpdir(), 'keeco-goal-transfer-'));
     cleanup.push(() => rm(directory, { force: true, recursive: true }));
     const config = configSchema.parse({

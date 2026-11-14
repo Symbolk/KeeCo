@@ -24,6 +24,8 @@
  * to the YAML section rather than dead-ending.
  */
 
+import { z } from 'zod';
+import { sameOrigin } from './management-credentials.js';
 import type { FastifyInstance } from 'fastify';
 import type { ProviderCapabilities } from '@keeco/interaction-contracts';
 import {
@@ -65,6 +67,14 @@ export interface InteractionComputerUseStatusOptions {
    * Account KeeCo grant for computer use. Absent or a thrown read is unknown,
    * never an implied grant.
    */
+  readonly setting?: {
+    read(accountId: string): Promise<{ enabled: boolean; revision: number }>;
+    set(
+      accountId: string,
+      enabled: boolean,
+      revision: number
+    ): Promise<{ enabled: boolean; revision: number }>;
+  };
   readonly keecoAuthorization?: (accountId: string) => Promise<KeeCoComputerGrant>;
 }
 
@@ -72,6 +82,30 @@ export function registerInteractionComputerUseStatusRoute(
   app: FastifyInstance,
   options: InteractionComputerUseStatusOptions
 ) {
+  if (options.setting)
+    app.post('/api/v1/interactions/computer-use/enabled', async (request, reply) => {
+      const principal = request.sessionPrincipal;
+      if (
+        !principal?.accountId ||
+        !sameOrigin(request) ||
+        !(await options.authorize({ id: principal.user.id, tenantId: principal.user.tenantId }))
+      )
+        return reply.code(403).send({ error: { code: 'computer_account_required' } });
+      const input = z
+        .strictObject({ enabled: z.boolean(), revision: z.number().int().nonnegative() })
+        .safeParse(request.body);
+      if (!input.success)
+        return reply.code(400).send({ error: { code: 'invalid_computer_setting' } });
+      try {
+        return await options.setting!.set(
+          principal.accountId,
+          input.data.enabled,
+          input.data.revision
+        );
+      } catch {
+        return reply.code(409).send({ error: { code: 'computer_setting_unavailable' } });
+      }
+    });
   app.get('/api/v1/interactions/computer-use/status', async (request, reply) => {
     const principal = request.sessionPrincipal;
     if (!principal?.accountId)
@@ -105,7 +139,9 @@ export function registerInteractionComputerUseStatusRoute(
       }
     }
     let keecoAuthorization: KeeCoComputerGrant = 'unknown';
-    if (options.keecoAuthorization) {
+    const setting = await options.setting?.read(principal.accountId).catch(() => undefined);
+    if (setting) keecoAuthorization = setting.enabled ? 'granted' : 'denied';
+    else if (options.keecoAuthorization) {
       try {
         keecoAuthorization = await options.keecoAuthorization(principal.accountId);
       } catch {
@@ -113,6 +149,7 @@ export function registerInteractionComputerUseStatusRoute(
       }
     }
     return reply.code(200).send({
+      ...(setting ? { setting } : {}),
       configured: options.computerUse !== null,
       driver:
         options.computerUse === null
@@ -137,6 +174,7 @@ export function registerInteractionComputerUseStatusRoute(
       probeError,
       gates: {
         driver: classifyDriver({
+          ...(setting ? { setting } : {}),
           configured: options.computerUse !== null,
           verified: options.computerUse !== null && options.driverFailure === null
         }),

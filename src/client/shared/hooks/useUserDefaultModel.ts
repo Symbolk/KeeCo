@@ -83,7 +83,9 @@ export function useUserDefaultModel(options?: {
       : query.data && !query.data.available
         ? query.data.defaultModelId.startsWith('connected/')
           ? interfaceCopy('所选企业模型当前不可用。请查看企业资源与授权，或选择其他模型。')
-          : interfaceCopy('尚无可用的默认模型。请选择已有模型，或连接模型服务。')
+          : interfaceCopy(
+              query.data.defaultModelId === 'auto' ? '尚未设置默认模型' : '默认模型暂不可用'
+            )
         : undefined
   };
 }

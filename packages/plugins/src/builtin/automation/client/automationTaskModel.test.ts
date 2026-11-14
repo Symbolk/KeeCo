@@ -19,6 +19,7 @@ function taskFixture(overrides?: Partial<AutomationTask>): AutomationTask {
     permission: '帮我批准',
     frequency: { kind: 'daily', time: '09:00', weekdays: [1, 2, 3, 4, 5] },
     enabled: true,
+    notifyOnCompletion: true,
     source: 'manual',
     createdAt: '2026-08-29T00:00:00Z',
     updatedAt: '2026-08-29T00:00:00Z',

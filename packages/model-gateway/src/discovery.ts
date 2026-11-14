@@ -1,3 +1,5 @@
+import { geminiBase, versionedBase } from '@keeco/model-adapters/providers/endpoint-base';
+import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type {
   CatalogActor,
@@ -11,16 +13,10 @@ import { ProviderCredentialResolver } from './credentials.js';
 
 type FetchLike = typeof fetch;
 
-/** Same convention as the runtime adapters: append /v1 unless the base has one. */
-function versionedBase(baseUrl: string, fallback = '/v1'): string {
-  const trimmed = baseUrl.replace(/\/+$/, '');
-  return /\/v\d+[a-z]*$/.test(trimmed) ? trimmed : `${trimmed}${fallback}`;
-}
-
 interface ProbeSpec {
   readonly path: string;
   readonly method: 'GET' | 'POST';
-  readonly auth: 'bearer' | 'x-api-key';
+  readonly auth: 'bearer' | 'x-api-key' | 'x-goog-api-key';
   readonly headers?: Record<string, string>;
   readonly body?: Record<string, unknown>;
 }
@@ -56,7 +52,7 @@ const PROBES: Readonly<Record<string, ProbeSpec>> = {
     headers: { 'anthropic-version': '2023-06-01' },
     body: { model: 'probe', max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }
   },
-  'gemini.generate_content': { path: '/models', method: 'GET', auth: 'x-api-key' }
+  'gemini.generate_content': { path: '/models', method: 'GET', auth: 'x-goog-api-key' }
 };
 
 function probeFor(protocol: string, baseUrl: string): { spec: ProbeSpec; url: string } {
@@ -68,9 +64,7 @@ function probeFor(protocol: string, baseUrl: string): { spec: ProbeSpec; url: st
       `protocol ${protocol} has no probe endpoint`
     );
   const base =
-    protocol === 'gemini.generate_content'
-      ? versionedBase(baseUrl, '/v1beta')
-      : versionedBase(baseUrl);
+    protocol === 'gemini.generate_content' ? geminiBase(baseUrl) : versionedBase(baseUrl);
   return { spec, url: `${base}${spec.path}` };
 }
 
@@ -78,7 +72,7 @@ function headersFor(spec: ProbeSpec, credential: string): Record<string, string>
   const headers: Record<string, string> = {
     ...(spec.auth === 'bearer'
       ? { authorization: `Bearer ${credential}` }
-      : { 'x-api-key': credential })
+      : { [spec.auth]: credential })
   };
   if (spec.method === 'POST') headers['content-type'] = 'application/json';
   return { ...headers, ...spec.headers };
@@ -125,41 +119,48 @@ export class ProviderProbe implements ProviderProbePort {
 
   async discoverModels(
     provider: ProviderRecord,
-    protocol?: 'openai.chat' | 'anthropic.messages'
+    protocol?: LanguageProtocol
   ): Promise<DiscoveredModel[]> {
     const credential = this.options.credentials.resolve(provider);
-    const url = `${versionedBase(provider.baseUrl)}/models`;
+    const language =
+      protocol ?? (provider.providerKey === 'anthropic' ? 'anthropic.messages' : 'openai.chat');
+    const gemini = language === 'gemini.generate_content';
+    const base = gemini ? geminiBase(provider.baseUrl) : versionedBase(provider.baseUrl);
+    const url = `${base}/models`;
     const response = await this.fetchJson(url, {
-      headers:
-        protocol === 'anthropic.messages' ||
-        (protocol === undefined && provider.providerKey === 'anthropic')
-          ? { 'x-api-key': credential, 'anthropic-version': '2023-06-01' }
-          : { authorization: `Bearer ${credential}` }
+      headers: headersFor({ ...PROBES[language]!, method: 'GET' }, credential),
+      redirect: 'error'
     });
-    const payload = response.json as { data?: unknown };
-    const list = Array.isArray(payload.data)
-      ? payload.data
-      : Array.isArray(response.json)
-        ? (response.json as unknown[])
-        : [];
+    const payload = response.json as { data?: unknown; models?: unknown } | null;
+    const list = gemini ? payload?.models : (payload?.data ?? response.json);
     const models: DiscoveredModel[] = [];
+    if (!Array.isArray(list)) return models;
     for (const entry of list) {
       if (typeof entry !== 'object' || entry === null) continue;
-      const id = (entry as { id?: unknown }).id;
-      if (typeof id !== 'string' || id.length === 0) continue;
-      const ownedBy = (entry as { owned_by?: unknown }).owned_by;
       const metadata = entry as Record<string, unknown>;
+      if (
+        gemini &&
+        !(
+          Array.isArray(metadata.supportedGenerationMethods) &&
+          metadata.supportedGenerationMethods.includes('generateContent')
+        )
+      )
+        continue;
+      const id =
+        gemini && typeof metadata.name === 'string'
+          ? metadata.name.replace(/^models\//, '')
+          : metadata.id;
+      if (typeof id !== 'string' || id.length === 0) continue;
+      const ownedBy = metadata.owned_by;
+      const contextLength = gemini ? metadata.inputTokenLimit : metadata.context_length;
+      const maxOutputTokens = gemini ? metadata.outputTokenLimit : metadata.max_output_tokens;
       const positiveCapacity = (value: unknown): value is number =>
         typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
       models.push({
         upstreamModelId: id,
         ownedBy: typeof ownedBy === 'string' ? ownedBy : null,
-        ...(positiveCapacity(metadata['context_length'])
-          ? { contextLength: metadata['context_length'] }
-          : {}),
-        ...(positiveCapacity(metadata['max_output_tokens'])
-          ? { maxOutputTokens: metadata['max_output_tokens'] }
-          : {})
+        ...(positiveCapacity(contextLength) ? { contextLength } : {}),
+        ...(positiveCapacity(maxOutputTokens) ? { maxOutputTokens } : {})
       });
     }
     return models;

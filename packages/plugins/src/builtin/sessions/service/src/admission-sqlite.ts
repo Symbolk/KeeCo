@@ -1,5 +1,5 @@
 import { deliveryRetryReady } from './admission.js';
-import { inputApplicationSnapshots } from './application-snapshots.js';
+import { inputPluginHistory } from './plugin-history.js';
 import { SqliteSessionPeerAccess } from './peer-access-sqlite.js';
 import { goalAdmissionFence, goalAdmissionMatches, goalAdmissionRecord } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
@@ -547,7 +547,13 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       )
     ).rows[0];
     if (submission) {
-      if (text(submission['payload_digest']) !== input.payloadDigest)
+      if (
+        text(submission['payload_digest']) !== input.payloadDigest &&
+        !(
+          submission['receipt'] &&
+          text(submission['payload_digest']) === input.legacyEmptyApplicationsDigest
+        )
+      )
         return { outcome: 'submission_conflict' };
       if (submission['receipt']) {
         const receipt = json(submission['receipt']) as SubmissionReceipt;
@@ -1010,7 +1016,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
           input.actor.id,
           `input:${inputId}`,
           JSON.stringify({
-            ...inputApplicationSnapshots(input.actor.authorityCeiling),
+            ...inputPluginHistory(input.actor.authorityCeiling),
             inputId,
             inputSeq,
             kind: input.kind,

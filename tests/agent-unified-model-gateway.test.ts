@@ -1,0 +1,602 @@
+import { describe, expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import {
+  InMemoryModelCatalogStore,
+  ModelCatalogService,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy,
+  ModelPublicationRevisionService,
+  modelPublicationRevisionOf,
+  protocolRouteGraphSchema,
+  gatewaySecurityPolicySchema,
+  type ModelPublicationRevision,
+  type GatewayTraceRecord
+} from '@keeco/model-gateway';
+import {
+  createGovernedDispatchModelClient,
+  createGovernedAdHocModelCall,
+  modelAuthorityOf
+} from '@keeco/execution-plane';
+import {
+  invocationOf,
+  modelSemanticDigest,
+  bindingClosureDigest,
+  isBindingIntact
+} from '@keeco/agent-runtime';
+import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
+import { InMemoryUsageStore, UsageMeter } from '@keeco/usage';
+import {
+  AGENT_IDS,
+  PRINCIPAL,
+  PLATFORM_REQUIREMENTS,
+  claimRun,
+  makeAuthority,
+  releaseView
+} from './execution-binding/fixtures.js';
+
+// Protocol and storage fixtures only: no claim about real model quality.
+const response = () =>
+  Response.json({
+    choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 }
+  });
+async function setup(
+  legacy = false,
+  secondaryProtocol:
+    'openai.chat' | 'anthropic.messages' | 'gemini.generate_content' = 'openai.chat'
+) {
+  const actor = {
+    tenantId: PRINCIPAL.tenantId,
+    userId: PRINCIPAL.subject.id,
+    admin: true,
+    managementScope: 'platform' as const
+  };
+  const store = new InMemoryModelCatalogStore();
+  const credentials = new ProviderCredentialResolver(
+    new SecretsBox({ masterKey: generateMasterKey() })
+  );
+  const policy = new TenantScopeModelAccessPolicy(store);
+  const service = new ModelCatalogService(
+    store,
+    credentials,
+    new ProviderProbe({ store, credentials, fetchImpl: fetch }),
+    policy
+  );
+  const primary = await service.createProvider(actor, {
+    providerKey: 'custom-primary',
+    name: 'Custom primary',
+    baseUrl: 'https://primary.example.test/v1',
+    apiKey: 'primary-fixture'
+  });
+  const model = await service.createModel(actor, {
+    providerId: primary.id,
+    modelId: 'logical-agent-model',
+    name: 'Agent model',
+    upstreamModelId: 'primary-model',
+    protocol: 'openai.chat',
+    contextLength: 4096,
+    maxOutputTokens: 128
+  });
+  const revisions = new Map<string, ModelPublicationRevision>();
+  const publication = new ModelPublicationRevisionService(store, policy, {
+    async save(_tenant, revision) {
+      revisions.set(revision.revisionDigest, structuredClone(revision));
+    },
+    async read(_tenant, digest) {
+      return structuredClone(revisions.get(digest) ?? null);
+    }
+  });
+  let pin = await publication.capture(actor, model.id);
+  if (legacy) {
+    const { routing: _routing, revisionDigest: _digest, ...historical } = pin;
+    pin = modelPublicationRevisionOf(actor.tenantId, historical);
+    revisions.set(pin.revisionDigest, structuredClone(pin));
+  }
+  const historical = JSON.stringify(pin);
+  const authority = makeAuthority({
+    release: releaseView({
+      spec: {
+        executionRequirements: PLATFORM_REQUIREMENTS,
+        pluginBindings: [],
+        dependencyRequirements: [{ id: 'model', kind: 'model', revisionDigest: pin.revisionDigest }]
+      },
+      configuration: {
+        models: [
+          {
+            dependencyId: 'model',
+            modelId: pin.modelId,
+            revisionDigest: pin.revisionDigest,
+            modelCatalogId: pin.catalogId,
+            routeId: pin.providerRouteId,
+            providerId: pin.providerId,
+            routeProtocol: pin.upstreamProtocol,
+            upstreamModelId: pin.upstreamModelId,
+            providerBaseUrl: pin.baseUrl,
+            ...(pin.routing ? { routing: pin.routing } : {})
+          }
+        ],
+        skills: [],
+        plugins: []
+      }
+    }),
+    deps: () => ({ model: modelAuthorityOf(store, policy, credentials) })
+  });
+  const claim = await claimRun(authority, {
+    agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
+  });
+  const secondary = await service.createProvider(actor, {
+    providerKey: 'custom-secondary',
+    name: 'Custom secondary',
+    baseUrl: 'https://secondary.example.test/v1',
+    apiKey: 'secondary-fixture'
+  });
+  await service.createManualRoute(actor, {
+    modelCatalogId: model.id,
+    providerId: secondary.id,
+    protocol: secondaryProtocol,
+    upstreamModelId: 'secondary-model',
+    priority: 50
+  });
+  const protocols = [...new Set(['openai.chat', secondaryProtocol])];
+  const graph = protocolRouteGraphSchema.parse({
+    modelId: model.id,
+    protocols,
+    edges: protocols.flatMap((ingressProtocol) =>
+      protocols.map((upstreamProtocol) => ({
+        ingressProtocol,
+        upstreamProtocol,
+        strategy: ingressProtocol === upstreamProtocol ? 'native' : 'pass'
+      }))
+    ),
+    routing: { version: 1, maxAttempts: 2, cooldownMs: 0 }
+  });
+  const usage = new InMemoryUsageStore(),
+    traces: GatewayTraceRecord[] = [];
+  const deps = {
+    store,
+    credentials,
+    policy,
+    graphs: { get: async () => ({ graph }) },
+    quotaGuard: new QuotaGuard(createInMemoryRateWindows()),
+    usageMeter: new UsageMeter(usage, { pricingFor: async () => null }),
+    traceSink: {
+      write: async (record: GatewayTraceRecord) => {
+        traces.push(record);
+      }
+    }
+  };
+  const request = {
+    invocation: invocationOf(claim, { id: newEntityId(), generation: 1 }),
+    transcript: [{ role: 'user' as const, content: 'hello' }],
+    tools: [],
+    stream: false
+  };
+  const client = (
+    fetchImpl: typeof fetch,
+    extra: Partial<Parameters<typeof createGovernedDispatchModelClient>[0]> = {}
+  ) =>
+    createGovernedDispatchModelClient({
+      ...deps,
+      fetchImpl,
+      fallbackPrincipal: actor,
+      requireInvocation: true,
+      resolveDefaultIdentifier: async () => model.id,
+      ...extra
+    });
+  return {
+    actor,
+    store,
+    service,
+    model,
+    primary,
+    secondary,
+    pin,
+    historical,
+    publication,
+    authority,
+    claim,
+    usage,
+    traces,
+    deps,
+    request,
+    client
+  };
+}
+
+describe('Agent uses one routed model gateway', () => {
+  it.each([true, false])(
+    'runs a published Agent (historical=%s) through live routes and preserves its snapshot',
+    async (legacy) => {
+      const f = await setup(legacy),
+        calls: { url: string; model: string; auth: string | null }[] = [];
+      const client = f.client(async (url, init) => {
+        calls.push({
+          url: String(url),
+          model: JSON.parse(String(init?.body)).model,
+          auth: new Headers(init?.headers).get('authorization')
+        });
+        return calls.length === 1 ? new Response('', { status: 429 }) : response();
+      });
+      expect(await f.authority.authority.revalidateForDispatch(f.claim)).toEqual({ ok: true });
+      expect((await client.generate(f.request)).content).toBe('ok');
+      expect(calls.map((c) => c.model)).toEqual(['primary-model', 'secondary-model']);
+      expect(calls.map((c) => c.auth)).toEqual([
+        'Bearer primary-fixture',
+        'Bearer secondary-fixture'
+      ]);
+      const rows = await f.usage.list(f.actor.tenantId);
+      expect(rows.map((r) => r.status)).toEqual(['failed', 'succeeded']);
+      expect(rows.map((r) => r.attemptIndex)).toEqual([1, 2]);
+      expect(new Set(rows.map((r) => r.requestId)).size).toBe(2);
+      expect(new Set(rows.map((r) => r.logicalRequestId))).toEqual(
+        new Set([`attempt:${f.request.invocation.attemptId}`])
+      );
+      expect(rows[1]?.usage.totalTokens).toBe(5);
+      expect((await f.usage.totals(f.actor.tenantId)).requests).toBe(1);
+      expect(f.traces.filter((t) => t.status === 'succeeded')[0]).toMatchObject({
+        agentId: AGENT_IDS.agentId,
+        traceId: f.claim.run.id,
+        providerId: f.secondary.id
+      });
+      await f.store.updateProvider(f.actor.tenantId, f.primary.id, { status: 'disabled' });
+      expect(JSON.stringify(await f.publication.resolve(f.actor, f.pin.revisionDigest))).toBe(
+        f.historical
+      );
+      expect(await f.authority.authority.revalidateForDispatch(f.claim)).toEqual({ ok: true });
+    }
+  );
+
+  it('recovers an intact historical physical binding without rewriting its stored digest', async () => {
+    const f = await setup(true);
+    const binding = structuredClone(f.claim.run.binding!);
+    const { routing: _routing, ...oldModel } = binding.model!;
+    const model = { ...oldModel, semanticDigest: modelSemanticDigest(oldModel) };
+    const { closureDigest: _closure, ...base } = binding;
+    const historical = { ...base, model, closureDigest: bindingClosureDigest({ ...base, model }) };
+    const snapshot = JSON.stringify(historical);
+    expect(isBindingIntact(historical)).toBe(true);
+    const claim = { ...f.claim, run: { ...f.claim.run, binding: historical } };
+    await f.store.updateProvider(f.actor.tenantId, f.primary.id, { status: 'disabled' });
+    expect(await f.authority.authority.revalidateForDispatch(claim)).toEqual({ ok: true });
+    const invocation = invocationOf(claim, { id: newEntityId(), generation: 2 });
+    expect(invocation.modelRouting).toEqual({ version: 1, protocol: 'openai.chat' });
+    const result = await f
+      .client(async (_url, init) => {
+        expect(JSON.parse(String(init?.body)).model).toBe('secondary-model');
+        return response();
+      })
+      .generate({ ...f.request, invocation });
+    expect(result.content).toBe('ok');
+    expect(JSON.stringify(historical)).toBe(snapshot);
+  });
+
+  it('preserves structured tools across a custom Claude fallback', async () => {
+    const f = await setup(false, 'anthropic.messages');
+    let calls = 0;
+    const client = f.client(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (++calls === 1) return new Response('', { status: 429 });
+      expect(new Headers(init?.headers).get('x-api-key')).toBe('secondary-fixture');
+      expect(body.model).toBe('secondary-model');
+      expect(body.tools[0]).toMatchObject({ name: 'weather', input_schema: { type: 'object' } });
+      return Response.json({
+        id: 'msg-fixture',
+        type: 'message',
+        role: 'assistant',
+        model: 'secondary-model',
+        stop_reason: 'tool_use',
+        content: [
+          { type: 'tool_use', id: 'tool-fixture', name: 'weather', input: { city: 'Shanghai' } }
+        ],
+        usage: { input_tokens: 3, output_tokens: 2 }
+      });
+    });
+    const result = await client.generate({
+      ...f.request,
+      tools: [
+        {
+          id: 'weather',
+          description: 'Weather',
+          inputSchema: { type: 'object', properties: { city: { type: 'string' } } }
+        }
+      ]
+    });
+    expect(result.toolCalls).toMatchObject([
+      { id: 'tool-fixture', name: 'weather', arguments: '{"city":"Shanghai"}' }
+    ]);
+    expect((await f.usage.list(f.actor.tenantId)).at(-1)).toMatchObject({
+      protocol: 'anthropic.messages',
+      providerId: f.secondary.id,
+      usage: { totalTokens: 5 }
+    });
+  });
+
+  it('reserves a capped Gemini fallback with function declarations', async () => {
+    const f = await setup(false, 'gemini.generate_content');
+    let calls = 0;
+    await f.service.updateProvider(f.actor, f.secondary.id, { tpmLimit: 10000 });
+    const result = await f
+      .client(async (_url, init) => {
+        if (++calls === 1) return new Response('', { status: 429 });
+        expect(JSON.parse(String(init?.body)).tools[0].functionDeclarations[0].name).toBe(
+          'weather'
+        );
+        return Response.json({
+          candidates: [
+            { content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP' }
+          ],
+          usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5 }
+        });
+      })
+      .generate({ ...f.request, tools: [{ id: 'weather', inputSchema: { type: 'object' } }] });
+    expect(result.content).toBe('ok');
+    expect((await f.usage.list(f.actor.tenantId)).at(-1)).toMatchObject({
+      status: 'succeeded',
+      protocol: 'gemini.generate_content',
+      usage: { totalTokens: 5 }
+    });
+  });
+
+  it('settles a translated Claude stream after its structured parser completes', async () => {
+    const f = await setup(false, 'anthropic.messages');
+    const frame = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
+    let calls = 0;
+    const result = await f
+      .client(async () => {
+        if (++calls === 1) return new Response('', { status: 429 });
+        return new Response(
+          [
+            {
+              type: 'message_start',
+              message: {
+                id: 'message-fixture',
+                role: 'assistant',
+                content: [],
+                usage: { input_tokens: 3, output_tokens: 0 }
+              }
+            },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+            { type: 'content_block_stop', index: 0 },
+            {
+              type: 'message_delta',
+              delta: { stop_reason: 'end_turn' },
+              usage: { output_tokens: 2 }
+            },
+            { type: 'message_stop' }
+          ]
+            .map(frame)
+            .join(''),
+          { headers: { 'content-type': 'text/event-stream' } }
+        );
+      })
+      .generate({ ...f.request, stream: true });
+    expect(result.content).toBe('ok');
+    expect((await f.usage.list(f.actor.tenantId)).at(-1)).toMatchObject({
+      status: 'succeeded',
+      usage: { totalTokens: 5 }
+    });
+  });
+
+  it('settles a valid stream once and does not retry an incomplete stream', async () => {
+    const f = await setup();
+    const frame = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
+    const valid =
+      frame({
+        choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 }
+      }) + 'data: [DONE]\n\n';
+    await f
+      .client(async () => new Response(valid, { headers: { 'content-type': 'text/event-stream' } }))
+      .generate({ ...f.request, stream: true });
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { status: 'succeeded', usage: { totalTokens: 5 } }
+    ]);
+    let calls = 0;
+    await expect(
+      f
+        .client(async () => {
+          calls++;
+          return new Response(frame({ choices: [{ delta: { content: 'partial' } }] }), {
+            headers: { 'content-type': 'text/event-stream' }
+          });
+        })
+        .generate({ ...f.request, stream: true })
+    ).rejects.toBeDefined();
+    expect(calls).toBe(1);
+    expect((await f.usage.list(f.actor.tenantId)).at(-1)?.status).toBe('failed');
+  });
+
+  it('preserves confirmed truncation usage for the Agent continuation owner', async () => {
+    const f = await setup();
+    const result = await f
+      .client(async () =>
+        Response.json({
+          choices: [
+            { message: { role: 'assistant', content: 'partial' }, finish_reason: 'length' }
+          ],
+          usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 }
+        })
+      )
+      .generate({ ...f.request, acceptTruncatedOutput: true });
+    expect(result.termination).toBe('max-tokens');
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { status: 'truncated', errorCode: 'provider_truncated', usage: { totalTokens: 5 } }
+    ]);
+  });
+
+  it('counts a continuation separately while grouping its gateway fallbacks', async () => {
+    const f = await setup();
+    let calls = 0;
+    const client = f.client(async () =>
+      ++calls % 2 ? new Response('', { status: 429 }) : response()
+    );
+    await client.generate(f.request);
+    await client.generate({ ...f.request, recoveryAttempt: 1 });
+    const rows = await f.usage.list(f.actor.tenantId);
+    expect(rows).toHaveLength(4);
+    expect(new Set(rows.map((row) => row.logicalRequestId))).toEqual(
+      new Set([
+        `attempt:${f.request.invocation.attemptId}`,
+        `attempt:${f.request.invocation.attemptId}:recovery:1`
+      ])
+    );
+    expect((await f.usage.totals(f.actor.tenantId)).requests).toBe(2);
+    expect(rows.reduce((sum, row) => sum + row.usage.totalTokens, 0)).toBe(10);
+  });
+
+  it('blocks DLP output without previews and settles the actual attempt once', async () => {
+    const f = await setup();
+    vi.spyOn(f.store, 'getSecurityPolicy').mockResolvedValue(
+      gatewaySecurityPolicySchema.parse({
+        dlpEnabled: true,
+        dlpRules: [{ name: 'fixture', kind: 'contains', pattern: 'SECRET' }]
+      })
+    );
+    const onDelta = vi.fn();
+    const writeOutput = vi.fn<
+      NonNullable<Parameters<typeof createGovernedDispatchModelClient>[0]['writeOutput']>
+    >(async (_principal, value) => value);
+    await expect(
+      f
+        .client(
+          async () =>
+            Response.json({
+              choices: [
+                { message: { role: 'assistant', content: 'SECRET' }, finish_reason: 'stop' }
+              ],
+              usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 }
+            }),
+          { writeOutput }
+        )
+        .generate({ ...f.request, onDelta })
+    ).rejects.toMatchObject({ code: 'model_dlp_output_denied', usage: { totalTokens: 5 } });
+    expect(onDelta).not.toHaveBeenCalled();
+    expect(writeOutput).not.toHaveBeenCalled();
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { status: 'failed', errorCode: 'model_dlp_output_denied', usage: { totalTokens: 5 } }
+    ]);
+    expect(f.traces.filter((record) => record.status !== 'started')).toHaveLength(1);
+  });
+
+  it('keeps actual usage when decoded output or attachment storage fails', async () => {
+    const f = await setup();
+    await expect(
+      f
+        .client(async () => response(), {
+          writeOutput: async () => {
+            throw new Error('fixture-storage-failed');
+          }
+        })
+        .generate(f.request)
+    ).rejects.toMatchObject({ code: 'provider_invalid_response' });
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { status: 'failed', errorCode: 'provider_invalid_response', usage: { totalTokens: 5 } }
+    ]);
+  });
+
+  it('rechecks permissions before fallback and sends no request after revocation', async () => {
+    const f = await setup();
+    let calls = 0;
+    await expect(
+      f
+        .client(async () => {
+          calls++;
+          await f.store.updateModel(f.actor.tenantId, f.model.id, { status: 'disabled' });
+          return new Response('', { status: 429 });
+        })
+        .generate(f.request)
+    ).rejects.toMatchObject({ code: 'model_not_authorized' });
+    expect(calls).toBe(1);
+    expect(
+      (await f.usage.list(f.actor.tenantId)).filter((row) => row.status === 'succeeded')
+    ).toHaveLength(0);
+  });
+
+  it('reserves the goal budget for every attempt and refuses an unfunded fallback', async () => {
+    const f = await setup();
+    let calls = 0;
+    await expect(
+      f
+        .client(
+          async () => {
+            calls++;
+            return new Response('', { status: 429 });
+          },
+          {
+            goalBudget: async () => ({
+              tenantId: f.actor.tenantId,
+              goalId: 'goal-fixture',
+              maxTokens: 5000
+            })
+          }
+        )
+        .generate(f.request)
+    ).rejects.toMatchObject({ code: 'goal_token_budget_exhausted' });
+    expect(calls).toBe(1);
+    const usage = await f.deps.quotaGuard.reservations!.usage!(
+      f.actor.tenantId,
+      'goal:goal-fixture:tokens'
+    );
+    expect(usage).toMatchObject({ charged: 0, reserved: 4224 });
+  });
+
+  it('does not send a provider file reference to a fallback provider', async () => {
+    const f = await setup();
+    let calls = 0;
+    await expect(
+      f
+        .client(async () => {
+          calls++;
+          return new Response('', { status: 429 });
+        })
+        .generate({
+          ...f.request,
+          transcript: [
+            {
+              role: 'user',
+              content: '',
+              contentParts: [
+                {
+                  type: 'file',
+                  source: {
+                    kind: 'provider-file',
+                    id: 'file-fixture',
+                    protocol: 'openai.chat',
+                    providerId: f.primary.id,
+                    mediaType: 'application/pdf'
+                  }
+                }
+              ]
+            }
+          ]
+        })
+    ).rejects.toMatchObject({ code: 'provider_http_error', status: 429 });
+    expect(calls).toBe(1);
+  });
+
+  it('uses the same router for Agent authoring and debugging calls', async () => {
+    const f = await setup();
+    let calls = 0;
+    const call = createGovernedAdHocModelCall({
+      ...f.deps,
+      fetchImpl: async () => (++calls === 1 ? new Response('', { status: 503 }) : response())
+    });
+    expect(
+      (
+        await call({
+          ...f.actor,
+          modelIdentifier: f.model.id,
+          generate: { transcript: f.request.transcript, tools: [], stream: false }
+        })
+      ).content
+    ).toBe('ok');
+    expect(calls).toBe(2);
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { status: 'failed' },
+      { status: 'succeeded' }
+    ]);
+  });
+});

@@ -1,4 +1,5 @@
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
+import { AsyncResource } from 'node:async_hooks';
 import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
@@ -59,6 +60,7 @@ const stale = () =>
 
 /** Owns account/project-scoped archive records. Ordinary execution never downloads. */
 export class LocalProjectEnvironments {
+  private readonly manualJobs = new AsyncResource('keeco-project-environment-owner');
   private readonly lifetime = new AbortController();
   private readonly jobs = new Set<Promise<unknown>>();
   private readonly active = new Map<string, AbortController>();
@@ -215,18 +217,24 @@ export class LocalProjectEnvironments {
     body: { root?: string | undefined; expectedDigest: string; commandKey: string }
   ) {
     const input = projectEnvironmentStartSchema.parse(body);
+    actor = { ...actor };
     return new Promise<ProjectEnvironmentRecord>((resolve, reject) => {
-      const job = this.executePrepare({
-        actor,
-        projectId,
-        expectedDigest: input.expectedDigest,
-        commandKey: input.commandKey,
-        ...(input.root ? { root: input.root } : {}),
-        validate: async () => {
-          await this.files.validateAccess(actor, projectId);
-        },
-        onStarted: (record) => resolve({ ...record })
-      });
+      // A manual job outlives its HTTP response. Its owner supplies a fresh
+      // async scope; executePrepare rechecks project permissions before starting
+      // and throughout the job. Native Run calls retain their original scope.
+      const job = this.manualJobs.runInAsyncScope(() =>
+        this.executePrepare({
+          actor,
+          projectId,
+          expectedDigest: input.expectedDigest,
+          commandKey: input.commandKey,
+          ...(input.root ? { root: input.root } : {}),
+          validate: async () => {
+            await this.files.validateAccess(actor, projectId);
+          },
+          onStarted: (record) => resolve({ ...record })
+        })
+      );
       this.jobs.add(job);
       void job.then((record) => resolve(record), reject).finally(() => this.jobs.delete(job));
     });
@@ -574,6 +582,10 @@ export class LocalProjectEnvironments {
   async dispose() {
     this.lifetime.abort();
     await Promise.allSettled([...this.jobs]);
-    await this.runtime.close();
+    try {
+      await this.runtime.close();
+    } finally {
+      this.manualJobs.emitDestroy();
+    }
   }
 }

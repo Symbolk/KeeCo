@@ -86,13 +86,11 @@
   overflow: hidden;
 }
 
-.agent-studio-pane-config {
-  border-right: 1px solid var(--ant-color-border-secondary) !important;
-}
-
-/* Page mode swaps panes by visibility, never side by side: no divider is drawn. */
-.agent-studio-workspace-page .agent-studio-pane-config {
-  border-right: none !important;
+/* Only a side-by-side debug preview needs a divider. */
+@media (min-width: 1200px) {
+  .agent-studio-workspace-split:not(.agent-studio-workspace-page) > .agent-studio-pane-config {
+    border-right: 1px solid var(--ant-color-border-secondary);
+  }
 }
 
 .agent-workbench-topbar {
@@ -3164,13 +3162,6 @@
   color: var(--ant-color-primary);
 }
 
-.agent-workbench-source-copy {
-  display: flex !important;
-  min-height: 108px;
-  flex-direction: column;
-  gap: 4px !important;
-}
-
 .agent-workbench-source-support {
   display: flex;
   align-items: center;
@@ -3389,10 +3380,6 @@
 
   .agent-studio-pane-preview {
     display: none;
-  }
-
-  .agent-studio-pane-config {
-    border-right: none !important;
   }
 }
 
@@ -3752,12 +3739,11 @@
   overscroll-behavior: contain;
 }
 
-.agent-appearance-editor .ant-form-item,
-.agent-appearance-question .ant-form-item {
+.agent-appearance-editor .agent-appearance-field {
   margin-bottom: 0;
 }
 
-.agent-appearance-editor .ant-form-item-label > label,
+.agent-appearance-editor .agent-appearance-field label,
 .agent-appearance-inline-label,
 .agent-appearance-question-label {
   color: var(--keeco-color-text-secondary);

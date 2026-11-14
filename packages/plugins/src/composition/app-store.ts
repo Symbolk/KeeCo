@@ -1,35 +1,12 @@
+import { archivedApplicationPackages, type ArchivedApplicationPackages } from '@keeco/app-store';
 import type { BoundSkill, ExecutionPrincipal } from '@keeco/agent-runtime';
-import { builtInApplicationPackages } from './application-packages.js';
-import {
-  ApplicationService,
-  SqliteAppCatalog,
-  PgAppCatalog,
-  SqliteApplicationPackages,
-  PgApplicationPackages,
-  SqliteAppInstallations,
-  PgAppInstallations
-} from '@keeco/app-store';
 import { AppStoreAgentHost, type NativeAgentHost } from './app-store-agent-host.js';
 import type { ModelAppStoreSource } from './app-store-model.js';
 import type { AppStoreOwner } from '@keeco/contracts';
-import {
-  AppStoreAgendaHost,
-  AppStoreBuiltinHost,
-  todosHostDefinition,
-  notificationsHostDefinition,
-  meetingHostDefinition,
-  sessionsHostDefinition,
-  projectsHostDefinition,
-  directoryHostDefinition,
-  whiteboardHostDefinition,
-  type AgendaNativeHost
-} from './app-store-agenda-host.js';
 import type { SkillAppStoreSource } from './app-store-skill.js';
 import { AppStoreSkillHost, type NativeSkillHost } from './app-store-skill-host.js';
-import { AppStoreHttpHost, type HttpAppNativeHost } from './app-store-http-host.js';
 import { AppStoreFeishuHost, type FeishuAppNativeHost } from './app-store-feishu-host.js';
 import { AppStoreOsHost, type OsAppNativeHost } from './app-store-os-host.js';
-import { HTTP_APP_SOURCE_KEY } from './app-store-http-definition.js';
 import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { AgentAppStoreSource } from './app-store-agent.js';
@@ -54,8 +31,8 @@ import {
 } from '@keeco/app-store';
 import type { PluginRegistration } from './mount.js';
 
-export interface AppStoreServices {
-  readonly applications: ApplicationService;
+export interface PluginResourceServices {
+  readonly packageArchive: ArchivedApplicationPackages;
   readonly catalog: AppStoreCatalog;
   readonly installations: AppStoreInstallations;
   readonly management: AppStoreManagementService;
@@ -64,25 +41,7 @@ export interface AppStoreServices {
   readonly feishuHost: AppStoreFeishuHost | undefined;
   attachFeishuHost(host: FeishuAppNativeHost): AppStoreFeishuHost;
   attachOsHost(host: OsAppNativeHost): AppStoreOsHost;
-  readonly httpHost: AppStoreHttpHost | undefined;
-  attachHttpHost(host: HttpAppNativeHost): AppStoreHttpHost;
   readonly nativeSource: NativeAppStoreSource;
-  readonly agendaHost: AppStoreAgendaHost | undefined;
-  attachAgendaHost(host: AgendaNativeHost): AppStoreAgendaHost;
-  readonly todosHost: AppStoreBuiltinHost | undefined;
-  attachTodosHost(host: AgendaNativeHost): AppStoreBuiltinHost;
-  readonly notificationsHost: AppStoreBuiltinHost | undefined;
-  attachNotificationsHost(host: AgendaNativeHost): AppStoreBuiltinHost;
-  readonly whiteboardHost: AppStoreBuiltinHost | undefined;
-  attachWhiteboardHost(host: AgendaNativeHost): AppStoreBuiltinHost;
-  readonly meetingHost: AppStoreBuiltinHost | undefined;
-  attachMeetingHost(host: AgendaNativeHost): AppStoreBuiltinHost;
-  readonly sessionsHost: AppStoreBuiltinHost | undefined;
-  attachSessionsHost(host: AgendaNativeHost): AppStoreBuiltinHost;
-  readonly projectsHost: AppStoreBuiltinHost | undefined;
-  attachProjectsHost(host: AgendaNativeHost): AppStoreBuiltinHost;
-  readonly directoryHost: AppStoreBuiltinHost | undefined;
-  attachDirectoryHost(host: AgendaNativeHost): AppStoreBuiltinHost;
   readonly externalStore: ExternalPublicationStore;
   readonly externalPublication: ExternalPublicationService | undefined;
   attachExternalPublication(
@@ -109,12 +68,12 @@ export interface AppStoreServices {
 }
 declare module '@keeco/cordis' {
   interface Context {
-    appStore: AppStoreServices;
+    pluginResources: PluginResourceServices;
   }
 }
 
 /** Borrow the root's database. Cordis owns the service scope, never the shared DB. */
-export function appStoreRegistration(
+export function pluginResourceRegistration(
   options: { pool: Pool; adapters?: AppStoreManagementAdapters } | { sqlite: true }
 ): PluginRegistration {
   return {
@@ -122,24 +81,8 @@ export function appStoreRegistration(
     plugin: {
       name: 'keeco-app-store',
       ...('sqlite' in options ? { inject: ['sqliteDatabase'] } : {}),
-      provide: ['appStore'],
+      provide: ['pluginResources'],
       async apply(ctx) {
-        const applicationCatalog =
-          'sqlite' in options
-            ? await SqliteAppCatalog.open(ctx.sqliteDatabase)
-            : new PgAppCatalog(options.pool);
-        const applicationInstallations =
-          'sqlite' in options
-            ? await SqliteAppInstallations.open(ctx.sqliteDatabase, applicationCatalog)
-            : new PgAppInstallations(options.pool, applicationCatalog);
-        const applications = new ApplicationService(
-          applicationCatalog,
-          builtInApplicationPackages(),
-          applicationInstallations,
-          'sqlite' in options
-            ? await SqliteApplicationPackages.open(ctx.sqliteDatabase)
-            : new PgApplicationPackages(options.pool)
-        );
         const catalog =
           'sqlite' in options
             ? await SqliteAppStoreCatalog.open(ctx.sqliteDatabase)
@@ -158,47 +101,17 @@ export function appStoreRegistration(
         let agentHost: AppStoreAgentHost | undefined;
         let feishuHost: AppStoreFeishuHost | undefined;
         const osHosts = new Map<OsAppNativeHost['key'], AppStoreOsHost>();
-        let httpHost: AppStoreHttpHost | undefined;
         let disposed = false;
         let insights: AppStoreManagementAdapters['insights'] =
           'sqlite' in options ? undefined : options.adapters?.insights;
         let secrets: AppStoreManagementAdapters['secrets'] =
           'sqlite' in options ? undefined : options.adapters?.secrets;
-        let agendaHost: AppStoreAgendaHost | undefined;
-        let todosHost: AppStoreBuiltinHost | undefined;
-        let whiteboardHost: AppStoreBuiltinHost | undefined;
-        let meetingHost: AppStoreBuiltinHost | undefined;
-        let sessionsHost: AppStoreBuiltinHost | undefined;
-        let projectsHost: AppStoreBuiltinHost | undefined;
-        let directoryHost: AppStoreBuiltinHost | undefined;
-        let notificationsHost: AppStoreBuiltinHost | undefined;
-        const hosts = () =>
-          [
-            agendaHost,
-            todosHost,
-            notificationsHost,
-            meetingHost,
-            sessionsHost,
-            projectsHost,
-            directoryHost,
-            whiteboardHost
-          ].filter((host): host is AppStoreBuiltinHost => !!host);
         ctx.effect(() => async () => {
           disposed = true;
-          await applications.dispose();
-          await agendaHost?.dispose();
-          await todosHost?.dispose();
-          await notificationsHost?.dispose();
-          await meetingHost?.dispose();
-          await sessionsHost?.dispose();
-          await projectsHost?.dispose();
-          await directoryHost?.dispose();
           await agentHost?.dispose();
           await skillHost?.dispose();
           await feishuHost?.dispose();
           for (const host of osHosts.values()) await host.dispose();
-          await httpHost?.dispose();
-          await whiteboardHost?.dispose();
           skillSource?.dispose();
           modelSource?.dispose();
           await externalPublication?.dispose();
@@ -247,21 +160,6 @@ export function appStoreRegistration(
           if (disposed) throw new AppStoreError('app_store_host_unavailable');
           const installation = await installations.get(owner, installationId);
           if (!installation) throw new AppStoreError('app_store_not_found');
-          for (const consumer of hosts()) {
-            if (consumer.host.owner.kind !== owner.kind || consumer.host.owner.id !== owner.id)
-              continue;
-            const mapped = await catalog.findSource(
-              owner,
-              'keeco.native-descriptions',
-              consumer.definition.key,
-              consumer.definition.revision
-            );
-            if (mapped?.item.id !== installation.itemId) continue;
-            const admitted = await consumer.admitted();
-            if (admitted?.installation.id === installationId)
-              return { path: consumer.definition.path };
-            throw new AppStoreError('app_store_operation_stale');
-          }
           if (!('sqlite' in options) && options.adapters?.host?.open)
             return options.adapters.host.open(owner, installationId);
           throw new AppStoreError('app_store_host_unavailable');
@@ -297,7 +195,7 @@ export function appStoreRegistration(
           },
           host: {
             resolve: async (owner, host) =>
-              [...hosts(), ...osHosts.values(), skillHost, agentHost, httpHost, feishuHost]
+              [...osHosts.values(), skillHost, agentHost, feishuHost]
                 .filter((consumer) => !!consumer)
                 .find(
                   (consumer) =>
@@ -372,14 +270,6 @@ export function appStoreRegistration(
                 return;
               }
               if (
-                mapped?.sourceIdentity === 'keeco.native-descriptions' &&
-                mapped.sourceKey === HTTP_APP_SOURCE_KEY &&
-                httpHost
-              ) {
-                await httpHost.requireSupported(owner, input, target);
-                return;
-              }
-              if (
                 (mapped?.sourceIdentity === NATIVE_SKILL_PRODUCER ||
                   mapped?.sourceIdentity === 'external-upload-v1') &&
                 skillHost
@@ -395,7 +285,6 @@ export function appStoreRegistration(
                 await feishuHost.requireSupported(owner, input, target);
                 return;
               }
-              const consumer = hosts().find((host) => host.definition.key === mapped?.sourceKey);
               if (mapped?.sourceIdentity === 'keeco.os-descriptions') {
                 const osHost = [...osHosts.values()].find(
                   (host) => host.host.key === mapped.sourceKey
@@ -404,12 +293,9 @@ export function appStoreRegistration(
                 await osHost.requireSupported(owner, input, target);
                 return;
               }
-              if (!consumer) {
-                if (!('sqlite' in options) && options.adapters?.host?.requireSupported)
-                  return options.adapters.host.requireSupported(owner, input, target);
-                throw new AppStoreError('app_store_host_unavailable');
-              }
-              await consumer.requireSupported(owner, input, target);
+              if (!('sqlite' in options) && options.adapters?.host?.requireSupported)
+                return options.adapters.host.requireSupported(owner, input, target);
+              throw new AppStoreError('app_store_host_unavailable');
             }
           },
           source: {
@@ -452,8 +338,10 @@ export function appStoreRegistration(
           }
         });
         // Publication sources share the existing catalog; runtime preparation remains a separate gate.
-        const services: AppStoreServices = {
-          applications,
+        const services: PluginResourceServices = {
+          packageArchive: await archivedApplicationPackages(
+            'sqlite' in options ? ctx.sqliteDatabase : options.pool
+          ),
           catalog,
           installations,
           management,
@@ -481,15 +369,6 @@ export function appStoreRegistration(
             feishuHost.start();
             return feishuHost;
           },
-          get httpHost() {
-            return httpHost;
-          },
-          attachHttpHost(host) {
-            if (disposed || httpHost) throw new AppStoreError('app_store_unavailable');
-            httpHost = new AppStoreHttpHost(catalog, installations, host);
-            httpHost.start();
-            return httpHost;
-          },
           nativeSource,
           get skillHost() {
             return skillHost;
@@ -500,120 +379,6 @@ export function appStoreRegistration(
             skillHost = new AppStoreSkillHost(catalog, installations, skillSource, host);
             skillHost.start();
             return skillHost;
-          },
-          get agendaHost() {
-            return agendaHost;
-          },
-          attachAgendaHost(host) {
-            if (disposed || agendaHost) throw new AppStoreError('app_store_unavailable');
-            agendaHost = new AppStoreAgendaHost(catalog, installations, nativeSource, host);
-            agendaHost.start();
-            return agendaHost;
-          },
-          get todosHost() {
-            return todosHost;
-          },
-          attachTodosHost(host) {
-            if (disposed || todosHost) throw new AppStoreError('app_store_unavailable');
-            todosHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              todosHostDefinition
-            );
-            todosHost.start();
-            return todosHost;
-          },
-          get notificationsHost() {
-            return notificationsHost;
-          },
-          attachNotificationsHost(host) {
-            if (disposed || notificationsHost) throw new AppStoreError('app_store_unavailable');
-            notificationsHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              notificationsHostDefinition
-            );
-            notificationsHost.start();
-            return notificationsHost;
-          },
-          get whiteboardHost() {
-            return whiteboardHost;
-          },
-          attachWhiteboardHost(host) {
-            if (disposed || whiteboardHost) throw new AppStoreError('app_store_unavailable');
-            whiteboardHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              whiteboardHostDefinition
-            );
-            whiteboardHost.start();
-            return whiteboardHost;
-          },
-          get meetingHost() {
-            return meetingHost;
-          },
-          attachMeetingHost(host) {
-            if (disposed || meetingHost) throw new AppStoreError('app_store_unavailable');
-            meetingHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              meetingHostDefinition
-            );
-            meetingHost.start();
-            return meetingHost;
-          },
-          get sessionsHost() {
-            return sessionsHost;
-          },
-          attachSessionsHost(host) {
-            if (disposed || sessionsHost) throw new AppStoreError('app_store_unavailable');
-            sessionsHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              sessionsHostDefinition
-            );
-            sessionsHost.start();
-            return sessionsHost;
-          },
-          get projectsHost() {
-            return projectsHost;
-          },
-          attachProjectsHost(host) {
-            if (disposed || projectsHost) throw new AppStoreError('app_store_unavailable');
-            projectsHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              projectsHostDefinition
-            );
-            projectsHost.start();
-            return projectsHost;
-          },
-          get directoryHost() {
-            return directoryHost;
-          },
-          attachDirectoryHost(host) {
-            if (disposed || directoryHost) throw new AppStoreError('app_store_unavailable');
-            directoryHost = new AppStoreBuiltinHost(
-              catalog,
-              installations,
-              nativeSource,
-              host,
-              directoryHostDefinition
-            );
-            directoryHost.start();
-            return directoryHost;
           },
           externalStore,
           get externalPublication() {
@@ -687,7 +452,7 @@ export function appStoreRegistration(
             agentSource = source;
           }
         };
-        ctx.provide('appStore', services);
+        ctx.provide('pluginResources', services);
       }
     }
   };

@@ -5,7 +5,7 @@ import {
   type CatalogActor,
   type ModelDescriptorRevisionService
 } from '@keeco/model-gateway';
-import type { AppStoreServices, ModelAppStoreSource } from '@keeco/plugins/composition';
+import type { PluginResourceServices, ModelAppStoreSource } from '@keeco/plugins/composition';
 import type { ModelRootSourceAuthority } from './model-store-authority.js';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import { resolveAppStorePrincipal } from './app-store.js';
@@ -16,8 +16,8 @@ export function registerModelStorePublication(
     source: ModelAppStoreSource;
     descriptors: ModelDescriptorRevisionService;
     authority: ModelRootSourceAuthority;
-    services: AppStoreServices;
-    current: () => AppStoreServices | undefined;
+    services: PluginResourceServices;
+    current: () => PluginResourceServices | undefined;
     actor: (request: FastifyRequest) => CatalogActor | Promise<CatalogActor>;
   }
 ) {

@@ -1,9 +1,20 @@
+import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
+import { catalogOperations } from '@keeco/shared/modelConfiguration';
+import { selfMaasCatalogApi } from '@keeco/shared/api';
+import {
+  ModelSetupHeading,
+  ProviderDirectory,
+  ProviderKeyField,
+  changedConnectionOrigin
+} from '@keeco/components/advanced/ProviderConnectionFields';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Button,
-  Popover,
+  Radio,
   AutoComplete,
   Form,
   Input,
@@ -11,8 +22,10 @@ import {
   Select,
   PrimaryActionButton
 } from '@keeco/components/basic';
-import { SlidersHorizontal, ChevronDown, RefreshCw } from 'lucide-react';
+import { ChevronDown, RefreshCw } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
+import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import { selfMaasProvidersApi, type SelfMaasProviderView } from '@keeco/shared/api';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
@@ -32,19 +45,34 @@ export function ModelSetupWizard({
   canConfigure = true,
   onConnected,
   onBusyChange,
-  initialProvider
+  initialProvider,
+  fixedChoice,
+  chatSetup = false,
+  manage = false
 }: {
   onClose(): void;
   storageKey: string;
   embedded?: boolean;
   canConfigure?: boolean;
-  onConnected?: () => void;
+  onConnected?: (defaultSaved: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   initialProvider?: SelfMaasProviderView;
+  fixedChoice?: string;
+  chatSetup?: boolean;
+  manage?: boolean;
 }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [form] = Form.useForm<ModelSetupValues>();
-  const protocol = Form.useWatch('protocol', form);
   const [selectedProvider, setSelectedProvider] = useState<string | undefined>(initialProvider?.id);
+  const [providerChoice, setProviderChoice] = useState<string | undefined>(fixedChoice);
+  const [savedConnection, setSavedConnection] = useState(initialProvider);
+  const preset = setupProviders.find((item) => item.id === providerChoice);
+  const providerChosen = Boolean(selectedProvider || providerChoice);
+  const [operation, setOperation] = useState(
+    manage && !initialProvider && !chatSetup ? 'connection' : 'chat'
+  );
+  const catalogOnly = manage && operation !== 'chat';
   const [busy, setBusy] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [discoveredModels, setDiscoveredModels] = useState<DiscoveredProviderModel[]>([]);
@@ -66,7 +94,7 @@ export function ModelSetupWizard({
   const providers = useQuery({
     queryKey: ['modelSetup', storageKey, 'providers'],
     queryFn: selfMaasProvidersApi.list,
-    enabled: canConfigure,
+    enabled: canConfigure && !fixedChoice && !initialProvider,
     retry: false
   });
   useEffect(() => {
@@ -87,10 +115,9 @@ export function ModelSetupWizard({
     setDiscoveryFailed(false);
     setModelOptionsOpen(false);
     setError('');
-    form.setFieldValue('upstreamModelId', '');
   };
   const loadModels = async () => {
-    if (saving.current || !canConfigure) return;
+    if (saving.current || !canConfigure || !providerChosen) return;
     saving.current = true;
     try {
       try {
@@ -106,6 +133,8 @@ export function ModelSetupWizard({
       const values = form.getFieldsValue(true);
       const providerId = await saveModelSetupConnection(values, progress);
       if (!mounted.current) return;
+      setSavedConnection(progress.savedProvider);
+      form.setFieldValue('apiKey', '');
       const result = await selfMaasProvidersApi.discoverModels(providerId, values.protocol);
       if (!mounted.current) return;
       const models = [
@@ -137,25 +166,53 @@ export function ModelSetupWizard({
     }
   };
   const submit = async (values: ModelSetupValues) => {
-    if (saving.current || !canConfigure) return;
+    if (saving.current || !canConfigure || !providerChosen) return;
     saving.current = true;
+    const beforeSave = progress.savedProvider;
     setBusy(true);
     setError('');
     try {
-      await saveModelSetup(values, progress, setStage, () => mounted.current);
+      if (catalogOnly) {
+        setStage('保存连接…');
+        const providerId = await saveModelSetupConnection(values, progress);
+        const selected = catalogOperations.find((item) => item.protocol === operation);
+        if (selected) {
+          const name = values.upstreamModelId.trim();
+          await selfMaasCatalogApi.create({
+            providerId,
+            modelId: progress.providerKey,
+            upstreamModelId: name,
+            name,
+            protocol: selected.protocol,
+            modelTypes: [selected.type]
+          });
+        }
+      } else
+        await saveModelSetup(
+          values,
+          progress,
+          setStage,
+          () => mounted.current,
+          preset,
+          discoveredModels
+        );
       if (!mounted.current) return;
       form.setFieldValue('apiKey', '');
       setComplete(true);
       onBusyChange?.(false);
-      onConnected?.();
+      onConnected?.(!catalogOnly);
       void qc.invalidateQueries({ queryKey: ['self'] });
       void qc.invalidateQueries({ queryKey: ['account'] });
     } catch (cause) {
+      if (mounted.current && progress.savedProvider && progress.savedProvider !== beforeSave) {
+        setSavedConnection(progress.savedProvider);
+        form.setFieldValue('apiKey', '');
+      }
       if (mounted.current)
         setError(
           cause instanceof SetupConnectionError
             ? cause.message
-            : '配置未完成，请检查连接信息后重试。已保存的连接会在重试时复用。'
+            : interfaceCopy('配置未完成，请检查连接信息后重试。已保存的连接会在重试时复用。')
         );
     } finally {
       saving.current = false;
@@ -164,7 +221,15 @@ export function ModelSetupWizard({
   };
   const content = complete ? (
     <div className="model-setup-done">
-      <p role="status">{interfaceCopy('模型已验证，并设为你的默认模型。')}</p>
+      <p role="status">
+        {interfaceCopy(
+          catalogOnly
+            ? operation === 'connection'
+              ? '连接已保存'
+              : '模型已添加'
+            : '模型已验证，并设为你的默认模型。'
+        )}
+      </p>
       <Button type="text" onClick={onClose}>
         {interfaceCopy('开始使用')}
       </Button>
@@ -177,215 +242,288 @@ export function ModelSetupWizard({
       onFinish={submit}
       disabled={working || !canConfigure}
       onValuesChange={(changed) => {
-        if ('baseUrl' in changed || 'apiKey' in changed) clearDiscovery();
+        if ('baseUrl' in changed || 'apiKey' in changed) {
+          if (
+            'baseUrl' in changed &&
+            changedConnectionOrigin(savedConnection?.baseUrl, changed.baseUrl)
+          )
+            form.setFieldValue('apiKey', '');
+          clearDiscovery();
+          if ('baseUrl' in changed) form.setFieldValue('upstreamModelId', '');
+        } else if ('protocol' in changed) clearDiscovery();
         else if ('upstreamModelId' in changed) setError('');
       }}
       initialValues={{
-        name: initialProvider?.name ?? '',
-        baseUrl: initialProvider?.baseUrl ?? '',
+        name: initialProvider?.name ?? preset?.label ?? '',
+        baseUrl: initialProvider?.baseUrl ?? preset?.baseUrl ?? '',
         apiKey: '',
-        protocol: 'openai.chat',
+        protocol:
+          preset?.protocol ??
+          matchSetupProvider(initialProvider?.baseUrl)?.protocol ??
+          'openai.chat',
         upstreamModelId: ''
       }}
-      className="model-setup-form"
+      className={fixedChoice ? 'model-setup-form model-settings-provider-form' : 'model-setup-form'}
     >
-      {!initialProvider && !!providers.data?.data.filter((p) => p.status === 'active').length && (
-        <Form.Item label={interfaceCopy('连接方式')}>
-          <Select
-            value={selectedProvider ?? 'new'}
-            aria-label={interfaceCopy('连接方式')}
-            disabled={working || !canConfigure || Boolean(progress.providerId)}
-            options={[
-              { value: 'new', label: interfaceCopy('添加新连接') },
-              ...providers
-                .data!.data.filter((p) => p.status === 'active')
-                .map((p) => ({ value: p.id, label: p.name }))
-            ]}
-            onChange={(id) => {
-              const provider = providers.data?.data.find((p) => p.id === id);
-              setSelectedProvider(provider?.id);
-              progress.providerId = provider?.id;
-              clearDiscovery();
-              form.setFieldsValue({
-                name: provider?.name ?? '',
-                baseUrl: provider?.baseUrl ?? '',
-                apiKey: ''
-              });
-            }}
-          />
-        </Form.Item>
-      )}
-      <div className="model-setup-url-field">
-        <Popover
-          trigger="click"
-          placement="bottomRight"
-          content={
+      {!fixedChoice &&
+        !initialProvider &&
+        !!providers.data?.data.filter((p) => p.status === 'active').length && (
+          <Form.Item label={interfaceCopy('连接方式')}>
             <Select
-              aria-label={interfaceCopy('接口格式')}
-              value={protocol}
-              disabled={working || !canConfigure}
-              onChange={(value) => {
-                form.setFieldValue('protocol', value);
-                clearDiscovery();
-              }}
+              value={selectedProvider ?? 'new'}
+              aria-label={interfaceCopy('连接方式')}
+              disabled={working || !canConfigure || Boolean(progress.providerId)}
               options={[
-                { value: 'openai.chat', label: 'OpenAI 兼容' },
-                { value: 'anthropic.messages', label: 'Anthropic Messages' }
+                { value: 'new', label: interfaceCopy('添加新连接') },
+                ...providers
+                  .data!.data.filter((p) => p.status === 'active')
+                  .map((p) => ({ value: p.id, label: p.name }))
+              ]}
+              onChange={(id) => {
+                const provider = providers.data?.data.find((p) => p.id === id);
+                setProviderChoice(undefined);
+                setSelectedProvider(provider?.id);
+                setSavedConnection(provider);
+                progress.savedProvider = provider;
+                progress.providerId = provider?.id;
+                clearDiscovery();
+                form.setFieldsValue({
+                  name: provider?.name ?? '',
+                  baseUrl: provider?.baseUrl ?? '',
+                  protocol: matchSetupProvider(provider?.baseUrl)?.protocol ?? 'openai.chat',
+                  apiKey: '',
+                  upstreamModelId: ''
+                });
+              }}
+            />
+          </Form.Item>
+        )}
+      {!selectedProvider && !fixedChoice && (
+        <ProviderDirectory
+          disabled={working || !canConfigure}
+          onOpenSettings={
+            manage
+              ? undefined
+              : (destination) => {
+                  // The workspace can keep the source page mounted while settings is active.
+                  if (pathname !== '/welcome') onClose();
+                  navigate(`/settings/models?tab=services&connect=${destination}`, {
+                    state: { fromModelSetup: true }
+                  });
+                }
+          }
+          value={providerChoice}
+          onChange={(id) => {
+            const next = setupProviders.find((item) => item.id === id);
+            setProviderChoice(id);
+            setOperation(manage ? 'connection' : 'chat');
+            setSavedConnection(undefined);
+            progress.savedProvider = undefined;
+            // Each destination owns its credential and its retry identifiers.
+            progress.providerId = undefined;
+            progress.modelId = undefined;
+            progress.providerKey = `setup-${createClientCorrelationToken().slice('client:'.length)}`;
+            clearDiscovery();
+            form.setFieldsValue({
+              name: next?.label ?? '',
+              baseUrl: next?.baseUrl ?? '',
+              protocol: next?.protocol ?? 'openai.chat',
+              apiKey: '',
+              upstreamModelId: ''
+            });
+          }}
+        />
+      )}
+      {providerChosen && (
+        <>
+          {manage && (
+            <Form.Item className="model-setup-purpose" label={interfaceCopy('配置用途')}>
+              <Select
+                showSearch={{ optionFilterProp: 'label' }}
+                aria-label={interfaceCopy('配置用途')}
+                value={operation}
+                onChange={(next) => {
+                  setOperation(next);
+                  progress.modelId = undefined;
+                  form.setFieldValue('upstreamModelId', '');
+                  clearDiscovery();
+                }}
+                options={[
+                  ...(!initialProvider
+                    ? [{ value: 'connection', label: interfaceCopy('仅保存供应商连接') }]
+                    : []),
+                  { value: 'chat', label: interfaceCopy('会话默认模型') },
+                  ...catalogOperations
+                    .filter(
+                      (item) =>
+                        !hasMobileNativeCarrier() || item.protocol === 'dashscope.asr.realtime'
+                    )
+                    .map((item) => ({
+                      value: item.protocol,
+                      label: interfaceCopy(item.label)
+                    }))
+                ]}
+              />
+            </Form.Item>
+          )}
+          {manage && !selectedProvider && (
+            <Form.Item className="model-setup-name" name="name" label={interfaceCopy('连接名称')}>
+              <Input maxLength={128} />
+            </Form.Item>
+          )}
+          <Form.Item
+            name="baseUrl"
+            hidden={Boolean(preset)}
+            label={interfaceCopy('API 地址')}
+            rules={[
+              { required: true, message: '请填写 API 地址' },
+              {
+                validator: (_, value: string) => {
+                  if (!value?.trim()) return Promise.resolve();
+                  if (/^https?:\/\//i.test(value.trim()) && isProviderEndpoint(value))
+                    return Promise.resolve();
+                  return Promise.reject(new Error('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'));
+                }
+              }
+            ]}
+          >
+            <Input
+              size="large"
+              aria-label={interfaceCopy('API 地址')}
+              type="url"
+              autoComplete="url"
+              placeholder="https://api.example.com/v1"
+            />
+          </Form.Item>
+          <Form.Item
+            name="protocol"
+            label={interfaceCopy('接口格式')}
+            hidden={Boolean(preset) || catalogOnly}
+          >
+            <Radio.Group
+              aria-label={interfaceCopy('接口格式')}
+              options={[
+                { value: 'openai.chat', label: 'OpenAI Chat Completions' },
+                { value: 'openai.responses', label: 'OpenAI Responses' },
+                { value: 'anthropic.messages', label: 'Anthropic Messages' },
+                { value: 'gemini.generate_content', label: 'Gemini GenerateContent' }
               ]}
             />
-          }
-        >
-          <Button
-            type="text"
-            size="small"
-            aria-label={interfaceCopy('选择接口格式')}
-            icon={<SlidersHorizontal size={15} />}
+          </Form.Item>
+          <ProviderKeyField
+            key={selectedProvider ?? providerChoice}
+            saved={savedConnection}
+            required={savedConnection?.credentialStatus !== 'ok'}
           />
-        </Popover>
-        <Form.Item
-          name="baseUrl"
-          label={interfaceCopy('API 地址')}
-          rules={[
-            { required: true, message: '请填写 API 地址' },
-            {
-              validator: (_, value: string) => {
-                if (!value?.trim()) return Promise.resolve();
-                try {
-                  const url = new URL(value.trim());
-                  if (
-                    ['http:', 'https:'].includes(url.protocol) &&
-                    !url.username &&
-                    !url.password &&
-                    !url.search &&
-                    !url.hash
-                  )
-                    return Promise.resolve();
-                } catch {
-                  /* Field error below. */
-                }
-                return Promise.reject(new Error('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'));
-              }
-            }
-          ]}
-        >
-          <Input
-            size="large"
-            aria-label={interfaceCopy('API 地址')}
-            type="url"
-            autoComplete="url"
-            placeholder="https://api.example.com/v1"
-          />
-        </Form.Item>
-      </div>
-      <Form.Item
-        name="apiKey"
-        label="API Key"
-        extra={
-          selectedProvider || progress.providerId ? interfaceCopy('留空保留已有密钥。') : undefined
-        }
-        rules={[
-          {
-            required: !selectedProvider && !progress.providerId,
-            whitespace: true,
-            message: '请填写 API Key'
-          }
-        ]}
-      >
-        <Input.Password
-          size="large"
-          autoComplete="new-password"
-          placeholder={interfaceCopy(
-            selectedProvider || progress.providerId ? '保留已有密钥' : '粘贴 API Key'
+          {catalogOnly && operation !== 'connection' && (
+            <Form.Item
+              name="upstreamModelId"
+              label={interfaceCopy('上游模型 ID')}
+              rules={[{ required: true, whitespace: true, max: 256 }]}
+            >
+              <Input autoComplete="off" />
+            </Form.Item>
           )}
-        />
-      </Form.Item>
-      <Form.Item
-        label={
-          <span>
-            {interfaceCopy('默认模型')}{' '}
-            <span className="model-setup-optional">{interfaceCopy('选填')}</span>
-          </span>
-        }
-        extra={
-          <>
-            <span>{interfaceCopy('加载时保存连接信息；也可直接输入模型名称。')}</span>
-            {discoveryNotice && (
-              <p
-                className="model-setup-discovery-notice"
-                role={discoveryFailed ? 'alert' : 'status'}
-              >
-                {interfaceCopy(discoveryNotice)}
-              </p>
-            )}
-          </>
-        }
-      >
-        <div className="model-setup-model-row">
-          <Form.Item name="upstreamModelId" noStyle rules={[{ max: 256 }]}>
-            <AutoComplete
-              ref={modelInput}
-              className="model-setup-model-select"
-              open={modelOptionsOpen}
-              onOpenChange={setModelOptionsOpen}
-              options={[
-                { value: '', label: interfaceCopy('自动选择可用模型') },
-                ...discoveredModels.map((model) => ({
-                  value: model.id,
-                  label:
-                    model.displayName && model.displayName !== model.id
-                      ? `${model.displayName} · ${model.id}`
-                      : model.id
-                }))
-              ]}
-              filterOption={(input, option) =>
-                String(option?.label ?? '')
-                  .toLowerCase()
-                  .includes(input.toLowerCase())
+          {!catalogOnly && (
+            <Form.Item
+              label={
+                <span>
+                  {interfaceCopy('默认模型')}{' '}
+                  <span className="model-setup-optional">{interfaceCopy('选填')}</span>
+                </span>
+              }
+              extra={
+                <>
+                  <span>{interfaceCopy('可直接输入模型名称。加载列表时会保存连接。')}</span>
+                  {discoveryNotice && (
+                    <p
+                      className="model-setup-discovery-notice"
+                      role={discoveryFailed ? 'alert' : 'status'}
+                    >
+                      {interfaceCopy(discoveryNotice)}
+                    </p>
+                  )}
+                </>
               }
             >
-              <Input
-                aria-label={interfaceCopy('默认模型（选填）')}
-                size="large"
-                placeholder={interfaceCopy('留空，自动选择可用模型')}
-                autoComplete="off"
-                suffix={<ChevronDown size={16} aria-hidden />}
-              />
-            </AutoComplete>
-          </Form.Item>
-          <Button
-            htmlType="button"
-            color="default"
-            variant="outlined"
-            size="large"
-            icon={<RefreshCw size={16} />}
-            loading={discovering}
-            disabled={busy || !canConfigure}
-            onClick={() => void loadModels()}
-          >
-            {interfaceCopy('加载模型')}
-          </Button>
-        </div>
-      </Form.Item>
-      <Form.Item name="protocol" hidden>
-        <Input />
-      </Form.Item>
-      {error && (
-        <Alert type="error" showIcon title={interfaceCopy('配置尚未完成')} description={error} />
+              <div className="model-setup-model-row">
+                <Form.Item name="upstreamModelId" noStyle rules={[{ max: 256 }]}>
+                  <AutoComplete
+                    ref={modelInput}
+                    className="model-setup-model-select"
+                    open={modelOptionsOpen}
+                    onOpenChange={setModelOptionsOpen}
+                    options={[
+                      { value: '', label: interfaceCopy('自动选择可用模型') },
+                      ...discoveredModels.map((model) => ({
+                        value: model.id,
+                        label:
+                          model.displayName && model.displayName !== model.id
+                            ? `${model.displayName} · ${model.id}`
+                            : model.id
+                      }))
+                    ]}
+                    filterOption={(input, option) =>
+                      String(option?.label ?? '')
+                        .toLowerCase()
+                        .includes(input.toLowerCase())
+                    }
+                  >
+                    <Input
+                      aria-label={interfaceCopy('默认模型（选填）')}
+                      size="large"
+                      placeholder={interfaceCopy('留空，自动选择可用模型')}
+                      autoComplete="off"
+                      suffix={<ChevronDown size={16} aria-hidden />}
+                    />
+                  </AutoComplete>
+                </Form.Item>
+                <Button
+                  htmlType="button"
+                  color="default"
+                  variant="outlined"
+                  size="large"
+                  icon={<RefreshCw size={16} />}
+                  loading={discovering}
+                  disabled={busy || !canConfigure}
+                  onClick={() => void loadModels()}
+                >
+                  {interfaceCopy('加载模型')}
+                </Button>
+              </div>
+            </Form.Item>
+          )}
+          {(!manage || selectedProvider) && (
+            <Form.Item name="name" hidden>
+              <Input />
+            </Form.Item>
+          )}
+          {error && <Alert type="error" showIcon role="alert" title={error} />}
+          <div className="model-setup-actions">
+            {!catalogOnly && (
+              <p className="model-setup-note">
+                {interfaceCopy('验证会产生少量用量，成功后设为默认模型。')}
+              </p>
+            )}
+            <PrimaryActionButton
+              size="large"
+              htmlType="submit"
+              loading={busy}
+              disabled={discovering || !canConfigure}
+            >
+              {interfaceCopy(
+                busy
+                  ? stage
+                  : catalogOnly
+                    ? operation === 'connection'
+                      ? '保存连接'
+                      : '添加模型'
+                    : '验证并开始使用'
+              )}
+            </PrimaryActionButton>
+          </div>
+        </>
       )}
-      <div className="model-setup-actions">
-        <PrimaryActionButton
-          size="large"
-          block
-          htmlType="submit"
-          loading={busy}
-          disabled={discovering || !canConfigure}
-        >
-          {interfaceCopy(busy ? stage : '验证并开始使用')}
-        </PrimaryActionButton>
-      </div>
-      <p className="model-setup-note">
-        {interfaceCopy('验证成功后，绑定为你的默认模型；验证会产生少量用量。')}
-      </p>
     </Form>
   );
   return embedded ? (
@@ -393,7 +531,10 @@ export function ModelSetupWizard({
   ) : (
     <Modal
       open
-      title={interfaceCopy(initialProvider ? '添加模型' : '连接模型服务')}
+      className="model-setup-modal"
+      title={
+        <ModelSetupHeading label={interfaceCopy(initialProvider ? '添加模型' : '连接模型服务')} />
+      }
       footer={null}
       overlaySize="standard"
       closable={!working}

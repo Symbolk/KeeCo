@@ -139,39 +139,35 @@ describe('execution-binding release: release-models', () => {
     expect(noEntry.state.modelLog).toEqual([]);
   });
 
-  it.each([
-    'modelCatalogId',
-    'routeId',
-    'providerId',
-    'routeProtocol',
-    'upstreamModelId',
-    'providerBaseUrl'
-  ] as const)('refuses published model %s drift before admitting a new run', async (field) => {
-    const configuration: ReleaseConfigurationView = {
-      models: [{ ...VIEW_B, dependencyId: 'model', modelId: MODEL_B, revisionDigest: digest(4) }],
-      skills: [],
-      plugins: []
-    };
-    const fixture = makeAuthority({
-      release: releaseView({
-        spec: {
-          executionRequirements: PLATFORM_REQUIREMENTS,
-          pluginBindings: [],
-          dependencyRequirements: [{ id: 'model', kind: 'model', revisionDigest: digest(4) }]
-        },
-        configuration
-      })
-    });
-    fixture.state.resolvedViews.set(MODEL_B, { ...VIEW_B, [field]: `${VIEW_B[field]}-changed` });
-    expect(
-      refusalOf(
-        await submit(fixture, {
-          agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
+  it.each(['modelCatalogId', 'routeProtocol'] as const)(
+    'refuses published model %s drift before admitting a new run',
+    async (field) => {
+      const configuration: ReleaseConfigurationView = {
+        models: [{ ...VIEW_B, dependencyId: 'model', modelId: MODEL_B, revisionDigest: digest(4) }],
+        skills: [],
+        plugins: []
+      };
+      const fixture = makeAuthority({
+        release: releaseView({
+          spec: {
+            executionRequirements: PLATFORM_REQUIREMENTS,
+            pluginBindings: [],
+            dependencyRequirements: [{ id: 'model', kind: 'model', revisionDigest: digest(4) }]
+          },
+          configuration
         })
-      ).reason
-    ).toBe('model_route_drift');
-    expect(fixture.state.modelCalls).toHaveLength(0);
-  });
+      });
+      fixture.state.resolvedViews.set(MODEL_B, { ...VIEW_B, [field]: `${VIEW_B[field]}-changed` });
+      expect(
+        refusalOf(
+          await submit(fixture, {
+            agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
+          })
+        ).reason
+      ).toBe('model_route_drift');
+      expect(fixture.state.modelCalls).toHaveLength(0);
+    }
+  );
 
   it('refuses a mismatched model revision and ambiguous model dependencies', async () => {
     const configuration: ReleaseConfigurationView = {

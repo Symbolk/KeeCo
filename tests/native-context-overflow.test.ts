@@ -19,15 +19,24 @@ import {
   runCompactionSourceDigest
 } from '../packages/execution-plane/src/harness/run-compaction.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
-import { historyContentDigest } from '@keeco/agent-runtime';
+import { historyContentDigest, modelSemanticDigest } from '@keeco/agent-runtime';
 
 async function fixture(contextSnapshots = false) {
   const f = await evidenceFixture();
   f.run.status = 'running';
+  const model = {
+    identifier: 'model',
+    modelCatalogId: 'catalog',
+    routeId: 'route',
+    providerId: 'fixture-provider',
+    routeProtocol: 'openai.chat',
+    upstreamModelId: 'model',
+    providerBaseUrl: 'https://fixture.invalid/v1'
+  };
   f.run.binding = {
     ...f.run.binding!,
     closureDigest: 'binding',
-    model: { identifier: 'model', modelCatalogId: 'catalog', semanticDigest: 'sealed' } as never
+    model: { ...model, semanticDigest: modelSemanticDigest(model) }
   };
   const session = Session.create(SessionId('overflow'));
   session.append(
@@ -141,7 +150,13 @@ async function fixture(contextSnapshots = false) {
 describe('native context overflow recovery', () => {
   it('proves superseded host snapshots without admitting unseen user facts or a changed current snapshot', async () => {
     const f = await fixture(true);
-    expect(await contextOverflowRecovery(f.options)!.reduce(f.controller.signal)).toBe(true);
+    const reduced = await contextOverflowRecovery(f.options)!.reduce(f.controller.signal);
+    expect(
+      reduced,
+      JSON.stringify(
+        f.session.workingEvents().filter((event) => event.type === 'compaction/result')
+      )
+    ).toBe(true);
     const events = structuredClone(f.session.workingEvents());
     expect(reducedContextRecoveryInput(events, [f.call], f.run.id)).toEqual(f.input);
     const snapshots = events.filter(

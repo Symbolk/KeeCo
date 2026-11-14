@@ -1,4 +1,3 @@
-import { appSessionSelectionSchema } from './app-instance.js';
 import { z } from 'zod';
 import { externalAgentProviderSchema } from './external-agents.js';
 import { projectIdSchema } from './projects.js';
@@ -103,7 +102,6 @@ export const sessionSubmissionRequestSchema = z
     retryRunId: sessionRunRefSchema.optional(),
     /** Control revision check for steer/control-bearing submissions (S06). */
     expectedControlRevision: z.number().int().nonnegative().optional(),
-    applications: z.array(appSessionSelectionSchema).max(32).optional(),
     plugins: z.array(sessionPluginSelectionSchema).max(32).default([]),
     /** T6 connector selections: references to the submitter's own authorized
      *  external-service accounts. The server re-validates each authorization

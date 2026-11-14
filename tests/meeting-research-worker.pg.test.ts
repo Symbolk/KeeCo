@@ -18,7 +18,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'recovers saved meeting research and reads evidence in an independent worker with API offline',
   async () => {
     const observed: string[] = [];
@@ -175,7 +175,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     );
     const child = spawn(
       process.execPath,
-      [resolve('apps/cli/dist/index.js'), 'worker', '--config', configPath],
+      [resolve('tests/fixtures/loopback-worker.mjs'), configPath],
       { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] }
     );
     let output = '';

@@ -1494,11 +1494,11 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     defer { db.close() }
     let head = try XCTUnwrap(
       db.execute(
-        "SELECT h.version_id FROM store_item_heads h JOIN store_source_items s ON s.item_id=h.item_id WHERE s.source_key='todos'"
+        "SELECT h.version_id FROM plugin_resource_item_heads h JOIN plugin_resource_source_items s ON s.item_id=h.item_id WHERE s.source_key='todos'"
       ).rows.first?["version_id"])
     let missing =
-      "item_id IN (SELECT item_id FROM store_source_items WHERE source_key IN ('todos','directory','agenda','notifications'))"
-    XCTAssertEqual(try db.execute("DELETE FROM store_item_heads WHERE " + missing).changes, 4)
+      "item_id IN (SELECT item_id FROM plugin_resource_source_items WHERE source_key IN ('todos','directory','agenda','notifications'))"
+    XCTAssertEqual(try db.execute("DELETE FROM plugin_resource_item_heads WHERE " + missing).changes, 4)
     try db.closeReportingFailure()
     // Retain the same native edge for a concurrent security revocation, without changing any handler.
     var nativeDatabase: KeeSqliteDatabase?
@@ -1510,7 +1510,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertEqual(try call(secondWeb, "owner.current")["ownerId"] as? String, owner)
     try domains(secondWeb)
     XCTAssertEqual(
-      try live.execute("SELECT item_id FROM store_item_heads WHERE " + missing).rows.count, 0)
+      try live.execute("SELECT item_id FROM plugin_resource_item_heads WHERE " + missing).rows.count, 0)
     let details: [String: Any] = [
       "description": "", "status": "pending", "priority": "none", "start": NSNull(),
       "due": NSNull(), "timeZone": "Asia/Shanghai", "reminders": [], "recurrence": NSNull(),
@@ -1524,7 +1524,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertEqual(before.count, 1)
     XCTAssertEqual(
       try live.execute(
-        "UPDATE store_versions SET revoked_at=? WHERE id=?",
+        "UPDATE plugin_resource_versions SET revoked_at=? WHERE id=?",
         params: [.text(ISO8601DateFormatter().string(from: Date())), head]
       ).changes, 1)
     command["commandKey"] = "revoked-write-ios"

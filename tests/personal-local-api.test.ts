@@ -86,11 +86,17 @@ describe('personal-local HTTP base', () => {
     const commandRoot = new Context();
     const commandPlugins = new SessionCommandPlugins(commandRoot);
     commandPlugins.setService(
-      new StandardPluginService(await SqliteStandardPluginStore.open(database), {
-        artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
-        authority: { authorize: async () => true },
-        owners: { 'session-command': commandPlugins }
-      })
+      new StandardPluginService(
+        await SqliteStandardPluginStore.open(database, async (tenantId) => ({
+          kind: 'enterprise',
+          id: tenantId
+        })),
+        {
+          artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+          authority: { authorize: async () => true },
+          owners: { 'session-command': commandPlugins }
+        }
+      )
     );
     app.addHook('onClose', () => commandRoot.fiber.dispose());
     mountLocalSessionRoutes(app, {

@@ -1,4 +1,4 @@
-import { sessionGoalExecutionSchema } from '@keeco/contracts';
+import { sessionGoalExecutionSchema, storedSessionGoalExecutionSchema } from '@keeco/contracts';
 import {
   canonicalJson,
   effectiveRole,
@@ -88,7 +88,7 @@ export async function authorizedExecutionGoal(
       ])
     )
   );
-  const retained = sessionGoalExecutionSchema.safeParse(
+  const retained = storedSessionGoalExecutionSchema.safeParse(
     goal.authorization.execution ?? {
       executionOptions: goal.authorization.executionOptions
     }

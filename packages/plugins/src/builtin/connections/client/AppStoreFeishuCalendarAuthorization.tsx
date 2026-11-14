@@ -1,12 +1,13 @@
+import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { AppStoreExternalAuthorization } from './AppStoreExternalAuthorization';
 
 const copy = (value: string) => interfaceCopy(value);
 type Operation = 'read' | 'update' | 'delete';
-type Authorization = Awaited<ReturnType<typeof appStoreApi.feishuAuthorization>>;
+type Authorization = Awaited<ReturnType<typeof pluginResourcesApi.feishuAuthorization>>;
 const operations = [
   ['read', '读取日历授权'],
   ['update', '修改日程授权'],
@@ -23,6 +24,7 @@ export function AppStoreFeishuCalendarAuthorization({
   disabled: boolean;
 }) {
   const generation = useRef(0);
+  const api = usePluginResourceClient();
   const [pending, setPending] = useState<Operation | null>(null);
   const [authorization, setAuthorization] = useState<{
     operation: Operation;
@@ -44,7 +46,7 @@ export function AppStoreFeishuCalendarAuthorization({
     setPending(operation);
     setMessage(null);
     try {
-      const value = await appStoreApi.feishuAuthorization(installationId, undefined, operation);
+      const value = await api.feishuAuthorization(installationId, undefined, operation);
       if (saved !== generation.current) return;
       const usable =
         value.status === 'active' &&

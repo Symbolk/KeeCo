@@ -2,11 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppStoreFeishuCalendarField } from './AppStoreFeishuCalendarField';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { ApiError } from '@keeco/shared/api/errors';
 
-vi.mock('@keeco/shared/api/appStore', () => ({
-  appStoreApi: { feishuCalendars: vi.fn(), feishuAuthorization: vi.fn() }
+vi.mock('@keeco/shared/api/pluginResources', () => ({
+  pluginResourcesApi: { feishuCalendars: vi.fn(), feishuAuthorization: vi.fn() }
 }));
 vi.mock('./AppStoreExternalAuthorization', () => ({
   AppStoreExternalAuthorization: (props: {
@@ -42,21 +42,21 @@ function mount(credentialChanged = false) {
   return onChange;
 }
 it('loads the effective account only on request and preserves existing selections absent from the response', async () => {
-  vi.mocked(appStoreApi.feishuCalendars).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.feishuCalendars).mockResolvedValue({
     calendars: [{ id: 'new-calendar', title: '团队日历' }]
   });
   const onChange = mount();
-  expect(appStoreApi.feishuCalendars).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.feishuCalendars).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '选择日历' }));
   const input = await screen.findByRole('combobox', { name: '日历' });
-  expect(appStoreApi.feishuCalendars).toHaveBeenCalledWith('installed-feishu');
+  expect(pluginResourcesApi.feishuCalendars).toHaveBeenCalledWith('installed-feishu');
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.mouseDown(input);
   fireEvent.click(await screen.findByText('团队日历'));
   expect(onChange).toHaveBeenCalledWith('saved-calendar\nnew-calendar');
 });
 it('preserves draft selection on permission failure and supports retry', async () => {
-  vi.mocked(appStoreApi.feishuCalendars)
+  vi.mocked(pluginResourcesApi.feishuCalendars)
     .mockRejectedValueOnce(new ApiError(403, 'forbidden'))
     .mockResolvedValueOnce({ calendars: [] });
   const onChange = mount();
@@ -73,7 +73,7 @@ it('does not load the previous account while a replacement authorization is pend
   expect((screen.getByRole('button', { name: '选择日历' }) as HTMLButtonElement).disabled).toBe(
     true
   );
-  expect(appStoreApi.feishuCalendars).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.feishuCalendars).not.toHaveBeenCalled();
 });
 const authorization = {
   connectionId: '019a2dc0-0000-7000-8000-000000000001',
@@ -86,22 +86,22 @@ const authorization = {
   expiresAt: null
 };
 it('requests the exact installed authorization and reloads calendars after consent', async () => {
-  vi.mocked(appStoreApi.feishuCalendars)
+  vi.mocked(pluginResourcesApi.feishuCalendars)
     .mockRejectedValueOnce(new ApiError(403, 'forbidden'))
     .mockResolvedValueOnce({ calendars: [{ id: 'saved-calendar', title: '我的日历' }] });
-  vi.mocked(appStoreApi.feishuAuthorization).mockResolvedValue(authorization);
+  vi.mocked(pluginResourcesApi.feishuAuthorization).mockResolvedValue(authorization);
   const onChange = mount();
   fireEvent.click(screen.getByRole('button', { name: '选择日历' }));
   fireEvent.click(await screen.findByRole('button', { name: '授权飞书日历' }));
   fireEvent.click(await screen.findByRole('button', { name: /完成授权/ }));
   await screen.findByRole('combobox', { name: '日历' });
-  expect(appStoreApi.feishuAuthorization).toHaveBeenCalledWith('installed-feishu');
-  expect(appStoreApi.feishuCalendars).toHaveBeenCalledTimes(2);
+  expect(pluginResourcesApi.feishuAuthorization).toHaveBeenCalledWith('installed-feishu');
+  expect(pluginResourcesApi.feishuCalendars).toHaveBeenCalledTimes(2);
   expect(onChange).not.toHaveBeenCalled();
 });
 it('does not restart OAuth when provider scopes already cover the read', async () => {
-  vi.mocked(appStoreApi.feishuCalendars).mockRejectedValue(new ApiError(403, 'forbidden'));
-  vi.mocked(appStoreApi.feishuAuthorization).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.feishuCalendars).mockRejectedValue(new ApiError(403, 'forbidden'));
+  vi.mocked(pluginResourcesApi.feishuAuthorization).mockResolvedValue({
     ...authorization,
     missingScopes: []
   });
@@ -110,12 +110,12 @@ it('does not restart OAuth when provider scopes already cover the read', async (
   fireEvent.click(await screen.findByRole('button', { name: '授权飞书日历' }));
   await screen.findByText('飞书授权已具备日历范围，请检查日程权限与日历访问权限。');
   expect(screen.queryByRole('button', { name: /完成授权/ })).toBeNull();
-  expect(appStoreApi.feishuCalendars).toHaveBeenCalledTimes(1);
+  expect(pluginResourcesApi.feishuCalendars).toHaveBeenCalledTimes(1);
 });
 
 it('discards a calendar response after the selected authorization changes', async () => {
   let finish!: (value: { calendars: { id: string; title: string }[] }) => void;
-  vi.mocked(appStoreApi.feishuCalendars).mockReturnValueOnce(
+  vi.mocked(pluginResourcesApi.feishuCalendars).mockReturnValueOnce(
     new Promise((resolve) => {
       finish = resolve;
     })
@@ -135,7 +135,7 @@ it('discards a calendar response after the selected authorization changes', asyn
   );
   const view = render(tree(false));
   fireEvent.click(screen.getByRole('button', { name: '选择日历' }));
-  await waitFor(() => expect(appStoreApi.feishuCalendars).toHaveBeenCalledOnce());
+  await waitFor(() => expect(pluginResourcesApi.feishuCalendars).toHaveBeenCalledOnce());
   view.rerender(tree(true));
   view.rerender(tree(false));
   finish({ calendars: [{ id: 'previous-account', title: '旧账号日历' }] });

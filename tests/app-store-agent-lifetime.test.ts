@@ -8,7 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteAgentPlatformStore, AgentLifecycleService } from '@keeco/agent-platform';
 import {
   AgentAppStoreSource,
-  appStoreRegistration,
+  pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration
 } from '@keeco/plugins/composition';
@@ -22,8 +22,8 @@ it('does not publish through captured objects after their Cordis provider is dis
   ]);
   try {
     await composition.mount(sqliteOwnerRegistration(join(root, 'isolated.sqlite')));
-    const fiber = await composition.mount(appStoreRegistration({ sqlite: true }));
-    const services = context.appStore;
+    const fiber = await composition.mount(pluginResourceRegistration({ sqlite: true }));
+    const services = context.pluginResources;
     const store = await SqliteAgentPlatformStore.open(context.sqliteDatabase);
     const source = new AgentAppStoreSource(services.catalog, store, {
       authorize: async () => false,
@@ -35,7 +35,7 @@ it('does not publish through captured objects after their Cordis provider is dis
       store,
       new AgentLifecycleService(store),
       services,
-      () => context.appStore
+      () => context.pluginResources
     );
     await fiber.dispose();
     await expect(
@@ -61,12 +61,14 @@ it('does not publish through captured objects after their Cordis provider is dis
     await expect(publish({} as FastifyRequest, command)).rejects.toMatchObject({
       code: 'app_store_unavailable'
     });
-    const replacement = context.plugin(appStoreRegistration({ sqlite: true }).plugin);
+    const replacement = context.plugin(pluginResourceRegistration({ sqlite: true }).plugin);
     await replacement;
     await expect(publish({} as FastifyRequest, command)).rejects.toMatchObject({
       code: 'app_store_unavailable'
     });
-    expect((await context.sqliteDatabase.query('SELECT * FROM store_items')).rows).toEqual([]);
+    expect(
+      (await context.sqliteDatabase.query('SELECT * FROM plugin_resource_items')).rows
+    ).toEqual([]);
     await replacement.dispose();
   } finally {
     await composition.dispose();

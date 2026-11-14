@@ -1,3 +1,4 @@
+export { pgOwnsPersonalPluginPartition, pgPluginOwner } from './plugin-owner-pg.js';
 import { nodeIdentityCrypto } from './platform-crypto-node.js';
 export {
   PgPeerSessionAuthorization,

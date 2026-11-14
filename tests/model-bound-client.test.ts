@@ -489,7 +489,10 @@ describe('bound client fails closed when the credential authority degrades (E01 
     if (options.status)
       await service.updateProvider(ADMIN, seeded.providerId, { status: options.status });
     if (options.baseUrl)
-      await service.updateProvider(ADMIN, seeded.providerId, { baseUrl: options.baseUrl });
+      await service.updateProvider(ADMIN, seeded.providerId, {
+        baseUrl: options.baseUrl,
+        apiKey: 'changed-fixture'
+      });
     const read =
       readOverride ??
       (options.clearCredential

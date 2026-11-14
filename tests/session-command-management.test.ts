@@ -20,7 +20,10 @@ it('uses unified management, preserves disabled state across restart and fences 
   let allowed = true;
   let commandRoot = new Context();
   let commands = new SessionCommandPlugins(commandRoot);
-  const store = await SqliteStandardPluginStore.open(db);
+  const store = await SqliteStandardPluginStore.open(db, async (tenantId) => ({
+    kind: 'enterprise',
+    id: tenantId
+  }));
   const createService = () => {
     const service = new StandardPluginService(store, {
       artifacts,

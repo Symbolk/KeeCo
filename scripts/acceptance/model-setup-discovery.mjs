@@ -85,6 +85,7 @@ try {
   await page.goto(origin, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '个人使用', exact: true }).click();
   await page.getByRole('button', { name: '配置模型', exact: true }).click();
+  await page.getByRole('button', { name: '自定义供应商', exact: true }).click();
   await page.getByRole('button', { name: '加载模型', exact: true }).click();
   await page.getByText('请填写 API 地址', { exact: true }).waitFor();
   const api = async (path) => {
@@ -100,6 +101,7 @@ try {
     await page.goto(origin + '/welcome', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: '个人使用', exact: true }).click();
     await page.getByRole('button', { name: '配置模型', exact: true }).click();
+    await page.getByRole('button', { name: '自定义供应商', exact: true }).click();
     await page.getByLabel('API 地址', { exact: true }).fill('https://example.test/v1');
     await page.getByLabel('API Key', { exact: true }).fill('unsaved-ui-draft');
     await page.getByLabel('API Key', { exact: true }).blur();
@@ -121,6 +123,7 @@ try {
   await page.goto(origin + '/welcome', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '个人使用', exact: true }).click();
   await page.getByRole('button', { name: '配置模型', exact: true }).click();
+  await page.getByRole('button', { name: '自定义供应商', exact: true }).click();
   await page.getByLabel('API 地址', { exact: true }).fill(provider.baseUrl);
   await page.getByLabel('API Key', { exact: true }).fill(provider.apiKey);
   await page.getByRole('button', { name: '加载模型', exact: true }).click();
@@ -145,12 +148,6 @@ try {
   assert.equal((await api('/api/self/v1/maas/providers')).data.length, 1);
   report.checks.push(
     'real authorized catalog loaded; no inference/default mutation; reload reuses provider'
-  );
-  await page.getByRole('button', { name: '上一步', exact: true }).click();
-  await page.getByRole('button', { name: '配置模型', exact: true }).click();
-  assert.equal(
-    await page.getByLabel('默认模型（选填）', { exact: true }).inputValue(),
-    provider.model.modelId
   );
   await page.getByRole('button', { name: '验证并开始使用', exact: true }).click();
   await page

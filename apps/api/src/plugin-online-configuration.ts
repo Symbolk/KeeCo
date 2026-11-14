@@ -57,6 +57,7 @@ const providerFields: Record<ChannelProvider, (keyof typeof channelConfiguration
   telegram: ['appId']
 };
 function channelProvider(key: string): ChannelProvider | undefined {
+  if (key === 'feishu') return 'feishu';
   const name = key.replace(/-channel$/, '');
   return key.endsWith('-channel') && Object.hasOwn(providerFields, name)
     ? (name as ChannelProvider)

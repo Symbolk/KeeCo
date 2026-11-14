@@ -285,12 +285,7 @@ export default function PlatformUsagePage() {
                     key: 'tokens',
                     label: t.missingUsageRequestCount ? '已记录 Token' : 'Token 用量',
                     value: number(t.totalTokens),
-                    detail: `输入 ${number(t.promptTokens)} · 输出 ${number(t.completionTokens)}`,
-                    link: (
-                      <Button size="small" inline onClick={() => setCache(true)}>
-                        缓存明细
-                      </Button>
-                    )
+                    detail: `输入 ${number(t.promptTokens)} · 输出 ${number(t.completionTokens)}`
                   },
                   {
                     key: 'cost',
@@ -298,32 +293,27 @@ export default function PlatformUsagePage() {
                     value: cost,
                     detail: t.unpricedRequestCount
                       ? `已知原币小计 · 未计价 ${number(t.unpricedRequestCount)} 次`
-                      : '按原始币种分别展示',
-                    link: null
+                      : '按原始币种分别展示'
                   },
                   {
                     key: 'requests',
                     label: '请求数',
                     value: number(t.requestCount),
-                    detail: outcomes,
-                    link: null
+                    detail: outcomes
                   }
                 ] as const
-              ).map(({ key, label, value, detail, link }) => (
-                <div className="keeco-usage-choice" data-selected={metric === key} key={key}>
-                  <ListItemButton
-                    className="keeco-usage-choice-main"
-                    aria-pressed={metric === key}
-                    onClick={() => choose(key)}
-                  >
-                    <span>{label}</span>
-                    <strong>{value}</strong>
-                  </ListItemButton>
-                  <small className="keeco-usage-choice-detail">
-                    <span>{detail}</span>
-                    {link}
-                  </small>
-                </div>
+              ).map(({ key, label, value, detail }) => (
+                <ListItemButton
+                  variant="card"
+                  className="keeco-usage-choice"
+                  aria-pressed={metric === key}
+                  onClick={() => choose(key)}
+                  key={key}
+                >
+                  <span>{label}</span>
+                  <strong>{value}</strong>
+                  <small className="keeco-usage-choice-detail">{detail}</small>
+                </ListItemButton>
               ))}
             </div>
             <Card
@@ -332,6 +322,11 @@ export default function PlatformUsagePage() {
               extra={
                 <Space wrap size="small">
                   <Typography.Text type="secondary">{granularity} · UTC+8</Typography.Text>
+                  {metric === 'tokens' && (
+                    <Button size="small" inline onClick={() => setCache(true)}>
+                      缓存明细
+                    </Button>
+                  )}
                   {metric === 'cost' && codes.length > 1 && (
                     <Select
                       aria-label="费用币种"

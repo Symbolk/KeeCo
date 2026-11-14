@@ -13,7 +13,8 @@ const catalog = z
     z.object({
       id: z.string().min(1).max(256),
       name: z.string().min(1).max(512),
-      kind: z.enum(['plugin', 'platform']),
+      kind: z.enum(['plugin', 'platform', 'agent', 'skill']),
+      protocol: z.string().optional(),
       summary: z.string().max(16000),
       latestVersion: z.string().max(256).nullish(),
       catalogMetadata: z.object({ tags: z.array(z.string().max(256)).max(128).nullish() }).nullish()
@@ -47,14 +48,20 @@ export function registerCommunityPluginCatalog(
         return reply.code(403).send({ error: { code: 'unauthorized' } });
       throw cause;
     }
-    if (!source) return { configured: false, plugins: [] };
     const input = z
-      .object({ locale: z.enum(['zh-CN', 'en']).default('zh-CN') })
+      .object({
+        locale: z.enum(['zh-CN', 'en']).default('zh-CN'),
+        category: z.enum(['plugins', 'agents', 'skills', 'mcp']).default('plugins')
+      })
       .safeParse(request.query);
     if (!input.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
+    if (!source) return { configured: false, plugins: [] };
+    const { category } = input.data;
+    const hub = category === 'agents' || category === 'skills' ? category : 'capabilities';
     const url = new URL('/api/capabilities', source.origin);
     url.search = new URLSearchParams({
-      hub: 'capabilities',
+      hub,
+      ...(category === 'mcp' ? { kind: 'plugin', protocol: 'mcp' } : {}),
       locale: input.data.locale,
       sort: 'name'
     }).toString();
@@ -71,18 +78,35 @@ export function registerCommunityPluginCatalog(
       });
       await response.revalidate();
       if (response.statusCode !== 200) throw new Error('Community catalog unavailable');
-      const plugins = catalog.parse(JSON.parse(response.body.toString('utf8'))).map((item) => {
-        const detail = new URL('/hub/plugins/detail', source.publicOrigin ?? source.origin);
-        detail.searchParams.set('id', item.id);
-        return {
-          id: item.id,
-          name: item.name,
-          summary: item.summary,
-          version: item.latestVersion ?? null,
-          tags: item.catalogMetadata?.tags ?? [],
-          detailUrl: detail.href
-        };
-      });
+      const plugins = catalog
+        .parse(JSON.parse(response.body.toString('utf8')))
+        .filter((item) => {
+          switch (category) {
+            case 'agents':
+              return item.kind === 'agent';
+            case 'skills':
+              return item.kind === 'skill';
+            case 'mcp':
+              return item.kind === 'plugin' && item.protocol === 'mcp';
+            case 'plugins':
+              return item.kind === 'plugin' || item.kind === 'platform';
+          }
+        })
+        .map((item) => {
+          const detail = new URL(
+            `/hub/${category === 'mcp' ? 'mcps' : category}/detail`,
+            source.publicOrigin ?? source.origin
+          );
+          detail.searchParams.set('id', item.id);
+          return {
+            id: item.id,
+            name: item.name,
+            summary: item.summary,
+            version: item.latestVersion ?? null,
+            tags: item.catalogMetadata?.tags ?? [],
+            detailUrl: detail.href
+          };
+        });
       return { configured: true, plugins };
     } catch {
       return reply.code(502).send({ error: { code: 'community_plugin_catalog_unavailable' } });

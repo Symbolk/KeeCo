@@ -4,7 +4,11 @@ import { ConfigProvider } from 'antd';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ExternalAgentAvailability } from '@keeco/contracts';
-import { ExternalAgentsCatalog } from './ExternalAgentsCatalog';
+import {
+  ExternalAgentsCatalog,
+  matchesExternalAgent,
+  useExternalAgentDirectory
+} from './ExternalAgentsCatalog';
 
 const mocks = vi.hoisted(() => ({
   inventory: {
@@ -67,6 +71,32 @@ function Location() {
   const location = useLocation();
   return <output aria-label="navigation">{JSON.stringify(location)}</output>;
 }
+function AgentDirectory({
+  search,
+  installedOnly,
+  management
+}: {
+  search: string;
+  installedOnly: boolean;
+  management: boolean;
+}) {
+  const location = useLocation();
+  const directory = useExternalAgentDirectory(
+    true,
+    new URLSearchParams(location.search).has('external')
+  );
+  const agents = directory.records?.filter(
+    (agent) => (!installedOnly || agent.installed) && matchesExternalAgent(agent, search)
+  );
+  return (
+    <ExternalAgentsCatalog
+      directory={directory}
+      agents={agents}
+      context={(pluginFocus) => ({ pluginFocus, pluginScroll: 0 })}
+      management={management}
+    />
+  );
+}
 function mount({
   path = '/market/agents',
   search = '',
@@ -79,11 +109,7 @@ function mount({
     >
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={[path]}>
-          <ExternalAgentsCatalog
-            search={search}
-            installedOnly={installedOnly}
-            management={management}
-          />
+          <AgentDirectory search={search} installedOnly={installedOnly} management={management} />
           <Location />
         </MemoryRouter>
       </ConfigProvider>

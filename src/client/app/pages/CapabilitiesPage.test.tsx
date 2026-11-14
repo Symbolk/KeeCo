@@ -105,6 +105,7 @@ it('pins Lingji above built-ins, and keeps copied package names and keywords out
     { ...pkg, packageKey: '@keeco/bundle-appweave', hostKey: 'appweave' }
   ];
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+    if (path === '/api/v1/plugin-resources/items') return [] as never;
     if (path.endsWith('/packages')) return { packages } as never;
     if (path.endsWith('/installations')) return [] as never;
     return { import: false, catalog: true } as never;
@@ -212,7 +213,7 @@ it('keeps an existing installed-catalog bookmark usable across both views', asyn
   mount('/market/mcp?section=installed&search=文档');
   const installed = await screen.findByRole('link', { name: /已安装/ });
   expect(installed.getAttribute('aria-current')).toBe('page');
-  fireEvent.click(screen.getByRole('link', { name: '全部' }));
+  fireEvent.click(screen.getByRole('link', { name: '发现 MCP' }));
   expect(installed.getAttribute('aria-current')).toBeNull();
   expect(screen.getByLabelText('location').textContent).toContain('search=');
 });
@@ -277,13 +278,14 @@ it.each(['/market', '/market/applications', '/settings/capabilities/applications
   }
 );
 it.each([
+  ['agents', 'agent-adapter'],
   ['skills', 'agent-skill'],
   ['mcp', 'mcp-server']
 ])('lists the supplying plugin under %s', async (category, kind) => {
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
     if (path.endsWith('/packages'))
       return {
-        packages: ['agent-skill', 'mcp-server'].map((value) => ({
+        packages: ['agent-adapter', 'agent-skill', 'mcp-server'].map((value) => ({
           packageId: value,
           packageKey: value,
           digest: 'sha256:' + value,
@@ -302,6 +304,15 @@ it.each([
     })
   ).toBeNull();
   expect(screen.queryByText('灵玑专区')).toBeNull();
+  expect(within(row).getByText('未安装')).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: '安装状态' })).toBeTruthy();
+  fireEvent.click(row);
+  const back = await screen.findByRole('button', { name: /返回(?:智能体|技能| MCP )目录/ });
+  fireEvent.click(back);
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute('href')).toBe(row.getAttribute('href'))
+  );
+  expect(pluginApiCommand).not.toHaveBeenCalled();
 });
 
 it('opens the community source and keeps remote keywords separate from verified labels', async () => {
@@ -431,8 +442,20 @@ it.each(['agent', 'skill'] as const)(
       throw new Error('Unexpected path ' + path);
     });
     vi.mocked(pluginApiCommand).mockResolvedValue(selection as never);
-    mount('/settings/capabilities/plugins');
-    fireEvent.click(await screen.findByRole('link', { name: new RegExp(title) }));
+    const category = kind === 'agent' ? 'agents' : 'skills';
+    mount(`/market/${category}?status=active&q=${encodeURIComponent(title)}`);
+    const card = await screen.findByRole('link', {
+      name: new RegExp(title + '已启用|' + title + ' 已启用')
+    });
+    fireEvent.click(card);
+    await screen.findByRole('button', { name: '管理' });
+    expect(screen.queryByRole('button', { name: '停用' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '管理' }));
+    await screen.findByRole('button', { name: '停用' });
+    expect(screen.getByLabelText('location').textContent).toContain(
+      '/settings/capabilities/' + category
+    );
+
     await screen.findByRole('heading', { name: title });
     fireEvent.click(await screen.findByRole('button', { name: '在会话中使用' }));
     await waitFor(() => expect(screen.getByLabelText('location').textContent).toBe('/session'));

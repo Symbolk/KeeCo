@@ -1,3 +1,4 @@
+import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { PluginCatalogStatus, catalogStatus } from './PluginCatalogStatus';
 import { FrameworkSkills } from './FrameworkSkills';
 import { PluginMcpAccessSummary } from './PluginMcpAccessSummary';
@@ -52,6 +53,7 @@ export function PluginLibraryRecord({
   pkg,
   installations,
   management,
+  category,
   onBack,
   onDetail,
   onManage,
@@ -61,12 +63,14 @@ export function PluginLibraryRecord({
   pkg: PluginPackage;
   installations: Install[];
   management: boolean;
+  category: CatalogCategory;
   onBack: () => void;
   onDetail: () => void;
   onManage: () => void;
   onInstall: () => void;
   busy: boolean;
 }) {
+  const labels = catalogCopy[category];
   const language = useInterfaceLanguage();
   const { user } = useAuth();
   const go = useNavigate();
@@ -74,10 +78,11 @@ export function PluginLibraryRecord({
   const [uninstallSlot, setUninstallSlot] = useState<HTMLSpanElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    if (!management) return;
     const scroller = root.current?.closest('.capabilities-content');
     if (scroller) scroller.scrollTop = 0;
     root.current?.querySelector('h1')?.focus({ preventScroll: true });
-  }, []);
+  }, [management]);
   const name = pluginName(pkg, language),
     summary = localText(pkg.summary, language);
   const matching = installations.filter((row) => row.revision.digest === pkg.digest);
@@ -296,7 +301,7 @@ export function PluginLibraryRecord({
     });
   if (!management)
     return (
-      <div ref={root} className="plugin-record">
+      <div className="plugin-record">
         <PluginDetailLayout
           name={name}
           titleTags={
@@ -308,7 +313,8 @@ export function PluginLibraryRecord({
           icon={mark}
           publisher={pkg.publisher || copy(groups[pluginGroup(pkg)])}
           onBack={onBack}
-          backLabel={copy('返回插件目录')}
+          backLabel={copy(labels.back)}
+          backInlineLabel={copy(labels.name)}
           description={summary}
           facts={facts}
           factsHeading={copy('关于')}
@@ -340,7 +346,7 @@ export function PluginLibraryRecord({
     <div ref={root} className="plugin-settings-record">
       <nav className="plugin-crumb" aria-label={copy('详情导航')}>
         <Button type="text" icon={<ChevronLeft size={15} />} onClick={onBack}>
-          {copy('插件设置')}
+          {copy(labels.settings)}
         </Button>
         <ChevronRight size={13} aria-hidden />
         <span>{name}</span>

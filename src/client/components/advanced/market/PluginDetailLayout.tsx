@@ -28,6 +28,7 @@ export function PluginDetailLayout({
   showcase,
   status,
   resourceKind = 'plugin',
+  backInlineLabel,
   children
 }: {
   name: string;
@@ -44,10 +45,17 @@ export function PluginDetailLayout({
   management?: ReactNode;
   showcase?: ReactNode;
   status?: ReactNode;
-  resourceKind?: 'plugin' | 'skill';
+  resourceKind?: 'plugin' | 'skill' | 'agent';
+  backInlineLabel?: string;
   children?: ReactNode;
 }) {
   useInterfaceLanguage();
+  const labels = {
+    plugin: ['插件', '插件详情', '插件详情正文'],
+    skill: ['技能', '技能详情', '技能详情正文'],
+    agent: ['智能体', '智能体详情', '智能体详情正文']
+  } as const;
+  const [kind, detailTitle, bodyTitle] = labels[resourceKind];
   const [managing, setManaging] = useState(false);
   const [visited, setVisited] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -70,6 +78,12 @@ export function PluginDetailLayout({
     setManaging(next);
   }
   useLayoutEffect(() => {
+    if (backInlineLabel === undefined) return;
+    const scroller = root.current?.closest('.capabilities-content');
+    if (scroller) scroller.scrollTop = 0;
+    title.current?.focus({ preventScroll: true });
+  }, [name, backInlineLabel]);
+  useLayoutEffect(() => {
     if (!changed.current) return;
     changed.current = false;
     const element = scroller();
@@ -82,7 +96,7 @@ export function PluginDetailLayout({
         <nav className="market-detail-navigation is-inline" aria-label={interfaceCopy('详情导航')}>
           <Button
             type="text"
-            aria-label={interfaceCopy(resourceKind === 'skill' ? '技能详情' : '插件详情')}
+            aria-label={interfaceCopy(detailTitle)}
             icon={<ChevronLeft size={16} />}
             onClick={() => switchView(false)}
           >
@@ -93,7 +107,7 @@ export function PluginDetailLayout({
         <MarketDetailBack
           onBack={onBack}
           label={backLabel}
-          inlineLabel={interfaceCopy(resourceKind === 'skill' ? '技能' : '插件')}
+          inlineLabel={backInlineLabel ?? interfaceCopy(kind)}
         />
       ) : null}
       <header className="plugin-detail-header">
@@ -123,7 +137,7 @@ export function PluginDetailLayout({
       <div
         hidden={managing}
         className="plugin-detail-reading"
-        aria-label={interfaceCopy(resourceKind === 'skill' ? '技能详情正文' : '插件详情正文')}
+        aria-label={interfaceCopy(bodyTitle)}
       >
         {showcase}
         {description && <p className="plugin-detail-description">{description}</p>}

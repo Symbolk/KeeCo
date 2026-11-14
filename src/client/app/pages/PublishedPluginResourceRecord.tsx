@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Button, ContentState } from '@keeco/components/basic';
@@ -7,55 +7,97 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { pluginResourcesApi, type PluginResourceDetail } from '@keeco/shared/api/pluginResources';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
+import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { Settings2 } from 'lucide-react';
+import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
+import { PluginCatalogStatus } from './PluginCatalogStatus';
 import { AppStoreInstallActions } from './AppStoreInstallActions';
 import { AppStoreInstallationSettings } from './AppStoreInstallationSettings';
 import { installationStatus } from './appStoreNavigation';
 
 export function PublishedPluginResourceRecord({
   detail,
+  icon,
+  category,
+  management,
+  status,
+  onManage,
+  onDetail,
   installations,
   scope,
   onBack
 }: {
   detail: PluginResourceDetail;
+  icon: ReactNode;
+  category: CatalogCategory;
+  management: boolean;
+  status: string;
+  onManage(): void;
+  onDetail(): void;
   installations: AppStoreInstallation[];
   scope: string[];
   onBack(): void;
 }) {
+  const labels = catalogCopy[category];
+  const controls = installations.map((installation) => (
+    <PublishedInstallation
+      key={installation.id}
+      installation={installation}
+      detail={detail}
+      scope={scope}
+      management={management}
+    />
+  ));
+  const install = <AppStoreInstallActions detail={detail} installations={[]} queryScope={scope} />;
   return (
-    <div className="plugin-settings-record">
-      <Button type="text" onClick={onBack}>
-        {copy('返回目录')}
-      </Button>
-      <header className="plugin-detail-header">
-        <div className="plugin-detail-identity">
-          <h1>{detail.item.name}</h1>
-          <p>{detail.item.summary}</p>
-          <p>
-            {detail.item.publisherName} · {detail.version.label}
-          </p>
-        </div>
-      </header>
-      {!installations.length && (
-        <AppStoreInstallActions detail={detail} installations={[]} queryScope={scope} />
-      )}
-      {installations.map((installation) => (
-        <PublishedInstallation
-          key={installation.id}
-          installation={installation}
-          detail={detail}
-          scope={scope}
-        />
-      ))}
+    <div className={management ? 'plugin-settings-record' : 'plugin-record'}>
+      <PluginDetailLayout
+        resourceKind={detail.item.kind === 'agent' ? 'agent' : 'skill'}
+        name={detail.item.name}
+        titleTags={<PluginCatalogStatus state={status} />}
+        publisher={detail.item.publisherName}
+        description={detail.item.summary}
+        icon={icon}
+        backLabel={copy(management ? labels.settings : labels.back)}
+        backInlineLabel={copy(management ? labels.settings : labels.name)}
+        onBack={onBack}
+        actions={
+          management ? (
+            <Button type="text" onClick={onDetail}>
+              {copy('查看详情')}
+            </Button>
+          ) : installations.length ? (
+            <Button icon={<Settings2 size={16} />} onClick={onManage}>
+              {copy('管理')}
+            </Button>
+          ) : (
+            install
+          )
+        }
+        sections={
+          installations.length
+            ? [{ key: 'installations', children: controls }]
+            : management
+              ? [{ key: 'install', children: install }]
+              : []
+        }
+        factsHeading={copy('关于')}
+        facts={[
+          { label: copy('类别'), value: copy(detail.item.kind === 'agent' ? '智能体' : '技能') },
+          { label: copy('版本'), value: detail.version.label }
+        ]}
+      />
     </div>
   );
 }
 
 function PublishedInstallation({
+  management,
   installation,
   detail,
   scope
 }: {
+  management: boolean;
   installation: AppStoreInstallation;
   detail: PluginResourceDetail;
   scope: string[];
@@ -171,31 +213,34 @@ function PublishedInstallation({
               {copy('在会话中使用')}
             </Button>
           )}
-          {stable && (
+          {management && stable && (
             <Button disabled={busy} onClick={() => void perform(enabled ? 'disable' : 'enable')}>
               {copy(enabled ? '停用' : '启用')}
             </Button>
           )}
-          {result.operation.phase === 'failed' && (
+          {management && result.operation.phase === 'failed' && (
             <Button disabled={busy} onClick={() => void perform('retry')}>
               {copy('重试')}
             </Button>
           )}
         </>
       )}
-      <AppStoreInstallActions
-        detail={detail}
-        installations={[current]}
-        queryScope={scope}
-        unavailable={state.isError || busy}
-      />
-      {result?.effective?.plan.graph.some((node) => node.manifest.configuration?.length) && (
-        <AppStoreInstallationSettings
-          installation={result}
+      {management && (
+        <AppStoreInstallActions
+          detail={detail}
+          installations={[current]}
           queryScope={scope}
-          unavailable={busy || state.isError}
+          unavailable={state.isError || busy}
         />
       )}
+      {management &&
+        result?.effective?.plan.graph.some((node) => node.manifest.configuration?.length) && (
+          <AppStoreInstallationSettings
+            installation={result}
+            queryScope={scope}
+            unavailable={busy || state.isError}
+          />
+        )}
       {error && <p role="alert">{error}</p>}
     </section>
   );

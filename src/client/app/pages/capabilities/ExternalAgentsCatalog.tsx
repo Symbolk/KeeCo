@@ -6,6 +6,7 @@ import { Button, ContentState, Dropdown, IconButton } from '@keeco/components/ba
 import { BookOpen, ExternalLink, MessageCircle, MoreHorizontal, Settings } from 'lucide-react';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
+import { PluginCatalogStatus } from '../PluginCatalogStatus';
 import { ExternalAgentDetail } from './ExternalAgentDetail';
 import { capabilityDetailHref, capabilitySettingsHref } from './capabilityNavigation';
 import { agentDescriptions, agentStateLabels } from '../../permissions/externalAgentPresentation';
@@ -13,13 +14,56 @@ import { loadNativeAgentCatalog } from '../../permissions/nativeAgentCatalog';
 import { agentMentionNavigationState } from '../../agentLaunchNavigation';
 import './ExternalAgentsCatalog.css';
 
+export function useExternalAgentDirectory(enabled: boolean, selected: boolean) {
+  const inventory = useExternalAgents(enabled, 'installation');
+  const [checkingEnabled, setCheckingEnabled] = useState(false);
+  const live = enabled && (checkingEnabled || selected);
+  const execution = useExternalAgents(live);
+  const catalog = live ? execution : inventory;
+  const records = execution.data?.agents ?? inventory.data?.agents;
+  function checkConnections() {
+    if (live) void execution.refresh();
+    else setCheckingEnabled(true);
+  }
+  function statusOf(agent: ExternalAgentAvailability) {
+    if (!execution.data && agent.installed && !['unsupported', 'disabled'].includes(agent.state))
+      return 'local:unchecked';
+    if (agent.state === 'disabled' || agent.state === 'not-installed') return agent.state;
+    return 'local:' + agent.state;
+  }
+  return { catalog, records, checked: !!execution.data, checkConnections, statusOf };
+}
+
+export function localAgentStatusLabel(status: string) {
+  const state = status.slice('local:'.length);
+  return copy(
+    state === 'unchecked'
+      ? '已安装 · 未检查连接'
+      : (agentStateLabels[state as ExternalAgentAvailability['state']] ?? '待确认')
+  );
+}
+
+export function matchesExternalAgent(agent: ExternalAgentAvailability, search: string) {
+  return [
+    agent.name,
+    ...agent.aliases,
+    agent.connectionProtocol ?? '',
+    copy(agentDescriptions[agent.provider])
+  ]
+    .join(' ')
+    .toLocaleLowerCase()
+    .includes(search.trim().toLocaleLowerCase());
+}
+
 export function ExternalAgentsCatalog({
-  search,
-  installedOnly,
+  directory,
+  agents,
+  context,
   management = false
 }: {
-  search: string;
-  installedOnly: boolean;
+  directory: ReturnType<typeof useExternalAgentDirectory>;
+  agents: ExternalAgentAvailability[] | undefined;
+  context: (key: string) => { pluginFocus: string; pluginScroll: number };
   management?: boolean;
 }) {
   const navigate = useNavigate();
@@ -27,36 +71,11 @@ export function ExternalAgentsCatalog({
   const [params, setParams] = useSearchParams();
   const parsed = externalAgentProviderSchema.safeParse(params.get('external'));
   const selected = parsed.success ? parsed.data : undefined;
-  // Inventory browsing never launches authentication probes. The user starts live checks.
-  const inventory = useExternalAgents(true, 'installation');
-  const [checkingEnabled, setCheckingEnabled] = useState(false);
-  const live = checkingEnabled || Boolean(selected);
-  const execution = useExternalAgents(live);
-  const catalog = live ? execution : inventory;
-  const records = execution.data?.agents ?? inventory.data?.agents;
-  const checked = Boolean(execution.data);
-  function checkConnections() {
-    if (live) void execution.refresh();
-    else setCheckingEnabled(true);
-  }
+  const { catalog, records, checked, checkConnections, statusOf } = directory;
   const [failure, setFailure] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(false);
   const working = useRef(false);
   const selectedAgent = records?.find((agent) => agent.provider === selected);
-  const query = search.trim().toLocaleLowerCase();
-  const agents = records?.filter(
-    (agent) =>
-      (!installedOnly || agent.installed) &&
-      [
-        agent.name,
-        ...agent.aliases,
-        agent.connectionProtocol ?? '',
-        agentDescriptions[agent.provider]
-      ]
-        .join(' ')
-        .toLocaleLowerCase()
-        .includes(query)
-  );
   function manageHref(agent: ExternalAgentAvailability) {
     const next = new URLSearchParams(params);
     next.set('external', agent.provider);
@@ -94,26 +113,19 @@ export function ExternalAgentsCatalog({
       setLoadingHistory(false);
     }
   }
+  function back() {
+    const next = new URLSearchParams(params);
+    next.delete('external');
+    next.delete('tab');
+    setParams(next, { state: location.state });
+  }
   if (selected)
     return (
       <>
-        <div className="capability-breadcrumb">
-          <Button
-            onClick={() => {
-              const next = new URLSearchParams(params);
-              next.delete('external');
-              next.delete('tab');
-              setParams(next);
-            }}
-          >
-            {copy('返回列表')}
-          </Button>
-          <span aria-hidden> / </span>
-          <span>{selectedAgent?.name ?? copy('智能体')}</span>
-        </div>
         {selectedAgent ? (
           <ExternalAgentDetail
             agent={selectedAgent}
+            onBack={back}
             management={management}
             checking={catalog.loading || !catalog.settled}
             error={catalog.error}
@@ -123,12 +135,14 @@ export function ExternalAgentsCatalog({
                   'agents',
                   { external: selected },
                   location.pathname + location.search
-                )
+                ),
+                { state: location.state }
               )
             }
             onDetails={() =>
               navigate(
-                capabilityDetailHref('agents', { external: selected }, params.get('returnTo'))
+                capabilityDetailHref('agents', { external: selected }, params.get('returnTo')),
+                { state: location.state }
               )
             }
             onStart={() => start(selectedAgent)}
@@ -136,21 +150,25 @@ export function ExternalAgentsCatalog({
             onRefresh={checkConnections}
           />
         ) : (
-          <ContentState
-            busy={catalog.loading || !catalog.settled}
-            title={copy(
-              catalog.error ??
-                (catalog.loading || !catalog.settled
-                  ? '正在检查本机智能体…'
-                  : '当前服务未提供桌面外部智能体运行能力。')
-            )}
-            actions={<Button onClick={checkConnections}>{copy('重新扫描')}</Button>}
-          />
+          <>
+            <Button onClick={back}>{copy('返回列表')}</Button>
+            <ContentState
+              busy={catalog.loading || !catalog.settled}
+              title={copy(
+                catalog.error ??
+                  (catalog.loading || !catalog.settled
+                    ? '正在检查本机智能体…'
+                    : '当前服务未提供桌面外部智能体运行能力。')
+              )}
+              actions={<Button onClick={checkConnections}>{copy('重新扫描')}</Button>}
+            />
+          </>
         )}
         {failure && <p role="alert">{copy(failure)}</p>}
         {loadingHistory && <p role="status">{copy('正在加载到项目和会话列表…')}</p>}
       </>
     );
+  if (agents?.length === 0 && !management && !catalog.loading && !catalog.error) return null;
   return (
     <section
       className="external-agents-catalog application-catalog-group"
@@ -175,18 +193,12 @@ export function ExternalAgentsCatalog({
       {catalog.settled && !records && !catalog.error && (
         <ContentState title={copy('当前服务未提供桌面外部智能体运行能力。')} />
       )}
-      {agents?.length === 0 && (
-        <ContentState
-          title={copy(
-            installedOnly && !query ? '未发现已安装的外部智能体' : '没有找到匹配的本地智能体'
-          )}
-        />
-      )}
       {failure && <p role="alert">{copy(failure)}</p>}
       {loadingHistory && <p role="status">{copy('正在加载到项目和会话列表…')}</p>}
       <ul className="application-list">
         {agents?.map((agent) => {
           const ready = checked && agent.available && catalog.settled && !catalog.loading;
+          const status = statusOf(agent);
           const guide = /^https:\/\//i.test(agent.installationUrl)
             ? agent.installationUrl
             : undefined;
@@ -194,29 +206,42 @@ export function ExternalAgentsCatalog({
             <li className="application-row" key={agent.provider}>
               <Link
                 className="application-row-main"
+                data-plugin-key={'external:' + agent.provider}
                 to={manageHref(agent)}
+                onClick={(event) => {
+                  if (
+                    event.button ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  )
+                    return;
+                  event.preventDefault();
+                  navigate(manageHref(agent), { state: context('external:' + agent.provider) });
+                }}
                 title={agent.message}
-                onClick={checkConnections}
               >
-                <img
-                  className="external-agent-catalog-icon"
-                  src={externalAgentIcons[agent.provider]}
-                  alt=""
-                />
+                <span className="application-row-mark">
+                  <img
+                    className="capability-mark"
+                    src={externalAgentIcons[agent.provider]}
+                    alt=""
+                  />
+                </span>
                 <span className="application-row-copy">
                   <span className="application-row-title">
                     <strong>{agent.name}</strong>
-                    <span className="application-row-state">
-                      {copy(
-                        checked ||
-                          !agent.installed ||
-                          ['unsupported', 'disabled'].includes(agent.state)
-                          ? agentStateLabels[agent.state]
-                          : '已安装 · 未检查连接'
-                      )}
-                    </span>
+                    <PluginCatalogStatus
+                      state={status}
+                      label={
+                        status.startsWith('local:') ? localAgentStatusLabel(status) : undefined
+                      }
+                    />
                   </span>
-                  <span>{copy(agentDescriptions[agent.provider])}</span>
+                  <span className="plugin-card-summary">
+                    {copy(agentDescriptions[agent.provider])}
+                  </span>
                   <span className="external-agent-catalog-protocol">
                     {copy('本机')}
                     {agent.connectionProtocol ? ` · ${agent.connectionProtocol}` : ''}
@@ -264,7 +289,8 @@ export function ExternalAgentsCatalog({
                           'agents',
                           { external: agent.provider },
                           management ? (params.get('returnTo') ?? undefined) : manageHref(agent)
-                        )
+                        ),
+                        { state: context('external:' + agent.provider) }
                       );
                     }
                     if (key === 'history') void history(agent);
@@ -274,7 +300,6 @@ export function ExternalAgentsCatalog({
                 <IconButton
                   label={copy('{{v0}}的更多操作', { v0: agent.name })}
                   icon={<MoreHorizontal size={16} />}
-                  size="small"
                   aria-haspopup="menu"
                 />
               </Dropdown>

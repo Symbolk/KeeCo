@@ -6,7 +6,10 @@ import { apiCommand, apiGet } from '../../shared/api/client';
 import { createClientIdempotencyKey } from '../../shared/api/idempotency';
 import { ApiError } from '../../shared/api/errors';
 
-type Revision = { packageId: string; packageKey: string };
+type Revision = Pick<
+  import('./pluginLibraryPresentation').PluginPackage,
+  'packageId' | 'packageKey' | 'components'
+>;
 const maxFileBytes = 8 * 1024 * 1024;
 const maxTotalBytes = 64 * 1024 * 1024;
 

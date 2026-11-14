@@ -10,7 +10,8 @@ it('reads only the configured source with catalog permission and builds links on
   const requests: string[] = [];
   const server = createServer((req, res) => {
     requests.push(req.url!);
-    if (requests.length > 1) return res.writeHead(302, { location: '/unexpected' }).end();
+    if (req.url?.includes('locale=zh-CN'))
+      return res.writeHead(302, { location: '/unexpected' }).end();
     res.end(
       JSON.stringify([
         {
@@ -19,7 +20,12 @@ it('reads only the configured source with catalog permission and builds links on
           name: 'Community plugin',
           summary: 'An example',
           sourceUrl: 'https://untrusted.invalid'
-        }
+        },
+        ...[
+          ['mcp-a', 'plugin', 'mcp'],
+          ['skill-a', 'skill', 'native'],
+          ['agent-a', 'agent', 'agent']
+        ].map(([id, kind, protocol]) => ({ id, name: id, kind, protocol, summary: '' }))
       ])
     );
   });
@@ -55,12 +61,38 @@ it('reads only the configured source with catalog permission and builds links on
     expect(response.json()).toMatchObject({
       configured: true,
       plugins: [
-        { id: 'plugin/a', detailUrl: 'https://example.org/hub/plugins/detail?id=plugin%2Fa' }
+        { id: 'plugin/a', detailUrl: 'https://example.org/hub/plugins/detail?id=plugin%2Fa' },
+        { id: 'mcp-a', detailUrl: 'https://example.org/hub/plugins/detail?id=mcp-a' }
       ]
     });
     expect(requests[0]).toBe('/api/capabilities?hub=capabilities&locale=en&sort=name');
-    expect((await read()).statusCode).toBe(502);
-    expect(requests).toHaveLength(2);
+    for (const [category, hub, detailPath, id] of [
+      ['agents', 'agents', 'agents', 'agent-a'],
+      ['skills', 'skills', 'skills', 'skill-a'],
+      ['mcp', 'capabilities', 'mcps', 'mcp-a']
+    ]) {
+      const filtered = await app.inject({
+        url: url + '?locale=en&category=' + category,
+        headers: { authorization: 'reader' }
+      });
+      expect(filtered.statusCode).toBe(200);
+      expect(filtered.json().plugins).toEqual([
+        expect.objectContaining({
+          id,
+          detailUrl: `https://example.org/hub/${detailPath}/detail?id=${id}`
+        })
+      ]);
+      const params = new URL(requests.at(-1)!, 'http://localhost').searchParams;
+      expect(params.get('hub')).toBe(hub);
+      if (category === 'mcp')
+        expect(Object.fromEntries(params)).toMatchObject({ kind: 'plugin', protocol: 'mcp' });
+    }
+    expect(
+      (await app.inject({ url: url + '?category=invalid', headers: { authorization: 'reader' } }))
+        .statusCode
+    ).toBe(400);
+    expect((await app.inject({ url, headers: { authorization: 'reader' } })).statusCode).toBe(502);
+    expect(requests).toHaveLength(5);
   } finally {
     await app.close();
     await new Promise<void>((done, reject) =>

@@ -51,6 +51,28 @@ export const groups = {
 } as const;
 export const catalogGroups = { lingji: '灵玑专区', builtin: 'KeeCo 内置', ...groups } as const;
 
+export function suppliesCategory(
+  pkg: Pick<PluginPackage, 'components' | 'contents' | 'sharesMcpTools'>,
+  category: import('../workspace/capabilitySections').CatalogCategory
+) {
+  switch (category) {
+    case 'skills':
+      return (
+        !!pkg.contents?.skills.length ||
+        pkg.components.some((c) => c.kind === 'agent-skill' || c.kind === 'skill')
+      );
+    case 'agents':
+      return (
+        !!pkg.contents?.agents?.length ||
+        pkg.components.some((c) => c.kind === 'agent' || c.kind === 'agent-adapter')
+      );
+    case 'mcp':
+      return !!pkg.sharesMcpTools || pkg.components.some((c) => c.kind === 'mcp-server');
+    case 'plugins':
+      return true;
+  }
+}
+
 export function packageProductTags(pkg: PluginPackage) {
   const host = pkg.hostKey ?? pkg.builtin;
   return pluginProductTags(!!(host || pkg.command), host === 'data' || !!lingjiHostProduct(host));
@@ -92,6 +114,7 @@ export function pluginLibrarySections(
       pkg.command,
       ...pkg.components.map((c) => c.name),
       ...(pkg.contents?.skills ?? []).map((c) => localText(c.name, language)),
+      ...(pkg.contents?.agents ?? []).map((c) => localText(c.name, language)),
       ...packageProductTags(pkg).map(productTagLabel),
       ...packageKeywords(pkg)
     ]

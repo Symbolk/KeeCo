@@ -1,16 +1,8 @@
-.external-agents-catalog {
-  margin-block-end: var(--keeco-space-12);
-}
 .external-agent-catalog-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--keeco-space-3);
-}
-.external-agent-catalog-icon {
-  width: var(--keeco-space-8);
-  height: var(--keeco-space-8);
-  object-fit: contain;
 }
 .external-agents-catalog .external-agent-catalog-protocol {
   font-size: var(--keeco-font-label);

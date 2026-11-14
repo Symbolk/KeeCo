@@ -16630,7 +16630,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/capabilities/ExternalAgentDetail.tsx",
-          "line": 50,
+          "line": 55,
           "group": "setting",
           "anchor": "/api/v1/external-agents/"
         },
@@ -16668,7 +16668,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/capabilities/ExternalAgentDetail.tsx",
-          "line": 54,
+          "line": 59,
           "group": "toggle",
           "anchor": "/api/v1/external-agents/"
         },
@@ -24717,13 +24717,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/CommunityPluginDirectory.tsx",
-          "line": 26,
+          "line": 39,
           "group": "query",
           "anchor": "/api/v1/plugins/markets/community"
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-plugin-catalog.ts:40",
+        "locator": "apps/api/src/community-plugin-catalog.ts:41",
         "route": "GET /api/v1/plugins/markets/community"
       },
       "evidence": [
@@ -33235,7 +33235,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 157,
+          "line": 176,
           "group": "install",
           "anchor": "/api/v1/standard-plugins/builtins/"
         }
@@ -33284,13 +33284,13 @@
         },
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 90,
+          "line": 109,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/capabilities"
         },
         {
           "file": "src/client/app/pages/StandardPluginImportModal.tsx",
-          "line": 48,
+          "line": 51,
           "group": "StandardPluginImportModal",
           "anchor": "/api/v1/standard-plugins/capabilities"
         }
@@ -33372,7 +33372,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/FrameworkSkills.tsx",
-          "line": 171,
+          "line": 173,
           "group": "add",
           "anchor": "/api/v1/standard-plugins/frameworks"
         }
@@ -33399,7 +33399,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/FrameworkSkills.tsx",
-          "line": 151,
+          "line": 153,
           "group": "link",
           "anchor": "/api/v1/standard-plugins/frameworks"
         }
@@ -33431,7 +33431,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/FrameworkSkills.tsx",
-          "line": 183,
+          "line": 185,
           "group": "previous",
           "anchor": "/api/v1/standard-plugins/frameworks"
         }
@@ -33463,7 +33463,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/FrameworkSkills.tsx",
-          "line": 187,
+          "line": 189,
           "group": "removePrevious",
           "anchor": "/api/v1/standard-plugins/frameworks"
         }
@@ -33490,7 +33490,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/FrameworkSkills.tsx",
-          "line": 84,
+          "line": 86,
           "group": "pick",
           "anchor": "/api/v1/standard-plugins/frameworks"
         }
@@ -33517,7 +33517,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/FrameworkSkills.tsx",
-          "line": 169,
+          "line": 171,
           "group": "scan",
           "anchor": "/api/v1/standard-plugins/frameworks"
         }
@@ -33550,7 +33550,7 @@
         },
         {
           "file": "src/client/app/pages/StandardPluginImportModal.tsx",
-          "line": 99,
+          "line": 102,
           "group": "result",
           "anchor": "/api/v1/standard-plugins/imports"
         }
@@ -33605,7 +33605,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 89,
+          "line": 108,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/installations"
         },
@@ -33666,7 +33666,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 162,
+          "line": 181,
           "group": "install",
           "anchor": "/api/v1/standard-plugins/installations"
         }
@@ -33932,7 +33932,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 86,
+          "line": 105,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/packages"
         },

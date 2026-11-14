@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Select } from '@keeco/components/basic';
+import { Button, ContentState, Select } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import type { PluginPackage } from './pluginLibraryPresentation';
@@ -59,6 +59,8 @@ export function FrameworkSkills({ owner, detail }: { owner: string; detail?: Ski
         <Button onClick={() => void targets.refetch()}>{copy('重试')}</Button>
       </p>
     );
+  if (!detail && targets.isPending) return <ContentState busy title={copy('正在读取目录')} />;
+  if (!detail && !targets.data?.length) return <ContentState title={copy('暂无可用的外部框架')} />;
   return (
     targets.data?.map((target) => (
       <FrameworkTarget

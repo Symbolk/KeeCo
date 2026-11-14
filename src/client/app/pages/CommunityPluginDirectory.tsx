@@ -1,12 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, Puzzle } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { Button, ContentState, GlobalTagList } from '@keeco/components/basic';
 import { isProductTagLabel } from '@keeco/components/basic/ProductTags';
 import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { catalogGroups } from './pluginLibraryPresentation';
+import {
+  capabilitySections,
+  catalogCopy,
+  type CatalogCategory
+} from '../workspace/capabilitySections';
 
 type CommunityPlugin = {
   id: string;
@@ -17,15 +21,24 @@ type CommunityPlugin = {
   detailUrl: string;
 };
 
-export function CommunityPluginDirectory({ search, clear }: { search: string; clear: () => void }) {
+export function CommunityPluginDirectory({
+  category,
+  search,
+  clear
+}: {
+  category: CatalogCategory;
+  search: string;
+  clear: () => void;
+}) {
+  const Icon = capabilitySections.find((section) => section.key === category)!.icon;
   const locale = useInterfaceLanguage().startsWith('en') ? 'en' : 'zh-CN';
   const { user } = useAuth();
   const query = useQuery({
-    queryKey: ['community-plugin-directory', authSubjectId(user), user?.tenantId, locale],
+    queryKey: ['community-plugin-directory', authSubjectId(user), user?.tenantId, locale, category],
     queryFn: ({ signal }) =>
       apiGet<{ configured: boolean; plugins: CommunityPlugin[] }>(
         '/api/v1/plugins/markets/community',
-        { signal, query: { locale } }
+        { signal, query: { locale, category } }
       ),
     retry: false
   });
@@ -33,12 +46,12 @@ export function CommunityPluginDirectory({ search, clear }: { search: string; cl
     return (
       <ContentState
         tone="error"
-        title={copy('无法读取社区插件')}
+        title={copy('无法读取社区目录')}
         actions={<Button onClick={() => void query.refetch()}>{copy('重试')}</Button>}
       />
     );
-  if (!query.data) return <ContentState busy title={copy('正在读取插件')} />;
-  if (!query.data.configured) return <ContentState title={copy('尚未配置灵玑社区插件来源')} />;
+  if (!query.data) return <ContentState busy title={copy('正在读取目录')} />;
+  if (!query.data.configured) return <ContentState title={copy('尚未配置灵玑社区来源')} />;
   const term = search.trim().toLocaleLowerCase();
   const rows = query.data.plugins.filter((p) =>
     [p.name, p.summary, ...p.tags].join(' ').toLocaleLowerCase().includes(term)
@@ -46,7 +59,13 @@ export function CommunityPluginDirectory({ search, clear }: { search: string; cl
   if (!rows.length)
     return (
       <ContentState
-        title={copy(term ? '没有匹配的插件' : '此分类暂无可用内容')}
+        title={copy(
+          term
+            ? category === 'plugins'
+              ? '没有匹配的插件'
+              : '没有匹配的结果'
+            : '此分类暂无可用内容'
+        )}
         actions={term ? <Button onClick={clear}>{copy('清除筛选')}</Button> : undefined}
       />
     );
@@ -54,7 +73,7 @@ export function CommunityPluginDirectory({ search, clear }: { search: string; cl
   return (
     <div className="application-catalog-groups" aria-label={copy('灵玑社区')}>
       <section className="application-catalog-group">
-        <h2>{copy(catalogGroups.other)}</h2>
+        <h2>{copy(catalogCopy[category].name)}</h2>
         <ul className="application-list">
           {rows.map((p) => {
             const tags = p.tags.filter((t) => !isProductTagLabel(t));
@@ -67,7 +86,7 @@ export function CommunityPluginDirectory({ search, clear }: { search: string; cl
                   rel="noopener noreferrer"
                 >
                   <span className="application-row-mark">
-                    <Puzzle aria-hidden />
+                    <Icon size={32} aria-hidden />
                   </span>
                   <span className="application-row-copy">
                     <span className="application-row-title">
@@ -88,7 +107,9 @@ export function CommunityPluginDirectory({ search, clear }: { search: string; cl
         </ul>
       </section>
       <p className="plugin-directory-count">
-        {copy('共 {{count}} 个插件', { count: rows.length })}
+        {copy(category === 'plugins' ? '共 {{count}} 个插件' : '共 {{count}} 项', {
+          count: rows.length
+        })}
       </p>
     </div>
   );

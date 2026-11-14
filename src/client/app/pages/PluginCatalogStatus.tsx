@@ -25,10 +25,16 @@ export function catalogStatusLabel(state: string) {
   return pluginStatusLabels[state] ?? copy('待确认');
 }
 
-export function PluginCatalogStatus({ state }: { state: string }) {
+export function PluginCatalogStatus({
+  state,
+  label
+}: {
+  state: string;
+  label?: string | undefined;
+}) {
   return (
     <span className="plugin-catalog-status" data-state={state}>
-      {catalogStatusLabel(state)}
+      {label ?? catalogStatusLabel(state)}
     </span>
   );
 }

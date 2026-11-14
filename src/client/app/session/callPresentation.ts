@@ -99,6 +99,40 @@ export function officeCallReceipt(
   };
 }
 
+/** Index page narration by its producing model call, only after a confirmed page save. */
+export function savedPageMessages(items: readonly SessionItemView[]): Map<string, string> {
+  const pages = new Map<string, string>();
+  for (const item of items) {
+    const payload = record(item.payload);
+    if (item.kind !== 'call' || !payload?.sourceModelCallId || payload.status !== 'succeeded')
+      continue;
+    if (
+      payload.tool !== 'office.generatepage' &&
+      payload.tool !== 'session.office' &&
+      payload.tool !== 'plugin.keeco-office'
+    )
+      continue;
+    const receipt = officeCallReceipt(payload);
+    if (receipt?.operation !== 'generatepage') continue;
+    const metadata = record(record(receipt.output)?.metadata);
+    const pageIndex = metadata?.generatedPage;
+    const outline = record(metadata?.generation)?.pages;
+    if (
+      typeof pageIndex !== 'number' ||
+      !Number.isSafeInteger(pageIndex) ||
+      !Array.isArray(outline)
+    )
+      continue;
+    const page = record(outline[pageIndex - 1]);
+    if (page?.status !== 'completed' || typeof page.title !== 'string') continue;
+    pages.set(
+      JSON.stringify([payload.runId, payload.sourceModelCallId]),
+      interfaceCopy('第 {{v0}} 页 · {{v1}}', { v0: pageIndex, v1: page.title })
+    );
+  }
+  return pages;
+}
+
 /** Match only a committed mutation receipt, never a requested document id or prose. */
 export function officeArtifactReceipt(
   item: SessionItemView

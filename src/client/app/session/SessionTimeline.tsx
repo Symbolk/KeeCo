@@ -1,7 +1,7 @@
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { providerFailure, failureText } from './executionFailure';
-import { callFamily, record } from './callPresentation';
+import { callFamily, record, savedPageMessages } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
@@ -162,6 +162,7 @@ interface ItemPayload {
   outputLength?: number;
   reasoning?: string;
   reasoningSummary?: string;
+  phase?: string;
   question?: string;
   answeredBy?: { id: string };
   answer?: string;
@@ -509,6 +510,7 @@ function AgentMessageItem({
   text: savedText,
   preview,
   summaryPreview,
+  pageLabel,
   phase,
   actions
 }: {
@@ -516,6 +518,7 @@ function AgentMessageItem({
   text?: string;
   preview?: string;
   summaryPreview?: string;
+  pageLabel?: string | undefined;
   phase?: ReturnType<typeof previewPhase>;
   actions?: ReactNode;
 }): JSX.Element {
@@ -560,8 +563,17 @@ function AgentMessageItem({
         </Disclosure>
       ) : null}
       <div className="sess-message-bubble">
-        {text ? (
-          <SessionMessageText text={text} streaming={streaming} />
+        {text && pageLabel && payload.phase !== 'final_answer' ? (
+          <Disclosure className="sess-reasoning">
+            <Disclosure.Summary>{pageLabel}</Disclosure.Summary>
+            <SessionMessageText text={text} />
+          </Disclosure>
+        ) : text ? (
+          <SessionMessageText
+            text={text}
+            streaming={streaming}
+            finalAnswer={payload.phase === 'final_answer'}
+          />
         ) : reasoning ? null : preview !== undefined ? (
           interfaceCopy('正在同步回复…')
         ) : payload.status === 'failed' ? (
@@ -960,6 +972,7 @@ export default function SessionTimeline({
   const historyThreshold = 240;
 
   const items = useMemo(() => orderedItems(state), [state]);
+  const savedPages = useMemo(() => savedPageMessages(items), [items]);
   const conversation = useMemo(
     () => assembleSessionConversation(state, assembler),
     [state, assembler, processDefinitions]
@@ -1447,7 +1460,15 @@ export default function SessionTimeline({
             />
           );
         }
-        return <AgentMessageItem key={item.itemId} item={item} />;
+        return (
+          <AgentMessageItem
+            key={item.itemId}
+            item={item}
+            pageLabel={savedPages.get(
+              JSON.stringify([payload.runId, record(item.payload)?.callId])
+            )}
+          />
+        );
       }
       case 'call':
         return (

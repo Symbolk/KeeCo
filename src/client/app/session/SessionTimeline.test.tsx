@@ -28,6 +28,7 @@ import * as sessionApi from './sessionApi';
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -216,6 +217,45 @@ describe('SessionTimeline', () => {
       expect(screen.getByText(summary)).toBeTruthy();
     }
   );
+  it('summarizes page narration only when a matching tool call saved the page', () => {
+    const records = [
+      item('narration', 'agent_message', {
+        runId: 'r1',
+        callId: 'm1',
+        status: 'succeeded',
+        text: '继续生成退款流程页'
+      }),
+      item('saved-page', 'call', {
+        runId: 'r1',
+        sourceModelCallId: 'm1',
+        tool: 'office.generatepage',
+        status: 'succeeded',
+        detail: JSON.stringify({
+          output: JSON.stringify({
+            isError: false,
+            value: {
+              metadata: {
+                generatedPage: 2,
+                generation: { pages: [{}, { status: 'completed', title: '退款须由专员确认' }] }
+              }
+            }
+          })
+        })
+      }),
+      item('update', 'agent_message', {
+        runId: 'r1',
+        callId: 'm2',
+        status: 'succeeded',
+        text: '还需要确认退款权限'
+      })
+    ];
+    render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={stateWith(records)} />);
+    const narration = screen.getByText('继续生成退款流程页').closest('details');
+    expect(narration?.open).toBe(false);
+    expect(narration?.querySelector('summary')?.textContent).toBe('第 2 页 · 退款须由专员确认');
+    expect(screen.getByText('还需要确认退款权限').closest('details')).toBeNull();
+  });
+
   it('keeps repeated model traces out of the process through execution and reload', () => {
     const traces = ['cancelled', 'succeeded', 'running'].map((status, index) =>
       item(`model:${index}`, 'call', {
@@ -482,7 +522,7 @@ describe('SessionTimeline', () => {
     ))
       fireEvent.click(turn);
     expect(screen.getByRole('button', { name: /操作组/ }).getAttribute('aria-expanded')).toBe(
-      'false'
+      'true'
     );
     expect(screen.getByText('已完成核对。')).toBeTruthy();
     expect(document.querySelector('[data-process-item-id="read"]')?.hasAttribute('hidden')).toBe(
@@ -1716,7 +1756,6 @@ describe('SessionTimeline', () => {
     view.unmount();
     const reload = render(<SessionTimeline {...props} state={finished} />);
     expect(reload.container.querySelector('.sess-live-dot')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '已完成' }));
     expect(screen.getByText('加载资料插件').closest('[hidden]')).toBeNull();
     expect(screen.queryByRole('button', { name: /已使用工具/ })).toBeNull();
     expect(reload.container.querySelector('.sess-reasoning')).toBeNull();

@@ -45,12 +45,14 @@ function processTranslation(key: string, values?: Record<string, string>): strin
   });
 }
 function ProcessGroup({
+  sessionId,
   group,
   visible,
   indicator,
   renderEntry,
   parallelGroup
 }: {
+  sessionId: string | undefined;
   group: ConversationProcessGroup;
   visible: boolean;
   indicator?: ReactNode;
@@ -73,6 +75,7 @@ function ProcessGroup({
   return (
     <ChatProcessGroup
       groupKey={group.key}
+      disclosureKey={JSON.stringify([sessionId, 'group', group.key])}
       closed={group.closed}
       activity={activity}
       title={title}
@@ -97,6 +100,7 @@ function ProcessGroup({
  * Seats stay mounted across streaming, approval and settlement. Public messages
  * remain in sequence while process groups fold behind the Turn control. */
 export default function ConversationProcessFlow({
+  sessionId,
   entries,
   groupActivity,
   settled,
@@ -109,6 +113,7 @@ export default function ConversationProcessFlow({
   urgent,
   parallelGroup
 }: {
+  sessionId: string | undefined;
   entries: readonly TimelineEntry[];
   groupActivity?: GroupActivity | undefined;
   settled: boolean;
@@ -157,6 +162,7 @@ export default function ConversationProcessFlow({
           const group = groups.get(key);
           return group ? (
             <ProcessGroup
+              sessionId={sessionId}
               key={group.key}
               group={group}
               indicator={activeGroup === group ? groupActivity?.indicator : undefined}

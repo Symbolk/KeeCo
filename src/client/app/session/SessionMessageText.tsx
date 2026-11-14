@@ -7,11 +7,21 @@ import { agentVisibleText } from '../pages/agentVisibleText';
 /** Text output cannot create controls, execute HTML or publish a GenUI surface. */
 export default function SessionMessageText({
   text,
+  finalAnswer = false,
   streaming = false
 }: {
   text: string;
+  finalAnswer?: boolean;
   streaming?: boolean;
 }) {
+  let markdown = agentVisibleText(text, streaming);
+  // Some finish-tool summaries encode a whole numbered list on a single line.
+  // Only recover its Markdown boundaries, leaving ordinary escapes and code intact.
+  if (finalAnswer && !/[\r\n`]/.test(markdown) && /\\n\\n1[.)] .+?\\n2[.)] /.test(markdown)) {
+    markdown = markdown.replace(/\\n\\n|\\n(?=\d+[.)] )/g, (match) =>
+      match === '\\n\\n' ? '\n\n' : '\n'
+    );
+  }
   return (
     <div className="sess-message-markdown">
       <ReactMarkdown
@@ -35,7 +45,7 @@ export default function SessionMessageText({
           )
         }}
       >
-        {agentVisibleText(text, streaming)}
+        {markdown}
       </ReactMarkdown>
     </div>
   );

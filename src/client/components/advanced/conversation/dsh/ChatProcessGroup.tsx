@@ -19,6 +19,7 @@ import {
   Layers
 } from 'lucide-react';
 import { TextShimmer } from './TextShimmer';
+import { useSessionDisclosure } from '../useSessionDisclosure';
 import { useProcessScroll } from './use-process-scroll';
 import css from './ChatProcessGroup.module.css';
 
@@ -76,6 +77,7 @@ function useStableLiveTitle(desired: LiveTitle, active: boolean): LiveTitle {
 
 export function ChatProcessGroup({
   groupKey,
+  disclosureKey,
   closed,
   title,
   activity,
@@ -85,6 +87,7 @@ export function ChatProcessGroup({
   children
 }: {
   groupKey: string;
+  disclosureKey: string;
   closed: boolean;
   title: string;
   activity: string;
@@ -93,7 +96,7 @@ export function ChatProcessGroup({
   trailing?: ReactNode;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useSessionDisclosure(disclosureKey, false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const bodyId = useId();
@@ -102,10 +105,7 @@ export function ChatProcessGroup({
   const toggle = useCallback(() => {
     if (!open) initialize(closed ? 'top' : 'bottom');
     setOpen(!open);
-  }, [closed, initialize, open]);
-  useEffect(() => {
-    if (!visible) setOpen(false);
-  }, [visible]);
+  }, [closed, initialize, open, setOpen]);
   return (
     <div
       className={`sess-dsh ${css.root}`}

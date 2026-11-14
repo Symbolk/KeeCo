@@ -1,5 +1,6 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useSessionDisclosure } from '@keeco/components/advanced/conversation/useSessionDisclosure';
 import { dshPresentationPolicyFor } from '@keeco/session/conversation';
 import { ChatTurnProcess } from '@keeco/components/advanced/conversation/dsh/ChatTurnProcess';
 import type { ProcessEntry, TimelineEntry } from './timelinePresentation';
@@ -7,8 +8,7 @@ import type { SessionItemView } from './types';
 import { callFamily, delegationGroups, hasPendingApproval } from './callPresentation';
 import ConversationProcessFlow, { type GroupActivity } from './ConversationProcessFlow';
 
-/** DSH standard: successful turns fold their process; public replies keep their
- * causal seats. Live, failed and stopped turns remain open. */
+/** Keep foreground steps in reading order. Background work starts folded. */
 export default function ProcessDisclosure({
   process,
   inline = [],
@@ -37,7 +37,11 @@ export default function ProcessDisclosure({
     // shows the failed operation, subsequent activity and actual turn outcome.
     return !(decision && decision.providerKind !== 'human' && decision.status === 'applied');
   });
-  const [disclosure, setDisclosure] = useState<{ key: string; open: boolean }>();
+  const sessionId = items[0]?.sessionId;
+  const [expanded, setExpanded] = useSessionDisclosure(
+    JSON.stringify([sessionId, 'turn', process?.currentRunId ?? process?.key]),
+    !background
+  );
   const hasProcessContent = entries.some(
     (entry) =>
       entry !== answer &&
@@ -51,7 +55,7 @@ export default function ProcessDisclosure({
     !process.running &&
     process.outcome === 'succeeded' &&
     dshPresentationPolicyFor('standard').foldCompletedTurns;
-  const open = !foldable || (disclosure?.key === process?.key && disclosure?.open === true);
+  const open = !foldable || expanded;
   const turnLabel =
     process?.outcome === 'failed'
       ? interfaceCopy('执行遇到问题')
@@ -90,11 +94,12 @@ export default function ProcessDisclosure({
           label={turnLabel}
           open={open}
           foldable={foldable}
-          onToggle={() => setDisclosure({ key: process.key, open: !open })}
+          onToggle={() => setExpanded(!open)}
         />
       ) : null}
       {process?.observation && problem ? <p>{problem}</p> : null}
       <ConversationProcessFlow
+        sessionId={sessionId}
         entries={entries}
         groupActivity={groupActivity}
         settled={!!process?.settled}

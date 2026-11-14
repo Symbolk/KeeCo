@@ -34,10 +34,6 @@ export interface AdminConsoleLayoutProps {
   detailTitle?: string;
   localView?: { label: string; parentHref: string };
   excludedGroups?: AdminNavigationGroupKey[];
-  returnLink?: {
-    label: string;
-    to: string;
-  };
   account: {
     user: Parameters<typeof SidebarAccountMenu>[0]['user'];
     onLogout: () => void;
@@ -263,7 +259,6 @@ function ScopedAdminConsoleLayout({
         surface={surface}
         account={account}
         docsHref={docsHref}
-        overviewHref={homeHref}
         compact={compact}
         navigationRef={navigationRef}
         navigationOpen={compactNavOpen}

@@ -1,13 +1,11 @@
 import { ManagementShellButton as Button } from '@keeco/components/advanced/ManagementShellButton';
 import { useContext, type Ref } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Dropdown } from '@keeco/components/basic';
 import { Building2, ChevronDown, ChevronRight, HelpCircle, PanelLeftClose, X } from 'lucide-react';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
-import {
-  ManagementScopeContext,
-  ManagementToolbarContext
-} from '../../shared/auth/ManagementScopeContext';
+import { ManagementToolbarContext } from '../../shared/auth/ManagementScopeContext';
 import { SidebarAccountMenu } from './SidebarAccountMenu';
 import type { AdminConsoleLayoutProps } from './AdminConsoleLayout';
 
@@ -21,7 +19,6 @@ type HeaderProps = Pick<AdminConsoleLayoutProps, 'rootLabel' | 'surface' | 'acco
   navigationRef: Ref<HTMLButtonElement>;
   navigationOpen: boolean;
   toggleNavigation: () => void;
-  overviewHref: string;
   docsHref: string;
   breadcrumbs: AdminBreadcrumbItem[];
 };
@@ -34,13 +31,13 @@ export function AdminConsoleHeader({
   navigationRef,
   navigationOpen,
   toggleNavigation,
-  overviewHref,
   docsHref,
   breadcrumbs
 }: HeaderProps) {
   const { profile: branding } = useBranding();
-  const scope = useContext(ManagementScopeContext);
-  const toolbar = useContext(ManagementToolbarContext);
+  const { t } = useTranslation();
+  const brandName = branding.productShortName || branding.productName;
+  const backToApp = t('settings.common.backToApp');
   return (
     <header className="console-global-header" data-navigation-open={navigationOpen || undefined}>
       {compact && (
@@ -53,11 +50,13 @@ export function AdminConsoleHeader({
           icon={navigationOpen ? <X size={18} /> : <PanelLeftClose size={18} />}
         />
       )}
-      <Link className="console-brand" to={overviewHref}>
-        <img src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
-        <strong>{branding.productShortName || branding.productName}</strong>
+      <div className="console-brand">
+        <Link to="/" aria-label={`${brandName} · ${backToApp}`} title={backToApp}>
+          <img src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
+          <strong>{brandName}</strong>
+        </Link>
         <span className="console-surface-name">{rootLabel}</span>
-      </Link>
+      </div>
       <nav className="console-breadcrumb" aria-label="当前位置">
         <ol>
           {breadcrumbs.map((item, index) => {
@@ -87,20 +86,7 @@ export function AdminConsoleHeader({
           <HelpCircle size={20} aria-hidden />
           <span>帮助文档</span>
         </a>
-        <SidebarAccountMenu
-          user={account.user}
-          onLogout={account.onLogout}
-          onLeaveManagement={
-            surface === 'platform' && toolbar ? () => void toolbar.leave() : undefined
-          }
-          leaveManagementBusy={toolbar?.busy}
-          surfaceNavigation={{
-            current: surface,
-            showAdmin: Boolean(scope?.hasEnterprise),
-            showPlatform: Boolean(scope?.hasPlatform),
-            docsHref
-          }}
-        />
+        <SidebarAccountMenu {...account} />
       </div>
     </header>
   );

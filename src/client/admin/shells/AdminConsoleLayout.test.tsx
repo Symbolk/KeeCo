@@ -23,19 +23,6 @@ vi.mock('@keeco/components/basic', async (importOriginal) => ({
   PageErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
 
-vi.mock('./SidebarAccountMenu', () => ({
-  SidebarAccountMenu: ({
-    surfaceNavigation
-  }: {
-    surfaceNavigation: { current: string; docsHref: string };
-  }) => (
-    <button type="button" data-testid="account-menu" data-current={surfaceNavigation.current}>
-      account
-      <a href={surfaceNavigation.docsHref}>文档中心</a>
-    </button>
-  )
-}));
-
 describe('AdminConsoleLayout', () => {
   beforeAll(() => {
     Object.defineProperty(window, 'matchMedia', {
@@ -86,7 +73,7 @@ describe('AdminConsoleLayout', () => {
     expect(main.contains(screen.getByRole('tablist'))).toBe(false);
     expect(screen.getByRole('tab', { name: '企业' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByRole('button', { name: /关闭标签页/ })).toBeNull();
-    expect(screen.getByTestId('account-menu').getAttribute('data-current')).toBe('platform');
+    expect(screen.getByRole('link', { name: 'KeeCo · 返回应用' }).getAttribute('href')).toBe('/');
     expect(screen.getByRole('textbox', { name: '搜索管理页面' })).toBeTruthy();
     const docsButton = screen.getByRole('link', { name: '帮助文档' });
     expect(docsButton.getAttribute('href')).toBe('/docs/platform/workbench/workspaces');
@@ -247,6 +234,13 @@ describe('AdminConsoleLayout', () => {
         .getByRole('main', { name: '首页' })
         .contains(screen.getByRole('textbox', { name: '页内草稿' }))
     ).toBe(true);
+  });
+
+  it('returns from an enterprise deep link to the app without carrying the management scope', async () => {
+    renderConsole('/console/tags?tid=tenant-1');
+    fireEvent.click(screen.getByRole('button', { name: /账户菜单/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '返回应用' }));
+    expect(screen.getByTestId('console-path').textContent).toBe('/');
   });
 
   it('closes the narrow navigation after a round trip and restores the menu trigger', () => {

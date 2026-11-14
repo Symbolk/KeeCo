@@ -121,9 +121,7 @@ export default function ConnectionCardPage() {
             <section className="profile-card-enterprises" aria-label={interfaceCopy('企业')}>
               <header>
                 <h2>{interfaceCopy('企业')}</h2>
-                <Link to={nativeLinkSettings('enterprise-link')}>
-                  {interfaceCopy('连接企业')}
-                </Link>
+                <Link to={nativeLinkSettings('enterprise-link')}>{interfaceCopy('连接企业')}</Link>
               </header>
               <ProfileUnifiedConnection compact summary />
             </section>
@@ -180,7 +178,6 @@ export default function ConnectionCardPage() {
       </div>
       {invite && <EnterpriseInviteDialog open onCancel={() => setInvite(false)} />}
       {scan && <SystemScanDialog open onClose={() => setScan(false)} />}
-
     </div>
   );
 }

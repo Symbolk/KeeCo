@@ -11,9 +11,15 @@ import { PluginUnavailableError } from './plugin-errors.js';
 /** Shared Fibers are deployment-owned. Pin each use to the tenant's committed
  * installation; any replica can check it without owning the activation process. */
 export function webFeishuInstallation(pool: Pool, digest: string, available: () => boolean) {
-  return webAccountPluginInstallation(pool, digest, available, '@keeco/bundle-feishu','飞书');
+  return webAccountPluginInstallation(pool, digest, available, '@keeco/bundle-feishu', '飞书');
 }
-export function webAccountPluginInstallation(pool:Pool,digest:string,available:()=>boolean,packageKey:string,label:string) {
+export function webAccountPluginInstallation(
+  pool: Pool,
+  digest: string,
+  available: () => boolean,
+  packageKey: string,
+  label: string
+) {
   return async (tenantId: string, userId?: string) => {
     const read = async () => {
       if (!available()) throw new PluginUnavailableError(label);
@@ -24,7 +30,15 @@ export function webAccountPluginInstallation(pool:Pool,digest:string,available:(
         (!userId || !(await pgOwnsPersonalPluginPartition(pool, { tenantId, userId })))
       )
         throw new PluginUnavailableError(label);
-      return readPin(pool, digest, tenantId, owner, personal ? userId : undefined, packageKey, label);
+      return readPin(
+        pool,
+        digest,
+        tenantId,
+        owner,
+        personal ? userId : undefined,
+        packageKey,
+        label
+      );
     };
     const pin = await read();
     return Object.assign(
@@ -49,7 +63,9 @@ async function readPin(
   digest: string,
   tenantId: string,
   owner: { kind: string; id: string },
-  userId?: string, packageKey='@keeco/bundle-feishu', label='飞书'
+  userId?: string,
+  packageKey = '@keeco/bundle-feishu',
+  label = '飞书'
 ) {
   const result = await reader.query<{ id: string; revision: number; resource: string }>(
     `SELECT i.id, i.control_version AS revision, a->>'resourceId' AS resource

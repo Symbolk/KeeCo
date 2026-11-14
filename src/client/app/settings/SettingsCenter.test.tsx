@@ -238,7 +238,7 @@ it.each([false, true])(
     expect(screen.getByRole('link', { name: '我的设备' }).getAttribute('href')).toBe(
       '/profile/devices'
     );
-    expect(screen.queryByRole('link', {name:'服务连接'})).toBeNull();
+    expect(screen.queryByRole('link', { name: '服务连接' })).toBeNull();
   }
 );
 

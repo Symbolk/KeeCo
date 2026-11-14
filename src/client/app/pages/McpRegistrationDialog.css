@@ -12,8 +12,8 @@
   color: var(--keeco-color-text-secondary);
 }
 .mcp-registration-actions {
- display: flex;
- justify-content: flex-end;
- flex-wrap: wrap;
- gap: var(--keeco-space-3);
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
 }

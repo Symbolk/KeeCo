@@ -70,7 +70,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     ).toBe(400);
     // A failed install leaves a recoverable import; retry completes the same package.
     expect((await create()).statusCode).toBe(403);
-    expect((await app.inject({ url })).json()).toEqual({stdioPrograms:['reports']});
+    expect((await app.inject({ url })).json()).toEqual({ stdioPrograms: ['reports'] });
     installAllowed = true;
     const first = await create();
     expect(first.statusCode, first.body).toBe(200);
@@ -93,7 +93,9 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       kind: 'mcp-server',
       descriptor: { config: { type: 'streamable-http', url: payload.url } }
     });
-    expect((await app.inject({ url:'/api/v1/standard-plugins/custom-connectors' })).statusCode).toBe(404);
+    expect(
+      (await app.inject({ url: '/api/v1/standard-plugins/custom-connectors' })).statusCode
+    ).toBe(404);
     expect((await app.inject({ url })).json().stdioPrograms).toEqual(['reports']);
     const local = {
       name: '本机报表',
@@ -134,7 +136,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       (await app.inject({ method: 'POST', url, payload: { ...local, args: [] } })).statusCode
     ).toBe(409);
     actor = { ...original, subjectId: newEntityId() };
-    expect((await app.inject({ url })).json()).toEqual({stdioPrograms:['reports']});
+    expect((await app.inject({ url })).json()).toEqual({ stdioPrograms: ['reports'] });
     await db.close();
     db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
     service = await setup();

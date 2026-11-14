@@ -148,9 +148,22 @@ export async function openLocalPluginHost(options: {
     ...(feishu
       ? {
           builtins: [
-            ...(options.hostBundles?.bundles ?? []).filter(bundle =>
-              ['github','gitee','http-request','tencent-meeting','enterprise-link','device-link'].some(key => bundle.supply.packageKey === '@keeco/bundle-'+key)
-            ).map(bundle => ({key:bundle.supply.packageKey.slice('@keeco/bundle-'.length),bundle,scope:async () => 'user' as const})),
+            ...(options.hostBundles?.bundles ?? [])
+              .filter((bundle) =>
+                [
+                  'github',
+                  'gitee',
+                  'http-request',
+                  'tencent-meeting',
+                  'enterprise-link',
+                  'device-link'
+                ].some((key) => bundle.supply.packageKey === '@keeco/bundle-' + key)
+              )
+              .map((bundle) => ({
+                key: bundle.supply.packageKey.slice('@keeco/bundle-'.length),
+                bundle,
+                scope: async () => 'user' as const
+              })),
             {
               key: 'feishu',
               bundle: feishu,
@@ -164,7 +177,7 @@ export async function openLocalPluginHost(options: {
         }
       : {}),
     service,
-    resolveActor: options.resolveActor,
+    resolveActor: options.resolveActor
   });
   registerPluginMarketRoutes(options.app, {
     community: options.community,

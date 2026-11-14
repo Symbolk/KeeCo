@@ -4,7 +4,8 @@ import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import feishu from '@keeco/shared/assets/logos/communications/feishu.svg';
 import type { PluginPackage as Package } from './pluginLibraryPresentation';
 const pluginMarks: Record<string, SpectrumIconName> = {
-  'enterprise-link': 'directory', 'device-link': 'desktop',
+  'enterprise-link': 'directory',
+  'device-link': 'desktop',
   calendar: 'calendar',
   agenda: 'meeting-notes',
   files: 'folder',

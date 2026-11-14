@@ -323,5 +323,9 @@
   color: inherit;
   text-decoration: none;
 }
-.native-link-shortcut span { flex: 1; }
-.native-link-shortcut:hover span { text-decoration: underline; }
+.native-link-shortcut span {
+  flex: 1;
+}
+.native-link-shortcut:hover span {
+  text-decoration: underline;
+}

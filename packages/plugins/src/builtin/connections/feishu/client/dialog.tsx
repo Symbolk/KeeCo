@@ -30,7 +30,7 @@ export function FeishuConnectionDialog({
   onClose: () => void;
   onConnected: () => Promise<void>;
   onSelectCalendar: (connectionId: string, calendarId: string) => Promise<void>;
-  renewAccount?: {id:string;label:string};
+  renewAccount?: { id: string; label: string };
   returnAfterAuthorization?: boolean;
   assertActive: () => void;
 }) {
@@ -262,7 +262,11 @@ export function FeishuConnectionDialog({
                   disabled={busy || awaiting}
                   onClick={() => startAuthorization(renewAccount?.id)}
                 >
-                  {renewAccount ? '重新授权' : status.phase === 'configured' ? '继续授权' : '授权' + label}
+                  {renewAccount
+                    ? '重新授权'
+                    : status.phase === 'configured'
+                      ? '继续授权'
+                      : '授权' + label}
                 </Button>
               )}
               {awaiting && (
@@ -296,65 +300,66 @@ export function FeishuConnectionDialog({
                 </div>
               )}
               {status.phase === 'failed' && <p role="status">授权未完成，请重试</p>}
-              {!renewAccount && status.connections.map((connection) => (
-                <div key={connection.id} className="feishu-connection-row">
-                  <span>
-                    {connection.label}
-                    {connection.status !== 'active' ? ' · 授权已失效' : ''}
-                  </span>
-                  <div className="feishu-connection-actions">
-                    {!returnAfterAuthorization &&
-                      connection.status === 'active' &&
-                      selected !== connection.id && (
-                        <Button
-                          type="text"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(async () => {
-                              const result = await apiGet<{
-                                calendars: { id: string; title: string }[];
-                              }>(`${path}/calendars`, {
-                                query: { connectionId: connection.id }
-                              });
-                              if (live.current) {
-                                setSelected(connection.id);
-                                setCalendars(result.calendars);
-                              }
-                            })
-                          }
-                        >
-                          选择日历
-                        </Button>
-                      )}
-                    <Button
-                      type="text"
-                      disabled={busy || awaiting}
-                      onClick={() => startAuthorization(connection.id)}
-                    >
-                      重新授权
-                    </Button>
-                    <Button
-                      type="text"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async () => {
-                          await apiCommand(path, {
-                            action: 'disconnect',
-                            connectionId: connection.id
-                          });
-                          if (live.current) {
-                            setSelected(undefined);
-                            setCalendars([]);
-                          }
-                          await onConnected();
-                        })
-                      }
-                    >
-                      断开
-                    </Button>
+              {!renewAccount &&
+                status.connections.map((connection) => (
+                  <div key={connection.id} className="feishu-connection-row">
+                    <span>
+                      {connection.label}
+                      {connection.status !== 'active' ? ' · 授权已失效' : ''}
+                    </span>
+                    <div className="feishu-connection-actions">
+                      {!returnAfterAuthorization &&
+                        connection.status === 'active' &&
+                        selected !== connection.id && (
+                          <Button
+                            type="text"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                const result = await apiGet<{
+                                  calendars: { id: string; title: string }[];
+                                }>(`${path}/calendars`, {
+                                  query: { connectionId: connection.id }
+                                });
+                                if (live.current) {
+                                  setSelected(connection.id);
+                                  setCalendars(result.calendars);
+                                }
+                              })
+                            }
+                          >
+                            选择日历
+                          </Button>
+                        )}
+                      <Button
+                        type="text"
+                        disabled={busy || awaiting}
+                        onClick={() => startAuthorization(connection.id)}
+                      >
+                        重新授权
+                      </Button>
+                      <Button
+                        type="text"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await apiCommand(path, {
+                              action: 'disconnect',
+                              connectionId: connection.id
+                            });
+                            if (live.current) {
+                              setSelected(undefined);
+                              setCalendars([]);
+                            }
+                            await onConnected();
+                          })
+                        }
+                      >
+                        断开
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
               {!renewAccount && !awaiting && !status.application?.managed && (
                 <Button
                   type="text"

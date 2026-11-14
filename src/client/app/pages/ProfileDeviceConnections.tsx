@@ -10,9 +10,21 @@ export function nativeLinkSettings(key: 'enterprise-link' | 'device-link') {
 
 /** Bookmarks and account settings open the owning plugin, without a second pairing flow. */
 export default function ProfileDeviceConnections() {
-  const {user} = useAuth();
-  return <section className="connection-sources" aria-label={copy('设备连接')}>
-    <Link className="native-link-shortcut" to={nativeLinkSettings('device-link')}><MonitorSmartphone size={20}/><span>{copy('KeeCo 设备连接')}</span><ChevronRight size={16}/></Link>
-    {user?.kind === 'local-owner' && <Link className="native-link-shortcut" to={nativeLinkSettings('enterprise-link')}><Building2 size={20}/><span>{copy('KeeCo 企业连接')}</span><ChevronRight size={16}/></Link>}
-  </section>
+  const { user } = useAuth();
+  return (
+    <section className="connection-sources" aria-label={copy('设备连接')}>
+      <Link className="native-link-shortcut" to={nativeLinkSettings('device-link')}>
+        <MonitorSmartphone size={20} />
+        <span>{copy('KeeCo 设备连接')}</span>
+        <ChevronRight size={16} />
+      </Link>
+      {user?.kind === 'local-owner' && (
+        <Link className="native-link-shortcut" to={nativeLinkSettings('enterprise-link')}>
+          <Building2 size={20} />
+          <span>{copy('KeeCo 企业连接')}</span>
+          <ChevronRight size={16} />
+        </Link>
+      )}
+    </section>
+  );
 }

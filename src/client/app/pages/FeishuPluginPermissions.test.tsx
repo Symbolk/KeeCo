@@ -6,9 +6,15 @@ import { apiGet } from '@keeco/shared/api/client';
 import { FeishuPluginPermissions } from './FeishuPluginPermissions';
 
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ user: { kind:'local-owner', accountId: 'account', tenantId: 'tenant', id: 'member' } })
+  useAuth: () => ({
+    user: { kind: 'local-owner', accountId: 'account', tenantId: 'tenant', id: 'member' }
+  })
 }));
-vi.mock('@keeco/plugins/builtin/connections/feishu/client',()=>({FeishuConnectionDialog:({renewAccount}:{renewAccount:{id:string}})=><div role="dialog">{renewAccount.id}</div>}));
+vi.mock('@keeco/plugins/builtin/connections/feishu/client', () => ({
+  FeishuConnectionDialog: ({ renewAccount }: { renewAccount: { id: string } }) => (
+    <div role="dialog">{renewAccount.id}</div>
+  )
+}));
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: vi.fn() }));
 vi.mock('@keeco/plugins/builtin/connections/client/GenericConnectionDialog', () => ({
   GenericConnectionDialog: (props: { connectionId?: string; requestedScopes: string[] }) => (
@@ -132,7 +138,8 @@ it.each([
     expect(screen.queryAllByText('用户946962')).toHaveLength(existing ? 1 : 0);
     expect(screen.queryByRole('button', { name: '连接应用身份' })).toBeNull();
     if (state === 'legacy') {
-      fireEvent.click(trigger); expect(screen.getByRole('dialog').textContent).toBe('user-1');
+      fireEvent.click(trigger);
+      expect(screen.getByRole('dialog').textContent).toBe('user-1');
     } else {
       fireEvent.click(trigger);
       expect(within(screen.getByRole('dialog')).getByRole('status').textContent?.trim()).toBe(

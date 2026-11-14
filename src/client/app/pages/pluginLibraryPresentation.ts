@@ -137,7 +137,22 @@ export function pluginLibrarySections(
 }
 export function pluginGroup(pkg: PluginPackage): keyof typeof groups {
   const host = pkg.hostKey ?? pkg.builtin ?? '';
-  if (['calendar', 'contacts', 'directory', 'feishu', 'enterprise-link','device-link','github','gitee','http-request','tencent-meeting','sms'].includes(host)) return 'connections';
+  if (
+    [
+      'calendar',
+      'contacts',
+      'directory',
+      'feishu',
+      'enterprise-link',
+      'device-link',
+      'github',
+      'gitee',
+      'http-request',
+      'tencent-meeting',
+      'sms'
+    ].includes(host)
+  )
+    return 'connections';
   if (['agenda', 'todos', 'meeting', 'notifications'].includes(host)) return 'tasks';
   if (['documents', 'data', 'files', 'projects', 'whiteboard', 'sessions', 'photos'].includes(host))
     return 'collaboration';

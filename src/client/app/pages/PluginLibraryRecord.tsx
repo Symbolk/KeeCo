@@ -82,7 +82,9 @@ export function PluginLibraryRecord({
     summary = localText(pkg.summary, language);
   const matching = installations.filter((row) => row.revision.digest === pkg.digest);
   const active = matching.find((row) => row.installation.observedState === 'active');
-  const enabled = matching.find((row) => ['active', 'partially_active'].includes(row.installation.observedState));
+  const enabled = matching.find((row) =>
+    ['active', 'partially_active'].includes(row.installation.observedState)
+  );
   const features = pkg.features ?? [];
   const examples = pkg.command
     ? [pkg.command]
@@ -107,12 +109,18 @@ export function PluginLibraryRecord({
   const provider = bundledAccountProvider(pkg.hostKey ?? pkg.builtin ?? '');
   const link = pkg.hostKey ?? pkg.builtin;
   const nativeLink = link === 'enterprise-link' || link === 'device-link';
-  const connection = (readOnly: boolean) => nativeLink ? (
-    !enabled ? <p>{copy('启用插件后可管理连接。')}</p> :
-    link === 'enterprise-link' || user?.kind !== 'local-owner' ? <ProfileUnifiedConnection /> : <LocalPeerConnections />
-  ) : (
-    <PluginConnection pkg={pkg} provider={provider} enabled={enabled} readOnly={readOnly} />
-  );
+  const connection = (readOnly: boolean) =>
+    nativeLink ? (
+      !enabled ? (
+        <p>{copy('启用插件后可管理连接。')}</p>
+      ) : link === 'enterprise-link' || user?.kind !== 'local-owner' ? (
+        <ProfileUnifiedConnection />
+      ) : (
+        <LocalPeerConnections />
+      )
+    ) : (
+      <PluginConnection pkg={pkg} provider={provider} enabled={enabled} readOnly={readOnly} />
+    );
   const agentComponents = pkg.components.filter((component) =>
     ['agent', 'agent-adapter'].includes(component.kind)
   );
@@ -416,7 +424,9 @@ function PluginConnection({
         ) : (
           <p>{copy('启用飞书插件后可查看权限')}</p>
         )
-      ) : !enabled ? <p>{copy('启用插件后可连接账号。')}</p> : (
+      ) : !enabled ? (
+        <p>{copy('启用插件后可连接账号。')}</p>
+      ) : (
         <PluginAccountSlot>
           <PluginServiceAccounts provider={provider} embedded readOnly={readOnly} />
         </PluginAccountSlot>

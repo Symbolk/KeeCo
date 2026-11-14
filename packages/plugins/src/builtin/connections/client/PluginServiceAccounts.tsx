@@ -50,8 +50,11 @@ export function PluginServiceAccounts({
   useInterfaceLanguage();
   const { user } = useAuth();
   const client = useQueryClient();
-  const accounts = useQuery({ queryKey: ['connections-view','plugin',authSubjectId(user),user?.tenantId,provider],
-    queryFn: listConnections, retry: false });
+  const accounts = useQuery({
+    queryKey: ['connections-view', 'plugin', authSubjectId(user), user?.tenantId, provider],
+    queryFn: listConnections,
+    retry: false
+  });
   const catalog = useQuery({
     queryKey: ['connections-catalog'],
     queryFn: () => apiGet<ServiceCatalog>('/api/v1/connectors'),
@@ -66,9 +69,17 @@ export function PluginServiceAccounts({
   const service = catalog.data?.connectors.find(
     (item) => item.kind === 'service' && connectorIds.includes(item.connectorId)
   );
-  const connections =
-    (accounts.data?.connections ?? []).filter(row => !isIndexedConnection(row) && row.kind === 'service' && connectorIds.includes(String(row.connectorId))).map(row => managedConnectionSchema.parse(row));
-  const indexed = (accounts.data?.connections ?? []).filter(isIndexedConnection).filter(row => row.providerId === provider);
+  const connections = (accounts.data?.connections ?? [])
+    .filter(
+      (row) =>
+        !isIndexedConnection(row) &&
+        row.kind === 'service' &&
+        connectorIds.includes(String(row.connectorId))
+    )
+    .map((row) => managedConnectionSchema.parse(row));
+  const indexed = (accounts.data?.connections ?? [])
+    .filter(isIndexedConnection)
+    .filter((row) => row.providerId === provider);
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<ServiceCredentialTarget>();
   const [busy, setBusy] = useState(false);
@@ -164,78 +175,89 @@ export function PluginServiceAccounts({
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={interfaceCopy('尚未连接账号')} />
       ) : (
         <ul className="plugin-service-list">
-          {indexed.map(row => <PluginAccountGrant key={row.connectionId} row={row} readOnly={readOnly} refresh={refreshAccounts} />)}
-          {connections.filter(connection => !indexed.some(row => row.connectionId === connection.connectionId)).map((connection) => {
-            const owner =
-              user?.kind === 'local-owner'
-                ? !!user.ownerId && connection.ownerId === user.ownerId
-                : !!user?.accountId && connection.ownerAccountId === user.accountId;
-            return (
-              <li key={connection.connectionId}>
-                <div className="plugin-service-account-heading">
-                  <strong>{connection.accountLabel}</strong>
-                  <span>{interfaceCopy(statusLabels[connection.status])}</span>
-                </div>
-                <dl className="plugin-service-facts">
-                  <dt>{interfaceCopy('归属')}</dt>
-                  <dd>
-                    {interfaceCopy(
-                      connection.visibility === 'organization'
-                        ? '企业共享'
-                        : owner
-                          ? '我的账号'
-                          : '共享账号'
-                    )}
-                  </dd>
-                  <dt>{interfaceCopy('使用的认证方式')}</dt>
-                  <dd>
-                    {connection.authorizationMethod
-                      ? interfaceCopy(methodLabels[connection.authorizationMethod])
-                      : interfaceCopy('未记录')}
-                  </dd>
-                  <dt>{interfaceCopy('已授权操作')}</dt>
-                  <dd>
-                    {connection.grantedOperations
-                      .map(
-                        (operation) =>
-                          catalog.data?.connectors
-                            .find((entry) => entry.connectorId === connection.connectorId)
-                            ?.operations.find((item) => item.id === operation)?.title ?? operation
-                      )
-                      .join('、') || interfaceCopy('未授权')}
-                  </dd>
-                </dl>
-                {!readOnly && owner && connection.status !== 'revoked' && (
-                  <div className="plugin-service-account-actions">
-                    {repository && (
-                      <Button
-                        type="text"
-                        disabled={!service}
-                        onClick={() => {
-                          setTarget({
-                            connectionId: connection.connectionId,
-                            provider,
-                            accountLabel: connection.accountLabel
-                          });
-                          setOpen(true);
-                        }}
-                      >
-                        {interfaceCopy('重新授权')}
-                      </Button>
-                    )}
-                    <ConfirmActionButton
-                      type="text"
-                      confirmTitle={`断开「${connection.accountLabel}」？`}
-                      confirmContent="后续任务将无法使用这个账号连接；插件和其他账号保留。第三方平台的授权需在该平台管理。"
-                      onConfirm={() => disconnect(connection.connectionId)}
-                    >
-                      {interfaceCopy('断开连接')}
-                    </ConfirmActionButton>
+          {indexed.map((row) => (
+            <PluginAccountGrant
+              key={row.connectionId}
+              row={row}
+              readOnly={readOnly}
+              refresh={refreshAccounts}
+            />
+          ))}
+          {connections
+            .filter(
+              (connection) => !indexed.some((row) => row.connectionId === connection.connectionId)
+            )
+            .map((connection) => {
+              const owner =
+                user?.kind === 'local-owner'
+                  ? !!user.ownerId && connection.ownerId === user.ownerId
+                  : !!user?.accountId && connection.ownerAccountId === user.accountId;
+              return (
+                <li key={connection.connectionId}>
+                  <div className="plugin-service-account-heading">
+                    <strong>{connection.accountLabel}</strong>
+                    <span>{interfaceCopy(statusLabels[connection.status])}</span>
                   </div>
-                )}
-              </li>
-            );
-          })}
+                  <dl className="plugin-service-facts">
+                    <dt>{interfaceCopy('归属')}</dt>
+                    <dd>
+                      {interfaceCopy(
+                        connection.visibility === 'organization'
+                          ? '企业共享'
+                          : owner
+                            ? '我的账号'
+                            : '共享账号'
+                      )}
+                    </dd>
+                    <dt>{interfaceCopy('使用的认证方式')}</dt>
+                    <dd>
+                      {connection.authorizationMethod
+                        ? interfaceCopy(methodLabels[connection.authorizationMethod])
+                        : interfaceCopy('未记录')}
+                    </dd>
+                    <dt>{interfaceCopy('已授权操作')}</dt>
+                    <dd>
+                      {connection.grantedOperations
+                        .map(
+                          (operation) =>
+                            catalog.data?.connectors
+                              .find((entry) => entry.connectorId === connection.connectorId)
+                              ?.operations.find((item) => item.id === operation)?.title ?? operation
+                        )
+                        .join('、') || interfaceCopy('未授权')}
+                    </dd>
+                  </dl>
+                  {!readOnly && owner && connection.status !== 'revoked' && (
+                    <div className="plugin-service-account-actions">
+                      {repository && (
+                        <Button
+                          type="text"
+                          disabled={!service}
+                          onClick={() => {
+                            setTarget({
+                              connectionId: connection.connectionId,
+                              provider,
+                              accountLabel: connection.accountLabel
+                            });
+                            setOpen(true);
+                          }}
+                        >
+                          {interfaceCopy('重新授权')}
+                        </Button>
+                      )}
+                      <ConfirmActionButton
+                        type="text"
+                        confirmTitle={`断开「${connection.accountLabel}」？`}
+                        confirmContent="后续任务将无法使用这个账号连接；插件和其他账号保留。第三方平台的授权需在该平台管理。"
+                        onConfirm={() => disconnect(connection.connectionId)}
+                      >
+                        {interfaceCopy('断开连接')}
+                      </ConfirmActionButton>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
         </ul>
       )}
       {(provider === 'github' || provider === 'gitee' || provider === 'http-request') && (
@@ -256,7 +278,10 @@ export function PluginServiceAccounts({
             fixedProvider={provider}
             connection={target}
             onBusyChange={setBusy}
-            onConnected={async () => {setOpen(false);await refreshAccounts();}}
+            onConnected={async () => {
+              setOpen(false);
+              await refreshAccounts();
+            }}
           />
         </Modal>
       )}

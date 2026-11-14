@@ -228,7 +228,9 @@ export function StandardPluginManagement({
                 })
               }
             >
-              {interfaceCopy(connectionOnly ? '移除 MCP 服务' : uninstallSlot ? '卸载' : '移除安装')}
+              {interfaceCopy(
+                connectionOnly ? '移除 MCP 服务' : uninstallSlot ? '卸载' : '移除安装'
+              )}
             </Button>
           );
           return (

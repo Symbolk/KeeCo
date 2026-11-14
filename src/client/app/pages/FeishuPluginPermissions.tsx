@@ -1,14 +1,6 @@
 import { FeishuConnectionDialog } from '@keeco/plugins/builtin/connections/feishu/client';
 import { migrateLegacyConnection } from '@keeco/plugins/builtin/connections/client/connectionAttempt';
-import {
-  Blocks,
-  Check,
-  CircleAlert,
-  Link2,
-  RefreshCw,
-  ShieldCheck,
-  UserRound
-} from 'lucide-react';
+import { Blocks, Check, CircleAlert, Link2, RefreshCw, ShieldCheck, UserRound } from 'lucide-react';
 import feishuMark from '@keeco/shared/assets/logos/communications/feishu.svg';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -132,13 +124,18 @@ export function FeishuPluginPermissions({
 }) {
   const { user } = useAuth();
   const [identity, setIdentity] = useState<string>();
-  const subject = [authSubjectId(user),user?.tenantId,installationId,identity].join(':');
+  const subject = [authSubjectId(user), user?.tenantId, installationId, identity].join(':');
   const current = useRef(subject);
   current.current = subject;
-  useEffect(() => {current.current = subject; return () => {current.current = '';};}, [subject]);
-  const [renewLocal,setRenewLocal] = useState(false);
-  const [recovering,setRecovering] = useState(false);
-  const [failure,setFailure] = useState('');
+  useEffect(() => {
+    current.current = subject;
+    return () => {
+      current.current = '';
+    };
+  }, [subject]);
+  const [renewLocal, setRenewLocal] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [failure, setFailure] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [consent, setConsent] = useState<Consent>();
@@ -276,19 +273,31 @@ export function FeishuPluginPermissions({
     />
   );
   const authorizeUser = async (scopes: string[], title: string) => {
-    if (!data.legacyConnectionId) return openConsent('user',scopes,title);
-    if (user?.kind === 'local-owner' && !scopes.length) {setRenewLocal(true); return;}
+    if (!data.legacyConnectionId) return openConsent('user', scopes, title);
+    if (user?.kind === 'local-owner' && !scopes.length) {
+      setRenewLocal(true);
+      return;
+    }
     if (user?.kind === 'local-owner') return openConsent('user', scopes, title);
     if (recovering) return;
-    setRecovering(true);setFailure('');
+    setRecovering(true);
+    setFailure('');
     try {
       await migrateLegacyConnection(data.legacyConnectionId);
-      const result = await query.refetch({throwOnError:true});
+      const result = await query.refetch({ throwOnError: true });
       if (current.current !== subject) return;
-      if (!result.data?.userBinding || result.data.userBinding.connectionId !== data.legacyConnectionId) throw new Error(copy('无法确认原账号，请刷新后重试。'));
-      openConsent('user',scopes,title,result.data);
-    } catch (error) { if(current.current === subject) setFailure(error instanceof Error ? error.message : copy('授权失败，请重试。')); }
-    finally { if(current.current === subject) setRecovering(false); }
+      if (
+        !result.data?.userBinding ||
+        result.data.userBinding.connectionId !== data.legacyConnectionId
+      )
+        throw new Error(copy('无法确认原账号，请刷新后重试。'));
+      openConsent('user', scopes, title, result.data);
+    } catch (error) {
+      if (current.current === subject)
+        setFailure(error instanceof Error ? error.message : copy('授权失败，请重试。'));
+    } finally {
+      if (current.current === subject) setRecovering(false);
+    }
   };
   return (
     <>
@@ -340,10 +349,14 @@ export function FeishuPluginPermissions({
                 </div>
               </div>
               {(!account || expired) && (
-                    <Button type="primary" loading={recovering} onClick={() => void authorizeUser([], accountAction)}>
-                      {copy(accountAction)}
-                    </Button>
-                  )}
+                <Button
+                  type="primary"
+                  loading={recovering}
+                  onClick={() => void authorizeUser([], accountAction)}
+                >
+                  {copy(accountAction)}
+                </Button>
+              )}
             </div>
             <div className="feishu-connection-app">
               <Blocks size={16} aria-hidden />
@@ -414,7 +427,8 @@ export function FeishuPluginPermissions({
                   {account?.status === 'active' && row.needsConsent && (
                     <Button
                       type="text"
-                      disabled={recovering} onClick={() => void authorizeUser(row.required, '补充授权')}
+                      disabled={recovering}
+                      onClick={() => void authorizeUser(row.required, '补充授权')}
                     >
                       {copy('补充授权')}
                     </Button>
@@ -474,9 +488,22 @@ export function FeishuPluginPermissions({
         </div>
       </Disclosure>
       {failure && <p role="alert">{failure}</p>}
-      {renewLocal && data.legacyConnectionId && account && <FeishuConnectionDialog open returnAfterAuthorization
-        renewAccount={{id:data.legacyConnectionId,label:account.label}} assertActive={() => { if(current.current !== subject) throw new Error(copy('当前身份已变化，请重新打开插件。')); }}
-        onConnected={async () => {await query.refetch();}} onClose={() => setRenewLocal(false)} onSelectCalendar={async () => {}} />}
+      {renewLocal && data.legacyConnectionId && account && (
+        <FeishuConnectionDialog
+          open
+          returnAfterAuthorization
+          renewAccount={{ id: data.legacyConnectionId, label: account.label }}
+          assertActive={() => {
+            if (current.current !== subject)
+              throw new Error(copy('当前身份已变化，请重新打开插件。'));
+          }}
+          onConnected={async () => {
+            await query.refetch();
+          }}
+          onClose={() => setRenewLocal(false)}
+          onSelectCalendar={async () => {}}
+        />
+      )}
       {consent && (
         <Modal
           open

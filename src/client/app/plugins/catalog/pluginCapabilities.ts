@@ -47,8 +47,8 @@ export function isUserFacingPlugin(document: PluginDisplayDocument): boolean {
 
 const bundledAccountProviders: Record<string, PluginAccountProvider> = {
   feishu: 'feishu',
-  'github': 'github',
-  'gitee': 'gitee',
+  github: 'github',
+  gitee: 'gitee',
   'http-request': 'http-request',
   'tencent-meeting': 'tencent-meeting',
   'connector-tencent-meeting': 'tencent-meeting',

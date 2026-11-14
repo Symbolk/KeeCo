@@ -180,94 +180,94 @@ export function McpRegistrationDialog({
                 action={<Button onClick={() => void refresh()}>{interfaceCopy('重试')}</Button>}
               />
             )}
-              <form
-                className="mcp-registration-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void create();
-                }}
-              >
-                <label>
-                  {interfaceCopy('名称')}
-                  <Input
-                    aria-label={interfaceCopy('名称')}
-                    value={name}
-                    maxLength={100}
-                    disabled={busy}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                </label>
-                  <label>
-                    {interfaceCopy('传输方式')}
-                    <Select
-                      aria-label={interfaceCopy('传输方式')}
-                      value={transport}
-                      disabled={busy}
-                      options={[
-                        { value: 'streamable-http', label: 'Streamable HTTP' },
-                        { value: 'stdio', label: interfaceCopy('本机程序（stdio）') }
-                      ]}
-                      onChange={(value) => {
-                        setTransport(value);
-                        setError('');
-                      }}
-                    />
-                  </label>
-                {stdio ? (
-                  <>
-                    {programs.length ? (
-                      <label>
-                        {interfaceCopy('已注册的程序')}
-                        <Select
-                          aria-label={interfaceCopy('已注册的程序')}
-                          value={programs.includes(program) ? program : undefined}
-                          disabled={busy}
-                          options={programs.map((id) => ({ value: id, label: id }))}
-                          onChange={setProgram}
-                        />
-                      </label>
-                    ) : (
-                      <p role="status">{interfaceCopy('此宿主尚无可用的已注册程序。')}</p>
-                    )}
+            <form
+              className="mcp-registration-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void create();
+              }}
+            >
+              <label>
+                {interfaceCopy('名称')}
+                <Input
+                  aria-label={interfaceCopy('名称')}
+                  value={name}
+                  maxLength={100}
+                  disabled={busy}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </label>
+              <label>
+                {interfaceCopy('传输方式')}
+                <Select
+                  aria-label={interfaceCopy('传输方式')}
+                  value={transport}
+                  disabled={busy}
+                  options={[
+                    { value: 'streamable-http', label: 'Streamable HTTP' },
+                    { value: 'stdio', label: interfaceCopy('本机程序（stdio）') }
+                  ]}
+                  onChange={(value) => {
+                    setTransport(value);
+                    setError('');
+                  }}
+                />
+              </label>
+              {stdio ? (
+                <>
+                  {programs.length ? (
                     <label>
-                      {interfaceCopy('程序参数（JSON 数组）')}
-                      <MultilineInput
-                        aria-label={interfaceCopy('程序参数（JSON 数组）')}
-                        value={argumentsJson}
-                        placeholder='["--mode", "read only"]'
-                        disabled={busy || !programs.length}
-                        onChange={(event) => setArgumentsJson(event.target.value)}
+                      {interfaceCopy('已注册的程序')}
+                      <Select
+                        aria-label={interfaceCopy('已注册的程序')}
+                        value={programs.includes(program) ? program : undefined}
+                        disabled={busy}
+                        options={programs.map((id) => ({ value: id, label: id }))}
+                        onChange={setProgram}
                       />
                     </label>
-                  </>
-                ) : (
+                  ) : (
+                    <p role="status">{interfaceCopy('此宿主尚无可用的已注册程序。')}</p>
+                  )}
                   <label>
-                    {interfaceCopy('服务地址')}
-                    <Input
-                      aria-label={interfaceCopy('服务地址')}
-                      value={url}
-                      maxLength={2048}
-                      disabled={busy}
-                      placeholder="https://example.com/mcp"
-                      onChange={(event) => setUrl(event.target.value)}
+                    {interfaceCopy('程序参数（JSON 数组）')}
+                    <MultilineInput
+                      aria-label={interfaceCopy('程序参数（JSON 数组）')}
+                      value={argumentsJson}
+                      placeholder='["--mode", "read only"]'
+                      disabled={busy || !programs.length}
+                      onChange={(event) => setArgumentsJson(event.target.value)}
                     />
                   </label>
-                )}
-                <p>{interfaceCopy('保存后确认访问范围和工具权限，再启用连接。')}</p>
-                {error && <Alert type="error" title={interfaceCopy(error)} />}
-                <div className="mcp-registration-actions">
-                  <Button type="text" disabled={busy} onClick={onClose}>
-                    {interfaceCopy('取消')}
-                  </Button>
-                  <PrimaryActionButton
-                    htmlType="submit"
-                    loading={busy}
-                    disabled={!ready || catalog.isPending || catalog.isError}
-                  >
-                    {interfaceCopy('保存并配置授权')}
-                  </PrimaryActionButton>
-                </div>
-              </form>
+                </>
+              ) : (
+                <label>
+                  {interfaceCopy('服务地址')}
+                  <Input
+                    aria-label={interfaceCopy('服务地址')}
+                    value={url}
+                    maxLength={2048}
+                    disabled={busy}
+                    placeholder="https://example.com/mcp"
+                    onChange={(event) => setUrl(event.target.value)}
+                  />
+                </label>
+              )}
+              <p>{interfaceCopy('保存后确认访问范围和工具权限，再启用连接。')}</p>
+              {error && <Alert type="error" title={interfaceCopy(error)} />}
+              <div className="mcp-registration-actions">
+                <Button type="text" disabled={busy} onClick={onClose}>
+                  {interfaceCopy('取消')}
+                </Button>
+                <PrimaryActionButton
+                  htmlType="submit"
+                  loading={busy}
+                  disabled={!ready || catalog.isPending || catalog.isError}
+                >
+                  {interfaceCopy('保存并配置授权')}
+                </PrimaryActionButton>
+              </div>
+            </form>
           </div>
         )}
       </Modal>

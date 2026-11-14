@@ -222,7 +222,10 @@ export function ProfileUnifiedConnection({
     </article>
   );
   return (
-    <section className="account-connection" aria-label={interfaceCopy(cloud ? '授权本地设备' : '企业连接')}>
+    <section
+      className="account-connection"
+      aria-label={interfaceCopy(cloud ? '授权本地设备' : '企业连接')}
+    >
       {!summary && (
         <header className="account-connection-heading">
           {!compact && <h2>{cloud ? interfaceCopy('授权本地设备') : interfaceCopy('企业连接')}</h2>}

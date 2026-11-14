@@ -1,3 +1,4 @@
+import { withdrawArchivedApplications } from './retired-catalog-migrations.js';
 import type { AppStoreDatabase } from './portable-database.js';
 import { sourceSchema } from './sources.js';
 import { appStoreLegacySchema } from './legacy-inventory.js';
@@ -65,6 +66,7 @@ export function migratePluginResources(db: AppStoreDatabase): Promise<void> {
 }
 
 async function migrate(db: AppStoreDatabase) {
+  await withdrawArchivedApplications(db);
   await db.migrate('app-store-catalog', 1, appStoreCatalogSchema);
   await db.migrate('app-store-admission', 1, appStoreAdmissionSchema);
   await db.migrate('app-store-sources', 1, sourceSchema);

@@ -41,6 +41,11 @@ it('preserves MCP drafts after failed saves; retries the same receipt', async ()
     target: { value: 'https://example.com/mcp' }
   });
   expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('我的服务');
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '保存并配置授权' }).hasAttribute('disabled')).toBe(
+      false
+    )
+  );
   fireEvent.click(screen.getByRole('button', { name: '保存并配置授权' }));
   await screen.findByText('暂时失败');
   expect(close).not.toHaveBeenCalled();

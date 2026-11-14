@@ -406,7 +406,15 @@ export function placeholderSlideXml(
     'columns',
     'comparison'
   ].includes(geometry.name);
-  spareHeightPt(geometry.title, content.title, geometry.titlePt, layout);
+  // Keep a one-line conclusion in its title placeholder when it fits at a readable size.
+  let titlePt = geometry.titlePt;
+  const minimumTitle = Math.min(titlePt, 24);
+  while (
+    titlePt > minimumTitle &&
+    measurePlaceholder(geometry.title, content.title, titlePt).ratio > 1.02
+  )
+    titlePt = Math.max(minimumTitle, titlePt - 1);
+  spareHeightPt(geometry.title, content.title, titlePt, `${layout} 标题「${content.title}」`);
   const branch =
     geometry.name === 'branch' &&
     slots.length === 3 &&
@@ -430,7 +438,7 @@ export function placeholderSlideXml(
       bodyPt = Math.max(minimum, bodyPt - 1);
   }
   const shapes = [
-    placeholderShape(2, 'Title', 'title', undefined, content.title, geometry.titlePt),
+    placeholderShape(2, 'Title', 'title', undefined, content.title, titlePt),
     ...(branch
       ? geometry.bodies
           .slice(1)

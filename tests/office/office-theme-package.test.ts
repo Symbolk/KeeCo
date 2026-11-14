@@ -488,7 +488,12 @@ describe('office theme packages', () => {
         { heading: '核对', body: '助手提示缺少照片。' },
         { heading: '确认', body: '经办人决定是否退款。' }
       ].slice(0, count);
-      const page = { title: '退款工单处理', clientRef: 'case', layout, blocks };
+      const page = {
+        title: '两条处理路径：缺凭证补件、凭证齐全交人工',
+        clientRef: 'case',
+        layout,
+        blocks
+      };
       const plan = {
         title: '验收',
         theme: 'briefing',

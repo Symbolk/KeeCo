@@ -160,6 +160,16 @@ export function TurnTokenUsage({
   );
 }
 
+export function LiveElapsed({ startedAt }: { startedAt?: number | undefined }) {
+  const [mountedAt] = useState(() => Date.now());
+  const now = useNow(1000);
+  return (
+    <span className="sess-live-elapsed">
+      {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
+    </span>
+  );
+}
+
 /** The single runtime indicator of a running turn, kept at its bottom. */
 export function TurnLiveStatus({
   compact = false,
@@ -178,8 +188,6 @@ export function TurnLiveStatus({
 }): JSX.Element {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const [mountedAt] = useState(() => Date.now());
-  const now = useNow(1000);
   const status = liveTaskStatus(live);
   const { modelName, modelOrigin, enterpriseProvided, inputTokens, outputTokens } = turnRuntimeInfo(
     items,
@@ -191,29 +199,29 @@ export function TurnLiveStatus({
       <span role="status" className="sess-live-text">
         <span className="sess-live-label">
           {interfaceCopy(
-            live.kind === 'thinking'
-              ? '正在思考'
-              : live.kind === 'reply'
-                ? '正在回复'
-                : live.kind === 'draft'
-                  ? '正在准备操作'
-                  : live.kind === 'approval'
-                    ? '等待你确认操作'
-                    : live.kind === 'question'
-                      ? '等待你回答'
-                      : live.kind === 'decision'
-                        ? status === 'waiting'
-                          ? '等待你决定下一步'
-                          : '正在继续执行'
-                        : presentCall(live.item.payload).label
+            live.kind === 'continuing'
+              ? '正在继续执行'
+              : live.kind === 'starting'
+                ? '正在启动'
+                : live.kind === 'thinking'
+                  ? '正在思考'
+                  : live.kind === 'reply'
+                    ? '正在回复'
+                    : live.kind === 'draft'
+                      ? '正在准备操作'
+                      : live.kind === 'approval'
+                        ? '等待你确认操作'
+                        : live.kind === 'question'
+                          ? '等待你回答'
+                          : live.kind === 'decision'
+                            ? status === 'waiting'
+                              ? '等待你决定下一步'
+                              : '正在继续执行'
+                            : presentCall(live.item.payload).label
           )}
         </span>
       </span>
-      {status !== 'waiting' && (
-        <span className="sess-live-elapsed">
-          {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
-        </span>
-      )}
+      {status !== 'waiting' && <LiveElapsed startedAt={startedAt} />}
       {!compact && <ModelOriginMark origin={modelOrigin} enterpriseProvided={enterpriseProvided} />}
       {!compact && modelName ? <span className="sess-live-model">{modelName}</span> : null}
       {!compact && <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />}

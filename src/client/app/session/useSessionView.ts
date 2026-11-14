@@ -98,6 +98,7 @@ export interface UseSessionViewResult {
   /** User gesture only: one durable send through the admission draft. */
   submit: (input: SessionSubmitInput) => Promise<SessionSubmitResult>;
   submitting: boolean;
+  pendingFirstMessage?: string | undefined;
   controlError?: string;
   stop: () => Promise<void>;
   pause: () => Promise<void>;
@@ -152,7 +153,11 @@ export function useSessionView(
   }, [currentEntryActor]);
   const navigate = useNavigate();
   const location = useLocation();
-  const [submitting, setSubmitting] = useState(false);
+  const [pendingSend, setPendingSend] = useState<{
+    identity: string;
+    sessionId: string | null;
+    text: string;
+  }>();
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   const [streamScope, setStreamScope] = useState<string>();
   const [controlError, setControlError] = useState<string>();
@@ -166,6 +171,9 @@ export function useSessionView(
   activeSession.current = sessionId;
   const userId = user?.id;
   const identity = `${user?.tenantId}:${userId ?? 'guest'}${remoteSession ? ':' + remoteSessionKey(remoteSession) : ''}`;
+  const submitting =
+    !!pendingSend && pendingSend.identity === identity && pendingSend.sessionId === sessionId;
+  const pendingFirstMessage = submitting && !sessionId ? pendingSend.text : undefined;
   const activeIdentity = useRef(identity);
   activeIdentity.current = identity;
 
@@ -287,8 +295,7 @@ export function useSessionView(
       const factsAtStart = sessionFactEvents.current;
       const detail = await getSessionDetail(sessionId, controller.signal);
       if (!current()) return;
-      // Subscribe as soon as access is confirmed. Item hydration may involve
-      // many reads; its latency must not discard the beginning of a live reply.
+      // An explicit refresh may restore access after a previous refusal closed the stream.
       setStreamScope(`${identity}:${sessionId}`);
       while (detail.hasMoreInputs) {
         const last = detail.inputs.at(-1)?.inputSeq;
@@ -440,7 +447,9 @@ export function useSessionView(
     loadedPolicy.current = undefined;
     initialSnapshotReady.current = false;
     initialEnvelopes.current = [];
-    setStreamScope(undefined);
+    // Subscribe alongside the initial read. Authorized frames stay buffered until
+    // the snapshot is ready, including the first (non-replayable) text fragment.
+    setStreamScope(sessionId ? `${identity}:${sessionId}` : undefined);
     olderLoad.current?.abort();
     olderLoad.current = null;
     itemsLoad.current?.abort();
@@ -460,7 +469,7 @@ export function useSessionView(
       loadingRef.current?.controller.abort();
       loadingRef.current = null;
     };
-  }, [sessionId, loadDetail]);
+  }, [identity, sessionId, loadDetail]);
 
   // Item changes during a run are frequent. They only need the item delta
   // past the loaded watermark, not the session detail and input pages.
@@ -792,7 +801,7 @@ export function useSessionView(
         return { ok: false, error: '请输入内容后再发送。' };
       if (inflight.current) return { ok: false, error: '上一次发送仍在进行，请稍候。' };
       inflight.current = true;
-      setSubmitting(true);
+      setPendingSend({ identity, sessionId, text });
       const projectId =
         !sessionId && !embeddedRef.current
           ? new URLSearchParams(location.search).get('project')
@@ -913,7 +922,7 @@ export function useSessionView(
         };
       } finally {
         inflight.current = false;
-        setSubmitting(false);
+        setPendingSend(undefined);
       }
     },
     [
@@ -1084,6 +1093,7 @@ export function useSessionView(
       state,
       submit,
       submitting,
+      pendingFirstMessage,
       controlError,
       stop,
       pause,
@@ -1108,6 +1118,7 @@ export function useSessionView(
       state,
       submit,
       submitting,
+      pendingFirstMessage,
       controlError,
       stop,
       pause,

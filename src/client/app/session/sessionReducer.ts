@@ -579,10 +579,12 @@ export function inputQueuePresentation(state: SessionViewState): {
     })
   );
   const pending = queuedInputs(state);
+  const isAnswer = (input: SessionInputView) =>
+    !!input.questionContinuation || answerInputIds.has(input.id);
   const queued = pending.filter(
-    (input) => !input.questionContinuation && !answerInputIds.has(input.id)
+    (input) => !isAnswer(input) && (input.status === 'queued' || state.session?.dispatchPaused)
   );
-  return { queued, continuationPending: pending.length > queued.length };
+  return { queued, continuationPending: pending.some(isAnswer) };
 }
 
 /** Steer inputs durably stored but not yet adopted by their run. */

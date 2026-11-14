@@ -837,7 +837,14 @@ describe('answer continuation queue presentation', () => {
         expect(queuedInputs(loaded)).toEqual([answer]);
         expect(hasPendingSessionInput(loaded)).toBe(true);
         expect(inputQueuePresentation(loaded)).toEqual({ queued: [], continuationPending: true });
-        const manual = { ...answer, id: 'manual', inputSeq: 3, questionContinuation: null };
+        const ordinary = { ...answer, id: 'manual', inputSeq: 3, questionContinuation: null };
+        if (status !== 'queued') {
+          expect(inputQueuePresentation({ ...loaded, inputs: [ordinary] })).toEqual({
+            queued: [],
+            continuationPending: false
+          });
+        }
+        const manual = { ...ordinary, status: 'queued' as const };
         const refreshed = sessionViewReducer(loaded, {
           type: 'detailLoaded',
           detail: detail([answer, manual]),

@@ -42,11 +42,13 @@ function processTranslation(key: string, values?: Record<string, string>): strin
 function ProcessGroup({
   group,
   visible,
+  liveElapsed,
   renderEntry,
   parallelGroup
 }: {
   group: ConversationProcessGroup;
   visible: boolean;
+  liveElapsed?: ReactNode;
   renderEntry: (entry: TimelineEntry) => ReactNode;
   parallelGroup: (entry: TimelineEntry) => string | undefined;
 }) {
@@ -69,6 +71,7 @@ function ProcessGroup({
       closed={group.closed}
       activity={activity}
       title={title}
+      trailing={liveElapsed}
       visible={visible}
       label={interfaceCopy('操作组：{{title}}', { title })}
     >
@@ -90,6 +93,7 @@ function ProcessGroup({
  * remain in sequence while process groups fold behind the Turn control. */
 export default function ConversationProcessFlow({
   entries,
+  liveElapsed,
   settled,
   open,
   answer,
@@ -101,6 +105,7 @@ export default function ConversationProcessFlow({
   parallelGroup
 }: {
   entries: readonly TimelineEntry[];
+  liveElapsed?: ReactNode;
   settled: boolean;
   open: boolean;
   answer?: TimelineEntry;
@@ -121,6 +126,7 @@ export default function ConversationProcessFlow({
     runStates,
     urgent
   );
+  const activeGroup = flow.findLast((seat) => seat.kind === 'group' && !seat.closed);
   const groups = new Map(
     flow.flatMap((seat) =>
       seat.kind === 'group' ? [[conversationEntryKey(seat.entries[0]!), seat] as const] : []
@@ -128,31 +134,37 @@ export default function ConversationProcessFlow({
   );
   const seats = flow.map((seat) => (seat.kind === 'group' ? seat.entries[0]! : seat.entry));
   return (
-    <QuestionResultSequence
-      entries={seats}
-      keyOf={(entry) => groups.get(conversationEntryKey(entry))?.key ?? conversationEntryKey(entry)}
-      renderEntry={(entry) => {
-        const key = conversationEntryKey(entry);
-        const group = groups.get(key);
-        return group ? (
-          <ProcessGroup
-            key={group.key}
-            group={group}
-            visible={open || group.entries.some(urgent)}
-            renderEntry={renderEntry}
-            parallelGroup={parallelGroup}
-          />
-        ) : (
-          <div
-            key={key}
-            data-process-item-id={key}
-            data-final-answer={entry === answer || undefined}
-            hidden={!open && entry !== answer && !urgent(entry)}
-          >
-            {renderEntry(entry)}
-          </div>
-        );
-      }}
-    />
+    <>
+      <QuestionResultSequence
+        entries={seats}
+        keyOf={(entry) =>
+          groups.get(conversationEntryKey(entry))?.key ?? conversationEntryKey(entry)
+        }
+        renderEntry={(entry) => {
+          const key = conversationEntryKey(entry);
+          const group = groups.get(key);
+          return group ? (
+            <ProcessGroup
+              key={group.key}
+              group={group}
+              liveElapsed={activeGroup === group ? liveElapsed : undefined}
+              visible={open || group.entries.some(urgent)}
+              renderEntry={renderEntry}
+              parallelGroup={parallelGroup}
+            />
+          ) : (
+            <div
+              key={key}
+              data-process-item-id={key}
+              data-final-answer={entry === answer || undefined}
+              hidden={!open && entry !== answer && !urgent(entry)}
+            >
+              {renderEntry(entry)}
+            </div>
+          );
+        }}
+      />
+      {!activeGroup && liveElapsed}
+    </>
   );
 }

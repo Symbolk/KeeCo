@@ -5,6 +5,7 @@ import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 import { describe, expect, it } from 'vitest';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
 import {
+  assembleSessionConversation,
   presentationEntries,
   turnAgentProfile,
   durationLabel,
@@ -1257,6 +1258,18 @@ describe('durable question continuation turns', () => {
     expect(onlyTurn(presentationEntries(value)).process?.duration).toBe('24 秒');
   });
 
+  it('shows progress in the same reply after the answer and before the next run has a step', () => {
+    const value = continuationState();
+    value.itemOrder = value.itemOrder.filter((key) => key !== 'current');
+    delete value.items.current;
+    const resumed = onlyTurn(presentationEntries(value));
+    expect(resumed.live).toEqual({ kind: 'continuing' });
+    expect(resumed.running).toBe(true);
+    expect(resumed.startedAt).toBe(Date.parse(value.inputs[1]!.createdAt));
+    value.inputs[1]!.status = 'processed';
+    expect(onlyTurn(presentationEntries(value)).running).toBe(false);
+  });
+
   it('uses accepted-event lineage before the detail refresh and legacy input lineage after reload', () => {
     const value = continuationState();
     value.inputs = [];
@@ -1290,6 +1303,35 @@ describe('durable question continuation turns', () => {
       expect(ordered.indexOf('question:q')).toBeLessThan(ordered.indexOf('current'));
     }
   );
+
+  it('keeps historical questions with the run that asked them, independent of the visibility floor', () => {
+    const value = continuationState();
+    const question = value.items['question:q'];
+    // The run answers input 4; existing members may see history starting at input 1.
+    value.inputs[0]!.inputSeq = 4;
+    value.inputs[1]!.inputSeq = 5;
+    for (const [id, field, seq] of [
+      ['first', 'answeringInputSeq', 4],
+      ['current', 'answeringInputSeq', 5],
+      ['input:answer', 'inputSeq', 5]
+    ] as const) {
+      const item = value.items[id]!;
+      item.payload = { ...(item.payload as object), [field]: seq };
+    }
+    question.payload = {
+      ...(question.payload as object),
+      sourceInputSeq: 1,
+      conversation: {
+        ...assembleSessionConversation(value).byId.get('question:q')!.process,
+        inputSeq: 1
+      }
+    };
+    for (const inputs of [value.inputs, []]) {
+      const turn = onlyTurn(presentationEntries({ ...value, inputs }));
+      expect(turn.runIds).toEqual(['original', 'continued']);
+      expect(ids(turn.process?.entries)).toEqual(['first', 'question:q', 'current']);
+    }
+  });
 
   it('replaces the checklist across an answered question before and after reload', () => {
     const value = continuationState();

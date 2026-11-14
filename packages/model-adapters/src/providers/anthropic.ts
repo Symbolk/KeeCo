@@ -92,8 +92,7 @@ async function consumeAnthropicSse(
   for await (const frame of frames) {
     const payload = parseJsonData(frame.data);
     if (!payload) continue;
-    const type =
-      frame.event || (typeof payload['type'] === 'string' ? (payload['type'] as string) : '');
+    const type = frame.event && frame.event !== 'message' ? frame.event : payload['type'];
     if (type === 'message_start') {
       const message = asRecord(payload['message']);
       mergeAnthropicUsage(message?.['usage']);
@@ -102,13 +101,20 @@ async function consumeAnthropicSse(
     if (type === 'content_block_start') {
       const index = typeof payload['index'] === 'number' ? (payload['index'] as number) : 0;
       const block = asRecord(payload['content_block']);
-      blocks.set(index, {
+      const started = {
         type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
         id: typeof block?.['id'] === 'string' ? (block['id'] as string) : '',
         name: typeof block?.['name'] === 'string' ? (block['name'] as string) : '',
         arguments: JSON.stringify(block?.['input'] ?? {}),
         text: typeof block?.['text'] === 'string' ? (block['text'] as string) : ''
-      });
+      };
+      blocks.set(index, started);
+      if (started.type === 'tool_use' && started.id && started.name)
+        onDelta?.({ toolCall: { index, id: started.id, name: started.name } });
+      if (started.type === 'text' && started.text) {
+        text += started.text;
+        onDelta?.({ text: started.text });
+      }
       continue;
     }
     if (type === 'content_block_delta') {
@@ -156,10 +162,9 @@ async function consumeAnthropicSse(
       name: block.name,
       arguments: block.arguments || '{}'
     }));
-  const joinedText = text || [...blocks.values()].map((block) => block.text).join('');
   return settleTurn(
     {
-      content: joinedText || null,
+      content: text || null,
       toolCalls,
       finishReason: classifyFinishReason(stop, toolCalls.length > 0),
       ...(usage ? { usage } : {})

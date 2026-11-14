@@ -484,7 +484,9 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
 
   /** One send: 202 scheduled / 200 attached; conflicts throw ApiError. */
   function submitSessionInput(body: SessionSubmitInputRequest): Promise<SessionSubmissionAccepted> {
-    return apiCommand<SessionSubmissionAccepted>(`${BASE}/session-inputs`, body);
+    return apiCommand<SessionSubmissionAccepted>(`${BASE}/session-inputs`, body, {
+      headers: { Prefer: 'respond-async' }
+    });
   }
 
   function listSessions(

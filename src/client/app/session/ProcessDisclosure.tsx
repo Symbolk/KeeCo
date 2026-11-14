@@ -16,7 +16,8 @@ export default function ProcessDisclosure({
   items,
   renderEntry,
   toolPreviews,
-  background = false
+  background = false,
+  liveElapsed
 }: {
   process?: ProcessEntry | undefined;
   inline?: TimelineEntry[];
@@ -25,6 +26,7 @@ export default function ProcessDisclosure({
   renderEntry: (entry: TimelineEntry) => ReactNode;
   toolPreviews?: ReadonlySet<string>;
   background?: boolean;
+  liveElapsed?: ReactNode;
 }) {
   const entries = [...(process?.entries ?? inline), ...(answer ? [answer] : [])].filter((entry) => {
     if (entry.kind !== 'item') return true;
@@ -94,6 +96,7 @@ export default function ProcessDisclosure({
       {process?.observation && problem ? <p>{problem}</p> : null}
       <ConversationProcessFlow
         entries={entries}
+        liveElapsed={liveElapsed}
         settled={!!process?.settled}
         runStates={process?.runStates}
         open={open}

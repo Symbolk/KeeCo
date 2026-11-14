@@ -383,16 +383,18 @@ export class SessionService {
     scope: { tenantId: string; workspaceId: string },
     actor: SessionActorRef,
     body: SubmitBody,
-    application = this.application
+    application = this.application,
+    onScheduled?: (receipt: Extract<ServiceSubmitResult, { ok: true }>) => void
   ): Promise<ServiceSubmitResult> {
-    return this.submitAuthorized(scope, actor, body, application);
+    return this.submitAuthorized(scope, actor, body, application, onScheduled);
   }
 
   private async submitAuthorized(
     scope: { tenantId: string; workspaceId: string },
     actor: SessionActorRef,
     body: SubmitBody,
-    application: SessionServiceOptions['application']
+    application: SessionServiceOptions['application'],
+    onScheduled?: (receipt: Extract<ServiceSubmitResult, { ok: true }>) => void
   ): Promise<ServiceSubmitResult> {
     const represented = (actor.authorityCeiling as { onBehalfOf?: { userId?: string } } | undefined)
       ?.onBehalfOf?.userId;
@@ -761,6 +763,8 @@ export class SessionService {
         actor: acceptedActor,
         text: prompt
       });
+
+    if (mapped.disposition === 'scheduled') onScheduled?.(mapped);
 
     // Delivery happens AFTER the durable accept: submit the run intent and
     // bind it as the session's mainline run.

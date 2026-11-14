@@ -41,6 +41,8 @@ export type LiveActivity =
   | { kind: 'draft'; itemId: string }
   | { kind: 'call'; item: SessionItemView }
   | { kind: 'reply'; itemId: string }
+  | { kind: 'continuing' }
+  | { kind: 'starting' }
   | { kind: 'thinking' };
 /**
  * Everything the agent did in answer to one input: one author, one process,
@@ -183,7 +185,8 @@ export function presentationEntries(
   }
   for (const node of snapshot.nodes) {
     const p = node.process;
-    if (p.runId && p.inputSeq) inputOfRun.set(p.runId, p.inputSeq);
+    // Older question records carry the visibility floor, not the input being answered.
+    if (p.runId && p.inputSeq && p.kind !== 'question') inputOfRun.set(p.runId, p.inputSeq);
     if (p.inputSeq && p.continuationRunId) continuation.set(p.inputSeq, p.continuationRunId);
     if (p.groupId && p.inputSeq)
       operationOfInput.set(p.inputSeq, { key: p.groupId, background: !!p.background });
@@ -198,7 +201,14 @@ export function presentationEntries(
     }
     const p = node.process;
     if (p.groupId) return `operation:${p.groupId}`;
-    let seq = p.inputSeq ?? (p.runId ? inputOfRun.get(p.runId) : undefined);
+    const runInput = p.runId ? inputOfRun.get(p.runId) : undefined;
+    const answeringInput = record(node.item?.payload)?.answeringInputSeq;
+    let seq =
+      p.kind === 'question' && p.runId
+        ? typeof answeringInput === 'number'
+          ? answeringInput
+          : runInput
+        : (p.inputSeq ?? runInput);
     const seen = new Set<number>();
     while (seq !== undefined && !seen.has(seq)) {
       seen.add(seq);
@@ -278,6 +288,16 @@ export function presentationEntries(
     }
     group.nodes.push(node);
   }
+  const pendingAnswers = new Map(
+    (state.session?.dispatchPaused ? [] : state.inputs).flatMap((input) =>
+      input.questionContinuation?.responseMode === 'continue' &&
+      ['queued', 'accepted', 'attached', 'claimed', 'runtime_received', 'applied'].includes(
+        input.status
+      )
+        ? [[input.questionContinuation.questionId, input] as const]
+        : []
+    )
+  );
   const questions = new Set(openQuestions(state).map((item) => item.itemId));
   for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
     const runIds = [
@@ -399,6 +419,19 @@ export function presentationEntries(
             )
           )
         : operationSettled;
+    // An answered blocking question can settle its first run before the next
+    // run publishes a step. Keep that same reply active across the hand-off.
+    const resuming = nodes
+      .flatMap((node) => {
+        if (node.item?.kind !== 'question') return [];
+        const pending = pendingAnswers.get(String(record(node.item.payload)?.questionId));
+        return pending &&
+          pending.questionContinuation?.runId === node.process.runId &&
+          !runIds.includes(String(record(pending.claim)?.claimedByRun))
+          ? [pending]
+          : [];
+      })
+      .at(-1);
     const liveNodes = nodes.filter(
       (node) =>
         node.process.observation !== 'unavailable' &&
@@ -406,6 +439,7 @@ export function presentationEntries(
     );
     turn.running =
       !!pendingQuestion ||
+      !!resuming ||
       (!settled &&
         (!!waiting ||
           liveNodes.length > 0 ||
@@ -417,18 +451,20 @@ export function presentationEntries(
       const live = liveNodes.at(-1);
       turn.live = pendingQuestion?.item
         ? { kind: 'question', item: pendingQuestion.item }
-        : waiting?.item
-          ? {
-              kind: waiting.process.kind === 'decision' ? 'decision' : 'approval',
-              item: waiting.item
-            }
-          : live?.transient
-            ? state.previews[live.key]?.tool
-              ? { kind: 'draft', itemId: live.key }
-              : { kind: 'reply', itemId: live.key }
-            : live?.item?.kind === 'call'
-              ? { kind: 'call', item: live.item }
-              : { kind: 'thinking' };
+        : resuming
+          ? { kind: 'continuing' }
+          : waiting?.item
+            ? {
+                kind: waiting.process.kind === 'decision' ? 'decision' : 'approval',
+                item: waiting.item
+              }
+            : live?.transient
+              ? state.previews[live.key]?.tool
+                ? { kind: 'draft', itemId: live.key }
+                : { kind: 'reply', itemId: live.key }
+              : live?.item?.kind === 'call'
+                ? { kind: 'call', item: live.item }
+                : { kind: 'thinking' };
     }
     const activeRunId =
       state.session?.mainRunId && runIds.includes(state.session.mainRunId)
@@ -467,6 +503,8 @@ export function presentationEntries(
       if (input) active.push(Date.parse(input.createdAt));
       if (active.length) turn.startedAt = Math.min(...active.filter(Number.isFinite));
     }
+    if (resuming && Number.isFinite(Date.parse(resuming.createdAt)))
+      turn.startedAt = Date.parse(resuming.createdAt);
     const elapsed = runIds.reduce((total, id) => {
       const records = snapshot.byRun.get(id) ?? [];
       const from = records.flatMap((node) =>

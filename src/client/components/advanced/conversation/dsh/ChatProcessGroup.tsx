@@ -81,6 +81,7 @@ export function ChatProcessGroup({
   activity,
   label,
   visible,
+  trailing,
   children
 }: {
   groupKey: string;
@@ -89,6 +90,7 @@ export function ChatProcessGroup({
   activity: string;
   label: string;
   visible: boolean;
+  trailing?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -136,6 +138,7 @@ export function ChatProcessGroup({
         <TextShimmer active={!closed}>
           <TextShimmer className={css.label}>{live.title}</TextShimmer>
         </TextShimmer>
+        {trailing}
       </button>
       <div
         ref={bodyRef}

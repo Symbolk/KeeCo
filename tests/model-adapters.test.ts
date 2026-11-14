@@ -1350,6 +1350,58 @@ function respondSse(
 }
 
 describe('streaming SSE per protocol', () => {
+  it('delivers a named final-answer fragment while a data-only Messages stream is still open', async () => {
+    let finish: (() => void) | undefined;
+    const mock = await mockServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const write = (data: unknown) => res.write(`data: ${JSON.stringify(data)}\n\n`);
+      write({
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'tool_use', id: 'final', name: 'agent.finish', input: {} }
+      });
+      write({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"summary":"第一段' }
+      });
+      finish = () => {
+        write({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'input_json_delta', partial_json: '第二段"}' }
+        });
+        write({ type: 'message_delta', delta: { stop_reason: 'tool_use' } });
+        write({ type: 'message_stop' });
+        res.end();
+      };
+    });
+    const model = new AnthropicMessagesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const completed = model.generate({
+      transcript: [{ role: 'user', content: 'test' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    try {
+      await expect
+        .poll(() => deltas.map((delta) => delta.toolCall))
+        .toEqual([
+          { index: 0, id: 'final', name: 'agent.finish' },
+          { index: 0, id: 'final', arguments: '{"summary":"第一段' }
+        ]);
+    } finally {
+      finish?.();
+      await completed;
+    }
+    expect((await completed).toolCalls[0]?.arguments).toBe('{"summary":"第一段第二段"}');
+  });
+
   it('assembles Anthropic deltas, tool_use input_json and merged usage', async () => {
     const mock = await mockServer((_request, response) =>
       respondSse(response, [

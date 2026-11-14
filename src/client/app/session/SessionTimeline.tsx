@@ -54,7 +54,8 @@ import CollaborationActivity from './CollaborationActivity';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
 import { parallelDelegations, presentCall } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
-import { ToolDraftCard, TurnLiveStatus, turnRuntimeInfo } from './LiveActivity';
+import { SessionUserBubble } from './SessionUserBubble';
+import { LiveElapsed, ToolDraftCard, TurnLiveStatus, turnRuntimeInfo } from './LiveActivity';
 import {
   presentationEntries,
   assembleSessionConversation,
@@ -341,11 +342,11 @@ function UserMessageItem({
       <span className="sess-message-role">
         <User size={12} aria-hidden /> {interfaceCopy(' 我')}
       </span>
-      <div className="sess-message-bubble">
+      <SessionUserBubble>
         {text ??
           (item ? messageTextOf(item) : undefined) ??
           interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
-      </div>
+      </SessionUserBubble>
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
         <div className="sess-attachments" aria-label={interfaceCopy('消息附件')}>
           {payload.attachmentVersionIds
@@ -751,8 +752,18 @@ function AgentTurn({
   const needsRecovery =
     lastToolCall?.kind === 'item' &&
     ['failed', 'unknown'].includes(presentCall(lastToolCall.item.payload).status);
+  const lastStep = turn.process?.entries.at(-1);
+  const processShowsActivity =
+    (!compact || !!turn.process?.attention) &&
+    !!lastStep &&
+    turn.live?.kind !== 'reply' &&
+    turn.live?.kind !== 'continuing' &&
+    !(lastStep.kind === 'item' && lastStep.item.kind === 'agent_message');
   const body =
-    !!turn.process ||
+    !!turn.process?.entries.length ||
+    !!turn.process?.observation ||
+    turn.process?.outcome === 'failed' ||
+    turn.process?.outcome === 'cancelled' ||
     turn.inline.length > 0 ||
     !!answer ||
     turn.surfaces.length > 0 ||
@@ -800,6 +811,14 @@ function AgentTurn({
             )
           }
           background={background}
+          liveElapsed={
+            processShowsActivity &&
+            turn.running &&
+            turn.live &&
+            !['approval', 'question', 'decision'].includes(turn.live.kind) ? (
+              <LiveElapsed startedAt={turn.startedAt} />
+            ) : undefined
+          }
         />
       )}
       {turn.surfaces.map(renderEntry)}
@@ -808,13 +827,7 @@ function AgentTurn({
           {turn.files.map(renderEntry)}
         </div>
       ) : null}
-      {turn.running &&
-      !(compact && needsRecovery) &&
-      (!turn.process?.entries.length ||
-        turn.live?.kind === 'reply' ||
-        (turn.process.entries.at(-1)?.kind === 'item' &&
-          (turn.process.entries.at(-1) as { kind: 'item'; item: SessionItemView }).item.kind ===
-            'agent_message')) ? (
+      {turn.running && !(compact && needsRecovery) && !processShowsActivity ? (
         <TurnLiveStatus
           compact
           live={turn.live ?? { kind: 'thinking' }}
@@ -1102,9 +1115,16 @@ export default function SessionTimeline({
   const lastEntry = entries.at(-1);
   // Between sending and the first visible step, the reply still has an author.
   const awaitingReply =
-    state.liveRun != null &&
     lastEntry?.kind === 'item' &&
     lastEntry.item.kind === 'user_message' &&
+    (state.liveRun != null ||
+      (!state.session?.dispatchPaused &&
+        state.inputs.some(
+          (input) =>
+            input.kind === 'advance' &&
+            input.status === 'accepted' &&
+            input.id === record(lastEntry.item.payload)?.inputId
+        ))) &&
     !entries.some((entry) => entry.kind === 'turn' && entry.running);
   const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
   const latestTurnKey = entries.findLast((entry): entry is TurnEntry => entry.kind === 'turn')?.key;
@@ -1803,7 +1823,7 @@ export default function SessionTimeline({
                           files: [],
                           notices: [],
                           running: true,
-                          live: { kind: 'thinking' },
+                          live: { kind: state.liveRun ? 'thinking' : 'starting' },
                           ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
                         }}
                         renderEntry={renderEntry}

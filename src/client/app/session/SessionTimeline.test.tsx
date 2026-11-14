@@ -1428,6 +1428,7 @@ describe('SessionTimeline', () => {
     expect(plan.querySelector('li[data-status="in_progress"] .sess-spinner')).toBeTruthy();
     expect(process.querySelector('.sess-process-toggle')).toBeNull();
     expect(turn.querySelector('.sess-live')).toBeNull();
+    expect(turn.querySelectorAll('button .sess-live-elapsed')).toHaveLength(1);
     expect(
       [...process.querySelectorAll('[data-process-item-id]')].map((node) =>
         node.getAttribute('data-process-item-id')
@@ -1492,6 +1493,7 @@ describe('SessionTimeline', () => {
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(within(turn).getByRole('region', { name: '处理过程' }).contains(card)).toBe(true);
     expect(turn.querySelector('.sess-live')).toBeNull();
+    expect(turn.querySelectorAll('button .sess-live-elapsed')).toHaveLength(1);
     const recorded = sessionViewReducer(state, {
       type: 'itemsLoaded',
       items: [

@@ -33,6 +33,7 @@ import type { AgentInputComposerAgent } from '@keeco/components/advanced';
 import { ApplicationIcon } from '../workspace/applications';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { HomeOverview } from './HomeOverview';
+import { PendingFirstMessage } from '../session/SessionUserBubble';
 import { HomeWelcome } from './HomeWelcome';
 import './DesktopHome.css';
 import './HomeOverview.css';
@@ -154,7 +155,13 @@ function HomeSession(props: DesktopHomeProps) {
             setGeneration((current) => current + 1);
           }
         }}
-        renderSurface={(surface) => <DesktopHomeShell {...props} surface={surface} />}
+        renderSurface={(surface) => (
+          <DesktopHomeShell
+            {...props}
+            surface={surface}
+            pendingText={session.pendingFirstMessage}
+          />
+        )}
       />
       {drawing && (
         <WhiteboardDialog
@@ -181,8 +188,9 @@ function DesktopHomeShell({
   composerHidden = false,
   minimizedApplicationIds = [],
   windowCards,
-  surface
-}: DesktopHomeProps & { surface: SessionComposerSurface }) {
+  surface,
+  pendingText
+}: DesktopHomeProps & { surface: SessionComposerSurface; pendingText?: string | undefined }) {
   useInterfaceLanguage();
   const { profile: branding } = useBranding();
   const mobile = useCompactViewport();
@@ -338,6 +346,7 @@ function DesktopHomeShell({
     </ControlButton>
   );
 
+  const welcome = pendingText ? <PendingFirstMessage text={pendingText} /> : <HomeWelcome />;
   const sessionComposeCard = (
     <section className="os-card os-session-compose" aria-label={interfaceCopy('向 KeeCo 发消息')}>
       {surface.composer}
@@ -420,7 +429,7 @@ function DesktopHomeShell({
                 <TodoHomeSection active={!searchOpen && !selectedDevice} />
               )
             ) : (
-              <HomeWelcome />
+              welcome
             )}
           </div>
         </div>
@@ -442,7 +451,7 @@ function DesktopHomeShell({
         ) : (
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
             <div className="workspace-home-content">
-              {todoPage ? <TodoHomeSection active={!background} /> : <HomeWelcome />}
+              {todoPage ? <TodoHomeSection active={!background} /> : welcome}
               <div className="workspace-home-composer" hidden={todoPage}>
                 {sessionComposeCard}
               </div>
@@ -477,7 +486,7 @@ function DesktopHomeShell({
         {dockAccountHost && createPortal(dockAccount, dockAccountHost)}
       </header>
       <div className="os-desktop-content">
-        {!background && <HomeWelcome />}
+        {!background && welcome}
         {signedIn && (
           <div className="os-desktop-grid" inert={background} aria-hidden={background}>
             {!mobile && windowCards}

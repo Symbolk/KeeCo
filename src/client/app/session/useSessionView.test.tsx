@@ -917,7 +917,7 @@ describe('bounded Session history loading', () => {
     const { result } = renderHook(() => useSessionView('s1'));
     await act(async () => {});
     expect(result.current.state.status).toBe('error');
-    expect(mocks.stream).not.toHaveBeenCalled();
+    expect(mocks.stream).toHaveBeenCalledTimes(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });

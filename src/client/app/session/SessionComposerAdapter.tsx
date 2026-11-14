@@ -115,6 +115,7 @@ import {
   type AgentInputComposerCapabilityGroup
 } from '@keeco/components/advanced';
 import type { AppSessionSelection, SessionTargetAnnotationMark } from './types';
+import { PendingFirstMessage } from './SessionUserBubble';
 import type { UseSessionViewResult } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
@@ -1877,7 +1878,9 @@ export default function SessionComposerAdapter({
           }}
         />
       ) : null}
-      {showStart && !externalProvider ? (
+      {showStart && session.pendingFirstMessage ? (
+        <PendingFirstMessage text={session.pendingFirstMessage} />
+      ) : showStart && !externalProvider ? (
         <div className="agent-conversation-welcome">
           <div className="sess-composer">
             <SessionStart

@@ -1010,7 +1010,12 @@ function SessionPageContent() {
     approvals.length ||
     questions.some((item) => (item.payload as { blocking?: string } | null)?.blocking === 'run')
       ? 'waiting'
-      : (liveSessionActivity(state.liveRun) ?? (hasPendingSessionInput(state) ? 'queued' : null));
+      : (liveSessionActivity(state.liveRun) ??
+        (queuePresentation.queued.length
+          ? 'queued'
+          : hasPendingSessionInput(state)
+            ? 'running'
+            : null));
   const reportActiveSession = layout?.reportActiveSession;
   useEffect(() => {
     reportActiveSession?.(

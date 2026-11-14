@@ -56,6 +56,27 @@ const config = {
           };
         }
       };
+    },
+    // 文档站只服务内部工作区，CSS 目标定为全部支持 :is() 的现代浏览器：
+    // postcss-preset-env 因此不再激活 is-pseudo-class 转换，消除
+    // TabControls.css 等处 `html :is(…, .a .b)` 不可展开选择器的构建警告。
+    // 其余转换仍按目标浏览器的实际缺口按需激活。
+    function modernDocsCssTargetsPlugin() {
+      return {
+        name: 'docs-modern-css-targets',
+        configurePostCss(postcssOptions) {
+          postcssOptions.plugins = postcssOptions.plugins.map((plugin) =>
+            Array.isArray(plugin) &&
+            String(plugin[0]).includes('postcss-preset-env')
+              ? [
+                  plugin[0],
+                  { browsers: 'chrome >= 90, edge >= 90, firefox >= 88, safari >= 14' }
+                ]
+              : plugin
+          );
+          return postcssOptions;
+        }
+      };
     }
   ],
   themeConfig: {

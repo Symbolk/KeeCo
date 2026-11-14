@@ -129,6 +129,14 @@ export function turnAgentProfile(
   return undefined;
 }
 
+/** Live detail uses runId; earlier projections carried id or only mainRunId. */
+export function liveRootRunId(state: SessionViewState): string | undefined {
+  if (!state.liveRun) return undefined;
+  const live = record(state.liveRun);
+  const id = live?.runId ?? live?.id;
+  return typeof id === 'string' ? id : (state.session?.mainRunId ?? undefined);
+}
+
 export function durationLabel(start: number, end: number): string | undefined {
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined;
   const seconds = Math.round((end - start) / 1000);
@@ -191,6 +199,7 @@ export function presentationEntries(
   state: SessionViewState,
   snapshot = assembleSessionConversation(state)
 ): PresentationEntry[] {
+  const liveRunId = liveRootRunId(state);
   const inputOfRun = new Map<string, number>();
   const continuation = new Map<number, string>();
   const operationOfInput = new Map<number, { key: string; background: boolean }>();
@@ -458,12 +467,7 @@ export function presentationEntries(
       !!pendingQuestion ||
       !!resuming ||
       (!settled &&
-        (!!waiting ||
-          liveNodes.length > 0 ||
-          runIds.includes(String(record(state.liveRun)?.id)) ||
-          (!!state.liveRun &&
-            !!state.session?.mainRunId &&
-            runIds.includes(state.session.mainRunId))));
+        (!!waiting || liveNodes.length > 0 || (!!liveRunId && runIds.includes(liveRunId))));
     if (turn.running) {
       const live = liveNodes.at(-1);
       turn.live = pendingQuestion?.item

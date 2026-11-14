@@ -496,14 +496,25 @@ describe('SessionTimeline', () => {
       ).map((node) => node.textContent)
     ).toEqual(['先发送的消息', '后发送的历史消息']);
   });
-  it('introduces a run once across a steer and shows the next run’s author', () => {
+  it('shows the main agent name once per run across steers and paginated history', () => {
+    const agentProfile = { agentId: 'writing-agent', name: '写作助手' };
     const messages = [
       item('q1', 'user_message', { inputSeq: 1, text: '起草说明' }),
       item('a1', 'agent_message', { runId: 'draft', answeringInputSeq: 1, text: '开始起草。' }),
       item('steer', 'user_message', { inputSeq: 2, text: '请用中文' }),
-      item('a2', 'agent_message', { runId: 'draft', answeringInputSeq: 2, text: '这是中文说明。' }),
+      item('a2', 'agent_message', {
+        runId: 'draft',
+        answeringInputSeq: 2,
+        text: '这是中文说明。',
+        agentProfile
+      }),
       item('q3', 'user_message', { inputSeq: 3, text: '再写一个例子' }),
-      item('a3', 'agent_message', { runId: 'example', answeringInputSeq: 3, text: '这里是例子。' })
+      item('a3', 'agent_message', {
+        runId: 'example',
+        answeringInputSeq: 3,
+        text: '这里是例子。',
+        agentProfile
+      })
     ];
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={stateWith(messages)} />);
@@ -511,10 +522,14 @@ describe('SessionTimeline', () => {
     expect(rounds.map((round) => round.querySelectorAll('.sess-turn-head').length)).toEqual([
       1, 0, 1
     ]);
+    expect(screen.getAllByText('写作助手')).toHaveLength(2);
+    expect(screen.queryByText('KeeCo')).toBeNull();
     expect(rounds[1]?.textContent).toContain('请用中文');
     expect(rounds[1]?.textContent).toContain('这是中文说明。');
     view.rerender(<SessionTimeline {...props} state={stateWith(messages.slice(2))} />);
-    expect(view.container.querySelector('.sess-round .sess-turn-head')?.textContent).toBe('KeeCo');
+    expect(view.container.querySelector('.sess-round .sess-turn-head')?.textContent).toBe(
+      '写作助手'
+    );
   });
 
   it('shows the bound agent for its processing and reply without relabelling default-assistant history', () => {
@@ -1402,6 +1417,34 @@ describe('SessionTimeline', () => {
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(turn.textContent).toContain('正在思考');
     expect(turn.lastElementChild?.className).toBe('sess-live');
+  });
+  it('uses the main agent supplied by the conversation before the first processing step', () => {
+    const profile = { name: '研究助手' };
+    const messages = [item('u', 'user_message', { text: '开始', inputSeq: 1 })];
+    const props = { draft: false, onSurfaceApplied: vi.fn(), agentProfile: profile };
+    const live = { liveRun: { runId: 'current', status: 'running' } };
+    const view = render(<SessionTimeline {...props} state={stateWith(messages, live)} />);
+    expect(screen.getAllByText(profile.name)).toHaveLength(1);
+    expect(screen.queryByText('KeeCo')).toBeNull();
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={stateWith(
+          [
+            ...messages,
+            item('reply', 'agent_message', {
+              runId: 'current',
+              answeringInputSeq: 1,
+              text: '已经开始。'
+            }),
+            item('steer', 'user_message', { text: '补充材料', inputSeq: 2 })
+          ],
+          live
+        )}
+      />
+    );
+    expect(screen.getAllByText(profile.name)).toHaveLength(1);
+    expect(screen.getByText('补充材料')).toBeTruthy();
   });
   it('keeps the running plan between its actual steps and one status at the bottom', () => {
     render(

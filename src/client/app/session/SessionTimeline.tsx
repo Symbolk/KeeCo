@@ -60,6 +60,7 @@ import {
   presentationEntries,
   assembleSessionConversation,
   turnAgentProfile,
+  liveRootRunId,
   timeOf,
   type PresentationEntry,
   type TimelineEntry,
@@ -1115,10 +1116,24 @@ export default function SessionTimeline({
         ))) &&
     !entries.some((entry) => entry.kind === 'turn' && entry.running);
   const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
-  const awaitingRunId = state.liveRun ? state.session?.mainRunId : undefined;
-  const awaitingContinuesHeading =
-    !!awaitingRunId &&
-    entries.some((entry) => entry.kind === 'turn' && entry.runIds?.includes(awaitingRunId));
+  const awaitingRunId = liveRootRunId(state);
+  const awaitingTurn: TurnEntry | undefined = awaitingReply
+    ? {
+        kind: 'turn',
+        key: 'awaiting',
+        continuesHeading:
+          !!awaitingRunId &&
+          entries.some((entry) => entry.kind === 'turn' && entry.runIds?.includes(awaitingRunId)),
+        ...(awaitingRunId ? { runIds: [awaitingRunId] } : {}),
+        inline: [],
+        surfaces: [],
+        files: [],
+        notices: [],
+        running: true,
+        live: { kind: state.liveRun ? 'thinking' : 'starting' },
+        ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
+      }
+    : undefined;
   const latestTurnKey = entries.findLast((entry): entry is TurnEntry => entry.kind === 'turn')?.key;
   // A question asked in one round splits into rounds of its own.
   const rounds = useMemo(() => {
@@ -1805,24 +1820,11 @@ export default function SessionTimeline({
                     }
                   >
                     <QuestionResultSequence entries={round.entries} renderEntry={renderEntry} />
-                    {awaitingReply && round.key === rounds.at(-1)?.key ? (
+                    {awaitingTurn && round.key === rounds.at(-1)?.key ? (
                       <AgentTurn
                         compact={presentation === 'assistant'}
-                        turn={{
-                          kind: 'turn',
-                          key: 'awaiting',
-                          continuesHeading: awaitingContinuesHeading,
-                          ...(state.session?.mainRunId
-                            ? { runIds: [state.session.mainRunId] }
-                            : {}),
-                          inline: [],
-                          surfaces: [],
-                          files: [],
-                          notices: [],
-                          running: true,
-                          live: { kind: state.liveRun ? 'thinking' : 'starting' },
-                          ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
-                        }}
+                        turn={awaitingTurn}
+                        profile={turnAgentProfile(awaitingTurn, items) ?? agentProfile}
                         renderEntry={renderEntry}
                         state={state}
                         items={items}

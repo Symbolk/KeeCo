@@ -232,8 +232,6 @@
   align-items: center;
   justify-content: center;
   gap: 14px;
-  border-top: 1px solid var(--automation-soft-line);
-  border-bottom: 1px solid var(--automation-soft-line);
   text-align: left;
 }
 
@@ -277,7 +275,9 @@
 }
 
 .automation-suggestion-row {
-  min-height: 73px;
+  /* 行高由内容 + 垂直内边距决定；此处 min-height 会被 .keeco-button.ant-btn
+     的公共下限（特异性更高）压住，写了也不生效，勿再依赖。 */
+  padding-block: 10px;
   gap: 13px;
   text-align: left;
   transition:

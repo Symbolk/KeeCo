@@ -382,6 +382,8 @@ export default function AutomationPage() {
   return (
     <ResourceExplorer
       title={interfaceCopy('自动化任务')}
+      sidebarTitle={interfaceCopy('自动化')}
+      inlineToolbar
       className="automation-page automation-explorer"
       section={view === 'runs' ? 'runs' : filter}
       sections={automationSections.map((item) => ({

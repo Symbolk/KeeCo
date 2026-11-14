@@ -67,6 +67,15 @@ export const officeSlideLayoutLabels: Record<string, string> = {
   get steps() {
     return interfaceCopy('步骤');
   },
+  get 'case-study'() {
+    return interfaceCopy('案例对照');
+  },
+  get decision() {
+    return interfaceCopy('决策与下一步');
+  },
+  get branch() {
+    return interfaceCopy('条件分支');
+  },
   get timeline() {
     return interfaceCopy('时间线');
   },

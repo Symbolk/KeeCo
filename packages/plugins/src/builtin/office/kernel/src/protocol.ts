@@ -230,10 +230,29 @@ export interface InsertTableCommand {
   clientRef: string;
   rows: number;
   columns: number;
+  cells?: string[][];
   xEmu?: number;
   yEmu?: number;
   cxEmu?: number;
   cyEmu?: number;
+}
+
+export function validateTableCells(cells: unknown, rows: number, columns: number): void {
+  if (cells === undefined) return;
+  if (
+    !Array.isArray(cells) ||
+    cells.length !== rows ||
+    cells.some(
+      (row) =>
+        !Array.isArray(row) ||
+        row.length !== columns ||
+        row.some((value) => typeof value !== 'string')
+    )
+  )
+    throw new OfficeError(
+      'operationInvalid',
+      'Slide table cells must match its row and column counts.'
+    );
 }
 
 export interface ApplyThemeCommand {
@@ -407,7 +426,7 @@ export const COMMAND_REGISTRY: Record<
   insertTable: {
     edit: true,
     description:
-      'Insert a native editable table. Fields: slideId, clientRef, rows and columns (positive integers; capacity depends on cell geometry and XML resources), xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout table placeholder. Fill cells afterwards with setTableCell.'
+      'Insert a native editable table. Fields: slideId, clientRef, rows and columns (positive integers; capacity depends on cell geometry and XML resources), xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout table placeholder. Supply cells as a rectangular text matrix or edit individual cells afterwards with setTableCell.'
   },
   applyTheme: {
     edit: true,

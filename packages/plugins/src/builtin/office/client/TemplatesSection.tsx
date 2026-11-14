@@ -1,3 +1,4 @@
+import { officeThemeLayoutNames as layoutNames } from './officeThemeLayoutNames';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Input, Modal, FilePicker, Radio } from '@keeco/components/basic';
@@ -90,19 +91,6 @@ function manifestOf(row: { manifest?: unknown }): Record<string, unknown> | null
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
   return manifest as Record<string, unknown>;
 }
-
-const layoutNames: Record<string, string> = {
-  cover: '封面',
-  agenda: '目录',
-  section: '章节',
-  bullets: '正文',
-  columns: '两栏',
-  comparison: '对比',
-  picture: '图片',
-  data: '数据',
-  quote: '引用',
-  end: '结束'
-};
 
 function readPages(row: { manifest?: unknown }): TemplatePage[] {
   const pages = manifestOf(row)?.['pages'];

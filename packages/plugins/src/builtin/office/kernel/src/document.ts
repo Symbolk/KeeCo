@@ -436,7 +436,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const cells = inspectCells(opened.parts, element);
         const chart = chartData(opened.parts, element);
         const occupancyParagraphs = element.paragraphs.length
-          ? element.paragraphs.map((paragraph) => ({ text: paragraph.text }))
+          ? element.paragraphs
           : element.text.trim()
             ? [{ text: element.text }]
             : [];
@@ -1001,9 +1001,7 @@ function assertTextFits(
   element: ElementModel,
   command: SetTextBodyCommand | ReplaceTextRangeCommand
 ): void {
-  const current = element.paragraphs.map((paragraph) => ({
-    text: paragraph.text
-  }));
+  const current = element.paragraphs;
   let proposed: Array<{ text: string; fontSizePt?: number | undefined }>;
   if (command.type === 'setTextBody') {
     proposed = command.paragraphs.map((paragraph) => ({
@@ -1015,15 +1013,14 @@ function assertTextFits(
       }, undefined)
     }));
   } else {
-    proposed = element.paragraphs.map((paragraph) => ({
-      text: paragraph.text
-    }));
+    proposed = element.paragraphs.map(({ text, fontSizePt }) => ({ text, fontSizePt }));
     const index = command.paragraphId
       ? element.paragraphs.findIndex((paragraph) => paragraph.paragraphId === command.paragraphId)
       : 0;
     const original = element.paragraphs[index]?.text ?? '';
     if (index >= 0)
       proposed[index] = {
+        fontSizePt: element.paragraphs[index]?.fontSizePt,
         text:
           scalarSlice(original, 0, command.range.startScalar) +
           command.text +
@@ -1580,7 +1577,14 @@ function assertF2(
       );
       if (!created || created.kind !== 'graphicFrame') return 'fail';
       const cells = inspectCells(parts, created);
-      if (cells?.length !== command.rows * command.columns || cells?.some((cell) => !cell.editable))
+      if (
+        cells?.length !== command.rows * command.columns ||
+        cells?.some(
+          (cell) =>
+            !cell.editable ||
+            (command.cells && command.cells[cell.row]?.[cell.column] !== cell.text)
+        )
+      )
         return 'fail';
     }
     if (command.type === 'insertChart') {

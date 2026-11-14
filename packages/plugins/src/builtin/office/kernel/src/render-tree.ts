@@ -1200,6 +1200,7 @@ function geometryPath(
       return `M0,${h * 0.4}C${w * 0.25},${h * 0.1} ${w * 0.25},${h * 0.7} ${w * 0.5},${h * 0.4}C${w * 0.75},${h * 0.1} ${w * 0.75},${h * 0.7} ${w},${h * 0.4}V${h * 0.75}C${w * 0.75},${h} ${w * 0.75},${h * 0.5} ${w * 0.5},${h * 0.75}C${w * 0.25},${h} ${w * 0.25},${h * 0.5} 0,${h * 0.75}Z`;
     case 'straightConnector1':
     case 'line':
+      return `M0,0L${w},${h}`;
     case 'bentConnector2':
     case 'bentConnector3':
     case 'bentConnector4':
@@ -1400,6 +1401,7 @@ interface SlideContext {
   master?: XmlElement | undefined;
   masterPart?: string | undefined;
   theme: ThemeContext;
+  tableStyles?: XmlElement | undefined;
 }
 
 function themeForSlide(
@@ -1464,6 +1466,11 @@ function contextForSlide(model: DocumentModel, slideId: string, parts: PartMap):
     masterPart,
     theme: { scheme: {}, clrMap: {}, majorLatin: '', majorEa: '', minorLatin: '', minorEa: '' }
   };
+  const styleRel = relsFor(parts, 'ppt/presentation.xml').find(
+    (item) => item.type === relType('tableStyles') && !item.external
+  );
+  const stylePart = styleRel && parts.get(resolveTarget('ppt/presentation.xml', styleRel.target));
+  if (stylePart) context.tableStyles = parseXml(stylePart);
   context.theme = themeForSlide(parts, context);
   return context;
 }
@@ -1584,11 +1591,12 @@ function embeddedImage(
 
 function parseTable(
   frame: XmlElement,
-  theme: ThemeContext,
+  context: SlideContext,
   x: number,
   y: number,
   width: number
 ): DisplayTable | undefined {
+  const theme = context.theme;
   const table = elementsByNs(frame, NS.drawing, 'tbl')[0];
   if (!table) return undefined;
   const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
@@ -1599,10 +1607,43 @@ function parseTable(
   if (!columns.length || !rowNodes.length) return undefined;
   const scale = width / (columns.reduce((sum, item) => sum + item, 0) || width);
   const scaledColumns = columns.map((item) => item * scale);
-  const chain: StyleChain = { levels: Array.from({ length: 9 }, () => ({})) };
+  const properties = directChildren(table, NS.drawing, 'tblPr')[0];
+  const styleId =
+    properties &&
+    directChildren(properties, NS.drawing, 'tableStyleId')[0]
+      ?.children.filter((child) => child.kind === 'text')
+      .map((child) => child.text)
+      .join('');
+  const style =
+    context.tableStyles &&
+    elementsByNs(context.tableStyles, NS.drawing, 'tblStyle').find(
+      (entry) => attr(entry, 'styleId') === styleId
+    );
+  const hasHeader = properties && ['1', 'true'].includes(attr(properties, 'firstRow') ?? '');
+  const hasBands = properties && ['1', 'true'].includes(attr(properties, 'bandRow') ?? '');
   const rows: DisplayTable['rows'] = [];
   let offsetY = y;
-  for (const rowNode of rowNodes) {
+  for (const [rowIndex, rowNode] of rowNodes.entries()) {
+    const regions = style
+      ? [
+          'wholeTbl',
+          hasBands ? ((rowIndex + (hasHeader ? 1 : 0)) % 2 === 0 ? 'band1H' : 'band2H') : '',
+          hasHeader && rowIndex === 0 ? 'firstRow' : '',
+          properties && attr(properties, 'lastRow') === '1' && rowIndex === rowNodes.length - 1
+            ? 'lastRow'
+            : ''
+        ].flatMap((name) => directChildren(style, NS.drawing, name))
+      : [];
+    let rowFill: string | undefined;
+    let textStyle: XmlElement | undefined;
+    for (const region of regions) {
+      const styleFill = elementsByNs(region, NS.drawing, 'fill')[0];
+      rowFill = css(childColor(styleFill, theme)) ?? rowFill;
+      textStyle = directChildren(region, NS.drawing, 'tcTxStyle')[0] ?? textStyle;
+    }
+    const rowColor =
+      css(childColor(textStyle, theme)) ?? `#${resolveSchemeSlot(theme, 'tx1') ?? '000000'}`;
+    const chain: StyleChain = { levels: Array.from({ length: 9 }, () => ({ defRPr: textStyle })) };
     const rowHeight = Math.max(1, px(Number(attr(rowNode, 'h') ?? '0')));
     const cells: DisplayTableCell[] = [];
     let offsetX = x;
@@ -1631,7 +1672,7 @@ function parseTable(
           y: offsetY,
           width: cellWidth,
           height: rowHeight,
-          fill: fillNode ? css(childColor(fillNode, theme)) : undefined,
+          fill: css(childColor(fillNode, theme)) ?? rowFill,
           stroke: border ? css(childColor(border, theme)) : undefined,
           paragraphs: body
             ? directChildren(body, NS.drawing, 'p').map((node) =>
@@ -1643,7 +1684,7 @@ function parseTable(
                     sizePt: 14,
                     latin: theme.minorLatin,
                     ea: theme.minorEa,
-                    color: `#${resolveSchemeSlot(theme, 'tx1') ?? '000000'}`
+                    color: rowColor
                   },
                   undefined
                 )
@@ -2012,7 +2053,7 @@ function collectShapes(
       item.smartArtView = root ? parseSmartArt(root) : undefined;
       if (!item.smartArtView) visuals.add('smartArt.render');
       else visuals.add('smartArt.layout');
-    } else item.table = parseTable(node, context.theme, x, y, width);
+    } else item.table = parseTable(node, context, x, y, width);
     if (!chart && !smartArt && !item.table) {
       visuals.add('graphicFrame.unknown');
       item.name = name || 'graphic';

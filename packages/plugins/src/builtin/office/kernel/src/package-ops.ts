@@ -5,7 +5,13 @@ import { blankSlideXml } from './create.js';
 import { themedSlideXml } from './templates.js';
 import { isOfficeThemeId, OFFICE_THEME_TABLE_STYLE, officeChartStyle } from './theme-ids.js';
 import { layoutGeometry, placeholderSlideXml, slideLayoutMedia } from './theme-slide.js';
-import { findElement, type DocumentModel, type SlideModel, type ElementModel } from './model.js';
+import {
+  findElement,
+  textOccupancy,
+  type DocumentModel,
+  type SlideModel,
+  type ElementModel
+} from './model.js';
 import { parseChart, type DisplayChart } from './render-chart.js';
 import {
   OfficeError,
@@ -439,14 +445,19 @@ export function notesBody(parts: PartMap, name: string): XmlElement {
   if (!body) throw new OfficeError('unsupportedFeature', 'Notes has no editable body placeholder.');
   return body;
 }
-function replaceParagraphs(parts: PartMap, name: string, body: XmlElement, text: string): void {
+function replaceParagraphs(
+  parts: PartMap,
+  name: string,
+  body: XmlElement,
+  text: string,
+  fontSizeHundredths?: number
+): void {
   const paragraphs = directChildren(body, NS.drawing, 'p');
   const data = requirePart(parts, name);
   const prefix = 'a';
-  const paragraph = serializeParagraph(prefix, [{ text }]).replace(
-    '<a:p>',
-    '<a:p xmlns:a="' + NS.drawing + '">'
-  );
+  const paragraph = serializeParagraph(prefix, [
+    { text, ...(fontSizeHundredths ? { fontSizeHundredths } : {}) }
+  ]).replace('<a:p>', '<a:p xmlns:a="' + NS.drawing + '">');
   if (!paragraphs.length) append(parts, name, body, paragraph);
   else
     parts.set(
@@ -979,7 +990,9 @@ export function applySetTableCell(
   const cell = tableCell(parts, element, command.row, command.column);
   const body = directChildren(cell, NS.drawing, 'txBody')[0];
   if (!body) throw new OfficeError('unsupportedFeature', 'Table cell has no text body.');
-  replaceParagraphs(parts, element.partName, body, command.text);
+  const run = elementsByNs(body, NS.drawing, 'rPr')[0];
+  const size = run ? Number(attr(run, 'sz')) : undefined;
+  replaceParagraphs(parts, element.partName, body, command.text, size);
   return parts;
 }
 
@@ -1042,11 +1055,30 @@ export function applyInsertTable(
     { length: command.columns },
     () => `<a:gridCol w="${columnWidth}"/>`
   ).join('');
-  const cell = `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>`;
-  const rows = Array.from(
-    { length: command.rows },
-    () => `<a:tr h="${rowHeight}">${cell.repeat(command.columns)}</a:tr>`
-  ).join('');
+  // Explicit type sizes and cell insets keep Office from silently growing the rows
+  // past the table placeholder and covering the slide caption.
+  const box = { cxEmu: columnWidth, cyEmu: rowHeight } as ElementModel;
+  let fontSize = 16;
+  const fits = () =>
+    (command.cells ?? []).every((row) =>
+      row.every((text) => !text || textOccupancy(box, [{ text, fontSizePt: fontSize }]).ratio <= 1)
+    );
+  while (fontSize > 12 && !fits()) fontSize--;
+  if (!fits())
+    throw new OfficeError('operationInvalid', '表格文字超过单元格容量。请调整行列或拆分到另一页。');
+  const emptyCell = '<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>';
+  const rows = Array.from({ length: command.rows }, (_, index) => {
+    const cells = command.cells?.[index];
+    const row = cells
+      ? cells
+          .map((text) => {
+            const body = serializeParagraph('a', [{ text, fontSizeHundredths: 100 * fontSize }]);
+            return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${body}</a:txBody><a:tcPr marL="76200" marR="76200" marT="50800" marB="50800" anchor="ctr"/></a:tc>`;
+          })
+          .join('')
+      : emptyCell.repeat(command.columns);
+    return `<a:tr h="${rowHeight}">${row}</a:tr>`;
+  }).join('');
   const tableMark = slot && /^\d+$/.test(slot.idx) ? `<p:ph type="tbl" idx="${slot.idx}"/>` : '';
   const fragment = `<p:graphicFrame xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/><p:cNvGraphicFramePr/><p:nvPr>${tableMark}</p:nvPr></p:nvGraphicFramePr><p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>${tableStyleId(parts)}</a:tableStyleId></a:tblPr><a:tblGrid>${grid}</a:tblGrid>${rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
   parts.set(

@@ -35,7 +35,11 @@ export const THEME_LAYOUTS = [
   'picture',
   'data',
   'quote',
-  'end'
+  'end',
+  'steps',
+  'case-study',
+  'decision',
+  'branch'
 ] as const;
 export type ThemeLayoutName = (typeof THEME_LAYOUTS)[number];
 
@@ -51,6 +55,14 @@ interface LayoutSpec {
   extras?: Array<{ name: string; box: Box; type: string; idx: string }>;
   /** Layout-owned decoration. It is not copied onto the slide. */
   rail?: Box;
+  /** Non-text shapes belonging to the master layout, painted below placeholders. */
+  marks?: Array<{
+    name: string;
+    box: Box;
+    paint: 'accent1' | 'dk1' | 'lt2';
+    opacity?: number;
+    geom?: 'ellipse';
+  }>;
 }
 interface ThemeSpec {
   name: string;
@@ -69,13 +81,65 @@ function box(x: number, y: number, cx: number, cy: number): Box {
   return { x, y, cx, cy };
 }
 
+// The board is 720 × 405 pt. Related parts share a baseline within each composition.
+function pt(x: number, y: number, width: number, height: number): Box {
+  return box(x * 12700, y * 12700, width * 12700, height * 12700);
+}
+const diagramLayouts = {
+  branch: {
+    title: pt(38, 25, 644, 68),
+    bodies: [pt(38, 170, 218, 132), pt(328, 99, 348, 129), pt(328, 245, 348, 129)]
+  },
+  steps: {
+    title: pt(38, 28, 644, 76),
+    bodies: [pt(38, 170, 192, 194), pt(262, 170, 192, 194), pt(486, 170, 196, 194)],
+    marks: [
+      { name: 'Process line', box: pt(45, 142, 452, 2), paint: 'accent1' },
+      ...[38, 262, 486].map((x) => ({
+        name: 'Process node',
+        box: pt(x, 135, 16, 16),
+        paint: 'accent1' as const,
+        geom: 'ellipse' as const
+      }))
+    ]
+  },
+  'case-study': {
+    title: pt(38, 26, 644, 68),
+    bodies: [pt(54, 143, 253, 196), pt(375, 141, 299, 208)],
+    marks: [
+      { name: 'Source document', box: pt(37, 117, 288, 242), paint: 'accent1', opacity: 11000 },
+      { name: 'Response rule', box: pt(375, 117, 299, 3), paint: 'accent1' }
+    ]
+  },
+  decision: {
+    title: pt(38, 25, 644, 68),
+    bodies: [pt(42, 142, 280, 209), pt(366, 122, 307, 105), pt(366, 255, 307, 107)],
+    marks: [
+      { name: 'Decision rule', box: pt(38, 117, 284, 4), paint: 'accent1' },
+      { name: 'Evidence rule', box: pt(366, 238, 307, 1), paint: 'dk1' }
+    ]
+  }
+} satisfies Pick<
+  Record<ThemeLayoutName, LayoutSpec>,
+  'steps' | 'case-study' | 'decision' | 'branch'
+>;
+
 /** Six compositions. A recolor of one geometry is not a theme. */
 const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> = {
   briefing: {
+    ...diagramLayouts,
     cover: {
-      title: box(720000, 2800000, 7600000, 1100000),
-      bodies: [box(720000, 4100000, 6400000, 700000)],
-      rail: box(0, 0, 180000, 5143500)
+      title: pt(42, 88, 407, 148),
+      bodies: [pt(44, 260, 395, 98)],
+      marks: [
+        { name: 'Cover panel', box: pt(477, 0, 243, 405), paint: 'dk1' },
+        { name: 'Cover edge', box: pt(477, 0, 5, 405), paint: 'accent1' },
+        ...[0, 1, 2, 3, 4].map((i) => ({
+          name: 'Cover register',
+          box: pt(510 + i * 19, 86 + i * 40, 210 - i * 19, i === 2 ? 5 : 1),
+          paint: i === 2 ? ('accent1' as const) : ('lt2' as const)
+        }))
+      ]
     },
     agenda: {
       title: box(540000, 280000, 8000000, 760000),
@@ -115,6 +179,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     end: { title: box(720000, 2000000, 7700000, 1000000), bodies: [] }
   },
   launch: {
+    ...diagramLayouts,
     cover: {
       title: box(540000, 3600000, 6200000, 900000),
       bodies: [box(540000, 4550000, 5000000, 520000)],
@@ -163,6 +228,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     end: { title: box(540000, 3800000, 7000000, 800000), bodies: [] }
   },
   defense: {
+    ...diagramLayouts,
     cover: {
       title: box(1600000, 1800000, 5900000, 1000000),
       bodies: [box(2100000, 3000000, 4900000, 520000)]
@@ -205,6 +271,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     end: { title: box(1600000, 2100000, 5900000, 800000), bodies: [] }
   },
   civic: {
+    ...diagramLayouts,
     cover: {
       title: box(540000, 1400000, 8060000, 1000000),
       bodies: [box(540000, 2600000, 8060000, 520000)],
@@ -259,6 +326,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     }
   },
   studio: {
+    ...diagramLayouts,
     cover: {
       title: box(480000, 3900000, 5200000, 900000),
       bodies: [box(480000, 240000, 3600000, 800000)],
@@ -308,6 +376,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     end: { title: box(480000, 3400000, 5600000, 900000), bodies: [] }
   },
   plain: {
+    ...diagramLayouts,
     cover: {
       title: box(900000, 900000, 7344000, 900000),
       bodies: [box(900000, 2000000, 6000000, 520000)]
@@ -410,7 +479,9 @@ function shapeXml(
   ph?: { type: string; idx?: string },
   text?: string,
   size = 18,
-  paint?: 'accent'
+  paint?: 'accent1' | 'dk1' | 'lt2',
+  geom: 'rect' | 'ellipse' = 'rect',
+  opacity?: number
 ): string {
   const mark = ph ? `<p:ph type="${ph.type}"${ph.idx ? ` idx="${ph.idx}"` : ''}/>` : '';
   const latinFace = size >= 32 ? '+mj-lt' : '+mn-lt';
@@ -418,8 +489,12 @@ function shapeXml(
   const body = text
     ? `<a:p><a:r><a:rPr lang="zh-CN" sz="${size * 100}"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill><a:latin typeface="${latinFace}"/><a:ea typeface="${eaFace}"/></a:rPr><a:t>${esc(text)}</a:t></a:r></a:p>`
     : `<a:p><a:endParaRPr lang="zh-CN" sz="${size * 100}"/></a:p>`;
-  const fill = paint === 'accent' ? '<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>' : '';
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}</p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${body}</p:txBody></p:sp>`;
+  const color =
+    opacity === undefined
+      ? `<a:schemeClr val="${paint}"/>`
+      : `<a:schemeClr val="${paint}"><a:alpha val="${opacity}"/></a:schemeClr>`;
+  const fill = paint ? `<a:solidFill>${color}</a:solidFill><a:ln><a:noFill/></a:ln>` : '';
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/></a:xfrm><a:prstGeom prst="${geom}"><a:avLst/></a:prstGeom>${fill}</p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${body}</p:txBody></p:sp>`;
 }
 
 /** Mask and crop live on the placeholder. The accent plate stays in front so an empty picture still shows. */
@@ -456,6 +531,19 @@ function layoutXml(themeId: OfficeThemeId, name: ThemeLayoutName, spec: LayoutSp
   const mask = pictureMask[themeId];
   const type = themeType[themeId];
   const shapes = [
+    ...(spec.marks ?? []).map((mark, i) =>
+      shapeXml(
+        40 + i,
+        mark.name,
+        mark.box,
+        undefined,
+        undefined,
+        18,
+        mark.paint,
+        mark.geom,
+        mark.opacity
+      )
+    ),
     shapeXml(2, 'Title', spec.title, { type: 'title' }, undefined, type.title),
     ...spec.bodies.map((box, index) =>
       shapeXml(
@@ -477,10 +565,10 @@ function layoutXml(themeId: OfficeThemeId, name: ThemeLayoutName, spec: LayoutSp
             : '';
       return [
         slot,
-        shapeXml(11 + index * 2, extra.name, extra.box, undefined, undefined, 18, 'accent')
+        shapeXml(11 + index * 2, extra.name, extra.box, undefined, undefined, 18, 'accent1')
       ].filter((item) => item !== '');
     }),
-    ...(spec.rail ? [shapeXml(20, 'Rail', spec.rail, undefined, undefined, 18, 'accent')] : [])
+    ...(spec.rail ? [shapeXml(20, 'Rail', spec.rail, undefined, undefined, 18, 'accent1')] : [])
   ];
   return xml([
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`,
@@ -521,7 +609,7 @@ function themeTableStylesXml(themeId: OfficeThemeId): Uint8Array {
   const headerLine =
     `<a:firstRow><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:schemeClr val="dk1"/></a:fontRef><a:schemeClr val="dk1"/></a:tcTxStyle>` +
     `<a:tcStyle><a:tcBdr>${edge('bottom', 'accent1', '25400')}</a:tcBdr></a:tcStyle></a:firstRow>`;
-  const band = `<a:band1H><a:tcStyle><a:fill><a:solidFill><a:schemeClr val="accent1"><a:alpha val="20000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1H>`;
+  const band = `<a:band1H><a:tcStyle><a:fill><a:solidFill><a:schemeClr val="accent1"><a:lumMod val="10000"/><a:lumOff val="90000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1H>`;
   let borders = sides.map((name) => edge(name)).join('');
   let rows = `${band}${headerFill}`;
   if (themeId === 'launch') {
@@ -544,7 +632,7 @@ function themeTableStylesXml(themeId: OfficeThemeId): Uint8Array {
     `<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="${OFFICE_THEME_TABLE_STYLE}">`,
     `<a:tblStyle styleId="${OFFICE_THEME_TABLE_STYLE}" styleName="ThemeTable">`,
     `<a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"><a:schemeClr val="dk1"/></a:fontRef><a:schemeClr val="dk1"/></a:tcTxStyle>`,
-    `<a:tcStyle><a:tcBdr>${borders}</a:tcBdr></a:tcStyle></a:wholeTbl>`,
+    `<a:tcStyle><a:tcBdr>${borders}</a:tcBdr><a:fill><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>`,
     rows,
     `</a:tblStyle></a:tblStyleLst>`
   ]);

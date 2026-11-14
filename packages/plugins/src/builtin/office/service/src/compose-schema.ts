@@ -25,6 +25,20 @@ export const DECK_PLAN_SCHEMA = {
           title: { type: 'string' },
           clientRef: { type: 'string' },
           bullets: { type: 'array', items: { type: 'string' } },
+          blocks: {
+            type: 'array',
+            description:
+              'Named text groups for a new-theme slide. case-study (input and output), columns and comparison take two; steps takes three consecutive stages, branch takes three (condition and two labeled outcomes), decision takes three (choice, evidence, next action). Each is independently editable. Omit bullets.',
+            items: {
+              type: 'object',
+              properties: {
+                heading: { type: 'string', minLength: 1 },
+                body: { type: 'string', minLength: 1 }
+              },
+              required: ['heading', 'body'],
+              additionalProperties: false
+            }
+          },
           notes: { type: 'string' },
           layout: { type: 'string', enum: [...SLIDE_LAYOUTS] },
           templateSlideId: { type: 'string', minLength: 1 },
@@ -80,7 +94,8 @@ export const DECK_PLAN_SCHEMA = {
             type: 'object',
             properties: {
               rows: { type: 'integer', minimum: 1 },
-              columns: { type: 'integer', minimum: 1 }
+              columns: { type: 'integer', minimum: 1 },
+              cells: { type: 'array', items: { type: 'array', items: { type: 'string' } } }
             },
             required: ['rows', 'columns'],
             additionalProperties: false

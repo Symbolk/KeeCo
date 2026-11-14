@@ -15,6 +15,8 @@
 | 引用   | quote      | 一句原话及出处                                                                                                                                                                                                       |
 | 结束   | end        | 结论或下一步                                                                                                                                                                                                         |
 
-新建的六套主题只有 cover、agenda、section、bullets、columns、comparison、picture、data、quote、end。hero、steps、timeline、metrics、matrix、dashboard、table 只用于已经采用这些绝对定位版式的旧文稿。新文稿不要请求这些名称；数字和图片分别用 data、picture，多出来的句子放到后面的 bullets 页。
+新主题的 steps 用三个 blocks 依次呈现流程节点；case-study 用两个 blocks 对照输入和输出；decision 用三个 blocks 分别承载决定、依据和下一步。条件分流用 branch，依次写判断条件和两个结果，每个结果写明触发条件和下一步。每个 block 含 heading 和 body。示例：`{"layout":"steps","blocks":[{"heading":"提取材料","body":"整理原始工单。"},{"heading":"核对政策","body":"写出缺少的凭证。"},{"heading":"人工确认","body":"由经办人决定是否退款。"}]}`。查阅既有文稿时以 inspect 返回的版式为准。
+
+hero、timeline、metrics、matrix、dashboard、table 只用于已经采用这些绝对定位版式的旧文稿。新文稿不要请求这些名称；数字和图片分别用 data、picture，证据表可用 data 与 table.cells；保留超出当前页容量的要点，调整布局或另起一页。
 
 `generatepage` 只保存大纲中的一页，放不下就拒绝，不会自动分页。`insertSlide` 的超长要点会按顺序继续到后续页。两种写法都不得为了通过检查丢掉内容。

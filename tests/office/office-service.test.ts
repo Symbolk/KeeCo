@@ -2436,7 +2436,9 @@ describe('generation state machine', () => {
           'generatepage',
           {
             pageIndex: 1,
-            plan: { slides: [{ bullets: ['第一段', '第二段', '第三段'] }] }
+            plan: {
+              slides: [{ bullets: Array.from({ length: 10 }, (_, index) => `第${index + 1}段`) }]
+            }
           },
           'overflow-page'
         )

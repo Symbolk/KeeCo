@@ -1,5 +1,6 @@
 import {
   OFFICE_CHART_KINDS,
+  validateTableCells,
   OfficeError,
   type DocumentCommand,
   type OfficeChartSeries
@@ -69,7 +70,17 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'bullet',
     'bulletChar'
   ],
-  insertTable: ['slideId', 'clientRef', 'rows', 'columns', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  insertTable: [
+    'slideId',
+    'clientRef',
+    'rows',
+    'columns',
+    'cells',
+    'xEmu',
+    'yEmu',
+    'cxEmu',
+    'cyEmu'
+  ],
   applyTheme: ['theme'],
   insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   deleteElement: ['elementId'],
@@ -102,6 +113,7 @@ const paragraphFields = [
   'bulletChar'
 ];
 const optional = new Set([
+  'cells',
   'paragraphId',
   'title',
   'titleElementId',
@@ -195,7 +207,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         if (item !== undefined && typeof item !== 'boolean') invalid();
         continue;
       }
-      if (['paragraphs', 'range', 'bullets', 'colors', 'categories', 'series'].includes(field))
+      if (
+        ['paragraphs', 'range', 'bullets', 'colors', 'categories', 'series', 'cells'].includes(
+          field
+        )
+      )
         continue;
       if (field === 'expectedMatches') {
         if (!integer(item) || item < 1) invalid();
@@ -376,6 +392,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if ((command.bullet === 'char') !== (command.bulletChar !== undefined)) invalid();
     }
     if (command.type === 'insertTable') {
+      validateTableCells(command.cells, command.rows, command.columns);
       for (const key of ['rows', 'columns']) {
         if (!integer(command[key]) || command[key] < 1) invalid();
       }

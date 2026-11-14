@@ -1,3 +1,4 @@
+import { branchConnector } from './branch-connector.js';
 /** Fill a shipped layout. Geometry comes from the layout part, not from a generated shape. */
 import { utf8Encode } from './bytes.js';
 import type { KernelHost } from './host.js';
@@ -22,6 +23,7 @@ interface Box {
 }
 
 export interface LayoutGeometry {
+  name: string;
   part: string;
   title: Box;
   bodies: Box[];
@@ -190,12 +192,18 @@ export function adoptLayoutTypeSize(parts: Map<string, Uint8Array>, onlySlide?: 
             ? type.body
             : undefined;
       if (size === undefined) continue;
-      const hundredths = String(Math.round(size * 100));
       for (const run of [
         ...elementsByNs(shape, NS.drawing, 'rPr'),
         ...elementsByNs(shape, NS.drawing, 'endParaRPr')
-      ])
-        patchAttr(run, 'sz', hundredths, patches);
+      ]) {
+        const face = directChildren(run, NS.drawing, 'latin')[0];
+        const isBodyHeading =
+          mark.type === 'body' &&
+          attr(run, 'b') === '1' &&
+          face &&
+          attr(face, 'typeface') === '+mj-lt';
+        patchAttr(run, 'sz', String(Math.round((isBodyHeading ? size + 3 : size) * 100)), patches);
+      }
     }
     if (patches.length > 0) parts.set(name, applyBytePatches(source, patches));
   }
@@ -283,16 +291,45 @@ export function layoutGeometry(
     }
     if (!title) return undefined;
     bodies.sort((a, b) => a.idx - b.idx);
-    return { part: name, title, titlePt, bodyPt, bodies: bodies.map((item) => item.box) };
+    return {
+      name: layoutName,
+      part: name,
+      title,
+      titlePt,
+      bodyPt,
+      bodies: bodies.map((item) => item.box)
+    };
   }
   return undefined;
 }
 
-function spareHeightPt(box: Box, text: string, fontSizePt: number, layout: string): number {
+function measurePlaceholder(box: Box, text: string, fontSizePt: number, labeled = false) {
+  const element = {
+    cxEmu: box.cx,
+    cyEmu: box.cy,
+    fontSize: (fontSizePt * 4) / 3,
+    text
+  } as ElementModel;
+  const paragraphs =
+    labeled && text.includes('\n')
+      ? text.split('\n').map((line, index) => ({
+          text: line,
+          fontSizePt: index === 0 ? fontSizePt + 3 : fontSizePt
+        }))
+      : [{ text, fontSizePt }];
+  return textOccupancy(element, paragraphs);
+}
+
+function spareHeightPt(
+  box: Box,
+  text: string,
+  fontSizePt: number,
+  layout: string,
+  labeled = false
+): number {
   if (!text) return 0;
-  const element = { cxEmu: box.cx, cyEmu: box.cy, fontSize: fontSizePt, text } as ElementModel;
-  const fit = textOccupancy(element, [{ text, fontSizePt }]);
-  if (fit.estimatedMaxLines > 0 && fit.estimatedLines > fit.estimatedMaxLines)
+  const fit = measurePlaceholder(box, text, fontSizePt, labeled);
+  if (fit.ratio > 1.02 && (labeled || fit.estimatedLines > fit.estimatedMaxLines))
     throw new OfficeError(
       'operationInvalid',
       `${layout} 的占位符放不下这段内容。请改版式或拆页，不要删掉内容。`
@@ -311,7 +348,9 @@ function placeholderShape(
   idx: string | undefined,
   text: string,
   size: number,
-  spareHeight = 0
+  spareHeight = 0,
+  headingFirst = false,
+  box?: Box
 ): string {
   const mark = `<p:ph type="${type}"${idx ? ` idx="${idx}"` : ''}/>`;
   const lines = text.split('\n');
@@ -321,13 +360,21 @@ function placeholderShape(
   const separator = gap ? `<a:pPr><a:spcBef><a:spcPts val="${gap}"/></a:spcBef></a:pPr>` : '';
   const body = text
     ? lines
-        .map(
-          (line, index) =>
-            `<a:p>${index ? separator : ''}<a:r><a:rPr lang="zh-CN" sz="${size * 100}"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill><a:latin typeface="${type === 'title' ? '+mj-lt' : '+mn-lt'}"/><a:ea typeface="${type === 'title' ? '+mj-ea' : '+mn-ea'}"/></a:rPr><a:t>${esc(line)}</a:t></a:r></a:p>`
-        )
+        .map((line, index) => {
+          const heading = headingFirst && lines.length > 1 && index === 0;
+          const bold = type === 'title' || heading;
+          const sizePt = heading ? size + 3 : size;
+          const font = bold ? '+mj' : '+mn';
+          const spacing = index ? separator : '';
+          return `<a:p>${spacing}<a:r><a:rPr lang="zh-CN" sz="${sizePt * 100}"${bold ? ' b="1"' : ''}><a:solidFill><a:schemeClr val="dk1"/></a:solidFill><a:latin typeface="${font}-lt"/><a:ea typeface="${font}-ea"/></a:rPr><a:t>${esc(line)}</a:t></a:r></a:p>`;
+        })
         .join('')
     : `<a:p><a:endParaRPr lang="zh-CN" sz="${size * 100}"/></a:p>`;
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${body}</p:txBody></p:sp>`;
+  // Branch nodes have slide-local geometry so PowerPoint can move them and reroute their connectors.
+  const properties = box
+    ? `<p:spPr><a:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln w="12700"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></p:spPr>`
+    : '<p:spPr/>';
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr>${properties}<p:txBody><a:bodyPr wrap="square"${box ? ' anchor="ctr" lIns="146050" rIns="146050"' : ''}/><a:lstStyle/>${body}</p:txBody></p:sp>`;
 }
 
 /** Share extra lines across the body placeholders. A title-only layout cannot take a body. */
@@ -350,10 +397,45 @@ export function placeholderSlideXml(
       'operationInvalid',
       '当前版式只有标题，正文占位符不够。请为本页选用有正文框的版式并保留原文后重试。'
     );
-  const layout = geometry.part;
+  const layout = geometry.name;
+  const labeledBodies = [
+    'steps',
+    'case-study',
+    'decision',
+    'branch',
+    'columns',
+    'comparison'
+  ].includes(geometry.name);
   spareHeightPt(geometry.title, content.title, geometry.titlePt, layout);
+  const branch =
+    geometry.name === 'branch' &&
+    slots.length === 3 &&
+    geometry.bodies.length === 3 &&
+    geometry.bodies
+      .slice(1)
+      .every((box) => box.x >= geometry.bodies[0]!.x + geometry.bodies[0]!.cx);
+  const bodyBoxes = geometry.bodies.map((box) =>
+    branch ? { ...box, cx: box.cx - 11 * 12700 } : box
+  );
+  let bodyPt = geometry.bodyPt;
+  if (labeledBodies) {
+    // Use one type scale across peer nodes. Keep a readable floor, then report the exact box.
+    const minimum = Math.min(geometry.bodyPt, 15);
+    while (
+      bodyPt > minimum &&
+      slots.some(
+        (text, index) => measurePlaceholder(bodyBoxes[index]!, text, bodyPt, true).ratio > 1
+      )
+    )
+      bodyPt = Math.max(minimum, bodyPt - 1);
+  }
   const shapes = [
     placeholderShape(2, 'Title', 'title', undefined, content.title, geometry.titlePt),
+    ...(branch
+      ? geometry.bodies
+          .slice(1)
+          .map((end, i) => branchConnector(geometry.bodies[0]!, end, 3, 4 + i, 6 + i))
+      : []),
     ...slots.map((text, index) =>
       placeholderShape(
         3 + index,
@@ -361,8 +443,16 @@ export function placeholderSlideXml(
         'body',
         String(index + 1),
         text,
-        geometry.bodyPt,
-        spareHeightPt(geometry.bodies[index]!, text, geometry.bodyPt, layout)
+        bodyPt,
+        spareHeightPt(
+          bodyBoxes[index]!,
+          text,
+          bodyPt,
+          `${layout} 第 ${index + 1} 个正文框`,
+          labeledBodies
+        ),
+        labeledBodies,
+        branch ? geometry.bodies[index] : undefined
       )
     )
   ];
@@ -554,7 +644,7 @@ export function deckFromTheme(theme: Uint8Array, title: string): Uint8Array {
   return zipFromParts(Object.fromEntries(parts));
 }
 
-/** Ten content slides filled from a shipped theme file. Layout geometry stays in that file. */
+/** Content slides filled from a shipped theme file. Layout geometry stays in that file. */
 export function themeOverviewDeck(
   theme: Uint8Array,
   pages: Array<{ layout: string; title: string; bodies?: string[] }>

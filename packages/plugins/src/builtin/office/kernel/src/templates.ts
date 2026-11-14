@@ -1,3 +1,4 @@
+import { branchConnector } from './branch-connector.js';
 import { utf8Encode } from './bytes.js';
 import { OfficeError } from './protocol.js';
 import { wrapParagraph } from './render-tree.js';
@@ -386,7 +387,10 @@ export const SLIDE_LAYOUTS = [
   'table',
   'picture',
   'data',
-  'end'
+  'end',
+  'case-study',
+  'decision',
+  'branch'
 ] as const;
 export type SlideLayout = (typeof SLIDE_LAYOUTS)[number];
 export const isDeckTheme = (value: unknown): value is DeckTheme =>
@@ -857,6 +861,35 @@ export function themedSlideXml(
             index === 0
           );
         });
+      } else if (layout === 'case-study' || layout === 'decision' || layout === 'branch') {
+        const frames: [number, number, number, number][] =
+          layout === 'case-study'
+            ? [
+                [64, 169, 388, 305],
+                [492, 169, 404, 305]
+              ]
+            : [
+                [64, 169, 388, 305],
+                [492, 169, 404, 140],
+                [492, 329, 404, 145]
+              ];
+        const perFrame = Math.max(1, Math.ceil(bullets.length / frames.length));
+        const nodes = frames.map(([x, y, w, h], index) => {
+          const lines = bullets.slice(index * perFrame, (index + 1) * perFrame);
+          if (layout === 'branch') {
+            shape(`Body ${index + 2}`, x, y, w, h, lines, 'dk1', 18, 'lt2');
+          } else {
+            shape(`Rule ${index + 1}`, x, y, w, 4, [], 'accent1', 18, 'accent1');
+            shape(`Body ${index + 2}`, x, y + 18, w, h - 18, lines, 'dk1', 18);
+          }
+          return { id, x: emuX(x), y: emuY(y), cx: emuX(w), cy: emuY(h) };
+        });
+        if (layout === 'branch') {
+          for (const target of nodes.slice(1)) {
+            const start = nodes[0]!;
+            shapes.push(branchConnector(start, target, start.id, target.id, ++id));
+          }
+        }
       } else if (layout === 'comparison') {
         const mid = Math.ceil(bullets.length / 2);
         [bullets.slice(0, mid), bullets.slice(mid)].forEach((items, col) => {

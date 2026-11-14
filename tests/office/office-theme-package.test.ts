@@ -442,7 +442,14 @@ describe('office theme packages', () => {
               categories: ['一', '二'],
               series: [{ name: '收入', values: [1, 2] }]
             },
-            table: { rows: 2, columns: 2 }
+            table: {
+              rows: 2,
+              columns: 2,
+              cells: [
+                ['证据', '观察'],
+                ['工单', '缺照片']
+              ]
+            }
           }
         ]
       },
@@ -453,11 +460,73 @@ describe('office theme packages', () => {
     const next = openDocument(result.output, host);
     const xml = new TextDecoder().decode(next.parts.get(next.model.slides[1]!.partName)!);
     expect(xml).toContain('收入');
+    for (const value of ['证据', '观察', '工单', '缺照片']) expect(xml).toContain(value);
+    const preview = displayList(next.model, next.model.slides[1]!.slideId, next.parts);
+    const table = preview.items.find((item) => item.table)?.table;
+    expect(table?.rows[0]?.cells[0]?.fill).toBe('#8c3a2f');
+    expect(table?.rows[0]?.cells[0]?.paragraphs[0]?.runs[0]?.color).toBe('#ffffff');
+    expect(table?.rows[1]?.cells[0]?.fill).toBe('#f7e9e7');
     expect(xml).toContain('<p:ph type="chart" idx="2"/>');
     expect(xml).toContain('<p:ph type="tbl" idx="3"/>');
     expect(xml).toContain('x="540000"');
     expect(xml).toContain('cy="2800000"');
   });
+
+  it.each([
+    ['steps', 3],
+    ['case-study', 2],
+    ['columns', 2],
+    ['comparison', 2],
+    ['decision', 3],
+    ['branch', 3]
+  ] as const)(
+    'keeps each %s heading and explanation together in an editable layout placeholder',
+    (layout, count) => {
+      const source = openDocument(deckFromTheme(officeThemePackage('briefing'), '封面'), host);
+      const blocks = [
+        { heading: '材料', body: '工单附有订单号。' },
+        { heading: '核对', body: '助手提示缺少照片。' },
+        { heading: '确认', body: '经办人决定是否退款。' }
+      ].slice(0, count);
+      const page = { title: '退款工单处理', clientRef: 'case', layout, blocks };
+      const plan = {
+        title: '验收',
+        theme: 'briefing',
+        designMode: 'newTheme',
+        slides: [page]
+      } as const;
+      const generate = (pages: (typeof page)[]) => composeDeck({ ...plan, slides: pages });
+      const result = applyCommands(source, generate([page]), host);
+      const reopened = openDocument(result.output, host);
+      expect(reopened.model.slides).toHaveLength(2);
+      const slide = reopened.model.slides[1]!;
+      const svg = renderSvg(displayList(reopened.model, slide.slideId, reopened.parts));
+      const xml = new TextDecoder().decode(reopened.parts.get(slide.partName)!);
+      const positions = new Set<string>();
+      for (const { heading, body } of blocks) {
+        const element = slide.elements.find(
+          (item) => item.text.includes(heading) && item.text.includes(body)
+        );
+        expect(element).toBeDefined();
+        positions.add(`${element!.xEmu}/${element!.yEmu}`);
+        expect(svg).toContain(heading);
+        expect(xml).toContain(body);
+      }
+      expect(positions.size).toBe(count);
+      if (layout === 'branch') {
+        expect(xml.match(/<p:cxnSp>/g)).toHaveLength(2);
+        expect(xml).toContain('<a:stCxn id="3" idx="3"/><a:endCxn id="4" idx="1"/>');
+        expect(xml).toContain('<a:endCxn id="5" idx="1"/>');
+        expect(
+          slide.elements
+            .filter((item) => item.name.startsWith('Body'))
+            .every((item) => item.transformEditable)
+        ).toBe(true);
+      }
+      expect(xml.match(/<a:rPr[^>]* b="1"/g)).toHaveLength(1 + count);
+      expect(() => generate([{ ...page, blocks: blocks.slice(1) }])).toThrow(/labeled blocks/);
+    }
+  );
 
   it('fills the picture placeholder from a composed picture page', () => {
     const png = Buffer.from(
@@ -672,7 +741,11 @@ describe('office theme packages', () => {
       'picture',
       'data',
       'quote',
-      'end'
+      'end',
+      'steps',
+      'case-study',
+      'decision',
+      'branch'
     ]);
   });
 
@@ -848,7 +921,7 @@ describe('office theme packages', () => {
         )
       )
     );
-    expect(titleBox(deckFromTheme(shipped, '封面')).yEmu).toBe(2800000);
+    expect(titleBox(deckFromTheme(shipped, '封面')).yEmu).toBe(88 * 12700);
     const word = new TextDecoder().decode(
       readFileSync(
         new URL(
@@ -1377,7 +1450,9 @@ describe('office theme packages', () => {
       recolorOfficeTheme(officeThemePackage('briefing'), colors!),
       '标题'
     );
-    expect(titleBox(bytes).yEmu).toBe(2800000);
+    expect(titleBox(bytes).yEmu).toBe(
+      titleBox(deckFromTheme(officeThemePackage('briefing'), '标题')).yEmu
+    );
     const xml = new TextDecoder().decode(bytes);
     expect(xml).toContain('2F9E44');
     expect(xml).not.toContain('8C3A2F');
@@ -1386,7 +1461,7 @@ describe('office theme packages', () => {
   it('builds a structural deck for a retired recolor name', () => {
     const created = pptxEngine.create('封面', 'business');
     const title = titleBox(created.document);
-    expect(title.yEmu).toBe(2800000);
+    expect(title.yEmu).toBe(titleBox(deckFromTheme(officeThemePackage('briefing'), '封面')).yEmu);
     expect(title.text).toBe('封面');
     expect(title.transformEditable).toBe(false);
     expect(new TextDecoder().decode(created.document)).toContain('396FC5');

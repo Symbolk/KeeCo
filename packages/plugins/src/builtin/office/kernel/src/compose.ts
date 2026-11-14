@@ -1,6 +1,7 @@
 import { assertOfficeControlBudget } from './resource-budget.js';
 import {
   OFFICE_CHART_KINDS,
+  validateTableCells,
   OfficeError,
   type DocumentCommand,
   type InsertSlideCommand,
@@ -16,6 +17,7 @@ export interface SlideSpec {
   title: string;
   bullets?: string[];
   notes?: string;
+  blocks?: { heading: string; body: string }[];
   clientRef: string;
   layout?: SlideLayout;
   /** Exact source page to clone when following an uploaded template. */
@@ -36,7 +38,7 @@ export interface SlideSpec {
     series: OfficeChartSeries[];
   };
   /** Fills the layout table placeholder. Omit geometry. */
-  table?: { rows: number; columns: number };
+  table?: { rows: number; columns: number; cells?: string[][] };
 }
 
 export interface DeckPlan {
@@ -126,6 +128,7 @@ export function composeDeck(
             'title',
             'clientRef',
             'bullets',
+            'blocks',
             'notes',
             'layout',
             'templateSlideId',
@@ -150,6 +153,35 @@ export function composeDeck(
       (!Array.isArray(spec.bullets) || spec.bullets.some((line) => typeof line !== 'string'))
     )
       throw new OfficeError('operationInvalid', 'Slide bullets must be text.');
+    if (spec.blocks !== undefined) {
+      const count =
+        spec.layout === 'case-study' || spec.layout === 'columns' || spec.layout === 'comparison'
+          ? 2
+          : spec.layout === 'steps' || spec.layout === 'decision' || spec.layout === 'branch'
+            ? 3
+            : 0;
+      if (
+        !count ||
+        preserveTemplate ||
+        spec.bullets !== undefined ||
+        !Array.isArray(spec.blocks) ||
+        spec.blocks.length !== count ||
+        spec.blocks.some(
+          (block) =>
+            !block ||
+            Object.keys(block).some((key) => key !== 'heading' && key !== 'body') ||
+            typeof block.heading !== 'string' ||
+            !block.heading.trim() ||
+            typeof block.body !== 'string' ||
+            !block.body.trim()
+        )
+      ) {
+        throw new OfficeError(
+          'operationInvalid',
+          'New-theme case-study, columns and comparison require two labeled blocks; steps, branch and decision require three. Supply heading and body for each, without bullets.'
+        );
+      }
+    }
     if (
       spec.textBodies !== undefined &&
       (!plan.reuseTemplateSlides ||
@@ -187,7 +219,8 @@ export function composeDeck(
       );
     if (
       spec.table !== undefined &&
-      (!Number.isSafeInteger(spec.table.rows) ||
+      (!spec.table ||
+        !Number.isSafeInteger(spec.table.rows) ||
         !Number.isSafeInteger(spec.table.columns) ||
         spec.table.rows < 1 ||
         spec.table.columns < 1)
@@ -196,6 +229,7 @@ export function composeDeck(
         'operationInvalid',
         'Slide table must give a positive row and column count.'
       );
+    if (spec.table) validateTableCells(spec.table.cells, spec.table.rows, spec.table.columns);
     if (preserveTemplate) {
       const sourceSlideId =
         spec.templateSlideId ?? existingSlideIds[index % existingSlideIds.length];
@@ -256,10 +290,11 @@ export function composeDeck(
     commands.push(insert);
     const styled = plan.theme !== undefined || spec.layout !== undefined;
     if (styled) {
-      if (plan.theme === undefined || isDeckTheme(plan.theme))
+      if (spec.blocks || plan.theme === undefined || isDeckTheme(plan.theme))
         insert.theme = plan.theme ?? 'business';
       insert.layout = spec.layout ?? 'bullets';
-      insert.bullets = spec.bullets ?? [];
+      insert.bullets =
+        spec.blocks?.map((block) => block.heading + '\n' + block.body) ?? spec.bullets ?? [];
     }
     if (spec.bullets !== undefined) {
       if (!styled)
@@ -332,14 +367,16 @@ function mediaCommands(spec: SlideSpec): DocumentCommand[] {
       categories: spec.chart.categories,
       series: spec.chart.series
     });
-  if (spec.table)
+  if (spec.table) {
     commands.push({
       type: 'insertTable',
       slideId: spec.clientRef,
       clientRef: `${spec.clientRef}:table`,
       rows: spec.table.rows,
-      columns: spec.table.columns
+      columns: spec.table.columns,
+      ...(spec.table.cells ? { cells: spec.table.cells } : {})
     });
+  }
   return commands;
 }
 

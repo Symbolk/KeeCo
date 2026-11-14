@@ -918,11 +918,54 @@ const THEME_PREVIEW_TITLES: Record<string, string> = {
   picture: '图片',
   data: '数据',
   quote: '引用',
-  end: '结束'
+  end: '结束',
+  steps: '处理流程',
+  branch: '条件分支',
+  'case-study': '案例对照',
+  decision: '决策与下一步'
 };
 
 function themePreviewTitle(layout: string): string {
   return THEME_PREVIEW_TITLES[layout] ?? (layout.length <= 8 ? layout : '版式');
+}
+
+function themePreviewContent(layout: string, key: string): { bodies?: string[] } {
+  if (!key.startsWith('builtin.office.theme.')) return {};
+  switch (layout) {
+    case 'branch':
+      return {
+        bodies: [
+          '凭证是否齐全\n核对工单材料。',
+          '凭证不全\n起草补件通知。',
+          '凭证齐全\n交人工审核。'
+        ]
+      };
+    case 'steps':
+      return {
+        bodies: [
+          '收到工单\n提取订单与问题。',
+          '核对凭证\n列出已有和待补材料。',
+          '人工确认\n核对草稿后回复。'
+        ]
+      };
+    case 'case-study':
+      return {
+        bodies: [
+          '工单输入\n客户反馈商品破损，已提供订单号。',
+          '回复草稿\n请补充破损照片，便于经办人审核。'
+        ]
+      };
+    case 'decision':
+      return {
+        bodies: [
+          '试点范围\n先从破损类工单开始。',
+          '判断依据\n记录草稿的人工修改。',
+          '下一步\n复核试点记录。'
+        ]
+      };
+    default:
+      return {};
+  }
 }
 
 const DOCX_VARIANT_CHROME = [
@@ -1477,11 +1520,15 @@ export class OfficeService {
         layouts = listThemeLayouts(bytes)
           .map((item) => item.name)
           .filter((name) => name !== '')
-          .slice(0, 12);
+          .slice(0, Math.max(12, THEME_LAYOUTS.length));
         if (layouts.length > 0) {
           content = themeOverviewDeck(
             bytes,
-            layouts.map((layout) => ({ layout, title: themePreviewTitle(layout) }))
+            layouts.map((layout) => ({
+              layout,
+              title: themePreviewTitle(layout),
+              ...themePreviewContent(layout, resolved.key)
+            }))
           );
           const filled = await this.options.compute({
             operation: 'inspect',
@@ -1492,7 +1539,7 @@ export class OfficeService {
         }
       }
       const pages: { order: number; svg: string; layout?: string }[] = [];
-      for (const [index, slideId] of slides.slice(0, 12).entries()) {
+      for (const [index, slideId] of slides.slice(0, layouts.length || 12).entries()) {
         const rendered = await this.options.compute({
           operation: 'render',
           format: 'pptx',

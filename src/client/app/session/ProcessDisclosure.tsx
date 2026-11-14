@@ -5,7 +5,7 @@ import { ChatTurnProcess } from '@keeco/components/advanced/conversation/dsh/Cha
 import type { ProcessEntry, TimelineEntry } from './timelinePresentation';
 import type { SessionItemView } from './types';
 import { callFamily, delegationGroups, hasPendingApproval } from './callPresentation';
-import ConversationProcessFlow from './ConversationProcessFlow';
+import ConversationProcessFlow, { type GroupActivity } from './ConversationProcessFlow';
 
 /** DSH standard: successful turns fold their process; public replies keep their
  * causal seats. Live, failed and stopped turns remain open. */
@@ -17,7 +17,7 @@ export default function ProcessDisclosure({
   renderEntry,
   toolPreviews,
   background = false,
-  liveElapsed
+  groupActivity
 }: {
   process?: ProcessEntry | undefined;
   inline?: TimelineEntry[];
@@ -26,7 +26,7 @@ export default function ProcessDisclosure({
   renderEntry: (entry: TimelineEntry) => ReactNode;
   toolPreviews?: ReadonlySet<string>;
   background?: boolean;
-  liveElapsed?: ReactNode;
+  groupActivity?: GroupActivity | undefined;
 }) {
   const entries = [...(process?.entries ?? inline), ...(answer ? [answer] : [])].filter((entry) => {
     if (entry.kind !== 'item') return true;
@@ -96,7 +96,7 @@ export default function ProcessDisclosure({
       {process?.observation && problem ? <p>{problem}</p> : null}
       <ConversationProcessFlow
         entries={entries}
-        liveElapsed={liveElapsed}
+        groupActivity={groupActivity}
         settled={!!process?.settled}
         runStates={process?.runStates}
         open={open}

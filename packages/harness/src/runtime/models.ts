@@ -1273,6 +1273,7 @@ export type AssistantStreamRecord =
     }
   | {
       readonly type: 'reasoning-chunks';
+      readonly publicSummary?: true;
       readonly time0: number;
       readonly index: number;
       readonly dt: readonly number[];
@@ -1341,6 +1342,7 @@ type MutableAssistantStreamRecord =
     }
   | {
       type: 'reasoning-chunks';
+      publicSummary?: true;
       time0: number;
       index: number;
       dt: number[];
@@ -1380,6 +1382,7 @@ export class AssistantStreamAccumulator {
         if (typeof chunk.text !== 'string')
           throw new TypeError(`${chunk.type} text must be a string`);
         const type = chunk.type === 'text-delta' ? 'text-chunks' : 'reasoning-chunks';
+        const publicSummary = chunk.type === 'reasoning-delta' && chunk.publicSummary === true;
         const gap =
           previous !== undefined && previous.type === type
             ? safeGap(previous.lastTime, time)
@@ -1387,6 +1390,8 @@ export class AssistantStreamAccumulator {
         if (
           previous !== undefined &&
           previous.type === type &&
+          (previous.type === 'reasoning-chunks' && previous.publicSummary === true) ===
+            publicSummary &&
           previous.index === chunk.index &&
           gap !== undefined
         ) {
@@ -1396,6 +1401,7 @@ export class AssistantStreamAccumulator {
         } else
           this.records.push({
             type,
+            ...(publicSummary ? { publicSummary: true } : {}),
             time0: time,
             index: chunk.index,
             dt: [],
@@ -1507,7 +1513,12 @@ export function expandAssistantStream(
       if (record.type === 'text-chunks')
         chunk = { type: 'text-delta', index: record.index, text: members[index]! };
       else if (record.type === 'reasoning-chunks')
-        chunk = { type: 'reasoning-delta', index: record.index, text: members[index]! };
+        chunk = {
+          type: 'reasoning-delta',
+          index: record.index,
+          text: members[index]!,
+          ...(record.publicSummary ? { publicSummary: true } : {})
+        };
       else
         chunk = {
           type: 'tool-call-delta',
@@ -1754,6 +1765,7 @@ export function assembleAssistantStream(
       case 'reasoning-chunks':
         assembler.push({
           type: 'reasoning-delta',
+          ...(record.publicSummary ? { publicSummary: true } : {}),
           index: record.index,
           text: record.texts.join('')
         });
@@ -1781,7 +1793,10 @@ function validateRecord(value: AssistantStreamRecord): AssistantStreamRecord {
   switch (record.type) {
     case 'text-chunks':
     case 'reasoning-chunks': {
-      exactKeys(record, ['type', 'time0', 'index', 'dt', 'texts'], record.type);
+      const keys = ['type', 'time0', 'index', 'dt', 'texts'];
+      if (record.type === 'reasoning-chunks' && record.publicSummary === true)
+        keys.push('publicSummary');
+      exactKeys(record, keys, record.type);
       const texts = stringArray(record.texts, `${record.type} texts`);
       if (texts.length === 0) throw new TypeError(`${record.type} texts must be non-empty`);
       validateRun(record, texts.length, record.type);

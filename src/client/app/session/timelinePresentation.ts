@@ -482,8 +482,10 @@ export function presentationEntries(
             : live?.transient
               ? state.previews[live.key]?.tool
                 ? { kind: 'draft', itemId: live.key }
-                : { kind: 'reply', itemId: live.key }
-              : live?.item?.kind === 'call'
+                : live.process.summary
+                  ? { kind: 'reply', itemId: live.key }
+                  : { kind: 'thinking' }
+              : live?.item?.kind === 'call' && live.process.kind !== 'model'
                 ? { kind: 'call', item: live.item }
                 : { kind: 'thinking' };
     }

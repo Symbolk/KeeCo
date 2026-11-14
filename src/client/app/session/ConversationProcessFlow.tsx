@@ -13,6 +13,11 @@ import { QuestionResultSequence } from './QuestionResultSequence';
 import './conversation.css';
 
 const policy = dshPresentationPolicyFor('standard');
+export interface GroupActivity {
+  itemId: string;
+  indicator: ReactNode;
+  fallback: ReactNode;
+}
 const activityLabels: Record<string, string> = {
   thinking: '思考',
   read: '读取文件',
@@ -42,13 +47,13 @@ function processTranslation(key: string, values?: Record<string, string>): strin
 function ProcessGroup({
   group,
   visible,
-  liveElapsed,
+  indicator,
   renderEntry,
   parallelGroup
 }: {
   group: ConversationProcessGroup;
   visible: boolean;
-  liveElapsed?: ReactNode;
+  indicator?: ReactNode;
   renderEntry: (entry: TimelineEntry) => ReactNode;
   parallelGroup: (entry: TimelineEntry) => string | undefined;
 }) {
@@ -71,7 +76,7 @@ function ProcessGroup({
       closed={group.closed}
       activity={activity}
       title={title}
-      trailing={liveElapsed}
+      trailing={indicator}
       visible={visible}
       label={interfaceCopy('操作组：{{title}}', { title })}
     >
@@ -93,7 +98,7 @@ function ProcessGroup({
  * remain in sequence while process groups fold behind the Turn control. */
 export default function ConversationProcessFlow({
   entries,
-  liveElapsed,
+  groupActivity,
   settled,
   open,
   answer,
@@ -105,7 +110,7 @@ export default function ConversationProcessFlow({
   parallelGroup
 }: {
   entries: readonly TimelineEntry[];
-  liveElapsed?: ReactNode;
+  groupActivity?: GroupActivity | undefined;
   settled: boolean;
   open: boolean;
   answer?: TimelineEntry;
@@ -126,7 +131,14 @@ export default function ConversationProcessFlow({
     runStates,
     urgent
   );
-  const activeGroup = flow.findLast((seat) => seat.kind === 'group' && !seat.closed);
+  const activeGroup =
+    groupActivity &&
+    flow.find(
+      (seat) =>
+        seat.kind === 'group' &&
+        !seat.closed &&
+        seat.entries.some((entry) => conversationEntryKey(entry) === groupActivity.itemId)
+    );
   const groups = new Map(
     flow.flatMap((seat) =>
       seat.kind === 'group' ? [[conversationEntryKey(seat.entries[0]!), seat] as const] : []
@@ -147,7 +159,7 @@ export default function ConversationProcessFlow({
             <ProcessGroup
               key={group.key}
               group={group}
-              liveElapsed={activeGroup === group ? liveElapsed : undefined}
+              indicator={activeGroup === group ? groupActivity?.indicator : undefined}
               visible={open || group.entries.some(urgent)}
               renderEntry={renderEntry}
               parallelGroup={parallelGroup}
@@ -164,7 +176,7 @@ export default function ConversationProcessFlow({
           );
         }}
       />
-      {!activeGroup && liveElapsed}
+      {!activeGroup && groupActivity?.fallback}
     </>
   );
 }

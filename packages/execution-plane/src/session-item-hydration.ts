@@ -156,6 +156,7 @@ export async function hydrateSessionItems(
             ...payload,
             text: message?.text ?? '',
             reasoning: '',
+            ...(message?.reasoningSummary ? { reasoningSummary: message.reasoningSummary } : {}),
             status: message?.status ?? 'unknown',
             failure: message?.failure ?? null
           }

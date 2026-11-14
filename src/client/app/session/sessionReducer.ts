@@ -34,7 +34,7 @@ export interface SessionPreviewState {
   streamEpoch: string;
   attemptId: string;
   chunks: Record<number, string>;
-  chunkKinds?: Record<number, 'text' | 'reasoning' | 'tool'>;
+  chunkKinds?: Record<number, 'text' | 'reasoning' | 'reasoning_summary' | 'tool'>;
   /** A tool call whose arguments are still being written, with its name. */
   tool?: { name?: string | undefined };
 }
@@ -406,7 +406,7 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
 export function previewText(
   state: SessionViewState,
   itemId: string,
-  kind: 'text' | 'reasoning' | 'tool' = 'text'
+  kind: 'text' | 'reasoning' | 'reasoning_summary' | 'tool' = 'text'
 ): string {
   const preview = state.previews[itemId];
   if (!preview) return '';

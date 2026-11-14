@@ -1504,7 +1504,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--sess-accent);
+  background: var(--keeco-brand-theme-color, var(--sess-accent));
 }
 .sess-live-dot::after {
   content: '';
@@ -1515,7 +1515,10 @@
   animation: sess-live-breathe 1.8s ease-in-out infinite;
 }
 .sess-live[data-task-status='waiting'] .sess-live-dot {
-  background: #c8932c;
+  background: var(--keeco-color-warning);
+}
+.sess-live[data-task-status='waiting'] .sess-live-dot::after {
+  animation: none;
 }
 @keyframes sess-live-breathe {
   0%,

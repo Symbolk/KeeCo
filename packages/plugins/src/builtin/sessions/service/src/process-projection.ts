@@ -198,6 +198,7 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
     !text(p['text']) &&
     !text(p['summary']) &&
     !text(p['reasoning']) &&
+    !(typeof p['reasoningSummaryLength'] === 'number' && p['reasoningSummaryLength'] > 0) &&
     !(typeof p['outputLength'] === 'number' && p['outputLength'] > 0) &&
     status === 'succeeded';
   return {

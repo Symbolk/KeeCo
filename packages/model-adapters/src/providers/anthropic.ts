@@ -34,6 +34,14 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
     .filter((block) => block?.['type'] === 'text' && typeof block['text'] === 'string')
     .map((block) => block!['text'] as string)
     .join('');
+  const reasoningSummary = content
+    .flatMap((raw) => {
+      const block = asRecord(raw);
+      return block?.['type'] === 'thinking' && typeof block['thinking'] === 'string'
+        ? [block['thinking']]
+        : [];
+    })
+    .join('');
   const toolCalls = content.flatMap((raw) => {
     const block = asRecord(raw);
     if (
@@ -56,6 +64,7 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
   const usage = usageFromUnknown(body['usage'], 'anthropic');
   return settleTurn({
     content: text || null,
+    ...(reasoningSummary ? { reasoningSummary } : {}),
     toolCalls,
     finishReason: classifyFinishReason(stop, toolCalls.length > 0),
     ...(usage ? { usage } : {})
@@ -67,6 +76,12 @@ async function consumeAnthropicSse(
   onDelta?: AdapterGenerateRequest['onDelta']
 ): Promise<ProviderTurn> {
   let text = '';
+  let reasoningSummary = '';
+  const appendThinking = (value: unknown) => {
+    if (typeof value !== 'string' || !value) return;
+    reasoningSummary += value;
+    onDelta?.({ reasoningSummary: value });
+  };
   const blocks = new Map<
     number,
     { type: string; id: string; name: string; arguments: string; text: string }
@@ -109,6 +124,7 @@ async function consumeAnthropicSse(
         text: typeof block?.['text'] === 'string' ? (block['text'] as string) : ''
       };
       blocks.set(index, started);
+      if (started.type === 'thinking') appendThinking(block?.['thinking']);
       if (started.type === 'tool_use' && started.id && started.name)
         onDelta?.({ toolCall: { index, id: started.id, name: started.name } });
       if (started.type === 'text' && started.text) {
@@ -127,7 +143,13 @@ async function consumeAnthropicSse(
         arguments: '',
         text: ''
       };
-      if (delta?.['type'] === 'text_delta' && typeof delta['text'] === 'string') {
+      if (current.type === 'thinking' && delta?.['type'] === 'thinking_delta')
+        appendThinking(delta['thinking']);
+      if (
+        current.type === 'text' &&
+        delta?.['type'] === 'text_delta' &&
+        typeof delta['text'] === 'string'
+      ) {
         current.text += delta['text'];
         text += delta['text'];
         onDelta?.({ text: delta['text'] as string });
@@ -165,6 +187,7 @@ async function consumeAnthropicSse(
   return settleTurn(
     {
       content: text || null,
+      ...(reasoningSummary ? { reasoningSummary } : {}),
       toolCalls,
       finishReason: classifyFinishReason(stop, toolCalls.length > 0),
       ...(usage ? { usage } : {})

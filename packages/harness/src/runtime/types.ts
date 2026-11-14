@@ -239,6 +239,8 @@ export interface TextBlock {
 
 /** Reasoning / thinking content, distinct from visible text. */
 export interface ReasoningBlock {
+  /** Explicitly displayable summary from the provider protocol. */
+  publicSummary?: true;
   type: 'reasoning';
   text: string;
 }
@@ -440,7 +442,7 @@ export interface ReplayEnvelope {
 export type StreamChunk =
   | { type: 'block-start'; index: number; blockType: ContentBlockType }
   | { type: 'text-delta'; index: number; text: string }
-  | { type: 'reasoning-delta'; index: number; text: string }
+  | { type: 'reasoning-delta'; index: number; text: string; publicSummary?: true }
   | {
       type: 'tool-call-delta';
       index: number;

@@ -211,6 +211,7 @@ export function settleTurn(
     content: turn.content,
     ...(turn.contentParts ? { contentParts: turn.contentParts } : {}),
     ...(turn.reasoning ? { reasoning: turn.reasoning } : {}),
+    ...(turn.reasoningSummary ? { reasoningSummary: turn.reasoningSummary } : {}),
     toolCalls: turn.toolCalls,
     finishReason: turn.finishReason
   };

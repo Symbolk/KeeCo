@@ -32,9 +32,10 @@ export async function generateWithEmptyCompletionRetry(
               request.onDelta!({ toolCall: delta.toolCall });
             } else toolDeltas.push({ toolCall: delta.toolCall });
           }
-          if (delta.text || delta.reasoning) {
+          if (delta.text || delta.reasoning || delta.reasoningSummary) {
             previewed = true;
             request.onDelta!({
+              ...(delta.reasoningSummary ? { reasoningSummary: delta.reasoningSummary } : {}),
               ...(delta.text ? { text: delta.text } : {}),
               ...(delta.reasoning ? { reasoning: delta.reasoning } : {})
             });

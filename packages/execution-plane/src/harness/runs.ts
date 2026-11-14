@@ -283,7 +283,7 @@ export interface SessionPreviewPort {
     readonly attemptId: string;
     readonly streamEpoch: string;
     readonly chunkIndex: number;
-    readonly contentKind?: 'text' | 'reasoning' | 'tool';
+    readonly contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
     readonly toolName?: string;
     readonly delta: string;
   }): void;
@@ -3083,7 +3083,11 @@ function attachDurableDispatch(
             previewEpoch = `${attemptId}:retry:${++clearedBlocks}`;
             previewChunkIndex = 0;
           }
-          if (chunk.type === 'text-delta' && preview !== undefined) {
+          if (
+            (chunk.type === 'text-delta' ||
+              (chunk.type === 'reasoning-delta' && chunk.publicSummary)) &&
+            preview !== undefined
+          ) {
             // A large provider delta is split, never silently truncated.
             // The exact dispatch receipt later corrects this provisional text.
             for (let offset = 0; offset < chunk.text.length; offset += 8192) {
@@ -3095,7 +3099,7 @@ function attachDurableDispatch(
                   attemptId,
                   streamEpoch: previewEpoch,
                   chunkIndex: previewChunkIndex++,
-                  contentKind: 'text',
+                  contentKind: chunk.type === 'text-delta' ? 'text' : 'reasoning_summary',
                   delta: chunk.text.slice(offset, offset + 8192)
                 });
               } catch {
@@ -3315,6 +3319,7 @@ class StreamAssembler {
     number,
     {
       kind: 'text' | 'reasoning' | 'tool-call' | 'image' | 'file';
+      publicSummary?: true;
       media?: Extract<ReceiptBlock, { type: 'image' | 'file' }>;
       text: string;
       toolCall: { id: string; name: string; arguments: string };
@@ -3353,7 +3358,10 @@ class StreamAssembler {
       }
       case 'block-end': {
         if (chunk.block.type === 'text' || chunk.block.type === 'reasoning') {
-          this.open(chunk.index, chunk.block.type).text = chunk.block.text;
+          const block = this.open(chunk.index, chunk.block.type);
+          block.text = chunk.block.text;
+          if (chunk.block.type === 'reasoning' && chunk.block.publicSummary)
+            block.publicSummary = true;
         } else if (chunk.block.type === 'tool-call') {
           const block = this.open(chunk.index, 'tool-call');
           block.toolCall = {
@@ -3406,6 +3414,8 @@ class StreamAssembler {
       return this.order.flatMap<ReceiptBlock>((index) => {
         const block = this.blocks.get(index)!;
         if (block.media) return [block.media];
+        if (block.kind === 'reasoning' && block.publicSummary && block.text)
+          return [{ type: 'reasoning', text: block.text, publicSummary: true }];
         if (block.kind === 'text' || block.kind === 'reasoning')
           return block.text ? [{ type: block.kind, text: block.text }] : [];
         return block.kind === 'tool-call' ? [{ type: 'tool-call', ...block.toolCall }] : [];
@@ -3416,7 +3426,12 @@ class StreamAssembler {
     for (const index of this.order) {
       const block = this.blocks.get(index)!;
       if (block.kind === 'reasoning') {
-        if (block.text !== '') recorded.push({ type: 'reasoning', text: block.text });
+        if (block.text !== '')
+          recorded.push({
+            type: 'reasoning',
+            text: block.text,
+            ...(block.publicSummary ? { publicSummary: true } : {})
+          });
       } else if (block.kind === 'text') {
         if (block.text !== '') texts.push({ type: 'text', text: block.text });
       } else if (block.toolCall.arguments !== '' || block.toolCall.name !== '') {

@@ -483,6 +483,7 @@ export function createAdHocModelCall(deps: {
   };
 }) => Promise<{
   termination?: 'max-tokens';
+  reasoningSummary?: string;
   reasoning?: string;
   toolCalls?: import('@keeco/agent-protocol').ModelToolCall[];
   content?: string | null;

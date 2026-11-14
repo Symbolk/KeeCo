@@ -20,6 +20,7 @@ const deltaSchema = z.strictObject({
   reset: z.boolean().optional(),
   text: z.string().optional(),
   reasoning: z.string().optional(),
+  reasoningSummary: z.string().optional(),
   toolCall: z
     .strictObject({
       index: z.number().int().nonnegative(),
@@ -118,6 +119,7 @@ export async function readDeviceModelResponse(
       if (
         delta.text ||
         delta.reasoning ||
+        delta.reasoningSummary ||
         delta.toolCall?.arguments ||
         delta.toolCall?.name ||
         delta.toolCall?.id

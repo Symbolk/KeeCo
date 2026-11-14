@@ -618,6 +618,74 @@ describe('openai chat adapter', () => {
 });
 
 describe('anthropic messages adapter', () => {
+  it.each([false, true])(
+    'reads displayable thinking independently of the answer (stream=%s)',
+    async (stream) => {
+      const mock = await mockServer((_request, res) => {
+        if (!stream)
+          return respondJson(res, {
+            content: [
+              { type: 'redacted_thinking', data: 'opaque' },
+              { type: 'thinking', thinking: '核对条件。', signature: 'signature' },
+              { type: 'text', text: '答复' }
+            ],
+            stop_reason: 'end_turn'
+          });
+        const frame = (type: string, fields: Record<string, unknown>) =>
+          'data: ' + JSON.stringify({ type, ...fields }) + '\n\n';
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(
+          [
+            frame('content_block_start', {
+              index: 0,
+              content_block: { type: 'redacted_thinking', data: 'opaque' }
+            }),
+            frame('content_block_delta', {
+              index: 0,
+              delta: { type: 'thinking_delta', thinking: '隐藏内容' }
+            }),
+            frame('content_block_start', {
+              index: 1,
+              content_block: { type: 'thinking', thinking: '核对' }
+            }),
+            frame('content_block_delta', {
+              index: 1,
+              delta: { type: 'thinking_delta', thinking: '条件。' }
+            }),
+            frame('content_block_delta', {
+              index: 1,
+              delta: { type: 'signature_delta', signature: 'signature' }
+            }),
+            frame('content_block_start', {
+              index: 2,
+              content_block: { type: 'text', text: '答复' }
+            }),
+            frame('message_delta', { delta: { stop_reason: 'end_turn' } }),
+            frame('message_stop', {})
+          ].join('')
+        );
+      });
+      const deltas: ModelStreamDelta[] = [];
+      const result = await new AnthropicMessagesModelAdapter({
+        baseUrl: mock.baseUrl,
+        apiKey: 'k',
+        model: 'm'
+      }).generate({
+        transcript: [{ role: 'user', content: '检查条件' }],
+        tools: [],
+        stream,
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(result).toMatchObject({ content: '答复', reasoningSummary: '核对条件。' });
+      expect(deltas).toEqual(
+        stream
+          ? [{ reasoningSummary: '核对' }, { reasoningSummary: '条件。' }, { text: '答复' }]
+          : []
+      );
+      expect(JSON.stringify(result)).not.toMatch(/signature|隐藏内容|opaque/);
+    }
+  );
+
   it('uses 256000 when metadata is unavailable and ignores legacy small caps', async () => {
     const mock = await mockServer(
       (_request, response) => respondJson(response, ANTHROPIC_BODY),

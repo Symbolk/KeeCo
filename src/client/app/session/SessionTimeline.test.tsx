@@ -1504,6 +1504,7 @@ describe('SessionTimeline', () => {
     expect(plan.querySelector('li[data-status="in_progress"] .sess-spinner')).toBeTruthy();
     expect(process.querySelector('.sess-process-toggle')).toBeNull();
     expect(turn.querySelector('.sess-live')).toBeNull();
+    expect(turn.querySelectorAll('button .sess-live-dot')).toHaveLength(1);
     expect(turn.querySelectorAll('button .sess-live-elapsed')).toHaveLength(1);
     expect(
       [...process.querySelectorAll('[data-process-item-id]')].map((node) =>
@@ -1584,9 +1585,87 @@ describe('SessionTimeline', () => {
     rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByRole('region', { name: /正在写入/ })).toBeNull();
   });
-  it('excludes provider-private reasoning during streaming, settlement and reopen', async () => {
+  it('expands incoming public thinking before the answer and keeps it readable after reopening', async () => {
     const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });
     const state = stateWith([model], { liveRun: { id: 'r1' } });
+    state.previews = {
+      message: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'a1',
+        streamEpoch: 'e1',
+        chunks: { 0: '核对' },
+        chunkKinds: { 0: 'reasoning_summary' }
+      }
+    };
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={state} />);
+    const details = () => view.container.querySelector<HTMLDetailsElement>('.sess-reasoning');
+    expect(details()?.open).toBe(true);
+    expect(await screen.findByText('核对')).toBeTruthy();
+    const preview = state.previews.message!;
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={{
+          ...state,
+          previews: {
+            message: {
+              ...preview,
+              chunks: { 0: '核对', 1: '条件。' },
+              chunkKinds: { 0: 'reasoning_summary', 1: 'reasoning_summary' }
+            }
+          }
+        }}
+      />
+    );
+    expect(await screen.findByText('核对条件。')).toBeTruthy();
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={{
+          ...state,
+          previews: {
+            message: {
+              ...preview,
+              chunks: { 0: '核对条件。', 1: '答复' },
+              chunkKinds: { 0: 'reasoning_summary', 1: 'text' }
+            }
+          }
+        }}
+      />
+    );
+    expect(await screen.findByText('答复')).toBeTruthy();
+    expect(details()?.open).toBe(false);
+    view.unmount();
+    const finished = stateWith([
+      item('message', 'agent_message', {
+        runId: 'r1',
+        text: '答复',
+        reasoningSummary: '核对条件。'
+      })
+    ]);
+    const restored = render(<SessionTimeline {...props} state={finished} />);
+    const summary = restored.container.querySelector<HTMLDetailsElement>('.sess-reasoning')!;
+    expect(summary.open).toBe(false);
+    fireEvent.click(screen.getByText('思考过程'));
+    expect(summary.open).toBe(true);
+    expect(screen.getByText('核对条件。')).toBeTruthy();
+  });
+  it('excludes provider-private reasoning during streaming, settlement and reopen', async () => {
+    const plugin = item('plugin', 'call', {
+      runId: 'r1',
+      lastEventType: 'plugin.applied',
+      title: '加载资料插件',
+      status: 'succeeded'
+    });
+    const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });
+    const state = stateWith([plugin, model], { liveRun: { id: 'r1' } });
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={state} />);
+    expect(screen.getByText('正在思考')).toBeTruthy();
+    expect(view.container.querySelectorAll('.sess-live-dot')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     state.previews = {
       message: {
         runId: 'r1',
@@ -1597,8 +1676,9 @@ describe('SessionTimeline', () => {
         chunkKinds: { 0: 'reasoning' }
       }
     };
-    const props = { draft: false, onSurfaceApplied: vi.fn() };
-    const view = render(<SessionTimeline {...props} state={state} />);
+    view.rerender(<SessionTimeline {...props} state={{ ...state }} />);
+    expect(screen.getByText('正在思考')).toBeTruthy();
+    expect(screen.queryByText('正在回复')).toBeNull();
     const thinking = view.container.querySelector('.sess-reasoning') as HTMLDetailsElement;
     expect(thinking).toBeNull();
     const answering = {
@@ -1613,13 +1693,21 @@ describe('SessionTimeline', () => {
     };
     view.rerender(<SessionTimeline {...props} state={answering} />);
     expect(await screen.findByText('你好！')).toBeTruthy();
+    expect(screen.getByText('正在回复')).toBeTruthy();
     expect(thinking).toBeNull();
     expect(screen.queryByText('Checking the request.')).toBeNull();
     const finished = stateWith([
+      plugin,
       item('message', 'agent_message', {
         runId: 'r1',
         text: '你好！',
         reasoning: 'Checking the request.'
+      }),
+      item('settled', 'notice', {
+        runId: 'r1',
+        lastEventType: 'run.settled',
+        status: 'succeeded',
+        resultItemId: 'message'
       })
     ]);
     view.rerender(<SessionTimeline {...props} state={finished} />);
@@ -1627,6 +1715,10 @@ describe('SessionTimeline', () => {
     expect(thinking).toBeNull();
     view.unmount();
     const reload = render(<SessionTimeline {...props} state={finished} />);
+    expect(reload.container.querySelector('.sess-live-dot')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '已完成' }));
+    expect(screen.getByText('加载资料插件').closest('[hidden]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /已使用工具/ })).toBeNull();
     expect(reload.container.querySelector('.sess-reasoning')).toBeNull();
     expect(screen.getByText('你好！')).toBeTruthy();
   });

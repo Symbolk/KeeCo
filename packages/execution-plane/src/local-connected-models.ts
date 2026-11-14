@@ -57,6 +57,7 @@ export const connectedResourceSchema = z.object({
   maxOutputTokens: z.number().nullable().optional(),
   inferenceBudgetProtocol: z.string().optional(),
   reasoningReplayProtocol: z.string().optional(),
+  displayReasoningSummary: z.boolean().optional(),
   outputContinuationProtocol: z.string().optional(),
   modelTypes: z.array(z.string()).optional(),
   modelFeatures: z.array(z.string()).optional(),
@@ -328,6 +329,7 @@ export class LocalConnectedModels {
             response: z.object({
               content: z.string().nullable(),
               reasoning: z.string().optional(),
+              reasoningSummary: z.string().optional(),
               termination: z.literal('max-tokens').optional(),
               toolCalls: z.array(
                 z.object({ id: z.string(), name: z.string(), arguments: z.string() })
@@ -351,6 +353,9 @@ export class LocalConnectedModels {
                 transcript,
                 tools: request.tools,
                 instructions: request.instructions ?? [],
+                ...(model.resource.displayReasoningSummary
+                  ? { displayReasoningSummary: true }
+                  : {}),
                 ...(request.acceptTruncatedOutput &&
                 model.resource.outputContinuationProtocol === 'durable-output-v1'
                   ? { outputContinuationProtocol: 'durable-output-v1' }
@@ -377,6 +382,9 @@ export class LocalConnectedModels {
         return {
           content: result.response.content,
           ...(result.response.termination ? { termination: result.response.termination } : {}),
+          ...(result.response.reasoningSummary
+            ? { reasoningSummary: result.response.reasoningSummary }
+            : {}),
           ...(result.response.reasoning !== undefined
             ? { reasoning: result.response.reasoning }
             : {}),

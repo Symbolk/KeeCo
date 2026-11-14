@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import { UserMessageBubble } from '@keeco/components/advanced/conversation/dsh/UserMessageBubble';
+import '@keeco/components/advanced/conversation/dsh/host.css';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
 export function SessionUserBubble({ children }: { children: ReactNode }) {
-  return <div className="sess-message-bubble">{children}</div>;
+  return <UserMessageBubble className="sess-dsh sess-message-bubble">{children}</UserMessageBubble>;
 }
 
 export function PendingFirstMessage({ text }: { text: string }) {

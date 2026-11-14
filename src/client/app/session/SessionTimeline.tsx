@@ -759,18 +759,6 @@ function AgentTurn({
     turn.live?.kind !== 'reply' &&
     turn.live?.kind !== 'continuing' &&
     !(lastStep.kind === 'item' && lastStep.item.kind === 'agent_message');
-  const body =
-    !!turn.process?.entries.length ||
-    !!turn.process?.observation ||
-    turn.process?.outcome === 'failed' ||
-    turn.process?.outcome === 'cancelled' ||
-    turn.inline.length > 0 ||
-    !!answer ||
-    turn.surfaces.length > 0 ||
-    turn.files.length > 0 ||
-    !!turn.plan ||
-    turn.notices.length > 0;
-  if (!body && !turn.running) return <>{turn.notices.map(renderEntry)}</>;
   return (
     <article
       className="sess-turn"
@@ -778,7 +766,7 @@ function AgentTurn({
       data-running={turn.running || undefined}
       data-latest={latest || undefined}
     >
-      {!compact && <AgentHeading profile={profile} />}
+      {!compact && !turn.continuesHeading && <AgentHeading profile={profile} />}
       {compact && !turn.process?.attention ? (
         <>
           {turn.process?.outcome === 'failed' || needsRecovery ? (
@@ -1127,6 +1115,10 @@ export default function SessionTimeline({
         ))) &&
     !entries.some((entry) => entry.kind === 'turn' && entry.running);
   const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
+  const awaitingRunId = state.liveRun ? state.session?.mainRunId : undefined;
+  const awaitingContinuesHeading =
+    !!awaitingRunId &&
+    entries.some((entry) => entry.kind === 'turn' && entry.runIds?.includes(awaitingRunId));
   const latestTurnKey = entries.findLast((entry): entry is TurnEntry => entry.kind === 'turn')?.key;
   // A question asked in one round splits into rounds of its own.
   const rounds = useMemo(() => {
@@ -1764,15 +1756,19 @@ export default function SessionTimeline({
                         : undefined
                     }
                   >
-                    {round.replies.map((message) => (
-                      <article className="sess-turn" key={message.index}>
+                    {round.replies.length > 0 && (
+                      <article className="sess-turn">
                         <AgentHeading profile={agentProfile} />
-                        <AgentMessageItem text={message.text} />
-                        <div className="sess-turn-actions">
-                          <CopyButton text={message.text} label={interfaceCopy('复制回复')} />
-                        </div>
+                        {round.replies.map((message) => (
+                          <div key={message.index}>
+                            <AgentMessageItem text={message.text} />
+                            <div className="sess-turn-actions">
+                              <CopyButton text={message.text} label={interfaceCopy('复制回复')} />
+                            </div>
+                          </div>
+                        ))}
                       </article>
-                    ))}
+                    )}
                   </TimelineRound>
                 ))
               : null}
@@ -1815,6 +1811,7 @@ export default function SessionTimeline({
                         turn={{
                           kind: 'turn',
                           key: 'awaiting',
+                          continuesHeading: awaitingContinuesHeading,
                           ...(state.session?.mainRunId
                             ? { runIds: [state.session.mainRunId] }
                             : {}),

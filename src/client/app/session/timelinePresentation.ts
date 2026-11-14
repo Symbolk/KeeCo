@@ -56,6 +56,8 @@ export interface TurnEntry {
   background?: boolean;
   /** A visible human input adopted by an already-running background run. */
   foregroundContinuation?: boolean;
+  /** Author already introduced by an earlier visible slice of these runs. */
+  continuesHeading?: boolean;
   /** Recorded tool work or the steps of a background operation. */
   process?: ProcessEntry;
   /** Intermediate prose, plans and notes of a turn without tools. */
@@ -80,6 +82,21 @@ export interface TurnEntry {
   runIds?: string[];
 }
 export type PresentationEntry = TimelineEntry | TurnEntry;
+
+function hasVisibleTurnContent(turn: TurnEntry): boolean {
+  return !!(
+    turn.running ||
+    turn.answer ||
+    turn.inline.length ||
+    turn.surfaces.length ||
+    turn.files.length ||
+    turn.notices.length ||
+    turn.plan ||
+    turn.process?.entries.length ||
+    turn.process?.observation ||
+    ['failed', 'cancelled', 'canceled'].includes(turn.process?.outcome ?? '')
+  );
+}
 
 function externalActivityProfile(payload: unknown): { name: string; avatarUrl?: string } {
   return externalAgentProfile(record(record(payload)?.externalActivity)?.provider);
@@ -553,5 +570,14 @@ export function presentationEntries(
         ...(background ? { currentRunId: runIds.at(-1) } : {})
       };
   }
-  return result;
+  // A steer adds a user seat inside the same execution. Keep those seats in order
+  // but introduce the run's author only at its first visible turn in this window.
+  const visible = result.filter((entry) => entry.kind !== 'turn' || hasVisibleTurnContent(entry));
+  const introduced = new Set<string>();
+  for (const entry of visible) {
+    if (entry.kind !== 'turn' || !entry.runIds?.length) continue;
+    entry.continuesHeading = entry.runIds.every((runId) => introduced.has(runId));
+    for (const runId of entry.runIds) introduced.add(runId);
+  }
+  return visible;
 }

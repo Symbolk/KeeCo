@@ -496,6 +496,27 @@ describe('SessionTimeline', () => {
       ).map((node) => node.textContent)
     ).toEqual(['先发送的消息', '后发送的历史消息']);
   });
+  it('introduces a run once across a steer and shows the next run’s author', () => {
+    const messages = [
+      item('q1', 'user_message', { inputSeq: 1, text: '起草说明' }),
+      item('a1', 'agent_message', { runId: 'draft', answeringInputSeq: 1, text: '开始起草。' }),
+      item('steer', 'user_message', { inputSeq: 2, text: '请用中文' }),
+      item('a2', 'agent_message', { runId: 'draft', answeringInputSeq: 2, text: '这是中文说明。' }),
+      item('q3', 'user_message', { inputSeq: 3, text: '再写一个例子' }),
+      item('a3', 'agent_message', { runId: 'example', answeringInputSeq: 3, text: '这里是例子。' })
+    ];
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={stateWith(messages)} />);
+    const rounds = [...view.container.querySelectorAll('.sess-round')];
+    expect(rounds.map((round) => round.querySelectorAll('.sess-turn-head').length)).toEqual([
+      1, 0, 1
+    ]);
+    expect(rounds[1]?.textContent).toContain('请用中文');
+    expect(rounds[1]?.textContent).toContain('这是中文说明。');
+    view.rerender(<SessionTimeline {...props} state={stateWith(messages.slice(2))} />);
+    expect(view.container.querySelector('.sess-round .sess-turn-head')?.textContent).toBe('KeeCo');
+  });
+
   it('shows the bound agent for its processing and reply without relabelling default-assistant history', () => {
     const state = stateWith([
       item('old', 'agent_message', {

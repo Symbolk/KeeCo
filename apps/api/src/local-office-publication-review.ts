@@ -413,12 +413,11 @@ export async function createLocalOfficePublicationReview(options: {
               try {
                 await review(batch);
               } catch (error) {
-                if (
-                  !(error instanceof Error) ||
-                  error.message !== 'office_review_output_truncated' ||
-                  batch.length < 2
-                )
-                  throw error;
+                const invalidResponse =
+                  error instanceof z.ZodError ||
+                  error instanceof SyntaxError ||
+                  (error instanceof Error && error.message === 'office_review_output_truncated');
+                if (!invalidResponse || batch.length < 2) throw error;
                 const middle = Math.ceil(batch.length / 2);
                 queue.unshift(batch.slice(0, middle), batch.slice(middle));
               }

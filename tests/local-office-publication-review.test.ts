@@ -243,48 +243,53 @@ it('refuses empty relationship coverage even after the first reviewer accepts ev
   expect(JSON.parse(String(row.result)).failure).toBe('office_review_relation_coverage_invalid');
 });
 
-it('recovers a truncated response in both passes and checks slide cells in row context', async () => {
-  const w = await world();
-  Object.assign(w.document, {
-    format: 'pptx',
-    metadata: {
-      slides: [
-        {
-          slideId: 's1',
-          elements: [
-            {
-              elementId: 't1',
-              text: '',
-              cells: [
-                { row: 0, column: 0, text: '成果' },
-                { row: 1, column: 0, text: '完成12篇' }
-              ]
-            }
-          ]
-        }
-      ]
-    }
-  });
-  const requests = { facts: [] as string[][], relations: [] as string[][] };
-  dispatch.mockImplementation(async (request) => {
-    const payload = JSON.parse(request.request.body.messages[1].content);
-    const ids = payload.claims.map((claim: { claimId: string }) => claim.claimId);
-    const pass = payload.candidateEvidence ? 'relations' : 'facts';
-    requests[pass].push(ids);
-    if (ids.length > 1)
-      return new Response(JSON.stringify({ choices: [{ finish_reason: 'length' }] }));
-    if (pass === 'relations' && ids[0] === 't1/r1c0/0') {
-      expect(payload.claims[0].tableContext.map((cell: { text: string }) => cell.text)).toEqual([
-        '成果',
-        '完成12篇'
-      ]);
-    }
-    return response(related(ids));
-  });
-  await expect(w.invoke()).resolves.toMatchObject({ documentDigest: w.document.digest });
-  const expected = [['t1/r0c0/0', 't1/r1c0/0'], ['t1/r0c0/0'], ['t1/r1c0/0']];
-  expect(requests).toEqual({ facts: expected, relations: expected });
-});
+it.each(['truncated', 'schema'])(
+  'recovers a %s reviewer response and checks slide cells in row context',
+  async (failure) => {
+    const w = await world();
+    Object.assign(w.document, {
+      format: 'pptx',
+      metadata: {
+        slides: [
+          {
+            slideId: 's1',
+            elements: [
+              {
+                elementId: 't1',
+                text: '',
+                cells: [
+                  { row: 0, column: 0, text: '成果' },
+                  { row: 1, column: 0, text: '完成12篇' }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    });
+    const requests = { facts: [] as string[][], relations: [] as string[][] };
+    dispatch.mockImplementation(async (request) => {
+      const payload = JSON.parse(request.request.body.messages[1].content);
+      const ids = payload.claims.map((claim: { claimId: string }) => claim.claimId);
+      const pass = payload.candidateEvidence ? 'relations' : 'facts';
+      requests[pass].push(ids);
+      if (ids.length > 1 && failure === 'schema')
+        return response({ checks: [{ verdict: 'arbitrary' }] });
+      if (ids.length > 1)
+        return new Response(JSON.stringify({ choices: [{ finish_reason: 'length' }] }));
+      if (pass === 'relations' && ids[0] === 't1/r1c0/0') {
+        expect(payload.claims[0].tableContext.map((cell: { text: string }) => cell.text)).toEqual([
+          '成果',
+          '完成12篇'
+        ]);
+      }
+      return response(related(ids));
+    });
+    await expect(w.invoke()).resolves.toMatchObject({ documentDigest: w.document.digest });
+    const expected = [['t1/r0c0/0', 't1/r1c0/0'], ['t1/r0c0/0'], ['t1/r1c0/0']];
+    expect(requests).toEqual({ facts: expected, relations: expected });
+  }
+);
 
 it('resumes the remaining relationship checks and retains an earlier rejection', async () => {
   const w = await world(Array.from({ length: 21 }, () => '完成12篇').join('，'));

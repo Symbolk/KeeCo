@@ -285,3 +285,24 @@ it('recovers a truncated response in both passes and checks slide cells in row c
   const expected = [['t1/r0c0/0', 't1/r1c0/0'], ['t1/r0c0/0'], ['t1/r1c0/0']];
   expect(requests).toEqual({ facts: expected, relations: expected });
 });
+
+it('resumes the remaining relationship checks and retains an earlier rejection', async () => {
+  const w = await world(Array.from({ length: 21 }, () => '完成12篇').join('，'));
+  dispatch.mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    const ids = payload.claims.map((claim: { claimId: string }) => claim.claimId);
+    const checked = related(ids);
+    if (payload.candidateEvidence) {
+      if (ids.includes('p1/20')) throw new Error('transport_down');
+      checked.checks[0]!.verdict = 'unsupported';
+      checked.checks[0]!.reason = '需要核对负责人与任务的关系';
+    }
+    return response(checked);
+  });
+  await expect(w.invoke()).rejects.toThrow('草稿已保存');
+  dispatch.mockReset().mockResolvedValueOnce(response(related(['p1/20'])));
+  await expect(w.invoke(await w.open())).rejects.toThrow('需要核对负责人与任务的关系');
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  const payload = JSON.parse(dispatch.mock.calls[0]![0].request.body.messages[1].content);
+  expect(payload.claims.map((c: { claimId: string }) => c.claimId)).toEqual(['p1/20']);
+});

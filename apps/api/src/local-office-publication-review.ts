@@ -337,6 +337,9 @@ export async function createLocalOfficePublicationReview(options: {
             }))
             .filter((claim) => /[\p{L}\p{N}]/u.test(claim.text))
         );
+        // Slide text is often split into many short clauses. Keep individual review
+        // responses within the provider window, while still checking every clause.
+        const batchSize = document.format === 'pptx' ? 8 : 20;
         const accepted = new Map<string, z.infer<typeof checksSchema>['checks'][number]>();
         const accept = (requested: typeof claims, response: z.infer<typeof checksSchema>) => {
           for (const claim of requested) {
@@ -364,8 +367,8 @@ export async function createLocalOfficePublicationReview(options: {
         let remaining = claims.filter((claim) => !accepted.has(claim.claimId));
         for (let pass = 0; pass < 2 && remaining.length; pass++) {
           const queue: (typeof claims)[] = [];
-          for (let index = 0; index < remaining.length; index += 20)
-            queue.push(remaining.slice(index, index + 20));
+          for (let index = 0; index < remaining.length; index += batchSize)
+            queue.push(remaining.slice(index, index + batchSize));
           const worker = async () => {
             while (queue.length) {
               signal.throwIfAborted();
@@ -440,8 +443,8 @@ export async function createLocalOfficePublicationReview(options: {
             )
           });
           const queue: (typeof claims)[] = [];
-          for (let index = 0; index < claims.length; index += 20)
-            queue.push(claims.slice(index, index + 20));
+          for (let index = 0; index < claims.length; index += batchSize)
+            queue.push(claims.slice(index, index + batchSize));
           const relationWorker = async () => {
             while (queue.length) {
               const batch = queue.shift()!;

@@ -201,6 +201,28 @@ it('resumes completed clause batches after a provider interruption and a service
   expect(dispatch).toHaveBeenCalledTimes(3);
 });
 
+it('checks every presentation claim in bounded batches in both review passes', async () => {
+  const w = await world();
+  const text = Array.from({ length: 17 }, () => '完成12篇').join('，');
+  Object.assign(w.document, {
+    format: 'pptx',
+    metadata: { slides: [{ slideId: 'slide1', elements: [{ elementId: 'p1', text }] }] }
+  });
+  const first: string[] = [],
+    second: string[] = [];
+  dispatch.mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    const ids = payload.claims.map((claim: { claimId: string }) => claim.claimId);
+    expect(ids.length).toBeLessThanOrEqual(8);
+    (payload.candidateEvidence ? second : first).push(...ids);
+    return response(related(ids));
+  });
+  await expect(w.invoke()).resolves.toMatchObject({ documentDigest: w.document.digest });
+  const expected = Array.from({ length: 17 }, (_, i) => 'p1/' + i).sort();
+  expect(first.sort()).toEqual(expected);
+  expect(second.sort()).toEqual(expected);
+});
+
 it('stops repeated infrastructure retries of unchanged bytes after three durable attempts', async () => {
   const w = await world();
   dispatch.mockRejectedValue(new Error('transport_down'));

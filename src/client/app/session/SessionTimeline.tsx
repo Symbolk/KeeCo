@@ -759,13 +759,35 @@ function AgentTurn({
   const needsRecovery =
     lastToolCall?.kind === 'item' &&
     ['failed', 'unknown'].includes(presentCall(lastToolCall.item.payload).status);
-  const lastStep = turn.process?.entries.at(-1);
-  const processShowsActivity =
-    (!compact || !!turn.process?.attention) &&
-    !!lastStep &&
-    turn.live?.kind !== 'reply' &&
-    turn.live?.kind !== 'continuing' &&
-    !(lastStep.kind === 'item' && lastStep.item.kind === 'agent_message');
+  const liveStatus = turn.running && !(compact && needsRecovery) && (
+    <TurnLiveStatus
+      compact
+      live={turn.live ?? { kind: 'thinking' }}
+      startedAt={turn.startedAt}
+      runIds={turn.runIds}
+      state={state}
+      items={items}
+    />
+  );
+  const activeToolId =
+    turn.live?.kind === 'draft'
+      ? turn.live.itemId
+      : turn.live?.kind === 'call'
+        ? turn.live.item.itemId
+        : undefined;
+  const groupActivity =
+    liveStatus && activeToolId && (!compact || turn.process?.attention)
+      ? {
+          itemId: activeToolId,
+          indicator: (
+            <>
+              <span className="sess-live-dot" aria-hidden />
+              <LiveElapsed startedAt={turn.startedAt} />
+            </>
+          ),
+          fallback: liveStatus
+        }
+      : undefined;
   return (
     <article
       className="sess-turn"
@@ -806,14 +828,7 @@ function AgentTurn({
             )
           }
           background={background}
-          liveElapsed={
-            processShowsActivity &&
-            turn.running &&
-            turn.live &&
-            !['approval', 'question', 'decision'].includes(turn.live.kind) ? (
-              <LiveElapsed startedAt={turn.startedAt} />
-            ) : undefined
-          }
+          groupActivity={groupActivity}
         />
       )}
       {turn.surfaces.map(renderEntry)}
@@ -822,16 +837,7 @@ function AgentTurn({
           {turn.files.map(renderEntry)}
         </div>
       ) : null}
-      {turn.running && !(compact && needsRecovery) && !processShowsActivity ? (
-        <TurnLiveStatus
-          compact
-          live={turn.live ?? { kind: 'thinking' }}
-          startedAt={turn.startedAt}
-          runIds={turn.runIds}
-          state={state}
-          items={items}
-        />
-      ) : null}
+      {!groupActivity && liveStatus}
       {turn.notices.map(renderEntry)}
       {turn.running ? null : actions}
     </article>

@@ -152,11 +152,6 @@ export class OfficeHost extends Service {
       } else if (operation === 'generatepage') {
         const generation = record(record(receipt.metadata)?.generation);
         if (generation?.status === 'completed') guide = 'finished-check';
-      } else if (
-        (operation === 'listtemplates' || operation === 'listthemes') &&
-        record(JSON.parse(body))?.format === 'pptx'
-      ) {
-        guide = 'theme-guide';
       }
       const skill =
         guide &&

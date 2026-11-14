@@ -207,7 +207,9 @@ it('supplies the packaged PPT authoring and final-check instructions during ordi
       manifestStatus: 'confirmed'
     });
     const listed = await invoke('listtemplates', { format: 'pptx', kind: 'template' });
-    expect(listed).toMatchObject({ authoringGuide: expectedGuide('builtin.office.theme-guide') });
+    // Catalog history revalidates these exact rows when a user answers a follow-up question.
+    expect(listed).toHaveProperty('templates');
+    expect(listed).not.toHaveProperty('authoringGuide');
     const templated = await invoke('create', {
       title: '本周进展',
       format: 'pptx',

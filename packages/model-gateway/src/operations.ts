@@ -40,6 +40,8 @@ import {
 import { readEmbeddingMedia } from './media-read.js';
 
 export interface NativeModelCallDeps {
+  /** Host-controlled per-attempt transport window. The caller signal can cancel earlier. */
+  timeoutMs?: number;
   /** Trusted logical identity from a durable execution attempt, never a provider request field. */
   logicalRequestId?: string;
   scheduler?: NativeRouteScheduler;
@@ -277,6 +279,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           protocol: binding.route.protocol,
           model: binding.route.upstreamModelId,
           baseUrl: provider.baseUrl,
+          ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
           apiKey
         },
         request: wireRequest,

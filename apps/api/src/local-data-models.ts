@@ -120,11 +120,13 @@ export async function localModelGovernance(db: SqliteDatabase) {
 export async function localDataGateway(
   db: SqliteDatabase,
   store: ModelCatalogStore,
-  credentials: ProviderCredentialResolver
+  credentials: ProviderCredentialResolver,
+  timeoutMs?: number
 ) {
   configureLocalUsageLookup(db, createProviderUsageLookup(store, credentials));
   return createGovernedNativeModelCall({
     graphs: await SqliteModelGraphStore.open(db),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     store,
     credentials,
     policy: new PersonalLocalModelAccessPolicy(store, async (principal) => [principal]),

@@ -4,7 +4,11 @@ import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
 import type { ModelCatalogStore, ProviderCredentialResolver } from '@keeco/model-gateway';
-import { OfficeArgumentError, type OfficeServiceOptions } from '@keeco/plugins/builtin/office';
+import {
+  OfficeArgumentError,
+  OFFICE_PUBLICATION_WINDOW_MS,
+  type OfficeServiceOptions
+} from '@keeco/plugins/builtin/office';
 import { localDataGateway, dataGenerationBody } from './local-data-models.js';
 
 const REVIEW_VERSION = 'office-source-review-v12';
@@ -259,7 +263,12 @@ export async function createLocalOfficePublicationReview(options: {
             ? await deps.catalog.getModel(run.tenantId, bound.modelCatalogId)
             : null;
           const response = await (
-            await localDataGateway(options.db, deps.catalog, deps.credentials)
+            await localDataGateway(
+              options.db,
+              deps.catalog,
+              deps.credentials,
+              OFFICE_PUBLICATION_WINDOW_MS
+            )
           )({
             tenantId: run.tenantId,
             userId: context.actor.userId,

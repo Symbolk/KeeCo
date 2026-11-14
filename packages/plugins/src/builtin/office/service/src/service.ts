@@ -612,6 +612,7 @@ const MAX_CONTROL_BYTES = 1_000_000;
 const MAX_PART_BYTES = 64 * 1024 * 1024;
 const MAX_MERGE_PART_BYTES = 128 * 1024 * 1024;
 const SERVICE_WINDOW_MS = 75_000;
+export const OFFICE_PUBLICATION_WINDOW_MS = 300_000;
 const MAX_REVIEW_SCOPES = 16;
 
 const RESPONSE_PREFIX = 'sha256:';
@@ -1672,7 +1673,7 @@ export class OfficeService {
     const deadlineMs =
       context.deadlineMs ??
       (operation === 'export' && context.source === 'model' && this.options.reviewPublication
-        ? 300_000
+        ? OFFICE_PUBLICATION_WINDOW_MS
         : SERVICE_WINDOW_MS);
     const controller = new AbortController();
     this.invocations.add(controller);

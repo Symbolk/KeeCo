@@ -19,7 +19,7 @@ import {
 } from '@keeco/plugins';
 import { composePublishedExecutionWorker } from '../apps/cli/src/published-worker.js';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 
 it.skipIf(!existsSync(configPath))(
   'dispatches a Run through the exact prepared published target and fences release',

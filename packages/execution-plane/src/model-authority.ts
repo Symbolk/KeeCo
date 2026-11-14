@@ -15,8 +15,8 @@ import { ModelAuthorityError, type ModelAuthority } from '@keeco/agent-runtime';
  * 2026-10-23) so the mobile trusted bundle can compose the SAME authority
  * without dragging adapters.ts's Node-only siblings (identity's pg reads,
  * agent/skill plugin barrels, the workflow harness) into its closure. The
- * function body is the one that lived in adapters.ts, unchanged;
- * `adapters.ts` re-exports it so every existing import path keeps working.
+ * `adapters.ts` re-exports this authority. Catalog models expose a logical
+ * routing reference; personal provider references retain their ownership pin.
  */
 
 /**
@@ -30,7 +30,7 @@ export function modelAuthorityOf(
   credentials: ProviderCredentialResolver | null
 ): ModelAuthority {
   return {
-    async resolveAuthorized(principal, identifier, catalogId) {
+    async resolveAuthorized(principal, identifier, catalogId, ingressProtocol) {
       if (!credentials)
         throw new ModelAuthorityError(
           'model_unavailable',
@@ -39,8 +39,22 @@ export function modelAuthorityOf(
       try {
         const resolved =
           catalogId == null
-            ? await resolveNativeBinding(store, policy, principal, identifier)
-            : await resolveAuthorizedModelById(store, policy, principal, catalogId);
+            ? await resolveNativeBinding(
+                store,
+                policy,
+                principal,
+                identifier,
+                ingressProtocol,
+                true
+              )
+            : await resolveAuthorizedModelById(
+                store,
+                policy,
+                principal,
+                catalogId,
+                ingressProtocol,
+                true
+              );
         if (catalogId === null && resolved.model.id !== null)
           throw new ModelAuthorityError('model_unavailable', 'Personal provider binding changed');
         credentials.resolve(resolved.provider);
@@ -48,6 +62,14 @@ export function modelAuthorityOf(
           resolved.model.id !== null &&
           (await policy.isEnterpriseResource?.(resolved.model as ModelRecord)) === true;
         return {
+          ...(resolved.model.id
+            ? {
+                routing: {
+                  version: 1 as const,
+                  protocol: ingressProtocol ?? resolved.route.protocol
+                }
+              }
+            : {}),
           enterpriseProvided,
           modelOrigin: enterpriseProvided ? 'cloud-enterprise' : policy.personalModelOrigin,
           modelCatalogId: resolved.model.id,

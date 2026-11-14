@@ -1,3 +1,5 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import dayjs from 'dayjs';
 import type {
   AutomationPermission,
@@ -41,9 +43,12 @@ export interface AutomationTask {
   frequency: AutomationFrequency;
   enabled: boolean;
   source: AutomationSource;
+  /** 2026-11 自动化设计: 完成后通知,映射 wire 的 notifyOnCompletion。 */
+  notifyOnCompletion: boolean;
   createdAt: string;
   updatedAt: string;
   nextDueAt?: string;
+  lastRunAt?: string;
   /** Monotonic row version; echoed back as the update/enable CAS guard. */
   version?: number;
   patchFields?: string[];
@@ -62,12 +67,24 @@ export interface AutomationRunRecord {
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
   scheduledAt: string;
   startedAt?: string;
+  finishedAt?: string;
+  agentId?: string;
+  frequency?: AutomationFrequency;
   executionId?: string;
   sessionId?: string;
   conversationId?: string;
   pendingInteraction?: boolean;
   reason?: string;
 }
+
+/** Shared run status copy for the list subtitle, runs list and detail page. */
+export const runStatusLabels = {
+  pending: '等待执行',
+  running: '执行中',
+  succeeded: '已完成',
+  failed: '失败',
+  skipped: '已跳过'
+} as const;
 
 const permissionToWire: Record<PermissionMode, AutomationPermission> = {
   限定来源研究: 'scoped_research',
@@ -141,6 +158,7 @@ export function toAutomationTaskRequest(task: AutomationTaskDraft): AutomationTa
     schedule,
     enabled: task.enabled,
     source: sourceToWire[task.source],
+    notifyOnCompletion: task.notifyOnCompletion,
     expectedDefinitionDigest: task.definitionDigest,
     patchFields: task.patchFields
   };
@@ -171,13 +189,24 @@ export function fromAutomationTaskWire(
     enabled: wire.enabled,
     observation: wire.observation,
     source: sourceFromWire[wire.source] ?? 'manual',
+    notifyOnCompletion: wire.notifyOnCompletion === true,
     createdAt: wire.createdAt,
     updatedAt: wire.updatedAt,
     nextDueAt: wire.nextDueAt,
+    lastRunAt: wire.lastRunAt,
     version: wire.version,
     definitionDigest: wire.definitionDigest
   };
 }
+
+const runReasonCopy: Record<string, string> = {
+  automation_research_scope_changed: '智能体的来源或工具范围已变化，请重新确认限定来源研究权限。',
+  task_paused: '任务已暂停，本次执行已跳过。',
+  task_deleted: '任务已删除，本次执行已跳过。',
+  automation_submission_invalid: '任务设置无效，请检查后重新保存。',
+  automation_agent_unavailable: '执行智能体不可用，请检查安装与授权',
+  automation_model_not_in_publication: '任务的模型已变更，请检查智能体的模型设置。'
+};
 
 export function fromAutomationRunWire(run: AutomationRun, taskName: string): AutomationRunRecord {
   return {
@@ -187,12 +216,15 @@ export function fromAutomationRunWire(run: AutomationRun, taskName: string): Aut
     status: run.status,
     scheduledAt: run.scheduledAt,
     startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    agentId: run.agentId,
+    frequency: run.schedule ? { ...run.schedule, time: run.schedule.time ?? '' } : undefined,
     executionId: run.agentExecutionId,
     sessionId: run.sessionId,
     pendingInteraction: run.pendingInteraction,
     reason:
-      run.reason === 'automation_research_scope_changed'
-        ? '智能体的来源或工具范围已变化，请重新确认限定来源研究权限。'
+      run.reason && runReasonCopy[run.reason]
+        ? interfaceCopy(runReasonCopy[run.reason]!)
         : run.reason
   };
 }
@@ -211,50 +243,40 @@ export function normalizeClockTime(value?: string): string {
 }
 
 export function formatFrequency(frequency: AutomationFrequency): string {
-  if (frequency.kind === 'change') return '记忆变化时';
-  const time = frequency.time || '09:00';
-  if (frequency.kind === 'once') {
-    return frequency.runAt
-      ? `单次 · ${dayjs(frequency.runAt).format('YYYY-MM-DD HH:mm')}`
-      : '单次 · 待设置';
-  }
-  if (frequency.kind === 'daily') {
-    return frequency.weekdays?.length === 5 ? `工作日 ${time}` : `每天 ${time}`;
-  }
-  if (frequency.kind === 'weekly') {
-    const days = frequency.weekdays?.length ? frequency.weekdays : [1];
-    if (days.length === 5 && [1, 2, 3, 4, 5].every((day) => days.includes(day)))
-      return `工作日 ${time}`;
-    return `每周${days.map((day) => ['日', '一', '二', '三', '四', '五', '六'][day]).join('、')} ${time}`;
-  }
-  return `每月${frequency.dayOfMonth ?? 1}日 ${time}`;
+  return formatScheduleCondition(frequency, true);
 }
 
-const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六'] as const;
-
-/**
- * Task-detail phrasing for the trigger condition, matching the automation
- * design: 每周一至周五 08:00 / 每天 09:00 / 每月 1 日 09:00 / 单次 / 记忆变化时.
- */
-export function formatScheduleCondition(frequency: AutomationFrequency): string {
-  if (frequency.kind === 'change') return '记忆变化时';
+export function formatScheduleCondition(frequency: AutomationFrequency, compact = false): string {
+  if (frequency.kind === 'change') return interfaceCopy('记忆变化时');
   const time = frequency.time || '09:00';
   if (frequency.kind === 'once') {
-    return frequency.runAt ? dayjs(frequency.runAt).format('YYYY-MM-DD HH:mm') : '待设置';
+    const at = frequency.runAt
+      ? dayjs(frequency.runAt).format('YYYY-MM-DD HH:mm')
+      : interfaceCopy('待设置');
+    return compact ? interfaceCopy('单次 · {{v0}}', { v0: at }) : at;
   }
-  const weekdays = frequency.weekdays?.length ? frequency.weekdays : [1, 2, 3, 4, 5];
-  if (frequency.kind === 'daily') {
-    return weekdays.length === 5 && [1, 2, 3, 4, 5].every((day) => weekdays.includes(day))
-      ? `每周一至周五 ${time}`
-      : `每天 ${time}`;
+  if (frequency.kind === 'monthly') {
+    return interfaceCopy(compact ? '每月{{v0}}日 {{v1}}' : '每月 {{v0}} 日 {{v1}}', {
+      v0: frequency.dayOfMonth ?? 1,
+      v1: time
+    });
   }
-  if (frequency.kind === 'weekly') {
-    if (weekdays.length === 5 && [1, 2, 3, 4, 5].every((day) => weekdays.includes(day)))
-      return `每周一至周五 ${time}`;
-    const days = [...weekdays].sort((left, right) => left - right);
-    return `每周${days.map((day) => weekdayLabels[day]).join('、')} ${time}`;
-  }
-  return `每月 ${frequency.dayOfMonth ?? 1} 日 ${time}`;
+  const days = frequency.weekdays ?? (frequency.kind === 'weekly' ? [1] : []);
+  if (days.length === 5 && [1, 2, 3, 4, 5].every((day) => days.includes(day)))
+    return interfaceCopy(compact ? '工作日 {{v0}}' : '每周一至周五 {{v0}}', { v0: time });
+  if (frequency.kind === 'daily' && (!days.length || days.length === 7))
+    return interfaceCopy('每天 {{v0}}', { v0: time });
+  const english = interfaceLocale() === 'en-US';
+  const labels = english
+    ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    : ['日', '一', '二', '三', '四', '五', '六'];
+  return interfaceCopy('每周{{v0}} {{v1}}', {
+    v0: [...days]
+      .sort((a, b) => a - b)
+      .map((day) => labels[day])
+      .join(english ? ', ' : '、'),
+    v1: time
+  });
 }
 
 /** `Asia/Shanghai (UTC+08:00)` for the detail page; falls back to the raw id. */

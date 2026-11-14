@@ -1,4 +1,4 @@
-import { AgentAppStoreSource, type AppStoreServices } from '@keeco/plugins/composition';
+import { AgentAppStoreSource, type PluginResourceServices } from '@keeco/plugins/composition';
 import { agentStorePublisher } from './agent-store-publication.js';
 import { registerWorkflowCatalogRoutes } from './workflow-catalog.js';
 import { registerWorkflowInstallationRoutes } from './workflow-installations.js';
@@ -53,8 +53,8 @@ import type { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 export async function openLocalAgents(options: {
   sandbox?: import('@keeco/execution-plane').SandboxLaneResolver;
   app: FastifyInstance;
-  appStore?: AppStoreServices;
-  appStoreCurrent?: () => AppStoreServices | undefined;
+  pluginResources?: PluginResourceServices;
+  pluginResourcesCurrent?: () => PluginResourceServices | undefined;
   db: SqliteDatabase;
   catalog: ModelCatalogStore;
   sessions: SessionStore;
@@ -218,9 +218,9 @@ export async function openLocalAgents(options: {
     creationPrincipalOf: (request) =>
       (request as { keecoPrincipal?: Principal | null }).keecoPrincipal ?? null
   });
-  const agentSource = options.appStore
+  const agentSource = options.pluginResources
     ? new AgentAppStoreSource(
-        options.appStore.catalog,
+        options.pluginResources.catalog,
         store,
         {
           authorize: async (principal, agent) =>
@@ -238,13 +238,13 @@ export async function openLocalAgents(options: {
           }
         },
         {
-          verifyDependency: (...args) => options.appStore!.verifySkillDependency(...args),
+          verifyDependency: (...args) => options.pluginResources!.verifySkillDependency(...args),
           verifyInstalledDependency: (...args) =>
-            options.appStore!.verifyInstalledSkillDependency(...args)
+            options.pluginResources!.verifyInstalledSkillDependency(...args)
         }
       )
     : null;
-  if (agentSource) options.appStore!.attachAgentSource(agentSource);
+  if (agentSource) options.pluginResources!.attachAgentSource(agentSource);
   registerAgentLifecycleRoutes(options.app, {
     lifecycle,
     admission,
@@ -255,8 +255,8 @@ export async function openLocalAgents(options: {
             agentSource,
             store,
             lifecycle,
-            options.appStore!,
-            options.appStoreCurrent ?? (() => options.appStore)
+            options.pluginResources!,
+            options.pluginResourcesCurrent ?? (() => options.pluginResources)
           )
         }
       : {})
@@ -284,8 +284,9 @@ export async function openLocalAgents(options: {
         import('@keeco/agent-runtime').AgentPinAuthority['resolveInstalledRelease']
       >[0]
     ) => {
-      const host = (options.appStoreCurrent ? options.appStoreCurrent() : options.appStore)
-        ?.agentHost;
+      const host = (
+        options.pluginResourcesCurrent ? options.pluginResourcesCurrent() : options.pluginResources
+      )?.agentHost;
       return host ? host.resolve(input) : Promise.resolve(null);
     },
     withBindingCommitGuard: async <T>(
@@ -294,8 +295,9 @@ export async function openLocalAgents(options: {
       task: () => Promise<T>,
       guardOptions?: { newAdmission: boolean }
     ): Promise<T> => {
-      const host = (options.appStoreCurrent ? options.appStoreCurrent() : options.appStore)
-        ?.agentHost;
+      const host = (
+        options.pluginResourcesCurrent ? options.pluginResourcesCurrent() : options.pluginResources
+      )?.agentHost;
       if (!host) throw new Error('installed_agent_commit_guard_unavailable');
       return host.withBindingCommitGuard(principal, pin, task, guardOptions);
     }

@@ -7,6 +7,7 @@ export interface CostGroup {
   id: string | null;
   label: string | null;
   requests: number;
+  attempts?: number;
   success: number;
   failure: number;
   input: number | null;

@@ -22,7 +22,7 @@ import {
   type PreparedCompositionOwner
 } from '@keeco/plugins';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 let pool: Pool | null = null;
 afterAll(async () => {
   await pool?.end();

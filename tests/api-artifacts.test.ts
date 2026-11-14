@@ -33,7 +33,9 @@ describe('artifact wiring without a database', () => {
   });
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
@@ -153,39 +155,34 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
     expect(content.headers['content-type']).toBe('application/x-weights');
     expect(Buffer.compare(content.rawPayload, payload)).toBe(0);
 
-    // Canonical app.yaml intake and the resource route must share one policy.
+    // The current host Bundle and the resource route share one permission policy.
     const applications = await server.inject({
-      url: '/api/v1/applications',
+      url: '/api/v1/standard-plugins/installations',
       headers: { cookie: session }
     });
     expect(applications.statusCode, applications.body).toBe(200);
     const files = applications
       .json()
-      .find((entry: { app: { key: string } }) => entry.app.key === 'keeco.files');
+      .find(
+        (entry: { revision: { packageKey: string } }) =>
+          entry.revision.packageKey === '@keeco/bundle-files'
+      );
     expect(files).toBeDefined();
-    const permissionPath = `/api/v1/applications/${files.app.id}/permissions`;
+    const installationPath = `/api/v1/standard-plugins/installations/${files.installation.id}`;
     const setReadMode = async (mode: 'allow' | 'deny') => {
-      const snapshot = await server.inject({ url: permissionPath, headers: { cookie: session } });
-      expect(snapshot.statusCode, snapshot.body).toBe(200);
-      const setting = snapshot
-        .json()
-        .capabilities.find((entry: { id: string }) => entry.id === 'files.read');
+      const headers = { cookie: session, host: 'localhost', origin: 'http://localhost' };
+      const current = (await server.inject({ url: installationPath, headers })).json().installation;
       const changed = await server.inject({
         method: 'POST',
-        url: `${permissionPath}/mode`,
-        headers: { cookie: session, host: 'localhost', origin: 'http://localhost' },
-        payload: {
-          capability: 'files.read',
-          mode,
-          revision: setting.settingsRevision,
-          definitionDigest: setting.definitionDigest
-        }
+        url: `${installationPath}/${mode === 'allow' ? 'enable' : 'disable'}`,
+        headers,
+        payload: { expectedControlVersion: current.controlVersion }
       });
       expect(changed.statusCode, changed.body).toBe(200);
     };
     await setReadMode('deny');
     for (const url of ['/api/v1/artifacts', `/api/v1/artifacts/${record.artifactId}/content`])
-      expect((await server.inject({ url, headers: { cookie: session } })).statusCode).toBe(403);
+      expect((await server.inject({ url, headers: { cookie: session } })).statusCode).toBe(503);
     await setReadMode('allow');
     expect(
       (

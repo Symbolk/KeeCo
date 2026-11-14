@@ -157,22 +157,47 @@ it('retains funding and options after a refused wake without accepting an input 
   });
 });
 
-it('retains exact application pins through durable goal storage and the actual wake submission', async () => {
+it('retains exact plugin selections through durable goal storage and the actual wake submission', async () => {
   const f = await fixture();
   const pin = {
     installationId: newEntityId(),
-    revisionId: newEntityId(),
-    capabilityIds: [newEntityId()]
+    controlVersion: 3,
+    operations: ['read']
   };
-  f.request.execution.applications = [structuredClone(pin)];
+  f.request.execution.plugins = [structuredClone(pin)];
   const goal = await f.engine.createGoal(f.scope, f.context.sessionId, f.request);
-  f.request.execution.applications[0]!.revisionId = newEntityId();
+  f.request.execution.plugins[0]!.operations = ['write'];
   expect(
     (await f.store.getGoal(f.scope, f.context.sessionId, goal.id))?.authorization?.execution
-      ?.applications
+      ?.plugins
   ).toEqual([pin]);
   expect(await f.engine.wakeDue()).toEqual([{ goalId: goal.id, outcome: 'woken' }]);
-  expect(f.preflight).toHaveBeenCalledWith(expect.objectContaining({ applications: [pin] }));
+  expect(f.preflight).toHaveBeenCalledWith(expect.objectContaining({ plugins: [pin] }));
   const inputs = await f.admission.listInputs(f.scope, f.context.sessionId);
   expect(f.submitRun).toHaveBeenCalledWith(expect.objectContaining({ inputId: inputs[1]?.id }));
 });
+
+it.each([true, false])(
+  'recovers stored goals with retired Application selections (empty: %s)',
+  async (empty) => {
+    const f = await fixture();
+    const goal = await f.engine.createGoal(f.scope, f.context.sessionId, f.request);
+    const restored = structuredClone(goal);
+    Object.assign(restored.authorization!.execution!, {
+      applications: empty ? [] : [{ installationId: newEntityId() }]
+    });
+    const result = await f.engine.wakeOne(
+      f.scope,
+      f.context.sessionId,
+      restored,
+      new Date(f.request.now.getTime() + 1000)
+    );
+    expect(result.outcome).toBe(empty ? 'woken' : 'submit_refused');
+    expect(f.submitRun).toHaveBeenCalledTimes(empty ? 1 : 0);
+    if (!empty)
+      expect(await f.store.getGoal(f.scope, f.context.sessionId, goal.id)).toMatchObject({
+        status: 'paused',
+        attention: { reason: 'capability_unavailable' }
+      });
+  }
+);

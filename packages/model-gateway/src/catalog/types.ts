@@ -1,3 +1,4 @@
+import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import type { AssetLocalization } from '@keeco/contracts';
 /**
  * Model catalog records — database-owned model assets. Field names mirror the
@@ -19,7 +20,7 @@ export interface ProviderRecord {
   readonly providerKey: string;
   readonly name: string;
   readonly baseUrl: string;
-  /** Sealed api key: base64(nonce||ct||tag) in the legacy format. */
+  /** Write-only credential envelope. Older rows may contain a legacy unbound envelope. */
   readonly credentialRef: string;
   readonly rpmLimit: number | null;
   readonly tpmLimit: number | null;
@@ -129,10 +130,7 @@ export interface DiscoveredModel {
  * pulling the Node implementation into a portable closure.
  */
 export interface ProviderProbePort {
-  discoverModels(
-    provider: ProviderRecord,
-    protocol?: 'openai.chat' | 'anthropic.messages'
-  ): Promise<DiscoveredModel[]>;
+  discoverModels(provider: ProviderRecord, protocol?: LanguageProtocol): Promise<DiscoveredModel[]>;
   checkProtocol(
     actor: CatalogActor,
     provider: ProviderRecord,

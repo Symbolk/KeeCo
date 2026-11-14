@@ -1,3 +1,4 @@
+import { PluginUnavailableError } from './plugin-errors.js';
 import type { DocumentContentStore, DocumentContentReference } from '@keeco/document';
 import { FileError } from '@keeco/plugins/builtin/files';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -376,6 +377,10 @@ export function registerFileRoutes(
   };
   app.register(async (routes) => {
     routes.setErrorHandler((error: unknown, request, reply) => {
+      if (error instanceof PluginUnavailableError)
+        return reply.code(error.statusCode).send({
+          error: { code: error.code, message: error.pluginPublicMessage, requestId: request.id }
+        });
       const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
       const publicError =
         error instanceof Error && 'statusCode' in error && 'applicationPublicMessage' in error

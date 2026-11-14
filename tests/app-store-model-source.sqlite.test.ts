@@ -26,7 +26,7 @@ modelSourceContract(async () => {
       await db.query('DROP TRIGGER IF EXISTS fail_model_publication');
       if (on)
         await db.query(
-          "CREATE TRIGGER fail_model_publication BEFORE INSERT ON store_publication_admissions BEGIN SELECT RAISE(ABORT,'isolated_publication_failure'); END"
+          "CREATE TRIGGER fail_model_publication BEFORE INSERT ON plugin_resource_publication_admissions BEGIN SELECT RAISE(ABORT,'isolated_publication_failure'); END"
         );
     },
     async immutable() {

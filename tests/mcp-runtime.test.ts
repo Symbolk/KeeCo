@@ -61,7 +61,7 @@ describe('MCP runtime boundary', () => {
     }
     expect(peer.wire).toHaveLength(0);
   });
-  it('accepts only an exact canonical application pin and rejects ambiguous references before authority', async () => {
+  it('refuses every retired application reference before checking MCP authority', async () => {
     const application = {
       kind: 'invocation' as const,
       installationId: newEntityId(),
@@ -73,14 +73,9 @@ describe('MCP runtime boundary', () => {
     };
     const scoped = { ...invocation, tool: { ...invocation.tool!, plugin: null, application } };
     const descriptor = { ...connection(peer.url), installationId: application.installationId };
-    const client = runtime(descriptor);
-    try {
-      expect((await client.listTools(scoped, 'connection')).length).toBeGreaterThan(0);
-    } finally {
-      await client.close();
-    }
     const before = peer.wire.length;
     for (const invalid of [
+      scoped,
       { ...scoped, tool: { ...scoped.tool, plugin: invocation.tool!.plugin } },
       {
         ...scoped,
@@ -104,12 +99,6 @@ describe('MCP runtime boundary', () => {
       } finally {
         await denied.close();
       }
-    }
-    const mismatched = runtime({ ...descriptor, installationId: newEntityId() });
-    try {
-      await expect(mismatched.listTools(scoped, 'connection')).rejects.toThrow('not_authorized');
-    } finally {
-      await mismatched.close();
     }
     expect(peer.wire).toHaveLength(before);
   });

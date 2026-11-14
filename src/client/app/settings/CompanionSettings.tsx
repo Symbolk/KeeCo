@@ -69,7 +69,6 @@ export function CompanionSettingsForm({
         capabilities: {
           id: string;
           title: string;
-          enabled?: boolean;
           registered?: boolean;
           unavailableReason?: string;
         }[];
@@ -82,11 +81,7 @@ export function CompanionSettingsForm({
     .map((tool) => ({
       value: tool.id,
       label: `${interfaceCopy(tool.title)}${
-        tool.registered === false || tool.unavailableReason
-          ? '（当前不可用）'
-          : tool.enabled
-            ? ''
-            : '（需工具授权）'
+        tool.registered === false || tool.unavailableReason ? '（当前不可用）' : ''
       }`,
       disabled: tool.registered === false || !!tool.unavailableReason
     }));
@@ -293,7 +288,7 @@ export function CompanionSettingsForm({
           />
           <AppearanceRow
             title={interfaceCopy('委托工具')}
-            description={interfaceCopy('仅使用已授权的工具和资源；撤销委托后停止后续调用。')}
+            description={interfaceCopy('选择此任务可使用的工具。')}
           >
             <Select
               {...appearanceSelectProps}

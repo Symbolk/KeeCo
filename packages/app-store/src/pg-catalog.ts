@@ -1,4 +1,8 @@
-import { sourceVersionQuery, readSourceVersion } from './source-version-read.js';
+import {
+  installedResourceQuery,
+  sourceVersionQuery,
+  readSourceVersion
+} from './source-version-read.js';
 import {
   sourceReservation,
   assertSourcePublicationHead,
@@ -33,14 +37,14 @@ import {
 } from '@keeco/contracts';
 import { AppStoreError, type AppStoreCatalog } from './catalog.js';
 
-const itemQuery = `SELECT i.*,h.version_id,h.revision FROM store_items i
-  JOIN store_item_heads h ON h.item_id=i.id`;
+const itemQuery = `SELECT i.*,h.version_id,h.revision FROM plugin_resource_items i
+  JOIN plugin_resource_item_heads h ON h.item_id=i.id`;
 // Public discovery includes only a published, non-revoked head. Owner drafts
 // remain visible for management. Neither visibility condition grants use.
 const visibleTo = (
   offset = 0
 ): string => `((i.owner_kind=$${offset + 1} AND i.owner_id=$${offset + 2}) OR
-  (i.visibility='public' AND EXISTS(SELECT 1 FROM store_versions v
+  (i.visibility='public' AND EXISTS(SELECT 1 FROM plugin_resource_versions v
    WHERE v.id=h.version_id AND v.item_id=i.id AND v.published_at IS NOT NULL AND v.revoked_at IS NULL)))`;
 
 export class PgAppStoreCatalog implements AppStoreCatalog {
@@ -50,7 +54,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     validate(appStoreOwnerSchema, owner);
     const row = (
       await pgExecutor(this.pool).query(
-        'SELECT s.item_id,r.version_id FROM store_source_items s LEFT JOIN store_source_revisions r ON r.item_id=s.item_id AND r.source_revision=$5 WHERE s.owner_kind=$1 AND s.owner_id=$2 AND s.source_identity=$3 AND s.source_key=$4',
+        'SELECT s.item_id,r.version_id FROM plugin_resource_source_items s LEFT JOIN plugin_resource_source_revisions r ON r.item_id=s.item_id AND r.source_revision=$5 WHERE s.owner_kind=$1 AND s.owner_id=$2 AND s.source_identity=$3 AND s.source_key=$4',
         [owner.kind, owner.id, identity, key, revision]
       )
     ).rows[0];
@@ -67,7 +71,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     requireId(itemId);
     const row = (
       await pgExecutor(this.pool).query(
-        'SELECT owner_kind,owner_id FROM store_source_items WHERE item_id=$1',
+        'SELECT owner_kind,owner_id FROM plugin_resource_source_items WHERE item_id=$1',
         [itemId]
       )
     ).rows[0];
@@ -83,7 +87,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     requireId(versionId);
     const row = (
       await pgExecutor(this.pool).query(
-        'SELECT r.definition_json,r.item_id,r.version_id FROM store_source_revisions r JOIN store_source_items s ON s.item_id=r.item_id WHERE s.owner_kind=$1 AND s.owner_id=$2 AND r.item_id=$3 AND r.version_id=$4',
+        'SELECT r.definition_json,r.item_id,r.version_id FROM plugin_resource_source_revisions r JOIN plugin_resource_source_items s ON s.item_id=r.item_id WHERE s.owner_kind=$1 AND s.owner_id=$2 AND r.item_id=$3 AND r.version_id=$4',
         [owner.kind, owner.id, itemId, versionId]
       )
     ).rows[0];
@@ -119,7 +123,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     return pgCoordinatedTransaction(this.pool, 'app-store:catalog', async () => {
       const mapped = (
         await pgExecutor(this.pool).query(
-          'SELECT item_id FROM store_source_items WHERE owner_kind=$1 AND owner_id=$2 AND source_identity=$3 AND source_key=$4',
+          'SELECT item_id FROM plugin_resource_source_items WHERE owner_kind=$1 AND owner_id=$2 AND source_identity=$3 AND source_key=$4',
           [owner.kind, owner.id, input.sourceIdentity, input.sourceKey]
         )
       ).rows[0];
@@ -127,7 +131,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
       const row = itemId
         ? (
             await pgExecutor(this.pool).query(
-              'SELECT version_id FROM store_source_revisions WHERE item_id=$1 AND source_revision=$2',
+              'SELECT version_id FROM plugin_resource_source_revisions WHERE item_id=$1 AND source_revision=$2',
               [itemId, input.revision]
             )
           ).rows[0]
@@ -157,7 +161,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     const createdAt = new Date().toISOString();
     await writeAppStoreStatements(this.pool, [
       {
-        sql: `INSERT INTO store_items
+        sql: `INSERT INTO plugin_resource_items
         (id,owner_kind,owner_id,kind,name,summary,publisher_name,visibility,created_at)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         params: [
@@ -173,7 +177,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
         ]
       },
       {
-        sql: 'INSERT INTO store_item_heads(item_id,version_id,revision) VALUES($1,NULL,0)',
+        sql: 'INSERT INTO plugin_resource_item_heads(item_id,version_id,revision) VALUES($1,NULL,0)',
         params: [id]
       }
     ]);
@@ -193,6 +197,27 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     return row ? readItem(row) : null;
   }
 
+  async installedResource(owner: AppStoreOwner, installationId: string) {
+    const actor = validate(appStoreOwnerSchema, owner);
+    requireId(installationId);
+    const row = (
+      await pgExecutor(this.pool).query(installedResourceQuery('pg'), [
+        installationId,
+        actor.kind,
+        actor.id
+      ])
+    ).rows[0];
+    if (!row) return null;
+    const item = readItem(row);
+    const version = readVersion({
+      ...row,
+      id: row['pinned_id']!,
+      item_id: item.id,
+      created_at: row['version_created_at']!
+    });
+    return { item, version };
+  }
+
   async listItems(owner: AppStoreOwner, kind?: AppStoreKind): Promise<AppStoreItem[]> {
     const actor = validate(appStoreOwnerSchema, owner);
     if (kind !== undefined) validate(appStoreKindSchema, kind);
@@ -209,7 +234,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     await this.requireOwner(owner, itemId);
     return (
       await pgExecutor(this.pool).query(
-        'SELECT * FROM store_versions WHERE item_id=$1 ORDER BY created_at,id',
+        'SELECT * FROM plugin_resource_versions WHERE item_id=$1 ORDER BY created_at,id',
         [itemId]
       )
     ).rows.map(readVersion);
@@ -227,7 +252,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
         throw new AppStoreError('app_store_forbidden');
       const existing = (
         await pgExecutor(this.pool).query(
-          'SELECT * FROM store_versions WHERE item_id=$1 AND label=$2',
+          'SELECT * FROM plugin_resource_versions WHERE item_id=$1 AND label=$2',
           [itemId, data.label]
         )
       ).rows[0];
@@ -250,7 +275,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
       };
       await writeAppStoreStatements(this.pool, [
         {
-          sql: `INSERT INTO store_versions(id,item_id,label,artifact_digest,manifest_json,created_at) VALUES($1,$2,$3,$4,$5,$6)`,
+          sql: `INSERT INTO plugin_resource_versions(id,item_id,label,artifact_digest,manifest_json,created_at) VALUES($1,$2,$3,$4,$5,$6)`,
           params: [version.id, itemId, data.label, data.artifactDigest, manifest, version.createdAt]
         }
       ]);
@@ -268,13 +293,13 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     requireId(versionId);
     const row = (
       await pgExecutor(this.pool).query(
-        `SELECT v.* FROM store_versions v
-      JOIN store_items i ON i.id=v.item_id JOIN store_item_heads h ON h.item_id=i.id
+        `SELECT v.* FROM plugin_resource_versions v
+      JOIN plugin_resource_items i ON i.id=v.item_id JOIN plugin_resource_item_heads h ON h.item_id=i.id
       WHERE v.item_id=$1 AND v.id=$2 AND
       ((i.owner_kind=$3 AND i.owner_id=$4) OR
        (i.visibility='public' AND v.published_at IS NOT NULL AND v.revoked_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id AND sr.definition_json::jsonb->'item'->>'visibility' <> 'public')
-        AND EXISTS(SELECT 1 FROM store_versions current WHERE current.id=h.version_id
+        AND NOT EXISTS(SELECT 1 FROM plugin_resource_source_revisions sr WHERE sr.version_id=v.id AND sr.definition_json::jsonb->'item'->>'visibility' <> 'public')
+        AND EXISTS(SELECT 1 FROM plugin_resource_versions current WHERE current.id=h.version_id
           AND current.published_at IS NOT NULL AND current.revoked_at IS NULL)))`,
         [itemId, versionId, actor.kind, actor.id]
       )
@@ -290,7 +315,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     if (!(await this.getVersion(owner, itemId, versionId))) return false;
     const row = (
       await pgExecutor(this.pool).query(
-        'SELECT id FROM store_versions WHERE item_id=$1 AND id=$2 AND published_at IS NOT NULL AND revoked_at IS NULL',
+        'SELECT id FROM plugin_resource_versions WHERE item_id=$1 AND id=$2 AND published_at IS NOT NULL AND revoked_at IS NULL',
         [itemId, versionId]
       )
     ).rows[0];
@@ -301,7 +326,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     await this.requireOwner(owner, itemId);
     const mappings = (
       await pgExecutor(this.pool).query(
-        'SELECT definition_json FROM store_source_revisions WHERE item_id=$1',
+        'SELECT definition_json FROM plugin_resource_source_revisions WHERE item_id=$1',
         [itemId]
       )
     ).rows;
@@ -311,7 +336,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
       return true;
     const rows = (
       await pgExecutor(this.pool).query(
-        'SELECT decision_json FROM store_publication_admissions WHERE item_id=$1',
+        'SELECT decision_json FROM plugin_resource_publication_admissions WHERE item_id=$1',
         [itemId]
       )
     ).rows;
@@ -339,7 +364,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
     await this.requireOwner(owner, itemId);
     const row = (
       await pgExecutor(this.pool).query(
-        'SELECT decision_json FROM store_publication_admissions WHERE item_id=$1 AND head_revision=$2',
+        'SELECT decision_json FROM plugin_resource_publication_admissions WHERE item_id=$1 AND head_revision=$2',
         [itemId, revision]
       )
     ).rows[0];
@@ -383,7 +408,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
         ...(presentation
           ? [
               {
-                sql: 'UPDATE store_items SET name=$1,summary=$2,publisher_name=$3,visibility=$4 WHERE id=$5',
+                sql: 'UPDATE plugin_resource_items SET name=$1,summary=$2,publisher_name=$3,visibility=$4 WHERE id=$5',
                 params: [
                   presentation.name,
                   presentation.summary,
@@ -407,25 +432,25 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
           ? decision.evidence.binding.graph
               .filter((n) => n.itemId !== itemId)
               .map((n) => ({
-                sql: `SELECT v.id FROM store_versions v JOIN store_item_heads h ON h.item_id=v.item_id JOIN store_versions current ON current.id=h.version_id WHERE v.item_id=$1 AND v.id=$2 AND v.published_at IS NOT NULL AND v.revoked_at IS NULL AND current.revoked_at IS NULL AND current.published_at IS NOT NULL`,
+                sql: `SELECT v.id FROM plugin_resource_versions v JOIN plugin_resource_item_heads h ON h.item_id=v.item_id JOIN plugin_resource_versions current ON current.id=h.version_id WHERE v.item_id=$1 AND v.id=$2 AND v.published_at IS NOT NULL AND v.revoked_at IS NULL AND current.revoked_at IS NULL AND current.published_at IS NOT NULL`,
                 params: [n.itemId, n.versionId],
                 expectRows: 1
               }))
           : []),
         {
-          sql: `UPDATE store_item_heads SET version_id=$1,revision=revision+1 WHERE item_id=$2 AND revision=$3 RETURNING item_id`,
+          sql: `UPDATE plugin_resource_item_heads SET version_id=$1,revision=revision+1 WHERE item_id=$2 AND revision=$3 RETURNING item_id`,
           params: [versionId, itemId, expectedRevision],
           expectRows: 1
         },
         {
-          sql: 'UPDATE store_versions SET published_at=COALESCE(published_at,$1) WHERE item_id=$2 AND id=$3 AND revoked_at IS NULL RETURNING id',
+          sql: 'UPDATE plugin_resource_versions SET published_at=COALESCE(published_at,$1) WHERE item_id=$2 AND id=$3 AND revoked_at IS NULL RETURNING id',
           params: [new Date().toISOString(), itemId, versionId],
           expectRows: 1
         },
         ...(decision
           ? [
               {
-                sql: 'INSERT INTO store_publication_admissions(id,item_id,version_id,head_revision,decision_json) VALUES($1,$2,$3,$4,$5)',
+                sql: 'INSERT INTO plugin_resource_publication_admissions(id,item_id,version_id,head_revision,decision_json) VALUES($1,$2,$3,$4,$5)',
                 params: [
                   decision.id,
                   itemId,
@@ -458,7 +483,7 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
       requireRevision(item, expectedRevision);
       await writeAppStoreStatements(this.pool, [
         {
-          sql: 'UPDATE store_item_heads SET version_id=NULL,revision=revision+1 WHERE item_id=$1 AND revision=$2 RETURNING item_id',
+          sql: 'UPDATE plugin_resource_item_heads SET version_id=NULL,revision=revision+1 WHERE item_id=$1 AND revision=$2 RETURNING item_id',
           params: [itemId, expectedRevision],
           expectRows: 1
         }
@@ -483,12 +508,12 @@ export class PgAppStoreCatalog implements AppStoreCatalog {
       const nextVersion = item.head.versionId === versionId ? null : item.head.versionId;
       await writeAppStoreStatements(this.pool, [
         {
-          sql: 'UPDATE store_item_heads SET version_id=$1,revision=revision+1 WHERE item_id=$2 AND revision=$3 RETURNING item_id',
+          sql: 'UPDATE plugin_resource_item_heads SET version_id=$1,revision=revision+1 WHERE item_id=$2 AND revision=$3 RETURNING item_id',
           params: [nextVersion, itemId, expectedRevision],
           expectRows: 1
         },
         {
-          sql: 'UPDATE store_versions SET revoked_at=COALESCE(revoked_at,$1) WHERE item_id=$2 AND id=$3 RETURNING id',
+          sql: 'UPDATE plugin_resource_versions SET revoked_at=COALESCE(revoked_at,$1) WHERE item_id=$2 AND id=$3 RETURNING id',
           params: [new Date().toISOString(), itemId, versionId],
           expectRows: 1
         }

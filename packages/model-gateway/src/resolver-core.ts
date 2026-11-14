@@ -12,7 +12,11 @@
  * and dispatch half stays in `resolver.ts`; that module re-exports this core
  * so every existing import path keeps working unchanged.
  */
-import { isLanguageProtocol } from '@keeco/model-adapters/providers/catalog';
+import {
+  isLanguageProtocol,
+  supportsEmbeddingTranslation,
+  supportsVideoTranslation
+} from '@keeco/model-adapters/providers/catalog';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type { ModelRecord, ProviderRecord, RouteRecord } from './catalog/types.js';
 import { CatalogError } from './catalog/types.js';
@@ -134,7 +138,8 @@ export async function resolveAuthorizedModel(
   policy: ModelAccessPolicy,
   principal: ModelPrincipal,
   identifier: string,
-  protocol?: string
+  protocol?: string,
+  allowLanguageTranslation = false
 ): Promise<AuthorizedModelBinding> {
   // The existing frontend submits the catalog UUID from /models/available,
   // while older callers submit model_id or a legacy alias. An exact catalog
@@ -154,7 +159,8 @@ export async function resolveAuthorizedModel(
     store,
     model,
     protocol,
-    await resourcePrincipalOf(policy, principal, model)
+    await resourcePrincipalOf(policy, principal, model),
+    allowLanguageTranslation
   );
 }
 
@@ -163,7 +169,9 @@ export async function resolveAuthorizedModelById(
   store: ModelCatalogStore,
   policy: ModelAccessPolicy,
   principal: ModelPrincipal,
-  catalogId: string
+  catalogId: string,
+  protocol?: string,
+  allowLanguageTranslation = false
 ): Promise<AuthorizedModelBinding> {
   const model = (await modelCandidates(store, policy, principal, catalogId, true))[0];
   if (!model || model.status !== 'enabled' || !(await policy.canUse(principal, model))) {
@@ -172,8 +180,9 @@ export async function resolveAuthorizedModelById(
   return resolveModelRoute(
     store,
     model,
-    undefined,
-    await resourcePrincipalOf(policy, principal, model)
+    protocol,
+    await resourcePrincipalOf(policy, principal, model),
+    allowLanguageTranslation
   );
 }
 
@@ -199,7 +208,8 @@ export async function resolveModelRoute(
   store: ModelCatalogStore,
   model: ModelRecord,
   protocol?: string,
-  resourcePrincipal?: ModelPrincipal
+  resourcePrincipal?: ModelPrincipal,
+  allowLanguageTranslation = false
 ): Promise<AuthorizedModelBinding> {
   const routes = (await store.listRoutes(model.tenantId, model.id)).filter(
     (route) => route.status === 'enabled'
@@ -212,7 +222,14 @@ export async function resolveModelRoute(
     if (!provider.credentialRef) continue;
     if (
       protocol
-        ? !compatibleNativeProtocol(protocol, route.protocol)
+        ? !(
+            compatibleNativeProtocol(protocol, route.protocol) ||
+            supportsEmbeddingTranslation(protocol, route.protocol) ||
+            supportsVideoTranslation(protocol, route.protocol) ||
+            (allowLanguageTranslation &&
+              isLanguageProtocol(protocol) &&
+              isLanguageProtocol(route.protocol))
+          )
         : !isLanguageProtocol(route.protocol)
     )
       continue;

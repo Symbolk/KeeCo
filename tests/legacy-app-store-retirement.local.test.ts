@@ -50,6 +50,8 @@ it('removes old store reads and writes for the authenticated local owner while r
       cookie: `isolated_retired_store=${boot.token}`
     };
     for (const url of [
+      '/api/v1/app-store/items',
+      '/api/v1/app-store/installations',
       '/api/v1/plugin-market/catalog',
       '/api/v1/plugin-market/offers',
       '/api/v1/plugin-market/installations',
@@ -68,7 +70,7 @@ it('removes old store reads and writes for the authenticated local owner while r
         expect(response.statusCode, `${method} ${url}: ${response.body}`).toBe(404);
       }
     }
-    const store = await host.app.inject({ url: '/api/v1/app-store/items', headers });
+    const store = await host.app.inject({ url: '/api/v1/plugin-resources/items', headers });
     expect(store.statusCode, store.body).toBe(200);
     expect(store.json().length).toBeGreaterThan(0);
     const runtime = await host.app.inject({ url: '/api/v1/session-plugins', headers });

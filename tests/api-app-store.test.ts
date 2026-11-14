@@ -25,7 +25,7 @@ let dir: string,
 const owner = { kind: 'account' as const, id: newEntityId() },
   other = { kind: 'account' as const, id: newEntityId() };
 let principal: AppStoreRequestPrincipal | null, enterpriseAllowed: boolean;
-const path = '/api/v1/app-store';
+const path = '/api/v1/plugin-resources';
 const itemInput = {
   kind: 'skill',
   name: 'Calendar',
@@ -375,7 +375,7 @@ it.each([
     const version = (await post(`/management/items/${item.id}/versions`, versionInput)).json();
     await db.transaction([
       {
-        sql: `CREATE TRIGGER test_publication_failure BEFORE UPDATE ON store_item_heads BEGIN ${sql}; END`
+        sql: `CREATE TRIGGER test_publication_failure BEFORE UPDATE ON plugin_resource_item_heads BEGIN ${sql}; END`
       }
     ]);
     const response = await post(`/management/items/${item.id}/publish`, {

@@ -672,11 +672,11 @@ export default function AgendaPage({
                                 ...(real
                                   ? [{ key: 'hide', label: '不在列表中显示', disabled: busy }]
                                   : []),
-                                { key: 'store', label: '应用商店' }
+                                { key: 'store', label: '插件目录' }
                               ],
                               onClick: ({ key }) => {
                                 if (key === 'store') {
-                                  void navigate('/market?category=builtin-app&search=日程');
+                                  void navigate('/market/plugins?plugin=%40keeco%2Fbundle-agenda');
                                   return;
                                 }
                                 if (!real) return;

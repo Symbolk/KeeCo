@@ -14,6 +14,7 @@ import { requireDefaultSessionsHash } from './platform-hash.js';
 import { isEntityId } from '@keeco/ids';
 import {
   sessionGoalExecutionSchema,
+  storedSessionGoalExecutionSchema,
   sessionGoalCalendarWatchSchema,
   sessionGoalCalendarChoiceSchema,
   sameLocalOwnerExecutionAuthority,
@@ -910,37 +911,44 @@ export class SessionGoalContinuation {
 
     const wake = priorWakes + 1;
     const text = goalWakeText(goal, wake);
-    const submitted = await this.sessions.submit(
-      { tenantId: scope.tenantId, workspaceId: session.workspaceId },
-      {
-        ...GOAL_ACTOR,
-        authorityCeiling: {
-          tenantId: scope.tenantId,
-          historyFromInputSeq: grant.historyFromInputSeq,
-          onBehalfOf: { userId: grant.principalId, source: 'automation' },
-          ...(grant.localOwnerAuthentication
-            ? { localOwnerAuthentication: structuredClone(grant.localOwnerAuthentication) }
-            : {}),
-          goalContinuation: {
-            goalId: goal.id,
-            revision: goal.revision,
-            wake,
-            policyRevision: session.policyRevision,
-            controlRevision: session.controlRevision
+    const retained = storedSessionGoalExecutionSchema.optional().safeParse(grant.execution);
+    const submitted = retained.success
+      ? await this.sessions.submit(
+          { tenantId: scope.tenantId, workspaceId: session.workspaceId },
+          {
+            ...GOAL_ACTOR,
+            authorityCeiling: {
+              tenantId: scope.tenantId,
+              historyFromInputSeq: grant.historyFromInputSeq,
+              onBehalfOf: { userId: grant.principalId, source: 'automation' },
+              ...(grant.localOwnerAuthentication
+                ? { localOwnerAuthentication: structuredClone(grant.localOwnerAuthentication) }
+                : {}),
+              goalContinuation: {
+                goalId: goal.id,
+                revision: goal.revision,
+                wake,
+                policyRevision: session.policyRevision,
+                controlRevision: session.controlRevision
+              }
+            }
+          },
+          {
+            // Parse the persisted selection contract as well: a wake may not gain
+            // submission identity/control fields from a stale or malformed record.
+            ...retained.data,
+            submissionToken: wakeToken(goal.id, wake),
+            sessionId,
+            kind: 'advance',
+            ...(grant.executionOptions ? { executionOptions: grant.executionOptions } : {}),
+            content: { text, goalId: goal.id, wake }
           }
-        }
-      },
-      {
-        // Parse the persisted selection contract as well: a wake may not gain
-        // submission identity/control fields from a stale or malformed record.
-        ...(grant.execution ? sessionGoalExecutionSchema.parse(grant.execution) : {}),
-        submissionToken: wakeToken(goal.id, wake),
-        sessionId,
-        kind: 'advance',
-        ...(grant.executionOptions ? { executionOptions: grant.executionOptions } : {}),
-        content: { text, goalId: goal.id, wake }
-      }
-    );
+        )
+      : {
+          ok: false as const,
+          code: 'capability_unavailable',
+          message: 'plugin_selection_unavailable'
+        };
     if (!submitted.ok) {
       if (submitted.code === 'goal_state_changed') return { goalId: goal.id, outcome: 'conflict' };
       if (submitted.code === 'session_busy') {

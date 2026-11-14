@@ -43,7 +43,6 @@ import {
   type ApplicationDependencyResolver,
   type ApplicationDependencyResolution,
   applicationDomain,
-  isApplicationDispatch,
   isApplicationPermission
 } from './application-permission-port.js';
 export const applicationPermission = isApplicationPermission;
@@ -276,6 +275,10 @@ export class SqliteApplicationPermissionDeclarations {
   private maintenanceParentDigest(parent: ApplicationMaintenanceDependencyParent) {
     const { sourceScope: _scope, ...facts } = parent;
     return permissionDigest(facts);
+  }
+  async maintenanceProviderEnabled(request: SessionMaintenanceSourceRequest, capability: string) {
+    const scope = await this.maintenanceScope?.(structuredClone(request), capability);
+    return !!scope && scope.ownerId === request.principal.localOwnerAuthentication?.ownerId;
   }
   private async maintenanceDeclaration(
     request: SessionMaintenanceSourceRequest,
@@ -627,7 +630,7 @@ export class SqliteApplicationPermissionDeclarations {
       ? ((await this.runs.nativeSessionSubjectGuards?.(live)) ?? meetingLane)
       : null;
     if (
-      (!applicationPermission(capability) && !isApplicationDispatch(capability)) ||
+      !applicationPermission(capability) ||
       !live?.binding ||
       !isBindingIntact(live.binding) ||
       live.executionKind !== 'harness' ||
@@ -654,12 +657,9 @@ export class SqliteApplicationPermissionDeclarations {
       !pin ||
       pin.connector ||
       pin.workflow ||
-      (isApplicationDispatch(capability)
-        ? !pin.application ||
-          pin.plugin !== null ||
-          pin.capabilityVersion !== '1' ||
-          capability !== `app.${pin.application.capabilityId}`
-        : !!pin.application || pin.capabilityVersion !== '1.0.0')
+      pin.application ||
+      pin.applicationAgent ||
+      pin.capabilityVersion !== '1.0.0'
     )
       return null;
     const scope = await this.currentScope(live, capability);

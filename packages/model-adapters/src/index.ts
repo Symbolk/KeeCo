@@ -3,16 +3,27 @@
  * URL/auth conventions match the legacy gateway (inferenceapi/protocols.go).
  *
  * Language ModelClient adapters serve the in-process agent loop. Production
- * MaaS / Coding Agent traffic uses native passthrough from `catalog.ts` and
- * `prepareNativeInvocation`: do not flatten image/reasoning parts into the
- * driver transcript, and do not retry a failed native call on another protocol.
+ * MaaS traffic uses the host-owned native gateway and its versioned routing
+ * policy. `translation.ts` exposes explicit protocol capabilities; opaque
+ * reasoning/file state stays on native routes. Historical ModelClient bindings
+ * retain their sealed provider and route identity.
  *
  * Failures stay public-safe (R02): no raw bodies, credentials, or redirect
  * targets. Truncated/refused completions are errors (R06). Transcript replay
  * consumes P02 v2 `toolCalls[]` verbatim.
  */
 
-export { ProviderHttpError, isProviderHttpError } from './providers/errors.js';
+export {
+  ProviderHttpError,
+  ProviderOutputLimitError,
+  isProviderHttpError
+} from './providers/errors.js';
+export {
+  supportsEmbeddingTranslation,
+  resolveEmbeddingMedia,
+  multimodalEmbeddingItems,
+  MULTIMODAL_EMBEDDING_PROVIDERS
+} from './providers/multimodal-embeddings.js';
 export * from './providers/parameters.js';
 export type { ProviderErrorCode } from './providers/errors.js';
 export {
@@ -72,9 +83,16 @@ export {
 
 export * from './development.js';
 export * from './providers/native-transport.js';
+export * from './providers/translation.js';
+export * from './providers/unit-usage.js';
 export * from './providers/embeddings.js';
 export {
   countProviderInput,
   supportsProviderInputCount,
   ProviderInputCountError
 } from './providers/input-count.js';
+
+export * from './providers/video.js';
+export * from './omniroute/video/poll-retry.js';
+
+export { supportsVideoTranslation } from './providers/catalog.js';

@@ -8,6 +8,7 @@ import { configSchema } from '@keeco/config';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { SqliteSessionResourceStore } from '@keeco/session';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 
 it('uploads through TLS into the session owner and refuses cross-session, altered chunks and revoked grants', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-peer-upload-'));
@@ -124,44 +125,20 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
       chunks.push(chunk);
     }
     expect(Buffer.concat(chunks).equals(bytes)).toBe(true);
-    const items = await desktop.runtime.app.inject({
-      url: '/api/v1/app-store/items?category=builtin-app',
-      headers: desktop.headers
-    });
-    expect(items.statusCode, items.body).toBe(200);
-    const sessionsItem = items
-      .json()
-      .find((item: { item: { name: string } }) => item.item.name === '会话与消息');
-    expect(sessionsItem).toBeTruthy();
-    const permissions = `/api/v1/applications/${sessionsItem.item.id}/permissions`;
-    const mode = async (capability: string, mode: 'allow' | 'deny') => {
-      const state = await desktop.runtime.app.inject({
-        url: permissions,
-        headers: desktop.headers
-      });
-      expect(state.statusCode, state.body).toBe(200);
-      const setting = state
-        .json()
-        .capabilities.find((item: { id: string }) => item.id === capability);
-      const result = await desktop.post(`${permissions}/mode`, {
-        capability,
-        mode,
-        revision: setting.settingsRevision,
-        definitionDigest: setting.definitionDigest
-      });
-      expect(result.statusCode, result.body).toBe(200);
-    };
-    await mode('sessions.read', 'deny');
+    const sessionsBinding = await hostPluginBinding(desktop.runtime, 'sessions');
+    const setSessionsEnabled = (enabled: boolean) =>
+      setHostPluginEnabled(desktop.runtime, sessionsBinding.installationId, enabled);
+    await setSessionsEnabled(false);
     for (const operation of ['read', 'detail']) {
       const denied = await raw(`/api/v1/sessions/${sessionId}/attachments/${operation}`, {
         attachmentId: attachment.id,
         ...(operation === 'read' ? { offset: 0 } : {})
       });
-      expect.soft(denied.json().status, `revoked application ${operation}`).toBe(403);
+      expect.soft(denied.json().status, `disabled sessions plugin ${operation}`).toBe(503);
     }
-    await mode('sessions.read', 'allow');
+    await setSessionsEnabled(true);
     expect((await send('detail', { attachmentId: attachment.id })).id).toBe(attachment.id);
-    for (const change of ['application', 'binding', 'membership'] as const) {
+    for (const change of ['plugin', 'binding', 'membership'] as const) {
       // Delay the actual metadata read; keep real TLS, storage and authorization in place.
       let readEntered = false;
       let releaseRead!: () => void;
@@ -185,7 +162,7 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
       });
       try {
         await expect.poll(() => readEntered).toBe(true);
-        if (change === 'application') await mode('sessions.read', 'deny');
+        if (change === 'plugin') await setSessionsEnabled(false);
         if (change === 'binding')
           await db.query(
             "UPDATE session_peer_attachments SET binding=json_set(binding,'$.sessionId',?) WHERE artifact_id=?",
@@ -198,10 +175,10 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
           );
         releaseRead();
         const denied = await lateRead;
-        if (change === 'application')
+        if (change === 'plugin')
           expect(denied.json()).toMatchObject({
-            status: 403,
-            body: { error: { code: 'session_application_denied' } }
+            status: 503,
+            body: { error: { code: 'session_application_unavailable' } }
           });
         else expect.soft(denied.statusCode, `revoked ${change} read`).toBe(403);
         expect.soft(typeof denied.json().body?.data, `revoked ${change} bytes`).toBe('undefined');
@@ -220,16 +197,16 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
             [sessionId, owner.userId]
           );
       }
-      await mode('sessions.read', 'allow');
+      await setSessionsEnabled(true);
       expect((await send('detail', { attachmentId: attachment.id })).id).toBe(attachment.id);
     }
     const cancelable = await send('begin', manifest);
-    await mode('sessions.send', 'deny');
+    await setSessionsEnabled(false);
     const deniedUpload = await raw(`/api/v1/sessions/${sessionId}/attachments/begin`, manifest);
-    expect.soft(deniedUpload.json().status, 'revoked application upload').toBe(403);
+    expect.soft(deniedUpload.json().status, 'disabled sessions plugin upload').toBe(503);
     expect(await send('cancel', { uploadId: cancelable.uploadId })).toEqual({ canceled: true });
-    await mode('sessions.send', 'allow');
-    for (const change of ['application', 'archived', 'membership'] as const) {
+    await setSessionsEnabled(true);
+    for (const change of ['plugin', 'archived', 'membership'] as const) {
       const held = await send('begin', {
         name: 'must-not-publish.txt',
         mediaType: 'text/plain',
@@ -265,7 +242,7 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
       try {
         expect(await send('commit', { uploadId: held.uploadId })).toEqual({ state: 'pending' });
         await expect.poll(() => publishEntered).toBe(true);
-        if (change === 'application') await mode('sessions.send', 'deny');
+        if (change === 'plugin') await setSessionsEnabled(false);
         if (change === 'archived')
           await db.query("UPDATE sessions SET lifecycle='archived' WHERE id=?", [sessionId]);
         if (change === 'membership')
@@ -292,7 +269,7 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
             "UPDATE session_memberships SET status='active' WHERE session_id=? AND principal_id=?",
             [sessionId, owner.userId]
           );
-        await mode('sessions.send', 'allow');
+        await setSessionsEnabled(true);
         let terminal: { state: string } | undefined;
         await expect
           .poll(async () => {

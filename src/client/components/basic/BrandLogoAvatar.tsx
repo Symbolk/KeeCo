@@ -26,6 +26,7 @@ export function BrandLogoAvatar({
   return (
     <span
       className={className}
+      data-brand={logo?.key}
       style={style}
       title={title ?? logo?.name ?? displayLabel}
       aria-hidden="true"

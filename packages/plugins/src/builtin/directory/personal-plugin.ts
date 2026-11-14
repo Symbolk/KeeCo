@@ -10,7 +10,8 @@ declare module '@keeco/cordis' {
 
 export function createPersonalContactsPlugin(
   service: PersonalContacts,
-  evaluator: ResourceEvaluator
+  evaluator: ResourceEvaluator,
+  ownership: 'plugin' | 'host' = 'plugin'
 ): Plugin.Object {
   return {
     name: 'keeco-personal-contacts',
@@ -18,7 +19,7 @@ export function createPersonalContactsPlugin(
     inject: ['authorization'],
     apply(ctx) {
       ctx.effect(() => ctx.authorization.evaluator('directory', evaluator));
-      ctx.effect(() => () => service.dispose());
+      if (ownership === 'plugin') ctx.effect(() => () => service.dispose());
       ctx.provide('personalContacts', service);
     }
   };

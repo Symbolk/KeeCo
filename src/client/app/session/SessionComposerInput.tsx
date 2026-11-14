@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { AgentInputComposer, type AgentInputComposerProps } from '@keeco/components/advanced';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 
 function splitCommand(value: string, commands: AgentInputComposerProps['commands']) {
   for (const command of commands ?? []) {
@@ -26,7 +27,7 @@ export default function SessionComposerInput(
         extensionActions: props.remoteAttachments ? props.extensionActions : [],
         agents: [],
         models: [],
-        applicationControl: undefined,
+        pluginControl: undefined,
         runtimeModes: undefined,
         selectedParticipants: [],
         onFilesSelected: props.remoteAttachments ? props.onFilesSelected : undefined,
@@ -46,6 +47,14 @@ export default function SessionComposerInput(
     <AgentInputComposer
       {...props}
       {...remoteProps}
+      leadingChrome={
+        props.remote ? undefined : (
+          <>
+            {props.leadingChrome}
+            <PluginSurface slot="session.composer.dock" />
+          </>
+        )
+      }
       value={selected?.text ?? props.value}
       onValueChange={(text) =>
         props.onValueChange(

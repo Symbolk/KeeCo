@@ -237,3 +237,11 @@ export * from './catalog/revisions-sqlite.js';
 export { createProviderUsageLookup } from './usage-reconciliation.js';
 export * from './catalog/source-types.js';
 export * from './catalog/descriptor.js';
+export * from './protocol-routing.js';
+export * from './catalog/protocol-graph-pg.js';
+export * from './provider-transport.js';
+
+export { summarizeModelRequest } from './tracing.js';
+export * from './video/types.js';
+export * from './video/store.js';
+export * from './video/service.js';

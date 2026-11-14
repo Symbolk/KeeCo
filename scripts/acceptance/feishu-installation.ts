@@ -50,7 +50,6 @@ try {
         }
       },
       artifacts: { directory: join(root, 'attachments') },
-      dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
       logging: { level: 'silent' }
     }),
     {
@@ -116,19 +115,29 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   page.on('pageerror', (e) => report.pageErrors.push(e.message));
-  await page.goto(origin + '/market?category=external-app', { waitUntil: 'domcontentloaded' });
-  await page.getByText('飞书', { exact: true }).waitFor();
+  const resources = await page.request.get(origin + '/api/v1/standard-plugins/installations');
+  assert.equal(resources.status(), 200, await resources.text());
+  const feishu = (await resources.json()).find(
+    (row: { revision: { packageKey: string } }) =>
+      row.revision.packageKey === '@keeco/bundle-feishu'
+  );
+  const base = `/api/v1/plugins/installations/${feishu.installation.id}/feishu-calendar`;
+  const { item } = await host.runtime.context.pluginResources.nativeSource.initializeKey(
+    { kind: 'local-owner', id: owner.ownerId },
+    'feishu'
+  );
+  const itemId = item.id;
+  const detail = await (await page.request.get(origin + base + '/items/' + itemId)).json();
+  assert.equal(detail.installAvailable, true);
+  await page.goto(origin + '/settings/capabilities/plugins?plugin=%40keeco%2Fbundle-feishu', {
+    waitUntil: 'domcontentloaded'
+  });
   const welcome = page.getByRole('button', { name: '先看看工作台', exact: true });
   if (await welcome.isVisible()) await welcome.click();
-  await page.locator('a[data-store-item]').filter({ hasText: '飞书' }).focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('heading', { name: '飞书', exact: true }).waitFor();
-  const itemId = new URL(page.url()).searchParams.get('item');
-  const detail = await (
-    await page.request.get(origin + `/api/v1/app-store/items/${itemId}`)
-  ).json();
-  assert.equal(detail.installAvailable, true);
-  await page.getByRole('button', { name: '安装', exact: true }).click();
+  const openSources = () =>
+    page.getByRole('button', { name: '日历来源与授权', exact: true }).click();
+  await openSources();
+  await page.getByRole('button', { name: '连接日历来源', exact: true }).click();
   assert.equal(await page.getByRole('textbox', { name: '日历 ID', exact: true }).count(), 0);
   // Opening/cancelling the original authorization entry keeps the install draft.
   await page.getByRole('button', { name: '授权飞书', exact: true }).click();
@@ -265,31 +274,40 @@ try {
     }));
     assert.equal(overflow.document > width, false, JSON.stringify(overflow));
   }
-  await page.getByRole('button', { name: '检查安装', exact: true }).click();
-  await page.getByRole('button', { name: '确认安装', exact: true }).click();
-  await page.getByRole('button', { name: '卸载', exact: true }).waitFor();
-  const installations = await (
-    await page.request.get(origin + '/api/v1/app-store/installations')
-  ).json();
+  await page.getByRole('button', { name: '检查连接配置', exact: true }).click();
+  const [committed] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().includes(base + '/plans/') && response.url().endsWith('/commit')
+    ),
+    page.getByRole('dialog').getByRole('button', { name: '确认连接', exact: true }).click()
+  ]);
+  assert.equal(committed.status(), 200, await committed.text());
+  const installations = await (await page.request.get(origin + base + '/installations')).json();
   const installation = installations.find((entry: { itemId: string }) => entry.itemId === itemId);
   assert.ok(installation?.id);
   for (let retry = 0; retry < 20; retry++) {
-    await host.runtime.context.appStore.feishuHost!.tick();
-    const current = await host.runtime.context.appStore.installations.get(
+    await host.runtime.context.pluginResources.feishuHost!.tick();
+    const current = await host.runtime.context.pluginResources.installations.get(
       { kind: 'local-owner', id: owner.ownerId },
       installation.id
     );
     if (current?.realizationState === 'ready') break;
   }
-  const ready = await host.runtime.context.appStore.feishuHost!.resolve(
+  const ready = await host.runtime.context.pluginResources.feishuHost!.resolve(
     { kind: 'local-owner', id: owner.ownerId },
     installation.id
   );
   assert.equal(ready.plan.graph[0]!.settings.calendarIds, undefined);
   report.checks.push('public_ui_plan_commit_and_real_preparation_ready');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '卸载', exact: true }).waitFor();
-  await page.getByRole('tab', { name: '权限声明', exact: true }).click();
+  const sourceRow = page
+    .locator('details')
+    .filter({ has: page.locator('summary').filter({ hasText: installation.id.slice(-8) }) });
+  const openRow = async () => {
+    await openSources();
+    await sourceRow.locator('summary').first().click();
+  };
+  await openRow();
   const previousAuthorizations = outbound.length;
   const writeRequirement = page.waitForResponse((response) =>
     response.url().includes('/feishu-authorization?operation=update')
@@ -322,7 +340,7 @@ try {
   }
   await page.keyboard.press('Escape');
   await auth.waitFor({ state: 'hidden' });
-  await page.getByRole('tab', { name: '权限声明', exact: true, selected: true }).waitFor();
+  await sourceRow.getByRole('button', { name: '修改日程授权' }).waitFor();
   for (const popup of context.pages()) if (popup !== page) await popup.close();
   report.checks.push(
     'write_scope_reauthorization_uses_original_application_and_preserves_permission_tab_on_cancel'
@@ -339,10 +357,11 @@ try {
     );
   }
   await page.getByRole('button', { name: '安装设置', exact: true }).click();
-  await page.getByRole('tab', { name: '安装信息', exact: true, selected: true }).waitFor();
   assert.equal(
-    await page.getByRole('tab', { name: '安装信息', exact: true }).getAttribute('aria-selected'),
-    'true'
+    await sourceRow
+      .locator('div[tabindex="-1"]')
+      .evaluate((element) => document.activeElement === element),
+    true
   );
   report.checks.push(
     'platform_permissions_use_real_installed_identity_and_preserve_configuration_navigation'
@@ -385,14 +404,11 @@ try {
     assert.equal(response.status(), 200, await response.text());
     return response.json();
   };
-  const applicationReference = await command(
-    `/api/v1/app-store/items/${itemId}/credential-references`,
-    {
-      configurationKey: 'applicationCredential',
-      externalAuthorizationId: appConnection.connectionId
-    }
-  );
-  const updatedPlan = await command('/api/v1/app-store/plans', {
+  const applicationReference = await command(`${base}/items/${itemId}/credential-references`, {
+    configurationKey: 'applicationCredential',
+    externalAuthorizationId: appConnection.connectionId
+  });
+  const updatedPlan = await command(`${base}/plans`, {
     itemId,
     installationId: installation.id,
     versionId: detail.version.id,
@@ -408,12 +424,12 @@ try {
       }
     ]
   });
-  await command(`/api/v1/app-store/plans/${updatedPlan.id}/commit`, {
+  await command(`${base}/plans/${updatedPlan.id}/commit`, {
     idempotencyKey: 'isolated-platform-grant'
   });
   for (let retry = 0; retry < 20; retry++) {
-    await host.runtime.context.appStore.feishuHost!.tick();
-    const current = await host.runtime.context.appStore.installations.get(
+    await host.runtime.context.pluginResources.feishuHost!.tick();
+    const current = await host.runtime.context.pluginResources.installations.get(
       { kind: 'local-owner', id: owner.ownerId },
       installation.id
     );
@@ -437,7 +453,7 @@ try {
     }
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: '权限声明', exact: true }).click();
+  await openRow();
   await page.getByRole('button', { name: '检查平台权限', exact: true }).click();
   await page.getByText(app.clientId, { exact: true }).waitFor();
   for (const width of [1440, 390, 320]) {
@@ -452,7 +468,11 @@ try {
   await page.getByText('isolated:permission:long_name_for_wrapping:24', { exact: true }).waitFor();
   assert.equal(await page.locator('.app-store-permission-facts > div').count(), 1);
   report.checks.push('platform_scope_identity_search_and_wrapping_use_original_management_egress');
-  await page.getByRole('button', { name: '卸载', exact: true }).click();
+  await sourceRow.getByRole('button', { name: '停用', exact: true }).click();
+  await sourceRow.getByRole('button', { name: '启用', exact: true }).click();
+  await sourceRow.getByRole('button', { name: '停用', exact: true }).waitFor();
+  report.checks.push('disable_and_enable_calendar_source_preserve_provider_grant');
+  await sourceRow.getByRole('button', { name: '卸载', exact: true }).click();
   await page
     .getByText('此安装的本地缓存及加密密钥将被删除；飞书原始数据和外部授权保留。', { exact: true })
     .waitFor();
@@ -463,11 +483,11 @@ try {
     .screenshot({ path: join(evidence, 'uninstall-action.png') });
   await page.screenshot({ path: join(evidence, 'uninstall-320.png') });
   await page.getByRole('button', { name: '确认卸载', exact: true }).click();
-  await page.getByRole('button', { name: '安装', exact: true }).waitFor();
-  await host.runtime.context.appStore.feishuHost!.tick();
+  await sourceRow.waitFor({ state: 'hidden' });
+  await host.runtime.context.pluginResources.feishuHost!.tick();
   assert.equal(
     (
-      await host.runtime.context.appStore.installations.get(
+      await host.runtime.context.pluginResources.installations.get(
         { kind: 'local-owner', id: owner.ownerId },
         installation.id
       )

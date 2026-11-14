@@ -38,7 +38,7 @@ import {
   type PluginPlatformStore
 } from '@keeco/plugin-platform';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -230,7 +230,7 @@ interface Chain {
 }
 
 /**
- * One package (@keeco/test-widget with a declared legacy entry `widget`) +
+ * One Bundle (@keeco/test-widget with a declared entry `widget`) +
  * its installation row, real installed content, and the wired service.
  */
 async function buildChain(caseId: string): Promise<Chain> {
@@ -246,7 +246,12 @@ async function buildChain(caseId: string): Promise<Chain> {
     digest: 'sha256:' + 'b'.repeat(64),
     kind: 'tool',
     trust: 'trusted',
-    manifest: { entries: [{ id: 'widget', name: '@keeco/test-widget' }] },
+    manifest: {
+      name: '@keeco/test-widget',
+      version: '1.0.0',
+      main: 'index.js',
+      keeco: { runtime: { schemaVersion: 1, bundle: { patch: 'cordis.patch.yml' } } }
+    },
     dependencies: [],
     status: 'available',
     createdAt: new Date().toISOString()
@@ -302,9 +307,11 @@ async function buildChain(caseId: string): Promise<Chain> {
     archiveFromEntries([
       {
         path: 'package.json',
-        bytes: Buffer.from(
-          JSON.stringify({ name: '@keeco/test-widget', version: '1.0.0', main: 'index.js' })
-        )
+        bytes: Buffer.from(JSON.stringify(packageRecord.manifest))
+      },
+      {
+        path: 'cordis.patch.yml',
+        bytes: Buffer.from('- insert:\n    - id: widget\n      name: "@keeco/test-widget"\n')
       },
       {
         path: 'index.js',
@@ -392,7 +399,7 @@ describePg('R06.1 — enable compiles the profile and mounts the compiler output
       [chain.installationId]
     );
     expect(revision.rows).toHaveLength(1);
-    expect(revision.rows[0]!.compiler_version).toBe('keeco-harness-profile-1');
+    expect(revision.rows[0]!.compiler_version).toBe('keeco-harness-profile-2');
     expect(revision.rows[0]!.layer_identities.length).toBeGreaterThan(0);
     expect(revision.rows[0]!.validated_at).not.toBeNull();
     expect(revision.rows[0]!.effective_at).not.toBeNull();

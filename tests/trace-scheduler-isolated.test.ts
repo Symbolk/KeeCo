@@ -1,9 +1,8 @@
 import { deferred } from './helpers/resource-deferred.js';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { beforeAll, afterAll, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, InMemoryObjectStore } from '@keeco/storage';
+import { createPool, InMemoryObjectStore, migrate } from '@keeco/storage';
 import { archiveDueTraceTenants, archiveDueTraces, decodeTraceArchive } from '@keeco/traces';
 import { newEntityId } from '@keeco/ids';
 
@@ -12,14 +11,16 @@ let pool: ReturnType<typeof createPool>,
   other: ReturnType<typeof createPool>,
   schema: string;
 beforeAll(async () => {
-  const config = await loadConfig(resolve('.local/test-database.yaml'));
+  const config = await loadConfig(
+    process.env.KEECO_TEST_DATABASE_CONFIG ?? resolve('.local/test-database.yaml')
+  );
   if (!config.database) throw new Error('Dedicated test database required');
   schema = 'trace_resource_' + newEntityId().replaceAll('-', '');
   admin = createPool({ ...config.database, maxConnections: 1 }, () => {});
   await admin.query(`CREATE SCHEMA "${schema}"`);
   pool = createPool({ ...config.database, schema, maxConnections: 1 }, () => {});
   other = createPool({ ...config.database, schema, maxConnections: 1 }, () => {});
-  await pool.query(await readFile(resolve('migrations/0056_request_traces.sql'), 'utf8'));
+  await migrate(pool, resolve('migrations'), schema);
 });
 afterAll(async () => {
   await pool?.end();

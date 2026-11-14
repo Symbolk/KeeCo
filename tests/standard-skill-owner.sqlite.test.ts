@@ -2,6 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { skillAuthorityOf } from '@keeco/execution-plane';
+import { bindingOf, makeAuthority, submit } from './execution-binding/fixtures.js';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
@@ -23,12 +25,22 @@ it('persists standard Skill ownership and fences admission while sealed SQLite r
       subjectKind: 'user' as const
     };
     let skills = await createLocalSkillServices(db, artifacts);
+    let mayInvoke = true;
     const setup = async () =>
-      new StandardPluginService(await SqliteStandardPluginStore.open(db), {
-        artifacts,
-        authority: { authorize: async (current) => current.tenantId === actor.tenantId },
-        owners: { 'agent-skill': skills.owner }
-      });
+      new StandardPluginService(
+        await SqliteStandardPluginStore.open(db, async (tenantId) => ({
+          kind: 'enterprise',
+          id: tenantId
+        })),
+        {
+          artifacts,
+          authority: {
+            authorize: async (current, action) =>
+              current.tenantId === actor.tenantId && (action !== 'invoke' || mayInvoke)
+          },
+          owners: { 'agent-skill': skills.owner }
+        }
+      );
     let standard = await setup();
     const parsed = parseAgentPluginPackage({
       market: 'agent-plugins',
@@ -54,6 +66,8 @@ it('persists standard Skill ownership and fences admission while sealed SQLite r
     );
     const installation = await standard.install(actor, {
       packageId: revision.packageId,
+      scopeKind: 'user',
+      scopeId: actor.subjectId,
       idempotencyKey: 'skill-install'
     });
     const active = await standard.enable(actor, installation.id, installation.controlVersion);
@@ -83,6 +97,47 @@ it('persists standard Skill ownership and fences admission while sealed SQLite r
     standard = await setup();
     expect(await skills.owner.publicationOf(actor.tenantId, acquisition.key)).toBe(publication);
     expect(await skills.owner.publicationOf(newEntityId(), acquisition.key)).toBeNull();
+    const adapter = skillAuthorityOf(skills.service, undefined, standard);
+    const revisionId = acquisition.resourceId!;
+    const published = await adapter.getRevision(actor.tenantId, revisionId);
+    expect(published).toMatchObject({
+      standardPlugin: true,
+      sourceTrust: 'external',
+      publicationDigest: publication
+    });
+    const scope = { tenantId: actor.tenantId, workspaceId: newEntityId() };
+    const principal = {
+      ...scope,
+      subject: { kind: 'user' as const, id: actor.subjectId },
+      source: 'http-session' as const,
+      delegatedBy: null
+    };
+    const selection = [{ skillId: published.skillId, revisionId }];
+    const fixture = makeAuthority({ deps: () => ({ scope, skills: adapter }) });
+    const foreign = { ...principal, subject: { ...principal.subject, id: newEntityId() } };
+    fixture.state.accounts.set(principal.subject.id, 'active');
+    fixture.state.accounts.set(foreign.subject.id, 'active');
+    expect(await submit(fixture, { principal: foreign, scope, skills: selection })).toMatchObject({
+      ok: false,
+      reason: 'skill_selection_unauthorized'
+    });
+    const admitted = bindingOf(await submit(fixture, { principal, scope, skills: selection }));
+    expect(await fixture.authority.instructionsFor(admitted)).toMatchObject({
+      ok: true,
+      instructions: [
+        {
+          revisionId,
+          sourceTrust: 'external',
+          text: expect.stringContaining('Hello portable skill.')
+        }
+      ]
+    });
+    mayInvoke = false;
+    expect(await fixture.authority.instructionsFor(admitted)).toMatchObject({
+      ok: false,
+      reason: 'skill_selection_unauthorized'
+    });
+    mayInvoke = true;
     const binding = JSON.stringify({ skills: [{ revisionId: acquisition.resourceId }] });
     const runId = newEntityId();
     await db.query('INSERT INTO agent_runs VALUES(?,?,?,?)', [
@@ -93,6 +148,10 @@ it('persists standard Skill ownership and fences admission while sealed SQLite r
     ]);
     const releasing = await standard.disable(actor, active.id, active.controlVersion);
     expect(releasing.observedState).toBe('releasing');
+    expect(await fixture.authority.instructionsFor(admitted)).toMatchObject({
+      ok: false,
+      reason: 'skill_selection_unauthorized'
+    });
     await expect(
       db.query('INSERT INTO agent_runs VALUES(?,?,?,?)', [
         newEntityId(),

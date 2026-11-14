@@ -8,6 +8,12 @@ export function buildTrustedCapabilityEntries(
   permissions: CapabilityPermissions,
   resolveOwner: () => Promise<TrustedLocalOwnerView | null>
 ): Map<string, TrustedEntryHandler> {
+  const useInstallationSwitch = {
+    ok: false,
+    status: 410,
+    code: 'use_installation_switch',
+    message: '请通过顶层开关管理可用性。'
+  };
   const actor = async () => {
     const owner = await resolveOwner();
     if (!owner?.scope) throw new Error('local_owner_required');
@@ -34,6 +40,8 @@ export function buildTrustedCapabilityEntries(
             );
           if (operation === 'capability.settings.batch') {
             const input = mobileCapabilityPayloads['capability.settings.batch'].parse(raw);
+            if (input.items.some((item) => permissions.usesProviderAvailability(item.capability)))
+              return useInstallationSwitch;
             return await permissions.setEnabledBatch(
               source,
               input.items,
@@ -42,6 +50,7 @@ export function buildTrustedCapabilityEntries(
             );
           }
           const input = mobileCapabilityPayloads['capability.mode.set'].parse(raw);
+          if (permissions.usesProviderAvailability(input.capability)) return useInstallationSwitch;
           return await permissions.setMode(source, input, input.mode, input.executorKey);
         } catch (error) {
           const auth = error instanceof Error && error.message === 'local_owner_required';

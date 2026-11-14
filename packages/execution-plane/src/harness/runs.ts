@@ -737,11 +737,6 @@ export class AgentRunBridge {
           input.executionBinding?.tools.some((tool) => tool.capability === 'agent.capabilities')
             ? new NativeToolVisibility([
                 ...(input.sessionContext.executionOptions?.initialTools ?? []),
-                // Explicit App selections already identify the user's task tools.
-                // Expose only their sealed capabilities, not other installed Apps.
-                ...(input.executionBinding?.tools
-                  .filter((tool) => tool.application)
-                  .map((tool) => tool.capability) ?? []),
                 ...agentCtx.tools
                   .definitions(agent)
                   .filter((tool) => tool.initiallyVisible === true)
@@ -765,7 +760,7 @@ export class AgentRunBridge {
           const visible = visibility ? visibility.project(schemas) : schemas;
           return visible
             .filter((schema) => {
-              const definition = scopedTools?.get(schema.name);
+              const definition = scopedTools?.get(schema.name, agent);
               return taskModeAllowsTool(
                 input.sessionContext?.executionOptions?.taskMode,
                 definition
@@ -777,7 +772,7 @@ export class AgentRunBridge {
               );
             })
             .map((schema) => {
-              const pin = scopedTools?.get(schema.name)?.executionPin;
+              const pin = scopedTools?.get(schema.name, agent)?.executionPin;
               const selected = input.executionBinding?.goalOperation;
               if (selected?.arguments && pin?.capability === selected.capability)
                 return { ...schema, parameters: selectedToolArgumentsSchema(selected.arguments) };

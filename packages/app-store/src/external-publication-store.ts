@@ -59,7 +59,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
     return this.database.coordinate(`external-partition:${owner.kind}:${owner.id}`, async () => {
       const row = (
         await this.database.query(
-          'SELECT partition_id FROM store_external_partitions WHERE owner_kind=? AND owner_id=?',
+          'SELECT partition_id FROM plugin_resource_external_partitions WHERE owner_kind=? AND owner_id=?',
           [owner.kind, owner.id]
         )
       )[0];
@@ -67,7 +67,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
       const id = newEntityId();
       await this.database.write([
         {
-          sql: 'INSERT INTO store_external_partitions(owner_kind,owner_id,partition_id) VALUES(?,?,?)',
+          sql: 'INSERT INTO plugin_resource_external_partitions(owner_kind,owner_id,partition_id) VALUES(?,?,?)',
           params: [owner.kind, owner.id, id]
         }
       ]);
@@ -77,7 +77,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
   async lineage(owner: AppStoreOwner, id: string) {
     const row = (
       await this.database.query(
-        'SELECT * FROM store_external_lineages WHERE id=? AND owner_kind=? AND owner_id=?',
+        'SELECT * FROM plugin_resource_external_lineages WHERE id=? AND owner_kind=? AND owner_id=?',
         [id, owner.kind, owner.id]
       )
     )[0];
@@ -91,7 +91,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
   async byKey(owner: AppStoreOwner, key: string): Promise<ExternalPublicationJob | null> {
     const row = (
       await this.database.query(
-        'SELECT * FROM store_external_jobs WHERE owner_kind=? AND owner_id=? AND idempotency_key=?',
+        'SELECT * FROM plugin_resource_external_jobs WHERE owner_kind=? AND owner_id=? AND idempotency_key=?',
         [owner.kind, owner.id, key]
       )
     )[0];
@@ -99,7 +99,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
   }
   async get(id: string): Promise<ExternalPublicationJob | null> {
     const row = (
-      await this.database.query('SELECT * FROM store_external_jobs WHERE id=?', [id])
+      await this.database.query('SELECT * FROM plugin_resource_external_jobs WHERE id=?', [id])
     )[0];
     return row ? jobOf(row) : null;
   }
@@ -118,7 +118,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
     const { after, limit } = parsed.data;
     return (
       await this.database.query(
-        `SELECT * FROM store_external_jobs WHERE owner_kind=? AND owner_id=?${after ? ' AND id<?' : ''} ORDER BY id DESC LIMIT ?`,
+        `SELECT * FROM plugin_resource_external_jobs WHERE owner_kind=? AND owner_id=?${after ? ' AND id<?' : ''} ORDER BY id DESC LIMIT ?`,
         [owner.kind, owner.id, ...(after ? [after] : []), limit]
       )
     ).map(jobOf);
@@ -158,7 +158,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
           ...(newLineage
             ? [
                 {
-                  sql: 'INSERT INTO store_external_lineages(id,owner_kind,owner_id,original_scope_json) VALUES(?,?,?,?)',
+                  sql: 'INSERT INTO plugin_resource_external_lineages(id,owner_kind,owner_id,original_scope_json) VALUES(?,?,?,?)',
                   params: [
                     definition.sourceId,
                     definition.owner.kind,
@@ -169,7 +169,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
               ]
             : []),
           {
-            sql: 'INSERT INTO store_external_jobs(id,source_id,owner_kind,owner_id,idempotency_key,input_digest,definition_json,state_json,generation,status) VALUES(?,?,?,?,?,?,?,?,?,?)',
+            sql: 'INSERT INTO plugin_resource_external_jobs(id,source_id,owner_kind,owner_id,idempotency_key,input_digest,definition_json,state_json,generation,status) VALUES(?,?,?,?,?,?,?,?,?,?)',
             params: [
               definition.id,
               definition.sourceId,
@@ -184,7 +184,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
             ]
           },
           ...definition.files.map((file) => ({
-            sql: 'INSERT INTO store_external_files(job_id,path,digest,size_bytes,upload_key) VALUES(?,?,?,?,?)',
+            sql: 'INSERT INTO plugin_resource_external_files(job_id,path,digest,size_bytes,upload_key) VALUES(?,?,?,?,?)',
             params: [definition.id, file.path, file.digest, file.size, file.uploadKey]
           }))
         ]);
@@ -206,7 +206,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
       if (authorization !== undefined) s.authorizationId = newEntityId();
       await this.database.write([
         {
-          sql: 'UPDATE store_external_jobs SET state_json=?,generation=?,status=?,lease_until=?,attempt_id=?,revoked_at=? WHERE id=? AND generation=? RETURNING id',
+          sql: 'UPDATE plugin_resource_external_jobs SET state_json=?,generation=?,status=?,lease_until=?,attempt_id=?,revoked_at=? WHERE id=? AND generation=? RETURNING id',
           params: [
             JSON.stringify(s),
             s.generation,
@@ -222,7 +222,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
         ...(authorization !== undefined
           ? [
               {
-                sql: 'INSERT INTO store_external_authorizations(id,job_id,proof_json) VALUES(?,?,?)',
+                sql: 'INSERT INTO plugin_resource_external_authorizations(id,job_id,proof_json) VALUES(?,?,?)',
                 params: [s.authorizationId!, id, JSON.stringify(authorization)]
               }
             ]
@@ -253,7 +253,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
   async uploads(id: string, path: string): Promise<ExternalUploadGeneration[]> {
     return (
       await this.database.query(
-        'SELECT definition_json FROM store_external_uploads WHERE job_id=? AND path=? ORDER BY id DESC',
+        'SELECT definition_json FROM plugin_resource_external_uploads WHERE job_id=? AND path=? ORDER BY id DESC',
         [id, path]
       )
     ).map((r) => JSON.parse(String(r.definition_json)) as ExternalUploadGeneration);
@@ -262,7 +262,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
     await this.guard(job, () =>
       this.database.write([
         {
-          sql: 'INSERT INTO store_external_uploads(id,job_id,path,digest,definition_json) VALUES(?,?,?,?,?)',
+          sql: 'INSERT INTO plugin_resource_external_uploads(id,job_id,path,digest,definition_json) VALUES(?,?,?,?,?)',
           params: [upload.id, job.definition.id, upload.path, upload.digest, JSON.stringify(upload)]
         }
       ])
@@ -282,7 +282,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
       }
       await this.database.write([
         {
-          sql: 'INSERT INTO store_external_artifacts(job_id,path,artifact_id,upload_id) VALUES(?,?,?,?)',
+          sql: 'INSERT INTO plugin_resource_external_artifacts(job_id,path,artifact_id,upload_id) VALUES(?,?,?,?)',
           params: [job.definition.id, upload.path, artifactId, upload.id]
         }
       ]);
@@ -291,7 +291,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
   async files(id: string): Promise<ExternalStoredFile[]> {
     return (
       await this.database.query(
-        'SELECT a.path,a.artifact_id,u.definition_json FROM store_external_artifacts a JOIN store_external_uploads u ON u.id=a.upload_id WHERE a.job_id=? ORDER BY a.path',
+        'SELECT a.path,a.artifact_id,u.definition_json FROM plugin_resource_external_artifacts a JOIN plugin_resource_external_uploads u ON u.id=a.upload_id WHERE a.job_id=? ORDER BY a.path',
         [id]
       )
     ).map((r) => ({
@@ -303,7 +303,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
   async awaitingHighWater(): Promise<string | null> {
     const row = (
       await this.database.query(
-        "SELECT id FROM store_external_jobs WHERE status='awaiting-upload' AND revoked_at IS NULL ORDER BY id DESC LIMIT 1"
+        "SELECT id FROM plugin_resource_external_jobs WHERE status='awaiting-upload' AND revoked_at IS NULL ORDER BY id DESC LIMIT 1"
       )
     )[0];
     return row ? String(row.id) : null;
@@ -311,7 +311,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
   async awaiting(after: string, through: string): Promise<ExternalPublicationJob[]> {
     return (
       await this.database.query(
-        "SELECT * FROM store_external_jobs WHERE status='awaiting-upload' AND revoked_at IS NULL AND id>? AND id<=? ORDER BY id LIMIT 100",
+        "SELECT * FROM plugin_resource_external_jobs WHERE status='awaiting-upload' AND revoked_at IS NULL AND id>? AND id<=? ORDER BY id LIMIT 100",
         [after, through]
       )
     ).map(jobOf);
@@ -320,7 +320,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
     return this.database.coordinate('external-scan-queue', async () => {
       const row = (
         await this.database.query(
-          "SELECT * FROM store_external_jobs WHERE revoked_at IS NULL AND (status='queued' OR (status IN ('scanning','publishing') AND lease_until<=?)) ORDER BY id LIMIT 1",
+          "SELECT * FROM plugin_resource_external_jobs WHERE revoked_at IS NULL AND (status='queued' OR (status IN ('scanning','publishing') AND lease_until<=?)) ORDER BY id LIMIT 1",
           [now]
         )
       )[0];
@@ -352,11 +352,11 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
         };
         await this.database.write([
           {
-            sql: 'INSERT INTO store_external_attempts(id,job_id,generation,definition_json) VALUES(?,?,?,?)',
+            sql: 'INSERT INTO plugin_resource_external_attempts(id,job_id,generation,definition_json) VALUES(?,?,?,?)',
             params: [attempt.id, id, attempt.generation, JSON.stringify(attempt)]
           },
           {
-            sql: 'UPDATE store_external_jobs SET state_json=?,generation=?,status=?,lease_until=?,attempt_id=? WHERE id=?',
+            sql: 'UPDATE plugin_resource_external_jobs SET state_json=?,generation=?,status=?,lease_until=?,attempt_id=? WHERE id=?',
             params: [
               JSON.stringify(job.state),
               job.state.generation,
@@ -418,7 +418,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
     await this.guard(job, () =>
       this.database.write([
         {
-          sql: 'INSERT INTO store_external_scan_receipts(attempt_id,job_id,receipt_json) VALUES(?,?,?)',
+          sql: 'INSERT INTO plugin_resource_external_scan_receipts(attempt_id,job_id,receipt_json) VALUES(?,?,?)',
           params: [receipt.attemptId, job.definition.id, JSON.stringify(receipt)]
         }
       ])
@@ -428,7 +428,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
     if (!job.state.attemptId) return null;
     const row = (
       await this.database.query(
-        'SELECT receipt_json FROM store_external_scan_receipts WHERE attempt_id=? AND job_id=?',
+        'SELECT receipt_json FROM plugin_resource_external_scan_receipts WHERE attempt_id=? AND job_id=?',
         [job.state.attemptId, job.definition.id]
       )
     )[0];
@@ -438,7 +438,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
     return Boolean(
       (
         await this.database.query(
-          `SELECT 1 FROM store_external_uploads u JOIN store_external_jobs j ON j.id=u.job_id LEFT JOIN store_external_artifacts a ON a.upload_id=u.id WHERE (u.digest=? OR a.artifact_id=?) AND (a.upload_id IS NOT NULL OR j.status='awaiting-upload') LIMIT 1`,
+          `SELECT 1 FROM plugin_resource_external_uploads u JOIN plugin_resource_external_jobs j ON j.id=u.job_id LEFT JOIN plugin_resource_external_artifacts a ON a.upload_id=u.id WHERE (u.digest=? OR a.artifact_id=?) AND (a.upload_id IS NOT NULL OR j.status='awaiting-upload') LIMIT 1`,
           [fact.digest, fact.artifactId]
         )
       )[0]
@@ -449,7 +449,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
     if (!job?.state.authorizationId) return null;
     const row = (
       await this.database.query(
-        'SELECT proof_json FROM store_external_authorizations WHERE job_id=? AND id=?',
+        'SELECT proof_json FROM plugin_resource_external_authorizations WHERE job_id=? AND id=?',
         [id, job.state.authorizationId]
       )
     )[0];
@@ -458,7 +458,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
   async cleanupCandidates(after = ''): Promise<ExternalPublicationJob[]> {
     return (
       await this.database.query(
-        "SELECT DISTINCT j.* FROM store_external_jobs j JOIN store_external_uploads u ON u.job_id=j.id LEFT JOIN store_external_artifacts a ON a.upload_id=u.id WHERE a.upload_id IS NULL AND j.status<>'awaiting-upload' AND j.id>? ORDER BY j.id LIMIT 100",
+        "SELECT DISTINCT j.* FROM plugin_resource_external_jobs j JOIN plugin_resource_external_uploads u ON u.job_id=j.id LEFT JOIN plugin_resource_external_artifacts a ON a.upload_id=u.id WHERE a.upload_id IS NULL AND j.status<>'awaiting-upload' AND j.id>? ORDER BY j.id LIMIT 100",
         [after]
       )
     ).map(jobOf);
@@ -470,7 +470,7 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
   ): Promise<{ itemId: string; versionId: string | null } | null> {
     const row = (
       await this.database.query(
-        `SELECT s.item_id,${revision ? 'r.version_id' : 'h.version_id'} FROM store_source_items s JOIN store_item_heads h ON h.item_id=s.item_id ${revision ? 'LEFT JOIN store_source_revisions r ON r.item_id=s.item_id AND r.source_revision=?' : ''} WHERE s.owner_kind=? AND s.owner_id=? AND s.source_identity='external-upload-v1' AND s.source_key=?`,
+        `SELECT s.item_id,${revision ? 'r.version_id' : 'h.version_id'} FROM plugin_resource_source_items s JOIN plugin_resource_item_heads h ON h.item_id=s.item_id ${revision ? 'LEFT JOIN plugin_resource_source_revisions r ON r.item_id=s.item_id AND r.source_revision=?' : ''} WHERE s.owner_kind=? AND s.owner_id=? AND s.source_identity='external-upload-v1' AND s.source_key=?`,
         [...(revision ? [revision] : []), owner.kind, owner.id, key]
       )
     )[0];

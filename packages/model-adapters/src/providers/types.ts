@@ -1,3 +1,5 @@
+import { LANGUAGE_PROTOCOLS } from '@keeco/contracts/language-protocol';
+export { LANGUAGE_PROTOCOLS, type LanguageProtocol } from '@keeco/contracts/language-protocol';
 import type { ModelResponse } from '@keeco/agent-protocol';
 import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-protocol';
 import type { ModelParameterProfile, ModelParameterSelections } from './parameters.js';
@@ -8,20 +10,19 @@ export interface ProviderParameterOptions {
   selections: ModelParameterSelections;
 }
 
-/** Language protocols the agent ModelClient loop can speak. */
-export const LANGUAGE_PROTOCOLS = [
-  'openai.chat',
-  'openai.responses',
-  'anthropic.messages',
-  'gemini.generate_content'
-] as const;
-
 /** OpenAI-compatible chat completions; dispatched through the openai.chat adapter. */
 export const CHAT_COMPAT_PROTOCOLS = ['ark.chat'] as const;
 
 /** Known non-language surfaces: rejected as ModelClient, not deleted. */
 export const NON_LANGUAGE_PROTOCOLS = [
   'openai.embeddings',
+  'multimodal.embeddings',
+  'jina.embeddings',
+  'gemini.embeddings',
+  'llamacpp.embeddings',
+  'video.generations',
+  'omniroute.video-job',
+  'runway.video',
   'cohere.rerank',
   'openai.images.generations',
   'openai.images.edits',
@@ -38,7 +39,6 @@ export const KNOWN_PROTOCOLS = [
   ...NON_LANGUAGE_PROTOCOLS
 ] as const;
 
-export type LanguageProtocol = (typeof LANGUAGE_PROTOCOLS)[number];
 export type KnownProtocol = (typeof KNOWN_PROTOCOLS)[number];
 
 export type ProviderFinishReason = 'stop' | 'tool_calls' | 'length' | 'refused' | 'cancelled';
@@ -51,6 +51,8 @@ export interface ProviderTurn extends ModelResponse {
 }
 
 export interface ProviderModelOptions {
+  /** Trusted in-process gateway port. When supplied adapters only encode/decode protocols. */
+  dispatch?: ProviderProtocolDispatch;
   /** Provider-advertised capacity retained in the trusted model catalog. */
   modelOutputCapacity?: number;
   /** Explicit per-request output allowance; not a claim about provider capacity. */
@@ -81,6 +83,7 @@ export interface ResolvedModelBinding extends ProviderModelOptions {
 }
 
 export interface ResolvedProviderOptions {
+  dispatch?: ProviderProtocolDispatch;
   modelOutputCapacity?: number;
   /** Explicit per-request output allowance; not a claim about provider capacity. */
   requestedOutputTokens?: number;
@@ -102,6 +105,7 @@ export const DEFAULT_MAX_RESPONSE_BYTES = Infinity;
 
 export function resolveProviderOptions(options: ProviderModelOptions): ResolvedProviderOptions {
   return {
+    ...(options.dispatch ? { dispatch: options.dispatch } : {}),
     ...(options.requestedOutputTokens !== undefined
       ? { requestedOutputTokens: options.requestedOutputTokens }
       : {}),
@@ -119,5 +123,11 @@ export function resolveProviderOptions(options: ProviderModelOptions): ResolvedP
 }
 
 export type AdapterGenerateRequest = ModelGenerateRequest;
+
+export type ProviderProtocolDispatch = (
+  request: import('@keeco/agent-protocol').NativeModelRequest,
+  generation: ModelGenerateRequest,
+  wire: { headers: Record<string, string>; query: Record<string, string> }
+) => Promise<import('@keeco/agent-protocol').NativeModelResult>;
 
 export type ProtocolModelClient = ModelClient;

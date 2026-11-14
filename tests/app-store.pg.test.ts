@@ -265,24 +265,26 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
       await peer().renewPreparation(claim.id, claim.attempt, 1000, await testScope(peer(), owner))
     ).toBe(false);
     expect(await peer().get(owner, accepted.installation.id)).toEqual(disabled.installation);
-    expect((await fixture.pool.query('SELECT id FROM store_install_revisions')).rows).toEqual([]);
+    expect(
+      (await fixture.pool.query('SELECT id FROM plugin_resource_install_revisions')).rows
+    ).toEqual([]);
   });
   it('rolls back every accepted-intent write when command persistence fails', async () => {
     const { plan } = await candidate();
-    await refuse('store_install_commands');
+    await refuse('plugin_resource_install_commands');
     await expect(fixture.store.commit(owner, plan.id, 'install')).rejects.toThrow(
       'isolated app store write failure'
     );
     for (const table of [
-      'store_installations',
-      'store_install_operations',
-      'store_install_operation_events',
-      'store_install_commands'
+      'plugin_resource_installations',
+      'plugin_resource_install_operations',
+      'plugin_resource_install_operation_events',
+      'plugin_resource_install_commands'
     ])
       expect(
         (await fixture.peer.query(`SELECT count(*)::int AS count FROM ${table}`)).rows[0].count
       ).toBe(0);
-    await fixture.pool.query('DROP TRIGGER refuse_test_write ON store_install_commands');
+    await fixture.pool.query('DROP TRIGGER refuse_test_write ON plugin_resource_install_commands');
     expect((await peer().commit(owner, plan.id, 'install')).operation.phase).toBe('pending');
   });
   it('rolls back completion, receipt and history together, then retains immutable history', async () => {
@@ -293,9 +295,9 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
       await testScope(fixture.store, owner)
     ))!;
     const before = await fixture.peer.query(
-      'SELECT record_json FROM store_install_operation_events ORDER BY id'
+      'SELECT record_json FROM plugin_resource_install_operation_events ORDER BY id'
     );
-    await refuse('store_install_receipts');
+    await refuse('plugin_resource_install_receipts');
     await expect(
       peer().completePreparation(
         claim.id,
@@ -309,12 +311,14 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
     expect(
       (
         await fixture.peer.query(
-          'SELECT record_json FROM store_install_operation_events ORDER BY id'
+          'SELECT record_json FROM plugin_resource_install_operation_events ORDER BY id'
         )
       ).rows
     ).toEqual(before.rows);
-    expect((await fixture.peer.query('SELECT id FROM store_install_revisions')).rows).toEqual([]);
-    await fixture.pool.query('DROP TRIGGER refuse_test_write ON store_install_receipts');
+    expect(
+      (await fixture.peer.query('SELECT id FROM plugin_resource_install_revisions')).rows
+    ).toEqual([]);
+    await fixture.pool.query('DROP TRIGGER refuse_test_write ON plugin_resource_install_receipts');
     expect(
       await peer().completePreparation(
         claim.id,
@@ -324,19 +328,19 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
       )
     ).toBe(true);
     for (const table of [
-      'store_install_plans',
-      'store_install_revisions',
-      'store_install_commands',
-      'store_install_receipts',
-      'store_install_operation_events'
+      'plugin_resource_install_plans',
+      'plugin_resource_install_revisions',
+      'plugin_resource_install_commands',
+      'plugin_resource_install_receipts',
+      'plugin_resource_install_operation_events'
     ]) {
       await expect(fixture.pool.query(`DELETE FROM ${table}`)).rejects.toThrow(
         'app_store_history_immutable'
       );
       const field =
-        table === 'store_install_receipts'
+        table === 'plugin_resource_install_receipts'
           ? 'evidence_json'
-          : table === 'store_install_commands'
+          : table === 'plugin_resource_install_commands'
             ? 'result_json'
             : 'record_json';
       await expect(fixture.pool.query(`UPDATE ${table} SET ${field}='{}'`)).rejects.toThrow(
@@ -344,7 +348,9 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
       );
     }
     const history = (
-      await fixture.peer.query('SELECT record_json FROM store_install_operation_events ORDER BY id')
+      await fixture.peer.query(
+        'SELECT record_json FROM plugin_resource_install_operation_events ORDER BY id'
+      )
     ).rows.map((r) => JSON.parse(r.record_json).phase);
     expect(history).toEqual(['pending', 'preparing', 'succeeded']);
   });
@@ -359,7 +365,7 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
       "CREATE FUNCTION refuse_test_publish() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated publish failure'; END $$"
     );
     await fixture.pool.query(
-      'CREATE TRIGGER refuse_test_publish BEFORE UPDATE OF published_at ON store_versions FOR EACH ROW EXECUTE FUNCTION refuse_test_publish()'
+      'CREATE TRIGGER refuse_test_publish BEFORE UPDATE OF published_at ON plugin_resource_versions FOR EACH ROW EXECUTE FUNCTION refuse_test_publish()'
     );
     await expect(fixture.catalog.publish(publisher, item.id, next.id, 1)).rejects.toThrow(
       'isolated publish failure'
@@ -368,19 +374,21 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
       versionId: version.id,
       revision: 1
     });
-    await fixture.pool.query('DROP TRIGGER refuse_test_publish ON store_versions');
+    await fixture.pool.query('DROP TRIGGER refuse_test_publish ON plugin_resource_versions');
     await expect(
-      fixture.pool.query('UPDATE store_versions SET manifest_json=$1 WHERE id=$2', [
+      fixture.pool.query('UPDATE plugin_resource_versions SET manifest_json=$1 WHERE id=$2', [
         '{}',
         version.id
       ])
     ).rejects.toThrow('app_store_version_immutable');
     await fixture.catalog.revokeVersion(publisher, item.id, version.id, 1);
     await expect(
-      fixture.pool.query('UPDATE store_versions SET revoked_at=NULL WHERE id=$1', [version.id])
+      fixture.pool.query('UPDATE plugin_resource_versions SET revoked_at=NULL WHERE id=$1', [
+        version.id
+      ])
     ).rejects.toThrow('app_store_version_revoked');
     await expect(
-      fixture.pool.query('DELETE FROM store_versions WHERE id=$1', [next.id])
+      fixture.pool.query('DELETE FROM plugin_resource_versions WHERE id=$1', [next.id])
     ).rejects.toThrow('app_store_history_immutable');
   });
   it('joins one caller transaction for catalog and installations without exposing partial intent', async () => {
@@ -394,7 +402,7 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
     ).rejects.toThrow('abort caller transaction');
     expect(await peer().list(owner)).toEqual([]);
     expect(
-      (await fixture.peer.query('SELECT operation_id FROM store_install_commands')).rows
+      (await fixture.peer.query('SELECT operation_id FROM plugin_resource_install_commands')).rows
     ).toEqual([]);
     expect((await peer().commit(owner, plan.id, 'atomic')).operation.phase).toBe('pending');
   });

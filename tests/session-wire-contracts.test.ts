@@ -348,7 +348,7 @@ describe('Session snapshot and control contracts', () => {
   });
 });
 
-it('accepts canonical application selections without granting caller-supplied execution facts', () => {
+it('refuses retired application selections and caller-supplied execution facts', () => {
   const selection = {
     installationId: '01994e60-0000-7000-8000-000000000002',
     revisionId: '01994e60-0000-7000-8000-000000000003',
@@ -360,7 +360,7 @@ it('accepts canonical application selections without granting caller-supplied ex
     text: 'Use my app',
     applications: [selection]
   };
-  expect(sessionSubmissionRequestSchema.parse(input).applications).toEqual([selection]);
+  expect(sessionSubmissionRequestSchema.safeParse(input).success).toBe(false);
   expect(
     sessionSubmissionRequestSchema.safeParse({
       ...input,

@@ -122,9 +122,14 @@ describe('ordinary Cordis presets, capability replacement and rollback', () => {
         new RevisionProbe(ctx, `replacement:${config.value}`);
       }
     };
-    const next = createCompositionRevision('r2', original.entries, [
-      { id: 'source', name: '@example/provider-v2', config: { value: 'next' } }
-    ]);
+    const next = createCompositionRevision(
+      'r2',
+      original.entries.map((entry) =>
+        entry.id === 'source'
+          ? { id: 'source', name: '@example/provider-v2', config: { value: 'next' } }
+          : entry
+      )
+    );
     const newScope = scoped(root);
     const second = newScope.plugin(
       createCompositionPlugin(next, [
@@ -270,7 +275,7 @@ it('cleans up a real listening socket after a later plugin in the batch fails', 
       { name: '@test/socket', plugin: socket },
       { name: '@test/broken', plugin: broken }
     ])
-  ).rejects.toThrow('Plugin @test/broken is not active');
+  ).rejects.toThrow('candidate rejected');
   expect(closed).toBe(true);
   expect(server?.listening).toBe(false);
   await composition.dispose();
@@ -401,9 +406,12 @@ it('replaces the real Agent driver through preset composition and reuses its ori
     { id: 'runs', name: '@keeco/agent-runs' },
     { id: 'strategy', name: '@example/driver-v1' }
   ]);
-  const second = createCompositionRevision('agent-v2', first.entries, [
-    { id: 'strategy', name: '@example/driver-v2' }
-  ]);
+  const second = createCompositionRevision(
+    'agent-v2',
+    first.entries.map((entry) =>
+      entry.id === 'strategy' ? { id: 'strategy', name: '@example/driver-v2' } : entry
+    )
+  );
   for (const [index, revision] of [first, second, first].entries()) {
     const ctx = root.isolate('agentDriver').isolate('agentRuns');
     const fiber = ctx.plugin(createCompositionPlugin(revision, modules));

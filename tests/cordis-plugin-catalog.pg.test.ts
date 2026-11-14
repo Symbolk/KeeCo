@@ -45,7 +45,9 @@ import { registerSessionPluginRoutes } from '../apps/api/src/session-plugins.js'
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 
-const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const suite = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
@@ -53,7 +55,9 @@ afterEach(async () => {
 
 suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () => {
   async function setup(withSessionExport = false) {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!config.database) throw new Error('Test database required');
     const schema = `cordis_catalog_${randomBytes(8).toString('hex')}`;
     const connection = new URL(config.database.connectionString);

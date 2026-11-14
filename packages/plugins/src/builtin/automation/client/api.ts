@@ -40,6 +40,8 @@ export interface AutomationTask {
   schedule: AutomationSchedule;
   enabled: boolean;
   source: AutomationSource;
+  /** 2026-11 自动化设计: 完成后向任务所有者发送站内通知。 */
+  notifyOnCompletion?: boolean;
   nextDueAt?: string;
   lastRunAt?: string;
   createdAt: string;
@@ -59,6 +61,7 @@ export interface AutomationTaskRequest {
   schedule: AutomationSchedule;
   enabled?: boolean;
   source?: AutomationSource;
+  notifyOnCompletion?: boolean;
   /** Makes the write replay-safe: same key + same definition replays. */
   idempotencyKey?: string;
   expectedDefinitionDigest?: string;
@@ -78,6 +81,8 @@ export interface AutomationEnablementRequest {
 
 export interface AutomationRun {
   taskName?: string;
+  agentId?: string;
+  schedule?: AutomationSchedule;
   sessionId?: string;
   pendingInteraction?: boolean;
   id: string;
@@ -136,11 +141,11 @@ export const automationApi = {
     ),
 
   listRuns: (
-    params?: { taskId?: string; limit?: number },
+    params?: { taskId?: string; limit?: number; runId?: string },
     options?: Pick<RequestOptions, 'signal'>
   ) =>
     apiQuery<{ data: AutomationRun[] }>('/api/v1/automation-runs', {
       ...options,
-      query: { taskId: params?.taskId, limit: params?.limit }
+      query: { taskId: params?.taskId, limit: params?.limit, runId: params?.runId }
     }).then((response) => response.data)
 };

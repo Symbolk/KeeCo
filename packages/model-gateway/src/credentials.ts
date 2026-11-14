@@ -18,6 +18,21 @@ export interface SealedCredentialBox {
   sealedByActiveKey?(ciphertext: string, aad?: Uint8Array): boolean;
 }
 
+type Connection = Pick<ProviderRecord, 'id' | 'tenantId' | 'baseUrl'>;
+type StoredConnection = Connection & Pick<ProviderRecord, 'credentialRef'>;
+const boundPrefix = 'provider:v2:';
+
+function connectionAad(connection: Connection): Uint8Array {
+  return new TextEncoder().encode(
+    JSON.stringify([
+      'keeco.model-provider.v2',
+      connection.tenantId,
+      connection.id,
+      new URL(connection.baseUrl).origin
+    ])
+  );
+}
+
 /** View-layer credential state, mirroring the legacy provider contract. */
 export type CredentialStatus = 'ok' | 'unavailable' | 'missing';
 
@@ -37,28 +52,16 @@ export interface ProviderCredentialView {
   readonly apiKeyPreview: string | null;
 }
 
-/**
- * Credential boundary for provider api keys. The sealed ciphertext lives in
- * `model_providers.credential_ref` in the legacy AES-256-GCM format; plaintext
- * exists only inside this class, per adapter call, and only ever leaves it as
- * a masked preview. Failures surface key-slot ids (never material, never
- * plaintext) via `modelhub_credential_unavailable`.
- */
+/** Opens legacy envelopes and seals catalog writes against their tenant, connection and origin. */
 export class ProviderCredentialResolver {
-  // Structural: any SealedCredentialBox (SecretsBox on Node, a native
-  // keystore adapter on mobile) — same seal/open semantics, same failures.
   constructor(private readonly box: SealedCredentialBox) {}
 
-  /** Seal a plaintext key for storage. Legacy rows stay decryptable unchanged. */
-  seal(plaintext: string): string {
-    return this.box.encrypt(plaintext);
+  seal(plaintext: string, connection?: Connection): string {
+    if (!connection) return this.box.encrypt(plaintext);
+    return boundPrefix + this.box.encrypt(plaintext, connectionAad(connection));
   }
 
-  /**
-   * Decrypt for an adapter call. This is the ONLY path from ciphertext to
-   * plaintext; callers must not persist, log, or copy the return value.
-   */
-  resolve(provider: Pick<ProviderRecord, 'id' | 'credentialRef'>): string {
+  resolve(provider: StoredConnection): string {
     if (!provider.credentialRef) {
       throw new CatalogError(
         'modelhub_credential_unavailable',
@@ -67,10 +70,14 @@ export class ProviderCredentialResolver {
       );
     }
     try {
-      return this.box.decrypt(provider.credentialRef);
+      return provider.credentialRef.startsWith(boundPrefix)
+        ? this.box.decrypt(
+            provider.credentialRef.slice(boundPrefix.length),
+            connectionAad(provider)
+          )
+        : this.box.decrypt(provider.credentialRef);
     } catch (error) {
       if (error instanceof SecretsError) {
-        // Error text names the key slots that failed, never the material.
         throw new CatalogError(
           'modelhub_credential_unavailable',
           503,
@@ -81,26 +88,25 @@ export class ProviderCredentialResolver {
     }
   }
 
-  /** Rotation-window read: cipher sealed by a non-active key needs re-encryption. */
-  needsReencryption(credentialRef: string): boolean {
-    if (!credentialRef) return false;
-    // A box without key-ring reporting (the mobile keystore adapter: one
-    // always-active device key) honestly reports "not stale".
-    if (typeof this.box.sealedByActiveKey !== 'function') return false;
+  needsReencryption(provider: StoredConnection): boolean {
+    if (!provider.credentialRef || !this.box.sealedByActiveKey) return false;
     try {
-      return !this.box.sealedByActiveKey(credentialRef);
+      return provider.credentialRef.startsWith(boundPrefix)
+        ? !this.box.sealedByActiveKey(
+            provider.credentialRef.slice(boundPrefix.length),
+            connectionAad(provider)
+          )
+        : !this.box.sealedByActiveKey(provider.credentialRef);
     } catch {
       return true;
     }
   }
 
-  /** Controlled re-encryption of one provider's credential (never the old DB). */
-  reencrypt(credentialRef: string): string {
-    return this.box.encrypt(this.box.decrypt(credentialRef));
+  reencrypt(provider: StoredConnection): string {
+    return this.seal(this.resolve(provider), provider);
   }
 
-  /** Masked view for API responses. Decrypt failures degrade to 'unavailable'. */
-  describe(provider: Pick<ProviderRecord, 'id' | 'credentialRef'>): ProviderCredentialView {
+  describe(provider: StoredConnection): ProviderCredentialView {
     if (!provider.credentialRef) {
       return { hasCredential: false, credentialStatus: 'missing', apiKeyPreview: null };
     }
@@ -108,7 +114,7 @@ export class ProviderCredentialResolver {
       return {
         hasCredential: true,
         credentialStatus: 'ok',
-        apiKeyPreview: maskApiKey(this.box.decrypt(provider.credentialRef))
+        apiKeyPreview: maskApiKey(this.resolve(provider))
       };
     } catch {
       return { hasCredential: true, credentialStatus: 'unavailable', apiKeyPreview: null };

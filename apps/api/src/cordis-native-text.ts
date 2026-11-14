@@ -25,6 +25,7 @@ import {
 } from './first-party-text-package.js';
 
 import { nativeCapability, nativePluginKey, ownedNativePlugin } from './cordis-native-executor.js';
+import type { BundleSession } from './bundle-session.js';
 
 const hash = (value: unknown) =>
   `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;
@@ -183,16 +184,39 @@ export class CordisNativeCatalog
 {
   constructor(
     private readonly options: NativeTextOptions,
-    private readonly fallback: (PluginCatalog & PackageProviderSourceResolver & PluginBinder) | null
+    private readonly fallback:
+      (PluginCatalog & PackageProviderSourceResolver & PluginBinder) | null,
+    private readonly bundles?: BundleSession | null
   ) {}
   private async projections(audience: Pick<PluginAudience, 'tenantId' | 'userId'>) {
     const result: { view: AgentPluginView; source: PackageProviderSource }[] = [];
+    const sources: {
+      owned: NonNullable<Awaited<ReturnType<typeof ownedNativePlugin>>>;
+      legacy: boolean;
+    }[] = [];
     for (const installation of await this.options.lifecycle.store.listInstallations(
       audience.tenantId
     )) {
       const owned = await ownedNativePlugin(this.options, audience.tenantId, installation.id);
-      if (!owned) continue;
-      const legacy = !!(await ownedNativeText(this.options, audience.tenantId, installation.id));
+      if (owned)
+        sources.push({
+          owned,
+          legacy: !!(await ownedNativeText(this.options, audience.tenantId, installation.id))
+        });
+    }
+    if (this.bundles) {
+      const actor = {
+        tenantId: audience.tenantId,
+        subjectId: audience.userId,
+        subjectKind: 'user' as const
+      };
+      for (const row of await this.bundles.options.service.listInstallations(actor)) {
+        const owned = await this.bundles.owned(actor, row.installation.id);
+        if (owned) sources.push({ owned, legacy: false });
+      }
+    }
+    for (const { owned, legacy } of sources) {
+      const { installation } = owned;
       const capability = nativeCapability(this.options, installation.id);
       if (!capability) continue;
       const pluginKey = legacy ? 'text-tools' : nativePluginKey(installation.id);

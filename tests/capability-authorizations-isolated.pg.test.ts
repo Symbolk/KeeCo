@@ -26,10 +26,14 @@ import { KnowledgeService, PgKnowledgeRepository, FakeKnowledgeEngine } from '@k
 import { standardMcpPluginKey, type InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
 import { buildApp } from '../apps/api/src/app.js';
 
-const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const suite = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 suite('unified capability authorization, isolated database', () => {
   it('enforces one account switch at admission and execution, without duplicate approval or widening old state', async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!loaded.database) throw Error('Independent TEST database required');
     const daily = existsSync('config/local.yaml') ? await loadConfig('config/local.yaml') : null;
     const endpoint = (connection: string) => {
@@ -415,7 +419,9 @@ suite('unified capability authorization, isolated database', () => {
       });
       await allow('organization.people.search');
       await bindWebTools(pool, run, ['organization.people.search']);
-      await allowWebApplication(pool, api, owner.account_id, 'directory', ['directory.read']);
+      await allowWebApplication(pool, api.app, owner.cookie, owner.account_id, 'directory', [
+        'directory.read'
+      ]);
 
       expect(
         (await invoke('organization.people.search', { query: 'Directory', limit: 20, offset: 0 }))
@@ -429,6 +435,48 @@ suite('unified capability authorization, isolated database', () => {
           email: 'directory-member@example.test'
         }
       ]);
+      const installedBundles = await api.app.inject({
+        url: '/api/v1/standard-plugins/installations',
+        headers: { cookie: owner.cookie }
+      });
+      expect(installedBundles.statusCode, installedBundles.body).toBe(200);
+      const directoryBundle = installedBundles
+        .json()
+        .find(
+          (entry: { revision: { packageKey: string } }) =>
+            entry.revision.packageKey === '@keeco/bundle-directory'
+        );
+      expect(directoryBundle).toBeDefined();
+      const directoryPath = `/api/v1/standard-plugins/installations/${directoryBundle.installation.id}`;
+      const directorySettings = await api.app.inject({
+        url: `/api/v1/plugins/installations/${directoryBundle.installation.id}/permissions`,
+        headers: { cookie: owner.cookie }
+      });
+      expect(directorySettings.statusCode, directorySettings.body).toBe(200);
+      expect(directorySettings.json().capabilities).toEqual([
+        expect.objectContaining({ id: 'directory.read', mode: 'allow' })
+      ]);
+      const stoppedDirectory = await api.app.inject({
+        method: 'POST',
+        url: directoryPath + '/disable',
+        headers: { cookie: owner.cookie },
+        payload: { expectedControlVersion: directoryBundle.installation.controlVersion }
+      });
+      expect(stoppedDirectory.statusCode, stoppedDirectory.body).toBe(200);
+      await expect(
+        invoke('organization.people.search', { query: 'Directory', limit: 20, offset: 0 })
+      ).rejects.toThrow('capability_permission_denied');
+      const resumedDirectory = await api.app.inject({
+        method: 'POST',
+        url: directoryPath + '/enable',
+        headers: { cookie: owner.cookie },
+        payload: { expectedControlVersion: stoppedDirectory.json().controlVersion }
+      });
+      expect(resumedDirectory.statusCode, resumedDirectory.body).toBe(200);
+      expect(
+        (await invoke('organization.people.search', { query: 'Directory', limit: 20, offset: 0 }))
+          .items
+      ).toHaveLength(1);
       await pool.query(
         `UPDATE capability_enterprise_policies SET allow_persistent=false,revision=revision+1,updated_by=$2 WHERE tenant_id=$1 AND capability='organization.people.search'`,
         [tenantId, memberId]

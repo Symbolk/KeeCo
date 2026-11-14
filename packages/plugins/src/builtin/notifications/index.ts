@@ -9,7 +9,8 @@ declare module '@keeco/cordis' {
 }
 export function createNotificationsPlugin(
   service: NotificationService,
-  evaluator?: ResourceEvaluator
+  evaluator?: ResourceEvaluator,
+  ownership: 'plugin' | 'host' = 'plugin'
 ): Plugin.Object {
   return {
     name: 'keeco-notifications',
@@ -17,7 +18,7 @@ export function createNotificationsPlugin(
     inject: evaluator ? ['authorization'] : [],
     apply(ctx) {
       if (evaluator) ctx.effect(() => ctx.authorization.evaluator('notifications', evaluator));
-      ctx.effect(() => () => service.dispose());
+      if (ownership === 'plugin') ctx.effect(() => () => service.dispose());
       ctx.provide('notifications', service);
     }
   };

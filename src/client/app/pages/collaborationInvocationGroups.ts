@@ -105,7 +105,7 @@ const READ_VERBS = new Set([
 
 // Subjects that describe who called rather than which plugin was used.
 const CALLER_CHROME = new Set(['主持人', '模型原生搜索']);
-const PRODUCT_CHROME = new Set(['KeeCo Office', ...CALLER_CHROME]);
+const PRODUCT_CHROME = new Set(['KeeCo-Office', 'KeeCo Office', ...CALLER_CHROME]);
 const PROGRESS_COPY = /正在|已完成|已记录|调用中|等待调用/u;
 const GENERIC_OBJECT = /^(使用技能|调用插件|调用工具|读取文件|分析与整理|生成交付内容)$/u;
 const WIRE_ID = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/iu;
@@ -170,7 +170,7 @@ export function invocationPluginName(item: CollaborationRunInvocationItem): stri
   const subject = item.activity.subject?.trim();
   if (!subject || CALLER_CHROME.has(subject) || PROGRESS_COPY.test(subject)) return undefined;
   if (WIRE_ID.test(subject)) return undefined;
-  return subject;
+  return subject === 'KeeCo Office' ? 'KeeCo-Office' : subject;
 }
 
 export function invocationAction(

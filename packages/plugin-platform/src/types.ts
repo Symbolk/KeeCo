@@ -12,7 +12,13 @@ export type PluginPackageStatus = 'available' | 'withdrawn';
 export type PluginScopeKind = 'tenant' | 'workspace' | 'user';
 export type PluginDesiredState = 'enabled' | 'disabled' | 'uninstalled';
 export type PluginObservedState =
-  'installed_disabled' | 'activating' | 'active' | 'releasing' | 'failed' | 'tombstoned';
+  | 'installed_disabled'
+  | 'activating'
+  | 'active'
+  | 'partially_active'
+  | 'releasing'
+  | 'failed'
+  | 'tombstoned';
 
 /** Dependency declaration inside a package manifest (legacy DependencyRef). */
 export interface PluginDependency {
@@ -24,6 +30,7 @@ export interface PluginDependency {
 }
 
 export interface PluginPackageRecord {
+  readonly owner?: PluginOwner;
   readonly id: string;
   readonly tenantId: string;
   readonly sourceNamespace: string;
@@ -46,6 +53,7 @@ export interface PluginPackageRecord {
 }
 
 export interface PluginInstallationRecord {
+  readonly owner?: PluginOwner;
   readonly id: string;
   readonly tenantId: string;
   readonly packageId: string;
@@ -117,3 +125,4 @@ export function assertValidVersion(version: string): void {
     );
   }
 }
+import type { PluginOwner } from '@keeco/contracts';

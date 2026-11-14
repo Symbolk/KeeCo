@@ -308,6 +308,7 @@ async function modelRouteSemantics(
     if (!isLanguageProtocol(route.protocol)) continue;
     return {
       modelCatalogId: model.id,
+      routing: { version: 1, protocol: route.protocol },
       routeId: route.id,
       providerId: provider.id,
       routeProtocol: route.protocol,

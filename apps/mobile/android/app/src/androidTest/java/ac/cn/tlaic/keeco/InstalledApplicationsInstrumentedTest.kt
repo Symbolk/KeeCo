@@ -89,17 +89,17 @@ class InstalledApplicationsInstrumentedTest {
             readDomains()
             TrustedHostHolder.release(isolated).get(60, TimeUnit.SECONDS)
             val path = TrustedHostHolder.databaseFile(isolated).path
-            val missing = "item_id IN (SELECT item_id FROM store_source_items WHERE source_key IN ('todos','directory','agenda','notifications'))"
+            val missing = "item_id IN (SELECT item_id FROM plugin_resource_source_items WHERE source_key IN ('todos','directory','agenda','notifications'))"
             val version = BundledSQLiteDriver().open(path).use { db ->
-                val id = rows(db, "SELECT h.version_id FROM store_item_heads h JOIN store_source_items s ON s.item_id=h.item_id WHERE s.source_key='todos'").single()
-                assertEquals(4L, write(db, "DELETE FROM store_item_heads WHERE $missing"))
+                val id = rows(db, "SELECT h.version_id FROM plugin_resource_item_heads h JOIN plugin_resource_source_items s ON s.item_id=h.item_id WHERE s.source_key='todos'").single()
+                assertEquals(4L, write(db, "DELETE FROM plugin_resource_item_heads WHERE $missing"))
                 id
             }
             start(isolated)
             assertEquals(owner, call("owner.current", null)["ownerId"])
             readDomains()
             BundledSQLiteDriver().open(path).use { db ->
-                assertTrue(rows(db, "SELECT item_id FROM store_item_heads WHERE $missing").isEmpty())
+                assertTrue(rows(db, "SELECT item_id FROM plugin_resource_item_heads WHERE $missing").isEmpty())
                 val details = mapOf("description" to "", "status" to "pending", "priority" to "none",
                     "start" to null, "due" to mapOf("kind" to "instant", "value" to "2026-03-07T14:00:00.000Z"),
                     "timeZone" to "America/New_York", "reminders" to emptyList<Any>(),
@@ -121,7 +121,7 @@ class InstalledApplicationsInstrumentedTest {
                 assertEquals("2026-03-08T13:00:00.000Z", due["value"])
                 val before = rows(db, "SELECT id FROM personal_todos ORDER BY id")
                 assertEquals(2, before.size)
-                assertEquals(1L, write(db, "UPDATE store_versions SET revoked_at=? WHERE id=?",
+                assertEquals(1L, write(db, "UPDATE plugin_resource_versions SET revoked_at=? WHERE id=?",
                     "2026-11-08T00:00:00.000Z", version))
                 val denied = call("todo.create", todo + ("commandKey" to "revoked-write-android"))
                 assertEquals(false, denied["ok"])

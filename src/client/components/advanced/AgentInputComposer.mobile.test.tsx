@@ -90,6 +90,28 @@ it('keeps the same input and caret through options and retains a draft after blu
   expect(input.value).toBe('保留这份草稿');
 });
 
+it('shows the active model capabilities in the expanded touch composer', () => {
+  render(
+    view({
+      modelId: 'auto',
+      defaultModelId: 'catalog',
+      models: [
+        {
+          modelCatalogId: 'catalog',
+          modelId: 'chat',
+          upstreamModelId: 'glm-5.3-flash',
+          catalogProviderId: 'glm-cn',
+          modelTypes: ['text'],
+          nativeProtocols: ['anthropic.messages']
+        }
+      ]
+    })
+  );
+  act(() => screen.getByRole('textbox', { name: '消息输入' }).focus());
+  fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+  expect(screen.getByLabelText('模型能力').textContent).toContain('图片理解');
+});
+
 it('keeps task selection in the extension menu and preserves the mobile draft', () => {
   const changeMode = vi.fn();
   function Harness() {
@@ -172,7 +194,7 @@ it('uses task controls without a command catalog and exposes unavailable capabil
   const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
   open();
   expect(
-    (screen.getByRole('option', { name: /应用.*当前设备暂不支持/ }) as HTMLButtonElement).disabled
+    (screen.getByRole('option', { name: /插件.*当前设备暂不支持/ }) as HTMLButtonElement).disabled
   ).toBe(true);
   fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
   expect(mode).toHaveBeenCalledWith('execute');
@@ -181,11 +203,11 @@ it('uses task controls without a command catalog and exposes unavailable capabil
   expect(goal).toHaveBeenCalledOnce();
   rerender(
     <App>
-      <AgentInputComposer {...props} applicationControl={{ count: 0, onOpen: plugins }} />
+      <AgentInputComposer {...props} pluginControl={{ count: 0, onOpen: plugins }} />
     </App>
   );
   open();
-  fireEvent.click(screen.getByRole('option', { name: '应用' }));
+  fireEvent.click(screen.getByRole('option', { name: '插件' }));
   expect(plugins).toHaveBeenCalledOnce();
   expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
     '原草稿'

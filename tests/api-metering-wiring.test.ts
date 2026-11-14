@@ -1,3 +1,4 @@
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
@@ -22,7 +23,9 @@ afterEach(async () => {
 });
 
 const tenantId = newEntityId();
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 async function waitForRun(
@@ -46,10 +49,15 @@ async function waitForRun(
 
 describePg('metered model call path (PostgreSQL)', () => {
   async function setup(): Promise<{ server: FastifyInstance; adminCookie: string }> {
-    const { app, identity, accounts, config } = await accountWorld(cleanup, 'resource_api', {
-      runtime: { tenantId },
-      secrets: { masterKey: TEST_MASTER_KEY }
-    });
+    const { app, identity, accounts, config } = await accountWorld(
+      cleanup,
+      'resource_api',
+      {
+        runtime: { tenantId },
+        secrets: { masterKey: TEST_MASTER_KEY }
+      },
+      { modelProviderFetch: createModelProviderFetch({ allowPrivate: true }) }
+    );
     const built = { app };
     await identity.createUser({
       email: 'admin@example.com',

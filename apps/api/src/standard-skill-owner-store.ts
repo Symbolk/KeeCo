@@ -136,9 +136,25 @@ export class SqliteStandardSkillOwnerStore implements StandardSkillOwnerStore, O
         AND json_extract(installation.value,'$.desiredState')='enabled'
         AND json_extract(installation.value,'$.observedState')='active'))
       BEGIN SELECT RAISE(ABORT,'standard skill revision is not accepting new runs'); END`;
-    await db.migrate('standard-skill-owners', 1, [
-      {
-        sql: `
+    const fencePartiallyActive = `WHEN NEW.binding IS NOT NULL AND EXISTS (
+      SELECT 1 FROM json_each(NEW.binding,'$.skills') pin
+      JOIN standard_skill_owners owner ON owner.tenant_id=NEW.tenant_id AND owner.revision_id=json_extract(pin.value,'$.revisionId')
+      WHERE owner.state<>'active' OR NOT EXISTS (
+        SELECT 1 FROM standard_plugin_state s,json_each(s.state,'$.installations') installation
+        WHERE s.tenant_id=owner.tenant_id AND json_extract(installation.value,'$.id')=owner.installation_id
+        AND json_extract(installation.value,'$.desiredState')='enabled'
+        AND json_extract(installation.value,'$.observedState') IN ('active','partially_active')))
+      BEGIN SELECT RAISE(ABORT,'standard skill revision is not accepting new runs'); END`;
+    const recorded = (
+      await db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+        'standard-skill-owners'
+      ])
+    ).rows[0];
+    const version = Number(recorded?.['version'] ?? 0);
+    if (version <= 1)
+      await db.migrate('standard-skill-owners', 1, [
+        {
+          sql: `
       CREATE TABLE standard_skill_owners(
         tenant_id TEXT NOT NULL,acquisition_key TEXT NOT NULL,installation_id TEXT NOT NULL,
         fingerprint TEXT NOT NULL,skill_key TEXT NOT NULL,skill_id TEXT,revision_id TEXT,
@@ -147,6 +163,17 @@ export class SqliteStandardSkillOwnerStore implements StandardSkillOwnerStore, O
       CREATE UNIQUE INDEX standard_skill_owner_revision ON standard_skill_owners(tenant_id,revision_id) WHERE revision_id IS NOT NULL;
       CREATE TRIGGER standard_skill_run_insert BEFORE INSERT ON agent_runs ${fence};
       CREATE TRIGGER standard_skill_run_update BEFORE UPDATE OF binding ON agent_runs ${fence};
+    `,
+          script: true
+        }
+      ]);
+    await db.migrate('standard-skill-owners', 2, [
+      {
+        sql: `
+      DROP TRIGGER standard_skill_run_insert;
+      DROP TRIGGER standard_skill_run_update;
+      CREATE TRIGGER standard_skill_run_insert BEFORE INSERT ON agent_runs ${fencePartiallyActive};
+      CREATE TRIGGER standard_skill_run_update BEFORE UPDATE OF binding ON agent_runs ${fencePartiallyActive};
     `,
         script: true
       }

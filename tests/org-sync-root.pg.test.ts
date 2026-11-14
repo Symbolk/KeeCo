@@ -138,6 +138,21 @@ async function world(platform: boolean) {
     'x-keeco-credential-audience': 'management',
     'idempotency-key': 'apply-original'
   };
+  const installed = await w.app.inject({
+    method: 'POST',
+    url: '/api/v1/standard-plugins/builtins/feishu/install',
+    headers,
+    payload: {}
+  });
+  expect(installed.statusCode, installed.body).toBe(200);
+  expect(installed.json().scopeKind).toBe('tenant');
+  const enabled = await w.app.inject({
+    method: 'POST',
+    url: '/api/v1/standard-plugins/installations/' + installed.json().id + '/enable',
+    headers,
+    payload: { expectedControlVersion: installed.json().controlVersion }
+  });
+  expect(enabled.statusCode, enabled.body).toBe(200);
   let onRead: (() => Promise<void>) | undefined;
   const requests: string[] = [];
   vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
@@ -186,6 +201,7 @@ async function world(platform: boolean) {
     headers,
     tenantId,
     sealed,
+    installation: enabled.json(),
     requests,
     change,
     duringRead: (fn: () => Promise<void>) => {
@@ -286,3 +302,33 @@ it.each([false, true])(
   },
   60000
 );
+
+it('requires a new preview after the tenant disables and re-enables Feishu', async () => {
+  const w = await world(false);
+  const call = (url: string, payload: object) =>
+    w.app.inject({ method: 'POST', url, headers: w.headers, payload });
+  const operation = '/api/v1/org/sync/';
+  const path = '/api/v1/standard-plugins/installations/' + w.installation.id;
+  const preview = await call(operation + 'preview?provider=feishu', { strategy: 'merge' });
+  expect(preview.statusCode, preview.body).toBe(200);
+  const paused = await call(path + '/disable', {
+    expectedControlVersion: w.installation.controlVersion
+  });
+  expect(paused.statusCode, paused.body).toBe(200);
+  const blocked = await call(operation + 'preview?provider=feishu', { strategy: 'merge' });
+  expect(blocked.statusCode, blocked.body).toBe(503);
+  const resumed = await call(path + '/enable', {
+    expectedControlVersion: paused.json().controlVersion
+  });
+  expect(resumed.statusCode, resumed.body).toBe(200);
+  const stale = await call(operation + 'apply?provider=feishu', {
+    strategy: 'merge',
+    snapshotDigest: preview.json().snapshotDigest
+  });
+  expect(stale.statusCode, stale.body).toBe(409);
+  expect(
+    (await w.pool.query('SELECT 1 FROM org_sync_operations WHERE tenant_id=$1', [w.tenantId]))
+      .rowCount
+  ).toBe(0);
+  expect(w.requests).toHaveLength(5);
+}, 60000);

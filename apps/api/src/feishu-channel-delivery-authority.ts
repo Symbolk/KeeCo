@@ -119,7 +119,7 @@ function validateBinding(
 
 /** Stream the entire JSON response within a shared invocation budget, including
  * token responses. No provider body is copied into an error or audit message. */
-async function responseJson(
+export async function readFeishuChannelResponse(
   response: Response,
   signal: AbortSignal,
   budget: { remaining: number }
@@ -319,7 +319,7 @@ export function createFeishuChannelDeliveryAuthority(options: {
             }
             throw new Error('delivery_failed');
           }
-          const value = await responseJson(response, signal, budget);
+          const value = await readFeishuChannelResponse(response, signal, budget);
           if (tokenPhase) {
             if (
               value.code !== 0 ||

@@ -9,7 +9,6 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import {
   HarnessHost,
   compileNativeProfile,
-  legacyCompositionToLayer,
   loadBundleLayer,
   ModuleResolver,
   PackageStore,
@@ -78,7 +77,7 @@ describe('V04 — 合法原生 DSH Bundle 从真实 package 元数据解析', ()
     const layer = await loadBundleLayer('tests/fixtures/v04-bundle', {
       dsh: { bundle: { patch: './cordis.patch.yml' } }
     });
-    expect(layer.origin).toMatchObject({ kind: 'bundle', patchPath: './cordis.patch.yml' });
+    expect(layer.origin).toMatchObject({ kind: 'bundle', patchPath: 'cordis.patch.yml' });
     expect(layer.patches.length).toBe(1); // one insert patch from the fixture
     expect(layer.patches.length).toBeGreaterThan(0);
   });
@@ -132,25 +131,6 @@ describe('V07 — patch 无匹配条目', () => {
       }
     ]);
     expect(compiled.diagnostics.some((d) => d.code === 'patch-skipped')).toBe(true);
-  });
-});
-
-describe('V08 — 旧自有 composition patch 明确转换或拒绝', () => {
-  it('legacy patches convert to a native layer with strict target pre-validation', () => {
-    const layer = legacyCompositionToLayer(
-      [{ id: 'legacy-a', name: '@example/legacy' }],
-      [{ id: 'legacy-a', config: { x: 1 } }]
-    );
-    expect(layer.origin.kind).toBe('legacy');
-    expect(layer.patches.length).toBe(2);
-    expect(() => legacyCompositionToLayer([], [{ id: 'ghost' }])).toThrow(/unknown entry ghost/);
-  });
-});
-
-describe('V09 — 旧 tlaic release 导入标为 legacy', () => {
-  it('the migrated layer is labeled legacy, never presented as a current DSH bundle', () => {
-    const layer = legacyCompositionToLayer([{ id: 'x', name: 'pkg' }], []);
-    expect(layer.origin).toEqual({ kind: 'legacy', label: 'keeco-legacy-composition' });
   });
 });
 

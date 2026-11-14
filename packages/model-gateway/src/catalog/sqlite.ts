@@ -245,6 +245,27 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
         sql: 'CREATE TABLE IF NOT EXISTS gateway_security_policies (tenant_id TEXT PRIMARY KEY, policy TEXT NOT NULL)'
       }
     ]);
+    await this.database.migrate('model-protocol-graphs', 1, [
+      {
+        sql: `CREATE TABLE model_protocol_graphs (
+      model_id TEXT PRIMARY KEY REFERENCES model_catalog_entries(id),
+      graph TEXT NOT NULL CHECK(json_valid(graph))
+    )`
+      }
+    ]);
+  }
+
+  async getProtocolRouteGraph(tenantId: string, modelId: string) {
+    const row = (
+      await this.database.query(
+        `SELECT g.graph FROM model_catalog_entries m LEFT JOIN model_protocol_graphs g ON g.model_id=m.id
+       WHERE m.id=? AND m.tenant_id=? AND m.entity='model' AND m.deleted=0`,
+        [modelId, tenantId]
+      )
+    ).rows[0];
+    return row
+      ? { graph: row.graph === null ? null : (JSON.parse(String(row.graph)) as unknown) }
+      : null;
   }
 
   async getSecurityPolicy(tenantId: string) {
@@ -330,7 +351,7 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
       params.push(ownerUserId);
     }
     const result = await this.database.query(
-      `UPDATE model_catalog_entries SET deleted=1,updated_at=?
+      `UPDATE model_catalog_entries SET deleted=1,updated_at=?${entity === 'provider' ? ",record=json_set(record, '$.credentialRef', '')" : ''}
        WHERE tenant_id=? AND id=? AND entity=? AND deleted=0${owner}`,
       params
     );
@@ -460,6 +481,16 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
       const existing = await this.getProvider(tenantId, id);
       if (!existing) return null;
       if (ownerUserId !== undefined && existing.ownerUserId !== ownerUserId) return null;
+      if (
+        patch.expectedConnection &&
+        (patch.expectedConnection.baseUrl !== existing.baseUrl ||
+          patch.expectedConnection.credentialRef !== existing.credentialRef)
+      )
+        throw new CatalogError(
+          'modelhub_conflict',
+          409,
+          'Connection changed, reload before saving'
+        );
       const updated = { ...applyProviderPatch(existing, patch), updatedAt: new Date() };
       await this.writeEntry(
         'provider',

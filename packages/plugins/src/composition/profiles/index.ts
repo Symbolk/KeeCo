@@ -4,15 +4,7 @@
  * Cordis resolves declared service dependencies. Only trusted modules registered
  * by the application may resolve.
  */
-export interface CompositionEntry {
-  readonly id: string;
-  readonly name: string;
-  /** Passed unchanged to the official Loader. */
-  readonly config?: unknown;
-  readonly disabled?: boolean;
-  /** Official Loader service isolation: true for entry-local, string for a shared realm. */
-  readonly isolate?: Readonly<Record<string, true | string>>;
-}
+export type CompositionEntry = Readonly<import('@keeco/cordis-plugin-loader').EntryOptions>;
 
 export const platformProfile = [
   { id: 'keeco-monitor', name: '@keeco/monitor' },
@@ -21,6 +13,8 @@ export const platformProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 export const apiProfile = [
+  { id: 'keeco-sessions', name: '@keeco/plugins/builtin/sessions' },
+  { id: 'keeco-projects', name: '@keeco/plugins/builtin/projects' },
   { id: 'keeco-app-store', name: '@keeco/app-store' },
   { id: 'keeco-coding', name: '@keeco/plugins/builtin/coding' },
   { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
@@ -53,7 +47,7 @@ export const apiProfile = [
   { id: 'keeco-connector-gitee', name: '@keeco/plugins/builtin/connections/gitee' },
   { id: 'keeco-channel-registry', name: '@keeco/channels/registry' },
   { id: 'keeco-channels', name: '@keeco/channels' },
-  ...['feishu', 'wecom', 'wechat', 'dingtalk', 'telegram'].map((provider) => ({
+  ...['wecom', 'wechat', 'dingtalk', 'telegram'].map((provider) => ({
     id: `keeco-channel-${provider}`,
     name: `@keeco/channels/${provider}`
   })),
@@ -68,10 +62,6 @@ export const apiProfile = [
   { id: 'keeco-connections-tools', name: '@keeco/connections/tools' },
   { id: 'keeco-connections-auth-device-code', name: '@keeco/connections/auth-device-code' },
   { id: 'keeco-connections-auth-oauth-pkce', name: '@keeco/connections/auth-oauth-pkce' },
-  {
-    id: 'keeco-connections-auth-client-credentials',
-    name: '@keeco/connections/auth-client-credentials'
-  },
   { id: 'keeco-connections-auth-secret-input', name: '@keeco/connections/auth-secret-input' },
   { id: 'keeco-connections-auth-mcp', name: '@keeco/connections/auth-mcp' },
   {
@@ -80,9 +70,9 @@ export const apiProfile = [
   },
   { id: 'keeco-connectors-github', name: '@keeco/plugins/builtin/connectors/github/provider' },
   { id: 'keeco-connectors-gitee', name: '@keeco/plugins/builtin/connectors/gitee/provider' },
-  { id: 'keeco-connectors-feishu', name: '@keeco/plugins/builtin/connectors/feishu/provider' },
+  { id: 'keeco-feishu', name: '@keeco/plugins/builtin/feishu' },
   { id: 'keeco-knowledge', name: '@keeco/plugins/builtin/knowledge' },
-  { id: 'keeco-directory', name: '@keeco/plugins/builtin/directory' },
+  { id: 'keeco-personal-contacts', name: '@keeco/plugins/builtin/directory' },
   { id: 'keeco-office', name: '@keeco/plugins/builtin/office' },
   { id: 'keeco-browser', name: '@keeco/plugins/builtin/browser' },
   { id: 'keeco-computer', name: '@keeco/plugins/builtin/computer' },
@@ -144,7 +134,7 @@ export const workerCapabilityProfile = [
       'keeco-connector-gitee',
       'keeco-native-agent-tools',
       'keeco-knowledge',
-      'keeco-directory',
+      'keeco-personal-contacts',
       'keeco-agent-driver',
       'keeco-agent-runs',
       'keeco-workflow-runs',
@@ -212,21 +202,21 @@ export const officeScopeBundle = {
  */
 export const personalLocalProfile = [
   { id: 'keeco-tags', name: '@keeco/tags' },
-  { id: 'keeco-data-chat', name: '@keeco/plugins/builtin/data' },
-  { id: 'keeco-personal-contacts', name: '@keeco/plugins/builtin/directory' },
+  { id: 'keeco-system-calendar', name: '@keeco/plugins/builtin/system-calendar', disabled: true },
+  { id: 'keeco-data-chat', name: '@keeco/plugins/builtin/data', disabled: true },
+  { id: 'keeco-personal-contacts', name: '@keeco/plugins/builtin/directory', disabled: true },
   { id: 'keeco-automation', name: '@keeco/automation' },
   { id: 'keeco-automation-skills', name: '@keeco/automation/skills' },
-  { id: 'keeco-whiteboard', name: '@keeco/plugins/builtin/whiteboard' },
+  { id: 'keeco-whiteboard', name: '@keeco/plugins/builtin/whiteboard', disabled: true },
   { id: 'keeco-coding', name: '@keeco/plugins/builtin/coding' },
   { id: 'KeeCoMem', name: '@keeco/plugins/builtin/memory' },
   { id: 'keeco-speech', name: '@keeco/plugins/builtin/speech' },
-  { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
+  { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting', disabled: true },
   { id: 'keeco-model-routing', name: '@keeco/plugins/builtin/model-routing' },
-  { id: 'keeco-meeting-agenda', name: '@keeco/plugins/builtin/meeting-agenda' },
-  { id: 'keeco-personal-todos', name: '@keeco/plugins/builtin/personal-todos' },
-  { id: 'keeco-notifications', name: '@keeco/plugins/builtin/notifications' },
-  { id: 'keeco-personal-files', name: '@keeco/plugins/builtin/files' },
-  { id: 'keeco-connector-feishu', name: '@keeco/plugins/builtin/connections/feishu' },
+  { id: 'keeco-meeting-agenda', name: '@keeco/plugins/builtin/meeting-agenda', disabled: true },
+  { id: 'keeco-personal-todos', name: '@keeco/plugins/builtin/personal-todos', disabled: true },
+  { id: 'keeco-notifications', name: '@keeco/plugins/builtin/notifications', disabled: true },
+  { id: 'keeco-personal-files', name: '@keeco/plugins/builtin/files', disabled: true },
   {
     id: 'keeco-connector-tencent-meeting',
     name: '@keeco/plugins/builtin/connections/tencent-meeting'
@@ -243,6 +233,8 @@ export const personalLocalProfile = [
   { id: 'personal-local-storage', name: '@keeco/storage-sqlite' },
   { id: 'keeco-app-store', name: '@keeco/app-store' },
   { id: 'keeco-app-store-external-containers', name: '@keeco/app-store/external-containers' },
+  { id: 'keeco-sessions', name: '@keeco/plugins/builtin/sessions', disabled: true },
+  { id: 'keeco-projects', name: '@keeco/plugins/builtin/projects', disabled: true },
   { id: 'personal-local-sessions', name: '@keeco/personal-local-sessions' },
   { id: 'personal-local-model-catalog', name: '@keeco/personal-local-model-catalog' },
   // 2026-10-30 身份、设备与连接器的插件设计：本机所有者主体与新连接面
@@ -255,10 +247,6 @@ export const personalLocalProfile = [
   { id: 'keeco-connections-tools', name: '@keeco/connections/tools' },
   { id: 'keeco-connections-auth-device-code', name: '@keeco/connections/auth-device-code' },
   { id: 'keeco-connections-auth-oauth-pkce', name: '@keeco/connections/auth-oauth-pkce' },
-  {
-    id: 'keeco-connections-auth-client-credentials',
-    name: '@keeco/connections/auth-client-credentials'
-  },
   { id: 'keeco-connections-auth-secret-input', name: '@keeco/connections/auth-secret-input' },
   { id: 'keeco-connections-auth-mcp', name: '@keeco/connections/auth-mcp' },
   { id: 'keeco-connections-auth-cli', name: '@keeco/connections/auth-cli' },
@@ -268,7 +256,14 @@ export const personalLocalProfile = [
   },
   { id: 'keeco-connectors-github', name: '@keeco/plugins/builtin/connectors/github/provider' },
   { id: 'keeco-connectors-gitee', name: '@keeco/plugins/builtin/connectors/gitee/provider' },
-  { id: 'keeco-connectors-feishu', name: '@keeco/plugins/builtin/connectors/feishu/provider' }
+  {
+    id: 'keeco-knowledge-subscription',
+    name: '@keeco/plugins/builtin/knowledge-subscription',
+    disabled: true
+  },
+  { id: 'keeco-appweave', name: '@keeco/plugins/builtin/appweave', disabled: true },
+  { id: 'keeco-klein', name: '@keeco/plugins/builtin/klein', disabled: true },
+  { id: 'keeco-feishu', name: '@keeco/plugins/builtin/feishu', disabled: true }
 ] as const satisfies readonly CompositionEntry[];
 
 export const personalLocalBundle = {
@@ -280,6 +275,27 @@ export const personalLocalBundle = {
 
 /** Native hosts select the same business entries; host facilities remain separate adapters. */
 export const mobileProfile = [
-  ...personalLocalProfile.filter((entry) => ['KeeCoMem', 'keeco-meeting'].includes(entry.id)),
+  ...['photos', 'contacts', 'sms', 'device-actions'].map((name) => ({
+    id: 'keeco-system-' + name,
+    name: '@keeco/plugins/builtin/system-' + name,
+    disabled: true
+  })),
+  { id: 'keeco-device-execution', name: '@keeco/plugins/builtin/device-execution', disabled: true },
+  ...personalLocalProfile
+    .filter((entry) =>
+      [
+        'KeeCoMem',
+        'keeco-meeting',
+        'keeco-personal-todos',
+        'keeco-personal-contacts',
+        'keeco-meeting-agenda',
+        'keeco-notifications',
+        'keeco-system-calendar',
+        'keeco-personal-files',
+        'keeco-sessions',
+        'keeco-projects'
+      ].includes(entry.id)
+    )
+    .map((entry) => (entry.id === 'keeco-meeting' ? { ...entry, disabled: false } : entry)),
   ...officeScopeProfile
 ];

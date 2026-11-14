@@ -339,7 +339,7 @@ export interface SessionTargetAnnotationMark {
   targetName?: string;
 }
 
-export type { AppSessionSelection } from '@keeco/contracts';
+export type { SessionPluginSelection } from '@keeco/contracts';
 
 // ---- Members (US11 target write path) -----------------------------------------------
 

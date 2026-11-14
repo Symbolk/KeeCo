@@ -12,3 +12,5 @@ export * from './sessions.js';
 export * from './model-input.js';
 export * from './native-input-continuation.js';
 export * from './runtime/output-continuation.js';
+
+export * from './profile-core.js';

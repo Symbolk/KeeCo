@@ -20,10 +20,12 @@ import {
   approvalDecisionDigest
 } from './helpers/retired-collaboration/index.js';
 import { configSchema, loadConfig } from '@keeco/config';
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { PgPluginPlatformStore } from '@keeco/plugin-platform';
 import { PgInstalledMcpStore } from '@keeco/protocol-mcp';
 import { StandardMcpPluginCatalog } from '../apps/api/src/standard-mcp-catalog.js';
+import { pgPluginOwner } from '@keeco/identity';
 import { createPool, migrate } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
@@ -31,13 +33,14 @@ import { publishedAgentResolverOf } from './helpers/collaboration-agents.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
+const describePg = existsSync(configPath) ? describe : describe.skip;
 const pluginSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
 const mcpSchema = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
 
 describePg('published Agent + installed MCP + independent worker (PostgreSQL)', () => {
   it('executes a pinned Agent plugin and settles cancellation and failures across worker rotation', async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(configPath);
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `agent_mcp_worker_${randomBytes(8).toString('hex')}`;
     const database = boundedTestDatabase(loaded.database, schema);
@@ -121,7 +124,9 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' },
         logging: { level: 'silent' }
       });
-      api = await buildApp(config);
+      api = await buildApp(config, {
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const call = async (
         method: 'GET' | 'POST',
         url: string,
@@ -215,7 +220,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       );
       expect(activated).toHaveLength(1);
       const legacyCatalog = new StandardMcpPluginCatalog({
-        standard: new PgPluginPlatformStore(pool),
+        standard: new PgPluginPlatformStore(pool, (tenantId) => pgPluginOwner(pool, tenantId)),
         installed: installedStore,
         isOwnedReady: (id) => activated.includes(id)
       });
@@ -350,6 +355,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       await api.app.close();
       api = undefined;
       worker = await composeExecutionWorker({
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,
         mountOffice: cordisOfficeMount()
@@ -378,7 +384,13 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
             async () => {
               await worker!.runOnce();
               const current = await collab.reconcile(runId);
-              return current !== null && matches(current);
+              if (current !== null && matches(current)) return true;
+              return {
+                status: current?.status,
+                failure: current?.innerRunId
+                  ? (await runs.getRun(current.innerRunId))?.failure
+                  : null
+              };
             },
             { timeout: 15_000, interval: 50 }
           )
@@ -465,6 +477,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       // published Agent pin; the first worker's in-memory MCP session is gone.
       await worker.close();
       worker = await composeExecutionWorker({
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,
         mountOffice: cordisOfficeMount()
@@ -608,6 +621,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       // takes over the MCP installation; recovery must not resend tools/call.
       await worker.close();
       worker = await composeExecutionWorker({
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,
         mountOffice: cordisOfficeMount()

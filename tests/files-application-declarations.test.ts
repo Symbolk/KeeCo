@@ -1,4 +1,9 @@
-import { applicationPermissionScope } from '../apps/api/src/application-permission-scope.js';
+import { pluginPermissionScope } from '../apps/api/src/plugin-permission-scope.js';
+import {
+  hostPluginAuthority,
+  hostPluginBinding,
+  setHostPluginEnabled
+} from './helpers/host-plugin.js';
 import { applicationPolicyCapability } from '@keeco/execution-plane';
 import { probeResourceProcess } from './helpers/probe-resource-process.js';
 import { zipFromParts } from '@keeco/office-kernel';
@@ -104,6 +109,14 @@ it.each([
     try {
       const owner = (await host.owners.current())!;
       const db = host.runtime.context.sqliteDatabase;
+      const pluginActor = {
+        tenantId: owner.tenantId,
+        subjectId: owner.userId,
+        subjectKind: 'user' as const
+      };
+      const filesPlugin = hostPluginAuthority(host, 'files');
+      const ready = (await filesPlugin.resolve(pluginActor))!;
+      const projectsReady = restart ? await hostPluginBinding(host, 'projects') : null;
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
@@ -143,34 +156,6 @@ it.each([
         expect(reply.statusCode, reply.body).toBe(200);
         memoryRev = reply.json().revision;
       };
-      const changeProjectRead = async (mode: 'allow' | 'deny') => {
-        const catalog = await host.app.inject({
-          url: '/api/v1/app-store/items?category=builtin-app',
-          headers: recoveryHeaders
-        });
-        const item = catalog
-          .json()
-          .find((v: { item: { name: string } }) => v.item.name === '项目与代码');
-        const path = '/api/v1/applications/' + item.item.id + '/permissions';
-        for (const capability of ['projects.read', 'projects.files.read']) {
-          const snapshot = await host.app.inject({ url: path, headers: recoveryHeaders });
-          const current = snapshot
-            .json()
-            .capabilities.find((c: { id: string }) => c.id === capability);
-          const reply = await host.app.inject({
-            method: 'POST',
-            url: path + '/mode',
-            headers: recoveryHeaders,
-            payload: {
-              capability,
-              mode,
-              revision: current.settingsRevision,
-              definitionDigest: current.definitionDigest
-            }
-          });
-          expect(reply.statusCode, reply.body).toBe(200);
-        }
-      };
       if (restart) {
         const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
         recoveryHeaders = {
@@ -194,7 +179,6 @@ it.each([
         });
         expect(saved.statusCode, saved.body).toBe(200);
         await changeMemory(true);
-        await changeProjectRead('allow');
       }
       const capability = 'files.list';
       const boundTools = [
@@ -219,6 +203,9 @@ it.each([
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          ...(capability === 'memory.read'
+            ? {}
+            : { component: capability.startsWith('project.') ? projectsReady! : ready }),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -306,15 +293,13 @@ it.each([
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore.applications;
-      const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.browse(actor);
-      const row = catalog.find((row) => row.app.key === 'keeco.files')!;
-      await expect.poll(async () => !!(await apps.admitted(actor, 'keeco.files'))).toBe(true);
-      const ready = (await apps.admitted(actor, 'keeco.files'))!;
-      const installed = { installation: ready.installation };
-      const policyKey = `application:${row.app.id}`;
+      const scope = pluginPermissionScope({
+        authority: () => filesPlugin,
+        owner: () => host.owners.current(),
+        destination: '本机个人文件与会话附件',
+        capabilities: ['files.read', 'files.list', 'files.manage', 'files.import'],
+        permission: applicationPolicyCapability
+      });
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -322,32 +307,10 @@ it.each([
       const declarations = await SqliteApplicationPermissionDeclarations.open(
         db,
         store,
-        async (_run, capability) => {
-          const current = await apps.admittedCapability(
-            actor,
-            'keeco.files',
-            applicationPolicyCapability(capability)
-          );
-          return current
-            ? {
-                ownerId: owner.ownerId,
-                installationId: current.installation.id,
-                revisionId: current.revision.id,
-                versionId: current.revision.versionId,
-                controlRevision: current.installation.controlRevision,
-                destination: '本机个人文件与会话附件'
-              }
-            : null;
-        },
-        { ownerId: owner.ownerId, itemId: row.app.id, domain: 'files' }
+        async (_run, capability, retained) => scope.current(owner.ownerId, capability, retained),
+        { ownerId: owner.ownerId, itemId: ready.installationId, domain: 'files' }
       );
-      declarations.bindInstallationPredicates(
-        applicationPermissionScope(
-          apps,
-          'keeco.files',
-          '\u672c\u673a\u4e2a\u4eba\u6587\u4ef6\u4e0e\u4f1a\u8bdd\u9644\u4ef6'
-        ).predicates
-      );
+      declarations.bindInstallationPredicates(scope.predicates);
       const args = { query: '', type: 'all' as const, offset: 0 };
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),
@@ -386,21 +349,15 @@ it.each([
           'SELECT run_id,call_id,executor_key,basis FROM capability_authorization_records WHERE run_id=?',
           [runId]
         );
-      expect((await basis()).rows).toEqual([
-        {
-          run_id: runId,
-          call_id: 'agenda-bridge',
-          executor_key: 'builtin:assistant',
-          basis: 'task-full-access'
-        }
-      ]);
+      // An enabled provider supplies the operation; it does not create a task-wide grant.
+      expect((await basis()).rows).toEqual([]);
       await permissions.recordDelegation(run, offer, 'agenda-bridge', args);
       await permissions.recordDelegation(run, offer, 'undeclared', args);
       await permissions.recordDelegation(run, offer, 'agenda-bridge', {
         ...args,
         cursor: newEntityId()
       });
-      expect((await basis()).rows).toHaveLength(1);
+      expect((await basis()).rows).toHaveLength(0);
       const display = applicationDeclarationOf(bridgeReference);
       expect(display).toMatchObject({ capability, destination: '本机个人文件与会话附件' });
       const saved = await declarations.declare(reference, run, definition, args, offer);
@@ -482,6 +439,7 @@ it.each([
       await expect(
         list.run(args, run, undefined, { callId: reference.callId.slice(5) })
       ).rejects.toThrow();
+      let assertOldAttachmentRefused: (() => Promise<void>) | undefined;
       if (sessionBound) {
         let stage = 'publish';
         try {
@@ -544,7 +502,7 @@ it.each([
             });
           await dispatchAlias(missingNative);
           const authority = localFilesAuthority({
-            applications: apps,
+            plugin: () => filesPlugin,
             authorization: host.runtime.context.authorization,
             owner: () => host.owners.current(),
             hostProfile: 'desktop',
@@ -592,38 +550,11 @@ it.each([
           await expect(
             tool.run(input, run, undefined, { callId: 'attachment-read' })
           ).rejects.toThrow();
-          stage = 'set-deny';
-          const readSetting = (
-            await permissions.snapshot(owner.userId, policyKey)
-          ).capabilities.find((row) => row.id === 'files.read')!;
-          await permissions.setMode(
-            owner.userId,
-            {
-              capability: 'files.read',
-              revision: readSetting.settingsRevision,
-              definitionDigest: readSetting.definitionDigest
-            },
-            'deny',
-            policyKey
-          );
-          expect((await permissions.contexts(owner.userId, alias)).mode).toBe('deny');
-          await expect(
-            tool.run(input, run, undefined, { callId: 'attachment-read', native })
-          ).rejects.toThrow();
-          stage = 'set-unset';
-          const deniedSetting = (
-            await permissions.snapshot(owner.userId, policyKey)
-          ).capabilities.find((row) => row.id === 'files.read')!;
-          await permissions.setMode(
-            owner.userId,
-            {
-              capability: 'files.read',
-              revision: deniedSetting.settingsRevision,
-              definitionDigest: deniedSetting.definitionDigest
-            },
-            'unset',
-            policyKey
-          );
+          assertOldAttachmentRefused = async () => {
+            await expect(
+              tool.run(input, run, undefined, { callId: 'attachment-read', native })
+            ).rejects.toThrow();
+          };
         } catch (error) {
           throw new Error(`alias stage ${stage}`, { cause: error });
         }
@@ -731,21 +662,6 @@ it.each([
           native: readNative
         })
       ).rejects.toThrow();
-      const setReadMode = async (mode: 'deny' | 'unset') => {
-        const setting = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
-          (row) => row.id === 'files.read'
-        )!;
-        await permissions.setMode(
-          owner.userId,
-          {
-            capability: 'files.read',
-            revision: setting.settingsRevision,
-            definitionDigest: setting.definitionDigest
-          },
-          mode,
-          policyKey
-        );
-      };
       const actualRef = { ...readNative, callId: 'tool:recover-read', attemptId: newEntityId() };
       const realRead = (record: typeof run) =>
         capturedTarget!.invokeTool('files.read', readInput, record, undefined, {
@@ -760,7 +676,11 @@ it.each([
           native: actualRef
         }
       ];
-      const checkDomains = async (record: typeof run, allowed: boolean) => {
+      const checkDomains = async (
+        record: typeof run,
+        projectsAllowed: boolean,
+        memoryEnabled = projectsAllowed
+      ) => {
         for (const call of calls.slice(1)) {
           const read = capturedTarget!.invokeTool(call.capability, call.args, record, undefined, {
             callId: call.callId,
@@ -769,8 +689,8 @@ it.each([
           if (call.capability === 'memory.read') {
             const result = await read;
             expect(result).toHaveProperty('text', expect.any(String));
-            expect(String(result.text).includes(memoryText)).toBe(allowed);
-          } else if (allowed)
+            expect(String(result.text).includes(memoryText)).toBe(memoryEnabled);
+          } else if (projectsAllowed)
             expect(JSON.stringify(await read)).toContain(
               call.capability === 'project.read'
                 ? 'Desktop recovery project'
@@ -835,14 +755,8 @@ it.each([
         expect(await realRead(run)).toMatchObject({ id: first.id });
         await checkDomains(run, true);
       }
-      await setReadMode('deny');
-      await expect(
-        readTool.run(readInput, run, undefined, { callId: 'file-read', native: readNative })
-      ).rejects.toThrow();
       if (restart) {
-        await expect(realRead(run)).rejects.toThrow();
-        await checkDomains(run, true);
-        await changeProjectRead('deny');
+        await setHostPluginEnabled(host, projectsReady!.installationId, false);
         await changeMemory(false);
         await checkDomains(run, false);
         const originalBoot = await host.owners.bootstrap({
@@ -864,8 +778,8 @@ it.each([
         });
         expect(observed.pid).not.toBe(process.pid);
         expect(observed.digest).toBe(binding.closureDigest);
-        expect(observed.statuses).toEqual([403]);
-        expect(observed.reads.map((r) => r.ok)).toEqual([false, false, false, true]);
+        expect(observed.statuses).toEqual([200]);
+        expect(observed.reads.map((r) => r.ok)).toEqual([true, false, false, true]);
         expect(observed.reads[3]?.text).not.toContain(memoryText);
         host = await start();
         const reopenedDb = host.runtime.context.sqliteDatabase;
@@ -876,47 +790,15 @@ it.each([
         expect(original.binding?.closureDigest).toBe(binding.closureDigest);
         const invoke = () => realRead(original);
         await checkDomains(original, false);
-        await changeProjectRead('allow');
+        await expect(invoke()).resolves.toMatchObject({ id: first.id });
         await changeMemory(true);
-        await checkDomains(original, true);
-        const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
-        expect(boot.owner.ownerId).toBe(owner.ownerId);
-        const headers = {
-          host: '127.0.0.1',
-          origin: 'http://127.0.0.1',
-          cookie: 'isolated_declarations=' + boot.token
-        };
-        const path = '/api/v1/applications/' + row.app.id + '/permissions';
-        const snapshot = await host.app.inject({ url: path, headers });
-        expect(snapshot.statusCode, snapshot.body).toBe(200);
-        const mode = snapshot
-          .json()
-          .capabilities.find((c: { id: string }) => c.id === 'files.read');
-        expect(mode.mode).toBe('deny');
-        await expect(invoke()).rejects.toThrow();
-        const restored = await host.app.inject({
-          method: 'POST',
-          url: path + '/mode',
-          headers,
-          payload: {
-            capability: 'files.read',
-            mode: 'allow',
-            revision: mode.settingsRevision,
-            definitionDigest: mode.definitionDigest
-          }
-        });
-        expect(restored.statusCode, restored.body).toBe(200);
-        await expect
-          .poll(async () =>
-            Boolean(
-              await host.runtime.context.appStore.applications.admittedCapability(
-                actor,
-                'keeco.files',
-                'files.read'
-              )
-            )
-          )
-          .toBe(true);
+        await checkDomains(original, false, true);
+        await setHostPluginEnabled(host, projectsReady!.installationId, true);
+        // Restart preserves an active binding, while an explicit disable/enable
+        // rotates the acquisition. Old calls cannot reuse a new installation generation.
+        await checkDomains(original, false, true);
+        const afterPlugin = hostPluginAuthority(host, 'files');
+        await expect.poll(async () => !!(await afterPlugin.resolve(pluginActor))).toBe(true);
         const originalEvidence = JSON.parse(
           String(
             (
@@ -927,38 +809,25 @@ it.each([
             ).rows[0]?.record_json
           )
         );
-        const readyAfter = await host.runtime.context.appStore.applications.admittedCapability(
-          actor,
-          'keeco.files',
-          'files.read'
+        const readyAfter = (await afterPlugin.resolve(pluginActor))!;
+        expect(readyAfter.installationId).toBe(originalEvidence.scope.installationId);
+        expect(readyAfter.packageId).toBe(originalEvidence.scope.versionId);
+        expect(readyAfter.resourceId).toBe(originalEvidence.scope.revisionId);
+        await expect(invoke()).resolves.toMatchObject({ id: first.id });
+        const afterService = host.pluginPlatform!.service;
+        const stopped = await afterService.disable(
+          pluginActor,
+          readyAfter.installationId,
+          readyAfter.controlVersion
         );
-        expect(readyAfter?.installation.id).toBe(originalEvidence.scope.installationId);
-        expect(readyAfter?.revision.versionId).toBe(originalEvidence.scope.versionId);
-        expect(readyAfter?.revision.id).not.toBe(originalEvidence.scope.revisionId);
         await expect(invoke()).rejects.toThrow();
-        // Re-enabling an intentionally disabled installation must not revive
-        // the previous task's declaration, even if its version is unchanged.
-        const appsAfter = host.runtime.context.appStore.applications;
-        const stopped = await appsAfter.controlInstallation(actor, readyAfter!.installation.id, {
-          action: 'disable',
-          expectedRevision: readyAfter!.installation.controlRevision
-        });
-        await expect(invoke()).rejects.toThrow();
-        await appsAfter.controlInstallation(actor, readyAfter!.installation.id, {
-          action: 'enable',
-          expectedRevision: stopped.controlRevision
-        });
-        await expect
-          .poll(
-            async () =>
-              (await appsAfter.admittedCapability(actor, 'keeco.files', 'files.read'))?.revision
-                .versionId
-          )
-          .toBe(originalEvidence.scope.versionId);
+        await afterService.enable(pluginActor, readyAfter.installationId, stopped.controlVersion);
+        expect((await afterPlugin.resolve(pluginActor))?.packageId).toBe(
+          originalEvidence.scope.versionId
+        );
         await expect(invoke()).rejects.toThrow('application_call_declaration_required');
         return;
       }
-      await setReadMode('unset');
       const access = await invocation.invocation(run, 'files.manage', { operation }, create);
       await expect(
         host.runtime.context.personalFiles
@@ -1018,21 +887,7 @@ it.each([
             new Date(),
             true
           );
-        else {
-          const current = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
-            (t) => t.id === 'files.manage'
-          )!;
-          await permissions.setMode(
-            owner.userId,
-            {
-              capability: 'files.manage',
-              revision: current.settingsRevision,
-              definitionDigest: current.definitionDigest
-            },
-            'deny',
-            policyKey
-          );
-        }
+        else await setHostPluginEnabled(host, ready.installationId, false);
         resume();
         expect(await pending).toHaveProperty('error');
         expect((await db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(
@@ -1045,11 +900,8 @@ it.each([
         resume();
         intercept.mockRestore();
       }
-      await apps.controlInstallation(actor, installed.installation.id, {
-        action: 'disable',
-        expectedRevision: (await apps.installations.get(actor, installed.installation.id))!
-          .controlRevision
-      });
+      await setHostPluginEnabled(host, ready.installationId, false);
+      await assertOldAttachmentRefused?.();
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false
       );

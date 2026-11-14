@@ -291,8 +291,8 @@ export function defineNativeToolDefinitions(
             : exec.signal;
           const toolCatalog =
             spec.id === 'agent.capabilities'
-              ? exec.agent?.ctx.tools.schemas().flatMap((schema) => {
-                  const definition = exec.agent?.ctx.tools.get(schema.name);
+              ? exec.agent?.ctx.tools.schemas(exec.agent).flatMap((schema) => {
+                  const definition = exec.agent?.ctx.tools.get(schema.name, exec.agent);
                   const pin = definition?.executionPin;
                   const sealed = run.binding?.tools.find(
                     (tool) =>

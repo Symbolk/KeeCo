@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, ContentState, Modal, Select } from '@keeco/components/basic';
-import { appStoreManagementApi } from '@keeco/shared/api/appStoreManagement';
+import { pluginResourceManagementApi } from '@keeco/shared/api/pluginResourceManagement';
 import { ApiError } from '@keeco/shared/api/errors';
 import { MANAGEMENT_SESSION_EXPIRED } from '@keeco/shared/api/credentialAudience';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -40,7 +40,7 @@ export function AppStoreManagementTarget({
   }, []);
   const targets = useQuery({
     queryKey: [...queryScope, 'management-targets'],
-    queryFn: ({ signal }) => appStoreManagementApi.targets(signal),
+    queryFn: ({ signal }) => pluginResourceManagementApi.targets(signal),
     enabled: webAccount,
     retry: false
   });
@@ -63,12 +63,12 @@ export function AppStoreManagementTarget({
     setError('');
     setAdmitted(false);
     try {
-      const result = await appStoreManagementApi.activateTarget(target);
+      const result = await pluginResourceManagementApi.activateTarget(target);
       if (!live.current || request !== generation.current) return;
       if (result.active.tenantId !== target)
         throw new Error(copy('管理授权与所选企业不匹配，请重新验证。'));
       const controller = new AbortController();
-      const items = await appStoreManagementApi.items(controller.signal, target);
+      const items = await pluginResourceManagementApi.items(controller.signal, target);
       if (!live.current || request !== generation.current) return;
       client.setQueryData(
         [...queryScope, 'management-target', target, 'management', 'items'],

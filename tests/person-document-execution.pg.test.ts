@@ -1,3 +1,4 @@
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { managementCookie } from './helpers/account-world.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { approvedOfficeAgent, installOffice } from './helpers/office-agent-fixture.js';
@@ -27,12 +28,16 @@ import {
 import { createOfficePlugin, type OfficeHost } from '@keeco/plugins/builtin/office';
 import { buildApp } from '../apps/api/src/app.js';
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 const officePath = '/api/v1/plugins/deployment:keeco.office.office/tools';
 
 describePg('personal and shared Document execution through production assemblies', () => {
   it('creates Office documents in API and worker, preserves editing, meters the selected scope and rechecks departure', async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `person_document_${randomBytes(8).toString('hex')}`;
     const database = boundedTestDatabase(loaded.database, schema);
@@ -155,7 +160,9 @@ describePg('personal and shared Document execution through production assemblies
     let firstOfficeHost: OfficeHost | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
-      built = await buildApp(config);
+      built = await buildApp(config, {
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       const app = built.app;
       const system = await app.inject({ url: '/api/v1/system' });
       expect(system.statusCode).toBe(200);
@@ -487,8 +494,8 @@ describePg('personal and shared Document execution through production assemblies
       expect(
         (
           await pool.query(
-            "SELECT 1 FROM artifacts WHERE tenant_id=$1 AND created_by=$2 AND status='available'",
-            [person.tenantId, person.id]
+            "SELECT 1 FROM artifacts WHERE tenant_id=$1 AND created_by=$2 AND status='available' AND name=$3",
+            [person.tenantId, person.id, exported.json().name]
           )
         ).rowCount
       ).toBe(1);
@@ -595,6 +602,7 @@ describePg('personal and shared Document execution through production assemblies
       await app.close();
       built = undefined;
       worker = await composeExecutionWorker({
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,
         mountOffice: async (options) => {
@@ -767,14 +775,19 @@ describePg('personal and shared Document execution through production assemblies
         expect(completedCalls).toBeGreaterThan(0);
         // Session title generation is also metered, but is not an Agent ledger call.
         const receipts = (
-          await pool.query<{ request_id: string; model_id: string; funding_kind: string }>(
-            'SELECT request_id,model_id,funding_kind FROM usage_events WHERE tenant_id=$1',
+          await pool.query<{
+            request_id: string;
+            logical_request_id: string | null;
+            model_id: string;
+            funding_kind: string;
+          }>(
+            'SELECT request_id,logical_request_id,model_id,funding_kind FROM usage_events WHERE tenant_id=$1',
             [tenantId]
           )
         ).rows;
-        expect(receipts.filter((row) => row.request_id.startsWith('attempt:'))).toHaveLength(
-          completedCalls
-        );
+        expect(
+          receipts.filter((row) => row.logical_request_id?.startsWith('attempt:'))
+        ).toHaveLength(completedCalls);
         expect(
           receipts.every(
             (row) =>
@@ -798,7 +811,7 @@ describePg('personal and shared Document execution through production assemblies
       expect(
         (
           await pool.query(
-            "SELECT count(*)::int AS n FROM usage_events WHERE request_id NOT LIKE 'attempt:%'"
+            "SELECT count(*)::int AS n FROM usage_events WHERE coalesce(logical_request_id,request_id) NOT LIKE 'attempt:%'"
           )
         ).rows[0].n
       ).toBe(
@@ -818,6 +831,7 @@ describePg('personal and shared Document execution through production assemblies
       expect(officeFibers.size).toBe(0);
       worker = undefined;
       const noOffice = await composeExecutionWorker({
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config: configSchema.parse({ ...config, artifacts: null })
       });

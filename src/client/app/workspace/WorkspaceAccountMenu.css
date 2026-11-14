@@ -3,21 +3,6 @@
   width: min(280px, calc(100vw - 32px));
   gap: var(--keeco-space-1);
 }
-.workspace-account-menu > .workspace-account-item {
-  padding: 0;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-.workspace-account-menu > :is(a, button):not(:disabled):is(:hover, :focus-visible) {
-  border-radius: 6px;
-  background: var(--keeco-color-bg-fill);
-}
-.workspace-account-menu
-  > :is(a, button).workspace-account-item:not(:disabled):is(:hover, :focus-visible) {
-  color: inherit;
-}
 .workspace-account-menu > .workspace-account-identity {
   margin-bottom: var(--keeco-space-2);
 }

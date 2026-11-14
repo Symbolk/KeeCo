@@ -41,7 +41,7 @@ export interface OfficeDocumentRevisionNotice {
   version: number;
 }
 
-const OFFICE_HTTP_ERROR_STATUS: Record<OfficeErrorCode, number> = {
+export const OFFICE_HTTP_ERROR_STATUS: Record<OfficeErrorCode, number> = {
   invalid_request: 400,
   not_found: 404,
   version_conflict: 409,

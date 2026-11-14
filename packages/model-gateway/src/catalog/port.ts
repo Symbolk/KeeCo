@@ -9,6 +9,8 @@ import type {
 } from './types.js';
 
 export interface ProviderPatch {
+  /** Compare-and-swap when a credential or its destination is changed. */
+  expectedConnection?: Pick<ProviderRecord, 'credentialRef' | 'baseUrl'>;
   name?: string;
   baseUrl?: string;
   credentialRef?: string;
@@ -55,6 +57,8 @@ export interface ListPage {
 
 /** Store port for the model catalog. All reads/writes are tenant-scoped. */
 export interface ModelCatalogStore {
+  /** The host's existing routing policy; optional for trusted deterministic stores. */
+  getProtocolRouteGraph?(tenantId: string, modelId: string): Promise<{ graph: unknown } | null>;
   commitAuthoredDescriptorChange?: import('./source-types.js').ModelCatalogSourceStore['commitAuthoredDescriptorChange'];
   /** Live content policy of the actual model resource owner, independent of the caller's home. */
   getSecurityPolicy(

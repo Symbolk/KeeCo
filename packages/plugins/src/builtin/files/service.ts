@@ -137,7 +137,8 @@ declare module '@keeco/cordis' {
 }
 export function createPersonalFilesPlugin(
   service: PersonalFilesService,
-  evaluator: ResourceEvaluator
+  evaluator: ResourceEvaluator,
+  ownership: 'host' | 'plugin' = 'plugin'
 ): Plugin.Object {
   return {
     name: 'keeco-personal-files',
@@ -145,7 +146,7 @@ export function createPersonalFilesPlugin(
     inject: ['authorization'],
     apply(ctx) {
       ctx.effect(() => ctx.authorization.evaluator('files', evaluator));
-      ctx.effect(() => () => service.dispose());
+      if (ownership === 'plugin') ctx.effect(() => () => service.dispose());
       ctx.provide('personalFiles', service);
     }
   };

@@ -370,7 +370,12 @@ it('uses server migration capability for a Feishu legacy row and retains the ori
     )
   );
   expect(mocks.saveApp).not.toHaveBeenCalled();
-  expect(screen.getByText('离线访问（刷新令牌）、读取日历')).toBeTruthy();
+  const scopes = await screen.findByRole('region', { name: '授权范围' });
+  expect(
+    within(scopes)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  ).toEqual(['离线访问（刷新令牌）', '读取日历']);
 });
 
 it.each([false, undefined])(

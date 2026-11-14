@@ -64,24 +64,27 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
   return turn;
 };
 
-it('keeps a host-delivered application document visible beside the model summary', () => {
-  const delivery = item('app-delivery', 'agent_message', {
-    runId: 'r1',
-    text: '# 图文简报',
-    lastEventType: 'application.delivery',
-    conversation: {
-      version: 1,
-      kind: 'document',
-      role: 'result',
-      status: 'succeeded',
-      title: '知识订阅',
-      runId: 'r1'
-    }
-  });
-  const turn = onlyTurn(presentationEntries(state([delivery, message('summary'), end()])));
-  expect(idOf(turn.answer!)).toBe('summary');
-  expect(ids(turn.surfaces)).toContain('app-delivery');
-});
+it.each(['application.delivery', 'plugin.delivery'])(
+  'keeps a %s document visible beside the model summary',
+  (lastEventType) => {
+    const delivery = item('app-delivery', 'agent_message', {
+      runId: 'r1',
+      text: '# 图文简报',
+      lastEventType,
+      conversation: {
+        version: 1,
+        kind: 'document',
+        role: 'result',
+        status: 'succeeded',
+        title: '知识订阅',
+        runId: 'r1'
+      }
+    });
+    const turn = onlyTurn(presentationEntries(state([delivery, message('summary'), end()])));
+    expect(idOf(turn.answer!)).toBe('summary');
+    expect(ids(turn.surfaces)).toContain('app-delivery');
+  }
+);
 
 it('shows only an unresolved blocking question as waiting activity for its own run', () => {
   const question = item('question:q', 'question', {

@@ -1,3 +1,4 @@
+import { hostPluginBinding } from '../../tests/helpers/host-plugin.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -358,10 +359,6 @@ export async function runCodingAcceptance(
     );
     // Native project and office operations share their application's current policy.
     // Grant the declared permissions through the same owner-facing HTTP authority.
-    const applications = await call<{ app: { id: string; key: string } }[]>(
-      'GET',
-      '/api/v1/applications'
-    );
     const applicationGrants = [
       {
         domain: 'projects',
@@ -372,18 +369,8 @@ export async function runCodingAcceptance(
         : [])
     ];
     for (const { domain, ids } of applicationGrants) {
-      const prepared =
-        domain === 'projects'
-          ? await host.runtime.context.appStore.projectsHost?.admitted()
-          : undefined;
-      const matches =
-        domain === 'projects'
-          ? prepared
-            ? [{ app: { id: prepared.plan.itemId } }]
-            : []
-          : applications.filter((entry) => entry.app.key === `keeco.${domain}`);
-      check(`one authoritative ${domain} application`, matches.length === 1);
-      const path = `/api/v1/applications/${matches[0]!.app.id}/permissions`;
+      const binding = await hostPluginBinding(host, domain);
+      const path = `/api/v1/plugins/installations/${binding.installationId}/permissions`;
       await grant(path, `${path}/batch`, ids);
     }
     check('requested coding capabilities granted', true);

@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { PgAppStoreCatalog } from '@keeco/app-store';
 import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
 import {
   buildExecutionBinding,
@@ -14,7 +13,6 @@ import {
   webTodoRuntime,
   type NativeAgentTools
 } from '@keeco/execution-plane';
-import { pgTransaction } from '@keeco/storage';
 import type { NativeToolDispatchReference } from '@keeco/contracts';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -54,9 +52,11 @@ it('binds an account Todo to the installed Web host and consumes the original na
         sessionId: identity.session
       }
     };
-    const installations = webTodoRuntime(w.pool, w.runtime.harness.capabilityCatalog.list, () =>
-      w.runtime.context.get('personalTodos')
-    ).installations;
+    const components = (
+      await webTodoRuntime(w.pool, w.runtime.harness.capabilityCatalog.list, () =>
+        w.runtime.context.get('personalTodos')
+      )
+    ).components;
     const create: BoundTool = {
       capability: 'todos.create',
       capabilityVersion: '1.0.0',
@@ -64,19 +64,18 @@ it('binds an account Todo to the installed Web host and consumes the original na
       operations: ['todos.create']
     };
     const read: BoundTool = { ...create, capability: 'todos.read', operations: ['todos.read'] };
-    expect(await installations.bindings.resolve(principal, create)).toBeNull();
+    expect(await components.resolve(principal, create)).toBeNull();
     // Ordinary authenticated startup prepares the built-in; the user never installs it.
     const visible = () =>
       w.app.inject({ method: 'GET', url: '/api/v1/personal-todos', headers: { cookie } });
     const firstViews = await Promise.all(Array.from({ length: 4 }, visible));
     for (const firstView of firstViews) expect(firstView.statusCode, firstView.body).toBe(200);
     await expect
-      .poll(async () => (await installations.bindings.resolve(principal, create))?.length)
-      .toBe(1);
-    const sources = (await installations.bindings.resolve(principal, create))!;
-    expect(await installations.bindings.resolve(principal, read)).toEqual(sources);
-    const pin = sources[0]!;
-    const bound = [create, read].map((tool) => ({ ...tool, applicationSources: sources }));
+      .poll(async () => (await components.resolve(principal, create))?.componentId)
+      .toBe('host');
+    const pin = (await components.resolve(principal, create))!;
+    expect(await components.resolve(principal, read)).toEqual(pin);
+    const bound = [create, read].map((tool) => ({ ...tool, component: pin }));
     const binding = buildExecutionBinding({
       principal,
       agent: null,
@@ -100,6 +99,7 @@ it('binds an account Todo to the installed Web host and consumes the original na
       prompt: 'Test native ledger authorization',
       tools: bound.map((t) => t.capability),
       executionKind: 'harness' as const,
+      approvalMode: 'always_ask' as const,
       principal,
       history: null,
       now: new Date(),
@@ -212,98 +212,62 @@ it('binds an account Todo to the installed Web host and consumes the original na
         }
       };
     };
-    const open = () =>
-      post('/api/v1/app-store/installations/' + pin.installationId + '/open', {}, cookie);
-    expect((await open()).json()).toEqual({ path: '/?homeView=todos' });
     const first = await dispatch('todos.create', { title: 'Approved worker todo' });
-    await expect(first.invoke()).rejects.toThrow();
-    const itemPath = '/api/v1/applications/' + pin.itemId + '/permissions';
-    const setMode = async (capability: string, mode: 'allow' | 'deny') => {
-      const response = await w.app.inject({ method: 'GET', url: itemPath, headers: { cookie } });
-      const row = response.json().capabilities.find((r: { id: string }) => r.id === capability);
-      const changed = await post(
-        itemPath + '/mode',
-        {
-          capability,
-          mode,
-          revision: row.settingsRevision,
-          definitionDigest: row.definitionDigest
-        },
-        cookie
-      );
-      expect(changed.statusCode, changed.body).toBe(200);
-    };
-    await setMode('todos.create', 'allow');
     await expect(first.invoke()).rejects.toThrow();
     await first.approve();
     await expect(first.invoke(resources, { title: 'Changed after approval' })).rejects.toThrow();
-    const appOwner = { kind: 'account' as const, id: identity.id };
-    const catalog = w.runtime.context.appStore.catalog;
-    const item = (await catalog.getItem(appOwner, pin.itemId))!;
-    const withdrawn = await catalog.withdraw(appOwner, pin.itemId, item.head.revision);
     const retries = await Promise.all(Array.from({ length: 5 }, () => first.invoke()));
     for (const retry of retries)
       expect(retry).toMatchObject({ todo: { title: 'Approved worker todo' } });
     expect((await visible()).json().todos).toHaveLength(1);
     const list = await dispatch('todos.read', {});
+    await expect(list.invoke()).rejects.toThrow();
     await list.approve();
     // A second native owner on the API consumes the same sealed call and domain.
     expect(await list.invoke(w.runtime.context.nativeAgentTools.target)).toMatchObject({
       todos: [{ title: 'Approved worker todo' }]
     });
-    await setMode('todos.read', 'deny');
-    await expect(list.invoke()).rejects.toThrow();
-    expect((await visible()).statusCode).toBe(403);
     const second = await dispatch('todos.create', { title: 'Must not commit' });
     await second.approve();
-    let delayed: Promise<unknown> | undefined;
-    // Separate pool: the approved dispatch reaches the original catalog owner after
-    // revocation has the version lock. Disabling the version wins this ordering.
-    await pgTransaction(w.pool, async (client) => {
-      const controls = new PgAppStoreCatalog(w.pool);
-      await controls.revokeVersion(appOwner, pin.itemId, pin.versionId, withdrawn.head.revision);
-      delayed = expect(second.invoke()).rejects.toThrow();
-      await expect
-        .poll(
-          async () =>
-            (
-              await client.query(
-                `SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`
-              )
-            ).rows[0].waiting
-        )
-        .toBe(true);
-    });
-    await delayed;
-    expect((await open()).statusCode).toBeGreaterThanOrEqual(400);
-    // Restore the human setting; the revoked installed revision must still stop a fresh HTTP write.
-    await setMode('todos.read', 'allow');
-    expect((await visible()).statusCode).toBe(409);
+    const stopped = await post(
+      '/api/v1/standard-plugins/installations/' + pin.installationId + '/disable',
+      { expectedControlVersion: pin.controlVersion },
+      cookie
+    );
+    expect(stopped.statusCode, stopped.body).toBe(200);
+    // The independent worker must reject a previously approved, sealed dispatch.
+    await expect(second.invoke()).rejects.toThrow();
+    await expect(list.invoke()).rejects.toThrow();
+    expect((await visible()).statusCode).toBe(503);
     expect(
       (
         await post(
           '/api/v1/personal-todos',
-          { title: 'Revoked host', commandKey: 'after-revoke' },
+          { title: 'Stopped host', commandKey: 'after-stop' },
           cookie
         )
       ).statusCode
-    ).toBe(409);
+    ).toBe(503);
     expect((await w.pool.query('SELECT title FROM personal_todos ORDER BY title')).rows).toEqual([
       { title: 'Approved worker todo' }
     ]);
     await w.restart();
-    expect((await visible()).statusCode).toBe(409);
-    const restarted = webTodoRuntime(w.pool, w.runtime.harness.capabilityCatalog.list, () =>
-      w.runtime.context.get('personalTodos')
-    ).installations;
-    expect(await restarted.bindings.resolve(principal, create)).toBeNull();
-    const saved = await w.runtime.context.appStore.catalog.getVersion(
-      appOwner,
-      pin.itemId,
-      pin.versionId
+    expect((await visible()).statusCode).toBe(503);
+    const restarted = (
+      await webTodoRuntime(w.pool, w.runtime.harness.capabilityCatalog.list, () =>
+        w.runtime.context.get('personalTodos')
+      )
+    ).components;
+    expect(await restarted.resolve(principal, create)).toBeNull();
+    const saved = await w.pool.query(
+      'SELECT desired_state,observed_state,control_version FROM plugin_installations WHERE id=$1',
+      [pin.installationId]
     );
-    expect(saved?.revokedAt).toBeTruthy();
-    expect(withdrawn.head.versionId).toBeNull();
+    expect(saved.rows[0]).toMatchObject({
+      desired_state: 'disabled',
+      observed_state: 'installed_disabled'
+    });
+    expect(Number(saved.rows[0].control_version)).toBeGreaterThan(pin.controlVersion);
   } finally {
     await worker?.close();
     await w.close();

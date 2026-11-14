@@ -9,12 +9,14 @@ it('prompts only after confirmed setup need and keeps dismissal across remounts'
   expect(hook.result.current[0]).toBe(false);
   hook.rerender({ needsSetup: true });
   await waitFor(() => expect(hook.result.current[0]).toBe(true));
+  expect(hook.result.current[2]).toBe(true);
   act(() => hook.result.current[1](false));
   hook.unmount();
   const next = renderHook(() => useModelSetupPrompt('prompt-once', true));
   expect(next.result.current[0]).toBe(false);
   act(() => next.result.current[1](true));
   expect(next.result.current[0]).toBe(true);
+  expect(next.result.current[2]).toBe(false);
 });
 
 it('respects browser-session dismissal and separates identities', async () => {

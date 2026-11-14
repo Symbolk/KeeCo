@@ -28,7 +28,7 @@ import {
 // random private schema, applies the real platform/artifact migrations plus the three candidate files,
 // and drops only that schema. Blob bytes use the explicit in-memory adapter, so restart
 // evidence here is about persisted metadata/approvals/bindings/intents, not blob durability.
-const file = resolve('.local/test-database.yaml');
+const file = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 const describePg = existsSync(file) ? describe : describe.skip;
 const code = async (work: Promise<unknown>): Promise<string> => {
   try {

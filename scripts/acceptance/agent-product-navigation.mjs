@@ -195,7 +195,7 @@ try {
   await composer.fill('模型连接后保留这份草稿');
   assert.equal(await page.getByRole('dialog').count(), 0);
   await page.getByRole('button', { name: '连接模型', exact: true }).click();
-  await page.getByRole('dialog', { name: '选择会话模型' }).waitFor();
+  await page.getByRole('dialog', { name: '连接模型服务' }).waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   assert.equal(await composer.inputValue(), '模型连接后保留这份草稿');

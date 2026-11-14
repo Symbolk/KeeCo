@@ -47,7 +47,9 @@ export function validateReservedReceipt(input: UsageEventInput, previous: UsageE
     previous.modelId !== input.modelId ||
     previous.routeId !== (input.routeId ?? null) ||
     previous.providerId !== (input.providerId ?? null) ||
-    previous.protocol !== input.protocol
+    previous.protocol !== input.protocol ||
+    (previous.logicalRequestId ?? null) !== (input.logicalRequestId ?? null) ||
+    (previous.attemptIndex ?? null) !== (input.attemptIndex ?? null)
   )
     throw new MonthlyBudgetError('billing_receipt_identity_conflict', 409);
   const amount = receiptAmount(input);
@@ -58,7 +60,8 @@ export function validateReservedReceipt(input: UsageEventInput, previous: UsageE
       previous.currency !== input.currency ||
       previous.usage.totalTokens !== input.usage.totalTokens ||
       previous.usage.promptTokens !== input.usage.promptTokens ||
-      previous.usage.completionTokens !== input.usage.completionTokens)
+      previous.usage.completionTokens !== input.usage.completionTokens ||
+      JSON.stringify(previous.measurements ?? null) !== JSON.stringify(input.measurements ?? null))
   )
     throw new MonthlyBudgetError('billing_receipt_conflict', 409);
 }

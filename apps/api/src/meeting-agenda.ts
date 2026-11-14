@@ -1,3 +1,4 @@
+import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest, FastifyError, FastifyReply } from 'fastify';
 import type { AgendaService, AgendaInvocation } from '@keeco/plugins/builtin/meeting-agenda';
 import { z } from 'zod';
@@ -115,7 +116,7 @@ export function mountMeetingAgenda(
   };
   function service(request: FastifyRequest) {
     const current = resolve();
-    if (!current) throw fail(503, '日程插件暂不可用。');
+    if (!current) throw new PluginUnavailableError('日程插件');
     const invocation = invocationFor?.(request);
     return invocation ? current.forInvocation(invocation) : current;
   }

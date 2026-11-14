@@ -377,7 +377,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'create-1',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_create',
         output: { documentId: 'doc-1' }
       },
@@ -414,7 +414,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'inspect-1',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_inspect',
         output: { documentId: 'doc-1', format: 'pptx', result: { title: '季度报告' } }
       }
@@ -440,7 +440,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'inspect-1',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_inspect',
         startedAt: '2026-08-20T06:00:01Z',
         output: { documentId: 'doc-1', format: 'pptx' }
@@ -449,7 +449,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'propose-1',
         kind: 'tool',
         status: 'failed',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_propose',
         startedAt: '2026-08-20T06:00:02Z',
         output: { error: 'target_missing', guidance: 'Use observed IDs.' }
@@ -473,11 +473,11 @@ describe('CollaborationRunInvocationTrace', () => {
     ).toEqual(['plugin', 'call']);
     const span = sequence.querySelector('.collaboration-plugin-span')!;
     expect(span.querySelector('.collaboration-event-kind')?.textContent).toBe('插件调用');
-    expect(span.querySelector('.collaboration-plugin-name')?.textContent).toBe('KeeCo Office');
+    expect(span.querySelector('.collaboration-plugin-name')?.textContent).toBe('KeeCo-Office');
     expect(span.querySelector('.collaboration-event-summary')?.textContent).toBe(
       '阅读 · 提案 · 2 次调用'
     );
-    expect(screen.getAllByText('KeeCo Office')).toHaveLength(1);
+    expect(screen.getAllByText('KeeCo-Office')).toHaveLength(1);
     expect(
       [...span.querySelectorAll('.collaboration-plugin-calls .collaboration-event-copy')].map(
         (node) => node.textContent?.replace('工具调用', '')
@@ -502,7 +502,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'inspect-failed-1',
         kind: 'tool',
         status: 'failed',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_inspect',
         startedAt: '2026-08-20T06:00:01Z',
         output: { error: 'conflict' }
@@ -511,7 +511,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'inspect-succeeded',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_inspect',
         startedAt: '2026-08-20T06:00:02Z',
         output: { documentId: 'doc-1' }
@@ -520,7 +520,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'propose-failed',
         kind: 'tool',
         status: 'failed',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_propose',
         startedAt: '2026-08-20T06:00:03Z',
         output: { error: 'retryable' }
@@ -529,7 +529,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'propose-succeeded',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_propose',
         startedAt: '2026-08-20T06:00:04Z',
         output: { proposalId: 'proposal-1' }
@@ -556,7 +556,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'compose-invalid',
         kind: 'tool',
         status: 'failed',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_compose',
         output: { error: 'invalid_arguments' }
       },
@@ -564,7 +564,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'compose-succeeded',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_compose',
         output: { documentId: 'doc-1', version: 2 }
       }
@@ -588,7 +588,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'inspect-stale',
         kind: 'tool',
         status: 'failed',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_inspect',
         startedAt: '2026-08-20T06:00:01Z',
         output: { error: 'version_conflict' }
@@ -611,7 +611,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'inspect-1',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_inspect',
         startedAt: '2026-08-20T06:00:06Z',
         output: { documentId: 'doc-1' }
@@ -620,7 +620,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'failed-1',
         kind: 'tool',
         status: 'failed',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_transact',
         startedAt: '2026-08-20T06:00:04Z',
         output: { error: 'conflict' }
@@ -629,7 +629,7 @@ describe('CollaborationRunInvocationTrace', () => {
         activityId: 'create-1',
         kind: 'tool',
         status: 'succeeded',
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_create',
         startedAt: '2026-08-20T06:00:01Z',
         output: { documentId: 'doc-1' }

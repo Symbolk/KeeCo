@@ -853,3 +853,53 @@ it('retries preview failures without creating a document', async () => {
   expect(await screen.findByRole('img', { name: '第 1 页' })).toBeTruthy();
   expect(invokeOffice.mock.calls.some(([operation]) => operation === 'create')).toBe(false);
 });
+
+it('opens the document created from the selected revision in Materials and reuses its key on retry', async () => {
+  let attempts = 0;
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [{ ...theme, format: 'docx' }] };
+    if (operation === 'create' && ++attempts === 1) throw new Error('连接中断');
+    return { documentId: 'created-document' };
+  });
+  render(
+    <MemoryRouter initialEntries={['/files?section=templates&id=theme-briefing']}>
+      <TemplatesSection />
+      <TemplateLocation />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '用此模板新建' }));
+  await screen.findByText('连接中断');
+  fireEvent.click(screen.getByRole('button', { name: '用此模板新建' }));
+  await waitFor(() =>
+    expect(screen.getByLabelText('当前位置').textContent).toBe(
+      '?section=self&fileKind=document&fileId=created-document'
+    )
+  );
+  const creates = invokeOffice.mock.calls.filter(([op]) => op === 'create');
+  expect(creates).toHaveLength(2);
+  expect(creates[0]).toEqual(creates[1]);
+  expect(creates[0]?.[1].template).toEqual({
+    templateId: theme.templateId,
+    revisionId: theme.revisionId
+  });
+  expect(openOfficePreview).not.toHaveBeenCalled();
+});
+
+it('reads an archived project library without offering uploads or template mutations', async () => {
+  invokeOffice.mockResolvedValue({ templates: [{ ...theme, format: 'docx', origin: 'project' }] });
+  render(
+    <MemoryRouter initialEntries={['/session?project=one&tab=templates']}>
+      <TemplatesSection project={{ id: 'one', active: false }} />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('link', { name: '查看商务汇报 Word' }));
+  expect(await screen.findByText('Word · 主题 · 本项目')).toBeTruthy();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'listtemplates',
+    {},
+    undefined,
+    expect.any(AbortSignal),
+    'one'
+  );
+  expect(screen.queryByRole('button', { name: '用此模板新建' })).toBeNull();
+});

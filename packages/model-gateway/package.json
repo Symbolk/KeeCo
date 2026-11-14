@@ -26,6 +26,7 @@
     "zod": "4.6.6",
     "@keeco/agent-protocol": "0.1.0",
     "@keeco/model-adapters": "0.1.0",
-    "@keeco/identity": "0.1.0"
+    "@keeco/identity": "0.1.0",
+    "proxy-agent": "8.0.2"
   }
 }

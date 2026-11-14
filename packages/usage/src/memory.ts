@@ -36,14 +36,16 @@ export function summarize(rows: readonly UsageEventRecord[]): UsageTotals {
   let promptTokens = 0;
   let completionTokens = 0;
   let totalTokens = 0;
-  let unpricedRequests = 0;
+  const unpricedRequests = new Set<string>();
+  const logical = new Map<string, UsageEventRecord>();
   for (const row of rows) {
-    byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
+    const key = `${row.tenantId}/${row.logicalRequestId ?? row.requestId}`;
+    if ((logical.get(key)?.attemptIndex ?? 0) <= (row.attemptIndex ?? 0)) logical.set(key, row);
     promptTokens += row.usage.promptTokens;
     completionTokens += row.usage.completionTokens;
     totalTokens += row.usage.totalTokens;
     if ((row.costDecimal == null && row.costMicros === null) || row.currency === null) {
-      unpricedRequests += 1;
+      unpricedRequests.add(key);
     } else {
       cost.set(
         row.currency,
@@ -55,14 +57,15 @@ export function summarize(rows: readonly UsageEventRecord[]): UsageTotals {
   const costByCurrency: CurrencyTotal[] = [...cost.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, picos]) => ({ currency, micros: picosToMicros(picos).toString() }));
+  for (const row of logical.values()) byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
   return {
-    requests: rows.length,
+    requests: logical.size,
     byStatus,
     promptTokens,
     completionTokens,
     totalTokens,
     costByCurrency,
-    unpricedRequests
+    unpricedRequests: unpricedRequests.size
   };
 }
 

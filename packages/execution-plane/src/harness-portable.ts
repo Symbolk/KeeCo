@@ -31,3 +31,5 @@ export type {
   ApplicationPermissionScope,
   ApplicationInstallationPredicates
 } from './application-permission-declarations-core.js';
+
+export { applicationDomains } from './application-permission-port.js';

@@ -66,7 +66,7 @@ it.each(['sqlite', 'pg'] as const)(
         principal: () => ({ owner: principalOwner })
       });
       const response = await app.inject(
-        `/api/v1/app-store/external-publications?after=${cursor}&limit=1`
+        `/api/v1/plugin-resources/external-publications?after=${cursor}&limit=1`
       );
       expect(response.statusCode, response.body).toBe(200);
       expect(response.json().map((row: ExternalPublicationStatus) => row.id)).toEqual(
@@ -80,30 +80,30 @@ it.each(['sqlite', 'pg'] as const)(
         'ownerId=' + w.owner.id
       ])
         expect(
-          (await app.inject('/api/v1/app-store/external-publications?' + query)).statusCode
+          (await app.inject('/api/v1/plugin-resources/external-publications?' + query)).statusCode
         ).toBe(400);
       expect(
         (
           await app.inject(
-            `/api/v1/app-store/external-publications?enterpriseId=${enterprise}&limit=1`
+            `/api/v1/plugin-resources/external-publications?enterpriseId=${enterprise}&limit=1`
           )
         ).statusCode
       ).toBe(403);
       principalOwner = { kind: 'account', id: w.owner.id };
-      expect((await app.inject('/api/v1/app-store/external-publications?limit=1')).json()).toEqual(
-        []
-      );
+      expect(
+        (await app.inject('/api/v1/plugin-resources/external-publications?limit=1')).json()
+      ).toEqual([]);
       expect(
         (
           await app.inject(
-            `/api/v1/app-store/external-publications?enterpriseId=${enterprise}&limit=1`
+            `/api/v1/plugin-resources/external-publications?enterpriseId=${enterprise}&limit=1`
           )
         ).statusCode
       ).toBe(403);
       enterpriseAllowed = true;
       const enterpriseJob = await seed({ kind: 'enterprise', id: enterprise });
       const enterpriseResponse = await app.inject(
-        `/api/v1/app-store/external-publications?enterpriseId=${enterprise}&limit=1`
+        `/api/v1/plugin-resources/external-publications?enterpriseId=${enterprise}&limit=1`
       );
       expect(enterpriseResponse.statusCode, enterpriseResponse.body).toBe(200);
       expect(enterpriseResponse.json().map((row: ExternalPublicationStatus) => row.id)).toEqual([

@@ -187,6 +187,11 @@ class EffectBoundary {
 }
 
 export interface ConnectionInvocationOptions {
+  /** Captured from the trusted host; never derived from connector input. */
+  readonly captureProviderUse?: (
+    provider: string,
+    scope: OwnerScopeRef
+  ) => Promise<(() => Promise<void>) | undefined>;
   readonly registry: ConnectorRegistry;
   readonly store: ConnectionCoreStore;
   readonly credentials: CredentialStore;
@@ -739,6 +744,7 @@ export class ConnectionInvocationService {
           ? '设备主体缺少归属映射，不能使用连接（本宿主未接入设备归属目录）'
           : '该主体没有归属范围，不能使用连接'
       );
+    const checkProvider = await this.options.captureProviderUse?.(connector.provider, scope);
     const resolve = () =>
       this.resolve({
         scope,
@@ -773,6 +779,7 @@ export class ConnectionInvocationService {
           'connection_required',
           '该连接在远程宿主上；请先在本设备连接或建立链路'
         );
+      await checkProvider?.();
       const remote = await this.options.remoteInvoke.invoke({
         scope,
         linkId: resolved.linkId,
@@ -788,6 +795,7 @@ export class ConnectionInvocationService {
         input: input.input,
         signal
       });
+      if (operation.effect === 'none') await checkProvider?.();
       assertImplementation();
       return {
         outcome: 'succeeded',
@@ -887,6 +895,7 @@ export class ConnectionInvocationService {
       assertImplementation();
     };
     const validateCredentialAuthority = async (beforeRefresh = false): Promise<number> => {
+      await checkProvider?.();
       assertImplementation();
       let resourceFailure: unknown;
       if (input.validateResourceAuthority) {

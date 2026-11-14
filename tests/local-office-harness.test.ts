@@ -1,6 +1,6 @@
 import {
   approveLocalToolCall,
-  grantLocalApplicationPermissions
+  setLocalPluginAvailability
 } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -170,7 +170,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       expect(r.statusCode, r.body).toBe(status);
       return r.json();
     };
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'sessions', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'sessions', [
       'sessions.create',
       'sessions.send',
       'sessions.read'
@@ -200,15 +200,13 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'documents', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'documents', [
       'documents.create',
       'documents.edit',
       'documents.read',
       'documents.export'
     ]);
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'files', [
-      'files.read'
-    ]);
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'files', ['files.read']);
     const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const turn = await call(
       'POST',

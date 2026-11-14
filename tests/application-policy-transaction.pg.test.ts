@@ -3,7 +3,7 @@ import { newEntityId } from '@keeco/ids';
 import { CapabilityPermissions, type ApplicationPermissionPort } from '@keeco/execution-plane';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
-it('keeps application policy and business writes on the caller transaction, including missing setting rows', async () => {
+it('retains the caller transaction and identity while ignoring legacy per-operation decisions', async () => {
   const world = await cloudCredentialWorld();
   try {
     const registered = await world.app.inject({
@@ -78,58 +78,15 @@ it('keeps application policy and business writes on the caller transaction, incl
       );
       await permissions.setMode(auth, { capability, revision: 1, definitionDigest }, 'deny', key);
       await client.query('BEGIN');
-      let invoked = false;
-      await expect(
-        permissions.withApplicationPolicyOn(auth, capability, client, async () => {
-          invoked = true;
-        })
-      ).rejects.toMatchObject({ statusCode: 403, applicationCapability: capability });
-      await client.query('ROLLBACK');
-      expect(invoked).toBe(false);
-      await permissions.setMode(auth, { capability, revision: 2, definitionDigest }, 'allow', key);
-      await client.query('BEGIN');
-      await expect(
-        permissions.withApplicationPolicyOn(auth, capability, client, async (sameClient) => {
-          await sameClient.query('INSERT INTO application_policy_business VALUES ($1)', [
-            'must-roll-back'
-          ]);
-          await sameClient.query(
-            "UPDATE account_capability_settings SET mode='deny',revision=revision+1 WHERE account_id=$1 AND executor_key=$2 AND capability=$3",
-            [accountId, key, capability]
-          );
-        })
-      ).rejects.toThrow('application_policy_changed');
-      await client.query('ROLLBACK');
-      expect((await client.query('SELECT * FROM application_policy_business')).rows).toEqual([
-        { value: 'allowed' }
-      ]);
-      // With no row, the shared advisory lock prevents a concurrent first deny
-      // from crossing the business commit. The read never inserts a setting.
-      await world.pool.query(
-        'DELETE FROM account_capability_settings WHERE account_id=$1 AND executor_key=$2',
-        [accountId, key]
-      );
-      await client.query('BEGIN');
-      await permissions.withApplicationPolicyOn(auth, capability, client, async () => {});
-      const rival = await world.pool.connect();
-      try {
-        const lock = await rival.query(
-          'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS acquired',
-          [`${accountId}:${key}:${capability}`]
+      await permissions.withApplicationPolicyOn(auth, capability, client, async (sameClient) => {
+        await sameClient.query(
+          "INSERT INTO application_policy_business VALUES ('still-available')"
         );
-        expect(lock.rows[0].acquired).toBe(false);
-      } finally {
-        rival.release();
-      }
+      });
       await client.query('COMMIT');
       expect(
-        (
-          await world.pool.query(
-            'SELECT * FROM account_capability_settings WHERE account_id=$1 AND executor_key=$2',
-            [accountId, key]
-          )
-        ).rows
-      ).toEqual([]);
+        (await client.query('SELECT value FROM application_policy_business ORDER BY value')).rows
+      ).toEqual([{ value: 'allowed' }, { value: 'still-available' }]);
     } finally {
       await client.query('ROLLBACK');
       client.release();

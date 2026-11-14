@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
-it('prepares the original sessions builtin on desktop and opens /session without creating business objects', async () => {
+it('prepares the current sessions Bundle and reads its workspace without creating business objects', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-sessions-app-')),
     key = randomBytes(32);
   const config = configSchema.parse({
@@ -43,12 +44,8 @@ it('prepares the original sessions builtin on desktop and opens /session without
     const get = (url: string) => host!.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
-    const rows = (await get('/api/v1/app-store/items?category=builtin-app')).json();
-    const sessions = rows.find((r: { item: { name: string } }) => r.item.name === '会话与消息');
-    expect(sessions, 'builtin sessions item is listed').toBeTruthy();
-    expect(sessions.item.kind).toBe('system-app');
-    expect(sessions.version.manifest.hosts).toEqual(['desktop']);
-    const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
+    const sessions = await hostPluginBinding(host!, 'sessions');
+    const permissionPath = `/api/v1/plugins/installations/${sessions.installationId}/permissions`;
     const permissions = await get(permissionPath);
     expect(permissions.statusCode, permissions.body).toBe(200);
     expect(
@@ -81,34 +78,16 @@ it('prepares the original sessions builtin on desktop and opens /session without
       session_inputs: 0,
       agent_runs: 0
     });
-    // Builtins need no install action: the trusted host must prepare them by itself.
-    await expect
-      .poll(
-        async () =>
-          (await get('/api/v1/app-store/installations'))
-            .json()
-            .find((r: { itemId: string }) => r.itemId === sessions.item.id)?.id ?? null,
-        { timeout: 20_000 }
-      )
-      .toBeTruthy();
-    const installationId = (
-      (await get('/api/v1/app-store/installations'))
-        .json()
-        .find((r: { itemId: string }) => r.itemId === sessions.item.id) as { id: string }
-    ).id;
-    const detail = await get(`/api/v1/app-store/installations/${installationId}`);
+    const detail = await get(`/api/v1/standard-plugins/installations/${sessions.installationId}`);
     expect(detail.statusCode, detail.body).toBe(200);
-    expect(detail.json().operation.phase).toBe('succeeded');
-    expect(detail.json().installation.admissionOpen).toBe(true);
-    const implementation = detail.json().effective.revision.evidence.preparation
-      .implementations[0] as { entryId: string; name: string; abi: string };
-    // Actual Cordis identity, not an invented wrapper (controller-corrected D12).
-    expect(implementation.entryId).toBe('personal-local-sessions');
-    expect(implementation.name).toBe('@keeco/personal-local-sessions');
-    expect(implementation.abi).toBe('keeco-sessions-local-v1');
-    const open = await post(`/api/v1/app-store/installations/${installationId}/open`, {});
+    expect(detail.json().control.phase).toBe('idle');
+    expect(detail.json().installation.observedState).toBe('active');
+    expect(detail.json().revision.packageKey).toBe('@keeco/bundle-sessions');
+    expect(
+      host!.pluginPlatform!.hostBundles!.ready(sessions.installationId, sessions.resourceId)
+    ).toBe(true);
+    const open = await get('/api/v1/sessions');
     expect(open.statusCode, open.body).toBe(200);
-    expect(open.json()).toEqual({ path: '/session' });
     expect(await businessCounts()).toEqual({
       sessions: 0,
       session_drafts: 0,
@@ -116,36 +95,17 @@ it('prepares the original sessions builtin on desktop and opens /session without
       session_inputs: 0,
       agent_runs: 0
     });
-    // Real saved/reloaded application policy: deny survives a full host restart.
-    const readSetting = async () =>
-      (
-        (await get(permissionPath)).json() as {
-          capabilities: {
-            id: string;
-            mode: string;
-            settingsRevision: number;
-            definitionDigest: string;
-          }[];
-        }
-      ).capabilities.find((c) => c.id === 'sessions.read')!;
-    const mode = async (value: string) => {
-      const row = await readSetting();
-      const result = await post(`${permissionPath}/mode`, {
-        capability: 'sessions.read',
-        mode: value,
-        revision: row.settingsRevision,
-        definitionDigest: row.definitionDigest
-      });
-      expect(result.statusCode, result.body).toBe(200);
-    };
-    await mode('deny');
-    expect((await readSetting()).mode).toBe('deny');
+    expect(
+      (await post(`${permissionPath}/mode`, { capability: 'sessions.read', mode: 'deny' }))
+        .statusCode
+    ).toBe(410);
+    expect((await get('/api/v1/sessions')).statusCode).toBe(200);
+    await setHostPluginEnabled(host, sessions.installationId, false);
     await host.close();
     host = await startPersonalLocal(config, options);
-    const reloaded = await readSetting();
-    expect(reloaded.mode).toBe('deny');
-    await mode('allow');
-    expect((await readSetting()).mode).toBe('allow');
+    expect((await get('/api/v1/sessions')).statusCode).toBe(503);
+    await setHostPluginEnabled(host, sessions.installationId, true);
+    expect((await get('/api/v1/sessions')).statusCode).toBe(200);
     expect(await businessCounts()).toEqual({
       sessions: 0,
       session_drafts: 0,

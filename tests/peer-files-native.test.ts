@@ -9,7 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, PeerGrantView } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
-import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
 
 let root: string, a: Host, b: Host, pairingId: string, grant: PeerGrantView;
@@ -327,10 +327,8 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    await grantLocalApplicationPermissions(b.runtime, b.headers, b.accountId, 'files', [
-      'files.read'
-    ]);
-    await grantLocalApplicationPermissions(b.runtime, b.headers, b.accountId, 'documents', [
+    await setLocalPluginAvailability(b.runtime, b.headers, b.accountId, 'files', ['files.read']);
+    await setLocalPluginAvailability(b.runtime, b.headers, b.accountId, 'documents', [
       'documents.read'
     ]);
     const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))

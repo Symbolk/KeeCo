@@ -15,6 +15,7 @@ import { ApiError } from '@keeco/shared/api';
 import {
   acknowledgeRecoveredSubmission,
   sendSessionInput,
+  retryPendingSessionSubmission,
   presentSessionSubmissionError
 } from './submission';
 
@@ -104,7 +105,7 @@ describe('shared desktop / Session admission', () => {
       kind: 'advance' as const,
       text: '整理资料',
       attachmentVersionIds: ['upload-1'],
-      applications: []
+      plugins: []
     };
     await expect(sendSessionInput('retry-user:new', body)).rejects.toThrow('connection lost');
     const first = api.submit.mock.calls.at(-1)![0];
@@ -173,3 +174,37 @@ describe('shared desktop / Session admission', () => {
     expect(api.submit.mock.calls.at(-1)![0].submissionToken).toBe('server-token-corrected');
   });
 });
+
+it.each([true, false])(
+  'retries pre-migration unsent input only when its Application selection is empty (%s)',
+  async (empty) => {
+    const key = 'recover-retired-' + empty;
+    const token = 'server-issued-retired-token';
+    sessionStorage.setItem(
+      'keeco.session.submission.' + key,
+      JSON.stringify({
+        token,
+        body: JSON.stringify({
+          kind: 'advance',
+          text: '原稿',
+          applications: empty ? [] : [{ installationId: 'retired' }]
+        })
+      })
+    );
+    api.status.mockResolvedValueOnce({ status: 'not_found' });
+    const calls = api.submit.mock.calls.length;
+    if (empty) {
+      api.submit.mockResolvedValueOnce({ sessionId: 'session', inputId: 'input' });
+      await retryPendingSessionSubmission(key);
+      expect(api.submit.mock.calls.at(-1)![0]).toMatchObject({
+        submissionToken: token,
+        plugins: [],
+        text: '原稿'
+      });
+      expect(api.submit.mock.calls.at(-1)![0]).not.toHaveProperty('applications');
+    } else {
+      await expect(retryPendingSessionSubmission(key)).rejects.toThrow('重新选择插件');
+      expect(api.submit.mock.calls.length).toBe(calls);
+    }
+  }
+);

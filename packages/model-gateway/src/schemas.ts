@@ -1,6 +1,6 @@
 import { assetLocalizationShape } from '@keeco/contracts';
 import { z } from 'zod';
-import { KNOWN_PROTOCOLS } from '@keeco/model-adapters';
+import { KNOWN_PROTOCOLS, LANGUAGE_PROTOCOLS } from '@keeco/model-adapters';
 
 const knownProtocol = z.enum(KNOWN_PROTOCOLS);
 
@@ -29,7 +29,7 @@ export const providerUpdateSchema = providerCreateSchema
 
 export const discoverModelsSchema = z.object({
   providerId: z.string().min(1),
-  protocol: z.enum(['openai.chat', 'anthropic.messages']).optional()
+  protocol: z.enum(LANGUAGE_PROTOCOLS).optional()
 });
 
 export const protocolCheckSchema = z.object({

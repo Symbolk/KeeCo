@@ -65,12 +65,6 @@ export const settingsGroups = [
         label: 'MCP',
         href: '/settings/capabilities/mcp',
         Icon: spectrumIcons.mcp
-      },
-      {
-        id: 'capability-applications',
-        label: '应用',
-        href: '/settings/capabilities/applications',
-        Icon: spectrumIcons.application
       }
     ]
   },

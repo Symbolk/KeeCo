@@ -1,0 +1,20 @@
+{
+  "name": "@keeco/bundle-agenda",
+  "version": "1.0.0",
+  "private": true,
+  "description": "日程",
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": [
+          "desktop",
+          "mobile"
+        ],
+        "patch": [
+          "cordis.patch.yml"
+        ]
+      }
+    }
+  }
+}

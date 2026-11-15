@@ -101,7 +101,7 @@ function pt(x: number, y: number, width: number, height: number): Box {
 const diagramLayouts = {
   ...relationshipLayouts,
   figure: { title: pt(43, 117, 325, 160), bodies: [pt(385, 142, 286, 166)] },
-  canvas: { title: pt(38, 17, 644, 68), bodies: [] },
+  canvas: { title: pt(38, 17, 644, 68), bodies: [pt(38, 276, 644, 110)] },
   swimlane: { title: pt(38, 17, 644, 72), bodies: [swimlaneFrame] },
   exhibit: {
     title: pt(38, 17, 646, 72),
@@ -554,6 +554,7 @@ const themeType = {
 
 function layoutType(themeId: OfficeThemeId, layout: ThemeLayoutName) {
   const type = themeType[themeId];
+  if (layout === 'canvas') return { ...type, body: 15 };
   return layout === 'figure' ? { ...type, title: 66 } : type;
 }
 

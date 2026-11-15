@@ -421,6 +421,15 @@ function mediaCommands(
     return { xEmu: box.x, yEmu: box.y, cxEmu: box.cx, cyEmu: box.cy };
   };
 
+  const share =
+    spec.layout === 'data' &&
+    !spec.templateSlideId &&
+    spec.chart &&
+    spec.table &&
+    !spec.chart.frame &&
+    !spec.table.frame
+      ? { sharePlaceholder: true }
+      : {};
   const commands: DocumentCommand[] = [];
   if (spec.image)
     commands.push({
@@ -435,6 +444,7 @@ function mediaCommands(
   if (spec.chart)
     commands.push({
       type: 'insertChart',
+      ...share,
       slideId: spec.clientRef,
       clientRef: `${spec.clientRef}:chart`,
       chartType: spec.chart.chartType,
@@ -449,6 +459,7 @@ function mediaCommands(
   if (spec.table) {
     commands.push({
       type: 'insertTable',
+      ...share,
       slideId: spec.clientRef,
       clientRef: `${spec.clientRef}:table`,
       rows: spec.table.rows,
@@ -462,7 +473,10 @@ function mediaCommands(
       spec.autoPlaceLabels && !spec.image && !spec.chart && !spec.table
         ? placeDiagramLabels(
             spec.drawing,
-            spec.headline ?? { x: 5, y: 4, w: 90, h: 17 },
+            [
+              spec.headline ?? { x: 5, y: 4, w: 90, h: 17 },
+              ...(spec.bullets?.length ? [{ x: 5, y: 68, w: 90, h: 28 }] : [])
+            ],
             page.pageWidthEmu,
             page.pageHeightEmu
           )

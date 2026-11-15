@@ -34,15 +34,19 @@ function nativeShape(
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${transform}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}<a:ln w="12700">${line}</a:ln></p:spPr>${body}</p:sp>`;
 }
 
-function label(text: string, box: Box, size: number, ink: string, role: boolean): string {
-  const inset = role ? 0 : 5 * emuPerPt;
-  const innerWidth = (box.cx - inset * 2) / 9525;
+function labelHeight(text: string, width: number, size: number, role: boolean): number {
+  const innerWidth = (width - (role ? 0 : 10 * emuPerPt)) / 9525;
   const lines = wrapParagraph(
     { runs: [{ text, fontSizePt: size, bold: role }], align: 'center', level: 0 },
     innerWidth,
     []
   );
-  if (lines.length * size * 1.35 > box.cy / emuPerPt)
+  return lines.length * size * 1.35 * emuPerPt;
+}
+
+function label(text: string, box: Box, size: number, ink: string, role: boolean): string {
+  const inset = role ? 0 : 5 * emuPerPt;
+  if (labelHeight(text, box.cx, size, role) > box.cy)
     throw new OfficeError(
       'operationInvalid',
       `泳道中的「${text}」放不下。请用简短的角色名或动作，把详细说明移到备注后重试。`
@@ -74,7 +78,19 @@ export function swimlaneShapes(frame: Box, blocks: readonly string[]): string {
   const roleWidth = Math.round(frame.cx * 0.136);
   const columnWidth = (frame.cx - roleWidth) / steps.length;
   const nodeWidth = Math.round(Math.min(125 * emuPerPt * scale, columnWidth * 0.79));
-  const nodeHeight = Math.round(Math.min(56 * emuPerPt * scale, rowHeight * 0.73));
+  let actionSize = (steps.length > 4 ? 14 : 16) * scale;
+  const minSize = 12 * scale;
+  const maxHeight = Math.floor(rowHeight * 0.84);
+  const neededHeight = () =>
+    Math.ceil(
+      Math.max(...steps.map((step) => labelHeight(step.action, nodeWidth, actionSize, false)))
+    );
+  while (actionSize > minSize && neededHeight() > maxHeight)
+    actionSize = Math.max(minSize, actionSize - scale);
+  const nodeHeight = Math.min(
+    maxHeight,
+    Math.max(Math.round(56 * emuPerPt * scale), neededHeight())
+  );
   const shapes: string[] = [];
   const none = '<a:noFill/>';
   for (const [i, role] of roles.entries()) {
@@ -137,7 +153,7 @@ export function swimlaneShapes(frame: Box, blocks: readonly string[]): string {
         node,
         solid(end ? 'dk1' : 'lt2'),
         solid(end ? 'dk1' : 'accent1'),
-        label(action, node, (steps.length > 4 ? 14 : 16) * scale, end ? 'lt2' : 'dk1', false)
+        label(action, node, actionSize, end ? 'lt2' : 'dk1', false)
       )
     );
   });

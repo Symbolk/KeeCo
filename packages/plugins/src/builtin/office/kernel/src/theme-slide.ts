@@ -100,6 +100,32 @@ function resolveRel(source: string, target: string): string {
   return components.join('/');
 }
 
+/** A data layout can offer chart and table as alternatives in the same rectangle.
+ * When composing both, materialize two editable frames so neither hides the other. */
+export function dataMediaSlot(
+  parts: Map<string, Uint8Array>,
+  slide: string,
+  kind: 'chart' | 'tbl',
+  share = false
+): LayoutMediaSlot | undefined {
+  const slot = slideLayoutMedia(parts, slide, kind);
+  if (!share || !slot) return slot;
+  const other = slideLayoutMedia(parts, slide, kind === 'chart' ? 'tbl' : 'chart');
+  if (
+    !other ||
+    slot.x !== other.x ||
+    slot.y !== other.y ||
+    slot.cx !== other.cx ||
+    slot.cy !== other.cy
+  )
+    return slot;
+  const chartWidth = Math.floor(slot.cx * 0.55);
+  const offset = chartWidth + Math.ceil(slot.cx * 0.04);
+  return kind === 'chart'
+    ? { ...slot, cx: chartWidth }
+    : { ...slot, x: slot.x + offset, cx: slot.cx - offset };
+}
+
 /** Picture, chart, or table placeholder of the layout this slide uses. */
 export function slideLayoutMedia(
   parts: Map<string, Uint8Array>,
@@ -211,6 +237,49 @@ export function adoptLayoutTypeSize(parts: Map<string, Uint8Array>, onlySlide?: 
   }
 }
 
+export function tableSizeAttributes(
+  table: XmlElement,
+  cx: number,
+  cy: number
+): Array<[XmlElement, string, number]> {
+  const pairs: Array<[XmlElement, string, number]> = [];
+  // Table row heights and grid widths are native dimensions, not children
+  // scaled by the graphic frame. Update both so preview and PowerPoint agree.
+  const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
+  if (!grid) throw new OfficeError('unsupportedFeature', 'Table has no explicit column grid.');
+  for (const [nodes, name, target] of [
+    [directChildren(table, NS.drawing, 'tr'), 'h', cy],
+    [directChildren(grid, NS.drawing, 'gridCol'), 'w', cx]
+  ] as const) {
+    const sizes = nodes.map((node) => Number(attr(node, name)));
+    const total = sizes.reduce((sum, value) => sum + value, 0);
+    if (
+      !nodes.length ||
+      !Number.isSafeInteger(total) ||
+      sizes.some((value) => !Number.isSafeInteger(value) || value <= 0)
+    ) {
+      throw new OfficeError('unsupportedFeature', 'Table has incomplete native dimensions.');
+    }
+    let cumulative = 0,
+      previous = 0;
+    for (let index = 0; index < nodes.length; index += 1) {
+      cumulative += sizes[index]!;
+      // Rounded cumulative boundaries avoid drift on non-divisible sizes.
+      const boundary =
+        index === nodes.length - 1 ? target : Math.round(target * (cumulative / total));
+      const size = boundary - previous;
+      if (size < 1)
+        throw new OfficeError(
+          'operationInvalid',
+          'Table is too small to retain all rows and columns.'
+        );
+      pairs.push([nodes[index]!, name, size]);
+      previous = boundary;
+    }
+  }
+  return pairs;
+}
+
 /** Move filled picture, chart and table placeholders onto the layout this slide now uses. */
 export function realignSlideMedia(parts: Map<string, Uint8Array>, onlySlide?: string): string[] {
   const unmatched: string[] = [];
@@ -221,13 +290,16 @@ export function realignSlideMedia(parts: Map<string, Uint8Array>, onlySlide?: st
     if (!source) continue;
     const root = parseXml(source);
     const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-    for (const shape of [
-      ...elementsByNs(root, NS.presentation, 'pic'),
-      ...elementsByNs(root, NS.presentation, 'graphicFrame')
-    ]) {
+    const frames = elementsByNs(root, NS.presentation, 'graphicFrame');
+    const mediaTypes = new Set(frames.map((frame) => placeholder(frame)?.type));
+    const hasPair = mediaTypes.has('chart') && mediaTypes.has('tbl');
+    for (const shape of [...elementsByNs(root, NS.presentation, 'pic'), ...frames]) {
       const mark = placeholder(shape);
       if (!mark || (mark.type !== 'pic' && mark.type !== 'chart' && mark.type !== 'tbl')) continue;
-      const slot = slideLayoutMedia(parts, name, mark.type);
+      const slot =
+        mark.type === 'pic'
+          ? slideLayoutMedia(parts, name, mark.type)
+          : dataMediaSlot(parts, name, mark.type, hasPair);
       const named = elementsByNs(shape, NS.presentation, 'cNvPr')[0];
       const label = (named && attr(named, 'name')) || `${mark.type}:${mark.idx}`;
       if (!slot || slot.idx !== mark.idx) {
@@ -240,6 +312,18 @@ export function realignSlideMedia(parts: Map<string, Uint8Array>, onlySlide?: st
       const off = xfrm && directChildren(xfrm, NS.drawing, 'off')[0];
       const ext = xfrm && directChildren(xfrm, NS.drawing, 'ext')[0];
       if (off && ext) {
+        if (
+          hasPair &&
+          mark.type === 'tbl' &&
+          (Number(attr(ext, 'cx')) !== slot.cx || Number(attr(ext, 'cy')) !== slot.cy)
+        ) {
+          const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
+          if (table) {
+            for (const [node, attribute, value] of tableSizeAttributes(table, slot.cx, slot.cy)) {
+              patchAttr(node, attribute, String(value), patches);
+            }
+          }
+        }
         patchAttr(off, 'x', String(slot.x), patches);
         patchAttr(off, 'y', String(slot.y), patches);
         patchAttr(ext, 'cx', String(slot.cx), patches);

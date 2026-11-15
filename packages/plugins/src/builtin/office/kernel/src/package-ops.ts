@@ -5,7 +5,13 @@ import { MAX_PART_BYTES, MAX_XML_NODES, type KernelHost } from './host.js';
 import { blankSlideXml } from './create.js';
 import { themedSlideXml } from './templates.js';
 import { isOfficeThemeId, OFFICE_THEME_TABLE_STYLE, officeChartStyle } from './theme-ids.js';
-import { layoutGeometry, placeholderSlideXml, slideLayoutMedia } from './theme-slide.js';
+import {
+  dataMediaSlot,
+  layoutGeometry,
+  placeholderSlideXml,
+  tableSizeAttributes,
+  slideLayoutMedia
+} from './theme-slide.js';
 import {
   findElement,
   textOccupancy,
@@ -791,7 +797,9 @@ export function applyInsertChart(
 ): PartMap {
   const target = slide(model, command.slideId);
   const slot =
-    command.xEmu === undefined ? slideLayoutMedia(parts, target.partName, 'chart') : undefined;
+    command.xEmu === undefined
+      ? dataMediaSlot(parts, target.partName, 'chart', command.sharePlaceholder)
+      : undefined;
   if (command.xEmu === undefined && !slot)
     throw new OfficeError('operationInvalid', '这页没有图表占位符，需要给出位置和大小。');
   const x = command.xEmu ?? slot!.x;
@@ -917,42 +925,7 @@ export function applySetTransform(
     [ext, 'cy', command.cyEmu]
   ];
   const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
-  if (table) {
-    // Table row heights and grid widths are native dimensions, not children
-    // scaled by the graphic frame. Update both so preview and PowerPoint agree.
-    const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
-    if (!grid) throw new OfficeError('unsupportedFeature', 'Table has no explicit column grid.');
-    for (const [nodes, name, target] of [
-      [directChildren(table, NS.drawing, 'tr'), 'h', command.cyEmu],
-      [directChildren(grid, NS.drawing, 'gridCol'), 'w', command.cxEmu]
-    ] as const) {
-      const sizes = nodes.map((node) => Number(attr(node, name)));
-      const total = sizes.reduce((sum, value) => sum + value, 0);
-      if (
-        !nodes.length ||
-        !Number.isSafeInteger(total) ||
-        sizes.some((value) => !Number.isSafeInteger(value) || value <= 0)
-      ) {
-        throw new OfficeError('unsupportedFeature', 'Table has incomplete native dimensions.');
-      }
-      let cumulative = 0,
-        previous = 0;
-      for (let index = 0; index < nodes.length; index += 1) {
-        cumulative += sizes[index]!;
-        // Rounded cumulative boundaries avoid drift on non-divisible sizes.
-        const boundary =
-          index === nodes.length - 1 ? target : Math.round(target * (cumulative / total));
-        const size = boundary - previous;
-        if (size < 1)
-          throw new OfficeError(
-            'operationInvalid',
-            'Table is too small to retain all rows and columns.'
-          );
-        pairs.push([nodes[index]!, name, size]);
-        previous = boundary;
-      }
-    }
-  }
+  if (table) pairs.push(...tableSizeAttributes(table, command.cxEmu, command.cyEmu));
   parts.set(
     element.partName,
     applyBytePatches(
@@ -1044,7 +1017,9 @@ export function applyInsertTable(
 ): PartMap {
   const target = slide(model, command.slideId);
   const slot =
-    command.xEmu === undefined ? slideLayoutMedia(parts, target.partName, 'tbl') : undefined;
+    command.xEmu === undefined
+      ? dataMediaSlot(parts, target.partName, 'tbl', command.sharePlaceholder)
+      : undefined;
   if (command.xEmu === undefined && !slot)
     throw new OfficeError('operationInvalid', '这页没有表格占位符，需要给出位置和大小。');
   const x = command.xEmu ?? slot!.x;

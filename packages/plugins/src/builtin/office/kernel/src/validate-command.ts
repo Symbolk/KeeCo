@@ -34,6 +34,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'cyEmu'
   ],
   insertChart: [
+    'sharePlaceholder',
     'slideId',
     'clientRef',
     'chartType',
@@ -73,6 +74,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'bulletChar'
   ],
   insertTable: [
+    'sharePlaceholder',
     'slideId',
     'clientRef',
     'rows',
@@ -116,6 +118,7 @@ const paragraphFields = [
   'bulletChar'
 ];
 const optional = new Set([
+  'sharePlaceholder',
   'cells',
   'paragraphId',
   'title',
@@ -217,7 +220,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         validateDrawing(item);
         continue;
       }
-      if (field === 'requirePlaceholder') {
+      if (field === 'requirePlaceholder' || field === 'sharePlaceholder') {
         if (item !== undefined && typeof item !== 'boolean') invalid();
         continue;
       }

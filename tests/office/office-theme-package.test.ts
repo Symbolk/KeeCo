@@ -909,6 +909,82 @@ describe('office theme packages', () => {
     expect(placed.map((layer) => layer.text)).toEqual(drawing.map((layer) => layer.text));
   });
 
+  it('opens a data page with both the chart and its editable records visible', () => {
+    const source = openDocument(deckFromTheme(officeThemePackage('plain'), '调试'), host);
+    const plan = composeDeck({
+      title: '调试',
+      theme: 'plain',
+      designMode: 'newTheme',
+      slides: [
+        {
+          clientRef: 'samples',
+          layout: 'data',
+          title: '采集时长',
+          chart: {
+            chartType: 'column',
+            categories: ['一', '二', '三'],
+            series: [{ name: '毫秒', values: [38, 47, 41] }]
+          },
+          table: {
+            rows: 3,
+            columns: 2,
+            cells: [
+              ['记录', '毫秒'],
+              ['第一次', '38'],
+              ['第二次', '47']
+            ]
+          }
+        }
+      ]
+    });
+    const reopened = openDocument(applyCommands(source, plan, host).output, host);
+    const rethemed = applyCommands(reopened, [{ type: 'rearrangeTheme', theme: 'launch' }], host);
+    for (const doc of [reopened, openDocument(rethemed.output, host)]) {
+      const slide = doc.model.slides[1]!;
+      const chart = slide.elements.find((element) => element.name.startsWith('Chart '))!;
+      const table = slide.elements.find((element) => element.name.startsWith('Table '))!;
+      expect(chart.xEmu! + chart.cxEmu!).toBeLessThan(table.xEmu!);
+      const xml = new TextDecoder().decode(doc.parts.get(slide.partName)!);
+      expect(xml).toContain('>47</a:t>');
+      const widths = Array.from(xml.matchAll(/<a:gridCol w="(\d+)"/g), (match) => Number(match[1]));
+      expect(widths.reduce((sum, width) => sum + width, 0)).toBe(table.cxEmu);
+    }
+  });
+
+  it('keeps a diagram caption and a quoted handoff on the visible slides', () => {
+    const source = openDocument(deckFromTheme(officeThemePackage('briefing'), '交接'), host);
+    const caption = ['箱子从左向右移动。', '相机位于输送带上方。', 'A 触发开始。', 'B 触发结束。'];
+    const quote = '“外壳已经破损，我想退货。”';
+    const commands = composeDeck({
+      title: '交接',
+      theme: 'briefing',
+      designMode: 'newTheme',
+      slides: [
+        {
+          clientRef: 'equipment',
+          layout: 'canvas',
+          title: '装置',
+          bullets: caption,
+          drawing: [{ kind: 'ellipse', name: '镜头', x: 30, y: 25, w: 6, h: 8, fill: 'ink' }]
+        },
+        {
+          clientRef: 'case',
+          layout: 'swimlane',
+          title: '来件',
+          blocks: [
+            { heading: '客户', body: quote },
+            { heading: '助手', body: '核对订单' },
+            { heading: '助手', body: '起草补件请求' },
+            { heading: '客服', body: '确认后发送' }
+          ]
+        }
+      ]
+    });
+    const slides = openDocument(applyCommands(source, commands, host).output, host).model.slides;
+    expect(slides[1]?.elements.map((el) => el.text).join('\n')).toContain(caption.join('\n'));
+    expect(slides[2]?.elements.map((el) => el.text)).toContain(quote);
+  });
+
   it('fits a compact canvas title before drawing and retains the contrasting theme stroke', () => {
     const source = openDocument(deckFromTheme(officeThemePackage('plain'), '封面'), host);
     const plan = composeDeck({

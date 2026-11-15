@@ -154,6 +154,7 @@ export interface OfficeChartSeries {
 
 export interface InsertChartCommand {
   type: 'insertChart';
+  sharePlaceholder?: boolean;
   slideId: string;
   clientRef: string;
   chartType: OfficeChartKind;
@@ -229,6 +230,7 @@ export interface SetParagraphPropsCommand {
 
 export interface InsertTableCommand {
   type: 'insertTable';
+  sharePlaceholder?: boolean;
   slideId: string;
   clientRef: string;
   rows: number;

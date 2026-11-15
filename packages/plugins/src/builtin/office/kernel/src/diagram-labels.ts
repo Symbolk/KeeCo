@@ -39,7 +39,7 @@ function labelBounds(
 /** Keep standalone annotations legible while preserving diagram geometry and labels inside symbols. */
 export function placeDiagramLabels(
   layers: DrawingLayer[],
-  title: CanvasFrame,
+  reserved: CanvasFrame[],
   widthEmu: number,
   heightEmu: number
 ): DrawingLayer[] {
@@ -47,7 +47,7 @@ export function placeDiagramLabels(
     (layer): layer is DrawingLayer & CanvasFrame =>
       layer.x !== undefined && layer.kind !== 'path' && !!layer.fill && (layer.opacity ?? 100) >= 50
   );
-  const labels: CanvasFrame[] = [title];
+  const labels: CanvasFrame[] = [...reserved];
   return layers.map((layer) => {
     if (layer.kind !== 'text' || !layer.text || layer.fill || layer.stroke) return layer;
     const original = labelBounds(layer, widthEmu / 9525, heightEmu / 9525);

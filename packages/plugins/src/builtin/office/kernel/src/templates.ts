@@ -668,8 +668,7 @@ export function themedSlideXml(
         );
       else shape('Edge', 926, 0, 34, 540, [], 'accent1', 18, 'accent1');
     } else if (layout === 'canvas') {
-      if (bullets.length)
-        throw new OfficeError('operationInvalid', '自由画布使用 drawing 图层承载正文。');
+      if (bullets.length) shape('Body 2', 50, 368, 860, 147, bullets, 'dk1', 15);
     } else if (layout === 'swimlane') {
       shapes.push(
         swimlaneShapes(

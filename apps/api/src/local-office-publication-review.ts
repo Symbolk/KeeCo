@@ -614,7 +614,8 @@ export async function createLocalOfficePublicationReview(options: {
         if (error instanceof OfficeArgumentError) throw error;
         throw Object.assign(
           new OfficeArgumentError(
-            '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。'
+            '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。',
+            'publication_review_pending'
           ),
           { cause: error }
         );

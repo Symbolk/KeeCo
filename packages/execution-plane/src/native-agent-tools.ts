@@ -79,6 +79,8 @@ import {
   withModelInvocationOrigin
 } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
+import { HarnessError } from '@keeco/harness/runtime/types';
+import { OfficeArgumentError, OfficeServiceError } from '@keeco/office';
 import { WebSearchError, type WebSearchService } from '@keeco/plugins/builtin/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
 import { authorizeSessionMeetingReceipt } from './session-meeting-evidence.js';
@@ -112,9 +114,15 @@ export type NativeAgentToolContribution = BuiltinToolContribution;
 
 type Tool = NativeAgentToolContribution;
 
+function officeFailureCode(error: OfficeServiceError): string {
+  return 'office.' + ((error instanceof OfficeArgumentError && error.reason) || error.code);
+}
+
 function nativeToolFailure(error: unknown): { code: string; message: string } {
   if (error instanceof Error && 'code' in error && error.code === 'EXTERNAL_UNKNOWN')
     return { code: 'EXTERNAL_UNKNOWN', message: error.message };
+  if (error instanceof OfficeServiceError)
+    return { code: officeFailureCode(error), message: error.message };
   if (error instanceof WebSearchError) return { code: error.code, message: error.message };
   if (error instanceof z.ZodError) {
     const violations = error.issues.map((issue) => {
@@ -553,6 +561,11 @@ export class NativeAgentTools implements ExecutionTarget {
     this.jobs.add(job);
     try {
       return await job;
+    } catch (error) {
+      // Preserve the owner's typed reason in the native tool receipt, alongside the model's text.
+      if (error instanceof OfficeServiceError)
+        throw new HarnessError(error.message, officeFailureCode(error), { cause: error });
+      throw error;
     } finally {
       this.controllers.delete(controller);
       this.jobs.delete(job);

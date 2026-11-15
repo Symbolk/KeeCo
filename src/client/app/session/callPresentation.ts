@@ -978,6 +978,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     hasOutput: output !== null && output !== undefined,
     // Translate known refusals; keep the raw receipt for diagnostics and do
     // not infer a failure from the requested tool name or its arguments.
+    failureCode: typeof errorCode === 'string' ? errorCode : undefined,
     error: toolUnavailable
       ? interfaceCopy('本次调用未匹配到可执行工具，未执行该操作。', {}, language)
       : office && receipt?.error === 'invalid_request'

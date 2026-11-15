@@ -672,6 +672,12 @@ class StreamedToolReads {
   }
 
   observe(chunk: StreamChunk): void {
+    if (chunk.type === 'stream-reset') {
+      if (this.declarations.length) throw new Error('Model reset after a confirmed read');
+      this.nextTool = undefined;
+      this.blocked = false;
+      return;
+    }
     if (chunk.type === 'finish') {
       this.sawFinish = true;
       this.open = false;

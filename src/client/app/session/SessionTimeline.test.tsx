@@ -1421,7 +1421,7 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
     expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('1/2');
     items.push(
@@ -1437,8 +1437,6 @@ describe('SessionTimeline', () => {
     );
     const updated = stateWith(items);
     view.rerender(<SessionTimeline {...props} state={updated} />);
-    const currentGroup = screen.getByRole('button', { name: /操作组/ });
-    if (currentGroup.getAttribute('aria-expanded') === 'false') fireEvent.click(currentGroup);
     expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
     expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('2/3');
     expect(screen.getByRole('region', { name: '计划' }).getAttribute('data-live')).toBe('true');
@@ -1535,27 +1533,20 @@ describe('SessionTimeline', () => {
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     const process = within(turn).getByRole('region', { name: '处理过程' });
-    for (const button of within(turn).getAllByRole('button', { name: /操作组/ }))
-      if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button);
+    expect(within(turn).queryByRole('button', { name: /操作组/ })).toBeNull();
     const plan = within(turn).getByRole('region', { name: '计划' });
     expect(process.contains(plan)).toBe(true);
     expect(plan.getAttribute('data-live')).toBe('true');
     fireEvent.click(within(plan).getByRole('button', { name: '计划' }));
     expect(plan.querySelector('li[data-status="in_progress"] .sess-spinner')).toBeTruthy();
     expect(process.querySelector('.sess-process-toggle')).toBeNull();
-    expect(turn.querySelector('.sess-live')).toBeNull();
-    expect(turn.querySelectorAll('button .sess-live-dot')).toHaveLength(1);
-    expect(turn.querySelectorAll('button .sess-live-elapsed')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     expect(
       [...process.querySelectorAll('[data-process-item-id]')].map((node) =>
         node.getAttribute('data-process-item-id')
       )
     ).toEqual(['c1', 'plan:r1', 'c2']);
-    expect(
-      within(turn)
-        .getAllByRole('button', { name: /操作组/ })
-        .at(-1)?.textContent
-    ).toContain('正在');
   });
   it('shows a file as it is being written, then hands over to the recorded call', () => {
     const args = JSON.stringify({
@@ -1603,14 +1594,14 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
-    const card = screen.getByRole('region', { name: /正在写入/ });
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+    const card = screen.getByRole('region', { name: /正在准备写入/ });
     expect(card.textContent).not.toContain('<h1>上海三日游');
     expect(card.textContent).toMatch(/\d+ B · 3 行/);
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(within(turn).getByRole('region', { name: '处理过程' }).contains(card)).toBe(true);
-    expect(turn.querySelector('.sess-live')).toBeNull();
-    expect(turn.querySelectorAll('button .sess-live-elapsed')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     const recorded = sessionViewReducer(state, {
       type: 'itemsLoaded',
       items: [
@@ -1623,7 +1614,7 @@ describe('SessionTimeline', () => {
       ]
     });
     rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
-    expect(screen.queryByRole('region', { name: /正在写入/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: /正在准备写入/ })).toBeNull();
   });
   it('expands incoming public thinking before the answer and keeps it readable after reopening', async () => {
     const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });

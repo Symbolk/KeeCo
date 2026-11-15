@@ -1,4 +1,4 @@
-import { dshPresentationPolicyFor, dshProcessTitle } from '@keeco/session/conversation';
+import { dshProcessTitle } from '@keeco/session/conversation';
 import { useRef, type ReactNode } from 'react';
 import { ChatProcessGroup } from '@keeco/components/advanced/conversation/dsh/ChatProcessGroup';
 import '@keeco/components/advanced/conversation/dsh/host.css';
@@ -10,9 +10,16 @@ import {
   type ConversationProcessGroup
 } from './conversationProcessGroups';
 import { QuestionResultSequence } from './QuestionResultSequence';
+import { transcriptPolicy } from './sessionTranscriptPolicy';
 import './conversation.css';
 
-const policy = dshPresentationPolicyFor('standard');
+function groupsSteps(turnClosed: boolean) {
+  return (
+    transcriptPolicy.stepGrouping === 'collapsed' ||
+    (transcriptPolicy.stepGrouping === 'history' && turnClosed)
+  );
+}
+
 export interface GroupActivity {
   itemId: string;
   indicator: ReactNode;
@@ -47,6 +54,7 @@ function processTranslation(key: string, values?: Record<string, string>): strin
 function ProcessGroup({
   sessionId,
   group,
+  grouped,
   visible,
   indicator,
   renderEntry,
@@ -54,6 +62,7 @@ function ProcessGroup({
 }: {
   sessionId: string | undefined;
   group: ConversationProcessGroup;
+  grouped: boolean;
   visible: boolean;
   indicator?: ReactNode;
   renderEntry: (entry: TimelineEntry) => ReactNode;
@@ -69,11 +78,12 @@ function ProcessGroup({
         v0: interfaceCopy(activityLabels[activity] ?? '处理')
       });
   const title =
-    policy.liveProcessDetail && !group.closed && summary.runningDetail
+    transcriptPolicy.liveProcessDetail && !group.closed && summary.runningDetail
       ? `${label} · ${summary.runningDetail}`
       : label;
   return (
     <ChatProcessGroup
+      grouped={grouped}
       groupKey={group.key}
       disclosureKey={JSON.stringify([sessionId, 'group', group.key])}
       closed={group.closed}
@@ -151,6 +161,7 @@ export default function ConversationProcessFlow({
       (seat) =>
         seat.kind === 'group' &&
         !seat.closed &&
+        (foldReplies || groupsSteps(seat.turnClosed)) &&
         seat.entries.some((entry) => conversationEntryKey(entry) === groupActivity.itemId)
     );
   const groups = new Map(
@@ -174,6 +185,7 @@ export default function ConversationProcessFlow({
               sessionId={sessionId}
               key={group.key}
               group={group}
+              grouped={foldReplies || groupsSteps(group.turnClosed)}
               indicator={activeGroup === group ? groupActivity?.indicator : undefined}
               visible={open || group.entries.some(urgent)}
               renderEntry={renderEntry}

@@ -1076,6 +1076,10 @@ export class BlockAssembler {
    */
   push(chunk: StreamChunk): void {
     switch (chunk.type) {
+      case 'stream-reset':
+        this.partials.clear();
+        this.order.length = 0;
+        return;
       case 'block-start':
         if (!this.partials.has(chunk.index)) {
           this.order.push(chunk.index);
@@ -1453,6 +1457,7 @@ export class AssistantStreamAccumulator {
         }
         return timed;
       }
+      case 'stream-reset':
       case 'block-start':
       case 'block-end':
       case 'usage':
@@ -2391,10 +2396,15 @@ async function* validateLlmStream(
 ): AsyncIterable<StreamChunk> {
   const open = new Map<number, string>();
   let usageSeen = false;
+  let confirmedTool = false;
   let finished = false;
   for await (const chunk of source) {
     if (finished) fail(`LLM stream emitted ${chunk.type} after terminal finish`);
     switch (chunk.type) {
+      case 'stream-reset':
+        if (usageSeen || confirmedTool) fail('LLM stream reset after usage or tool confirmation');
+        open.clear();
+        break;
       case 'block-start':
         validateIndex(chunk.index, fail);
         if (open.has(chunk.index)) fail(`LLM stream repeated block-start index ${chunk.index}`);
@@ -2418,6 +2428,7 @@ async function* validateLlmStream(
           fail(
             `LLM stream block-end index ${chunk.index} closes ${chunk.block.type}, expected ${blockType}`
           );
+        if (chunk.block.type === 'tool-call' && chunk.providerConfirmed) confirmedTool = true;
         open.delete(chunk.index);
         break;
       }

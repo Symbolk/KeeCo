@@ -38,3 +38,11 @@ it('explains exhausted recovery without offering a blind replay', () => {
     failureText({ failure: { message: 'decision_blocked:tool_recovery_exhausted' } })
   ).toContain('检查已保存内容后继续');
 });
+
+it('uses the typed Office receipt even if the model-facing wording changes', () => {
+  expect(toolFailureText('another provider message', 'office.not_found')).toContain('未找到文档');
+  expect(
+    toolFailureText('another provider message', 'office.publication_review_pending')
+  ).toContain('草稿已保存');
+  expect(toolFailureText('office: document or proposal not found')).toContain('未找到文档');
+});

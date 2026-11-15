@@ -10,6 +10,7 @@ import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { describeToolDraft, type ToolDraftView } from './toolDraft';
 import type { SessionItemView } from './types';
+import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { toolIcon } from './tool-presentation/toolIcon';
 
 function draftView(
@@ -39,17 +40,23 @@ export function ToolDraftCard({
   const view = draftView(state, itemId, items);
   const Icon = toolIcon(view.category);
   return (
-    <section className="sess-draft" aria-label={view.headline}>
-      <div className="sess-draft-head">
-        <Icon size={16} aria-hidden />
-        <span className="sess-draft-headline">{view.headline}</span>
-        {view.size ? (
-          <span className="sess-draft-meta">
-            {view.size} · {view.lines}
-            {interfaceCopy(' 行')}
-          </span>
-        ) : null}
-      </div>
+    <section className="sess-draft sess-dsh" aria-label={view.headline}>
+      <DisclosureRow
+        icon={<Icon size={16} aria-hidden />}
+        title={view.headline}
+        running
+        open={false}
+        expandable={false}
+        onToggle={() => {}}
+        headerAccessory={
+          view.size ? (
+            <span className="sess-draft-meta">
+              {view.size} · {view.lines}
+              {interfaceCopy(' 行')}
+            </span>
+          ) : undefined
+        }
+      />
     </section>
   );
 }

@@ -3013,24 +3013,30 @@ function attachDurableDispatch(
       let receiptRecorded = false;
       let receiptAttempted = false;
       let streamThrew = false;
-      const retractFinalAnswerPreviews = () => {
-        for (const draft of drafts.values()) {
-          if (draft.name !== 'agent.finish' || draft.summaryChunkIndex === 0) continue;
-          try {
-            preview?.publish({
-              runId: ownership.runId,
-              itemId: sessionModelMessageItemId(ownership.runId, `tool:${draft.id}`),
-              anchorItemId: `native-call:${ownership.runId}:tool:${draft.id}`,
-              attemptId,
-              streamEpoch: `${previewEpoch}:retracted`,
-              chunkIndex: 0,
-              contentKind: 'text',
-              delta: ''
-            });
-          } catch {
-            /* Preview transport never controls execution. */
-          }
+      const retractPreview = (itemId: string, anchorItemId: string) => {
+        try {
+          preview?.publish({
+            runId: ownership.runId,
+            itemId,
+            anchorItemId,
+            attemptId,
+            streamEpoch: `${previewEpoch}:retracted`,
+            chunkIndex: 0,
+            contentKind: 'text',
+            delta: ''
+          });
+        } catch {
+          /* Preview transport never controls execution. */
         }
+      };
+      const retractToolDrafts = () => {
+        for (const draft of drafts.values()) {
+          const itemId = `native-call:${ownership.runId}:tool:${draft.id}`;
+          if (draft.announced) retractPreview(itemId, `native-call:${ownership.runId}:${callId}`);
+          if (draft.summaryChunkIndex)
+            retractPreview(sessionModelMessageItemId(ownership.runId, `tool:${draft.id}`), itemId);
+        }
+        drafts.clear();
       };
       try {
         const stream = await next();
@@ -3156,15 +3162,13 @@ function attachDurableDispatch(
             yield chunk;
             continue;
           }
-          if (
-            chunk.type === 'block-end' &&
-            (chunk.block.type === 'text' || chunk.block.type === 'reasoning') &&
-            chunk.block.text === ''
-          ) {
-            // A provider retry retracts failed textual blocks. A fresh epoch
-            // also replaces their live preview instead of appending the retry.
-            retractFinalAnswerPreviews();
-            drafts.clear();
+          if (chunk.type === 'stream-reset') {
+            retractToolDrafts();
+            if (previewChunkIndex)
+              retractPreview(
+                sessionModelMessageItemId(ownership.runId, callId),
+                `native-call:${ownership.runId}:${callId}`
+              );
             previewEpoch = `${attemptId}:retry:${++clearedBlocks}`;
             previewChunkIndex = 0;
           }
@@ -3277,7 +3281,7 @@ function attachDurableDispatch(
         }
       } catch (error) {
         streamThrew = true;
-        retractFinalAnswerPreviews();
+        retractToolDrafts();
         if (
           error instanceof LlmDispatchBlockedError &&
           deferModelEntry &&
@@ -3422,6 +3426,10 @@ class StreamAssembler {
 
   push(chunk: StreamChunk): void {
     switch (chunk.type) {
+      case 'stream-reset':
+        this.blocks.clear();
+        this.order.length = 0;
+        return;
       case 'block-start':
         if (
           chunk.blockType === 'text' ||

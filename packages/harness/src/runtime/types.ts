@@ -440,6 +440,8 @@ export interface ReplayEnvelope {
  * failure to a terminal `error` or `aborted` finish before exposing it.
  */
 export type StreamChunk =
+  /** The provider discarded its provisional attempt before confirming any tool declaration. */
+  | { type: 'stream-reset' }
   | { type: 'block-start'; index: number; blockType: ContentBlockType }
   | { type: 'text-delta'; index: number; text: string }
   | { type: 'reasoning-delta'; index: number; text: string; publicSummary?: true }

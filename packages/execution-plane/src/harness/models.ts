@@ -413,24 +413,8 @@ class StreamingBlocks {
     const chunks: StreamChunk[] = [];
     if (delta.reset) {
       if (this.confirmedIds.size) throw new Error('provider_reset_after_tool_declaration');
-      if (this.text)
-        chunks.push({
-          type: 'block-end',
-          index: this.text.index,
-          block: { type: 'text', text: '' }
-        });
-      if (this.reasoning)
-        chunks.push({
-          type: 'block-end',
-          index: this.reasoning.index,
-          block: { type: 'reasoning', text: '' }
-        });
-      if (this.summary)
-        chunks.push({
-          type: 'block-end',
-          index: this.summary.index,
-          block: { type: 'reasoning', text: '', publicSummary: true }
-        });
+      chunks.push({ type: 'stream-reset' });
+      this.toolCalls.clear();
       this.text = this.reasoning = this.summary = null;
     }
     if (delta.text !== undefined) {
@@ -477,7 +461,7 @@ class StreamingBlocks {
       chunks.push({
         type: 'tool-call-delta',
         index: entry.index,
-        id: (entry.id ?? `call-${entry.index}`) as ToolCallId,
+        id: (entry.id ?? '') as ToolCallId,
         ...(entry.name !== undefined ? { name: entry.name } : {}),
         argumentsDelta: fragment.arguments ?? ''
       });

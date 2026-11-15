@@ -26,6 +26,7 @@ import {
   queuedInputs,
   sessionViewReducer,
   toolDraftActive,
+  visibleConversationPreviews,
   type SessionViewState
 } from './sessionReducer';
 import { assembleSessionConversation } from './timelinePresentation';
@@ -911,4 +912,34 @@ it('keeps a producer preview role within its epoch and clears it when the stream
     envelope: { kind: 'preview', frame: { ...next, streamEpoch: 'second' } }
   });
   expect(current.previews.draft?.processRole).toBeUndefined();
+});
+
+it('retires the tool identity on a provider retry and ignores its late frames', () => {
+  const frame = {
+    sessionId: 's1',
+    runId: 'run',
+    itemId: 'call',
+    attemptId: 'a',
+    streamEpoch: 'first',
+    chunkIndex: 0,
+    contentKind: 'tool' as const,
+    toolName: 'lookup',
+    delta: ''
+  };
+  const send = (
+    state: SessionViewState,
+    update: Partial<
+      Extract<import('./types').SessionStreamEnvelope, { kind: 'preview' }>['frame']
+    > = {}
+  ) =>
+    sessionViewReducer(state, {
+      type: 'envelope',
+      envelope: { kind: 'preview', frame: { ...frame, ...update } }
+    });
+  let state = send(initialSessionViewState);
+  expect(visibleConversationPreviews(state)).toHaveLength(1);
+  state = send(state, { streamEpoch: 'first:retracted', contentKind: 'text' });
+  expect(state.previews.call?.tool).toBeUndefined();
+  expect(visibleConversationPreviews(state)).toHaveLength(0);
+  expect(send(state, { chunkIndex: 1 })).toBe(state);
 });

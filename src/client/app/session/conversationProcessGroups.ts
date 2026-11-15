@@ -8,6 +8,7 @@ export interface ConversationProcessGroup {
   entries: TimelineEntry[];
   closed: boolean;
   hasFailure: boolean;
+  turnClosed: boolean;
   summary: DshProcessData['summary'];
 }
 export type ConversationFlowSeat =
@@ -157,6 +158,7 @@ export class ConversationProcessGroups {
         key: seat.key,
         entries: group.members.map((member) => byId.get(member.key)!),
         closed: group.data.closed,
+        turnClosed: timelineTurns.get(group.data.turn)?.status !== 'open',
         hasFailure: group.members.some((member) => failedCalls.has(member.key)),
         summary: group.data.summary
       };

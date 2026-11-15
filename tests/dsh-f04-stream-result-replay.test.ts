@@ -19,6 +19,7 @@
  *   stream that ends without finish gets an explicit failed receipt.
  */
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest';
+import { BlockAssembler } from '@keeco/harness/runtime/models';
 import { SessionId } from '@keeco/harness/runtime/session';
 import { createUserMessage, createAssistantMessage } from '@keeco/harness/runtime/types';
 import type { GenerateOptions, StreamChunk } from '@keeco/harness/runtime/types';
@@ -532,6 +533,53 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     expect(row?.receipt?.result).toMatchObject({ text: 'full answer' });
     expect(JSON.stringify(row?.receipt?.result)).not.toContain('failed');
     expect(textBlocksOf(result.chunks)).toBe('full answer');
+  });
+
+  it('retracts a tool-only attempt on provider reset and replays only the replacement call', async () => {
+    const suffix = 'tool-only-retry';
+    previews.length = 0;
+    await bridgeRun(suffix);
+    client.script = {
+      kind: 'stream',
+      deltas: [
+        { toolCall: { index: 0, id: 'discard', name: 'unused', arguments: '{"partial":' } },
+        { reset: true },
+        { toolCall: { index: 0, name: 'lookup', arguments: '{' } },
+        { toolCall: { index: 0, id: 'keep', arguments: '}' } }
+      ],
+      response: { content: null, toolCalls: [{ id: 'keep', name: 'lookup', arguments: '{}' }] }
+    };
+    const first = await collect(streamOptions(suffix));
+    expect(first.error).toBeUndefined();
+    expect(first.chunks.some((chunk) => chunk.type === 'stream-reset')).toBe(true);
+    const modelStep = new BlockAssembler();
+    for (const chunk of first.chunks) modelStep.push(chunk);
+    expect(modelStep.blocks().filter((block) => block.type === 'tool-call')).toEqual([
+      { type: 'tool-call', id: 'keep', name: 'lookup', arguments: '{}' }
+    ]);
+    const old = previews.filter((frame) => frame.itemId.endsWith(':tool:discard'));
+    expect(old.map((frame) => frame.contentKind)).toEqual(['tool', 'text']);
+    expect(old[1]).toMatchObject({ chunkIndex: 0, delta: '' });
+    expect(old[1]?.streamEpoch).not.toBe(old[0]?.streamEpoch);
+    expect(
+      previews.filter((frame) => frame.contentKind === 'tool').map((frame) => frame.toolName)
+    ).toEqual(['unused', 'lookup']);
+    expect(previews.find((frame) => frame.toolName === 'lookup')?.itemId).toBe(
+      `native-call:run-f04${suffix}:tool:keep`
+    );
+    const saved = rowOf(suffix, dispatchCallId(streamOptions(suffix)))?.receipt;
+    expect(saved?.result).toMatchObject({
+      toolCalls: [{ id: 'keep', name: 'lookup', arguments: '{}' }]
+    });
+    expect(JSON.stringify(saved)).not.toContain('discard');
+    const replay = await collect(streamOptions(suffix));
+    expect(replay.error).toBeUndefined();
+    expect(
+      replay.chunks.filter(
+        (chunk) => chunk.type === 'block-end' && chunk.block.type === 'tool-call'
+      )
+    ).toHaveLength(1);
+    expect(JSON.stringify(replay.chunks)).not.toContain('discard');
   });
 
   it('a divergent multi-block stream assembles and replays exact blocks, usage and finish without another provider call', async () => {

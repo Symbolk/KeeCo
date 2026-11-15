@@ -1,4 +1,4 @@
-import { dshPresentationPolicyFor } from '@keeco/session/conversation';
+import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
@@ -47,15 +47,14 @@ import {
   ListChecks,
   Target,
   Loader2,
-  Undo2,
-  User
+  Undo2
 } from 'lucide-react';
 import RunTree from './RunTree';
 import CollaborationActivity from './CollaborationActivity';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
 import { parallelDelegations, presentCall } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
-import { SessionUserBubble } from './SessionUserBubble';
+import { SessionUserBubble, SessionUserMessage } from './SessionUserBubble';
 import { LiveElapsed, ToolDraftCard, TurnLiveStatus, turnRuntimeInfo } from './LiveActivity';
 import {
   presentationEntries,
@@ -347,10 +346,7 @@ function UserMessageItem({
       </p>
     );
   return (
-    <div className="sess-message" data-role="user" data-item-id={item ? item.itemId : undefined}>
-      <span className="sess-message-role">
-        <User size={12} aria-hidden /> {interfaceCopy(' 我')}
-      </span>
+    <SessionUserMessage itemId={item?.itemId} actions={actions}>
       <SessionUserBubble>
         {text ??
           (item ? messageTextOf(item) : undefined) ??
@@ -379,8 +375,7 @@ function UserMessageItem({
       ) : null}
       <SessionMessagePlugins value={payload.plugins} />
       <SessionMessageApplications value={payload.applications} />
-      {actions}
-    </div>
+    </SessionUserMessage>
   );
 }
 
@@ -555,7 +550,7 @@ function AgentMessageItem({
           text={reasoning}
           title={interfaceCopy('思考过程')}
           running={thinking}
-          settledPreview={dshPresentationPolicyFor('standard').settledReasoningPreview}
+          settledPreview={transcriptPolicy.settledReasoningPreview}
           expanded={reasoningOpen}
           onToggle={() => setReasoningChoice({ thinking, open: !reasoningOpen })}
         >

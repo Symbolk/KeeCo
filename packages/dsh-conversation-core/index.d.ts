@@ -93,6 +93,7 @@ export interface PresentationPolicy {
   readonly collapseTiming: 'completion' | 'next-input';
   readonly foldedReplies: 'all' | 'final';
 }
+export const DEFAULT_TRANSCRIPT_VIEW_MODE: 'detailed';
 export function presentationPolicyFor(
   mode: 'compact' | 'standard' | 'detailed' | 'verbose',
   timing?: 'completion' | 'next-input',

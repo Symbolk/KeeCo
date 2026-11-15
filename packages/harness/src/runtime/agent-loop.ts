@@ -542,7 +542,7 @@ export class AssistantStreamAttempt {
   }
 
   /** Snapshot one chunk once, then feed durable compaction, assembly, and live publication. */
-  push(chunk: StreamChunk): void {
+  push(chunk: StreamChunk): StreamChunk {
     const timed = this.accumulator.push({ time: Date.now(), chunk });
     this.assembler.push(timed.chunk);
     this.emit({
@@ -553,6 +553,7 @@ export class AssistantStreamAttempt {
       time: timed.time,
       chunk: timed.chunk
     });
+    return timed.chunk;
   }
 
   /**
@@ -633,9 +634,158 @@ interface PlannedCall {
 
 /** Settled dispatch awaiting model-order finalization. */
 interface Slot {
+  callSeq?: SessionSeq;
   exec: ToolRunContext;
   result: ToolExecutionResult;
   needsPost: boolean;
+}
+
+/** A stream may start a contiguous prefix of confirmed, non-interactive reads.
+ * Admit in declaration order up to the existing parallel pool limit. At settlement the
+ * ordinary scheduler takes the remaining batch, including its parallel pool.
+ * Only dispatch is speculative. Result hooks, context, and session history
+ * are consumed in model order after the authoritative model receipt. */
+class StreamedToolReads {
+  private readonly abort = new AbortController();
+  private readonly confirmation = deferred<boolean>();
+  private readonly signal: AbortSignal;
+  private nextTool: number | undefined;
+  private open = true;
+  private blocked = false;
+  private sawFinish = false;
+  private readonly offered: ReadonlySet<string>;
+  private readonly declarations: ToolCallBlock[] = [];
+  private readonly jobs: Promise<Slot | undefined>[] = [];
+  private admission = Promise.resolve(true);
+  private admitted = 0;
+  private failure?: { cause: unknown };
+
+  constructor(
+    private readonly ctx: Context,
+    private readonly agent: Agent,
+    request: GenerateOptions,
+    signal: AbortSignal,
+    private readonly recordCall: (block: ToolCallBlock) => SessionSeq
+  ) {
+    this.signal = AbortSignal.any([signal, this.abort.signal]);
+    this.offered = new Set(request.tools?.map((tool) => tool.name));
+  }
+
+  observe(chunk: StreamChunk): void {
+    if (chunk.type === 'finish') {
+      this.sawFinish = true;
+      this.open = false;
+      return;
+    }
+    if (!this.open || this.blocked) return;
+    if (chunk.type === 'block-start' && chunk.blockType === 'tool-call') {
+      // Interleaved incomplete calls have no dispatchable ordered prefix.
+      if (this.nextTool !== undefined) this.blocked = true;
+      this.nextTool = chunk.index;
+    }
+    if (chunk.type !== 'block-end' || chunk.block.type !== 'tool-call') return;
+    const block = chunk.block;
+    if (
+      this.nextTool !== chunk.index ||
+      chunk.providerConfirmed !== true ||
+      !this.offered.has(block.name) ||
+      this.ctx.tools.get(block.name, this.agent)?.streamingRead !== true
+    ) {
+      this.blocked = true;
+      return;
+    }
+    this.nextTool = undefined;
+    if (this.declarations.some((prior) => prior.id === block.id))
+      throw new Error('Model repeated a streamed tool call ID');
+    const args = parseArguments(block.arguments);
+    if (
+      !block.arguments.trim() ||
+      !args ||
+      typeof args !== 'object' ||
+      Array.isArray(args) ||
+      this.jobs.length >= this.ctx.agentLoop.config.maxParallelToolCalls.get()
+    ) {
+      this.blocked = true;
+      return;
+    }
+    this.declarations.push(block);
+    const admission = deferred<boolean>();
+    const job = this.admission
+      .then(async (previousAllowed): Promise<Slot | undefined> => {
+        if (!previousAllowed || !this.open || this.signal.aborted || this.failure) return;
+        const read = await this.ctx.tools[TOOL_RUNTIME_SCHEDULER].streamRead(
+          {
+            agent: this.agent,
+            callId: block.id,
+            name: block.name,
+            arguments: args,
+            signal: this.signal
+          },
+          () => {
+            this.admitted++;
+            admission.resolve(true);
+          },
+          () => this.confirmation.promise
+        );
+        if (read)
+          return {
+            exec: read.exec,
+            result: read.result.result,
+            needsPost: read.result.kind === 'post-result'
+          };
+      })
+      .catch((cause: unknown) => {
+        this.failure ??= { cause };
+        return undefined;
+      })
+      .finally(() => admission.resolve(false));
+    this.jobs.push(job);
+    this.admission = admission.promise;
+  }
+
+  async settle(calls: readonly ToolCallBlock[]): Promise<readonly Slot[]> {
+    this.open = false;
+    if (new Set(calls.map((block) => block.id)).size !== calls.length)
+      throw new Error('Model repeated a tool call ID');
+    if (
+      this.declarations.length &&
+      (!this.sawFinish ||
+        this.declarations.some((block, index) => {
+          const final = calls[index];
+          return (
+            final?.id !== block.id ||
+            final.name !== block.name ||
+            final.arguments !== block.arguments
+          );
+        }))
+    )
+      throw new Error('Final model response changed a streamed tool declaration');
+    // Opening a later admission waits only for the earlier authorization gate,
+    // never for its body. Record starts in declaration order before releasing
+    // receipts; completion order may differ.
+    await this.admission;
+    this.checkFailure();
+    const callSeqs = this.declarations.slice(0, this.admitted).map(this.recordCall);
+    this.confirmation.resolve(true);
+    const results = await Promise.all(this.jobs);
+    this.checkFailure();
+    return results.flatMap((slot, index) =>
+      slot
+        ? [{ ...slot, ...(callSeqs[index] !== undefined ? { callSeq: callSeqs[index] } : {}) }]
+        : []
+    );
+  }
+
+  private checkFailure(): void {
+    if (this.failure) throw this.failure.cause;
+  }
+
+  async discard(): Promise<void> {
+    this.open = false;
+    this.abort.abort();
+    this.confirmation.resolve(false);
+    await Promise.all(this.jobs);
+  }
 }
 
 /** One scheduler group outcome, including a drained cancellation. */
@@ -671,7 +821,8 @@ export async function executeToolCalls(
   step: number,
   toolCalls: ToolCallBlock[],
   signal: AbortSignal,
-  acceptContext: (context: UserMessage) => void
+  acceptContext: (context: UserMessage) => void,
+  streamed: readonly Slot[] = []
 ): Promise<{ concluded: boolean }> {
   const agent = ctx.agents.requireInitiator();
   const { session } = agent;
@@ -690,6 +841,14 @@ export async function executeToolCalls(
 
   let next = 0;
   let concluded = false;
+  for (const slot of streamed) {
+    const call = planned[next++]!;
+    const seq = slot.callSeq ?? appendToolCall(session, turn, step, call.block);
+    const result = await commitToolSlot(ctx, slot);
+    appendToolResult(session, turn, step, call.block, result, seq);
+    for (const context of result.additionalContexts ?? []) acceptContext(context);
+    concluded ||= result.concludesTurn === true;
+  }
   while (next < planned.length) {
     // Commit before classifying again so registry changes affect unstarted calls.
     const first = planned[next]!;
@@ -705,6 +864,13 @@ export async function executeToolCalls(
     }
   }
   return { concluded };
+}
+
+function commitToolSlot(ctx: Context, slot: Slot): Promise<ToolExecutionResult> {
+  const scheduler = ctx.tools[TOOL_RUNTIME_SCHEDULER];
+  return slot.needsPost
+    ? scheduler.finalize(slot.exec, slot.result)
+    : scheduler.finish(slot.exec, slot.result);
 }
 
 /** Parse model arguments, preserving invalid JSON as text and mapping empty input to `{}`. */
@@ -755,9 +921,7 @@ async function runGroup(
       const slot = slots[committed];
       if (slot === undefined) break;
       const call = group[committed];
-      const result = slot.needsPost
-        ? await ctx.tools[TOOL_RUNTIME_SCHEDULER].finalize(slot.exec, slot.result)
-        : await ctx.tools[TOOL_RUNTIME_SCHEDULER].finish(slot.exec, slot.result);
+      const result = await commitToolSlot(ctx, slot);
       appendToolResult(session, turn, step, call!.block, result, callSeqs[committed]!);
       for (const context of result.additionalContexts ?? []) acceptContext(context);
       concluded ||= result.concludesTurn === true;
@@ -1703,6 +1867,9 @@ export class ReactLoopAgent implements Agent {
           this.dispatch.emit('agent/assistant-stream', { frame });
         }
       );
+      const streamed = new StreamedToolReads(this.loopCtx, this, request, signal, (block) =>
+        appendToolCall(this.session, turn, step, block)
+      );
       let started = false;
       try {
         this.handoffWindow = true;
@@ -1713,11 +1880,12 @@ export class ReactLoopAgent implements Agent {
         started = true;
         for await (const chunk of stream) {
           signal.throwIfAborted();
-          live.push(chunk);
+          streamed.observe(live.push(chunk));
         }
         await this.closeHandoffWindow();
         signal.throwIfAborted();
       } catch (error: unknown) {
+        await streamed.discard();
         await this.closeHandoffWindow();
         if (!started) throw error;
         try {
@@ -1811,6 +1979,7 @@ export class ReactLoopAgent implements Agent {
       try {
         const finish = live.finish;
         if (finish.kind === 'error' || finish.kind === 'aborted') {
+          await streamed.discard();
           live.settle(
             'assistant/attempt',
             () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq
@@ -1877,12 +2046,14 @@ export class ReactLoopAgent implements Agent {
             ).seq
         );
         if (finish.kind === 'max-tokens') {
+          await streamed.discard();
           signal.throwIfAborted();
           ensureOutputContinuation(this, signal);
           return null;
         }
 
         const toolCalls = message.content.filter((block) => block.type === 'tool-call');
+        const reads = await streamed.settle(toolCalls);
         if (toolCalls.length === 0) return { kind: 'completed' };
         const { concluded } = await executeToolCalls(
           this.loopCtx,
@@ -1890,12 +2061,14 @@ export class ReactLoopAgent implements Agent {
           step,
           toolCalls,
           signal,
-          (context) => this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
+          (context) => this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context]),
+          reads
         );
         signal.throwIfAborted();
         if (!concluded) await reviewAgentToolFailures(this, this.loopCtx, { turn, step }, signal);
         return concluded ? { kind: 'completed' } : null;
       } catch (error: unknown) {
+        await streamed.discard();
         if (!live.ended) live.abandon();
         throw error;
       }

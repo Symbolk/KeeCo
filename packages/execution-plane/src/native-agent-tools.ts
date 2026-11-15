@@ -1,3 +1,4 @@
+import { registerDiscoveryFilter } from './harness/tool-visibility.js';
 import { isBoundResourceRead } from './application-permission-port.js';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
@@ -358,15 +359,33 @@ export class NativeAgentTools implements ExecutionTarget {
     const specs = new Map(this.toolSpecs().map((spec) => [spec.id, spec]));
     try {
       for (const tool of this.tools) {
-        const retract = input.register(
-          defineNativeToolDefinitions({
-            specs: [specs.get(tool.id)!],
-            invoke: (id, args, run, signal, dispatch) =>
-              this.invokeTool(id, args, run, signal, dispatch),
-            runFor: input.runFor,
-            ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
-          })
-        );
+        const definitions = defineNativeToolDefinitions({
+          specs: [
+            { ...specs.get(tool.id)!, ...(tool.streamingRead ? { streamingRead: true } : {}) }
+          ],
+          invoke: (id, args, run, signal, dispatch) =>
+            this.invokeTool(id, args, run, signal, dispatch),
+          runFor: input.runFor,
+          ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
+        });
+        if (tool.id === 'agent.capabilities') {
+          registerDiscoveryFilter(definitions[0]!, async (runId, names) => {
+            const run = await this.options.store.getRun(runId);
+            if (
+              this.closed ||
+              !this.permissions ||
+              !run?.binding ||
+              run.input.principal?.subject.kind !== 'user' ||
+              run.status !== 'running' ||
+              run.barrier.active ||
+              !run.input.sessionContext ||
+              !(await this.options.store.revalidateSessionRun?.(runId))?.ok
+            )
+              return new Set();
+            return this.filterDiscoverable(run, names);
+          });
+        }
+        const retract = input.register(definitions);
         const entries = this.registrationsByTool.get(tool) ?? new Set<() => void>();
         let active = true;
         const release = () => {

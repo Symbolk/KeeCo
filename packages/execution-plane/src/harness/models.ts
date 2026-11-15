@@ -234,6 +234,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
       ...(mapped.instructions.length ? { instructions: mapped.instructions } : {}),
       stream: true,
       streamToolArguments: true,
+      streamToolDeclarations: true,
       ...(invocation ? { invocation } : {})
       // DSH-side generation knobs (temperature/maxTokens/stop/reasoningEffort)
       // are deliberately NOT forwarded: parameters are sealed with the
@@ -298,6 +299,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     const queue = new AsyncStreamQueue();
     const blocks = new StreamingBlocks();
     request.onDelta = (delta) => {
+      if (fusedSignal.aborted) return;
       for (const chunk of blocks.onDelta(delta)) queue.push(chunk);
     };
     void validateModelDispatch(request)
@@ -390,8 +392,8 @@ class AsyncStreamQueue {
 
 /**
  * Stable block identity across deltas and settlement (R03.4): one block index
- * per logical block, opened at its first delta and closed exactly once at
- * settlement. Final content already streamed is completed (tail delta) or
+ * per logical block, opened at its first delta and closed once on item or turn
+ * completion. Final content already streamed is completed (tail delta) or
  * closed verbatim — the same bytes are never emitted twice.
  */
 class StreamingBlocks {
@@ -401,13 +403,16 @@ class StreamingBlocks {
   private summary: { index: number; streamed: string } | null = null;
   private readonly toolCalls = new Map<
     number,
-    { index: number; id?: string; name?: string; arguments: string }
+    { index: number; id?: string; name?: string; arguments: string; confirmed?: true }
   >();
+
+  private readonly confirmedIds = new Set<string>();
 
   /** Chunks for one live delta — block-start on first sight of a block. */
   onDelta(delta: ModelStreamDelta): StreamChunk[] {
     const chunks: StreamChunk[] = [];
     if (delta.reset) {
+      if (this.confirmedIds.size) throw new Error('provider_reset_after_tool_declaration');
       if (this.text)
         chunks.push({
           type: 'block-end',
@@ -465,6 +470,7 @@ class StreamingBlocks {
         this.toolCalls.set(fragment.index, entry);
         chunks.push({ type: 'block-start', index: entry.index, blockType: 'tool-call' });
       }
+      if (entry.confirmed) throw new Error('provider_changed_completed_tool_call');
       if (fragment.id !== undefined) entry.id = fragment.id;
       if (fragment.name !== undefined) entry.name = fragment.name;
       if (fragment.arguments !== undefined) entry.arguments += fragment.arguments;
@@ -475,6 +481,36 @@ class StreamingBlocks {
         ...(entry.name !== undefined ? { name: entry.name } : {}),
         argumentsDelta: fragment.arguments ?? ''
       });
+    }
+    if (delta.toolCallComplete) {
+      const call = delta.toolCallComplete;
+      const entry = this.toolCalls.get(call.index);
+      // Only join a completion to an already opened, identity-bound item.
+      // Missing/ambiguous previews stay on the ordinary settlement path.
+      if (
+        entry &&
+        entry.id === call.id &&
+        entry.name === call.name &&
+        call.id &&
+        call.name &&
+        !this.confirmedIds.has(call.id) &&
+        (!entry.arguments || entry.arguments === call.arguments)
+      ) {
+        entry.confirmed = true;
+        entry.arguments = call.arguments;
+        this.confirmedIds.add(call.id);
+        chunks.push({
+          type: 'block-end',
+          index: entry.index,
+          block: {
+            type: 'tool-call',
+            id: call.id as ToolCallId,
+            name: call.name,
+            arguments: call.arguments
+          },
+          providerConfirmed: true
+        });
+      }
     }
     return chunks;
   }
@@ -539,20 +575,27 @@ class StreamingBlocks {
       // Provider stream indices may be sparse or start after text/reasoning blocks.
       // Match the logical call identity, never use a stream index as an array offset.
       const final = entry.id ? finalCallsById.get(entry.id) : response.toolCalls[ordinal];
-      const id = entry.id ?? final?.id ?? `call-${entry.index}`;
-      streamedIds.add(id);
+      if (!final || streamedIds.has(final.id))
+        throw new Error('provider_changed_streamed_tool_identity');
+      streamedIds.add(final.id);
+      if (entry.confirmed) {
+        if (
+          response.toolCalls[ordinal]?.id !== final.id ||
+          final.name !== entry.name ||
+          final.arguments !== entry.arguments ||
+          finalCallsById.size !== response.toolCalls.length
+        )
+          throw new Error('provider_changed_completed_tool_call');
+        continue;
+      }
       chunks.push({
         type: 'block-end',
         index: entry.index,
         block: {
           type: 'tool-call',
-          id: id as ToolCallId,
-          name: entry.name ?? final?.name ?? '',
-          // The settled response is the provider's OWN authoritative assembly
-          // of the same call: its arguments close the block, exactly as the
-          // settled text closes a streamed text block. The accumulated
-          // fragments are the fallback when the final omits them.
-          arguments: final?.arguments || entry.arguments || ''
+          id: final.id as ToolCallId,
+          name: final.name,
+          arguments: final.arguments
         }
       });
     }

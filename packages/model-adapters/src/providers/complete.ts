@@ -155,6 +155,14 @@ export async function completeProviderTurn(input: {
           delta.toolCall?.id
         )
           posted.touch();
+        if (
+          delta.toolCallComplete &&
+          (!posted.liveToolDeclarations ||
+            !input.request.streamToolDeclarations ||
+            input.request.callBudget ||
+            input.request.signal?.aborted)
+        )
+          return;
         input.request.onDelta?.(delta);
       },
       wire.body,

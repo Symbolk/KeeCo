@@ -17,6 +17,7 @@
     "dist"
   ],
   "dependencies": {
+    "@keeco/contracts": "0.1.0",
     "@keeco/config": "0.1.0",
     "@keeco/cordis": "0.1.0",
     "zod": "4.6.6",

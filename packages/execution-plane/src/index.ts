@@ -94,6 +94,7 @@ export * from './office-working-context.js';
 export * from './office-history-resources.js';
 export * from './office-current-run-context.js';
 export * from './office-combined-context.js';
+export * from './session-result-history.js';
 export * from './session-title-generation.js';
 export * from './session-resource-context.js';
 export * from './session-artifacts.js';

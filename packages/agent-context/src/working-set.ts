@@ -1,3 +1,4 @@
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import {
   assertHistoryAdoption,
   isolatedHistoricalPairIndex,
@@ -11,10 +12,17 @@ import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/plat
 const isDeepStrictEqual = (left: unknown, right: unknown) =>
   requireDefaultAgentProtocolDeepEqual().deepStrictEqual(left, right);
 
+export const DEFAULT_INLINE_RESULT_BYTES = 32 * 1024;
+export interface ToolResultBudget {
+  maxInlineBytes: number;
+  clearOlderResults: boolean;
+}
+
 /** A complete exchange is a boundary; pending, interleaved and ambiguous calls keep full input. */
 export function eligibleWorkingSetResults(
   transcript: readonly ModelMessage[],
-  recentExchanges = 2
+  recentExchanges = 2,
+  budget?: ToolResultBudget
 ): ReadonlySet<number> {
   if (!Number.isSafeInteger(recentExchanges) || recentExchanges < 1)
     throw new Error('working_set_window_invalid');
@@ -48,7 +56,19 @@ export function eligibleWorkingSetResults(
     }
     exchanges.push(results);
   }
-  return new Set(exchanges.slice(0, -recentExchanges).flat());
+  return new Set(
+    exchanges.flatMap((indices, group) => {
+      const old = group < exchanges.length - recentExchanges;
+      return indices.filter((index) => {
+        const entry = transcript[index]!;
+        if (entry.contentParts?.length) return false;
+        return (
+          (old && (budget?.clearOlderResults ?? true)) ||
+          (budget !== undefined && utf8ByteLength(entry.content) > budget.maxInlineBytes)
+        );
+      });
+    })
+  );
 }
 
 /** Exact-reading policy: every original message and tool exchange survives unchanged. */
@@ -105,7 +125,12 @@ export function workingSetStrategy(
     async project(request) {
       intact();
       request.signal?.throwIfAborted();
-      const eligible = eligibleWorkingSetResults(request.transcript, recent);
+      const eligible = eligibleWorkingSetResults(
+        request.transcript,
+        recent,
+        request.toolResultBudget
+      );
+      const older = eligibleWorkingSetResults(request.transcript, recent);
       if (!eligible.size) return [];
       const { signal, ...facts } = request;
       const results = await Promise.all(
@@ -131,6 +156,8 @@ export function workingSetStrategy(
               : []
           );
           if (matches.length !== 1 || !eligible.has(matches[0]!)) continue;
+          // Oversized recent results keep their original invocation and result pairing.
+          if (proposal.projection === 'historical-fact' && !older.has(matches[0]!)) continue;
           if (proposal.sourcePolicy) throw new Error('working_set_nested_policy_unsupported');
           const tools = [...new Set([...owner.requiredTools, ...(proposal.requiredTools ?? [])])];
           if (
@@ -186,7 +213,7 @@ function smallerView(
   proposal: Awaited<ReturnType<AgentContextStrategy['project']>>[number],
   resultIndex: number
 ): boolean {
-  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  const bytes = (value: unknown) => utf8ByteLength(JSON.stringify(value));
   if (proposal.projection !== 'historical-fact')
     return bytes(proposal.content) < bytes(proposal.expectedContent);
   const evidence =

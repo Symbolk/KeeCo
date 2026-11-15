@@ -9,6 +9,7 @@ import {
   assertHistoryAdoption,
   mergeHistoryAdoptions,
   sessionContextTranscript,
+  sessionToolEvidence,
   referenceRequestFacts,
   historyContentDigest,
   workingRunIdentity,
@@ -22,6 +23,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   NativeAgentTools,
+  automaticCodingContextStrategy,
   GovernedLlmAdapter,
   nativeSessionHistoryContext,
   nativeCurrentRunContext,
@@ -118,6 +120,116 @@ async function fixture(
 }
 
 describe('combined Office context policy', () => {
+  it.each(['oversized', 'older'])(
+    'replays %s generated-page results across a question boundary through the original Session reader',
+    async (kind) => {
+      const f = await fixture();
+      const tool = 'office.generatepage';
+      const receipt = {
+        documentId: 'document',
+        version: 3,
+        digest: 'd'.repeat(64),
+        format: 'pptx',
+        metadata: {
+          generation: {
+            id: 'generation',
+            pages: ['page text'.repeat(kind === 'older' ? 160 : 2500)]
+          }
+        }
+      };
+      const trace = {
+        ...f.trace,
+        callId: 'page-receipt',
+        tool,
+        invocation: {
+          id: 'generate-one',
+          name: tool,
+          arguments: JSON.stringify({
+            arguments: {
+              documentId: 'document',
+              generationId: 'generation',
+              pageIndex: 0,
+              plan: { title: 'Introduction' }
+            }
+          })
+        },
+        result: {
+          isError: false,
+          value: receipt,
+          content: [{ type: 'text', text: JSON.stringify(receipt) }]
+        }
+      };
+      const reference = 'call:previous:page-receipt';
+      await f.store.foldItemEvent(f.scope, 'session', {
+        ...f.fold,
+        itemId: reference,
+        payload: { ...f.fold.payload, callId: trace.callId, tool }
+      });
+      f.getCall.mockResolvedValue(trace);
+      const section = {
+        ...f.section,
+        text: JSON.stringify({ traceReference: reference, trace: JSON.stringify(trace) })
+      };
+      f.run.input.sessionContext!.sections = [section];
+      const composer = new AgentContextService(
+        new Context(),
+        agentContextConfigSchema.parse({
+          maxCharacters: kind === 'older' ? 4096 : 1_000_000,
+          summaryCharacters: 1024
+        })
+      );
+      composer.addStrategy(
+        automaticCodingContextStrategy(f.runs, [
+          officeCombinedStrategy(
+            f.runs,
+            f.reader,
+            { authorize: f.authorizeCurrent },
+            'office-combined-v2'
+          )
+        ])
+      );
+      const previous = sessionContextTranscript([section]);
+      const transcript = [
+        ...previous,
+        ...(kind === 'older'
+          ? f.current
+              .slice(-4)
+              .map((entry) => (entry.role === 'tool' ? { ...entry, content: '{}' } : entry))
+          : []),
+        { role: 'user' as const, content: 'Use the blue theme' }
+      ];
+      const request = {
+        ...f.request,
+        transcript,
+        historicalEvidence: sessionToolEvidence([section])
+      };
+      const out = await composer.projectHistory(request);
+      expect(out.compactedEntryCount).toBe(1);
+      expect(out.transcript[0]).toEqual(transcript[0]);
+      expect(out.transcript.slice(2)).toEqual(transcript.slice(2));
+      const view = JSON.parse(out.transcript[1]!.content);
+      expect(view.retained).toMatchObject({
+        documentId: 'document',
+        version: 3,
+        digest: receipt.digest
+      });
+      expect(view.historicalEvidence.read).toEqual({
+        tool: 'session.evidence.read',
+        reference,
+        digest: historyContentDigest(previous[1]!.content),
+        part: 'receipt'
+      });
+      expect(
+        (await f.reader.read(f.run, reference, view.historicalEvidence.read.digest)).content
+      ).toBe(previous[1]!.content);
+      await composer.validateHistory(request, out.historyAdoption!);
+      f.authorizeSource.mockResolvedValue('unsupported');
+      expect((await composer.projectHistory(request)).transcript).toEqual(transcript);
+      f.authorizeSource.mockResolvedValue(false);
+      await expect(composer.validateHistory(request, out.historyAdoption!)).rejects.toThrow();
+    }
+  );
+
   it('revalidates working-set source ownership after reconstructing the native projection', async () => {
     const f = await fixture('working-set-v1');
     const restored = new AgentContextService(

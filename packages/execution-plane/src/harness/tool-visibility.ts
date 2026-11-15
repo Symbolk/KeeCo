@@ -1,5 +1,50 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import type { ExecutionBinding } from '@keeco/agent-runtime';
 import type { ToolSchema } from '@keeco/harness/runtime/types';
+
+type DiscoveryFilter = (runId: string, names: readonly string[]) => Promise<ReadonlySet<string>>;
+
+// Registration can copy definition metadata; the trusted implementation itself
+// keeps its identity. A shadowing tool with the same name acquires no authority.
+const discoveryFilters = new WeakMap<ToolDefinition['execute'], DiscoveryFilter>();
+export function registerDiscoveryFilter(tool: ToolDefinition, filter: DiscoveryFilter): void {
+  discoveryFilters.set(tool.execute, filter);
+}
+
+/** Recheck historical callable names against this registration, execution binding
+ * and current discovery policy. Fixed operations use their callable alias for
+ * discovery and their capability/operation pair for the binding check. */
+export async function discoverContinuedTools(
+  names: readonly string[],
+  binding: ExecutionBinding,
+  runId: string,
+  lookup: (name: string) => ToolDefinition | undefined,
+  signal?: AbortSignal
+): Promise<ReadonlySet<string>> {
+  const discovery = lookup('agent.capabilities');
+  const filter = discovery && discoveryFilters.get(discovery.execute);
+  if (!filter || !names.length) return new Set();
+  const candidates = names.filter((name) => {
+    const pin = lookup(name)?.executionPin;
+    return (
+      pin &&
+      binding.tools.some(
+        (tool) =>
+          tool.capability === pin.capability &&
+          (pin.operation === undefined || tool.operations.includes(pin.operation))
+      )
+    );
+  });
+  try {
+    const allowed = candidates.length ? await filter(runId, candidates) : new Set<string>();
+    signal?.throwIfAborted();
+    return new Set(candidates.filter((name) => allowed.has(name)));
+  } catch {
+    signal?.throwIfAborted();
+    return new Set();
+  }
+}
 
 /** Visibility only: dispatch continues to enforce the sealed capability binding. */
 export class NativeToolVisibility {
@@ -49,7 +94,7 @@ export class NativeToolVisibility {
     }
   }
 
-  project(schemas: ToolSchema[]) {
-    return schemas.filter((schema) => this.names.has(schema.name));
+  project(schemas: ToolSchema[], continued?: ReadonlySet<string>) {
+    return schemas.filter((schema) => this.names.has(schema.name) || continued?.has(schema.name));
   }
 }

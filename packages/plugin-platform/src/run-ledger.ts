@@ -51,6 +51,7 @@ import {
   type ModelDispatchInput,
   validModelDispatchInput,
   sameModelDispatchInput,
+  cancelledStreamedReadReceipt,
   validNativeModelEntry,
   validNativeInputContinuation,
   validNativeInputSuccessor,
@@ -1056,6 +1057,20 @@ export class PgRunLedgerPort implements RunLedgerPort {
           );
         }
       }
+      // A provisional read cannot publish a value after its writer is fenced.
+      // Preserve the charged attempt and its original identifiers for replay.
+      await client.query(
+        `UPDATE agent_call_correlations AS tool SET receipt=$3::jsonb, receipt_recorded_at=now(),
+           dispatch_state='completed', runtime_call_id=substring(tool.call_id from 6)
+         FROM agent_call_correlations AS model
+         WHERE tool.run_id=$1 AND tool.kind='tool' AND tool.call_id LIKE 'tool:%'
+           AND tool.dispatch_state='in-flight' AND tool.receipt IS NULL AND tool.writer_fence <> $2
+           AND tool.intent->>'sideEffect'='none' AND tool.intent->'streamedRead'->>'modelCallId'=model.call_id
+           AND model.run_id=tool.run_id AND model.kind='model' AND model.writer_fence=tool.writer_fence
+           AND model.intent->'entry'->>'phase'='entered'
+           AND model.intent->>'requestDigest'=tool.intent->'streamedRead'->>'requestDigest'`,
+        [record.runId, claimRow.fence, JSON.stringify(cancelledStreamedReadReceipt())]
+      );
       // The dead holder's unsettled intents are unknowable, not retryable:
       // demote them so settlement blocks (F02.6) until reconciled.
       await client.query(

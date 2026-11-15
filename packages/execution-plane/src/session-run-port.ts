@@ -171,7 +171,10 @@ export function createDebugRunQuota(
 export function createAgentRunSessionExecutionPort(options: {
   runs: AgentRunService;
   graphRuns?: () => AgentRunService | null;
-  runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
+  runStore: Pick<
+    RunStore,
+    'getRun' | 'revalidateSessionRun' | 'reserveChildBudget' | 'listNativeDiscoveredTools'
+  >;
   workspaceId: string;
   nativeTools: readonly string[];
   /** Host-owned defaults for fresh ordinary conversations; sealed runs keep their original bindings. */
@@ -1290,6 +1293,13 @@ export function createAgentRunSessionExecutionPort(options: {
             ? (accepted.authorityCeiling as { continuationRunId?: string } | null)
                 ?.continuationRunId
             : undefined);
+        const questionResponseMode =
+          (
+            accepted?.authorityCeiling as {
+              questionResponseMode?: 'continue' | 'respond';
+            } | null
+          )?.questionResponseMode ?? 'continue';
+        let continuedToolNames: string[] = [];
         if (continuation) {
           const prior = await options.runStore.getRun(continuation);
           if (
@@ -1297,6 +1307,30 @@ export function createAgentRunSessionExecutionPort(options: {
             prior.input.sessionContext?.sessionId === session.id
           ) {
             planRunIds.push(continuation);
+            const previous = prior.input.sessionContext;
+            if (
+              !recovery &&
+              input.runRole !== 'child' &&
+              questionResponseMode === 'continue' &&
+              prior.executionKind === 'harness' &&
+              prior.status === 'succeeded' &&
+              prior.input.principal?.workspaceId === principal.workspaceId &&
+              principal.subject.kind === 'user' &&
+              prior.input.principal.subject.kind === 'user' &&
+              prior.input.principal.subject.id === principal.subject.id &&
+              previous.sourceInputSeq >= position.historyFromInputSeq
+            ) {
+              // Prefer the most recent search. Carry names across consecutive questions,
+              // never tool definitions, binding grants or provider replay state.
+              const recent = await options.runStore
+                .listNativeDiscoveredTools?.(prior.id)
+                .catch(() => []);
+              continuedToolNames = [
+                ...new Set([...(recent ?? []), ...(previous.continuedToolNames ?? [])])
+              ]
+                .filter((name) => name.length > 0 && name.length <= 256)
+                .slice(0, 32);
+            }
             // A yielded continuation may have inherited the original plan without
             // writing another one; the previous snapshot already limits its ancestry.
             for (const section of prior.input.sessionContext.sections) {
@@ -1823,12 +1857,8 @@ export function createAgentRunSessionExecutionPort(options: {
           ...(continuation && planRunIds.includes(continuation) && input.runRole !== 'child'
             ? {
                 continuationRunId: continuation,
-                questionResponseMode:
-                  (
-                    accepted?.authorityCeiling as {
-                      questionResponseMode?: 'continue' | 'respond';
-                    } | null
-                  )?.questionResponseMode ?? 'continue'
+                questionResponseMode,
+                ...(continuedToolNames.length ? { continuedToolNames } : {})
               }
             : {}),
           executionOptions: structuredClone(

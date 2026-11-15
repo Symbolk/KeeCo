@@ -71,6 +71,7 @@ import {
   nativeModelBoundary,
   validModelDispatchInput,
   sameModelDispatchInput,
+  cancelledStreamedReadReceipt,
   validNativeModelEntry,
   validNativeInputContinuation,
   validNativeInputSuccessor,
@@ -1194,6 +1195,24 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
                 }
               ]
             : []),
+          {
+            sql: `UPDATE agent_call_correlations AS tool SET receipt=?, receipt_recorded_at=?,
+              dispatch_state='completed', runtime_call_id=substr(call_id,6)
+              WHERE run_id=? AND kind='tool' AND call_id LIKE 'tool:%' AND writer_fence<>?
+                AND dispatch_state='in-flight' AND receipt IS NULL
+                AND json_extract(intent,'$.sideEffect')='none'
+                AND EXISTS (SELECT 1 FROM agent_call_correlations AS model
+                  WHERE model.run_id=tool.run_id AND model.kind='model' AND model.writer_fence=tool.writer_fence
+                    AND model.call_id=json_extract(tool.intent,'$.streamedRead.modelCallId')
+                    AND json_extract(model.intent,'$.entry.phase')='entered'
+                    AND json_extract(model.intent,'$.requestDigest')=json_extract(tool.intent,'$.streamedRead.requestDigest'))`,
+            params: [
+              JSON.stringify(cancelledStreamedReadReceipt()),
+              now.toISOString(),
+              record.runId,
+              fence
+            ]
+          },
           {
             // The dead holder's unsettled intents are unknowable, not
             // retryable: demote them so settlement blocks (F02.6).

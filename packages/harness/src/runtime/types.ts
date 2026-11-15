@@ -450,7 +450,13 @@ export type StreamChunk =
       name?: string;
       argumentsDelta: string;
     }
-  | { type: 'block-end'; index: number; block: ContentBlock }
+  | {
+      type: 'block-end';
+      index: number;
+      block: ContentBlock;
+      /** Live provider item completion. Absent for whole-response assembly and durable replay. */
+      providerConfirmed?: true;
+    }
   | { type: 'usage'; usage: TokenUsage }
   | { type: 'finish'; reason: FinishReason; replayState?: ReplayEnvelope };
 

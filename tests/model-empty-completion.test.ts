@@ -221,6 +221,29 @@ describe('empty completion retry', () => {
     expect(deltas).toEqual([fragment, { reset: true }]);
   });
 
+  it('does not replace a generation after releasing an item completion', async () => {
+    const call = { index: 0, id: 'call', name: 'lookup', arguments: '{}' };
+    const onDelta = vi.fn();
+    const generate = vi.fn(async (next: ModelGenerateRequest) => {
+      next.onDelta?.({ toolCall: call });
+      next.onDelta?.({ toolCallComplete: call });
+      throw new ProviderHttpError('provider_http_error', 502, 'repairable before streaming');
+    });
+    await expect(
+      generateWithRetry(
+        generate,
+        request({ streamToolDeclarations: true, onDelta }),
+        async () => {},
+        { transientHttpRetries: 1 }
+      )
+    ).rejects.toMatchObject({ code: 'provider_http_error' });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(onDelta.mock.calls.map(([delta]) => delta)).toEqual([
+      { toolCall: call },
+      { toolCallComplete: call }
+    ]);
+  });
+
   it('leaves other failures and cancelled calls alone', async () => {
     const refused = vi.fn(async () => {
       throw new ProviderHttpError('provider_refused', 200, 'refused');

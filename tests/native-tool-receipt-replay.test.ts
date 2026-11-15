@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AgentRunBridge,
   HarnessBootstrap,
+  NativeAgentTools,
   defineNativeToolDefinitions
 } from '@keeco/execution-plane';
 import { createUserMessage, ToolCallId, HarnessError } from '@keeco/harness/runtime/types';
@@ -22,7 +23,8 @@ import {
 async function fixture(
   mode?: SessionTaskMode,
   definitions: ToolDefinition[] = [],
-  approvals?: ConstructorParameters<typeof AgentRunBridge>[2]
+  approvals?: ConstructorParameters<typeof AgentRunBridge>[2],
+  continuedToolNames?: string[]
 ) {
   const table = new FixtureSessionTable();
   const ledger = new MemoryRunLedger({ table });
@@ -57,6 +59,7 @@ async function fixture(
             sourceInputSeq: 1,
             policyRevision: 1,
             digest: 'mode-test',
+            ...(continuedToolNames ? { continuedToolNames } : {}),
             sections: [],
             executionOptions: { taskMode: mode }
           },
@@ -75,7 +78,7 @@ async function fixture(
               capability: tool.executionPin!.capability,
               capabilityVersion: '1.0.0',
               plugin: null,
-              operations: []
+              operations: tool.executionPin?.operation ? [tool.executionPin.operation] : []
             })),
             budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
             compilerVersion: 'task-mode-test',
@@ -412,6 +415,58 @@ describe('native tools use durable intent and receipt under the held writer', ()
       await h.close();
     }
   });
+  it('checks continued callable aliases under the new run at assembly and before dispatch', async () => {
+    const current = {
+      id: 'tool-run',
+      binding: {},
+      input: { sessionContext: {}, principal: { subject: { kind: 'user' } } },
+      status: 'running',
+      barrier: { active: false }
+    };
+    const granted = new Set(['docs_read']);
+    const discoverable = vi.fn(
+      async (_run: unknown, names: readonly string[]) =>
+        new Set(names.filter((name) => granted.has(name)))
+    );
+    const owner = new NativeAgentTools({
+      coreToolIds: ['agent.capabilities'],
+      permissions: { discoverable } as never,
+      store: {
+        getRun: async (id: string) => (id === current.id ? current : null),
+        revalidateSessionRun: async () => ({ ok: true })
+      } as never
+    });
+    const definitions: ToolDefinition[] = [];
+    owner.registerCapabilities({
+      register: (defs) => {
+        definitions.push(...defs);
+        return () => {};
+      },
+      runFor: async () => {
+        throw new Error('prompt assembly must not dispatch');
+      }
+    });
+    definitions.push({
+      ...definition(async () => ({}), 'none'),
+      name: 'docs_read',
+      executionPin: { capability: 'docs', operation: 'read' }
+    });
+    const h = await fixture('execute', definitions, undefined, ['docs_read', 'not_bound']);
+    try {
+      const prompt = h.run.agent.ctx.systemPrompt;
+      const first = await prompt.assemble(assembleContextFor(h.run.agent));
+      expect(first.tools.map((tool) => tool.name)).toContain('docs_read');
+      expect(discoverable).toHaveBeenCalledWith(current, ['docs_read']);
+      granted.clear();
+      await expect(first.validate?.()).rejects.toThrow('native_continued_tool_visibility_changed');
+      const revised = await prompt.assemble(assembleContextFor(h.run.agent));
+      expect(revised.tools.map((tool) => tool.name)).toEqual(['agent.capabilities']);
+    } finally {
+      await h.close();
+      await owner.close();
+    }
+  });
+
   it('loads only discovered definitions into the native prompt and restores from trusted receipts', async () => {
     const h = await fixture('execute', [
       {

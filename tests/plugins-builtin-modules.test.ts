@@ -406,7 +406,7 @@ describe('builtin session runtime tools', () => {
       'agent.result'
     ]);
     expect(agents.map((entry) => entry.sideEffect)).toEqual([
-      undefined,
+      'none',
       undefined,
       undefined,
       undefined

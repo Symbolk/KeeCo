@@ -1428,6 +1428,129 @@ function respondSse(
 }
 
 describe('streaming SSE per protocol', () => {
+  it.each([
+    'completed',
+    'wrong-item',
+    'wrong-arguments',
+    'unfinished',
+    'missing-prefix',
+    'no-opt-in'
+  ])(
+    'recognizes only an explicit, matching Responses function item completion (%s)',
+    async (variant) => {
+      const index = variant === 'missing-prefix' ? 1 : 0;
+      const item = {
+        type: 'function_call',
+        id: 'item',
+        call_id: 'call',
+        name: 'lookup',
+        arguments: '{}',
+        status: 'completed'
+      };
+      const events = [
+        {
+          type: 'response.output_item.added',
+          output_index: index,
+          item: { ...item, status: 'in_progress', arguments: '' }
+        },
+        {
+          type: 'response.function_call_arguments.delta',
+          output_index: index,
+          item_id: 'item',
+          delta: '{}'
+        },
+        {
+          type: 'response.function_call_arguments.done',
+          output_index: index,
+          item_id: 'item',
+          arguments: '{}'
+        },
+        {
+          type: 'response.output_item.done',
+          output_index: index,
+          item: {
+            ...item,
+            id: variant === 'wrong-item' ? 'other' : item.id,
+            arguments: variant === 'wrong-arguments' ? '{"x":1}' : item.arguments,
+            status: variant === 'unfinished' ? 'incomplete' : item.status
+          }
+        },
+        { type: 'response.completed', response: { status: 'completed', output: [item] } }
+      ];
+      const mock = await mockServer((_req, res) =>
+        respondSse(
+          res,
+          events.map((event) => JSON.stringify(event))
+        )
+      );
+      const adapter = new OpenAIResponsesModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'm',
+        apiKey: 'k'
+      });
+      const deltas: ModelStreamDelta[] = [];
+      await adapter.generate({
+        transcript: [{ role: 'user', content: 'hi' }],
+        tools: [],
+        stream: true,
+        streamToolDeclarations: variant !== 'no-opt-in',
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(deltas.flatMap((delta) => delta.toolCallComplete ?? [])).toEqual(
+        variant === 'completed' ? [{ index: 0, id: 'call', name: 'lookup', arguments: '{}' }] : []
+      );
+    }
+  );
+
+  it('keeps a completed item provisional when the enclosing response is incomplete', async () => {
+    const item = {
+      type: 'function_call',
+      id: 'item',
+      call_id: 'call',
+      name: 'lookup',
+      arguments: '{}',
+      status: 'completed'
+    };
+    const events = [
+      {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { ...item, status: 'in_progress', arguments: '' }
+      },
+      { type: 'response.output_item.done', output_index: 0, item },
+      {
+        type: 'response.incomplete',
+        response: {
+          status: 'incomplete',
+          incomplete_details: { reason: 'tool_stream_interrupted' },
+          output: [item]
+        }
+      }
+    ];
+    const mock = await mockServer((_request, res) =>
+      respondSse(
+        res,
+        events.map((event) => JSON.stringify(event))
+      )
+    );
+    const adapter = new OpenAIResponsesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    await expect(
+      adapter.generate({
+        transcript: [{ role: 'user', content: 'hi' }],
+        tools: [],
+        stream: true,
+        streamToolDeclarations: true,
+        onDelta: (delta) => deltas.push(delta)
+      })
+    ).rejects.toMatchObject({ code: 'provider_stream_interrupted' });
+    expect(deltas.filter((delta) => delta.toolCallComplete)).toHaveLength(1);
+  });
+
   it('delivers a named final-answer fragment while a data-only Messages stream is still open', async () => {
     let finish: (() => void) | undefined;
     const mock = await mockServer((_req, res) => {

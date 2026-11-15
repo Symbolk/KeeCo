@@ -391,6 +391,13 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           {
             ...request,
             onDelta: (delta) => {
+              // A policy-buffered declaration cannot authorize an early read,
+              // even if the buffered previews are released after inspection.
+              if (
+                delta.toolCallComplete &&
+                (contentPolicy?.dlpEnabled || request.callBudget || request.signal?.aborted)
+              )
+                return;
               if (!contentPolicy?.dlpEnabled) {
                 request.onDelta?.(delta);
                 return;

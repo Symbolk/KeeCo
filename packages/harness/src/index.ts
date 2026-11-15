@@ -164,6 +164,7 @@ export {
   type BridgedApprovalRecordOutcome,
   type BridgedToolApprovalRecord,
   type CallCorrelationRecord,
+  cancelledStreamedReadReceipt,
   type ToolDispatchIntent,
   type DispatchReceipt,
   type DispatchState,

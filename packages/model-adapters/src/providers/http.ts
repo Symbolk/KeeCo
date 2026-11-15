@@ -204,6 +204,7 @@ export interface ProviderJsonResult {
 
 export interface ProviderStreamResult {
   kind: 'stream';
+  liveToolDeclarations: boolean;
   response: Response;
   /** Call only after the protocol parser emits valid content. */
   touch: () => void;
@@ -251,6 +252,7 @@ async function send(
 ): Promise<ProviderJsonResult | ProviderStreamResult> {
   const { signal, timeout } = deadline;
   let response: Response;
+  let liveToolDeclarations = !input.dispatch;
   try {
     if (input.dispatch) {
       if (!input.protocol) throw new Error('model_protocol_required');
@@ -265,6 +267,7 @@ async function send(
         input.request,
         { headers: input.headers, query: Object.fromEntries(new URL(input.url).searchParams) }
       );
+      liveToolDeclarations = result.liveToolDeclarations === true;
       response = new Response(result.body, { status: result.status, headers: result.headers });
     } else
       response = await fetch(input.url, {
@@ -305,7 +308,13 @@ async function send(
         'model provider response exceeded size limit'
       );
     }
-    return { kind: 'stream', response, touch: deadline.touch, done: deadline.clear };
+    return {
+      kind: 'stream',
+      response,
+      liveToolDeclarations,
+      touch: deadline.touch,
+      done: deadline.clear
+    };
   }
   try {
     const raw = await readLimited(response, input.maxResponseBytes);

@@ -1,4 +1,4 @@
-import type { DriverTranscriptEntry, ModelResponse } from './messages.js';
+import type { DriverTranscriptEntry, ModelResponse, ModelToolCall } from './messages.js';
 import { assertContextPackInput, assertContextPackInvocation } from './context-pack.js';
 import type { InvocationContext } from './invocation.js';
 
@@ -27,6 +27,8 @@ export interface ModelStreamDelta {
   reset?: boolean;
   text?: string;
   reasoning?: string;
+  /** Complete, identity-bound call from a provider item completion event. */
+  toolCallComplete?: ModelToolCall & { index: number };
   toolCall?: {
     index: number;
     id?: string;
@@ -36,8 +38,9 @@ export interface ModelStreamDelta {
 }
 
 export interface ModelGenerateRequest {
-  /** Host-only opt-in for consumers that treat tool deltas as provisional.
-   * Tool execution must still await the confirmed response and receipt. */
+  /** Trusted consumer of ordered tool previews and completions for provisional read-only execution. */
+  streamToolDeclarations?: boolean;
+  /** Host-only opt-in for provisional tool argument previews. */
   streamToolArguments?: boolean;
   /** Trusted durable harness owns continuation of a confirmed truncated response. */
   acceptTruncatedOutput?: boolean;

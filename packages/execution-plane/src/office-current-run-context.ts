@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { eligibleWorkingSetResults } from '@keeco/agent-context/working-set';
 import type { AgentContextStrategy } from '@keeco/agent-context';
 import {
   historyContentDigest,
@@ -10,6 +11,7 @@ import {
   type RunToolEvidence,
   type SessionToolEvidence
 } from '@keeco/agent-runtime';
+import { budgetedRunResultView } from './tool-result-preview.js';
 import { officeReceipt, isOfficeCommittedTool } from './office-history-context.js';
 import type { RunEvidenceAuthorizer } from './office-run-evidence.js';
 
@@ -21,37 +23,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
 export function olderSettledToolResults(
   transcript: readonly DriverTranscriptEntry[]
 ): ReadonlySet<number> {
-  const seen = new Set<string>();
-  const exchanges: number[][] = [];
-  for (let index = 0; index < transcript.length; index++) {
-    const entry = transcript[index]!;
-    if (entry.role === 'tool') return new Set();
-    if (!entry.toolCalls?.length) continue;
-    if (entry.role !== 'assistant') return new Set();
-    const pending = new Map<string, string>();
-    for (const call of entry.toolCalls) {
-      if (!call.id || seen.has(call.id)) return new Set();
-      seen.add(call.id);
-      pending.set(call.id, call.name);
-    }
-    const results: number[] = [];
-    while (pending.size) {
-      const result = transcript[++index];
-      if (
-        !result ||
-        result.role !== 'tool' ||
-        !result.toolCallId ||
-        !pending.has(result.toolCallId) ||
-        result.toolCalls?.length ||
-        (result.toolName !== undefined && result.toolName !== pending.get(result.toolCallId))
-      )
-        return new Set();
-      pending.delete(result.toolCallId);
-      results.push(index);
-    }
-    exchanges.push(results);
-  }
-  return new Set(exchanges.slice(0, -2).flat());
+  return eligibleWorkingSetResults(transcript);
 }
 
 function sourceDigest(evidence: RunToolEvidence): string {
@@ -232,7 +204,10 @@ export function officeCurrentRunStrategy(
       const calls = new Map(
         request.transcript.flatMap((entry) => entry.toolCalls ?? []).map((call) => [call.id, call])
       );
-      const candidates = [...olderSettledToolResults(request.transcript)].filter((index) => {
+      const older = olderSettledToolResults(request.transcript);
+      const candidates = [
+        ...eligibleWorkingSetResults(request.transcript, 2, request.toolResultBudget)
+      ].filter((index) => {
         const result = request.transcript[index]!;
         const call = calls.get(result.toolCallId!);
         return (
@@ -278,9 +253,17 @@ export function officeCurrentRunStrategy(
           digest: historyContentDigest(evidence.result.content)
         };
         const pairIndex = isolatedHistoricalPairIndex(request.transcript, source);
-        const view = officeCurrentRunView(evidence, false);
+        const domainView = officeCurrentRunView(evidence, false);
+        const budgetView = request.toolResultBudget ? budgetedRunResultView(evidence) : null;
+        const view =
+          budgetView &&
+          (!older.has(index) ||
+            !domainView ||
+            Buffer.byteLength(budgetView) < Buffer.byteLength(domainView))
+            ? budgetView
+            : domainView;
         const fact =
-          pairIndex >= 0 && part.enum.includes('arguments')
+          older.has(index) && pairIndex >= 0 && part.enum.includes('arguments')
             ? officeCurrentRunView(evidence, true)
             : null;
         const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -328,7 +311,13 @@ export function officeCurrentRunStrategy(
           view && entry.projection === 'historical-fact'
             ? renderHistoricalToolFact(entry.toolCallId, entry.reference, view)
             : view;
-        if (!content || historyContentDigest(content) !== entry.projectedDigest)
+        const budgetView = !entry.projection ? budgetedRunResultView(evidence) : null;
+        if (
+          ![content, budgetView].some(
+            (candidate) =>
+              candidate !== null && historyContentDigest(candidate) === entry.projectedDigest
+          )
+        )
           throw new Error('office_current_run_projection_changed');
       }
       if (!(await settled(run.id))) throw new Error('office_current_run_unsettled');

@@ -22,6 +22,15 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>;
 }
 
+/** Tool schemas use a JSON object. A parseable fragment is never a completion signal. */
+export function hasObjectArguments(raw: string): boolean {
+  try {
+    return asRecord(JSON.parse(raw)) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 export function asArray(value: unknown): unknown[] | undefined {
   return Array.isArray(value) ? value : undefined;
 }

@@ -127,8 +127,25 @@ export type BeginDispatchResult =
   | { readonly state: 'external-unknown'; readonly intentRecordedAt: string }
   | { readonly state: 'refused'; readonly reason: string };
 
+/** A provisional read with no published value can only be consumed as a cancellation. */
+export function cancelledStreamedReadReceipt(): DispatchReceipt {
+  const reason = 'Streamed read was cancelled before its authorized result could be committed.';
+  return {
+    outcome: 'cancelled',
+    toolResultVersion: 'native-tool-result-v1',
+    reason,
+    result: {
+      isError: true,
+      error: { message: reason, info: { name: 'AbortError', code: 'ABORTED' } },
+      content: [{ type: 'text', text: reason }]
+    }
+  };
+}
+
 /** Immutable evidence of the exact native tool invocation admitted to dispatch. */
 export interface ToolDispatchIntent {
+  /** Trusted parent of an owner-attested, provisional side-effect-free read. */
+  readonly streamedRead?: { readonly modelCallId: string; readonly requestDigest: string };
   /** This resource owner commits the mutation and Run result in one PostgreSQL transaction. */
   readonly resourceCommit?: 'pg-atomic-v1';
   /** Trusted permission declaration reference; presentation only, never a grant. */

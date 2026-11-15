@@ -124,14 +124,18 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
 
   /** Collect a whole dispatch: chunks that landed plus the terminal error, if any. */
   const collect = async (
-    options: GenerateOptions
+    options: GenerateOptions,
+    onChunk?: (chunk: StreamChunk) => void
   ): Promise<{ chunks: StreamChunk[]; error?: unknown }> => {
     const service = generation.internalContext().get('llm') as {
       stream(options: GenerateOptions): AsyncIterable<StreamChunk>;
     };
     const chunks: StreamChunk[] = [];
     try {
-      for await (const chunk of service.stream(options)) chunks.push(chunk);
+      for await (const chunk of service.stream(options)) {
+        chunks.push(chunk);
+        onChunk?.(chunk);
+      }
       return { chunks };
     } catch (error) {
       return { chunks, error };
@@ -161,6 +165,96 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
       )
       .map((chunk) => (chunk.block as { text: string }).text)
       .join('');
+
+  it.each([false, true])(
+    'exposes the live declaration once and reconciles its final identity (mismatch=%s)',
+    async (mismatch) => {
+      const suffix = 'declared-tool-' + mismatch;
+      await bridgeRun(suffix);
+      const call = { id: 'read-one', name: 'lookup', arguments: '{"id":"1"}' };
+      client.script = {
+        kind: 'stream',
+        deltas: [{ toolCall: { index: 1, ...call } }, { toolCallComplete: { index: 1, ...call } }],
+        response: {
+          content: null,
+          toolCalls: [{ ...call, arguments: mismatch ? '{"id":"2"}' : call.arguments }]
+        }
+      };
+      const gate = Promise.withResolvers<void>();
+      client.waitBeforeResponse = gate.promise;
+      const observed: StreamChunk[] = [];
+      const options = streamOptions(suffix);
+      const pending = collect(options, (chunk) => observed.push(chunk));
+      try {
+        await until(() =>
+          observed.some((c) => c.type === 'block-end' && c.block.type === 'tool-call')
+        );
+        expect(rowOf(suffix, dispatchCallId(options))?.receipt).toBeFalsy();
+      } finally {
+        gate.resolve();
+        client.waitBeforeResponse = undefined;
+      }
+      const result = await pending;
+      expect(
+        result.chunks.filter((c) => c.type === 'block-end' && c.block.type === 'tool-call')
+      ).toEqual([
+        {
+          type: 'block-end',
+          index: 0,
+          block: { type: 'tool-call', ...call }
+        }
+      ]);
+      if (mismatch) {
+        expect(String(result.error)).toContain('provider_changed_completed_tool_call');
+      } else {
+        expect(result.error).toBeUndefined();
+        const replay = await collect(options);
+        expect(replay.error).toBeUndefined();
+        expect(replay.chunks.some((c) => c.type === 'block-end' && c.providerConfirmed)).toBe(
+          false
+        );
+      }
+    }
+  );
+
+  it('delivers the early-read marker to an entered durable Session while the model is still pending', async () => {
+    const suffix = 'declared-session';
+    const run = await bridgeRun(suffix);
+    const call = { index: 0, id: 'read-one', name: 'lookup', arguments: '{}' };
+    const observed: StreamChunk[] = [];
+    run.agent.ctx.on('agent/assistant-stream', ({ frame }) => {
+      if (frame.type === 'chunk') observed.push(frame.chunk);
+    });
+    client.script = {
+      kind: 'fail',
+      deltas: [{ toolCall: call }, { toolCallComplete: call }],
+      error: 'fixture interruption'
+    };
+    const gate = Promise.withResolvers<void>();
+    client.waitBeforeResponse = gate.promise;
+    try {
+      expect(
+        await orchestrator.deliver(
+          'run-f04' + suffix,
+          'input-stream-probe',
+          'Probe the current catalog'
+        )
+      ).toBe(true);
+      await until(() =>
+        observed.some((chunk) => chunk.type === 'block-end' && chunk.providerConfirmed)
+      );
+      expect(ledger.correlationsOf('run-f04' + suffix)).toEqual([
+        expect.objectContaining({ kind: 'model', dispatchState: 'in-flight' })
+      ]);
+    } finally {
+      gate.resolve();
+      client.waitBeforeResponse = undefined;
+      await run.whenIdle();
+    }
+    expect(ledger.correlationsOf('run-f04' + suffix).map((row) => row.receipt?.outcome)).toEqual([
+      'failed'
+    ]);
+  });
 
   it('streams only the final answer summary onto the eventual tool-message identity', async () => {
     const suffix = 'finish-preview';

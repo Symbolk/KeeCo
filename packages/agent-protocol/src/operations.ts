@@ -11,6 +11,8 @@ export interface NativeModelRequest {
 }
 
 export interface NativeModelResult {
+  /** Host attests the body carries live, unconverted provider item boundaries. */
+  liveToolDeclarations?: true;
   status: number;
   headers: Readonly<Record<string, string>>;
   /** Consumption or cancellation settles metering and releases the upstream request. */

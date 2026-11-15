@@ -29,7 +29,7 @@ import type { BuiltinToolContribution } from '../types.js';
 import { capabilityDiscoveryTool } from './capability-discovery.js';
 import { goalCompletionEvidence } from './goal-completion-evidence.js';
 import { validateAgentResultIndex } from './result-index.js';
-import { toolFailureReadbackSupported } from './failure-readback.js';
+import { toolEvidenceOwner, toolFailureReadbackSupported } from './failure-readback.js';
 import { type MeetingEvidencePage, type MeetingEvidenceQuery } from '../meeting/service.js';
 
 /**
@@ -879,20 +879,17 @@ export function agentRuntimeTools(options: {
     evidence: RunToolEvidence,
     signal?: AbortSignal
   ) => {
-    if (evidence.tool === 'session.office') {
+    const owner = toolEvidenceOwner(evidence.tool);
+    if (owner === 'office') {
       const authorizer = options.officeRunEvidence?.();
       if (!authorizer) throw new Error('office_run_evidence_unavailable');
       await authorizer.authorize(run, evidence, signal);
     }
-    if (evidence.tool === 'memory.read') {
+    if (owner === 'memory') {
       if (!options.memoryEvidence) throw new Error('core_memory_evidence_unavailable');
       await options.memoryEvidence(run, evidence, signal);
     }
-    if (
-      ['session.meeting.read', 'session.meeting.next', 'session.meeting.update'].includes(
-        evidence.tool
-      )
-    ) {
+    if (owner === 'meeting') {
       if (!options.meetingEvidence) throw new Error('meeting_evidence_unavailable');
       await options.meetingEvidence(run, evidence, signal);
     }

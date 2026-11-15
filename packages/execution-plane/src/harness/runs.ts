@@ -184,6 +184,7 @@ export function assertNativeModelInput(options: GenerateOptions, required = fals
 
 /** Start input for one bridged agent run. */
 export interface AgentRunStartInput {
+  readonly plainReplyContinuation?: (runId: string) => Promise<string | undefined>;
   /** Trusted resource owner captured for this hold, never a browser or model field. */
   readonly toolPreparation?: BridgeToolPreparation;
   /** Generation captured with the binding at routing; never re-read for an old holder. */
@@ -857,6 +858,30 @@ export class AgentRunBridge {
           scopedTools.restrict({ allow: allowed });
         }
         if (input.sessionContext) {
+          if (input.plainReplyContinuation && !input.sessionContext.parentRunId) {
+            const check = input.plainReplyContinuation;
+            agentCtx.on('agent/turn-stopping', async ({ agent, turn, signal }) => {
+              if (String(agent.id) !== ownership.runtimeSessionId || agent.inbox.nextStep.length)
+                return;
+              const last = agent.session
+                .workingEvents()
+                .findLast((e) => e.type === 'assistant/message' && e.data.turn === turn);
+              if (
+                last?.type !== 'assistant/message' ||
+                last.data.message.content.some((block) => block.type === 'tool-call')
+              )
+                return;
+              const message = await check(ownership.runId);
+              signal.throwIfAborted();
+              if (message)
+                agent.steer(
+                  createUserMessage({
+                    source: { kind: 'tool-registry' },
+                    content: [{ type: 'text', text: message }]
+                  })
+                );
+            });
+          }
           if (!input.executionBinding) throw new Error('session_execution_binding_required');
           const prompt = agentCtx.get('systemPrompt') as
             import('@keeco/harness/runtime/context').SystemPrompt | undefined;

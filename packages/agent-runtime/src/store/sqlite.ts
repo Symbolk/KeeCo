@@ -2173,13 +2173,16 @@ export class SqliteRunStore implements RunStore {
     );
   }
 
-  async listNativeToolResults(runId: string) {
+  async listNativeToolResults(runId: string, tools?: readonly string[]) {
+    if (tools?.length === 0) return [];
+    const filter = tools ? ' AND provider_or_tool IN (' + tools.map(() => '?').join(',') + ')' : '';
     const rows = await this.database.query(
       `SELECT call_id, provider_or_tool, intent, receipt, receipt_recorded_at
         FROM agent_call_correlations WHERE run_id = ? AND kind = 'tool' AND dispatch_state = 'completed'
           AND json_extract(receipt, '$.outcome') = 'succeeded'
+          ${filter}
         ORDER BY receipt_recorded_at DESC, call_id`,
-      [runId]
+      [runId, ...(tools ?? [])]
     );
     return rows.rows.map((raw) => {
       const row = raw as {

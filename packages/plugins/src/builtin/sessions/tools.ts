@@ -1,5 +1,6 @@
 import { meetingToolContributions } from '../meeting/tools.js';
 import { z } from 'zod';
+import { delegationSourceSchema, type RevisionTasks } from './revision-tasks.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RunHistorySource,
@@ -97,6 +98,7 @@ export interface SessionLedgerPort {
 }
 
 export interface SessionRuntimeHost {
+  revisionTasks?: RevisionTasks;
   meetingTask?: {
     next(
       run: RunRecord,
@@ -574,9 +576,11 @@ export function sessionRuntimeTools(options: {
       id: 'session.delegate',
       sideEffect: 'idempotent',
       description:
-        'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions. Optional target names a registered remote target (cloud:<tenantId> or device:<id>); omit it to run the child locally.',
+        'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions. Optional target names a registered remote target (cloud:<tenantId> or device:<id>); omit it to run the child locally. For local collaborative analysis of project files or Office documents, always declare sources (project-file path or office-document documentId) and/or dependsOn (logical delegation IDs). Read each original first with project.files.read or office.inspect. Put the role in task or context.role. Pass source contents through sources and dependsOn. This creates a read-only agent step with the exact source contents and upstream results as its inputs. Omit version to follow updates, or pin an exact version. For a long source, select an excerpt with range {offset,length} in UTF-16 characters per step. Reuse those IDs in session.delegations before writing the final deliverable; the host refreshes affected steps automatically.',
       schema: z.strictObject({
         task: z.string().min(1).max(20_000),
+        sources: z.array(delegationSourceSchema).min(1).max(16).optional(),
+        dependsOn: z.array(z.uuidv7()).min(1).max(16).optional(),
         context: z.record(z.string(), z.unknown()).optional(),
         resourceKeys: z.array(z.string().min(1).max(200)).max(32).optional(),
         // Opaque by contract: the tool forwards the string unchanged and never
@@ -590,6 +594,28 @@ export function sessionRuntimeTools(options: {
       }),
       async run(input, run, _signal, dispatch) {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
+        if (input.sources || input.dependsOn) {
+          if (!owners.revisionTasks) throw new Error('当前宿主尚未提供本机资料版本跟踪。');
+          const context = z
+            .strictObject({ role: z.string().max(1000).optional() })
+            .safeParse(input.context ?? {});
+          if (
+            !context.success ||
+            input.target ||
+            (Array.isArray(input.materials) && input.materials.length) ||
+            (Array.isArray(input.resourceKeys) && input.resourceKeys.length)
+          )
+            throw new Error(
+              '请把职责写在 task，用 sources 或 dependsOn 传递资料，省略 context、target、resourceKeys 和 materials。'
+            );
+          return owners.revisionTasks.submit(run, ctx.callId, {
+            task: context.data.role
+              ? context.data.role + '\n' + String(input.task)
+              : String(input.task),
+            sources: z.array(delegationSourceSchema).parse(input.sources ?? []),
+            dependsOn: z.array(z.uuidv7()).parse(input.dependsOn ?? [])
+          });
+        }
         // W5-N2: a remote order must carry a sealed hard deadline. Inherit
         // THIS run's own deadline — the same bound local child budgets already
         // get (`planChildBudget` uses min(parent, requested)). Never invent
@@ -643,19 +669,25 @@ export function sessionRuntimeTools(options: {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
         await owners.remoteDelegation?.reconcile(run);
         const records = await owners.delegations.listForActor(ctx.scope, ctx.actor, ctx.sessionId);
+        const revisions = await owners.revisionTasks?.results(run);
         return {
-          delegations: (records ?? [])
-            .filter(
-              (record) =>
-                record.createdByType === ctx.actor.type && record.createdById === ctx.actor.id
-            )
-            .map((record) => ({
-              id: record.id,
-              state: record.state,
-              result: record.result,
-              resultValid: record.resultValid,
-              failure: record.failure
-            }))
+          delegations: [
+            ...(revisions?.tasks ?? []),
+            ...(records ?? [])
+              .filter(
+                (record) =>
+                  record.createdByType === ctx.actor.type &&
+                  record.createdById === ctx.actor.id &&
+                  !revisions?.attempts.has(record.id)
+              )
+              .map((record) => ({
+                id: record.id,
+                state: record.state,
+                result: record.result,
+                resultValid: record.resultValid,
+                failure: record.failure
+              }))
+          ]
         };
       }
     },
@@ -817,6 +849,7 @@ export function sessionRuntimeTools(options: {
 
 /** `agent.capabilities`, `agent.plan`, `agent.finish`, `agent.result`. */
 export function agentRuntimeTools(options: {
+  beforeFinish?(run: RunRecord): Promise<void>;
   store: SessionLedgerPort;
   catalog: CapabilityCatalogPort;
   goalCompletionPreflight?: (
@@ -947,6 +980,7 @@ export function agentRuntimeTools(options: {
           .optional()
       }),
       async run(input, run, signal) {
+        if (input.status === 'completed') await options.beforeFinish?.(run);
         const state = run.driverState as {
           plan?: { text: string; status: string }[];
           pendingTools?: { name: string; arguments?: string }[];

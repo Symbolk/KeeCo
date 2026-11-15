@@ -39,6 +39,8 @@ export interface RunOrchestratorOptions {
   readonly maxConcurrentRuns?: number;
   readonly onReleased?: (runId: string) => void;
   /** Verify explicit executor receipts before projecting successful completion. */
+  /** Recheck a plain final reply while the native loop can still continue. */
+  readonly plainReplyContinuation?: AgentRunStartInput['plainReplyContinuation'];
   readonly completionGuard?: (runId: string) => Promise<string | undefined>;
   readonly decisionSetup?: (
     agent: import('@keeco/harness/runtime/agent').Agent,
@@ -213,7 +215,12 @@ export class AgentRunOrchestrator {
       if (!release) throw new ExecutionCapacityExceededError();
       this.slots.set(runId, release);
       pending = bridge
-        .start(input)
+        .start({
+          ...input,
+          ...(this.options.plainReplyContinuation
+            ? { plainReplyContinuation: this.options.plainReplyContinuation }
+            : {})
+        })
         .then((run) => {
           this.bridged.set(runId, run);
           return run;

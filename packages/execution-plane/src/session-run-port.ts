@@ -1159,7 +1159,10 @@ export function createAgentRunSessionExecutionPort(options: {
                   ...(freshAgent && inherited?.pluginComposition
                     ? { pluginComposition: inherited.pluginComposition }
                     : {}),
-                  tools: childTools.filter((tool) => tool.capability !== 'session.question')
+                  tools: (input.actor.authorityCeiling as { revisionTask?: boolean } | undefined)
+                    ?.revisionTask
+                    ? []
+                    : childTools.filter((tool) => tool.capability !== 'session.question')
                 })
               : result.binding,
         ...(input.parentRunId || input.continuationRunId ? { executionOptions } : {}),
@@ -1757,7 +1760,10 @@ export function createAgentRunSessionExecutionPort(options: {
           if (text.length > 60_000)
             return { outcome: 'refused', reason: 'delegation_context_too_large' };
           sections.push({
-            role: 'input',
+            role: (input.actor.authorityCeiling as { revisionTask?: boolean } | undefined)
+              ?.revisionTask
+              ? 'notice'
+              : 'input',
             text,
             inputId: null,
             sourceItemId: null,

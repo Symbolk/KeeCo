@@ -152,6 +152,19 @@ describe('SessionTimeline', () => {
     expect(notice.closest('[data-item-id]')?.getAttribute('data-item-id')).toBe('input:second');
   });
 
+  it('shows the changed collaboration input version on the original message', () => {
+    const state = stateWith([
+      item('input:work', 'user_message', {
+        excerpt: '写报告',
+        inputSeq: 1,
+        collaborationSourcesChanged: true,
+        collaborationSourceRevisions: [{ kind: 'office-document', from: 2, to: 3 }]
+      })
+    ]);
+    render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={state} />);
+    expect(screen.getByRole('status').textContent).toContain('Office 文档 v2 → v3');
+  });
+
   it('renders only the bound plugin operations from a saved input', () => {
     const snapshot = stateWith([
       item('input:one', 'user_message', {

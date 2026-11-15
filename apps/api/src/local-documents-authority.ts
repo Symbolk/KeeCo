@@ -29,6 +29,7 @@ const unavailable = () =>
 
 /** Admission adapts trusted callers to the original Office/Document ports. */
 export function localDocumentsAuthority(options: {
+  beforePublish?(runId: string): Promise<void>;
   plugin(): LocalPluginAuthority;
   authorization: Pick<AuthorizationPortService, 'authorize'>;
   owner(): Promise<{ ownerId: string; deviceId: string; tenantId: string; userId: string } | null>;
@@ -194,6 +195,15 @@ export function localDocumentsAuthority(options: {
         await options.plugin().assert(pluginActor, admitted);
         await validate();
         const dependencies = documentApplicationPermissions(operation, args);
+        if (
+          invocation.kind === 'agent' &&
+          dependencies.some((permission) =>
+            ['documents.create', 'documents.edit', 'documents.export', 'documents.review'].includes(
+              permission
+            )
+          )
+        )
+          await options.beforePublish?.(invocation.principal.runId);
         const policy = (index: number): ReturnType<typeof action> => {
           const dependency = dependencies[index];
           if (dependency)

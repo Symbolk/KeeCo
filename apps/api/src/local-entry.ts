@@ -316,6 +316,8 @@ import {
   appStoreDataDependencies,
   hasDataSourceDependencies
 } from './app-store-data-dependencies.js';
+import { LocalRevisionTasks } from './local-revision-tasks.js';
+import { createDelegationSourceReader } from './local-delegation-sources.js';
 import type { DataProjectFilesPort } from './local-data-project-files.js';
 import {
   isDataSelection,
@@ -4052,6 +4054,7 @@ export async function startPersonalLocal(
 
   let localTools: NativeAgentTools | undefined;
   let companionGoalMigration: LocalCompanionGoalMigration | null = null;
+  let revisionTasks: LocalRevisionTasks | undefined;
   let localSessionCapabilities:
     Awaited<ReturnType<typeof openLocalSessionCapabilities>> | undefined;
   let sessionDocuments: Awaited<ReturnType<typeof mountLocalBuiltinTools>>['documents'] | undefined;
@@ -4113,7 +4116,10 @@ export async function startPersonalLocal(
       guard.withPermissions(
         { tenantId: run.tenantId, userId: principal.subject.id },
         ['sessions.read', 'sessions.send'],
-        task
+        async () => {
+          await revisionTasks?.authorizeChild(run);
+          return task();
+        }
       )
     );
   };
@@ -5952,6 +5958,12 @@ export async function startPersonalLocal(
     localFileAdmission = fileAuthority.admission;
     localFileInput = fileAuthority.input;
     const documentsAuthority = localDocumentsAuthority({
+      beforePublish: async (id) => {
+        if (!revisionTasks) return;
+        const run = await runs.store.getRun(id);
+        if (!run) throw new Error('office_run_unavailable');
+        await revisionTasks.beforePublish(run);
+      },
       plugin: () => documentsPlugin,
       authorization: runtime.context.authorization,
       owner: () => owners.current(),
@@ -6008,7 +6020,10 @@ export async function startPersonalLocal(
             ...snapshot.sections
               .filter((section) => section.role === 'input')
               .map((section) => section.text),
-            sourceRun.input.prompt
+            sourceRun.input.prompt,
+            ...(revisionTasks && run.id === sourceRun.id
+              ? await revisionTasks.publicationSources(run)
+              : [])
           ];
           const attachmentIds = new Set(
             snapshot.sections
@@ -6206,6 +6221,46 @@ export async function startPersonalLocal(
           withCachedExtraction: localDocuments.withCachedFileText
         }
       : undefined;
+    revisionTasks = new LocalRevisionTasks({
+      db: database,
+      runs: runs.store,
+      sessions: sessions.store,
+      delegations: () => {
+        if (!localSessionCapabilities) throw new Error('session_delegation_unavailable');
+        return localSessionCapabilities.delegations;
+      },
+      read: createDelegationSourceReader({
+        runs: runs.store,
+        permissions: localPermissions!,
+        projects: {
+          target: (...args) =>
+            withProjectRead(args[0], () => localBuiltins.projectFileTarget(...args)),
+          files: {
+            readBytes: (...args) =>
+              withProjectRead(args[0], () => localBuiltins.revisionProjectFiles.readBytes(...args)),
+            sourcePath: (...args) =>
+              withProjectRead(args[0], () => localBuiltins.revisionProjectFiles.sourcePath(...args))
+          }
+        },
+        documents: sessionDocuments!,
+        access: documentAccess,
+        extract: localDocuments.extractFileText,
+        wholeDocument: async (run) => {
+          const principal = run.input.principal!;
+          const scopes = await createSqliteSessionOfficeAuthorizer(database)({
+            runId: run.id,
+            principal: {
+              tenantId: run.tenantId,
+              workspaceId: run.workspaceId,
+              subjectKind: 'user',
+              subjectId: principal.subject.id
+            }
+          });
+          return !!scopes && scopes.length === 0;
+        }
+      })
+    });
+    await revisionTasks.initialize();
     pluginPlatform = await openPluginPlatform({
       'agent-skill': skillServices.owner,
       ...(localMcp ? { 'mcp-server': localMcp.owner } : {})
@@ -7089,6 +7144,7 @@ export async function startPersonalLocal(
         localSessionCapabilities
           ? {
               ...localSessionCapabilities,
+              ...(revisionTasks ? { revisionTasks } : {}),
               h2h: companion,
               remoteDelegation: {
                 continuation: async (run, input) => {
@@ -7848,6 +7904,7 @@ export async function startPersonalLocal(
       bootstrap: runtime.harness,
       ledger: sqliteRunLedger,
       sessionPlugins: loadLocalSessionComposition,
+      plainReplyContinuation: async (runId) => revisionTasks?.plainReplyContinuation(runId),
       completionGuard: async (runId) => {
         const run = await runs.store.getRun(runId);
         const provider = run?.input.sessionContext?.externalAgent;
@@ -9185,6 +9242,7 @@ export async function startPersonalLocal(
       },
       recoverCapabilities: async () => {
         await localSessionCapabilities?.recover();
+        await revisionTasks?.advance();
         await companionNotifications.pump();
         const actor = await resolveActor();
         if (actor?.ownerId)

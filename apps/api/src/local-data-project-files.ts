@@ -32,7 +32,7 @@ export interface DataProjectFilesPort {
   ): Promise<AttachmentTextExtraction>;
 }
 
-function extractedFileText(path: string, digest: string, parsed: AttachmentTextExtraction) {
+export function extractedFileText(path: string, digest: string, parsed: AttachmentTextExtraction) {
   if (parsed.contentDigest !== digest || parsed.parseDigest !== textDigest(parsed.text))
     throw new Error('data_source_changed');
   if (parsed.truncated) throw new Error('data_project_file_partial_extraction');

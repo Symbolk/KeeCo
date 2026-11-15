@@ -16,3 +16,5 @@ export * from './result-index.js';
 export * from './failure-readback.js';
 
 export { capabilityDiscoveryTool } from './capability-discovery.js';
+
+export * from './revision-tasks.js';

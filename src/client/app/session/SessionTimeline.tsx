@@ -161,6 +161,12 @@ interface ItemPayload {
   rejected?: boolean;
   retrying?: boolean;
   sourceRevisionChanged?: boolean;
+  collaborationSourcesChanged?: boolean;
+  collaborationSourceRevisions?: {
+    kind: 'project-file' | 'office-document';
+    from: number;
+    to: number;
+  }[];
   reason?: string;
   summary?: string;
   objective?: string;
@@ -375,9 +381,20 @@ function UserMessageItem({
             : interfaceCopy('该输入未被接纳')}
         </span>
       ) : null}
-      {payload.sourceRevisionChanged ? (
+      {payload.sourceRevisionChanged || payload.collaborationSourcesChanged ? (
         <span className="sess-item-flag" role="status">
-          {interfaceCopy('项目文件已更新，本轮将按最新版本继续。')}
+          {payload.collaborationSourcesChanged
+            ? interfaceCopy('协作资料已更新，受影响的步骤将自动重算。')
+            : interfaceCopy('项目文件已更新，本轮将按最新版本继续。')}
+          {payload.collaborationSourceRevisions?.map((change, index) => (
+            <span key={index}>
+              {' '}
+              {change.kind === 'project-file'
+                ? interfaceCopy('项目文件')
+                : interfaceCopy('Office 文档')}{' '}
+              v{change.from} → v{change.to}
+            </span>
+          ))}
         </span>
       ) : null}
       {payload.retrying && !payload.rejected ? (

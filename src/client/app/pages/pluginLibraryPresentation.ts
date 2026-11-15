@@ -84,7 +84,7 @@ export function packageKeywords(pkg: PluginPackage) {
   );
 }
 
-function catalogGroup(pkg: PluginPackage): keyof typeof catalogGroups {
+export function catalogGroup(pkg: PluginPackage): keyof typeof catalogGroups {
   const host = pkg.hostKey ?? pkg.builtin;
   if (lingjiHostProduct(host)) return 'lingji';
   if (host || pkg.command) return 'builtin';
@@ -211,6 +211,7 @@ export function pluginCatalog(revisions: PluginPackage[], offers: BuiltinOffer[]
           components: offer.components ?? []
         }
     ),
+    ...revisions.filter((pkg) => pkg.hostKey || pkg.command),
     ...revisions
   ];
   const seen = new Set<string>();

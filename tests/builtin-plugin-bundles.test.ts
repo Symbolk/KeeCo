@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { openComposition } from '@keeco/plugins/composition';
+import { toBundlePackageSupply } from '@keeco/imports';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
@@ -121,6 +122,61 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
   } finally {
     finishRelease?.();
     await composition.dispose();
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('offers a changed desktop bundle for explicit upgrade without changing an existing installation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-bundle-update-'));
+  const db = await SqliteDatabase.open(join(root, 'owner.sqlite'));
+  try {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const identity = { kind: 'local-owner' as const, id: newEntityId() };
+    const store = await SqliteStandardPluginStore.open(db, async () => identity);
+    const service = new StandardPluginService(store, {
+      artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+      authority: { authorize: async () => true },
+      owners: {}
+    });
+    const bundle = await readHostBundle('appweave');
+    const oldSupply = toBundlePackageSupply([
+      ...bundle.supply.files,
+      { path: 'release-note.txt', content: new TextEncoder().encode('Earlier desktop release') }
+    ]);
+    const original = await initializeHostBundle(
+      service,
+      actor,
+      { ...bundle, supply: oldSupply },
+      { enabled: false }
+    );
+    for (let boot = 0; boot < 2; boot++) {
+      expect(await initializeHostBundle(service, actor, bundle, { publishUpdate: true })).toEqual(
+        original
+      );
+    }
+    const versions = await service.listRevisions(actor);
+    expect(versions.map((version) => version.digest)).toEqual([
+      bundle.supply.digest,
+      oldSupply.digest
+    ]);
+    const upgraded = await service.upgrade(
+      actor,
+      original.id,
+      original.controlVersion,
+      versions[0]!.packageId
+    );
+    expect(upgraded).toMatchObject({
+      id: original.id,
+      observedState: 'installed_disabled',
+      packageId: versions[0]!.packageId
+    });
+    expect(await service.listInstallations(actor)).toMatchObject([{ codeApproved: false }]);
+  } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });
   }

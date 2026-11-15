@@ -219,7 +219,7 @@ export async function initializeHostBundle(
   service: StandardPluginService,
   actor: StandardActor,
   bundle: HostBundle,
-  options: { enabled?: boolean; scopeKind?: 'tenant' | 'user' } = {}
+  options: { enabled?: boolean; scopeKind?: 'tenant' | 'user'; publishUpdate?: boolean } = {}
 ) {
   const scopeKind = options.scopeKind ?? 'user';
   const scopeId = scopeKind === 'user' ? actor.subjectId : null;
@@ -229,7 +229,28 @@ export async function initializeHostBundle(
       row.installation.scopeKind === scopeKind &&
       row.installation.scopeId === scopeId
   );
-  if (installed) return installed.installation;
+  if (installed) {
+    if (
+      options.publishUpdate &&
+      installed.installation.observedState !== 'tombstoned' &&
+      installed.revision.digest !== bundle.supply.digest
+    ) {
+      // Expose the shipped revision for an explicit upgrade, preserving the installation and trust.
+      const versions = (await service.listRevisions(actor)).filter(
+        (revision) => revision.packageKey === bundle.supply.packageKey
+      );
+      if (!versions.some((revision) => revision.digest === bundle.supply.digest)) {
+        const head = versions[0]!;
+        await service.importPackage(
+          actor,
+          bundle.supply,
+          `host-update:${head.digest}:${bundle.supply.digest}`,
+          head.digest
+        );
+      }
+    }
+    return installed.installation;
+  }
   const revision = await service.importPackage(
     actor,
     bundle.supply,

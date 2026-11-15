@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Plugin/command-goal">
+<path id="Vector" d="M40 26C40 35.9411 31.9411 44 22 44C12.0589 44 4 35.9411 4 26C4 16.0589 12.0589 8 22 8C31.9411 8 40 16.0589 40 26Z" stroke-width="6" stroke="url(#paint0_linear_0_45)"/>
+<path id="Vector_2" d="M31 26C31 30.9706 26.9706 35 22 35C17.0294 35 13 30.9706 13 26C13 21.0294 17.0294 17 22 17C26.9706 17 31 21.0294 31 26Z" stroke-width="4" stroke="#F27B60"/>
+<path id="Vector_3" d="M22 26L37.6 10.4" stroke-width="4.8" stroke-linecap="round" stroke="#BE434F"/>
+<path id="Vector_4" d="M33 7.8L40.2 1L40.6 7.2L47 7.8L39.8 15L32.8 14.8L33 7.8Z" fill="#FFAC72"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_45" x1="4" y1="2" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FF9D6B"/>
+<stop offset="1" stop-color="#E25159"/>
+</linearGradient>
+</defs>
+</svg>

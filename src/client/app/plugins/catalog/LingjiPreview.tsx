@@ -1,6 +1,6 @@
 import { ProductTags } from '@keeco/components/basic/ProductTags';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import type { LingjiEntry } from './pluginProductTags';
 import './plugin-ui.css';
 
@@ -16,11 +16,12 @@ export function LingjiPreview({
   return (
     <div className="lingji-preview">
       <span aria-hidden>
-        <SpectrumIcon
-          name={memory ? 'memory' : 'plugin'}
-          fitArtwork={directory}
+        <img
           className="capability-mark"
-          size={32}
+          src={capabilityMarks[entry.key]}
+          width={32}
+          height={32}
+          alt=""
         />
       </span>
       {directory ? (

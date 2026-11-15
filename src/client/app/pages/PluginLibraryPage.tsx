@@ -48,6 +48,7 @@ import { FrameworkSkills } from './FrameworkSkills';
 import { ArchivedPackages } from './ArchivedPackages';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import {
+  catalogGroup,
   catalogGroups,
   pluginCatalog,
   suppliesCategory,
@@ -210,9 +211,11 @@ export function PluginLibraryPage({
         []);
   const installed = catalog.filter((pkg) => installs(pkg).length);
   const search = params.get('q') ?? params.get('search') ?? '';
-  const group = params.get('group');
   const installedOnly = management || (params.get('view') ?? params.get('section')) === 'installed';
   const isPluginDirectory = category === 'plugins';
+  const discoverPlugins = isPluginDirectory && !installedOnly;
+  const requestedGroup = params.get('group');
+  const group = discoverPlugins && requestedGroup === 'other' ? null : requestedGroup;
   const catalogReady = Boolean(query.data || resources.data);
   const status = browsing ? (params.get('status') ?? '') : '';
   const external = externalDirectory.records;
@@ -227,7 +230,11 @@ export function PluginLibraryPage({
     : undefined;
   const installedLocal = external?.filter((agent) => agent.installed) ?? [];
   const installedCount = installed.length + installedLocal.length;
-  const candidates = installedOnly ? installed : catalog;
+  const candidates = installedOnly
+    ? installed
+    : discoverPlugins && !search.trim()
+      ? catalog.filter((pkg) => catalogGroup(pkg) !== 'other')
+      : catalog;
   const { filters, sections: groupedSections } = pluginLibrarySections(
     candidates,
     language,
@@ -261,7 +268,9 @@ export function PluginLibraryPage({
       : value === 'other' && !isPluginDirectory
         ? '其他'
         : (catalogGroups[value as keyof typeof catalogGroups] ?? '分类');
-  const filterKeys = filters.map(([key]) => key);
+  const filterKeys = filters
+    .map(([key]) => key)
+    .filter((key) => !discoverPlugins || key !== 'other');
   if (localCandidates?.length) filterKeys.unshift('local');
   if (status && !states.includes(status)) states.push(status);
   const clearFilters = () => change({ group: null, q: null, search: null, status: null });
@@ -582,7 +591,9 @@ export function PluginLibraryPage({
                 {externalAgents}
                 {sections.map(({ key, rows }) => (
                   <section className="application-catalog-group" key={key}>
-                    <h2>{copy(groupLabel(key))}</h2>
+                    <h2>
+                      {copy(discoverPlugins && key === 'other' ? '搜索结果' : groupLabel(key))}
+                    </h2>
                     <ul className="application-list">
                       {rows.map((row) => {
                         const { name } = row;

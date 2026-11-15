@@ -2,7 +2,7 @@
 
 Use Node.js 24 and npm 11. Install with `npm ci` and run `npm run check` against an isolated test database before submitting changes. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-- Keep local `dev` tracking `origin/dev`. Create a topic branch for each contribution using the [branch naming rules](CONTRIBUTING.md#branches-and-pull-requests). Changes to `dev`, `release` and `master` go through pull requests. Direct pushes, including force pushes, are prohibited.
+- Use the current branch by default for local work, including new tasks and chats. When submitting changes to the upstream repository, follow the [pull request guidelines](CONTRIBUTING.md#branches-and-pull-requests). Updates to upstream `dev`, `release` and `master` go through pull requests.
 - Preserve data ownership, identity, authorization and persistent references. Entities receive lowercase UUID v7 IDs from the backend or trusted host through `@keeco/ids`. UI code consumes these IDs. Append database migrations and preserve recovery paths.
 - Use shared Session components and the existing Cordis, model gateway, resource authorization and audit paths. External integrations require explicit authorization. Setup and model debugging use real configured providers. Deterministic test adapters establish only the protocol or storage behavior under test.
 - Use the personal-local desktop host and SQLite for personal data. Configure Web deployments and PostgreSQL separately. Acceptance runs require isolated storage, attachments and cookies. Pass test resources explicitly.

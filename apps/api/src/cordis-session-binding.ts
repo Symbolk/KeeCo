@@ -70,6 +70,7 @@ export async function resolveSessionPluginComposition(
   bundles?: BundleSession | null
 ): Promise<{ tools: BoundTool[]; composition: BoundSessionPlugin[] }> {
   if (principal.subject.kind !== 'user') throw new Error('Session composition requires a user');
+  if (!selections.length) return { tools: [], composition: [] };
   if (new Set(selections.map(sessionPluginSelectionKey)).size !== selections.length)
     throw new Error('Duplicate Cordis composition entries');
   const documents = await catalog({ tenantId: principal.tenantId, userId: principal.subject.id });

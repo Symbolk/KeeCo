@@ -1,3 +1,4 @@
+import { isPicturePlacement } from './picture.js';
 import { isCanvasHeadline, validateDrawing } from './drawing.js';
 import {
   OFFICE_CHART_KINDS,
@@ -23,6 +24,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   moveSlide: ['slideId', 'afterSlideId'],
   deleteSlide: ['slideId'],
   insertImage: [
+    'picture',
     'slideId',
     'clientRef',
     'assetId',
@@ -118,6 +120,7 @@ const paragraphFields = [
   'bulletChar'
 ];
 const optional = new Set([
+  'picture',
   'sharePlaceholder',
   'cells',
   'paragraphId',
@@ -211,6 +214,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         continue;
       if (item === undefined)
         invalid(`${command.type} requires field ${field}; allowed fields: ${allowed.join(', ')}`);
+      if (field === 'picture') {
+        if (!isPicturePlacement(item) || command.xEmu === undefined)
+          invalid('picture requires cover or contain and an explicit frame');
+        continue;
+      }
       if (field === 'headline') {
         if (command.layout !== 'canvas' || !isCanvasHeadline(item))
           invalid('headline requires a valid canvas title frame and point size');

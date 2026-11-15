@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { PNG } from 'pngjs';
+import jpeg from 'jpeg-js';
 import { readFileSync } from 'node:fs';
 import {
   applyCommands,
@@ -907,6 +909,63 @@ describe('office theme packages', () => {
     expect(placed[2]?.y).toBeGreaterThanOrEqual(13);
     expect(placed[3]).not.toEqual(drawing[3]);
     expect(placed.map((layer) => layer.text)).toEqual(drawing.map((layer) => layer.text));
+  });
+
+  it('compiles multiple authorized pictures as editable native objects with separate crop, order and aspect ratio', () => {
+    const photo = PNG.sync.write(new PNG({ width: 180, height: 40 }));
+    const screen = jpeg.encode({
+      width: 20,
+      height: 40,
+      data: Buffer.alloc(20 * 40 * 4, 128)
+    }).data;
+    const assetHost = createNodeHost({
+      approvedAssets: new Map([
+        ['photo', photo],
+        ['screen', Buffer.from(screen)]
+      ])
+    });
+    const source = openDocument(deckFromTheme(officeThemePackage('plain'), 'Pictures'), assetHost);
+    const frame = { x: 0, y: 0, w: 100, h: 100 };
+    const commands = composeDeck({
+      title: 'Pictures',
+      theme: 'plain',
+      designMode: 'newTheme',
+      slides: [
+        {
+          clientRef: 'gallery',
+          title: 'Evidence',
+          layout: 'canvas',
+          images: [
+            {
+              assetId: 'photo',
+              name: 'Wide photo',
+              frame,
+              picture: { fit: 'cover', focusX: 100, behindText: true }
+            },
+            {
+              assetId: 'screen',
+              name: 'Full screenshot',
+              frame: { x: 50, y: 25, w: 40, h: 50 },
+              picture: { fit: 'contain' }
+            }
+          ]
+        }
+      ]
+    });
+    const doc = openDocument(applyCommands(source, commands, assetHost).output, assetHost);
+    const slide = doc.model.slides[1]!;
+    const xml = new TextDecoder().decode(doc.parts.get(slide.partName)!);
+    expect(xml.indexOf('Wide photo')).toBeLessThan(xml.indexOf('Evidence'));
+    expect(xml.indexOf('Evidence')).toBeLessThan(xml.indexOf('Full screenshot'));
+    expect(xml).toMatch(
+      /<a:blip r:embed="[^"]+"\/><a:srcRect l="[1-9][0-9]*" t="0" r="0" b="0"\/>/
+    );
+    const picture = slide.elements.find((e) => e.name === 'Full screenshot')!;
+    expect(picture.cxEmu! / picture.cyEmu!).toBeCloseTo(0.5);
+    const list = displayList(doc.model, slide.slideId, doc.parts);
+    expect(list.items.find((item) => item.crop)?.crop?.l).toBeCloseTo(1 - 16 / 9 / 4.5, 3);
+    expect(renderSvg(list)).toContain('<clipPath');
+    expect(() => applyCommands(source, commands, host)).toThrow();
   });
 
   it('opens a data page with both the chart and its editable records visible', () => {

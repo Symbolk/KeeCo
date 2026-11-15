@@ -20,6 +20,23 @@ const canvasFrame = {
   additionalProperties: false
 } as const;
 
+const pictureProperties = {
+  assetId: { type: 'string', minLength: 1 },
+  name: { type: 'string' },
+  frame: canvasFrame,
+  picture: {
+    type: 'object',
+    properties: {
+      fit: { type: 'string', enum: ['cover', 'contain'] },
+      focusX: { type: 'number', minimum: 0, maximum: 100 },
+      focusY: { type: 'number', minimum: 0, maximum: 100 },
+      behindText: { type: 'boolean' }
+    },
+    required: ['fit'],
+    additionalProperties: false
+  }
+} as const;
+
 /** Model-facing projection of kernel/compose.ts DeckPlan and SlideSpec.
  * Document/template ownership and resource-dependent checks stay in composeDeck. */
 export const DECK_PLAN_SCHEMA = {
@@ -135,13 +152,21 @@ export const DECK_PLAN_SCHEMA = {
           },
           image: {
             type: 'object',
-            properties: {
-              frame: canvasFrame,
-              assetId: { type: 'string', minLength: 1 },
-              name: { type: 'string' }
-            },
+            properties: pictureProperties,
             required: ['assetId'],
             additionalProperties: false
+          },
+          images: {
+            type: 'array',
+            minItems: 1,
+            description:
+              'Multiple independently editable authorized PNG/JPEG pictures on a new canvas, in back-to-front order. Each has a frame. Defaults to cover. Use contain for a screenshot or diagram whose edges matter.',
+            items: {
+              type: 'object',
+              properties: pictureProperties,
+              required: ['assetId', 'frame'],
+              additionalProperties: false
+            }
           },
           chart: {
             type: 'object',

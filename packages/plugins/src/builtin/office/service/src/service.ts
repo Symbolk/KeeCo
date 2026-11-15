@@ -234,9 +234,9 @@ function decodeRawObject(value: unknown): Record<string, unknown> {
 }
 
 function collectAssetIds(args: OfficeArguments): string[] {
-  const ids: string[] = [];
+  const ids = new Set<string>();
   const push = (value: unknown): void => {
-    if (typeof value === 'string' && value !== '') ids.push(value);
+    if (typeof value === 'string' && value !== '') ids.add(value);
   };
   for (const command of commandsArray(args)) {
     if (command && typeof command === 'object') {
@@ -271,7 +271,7 @@ function collectAssetIds(args: OfficeArguments): string[] {
       }
     }
   }
-  return ids;
+  return [...ids];
 }
 
 function proposalDigestOf(metadata: Record<string, unknown>, document: Uint8Array): string {

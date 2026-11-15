@@ -85,3 +85,5 @@ export { COMMAND_REGISTRY, OFFICE_CHART_KINDS } from './protocol.js';
 export { DECK_THEMES, SLIDE_LAYOUTS } from './templates.js';
 export { standardizeCommands } from './standardize-commands.js';
 export type { DeckTheme, SlideLayout } from './templates.js';
+
+export { pngDimensions, jpegDimensions } from './picture.js';

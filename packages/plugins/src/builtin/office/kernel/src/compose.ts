@@ -1,3 +1,4 @@
+import { isPicturePlacement, type PicturePlacement } from './picture.js';
 import { placeDiagramLabels } from './diagram-labels.js';
 import {
   canvasBox,
@@ -24,6 +25,13 @@ import {
 import { isDeckTheme, isSlideLayout, type DeckTheme, type SlideLayout } from './templates.js';
 import { isOfficeThemeId, type OfficeThemeId } from './theme-ids.js';
 
+interface SlidePicture {
+  assetId: string;
+  name?: string;
+  frame?: CanvasFrame;
+  picture?: PicturePlacement;
+}
+
 export interface SlideSpec {
   title: string;
   bullets?: string[];
@@ -43,7 +51,8 @@ export interface SlideSpec {
   /** Explicit text mapping for all body frames on an in-place template page. */
   textBodies?: { elementId: string; paragraphs: string[] }[];
   /** Fills the layout picture placeholder. The asset is already authorized. Omit geometry. */
-  image?: { assetId: string; name?: string; frame?: CanvasFrame };
+  image?: SlidePicture;
+  images?: (SlidePicture & { frame: CanvasFrame })[];
   /** Fills the layout chart placeholder. Omit geometry. */
   chart?: {
     frame?: CanvasFrame;
@@ -157,6 +166,7 @@ export function composeDeck(
             'textBodies',
             'chart',
             'table',
+            'images',
             'image'
           ].includes(key)
       ) ||
@@ -252,16 +262,31 @@ export function composeDeck(
         'textBodies requires unique inspected body targets on a reused template page; do not combine it with bullets/bodyElementId.'
       );
     if (
-      spec.image !== undefined &&
-      (!spec.image ||
-        typeof spec.image.assetId !== 'string' ||
-        spec.image.assetId.trim() === '' ||
-        (spec.image.name !== undefined && typeof spec.image.name !== 'string') ||
-        Object.keys(spec.image).some(
-          (key) => key !== 'assetId' && key !== 'name' && key !== 'frame'
-        ))
+      spec.images !== undefined &&
+      (spec.image !== undefined ||
+        !Array.isArray(spec.images) ||
+        !spec.images.length ||
+        spec.images.some((image) => !image?.frame))
     )
-      throw new OfficeError('operationInvalid', 'Slide image must name an authorized asset.');
+      throw new OfficeError(
+        'operationInvalid',
+        'Use images with a frame for each picture, or a single image placeholder.'
+      );
+    const pictures = spec.images ?? (spec.image === undefined ? [] : [spec.image]);
+    for (const image of pictures) {
+      if (
+        !image ||
+        typeof image.assetId !== 'string' ||
+        !image.assetId.trim() ||
+        (image.name !== undefined && typeof image.name !== 'string') ||
+        (image.picture !== undefined && (!image.frame || !isPicturePlacement(image.picture))) ||
+        Object.keys(image).some((key) => !['assetId', 'name', 'frame', 'picture'].includes(key))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Slide image must name an authorized asset and valid placement.'
+        );
+    }
     if (spec.chart !== undefined && !validChart(spec.chart))
       throw new OfficeError(
         'operationInvalid',
@@ -279,7 +304,7 @@ export function composeDeck(
         'operationInvalid',
         'Slide table must give a positive row and column count.'
       );
-    for (const media of [spec.image, spec.chart, spec.table]) {
+    for (const media of [...pictures, spec.chart, spec.table]) {
       if (media?.frame === undefined) continue;
       if (
         preserveTemplate ||
@@ -431,16 +456,20 @@ function mediaCommands(
       ? { sharePlaceholder: true }
       : {};
   const commands: DocumentCommand[] = [];
-  if (spec.image)
+  const pictures = spec.images ?? (spec.image ? [spec.image] : []);
+  for (const [index, image] of pictures.entries()) {
+    const picture = image.picture ?? (spec.images ? { fit: 'cover' as const } : undefined);
     commands.push({
       type: 'insertImage',
       slideId: spec.clientRef,
-      clientRef: `${spec.clientRef}:image`,
-      assetId: spec.image.assetId,
-      ...(spec.image.name ? { name: spec.image.name } : {}),
-      ...placement(spec.image.frame),
-      requirePlaceholder: spec.image.frame === undefined
+      clientRef: spec.images ? `${spec.clientRef}:image:${index + 1}` : `${spec.clientRef}:image`,
+      assetId: image.assetId,
+      ...(image.name ? { name: image.name } : {}),
+      ...(picture ? { picture } : {}),
+      ...placement(image.frame),
+      requirePlaceholder: image.frame === undefined
     });
+  }
   if (spec.chart)
     commands.push({
       type: 'insertChart',
@@ -470,7 +499,7 @@ function mediaCommands(
   }
   if (spec.drawing) {
     const layers =
-      spec.autoPlaceLabels && !spec.image && !spec.chart && !spec.table
+      spec.autoPlaceLabels && !pictures.length && !spec.chart && !spec.table
         ? placeDiagramLabels(
             spec.drawing,
             [

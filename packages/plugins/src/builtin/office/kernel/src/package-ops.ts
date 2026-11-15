@@ -1,3 +1,4 @@
+import { placePicture } from './picture.js';
 import { canvasBox } from './drawing.js';
 import { chartLayout, compactBarLabels } from './chart-layout.js';
 import { utf8Encode, utf8Decode } from './bytes.js';
@@ -630,44 +631,58 @@ export function applyInsertImage(
     command.xEmu === undefined ? slideLayoutMedia(parts, target.partName, 'pic') : undefined;
   if (command.xEmu === undefined && command.requirePlaceholder && !slot)
     throw new OfficeError('operationInvalid', '这页没有图片占位符，需要给出位置和大小。');
-  const x = command.xEmu ?? slot?.x ?? Math.round(model.pageWidthEmu * 0.125);
-  const y = command.yEmu ?? slot?.y ?? Math.round(model.pageHeightEmu * 0.24);
-  const cx = command.cxEmu ?? slot?.cx ?? Math.round(model.pageWidthEmu * 0.5);
-  const cy = command.cyEmu ?? slot?.cy ?? Math.round(model.pageHeightEmu * 0.5);
+  const frame = {
+    x: command.xEmu ?? slot?.x ?? Math.round(model.pageWidthEmu * 0.125),
+    y: command.yEmu ?? slot?.y ?? Math.round(model.pageHeightEmu * 0.24),
+    cx: command.cxEmu ?? slot?.cx ?? Math.round(model.pageWidthEmu * 0.5),
+    cy: command.cyEmu ?? slot?.cy ?? Math.round(model.pageHeightEmu * 0.5)
+  };
+  const { x, y, cx, cy, crop } = command.picture
+    ? placePicture(bytes, frame, command.picture)
+    : { ...frame, crop: slot?.crop };
   const geom = slot && /^[A-Za-z0-9]+$/.test(slot.geom) ? slot.geom : 'rect';
   const mark = slot && /^\d+$/.test(slot.idx) ? `<p:ph type="pic" idx="${slot.idx}"/>` : '';
-  append(
-    parts,
-    target.partName,
-    tree,
+  const fragment =
     '<p:pic xmlns:p="' +
-      NS.presentation +
-      '" xmlns:a="' +
-      NS.drawing +
-      '" xmlns:r="' +
-      NS.relationships +
-      '"><p:nvPicPr><p:cNvPr id="' +
-      id +
-      '" name="' +
-      esc(command.name ?? 'Picture ' + id) +
-      '"/><p:cNvPicPr/><p:nvPr>' +
-      mark +
-      '</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="' +
-      rid +
-      '">' +
-      srcRectXml(slot?.crop) +
-      '</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="' +
-      x +
-      '" y="' +
-      y +
-      '"/><a:ext cx="' +
-      cx +
-      '" cy="' +
-      cy +
-      '"/></a:xfrm><a:prstGeom prst="' +
-      geom +
-      '"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
-  );
+    NS.presentation +
+    '" xmlns:a="' +
+    NS.drawing +
+    '" xmlns:r="' +
+    NS.relationships +
+    '"><p:nvPicPr><p:cNvPr id="' +
+    id +
+    '" name="' +
+    esc(command.name ?? 'Picture ' + id) +
+    '"/><p:cNvPicPr/><p:nvPr>' +
+    mark +
+    '</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="' +
+    rid +
+    '"/>' +
+    srcRectXml(crop) +
+    '<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="' +
+    x +
+    '" y="' +
+    y +
+    '"/><a:ext cx="' +
+    cx +
+    '" cy="' +
+    cy +
+    '"/></a:xfrm><a:prstGeom prst="' +
+    geom +
+    '"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+  const firstShape = command.picture?.behindText
+    ? directChildren(tree, NS.presentation, 'sp')[0]
+    : undefined;
+  if (firstShape) {
+    parts.set(
+      target.partName,
+      applyBytePatches(requirePart(parts, target.partName), [
+        { start: firstShape.start, end: firstShape.start, bytes: utf8Encode(fragment) }
+      ])
+    );
+  } else {
+    append(parts, target.partName, tree, fragment);
+  }
   contentType(parts, media, png ? 'image/png' : 'image/jpeg');
   return parts;
 }

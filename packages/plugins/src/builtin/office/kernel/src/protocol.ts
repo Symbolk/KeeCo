@@ -1,3 +1,4 @@
+import type { PicturePlacement } from './picture.js';
 export const PROTOCOL_VERSION = 'office.commands.v1';
 export const KERNEL_VERSION = 'keeco.pptx-kernel.0.2.0';
 
@@ -137,6 +138,7 @@ export interface InsertImageCommand {
   /** Owner-authorized platform asset id; image bytes never travel in commands. */
   assetId: string;
   name?: string;
+  picture?: PicturePlacement;
   /** When the box is omitted, refuse a free placement if this slide has no picture placeholder. */
   requirePlaceholder?: boolean;
   xEmu?: number;
@@ -411,7 +413,7 @@ export const COMMAND_REGISTRY: Record<
   insertImage: {
     edit: true,
     description:
-      'Insert a PNG/JPEG from an owner-authorized platform assetId. Fields: slideId, clientRef, assetId, optional name and xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout picture placeholder, including its mask and crop. Set requirePlaceholder when a missing picture placeholder must be refused instead of a free placement. Never send image bytes in tool JSON.'
+      'Insert a PNG/JPEG from an owner-authorized platform assetId. Fields: slideId, clientRef, assetId, optional name and xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout picture placeholder, including its mask and crop. With an explicit frame, picture.fit accepts cover or contain with optional cover focusX/focusY and behindText. Set requirePlaceholder when a missing picture placeholder must be refused instead of a free placement. Never send image bytes in tool JSON.'
   },
   insertChart: {
     edit: true,

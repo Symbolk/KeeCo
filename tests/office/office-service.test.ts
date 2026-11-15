@@ -2169,6 +2169,65 @@ describe('input budgets and authorized image assets', () => {
     ).rejects.toMatchObject({ code: 'invalid_request' });
   });
 
+  test('generatepage resolves each photograph and screenshot in the same native canvas', async () => {
+    const context = await createdDeck();
+    const { service, documentId, attachments } = context;
+    await attachments.publish(actor, 'photo', 'photo.png', tinyPng(30, 10));
+    await attachments.publish(actor, 'screen', 'screen.png', tinyPng(10, 30));
+    const started = (await service.invoke(
+      actor,
+      'startgeneration',
+      JSON.stringify({
+        documentId,
+        outline: {
+          title: 'Gallery',
+          designMode: 'newTheme',
+          theme: 'plain',
+          replaceExisting: true,
+          pages: [{ title: 'Gallery', purpose: 'Show both assets', layout: 'canvas' }]
+        }
+      }),
+      'gallery-start'
+    )) as { metadata: { generation: { id: string } } };
+    const page = (screen: string) =>
+      JSON.stringify({
+        documentId,
+        generationId: started.metadata.generation.id,
+        pageIndex: 1,
+        plan: {
+          title: 'Gallery',
+          images: [
+            {
+              assetId: 'photo',
+              name: 'Hero',
+              frame: { x: 0, y: 0, w: 100, h: 100 },
+              picture: { fit: 'cover', behindText: true }
+            },
+            {
+              assetId: screen,
+              name: 'Screen',
+              frame: { x: 60, y: 20, w: 35, h: 70 },
+              picture: { fit: 'contain' }
+            }
+          ]
+        }
+      });
+    const before = await inspectView(context);
+    await expect(
+      service.invoke(actor, 'generatepage', page('missing'), 'gallery-denied')
+    ).rejects.toThrow();
+    expect((await inspectView(context)).digest).toBe(before.digest);
+    await service.invoke(actor, 'generatepage', page('screen'), 'gallery-save');
+    const saved = await inspectView(context);
+    expect(saved.metadata.slides).toHaveLength(1);
+    expect(saved.metadata.slides[0]?.elements).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Hero' }),
+        expect.objectContaining({ name: 'Screen' })
+      ])
+    );
+  });
+
   test('insertImage resolves an authorized attachment; a corrupt PNG is rejected by full decode', async () => {
     const context = await createdDeck();
     const slideId = await firstSlideId(context);

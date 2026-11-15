@@ -58,6 +58,11 @@ export interface RunSessionContext {
   /** Claimed input's turn identity, independent of the history visibility floor. */
   answeringInputSeq?: number;
   parentRunId?: string;
+  /** Event ranges whose generated history relied on an obsolete source. Human inputs
+   * remain in the snapshot. Only the admitting host writes these boundaries. */
+  sourceRefreshes?: readonly { fromSeq: number; throughSeq: number }[];
+  /** Source revision changes discovered while preparing this particular input. */
+  sourceRevisionChanged?: boolean;
   /** Exact predecessor sealed by the Session question-continuation admission lane. */
   continuationRunId?: string;
   questionResponseMode?: 'continue' | 'respond';

@@ -28,6 +28,7 @@ import {
   type AgentRunService,
   type ExecutionBinding,
   type ExecutionPrincipal,
+  type RunSessionContext,
   type RunStore
 } from '@keeco/agent-runtime';
 import {
@@ -35,6 +36,8 @@ import {
   isGoalContinuationActor,
   SessionItemProjection,
   readingPositionOf,
+  type ContextSection,
+  type ContextSnapshot,
   type SessionActorRef,
   type SessionExecutionPort,
   type SessionProjectionStore,
@@ -168,7 +171,20 @@ export function createDebugRunQuota(
   };
 }
 
+type SourceRefreshRanges = NonNullable<RunSessionContext['sourceRefreshes']>;
+export type SessionHistoryRefresh = (input: {
+  principal: ExecutionPrincipal;
+  sessionId: string;
+  snapshot: ContextSnapshot;
+  previous: SourceRefreshRanges;
+}) => Promise<{
+  sections: readonly ContextSection[];
+  ranges: SourceRefreshRanges;
+  changed: boolean;
+}>;
+
 export function createAgentRunSessionExecutionPort(options: {
+  refreshHistory?: SessionHistoryRefresh;
   runs: AgentRunService;
   graphRuns?: () => AgentRunService | null;
   runStore: Pick<
@@ -1466,7 +1482,43 @@ export function createAgentRunSessionExecutionPort(options: {
             });
           }
         }
-        const sections = [...built.sections];
+        let refresh: Awaited<ReturnType<SessionHistoryRefresh>> | undefined;
+        if (
+          options.refreshHistory &&
+          'digest' in built &&
+          built.sections.length &&
+          input.actor.type === 'human' &&
+          position.audience === 'owner' &&
+          position.historyFromInputSeq <= 1
+        ) {
+          const previous = session.mainRunId
+            ? await options.runStore.getRun(session.mainRunId)
+            : null;
+          const previousContext = previous?.input.sessionContext;
+          refresh = await options.refreshHistory({
+            principal,
+            sessionId: session.id,
+            snapshot: built,
+            previous:
+              previous?.tenantId === principal.tenantId &&
+              previous.workspaceId === principal.workspaceId &&
+              previous.input.principal?.subject.id === principal.subject.id &&
+              previousContext?.sessionId === session.id
+                ? (previousContext.sourceRefreshes ?? [])
+                : []
+          });
+        }
+        const sections = [...(refresh?.sections ?? built.sections)];
+        if (refresh?.changed)
+          sections.push({
+            role: 'notice',
+            sourceItemId: null,
+            inputId: accepted!.id,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0,
+            text: '项目来源文件已更新。依赖旧版本的读取结果和分析已从本轮上下文移除。请根据用户先前的要求，重新接入并读取所需项目文件的最新版，继续完成当前任务。'
+          });
         const externalProjectGrantId = (
           accepted?.authorityCeiling as { externalProjectGrantId?: string } | undefined
         )?.externalProjectGrantId;
@@ -1847,6 +1899,8 @@ export function createAgentRunSessionExecutionPort(options: {
                 ?.answeringInputSeq
             : undefined);
         snapshot = {
+          ...(refresh?.ranges.length ? { sourceRefreshes: refresh.ranges } : {}),
+          ...(refresh?.changed ? { sourceRevisionChanged: true } : {}),
           ...(externalAgent ? { externalAgent } : {}),
           ...(externalProjectGrantId ? { externalProjectGrantId } : {}),
           sessionId: session.id,
@@ -1987,6 +2041,27 @@ export function createAgentRunSessionExecutionPort(options: {
           { tenantId: result.run.tenantId },
           input.sessionId,
           [
+            ...(captured.sourceRevisionChanged
+              ? [
+                  {
+                    eventId: `context:${result.run.id}:source-change`,
+                    type: 'input.source_changed',
+                    source: {
+                      kind: 'session',
+                      id: input.sessionId,
+                      eventId: `context:${result.run.id}:source-change`
+                    },
+                    actor: { type: 'service' as const, id: 'context-builder' },
+                    itemId: `input:${input.inputId}`,
+                    cause: { runId: result.run.id, inputId: input.inputId },
+                    payload: {
+                      sourceRevisionChanged: true,
+                      sourceInputSeq: captured.answeringInputSeq
+                    },
+                    occurredAt: result.run.createdAt
+                  }
+                ]
+              : []),
             {
               eventId: `context:${result.run.id}:snapshot`,
               type: 'context.snapshot',
@@ -2003,6 +2078,7 @@ export function createAgentRunSessionExecutionPort(options: {
                 sourceInputSeq: captured.sourceInputSeq,
                 answeringInputSeq: captured.answeringInputSeq,
                 policyRevision: captured.policyRevision,
+                ...(captured.sourceRevisionChanged ? { sourceRevisionChanged: true } : {}),
                 sectionCount: captured.sections.length
               },
               occurredAt: result.run.createdAt

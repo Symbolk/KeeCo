@@ -1,4 +1,6 @@
 {
+  "项目文件已更新，本轮将按最新版本继续。": "A project file has changed. This turn will continue with the latest version.",
+  "读取资料时发现版本不一致。请在当前会话继续，以重新核对来源。": "The source version did not match during the read. Continue in this conversation to check the source again.",
   "读取会话历史超时。请稍后继续；已保存的文档和核验进度仍可使用。": "Reading the conversation history timed out. Continue later. Your saved documents and review progress remain available.",
   "内容核验超时，草稿已保存。已完成 {{facts}} 条初核、{{relations}} 条复核。继续导出将从这里接续。": "Review timed out. Your draft is saved, with {{facts}} initial checks and {{relations}} relationship checks complete. Continue the export to resume.",
   "内容核验超时，草稿和进度已保存。请继续导出同一版文档。": "Review timed out. Your draft and progress are saved. Continue exporting the same revision.",

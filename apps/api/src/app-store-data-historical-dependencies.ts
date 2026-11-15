@@ -3,6 +3,7 @@ import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import { isBindingIntact, type RunRecord, type RunToolEvidence } from '@keeco/agent-runtime';
 import {
   applicationCallDependencies,
+  isSessionMaintenancePurpose,
   permissionDigest,
   type ApplicationDependencyResolver,
   type ApplicationHistoricalDependencyResolution,
@@ -87,7 +88,7 @@ async function selectRetainedDataDependencies(
       !sessionId ||
       (access.kind === 'run' && access.run.id === source.id) ||
       (access.kind === 'maintenance' &&
-        (access.request.purpose !== 'session-compaction' ||
+        (!isSessionMaintenancePurpose(access.request.purpose) ||
           scope.kind !== 'session-maintenance-evidence-scope')) ||
       !source.binding ||
       !isBindingIntact(source.binding) ||

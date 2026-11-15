@@ -136,6 +136,22 @@ describe('SessionTimeline', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('shows a file update on the affected input when reopening a conversation', () => {
+    const snapshot = stateWith([
+      item('input:first', 'user_message', { inputSeq: 1, excerpt: '读项目文件' }),
+      item('input:second', 'user_message', {
+        inputSeq: 2,
+        excerpt: '继续改稿',
+        sourceRevisionChanged: true
+      }),
+      item('input:third', 'user_message', { inputSeq: 3, excerpt: '总结改动' })
+    ]);
+    render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
+    const notice = screen.getByText('项目文件已更新，本轮将按最新版本继续。');
+    expect(notice.getAttribute('role')).toBe('status');
+    expect(notice.closest('[data-item-id]')?.getAttribute('data-item-id')).toBe('input:second');
+  });
+
   it('renders only the bound plugin operations from a saved input', () => {
     const snapshot = stateWith([
       item('input:one', 'user_message', {

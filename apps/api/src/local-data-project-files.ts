@@ -8,6 +8,14 @@ import {
   type VersionRef
 } from '@keeco/plugins/builtin/data';
 
+/** The current owner proved the same file identity at a newer revision. Digest,
+ * parser and identity mismatches remain ordinary integrity failures. */
+export class ProjectFileRevisionChanged extends Error {
+  constructor() {
+    super('data_source_changed');
+  }
+}
+
 export interface DataProjectFilesPort {
   /** Owner-scoped session membership metadata only; does not read or authorize project files. */
   hasProject?(actor: { tenantId: string; userId: string }, sessionId: string): Promise<boolean>;
@@ -105,6 +113,12 @@ export function localDataProjectFiles(options: {
     // Resolve and consume the original project's path as one identity. A session
     // rebind must not redirect this source to the same path in a different project.
     const current = await readAtProject(path, projectId);
+    if (
+      current.source.resource.kind === 'keeco' &&
+      current.source.resource.entityId === fileId &&
+      Number(current.source.revision) > Number(source.revision)
+    )
+      throw new ProjectFileRevisionChanged();
     if (
       current.source.resource.kind !== 'keeco' ||
       current.source.resource.entityId !== fileId ||

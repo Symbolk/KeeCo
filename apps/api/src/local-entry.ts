@@ -305,6 +305,7 @@ import {
   withDataHistoryEvidence,
   withDataMaintenanceEvidence
 } from './local-data-history-evidence.js';
+import { createLocalDataHistoryRefresh } from './local-data-history-refresh.js';
 import { dataHistoryInputGuard } from './local-data-history-input.js';
 import { officeHistoryInputGuard } from './local-office-history-input.js';
 import { withOfficeHistoryEvidence } from './local-office-history-evidence.js';
@@ -8511,6 +8512,7 @@ export async function startPersonalLocal(
             // agent() needs to construct).
             if (agent === null) return null;
             real = createAgentRunSessionExecutionPort({
+              refreshHistory: createLocalDataHistoryRefresh(validateMaintenanceSources),
               h2h: companion,
               ...(localModelRouting
                 ? {

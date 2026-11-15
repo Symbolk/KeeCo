@@ -14,6 +14,7 @@ import {
 } from './application-permission-port.js';
 import {
   assertSessionMaintenanceEvidenceScope,
+  isSessionMaintenancePurpose,
   assertSessionMaintenanceRequestScope,
   type SessionMaintenanceEvidenceScope,
   type SessionMaintenanceSourceRequest
@@ -730,7 +731,7 @@ export class CapabilityPermissions {
   ): Promise<ApplicationDependencyInput> {
     const principal = request.principal;
     if (
-      request.purpose !== 'session-compaction' ||
+      !isSessionMaintenancePurpose(request.purpose) ||
       principal.subject.kind !== 'user' ||
       principal.peerAccess ||
       !this.isApplicationCapability(capability)

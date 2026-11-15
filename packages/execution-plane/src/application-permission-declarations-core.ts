@@ -27,6 +27,7 @@ import { documentDeclarationScope } from './document-declaration-scope.js';
 import { assertSessionEvidenceSourceScope } from './session-evidence.js';
 import {
   assertSessionMaintenanceEvidenceScope,
+  isSessionMaintenancePurpose,
   type SessionMaintenanceSourceRequest
 } from './session-maintenance-evidence.js';
 
@@ -289,7 +290,7 @@ export class SqliteApplicationPermissionDeclarations {
     assertSessionMaintenanceEvidenceScope(parent.sourceScope, request, parent.source);
     if (
       !this.maintenanceScope ||
-      request.purpose !== 'session-compaction' ||
+      !isSessionMaintenancePurpose(request.purpose) ||
       request.principal.subject.kind !== 'user' ||
       request.principal.peerAccess ||
       definition.id !== parent.capability ||

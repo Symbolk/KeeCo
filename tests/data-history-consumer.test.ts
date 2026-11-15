@@ -2,6 +2,8 @@
 // application/declaration admission callbacks test the domain protocol only;
 // complete App Store declaration integration and models are separate acceptance.
 import Fastify from 'fastify';
+import { createLocalDataHistoryRefresh } from '../apps/api/src/local-data-history-refresh.js';
+import type { SessionHistoryRefresh } from '@keeco/execution-plane';
 import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -508,6 +510,8 @@ async function world(
     },
     read,
     readMaintenance,
+    validateMaintenance: reader.validateMaintenance.bind(reader),
+    projectPath: join(root, 'repository', 'original.txt'),
     maintenanceRequest,
     maintenanceDependencies,
     maintenanceProjectDependency,
@@ -906,3 +910,58 @@ it.each(['dependency', 'application'] as const)(
     await expect(w.readMaintenance()).rejects.toThrow('data_account_unavailable');
   }
 );
+
+it('continues a conversation after an on-disk edit and retains subsequent fresh turns', async () => {
+  const w = await world('project', true, true);
+  const refresh = createLocalDataHistoryRefresh(w.validateMaintenance);
+  const common = { inputId: null, sourceItemId: null, runId: null, adoptedByRequest: null };
+  const request: Parameters<SessionHistoryRefresh>[0] = {
+    principal: w.maintenanceRequest.principal,
+    sessionId: w.maintenanceRequest.sessionId,
+    previous: [],
+    snapshot: {
+      digest: 'snapshot',
+      accounting: {
+        inputs: { included: 1, droppedByBudget: 0 },
+        agent: { included: 2, droppedByBudget: 0 },
+        notices: 1,
+        summaries: 0,
+        compactedThroughSeq: 0
+      },
+      sections: [
+        { ...common, role: 'agent', seq: 1, text: 'Earlier independent reply' },
+        { ...common, ...w.section, seq: 2 },
+        { ...common, role: 'agent', seq: 3, text: 'Reply quoting Original historical bytes' },
+        { ...common, role: 'input', seq: 4, text: 'Write a new report' }
+      ]
+    }
+  };
+  expect((await refresh(request)).sections).toEqual(request.snapshot.sections);
+  await writeFile(w.projectPath, 'New file content');
+  // Losing access is never evidence that an accessible file changed version.
+  w.maintenanceProjectDependency.mockRejectedValueOnce(new Error('permission denied'));
+  expect((await refresh(request)).changed).toBe(false);
+  const changed = await refresh(request);
+  expect(changed.changed).toBe(true);
+  expect(changed.sections.map((item) => item.text)).toEqual([
+    'Earlier independent reply',
+    'Write a new report'
+  ]);
+  const next = await refresh({
+    ...request,
+    previous: changed.ranges,
+    snapshot: {
+      ...request.snapshot,
+      sections: [
+        ...request.snapshot.sections,
+        { ...common, role: 'agent', seq: 5, text: 'Reply based on the refreshed file' }
+      ]
+    }
+  });
+  expect(next.changed).toBe(false);
+  expect(next.sections.map((item) => item.text)).toEqual([
+    'Earlier independent reply',
+    'Write a new report',
+    'Reply based on the refreshed file'
+  ]);
+});

@@ -160,6 +160,7 @@ interface ItemPayload {
   inputSeq?: number;
   rejected?: boolean;
   retrying?: boolean;
+  sourceRevisionChanged?: boolean;
   reason?: string;
   summary?: string;
   objective?: string;
@@ -372,6 +373,11 @@ function UserMessageItem({
           {payload.reason === 'steer_not_supported'
             ? interfaceCopy('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
             : interfaceCopy('该输入未被接纳')}
+        </span>
+      ) : null}
+      {payload.sourceRevisionChanged ? (
+        <span className="sess-item-flag" role="status">
+          {interfaceCopy('项目文件已更新，本轮将按最新版本继续。')}
         </span>
       ) : null}
       {payload.retrying && !payload.rejected ? (

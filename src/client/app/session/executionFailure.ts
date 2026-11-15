@@ -75,6 +75,8 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
     );
   const code = message.split(':', 1)[0]?.trim();
   switch (code) {
+    case 'data_source_changed':
+      return interfaceCopy('读取资料时发现版本不一致。请在当前会话继续，以重新核对来源。');
     case 'native_history_context_timed_out':
       return interfaceCopy('读取会话历史超时。请稍后继续；已保存的文档和核验进度仍可使用。');
     case 'office_catalog_history_source_changed':

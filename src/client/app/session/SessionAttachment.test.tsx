@@ -133,6 +133,24 @@ describe('Session attachment preview', () => {
     fireEvent.click(screen.getByRole('button', { name: '下载附件' }));
     await waitFor(() => expect(api.download).toHaveBeenCalledWith('big-1', 'huge.png'));
   });
+  it('rejects an image that differs from the stored render receipt before reading its bytes', async () => {
+    api.read.mockResolvedValue({
+      id: 'preview',
+      mediaType: 'image/png',
+      sizeBytes: 48,
+      contentDigest: 'sha256:' + 'b'.repeat(64)
+    });
+    render(
+      <SessionAttachment
+        attachmentId="preview"
+        expectedContent={{ mediaType: 'image/png', sizeBytes: 48, contentDigest: 'a'.repeat(64) }}
+      />
+    );
+    expect(
+      (await screen.findByRole('button', { name: '附件不可读取' })).hasAttribute('disabled')
+    ).toBe(true);
+    expect(api.blob).not.toHaveBeenCalled();
+  });
   it('does not invent a filename or expose a preview after an unauthorized read', async () => {
     api.read.mockRejectedValue(new Error('403'));
     render(<SessionAttachment attachmentId="private-attachment" />);

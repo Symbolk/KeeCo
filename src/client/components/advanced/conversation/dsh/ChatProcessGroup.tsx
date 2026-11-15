@@ -3,21 +3,23 @@
  * and capped scrolling follow the upstream Chat seat. */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
-  Brain,
-  FileSearch,
   Search,
   Pencil,
-  Terminal,
   Code,
   Globe,
   Users,
   ListChecks,
   MessageCircle,
-  Sparkles,
   Layers
 } from 'lucide-react';
+import {
+  IconThinkOutlineRegular,
+  IconBrowseOutlineRegular,
+  IconApiOutlineRegular,
+  IconSparkleRegular,
+  IconChevronDownOutlineRegular,
+  IconChevronUpOutlineRegular
+} from './process-icons';
 import { TextShimmer } from './TextShimmer';
 import { useSessionDisclosure } from '../useSessionDisclosure';
 import { useProcessScroll } from './use-process-scroll';
@@ -25,20 +27,20 @@ import css from './ChatProcessGroup.module.css';
 
 const PROCESS_TITLE_MINIMUM_MS = 150;
 const icons: Record<string, ReactNode> = {
-  thinking: <Brain />,
-  read: <FileSearch />,
-  readImage: <FileSearch />,
+  thinking: <IconThinkOutlineRegular />,
+  read: <IconBrowseOutlineRegular size={14} />,
+  readImage: <IconBrowseOutlineRegular size={14} />,
   search: <Search />,
   edit: <Pencil />,
   write: <Pencil />,
-  commands: <Terminal />,
+  commands: <IconApiOutlineRegular />,
   code: <Code />,
   webSearch: <Globe />,
-  webFetch: <FileSearch />,
+  webFetch: <IconBrowseOutlineRegular size={14} />,
   subagents: <Users />,
   plan: <ListChecks />,
   questions: <MessageCircle />,
-  tools: <Sparkles />,
+  tools: <IconSparkleRegular size={14} />,
   context: <Layers />
 };
 interface LiveTitle {
@@ -132,7 +134,7 @@ export function ChatProcessGroup({
             {icons[live.activity] ?? icons.tools}
           </span>
           <span className={css.chevron} data-step-process-chevron>
-            {open ? <ChevronUp /> : <ChevronDown />}
+            {open ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
           </span>
         </span>
         <TextShimmer active={!closed}>

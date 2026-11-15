@@ -1,6 +1,8 @@
 /** KeeCo semantic tool categories shared by host views. */
 import {
   Wrench,
+  FileOutput,
+  FileText,
   Brain,
   Search,
   Globe,
@@ -16,6 +18,9 @@ export function toolIcon(category: string): typeof Wrench {
   return (
     (
       {
+        document: FileText,
+        export: FileOutput,
+        discovery: Search,
         model: Sparkles,
         memory: Brain,
         search: Search,

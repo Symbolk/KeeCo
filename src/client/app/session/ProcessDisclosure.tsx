@@ -84,10 +84,7 @@ export default function ProcessDisclosure({
     .filter(Boolean)
     .join(' · ');
   return (
-    <section
-      className={process ? 'sess-process' : undefined}
-      aria-label={process ? interfaceCopy('处理过程') : undefined}
-    >
+    <section className="sess-process" aria-label={process ? interfaceCopy('处理过程') : undefined}>
       {process?.settled && !process.running ? (
         <ChatTurnProcess
           turnKey={process.key}

@@ -1640,8 +1640,8 @@ describe('SessionTimeline', () => {
     };
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={state} />);
-    const details = () => view.container.querySelector<HTMLDetailsElement>('.sess-reasoning');
-    expect(details()?.open).toBe(true);
+    const details = () => view.container.querySelector('.sess-reasoning [aria-expanded]');
+    expect(details()?.getAttribute('aria-expanded')).toBe('true');
     expect(await screen.findByText('核对')).toBeTruthy();
     const preview = state.previews.message!;
     view.rerender(
@@ -1676,7 +1676,7 @@ describe('SessionTimeline', () => {
       />
     );
     expect(await screen.findByText('答复')).toBeTruthy();
-    expect(details()?.open).toBe(false);
+    expect(details()?.getAttribute('aria-expanded')).toBe('false');
     view.unmount();
     const finished = stateWith([
       item('message', 'agent_message', {
@@ -1686,10 +1686,10 @@ describe('SessionTimeline', () => {
       })
     ]);
     const restored = render(<SessionTimeline {...props} state={finished} />);
-    const summary = restored.container.querySelector<HTMLDetailsElement>('.sess-reasoning')!;
-    expect(summary.open).toBe(false);
+    const summary = restored.getByRole('button', { name: '思考过程' });
+    expect(summary.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(screen.getByText('思考过程'));
-    expect(summary.open).toBe(true);
+    expect(summary.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('核对条件。')).toBeTruthy();
   });
   it('excludes provider-private reasoning during streaming, settlement and reopen', async () => {
@@ -2967,7 +2967,7 @@ it('keeps authorization results in order through decision, execution, collapse a
     '[data-turn-process][aria-expanded="false"]'
   ))
     fireEvent.click(turn);
-  fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^创建文档/ }));
   expect(screen.getByLabelText('授权结果')).toBe(card);
   expect(
     card.compareDocumentPosition(screen.getByLabelText('问题与回答')) &

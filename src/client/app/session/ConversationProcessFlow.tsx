@@ -79,9 +79,18 @@ function ProcessGroup({
       closed={group.closed}
       activity={activity}
       title={title}
-      trailing={indicator}
+      trailing={
+        <>
+          {group.hasFailure && (
+            <span className="sess-process-failure">{interfaceCopy('· 含异常')}</span>
+          )}
+          {indicator}
+        </>
+      }
       visible={visible}
-      label={interfaceCopy('操作组：{{title}}', { title })}
+      label={interfaceCopy('操作组：{{title}}', {
+        title: group.hasFailure ? `${title} ${interfaceCopy('· 含异常')}` : title
+      })}
     >
       <QuestionResultSequence
         entries={group.entries}
@@ -175,6 +184,7 @@ export default function ConversationProcessFlow({
               key={key}
               data-process-item-id={key}
               data-final-answer={entry === answer || undefined}
+              data-turn-process-answer={(!open && entry === answer) || undefined}
               hidden={!open && entry !== answer && !urgent(entry)}
             >
               {renderEntry(entry)}

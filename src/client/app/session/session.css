@@ -211,6 +211,10 @@
   position: relative;
 }
 .sess-conversation {
+  /* ConversationRoot's shared transcript/composer axis, measured in the conversation pane. */
+  container-type: inline-size;
+  --keeco-conversation-width: clamp(680px, 64cqw, 920px);
+  --sess-column: calc(var(--keeco-conversation-width) + 2 * var(--keeco-conversation-gutter, 24px));
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -592,8 +596,13 @@
 .sess-message[data-role='user'] .sess-message-bubble {
   max-width: 88%;
 }
+/* DSH AssistantMarkdown's 14/24 body axis and 16px spacing between blocks. */
+.sess-message[data-role='agent'] {
+  gap: 16px;
+}
 .sess-message[data-role='agent'] .sess-message-bubble {
   width: 100%;
+  line-height: calc(1em + 10px);
 }
 .sess-message-markdown {
   white-space: normal;
@@ -606,6 +615,12 @@
 }
 .sess-message-markdown p {
   margin: 10px 0;
+}
+.sess-message[data-role='agent'] .sess-message-bubble > .sess-message-markdown > * {
+  margin-block: 0;
+}
+.sess-message[data-role='agent'] .sess-message-bubble > .sess-message-markdown > * + * {
+  margin-block-start: 16px;
 }
 .sess-message-markdown ul,
 .sess-message-markdown ol {

@@ -1,4 +1,6 @@
+import { dshPresentationPolicyFor } from '@keeco/session/conversation';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
+import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { providerFailure, failureText } from './executionFailure';
 import { callFamily, record, savedPageMessages } from './callPresentation';
@@ -42,7 +44,6 @@ import {
   Check,
   Copy,
   Split,
-  Lightbulb,
   ListChecks,
   Target,
   Loader2,
@@ -550,17 +551,16 @@ function AgentMessageItem({
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
-        <Disclosure
-          className="sess-reasoning"
-          open={reasoningOpen}
-          onToggle={(event) => setReasoningChoice({ thinking, open: event.currentTarget.open })}
+        <ReasoningRow
+          text={reasoning}
+          title={interfaceCopy('思考过程')}
+          running={thinking}
+          settledPreview={dshPresentationPolicyFor('standard').settledReasoningPreview}
+          expanded={reasoningOpen}
+          onToggle={() => setReasoningChoice({ thinking, open: !reasoningOpen })}
         >
-          <Disclosure.Summary>
-            <Lightbulb size={14} aria-hidden />
-            <span>{interfaceCopy('思考过程')}</span>
-          </Disclosure.Summary>
           <SessionMessageText text={reasoning} streaming={streaming} />
-        </Disclosure>
+        </ReasoningRow>
       ) : null}
       <div className="sess-message-bubble">
         {text && pageLabel && payload.phase !== 'final_answer' ? (

@@ -18,6 +18,8 @@ export function toolFailureText(error: unknown): string | undefined {
     return interfaceCopy('当前版式容纳不下内容。请调整版式或拆页，并保留原有内容。');
   if (message === 'Error: Native tool owner closed')
     return interfaceCopy('文档服务已关闭。请恢复服务并检查文档当前状态后继续。');
+  if (message === '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。')
+    return interfaceCopy('内容核验暂未完成，草稿已保存。请在同一文档上重试导出。');
   const code = message.split(':', 1)[0]?.trim();
   switch (code) {
     case 'office_history_source_unavailable':

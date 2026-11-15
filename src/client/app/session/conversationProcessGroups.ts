@@ -7,12 +7,30 @@ export interface ConversationProcessGroup {
   key: string;
   entries: TimelineEntry[];
   closed: boolean;
+  hasFailure: boolean;
   summary: DshProcessData['summary'];
 }
 export type ConversationFlowSeat =
   ConversationProcessGroup | { kind: 'node'; key: string; entry: TimelineEntry };
 export const conversationEntryKey = (entry: TimelineEntry) =>
   entry.kind === 'item' ? entry.item.itemId : entry.itemId;
+
+const categoryTools: Record<string, string> = {
+  discovery: 'grep',
+  read: 'read',
+  search: 'grep',
+  edit: 'edit',
+  command: 'exec_command',
+  question: 'ask_user_question',
+  team: 'subagent',
+  web: 'web_fetch'
+};
+function dshToolName(call: ReturnType<typeof presentCall>): string {
+  if (call.identity === 'read_image' || call.identity === 'view_image') return 'read_image';
+  if (call.identity === 'web.search' || call.activity?.action === 'search') return 'web_search';
+  if (call.identity === 'agent.plan') return 'todo_write';
+  return categoryTools[call.category] ?? call.identity;
+}
 
 /** Host input adapter only. DSH owns segmentation, stable group identity,
  * incremental summaries, root ordering and unique member placement. */
@@ -51,13 +69,16 @@ export class ConversationProcessGroups {
         status: settled || runStates.get(run) === true ? 'closed' : 'open'
       });
     }
+    const failedCalls = new Set<string>();
     const nodes = new Map(
       entries.map((entry, index) => {
         const key = conversationEntryKey(entry);
         const item = entry.kind === 'item' ? entry.item : undefined;
         const call = item?.kind === 'call' ? presentCall(item.payload) : undefined;
+        if (call?.status === 'failed') failedCalls.add(key);
         const standalone =
           actionable(entry) ||
+          (!foldReplies && !!call?.dedicatedToolRow) ||
           (entry.kind === 'preview'
             ? !toolPreviews.has(key)
             : (entry.item.kind === 'agent_message'
@@ -74,20 +95,7 @@ export class ConversationProcessGroups {
               callId: key,
               // Translate the host's existing semantic category to DSH's
               // vocabulary; DSH still owns counting, ordering and titles.
-              name:
-                call.identity === 'agent.plan'
-                  ? 'todo_write'
-                  : ((
-                      {
-                        read: 'read',
-                        search: 'grep',
-                        edit: 'edit',
-                        command: 'exec_command',
-                        question: 'ask_user_question',
-                        team: 'subagent',
-                        web: 'web_fetch'
-                      } as Record<string, string>
-                    )[call.category] ?? call.label),
+              name: dshToolName(call),
               time: index,
               phase: 'start',
               subCalls: [],
@@ -149,6 +157,7 @@ export class ConversationProcessGroups {
         key: seat.key,
         entries: group.members.map((member) => byId.get(member.key)!),
         closed: group.data.closed,
+        hasFailure: group.members.some((member) => failedCalls.has(member.key)),
         summary: group.data.summary
       };
     });

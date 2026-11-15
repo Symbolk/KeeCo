@@ -20,7 +20,12 @@ import {
   parallelDelegations
 } from './callPresentation';
 import { callFile, callOutputText } from './callFilePresentation';
+import { SessionAttachment } from './SessionAttachment';
 import HostToolRow from './dsh/HostToolRow';
+import { formatBytes } from './toolDraft';
+import { ToolBody } from './dsh/ToolBody';
+import detailCss from '@keeco/components/advanced/conversation/dsh/ToolDetails.module.css';
+import css from '@keeco/components/advanced/conversation/dsh/ToolRow.module.css';
 import ToolResult from './tool-presentation/ToolResult';
 import ToolFileLink from './tool-presentation/ToolFileLink';
 import { ToolPluginLink } from './ToolPluginLink';
@@ -220,23 +225,34 @@ function ToolCallTree({
       : undefined;
   const hasInput =
     view.input !== undefined && (!inputFields || Object.keys(inputFields).length > 0);
+  const description =
+    activity?.target ??
+    activity?.query ??
+    localizedAssetField(activity, 'description', i18n.language);
   const inputText = summaryOnly
-    ? (activity?.target ??
-      activity?.query ??
-      (localizedAssetField(activity, 'description', i18n.language) ||
-        (hasInput ? formatCallValue(view.inputPresentation) : undefined)))
+    ? description || (hasInput ? formatCallValue(view.inputPresentation) : undefined)
     : typeof command === 'string'
       ? command
       : hasInput
         ? formatCallValue(view.inputPresentation)
         : undefined;
+  const inputRecord = record(view.inputPresentation);
+  const officeFields =
+    view.officeOperation &&
+    !(summaryOnly && description) &&
+    inputRecord &&
+    Object.values(inputRecord).every(
+      (value) => typeof value === 'string' || typeof value === 'number'
+    )
+      ? Object.entries(inputRecord)
+      : undefined;
   const exceptional = ['failed', 'waiting', 'unknown', 'cancelled'].includes(view.status);
   const operationLabel =
     view.provider && view.label.startsWith(`${view.provider} · `)
       ? view.label.slice(view.provider.length + 3)
       : view.label;
   return (
-    <div className="sess-tool-call" data-status={view.status}>
+    <div className="sess-dsh sess-tool-call" data-status={view.status}>
       <HostToolRow
         providerLink={
           !summaryOnly && view.provider ? (
@@ -247,11 +263,33 @@ function ToolCallTree({
         label={`${operationLabel}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}`}
         title={operationLabel}
         hint={errorText}
-        category={view.category}
+        errorSummary={view.officeOperation && expanded ? statusLabel : errorText}
+        failed={view.status === 'failed'}
+        stopped={view.status === 'cancelled' || view.status === 'waiting'}
+        summary={[
+          !file ? subject : undefined,
+          !subject && typeof command === 'string' ? command : undefined,
+          view.resultSummary !== subject && view.resultSummary !== errorText
+            ? view.resultSummary
+            : undefined
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        category={
+          view.officeOperation === 'export'
+            ? 'export'
+            : view.officeOperation
+              ? 'document'
+              : view.category
+        }
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={exceptional || view.status === 'completed' ? statusLabel : undefined}
+        status={
+          exceptional || view.status === 'completed' || view.dedicatedToolRow
+            ? statusLabel
+            : undefined
+        }
         fileLink={
           file ? (
             <ToolFileLink
@@ -261,40 +299,12 @@ function ToolCallTree({
             />
           ) : undefined
         }
-      >
-        {!file && subject ? <span className="sess-tool-subject"> {subject}</span> : null}
-        {!subject && typeof command === 'string' ? (
-          <span className="sess-tool-outcome"> {command}</span>
-        ) : null}
-        {view.resultSummary && view.resultSummary !== subject ? (
-          <span className="sess-tool-outcome"> · {view.resultSummary}</span>
-        ) : null}
-      </HostToolRow>
-      {expanded &&
-        applicationDeclaration &&
-        typeof applicationDeclaration.destination === 'string' && (
-          <p className="sess-notice-item">已申报 · {applicationDeclaration.destination}</p>
-        )}
-      {exceptional && errorText ? (
-        <p className="sess-tool-error-summary" title={errorText}>
-          {errorText.length > 180 ? `${errorText.slice(0, 180)}…` : errorText}
-        </p>
-      ) : null}
+      />
       <div hidden={!expanded}>
         <ApprovalResult item={item} items={descendants} />
       </div>
       {expanded ? (
-        <div className="sess-tool-content">
-          {summaryOnly && view.provider ? (
-            <p className="sess-notice-item" aria-label={interfaceCopy('工具来源')}>
-              {interfaceCopy('来源：')}
-              <ToolPluginLink name={view.provider} identity={view.identity} />
-            </p>
-          ) : null}
-          <p className="sess-notice-item" aria-label={interfaceCopy('调用工具')}>
-            {interfaceCopy('工具：')}
-            {view.identity || interfaceCopy('未记录工具名称')}
-          </p>
+        <div className={css.bodyWrap}>
           {record(payload.externalActivity)?.evidence === 'external-agent-reported' ? (
             <p className="sess-notice-item">
               {externalActivityName(payload)} {interfaceCopy('报告的工具活动')}
@@ -303,18 +313,41 @@ function ToolCallTree({
           {record(payload.externalActivity)?.evidence === 'keeco-observed' ? (
             <p className="sess-notice-item">{interfaceCopy('KeeCo 已观察到的资源操作')}</p>
           ) : null}
-          <div className="sess-tool-card">
-            <section className="sess-tool-card-input" aria-label={interfaceCopy('输入')}>
-              <pre>
-                {inputText ??
-                  (localizedAssetField(view.activity, 'description', i18n.language) || view.label)}
-              </pre>
-            </section>
-            <div
-              className="sess-tool-card-output"
-              role="region"
-              aria-label={interfaceCopy('执行输出')}
-              tabIndex={0}
+          {view.renderPreview ? (
+            <div className={`sess-tool-preview ${css.imageBody}`}>
+              <SessionAttachment
+                key={view.renderPreview.attachmentId}
+                attachmentId={view.renderPreview.attachmentId}
+                presentation="single-image"
+                expectedContent={{
+                  contentDigest: view.renderPreview.digest,
+                  sizeBytes: view.renderPreview.sizeBytes,
+                  mediaType: view.renderPreview.mediaType
+                }}
+              />
+              <div className={css.imageMeta}>
+                {view.renderPreview.mediaType} · {formatBytes(view.renderPreview.sizeBytes)}
+              </div>
+            </div>
+          ) : (
+            <ToolBody
+              structured={Boolean(
+                view.officeOperation && (officeFields?.length || inputText === undefined)
+              )}
+              input={
+                officeFields?.length ? (
+                  <dl className={detailCss.fields}>
+                    {officeFields.map(([label, value]) => (
+                      <div className={detailCss.field} key={label}>
+                        <dt>{label}</dt>
+                        <dd>{String(value)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : inputText === undefined ? null : (
+                  <pre>{inputText}</pre>
+                )
+              }
             >
               {errorText !== undefined ? <ToolResult text={errorText} error /> : null}
               {view.documentFacts ? (
@@ -329,7 +362,9 @@ function ToolCallTree({
               {!summaryOnly && view.documentText ? (
                 <ToolResult text={view.documentText} label={interfaceCopy('文档内容')} />
               ) : null}
-              {outputText !== undefined ? <ToolResult text={outputText} /> : null}
+              {outputText !== undefined && outputText !== errorText ? (
+                <ToolResult text={outputText} />
+              ) : null}
               {view.surfaceActions?.length ? (
                 <section aria-label={interfaceCopy('界面操作')}>
                   {view.surfaceActions.map((action, index) => (
@@ -367,7 +402,26 @@ function ToolCallTree({
                   {interfaceCopy('部分调用内容已截断，已保存记录可能不完整。')}
                 </p>
               ) : null}
-            </div>
+            </ToolBody>
+          )}
+          <div className="sess-tool-attribution">
+            {summaryOnly && view.provider ? (
+              <span aria-label={interfaceCopy('工具来源')}>
+                <ToolPluginLink name={view.provider} identity={view.identity} />
+              </span>
+            ) : null}
+            {!view.officeOperation && (
+              <span aria-label={interfaceCopy('调用工具')}>
+                {view.identity || interfaceCopy('未记录工具名称')}
+              </span>
+            )}
+            {typeof applicationDeclaration?.destination === 'string' && (
+              <span>
+                {interfaceCopy('已申报 · {{destination}}', {
+                  destination: applicationDeclaration.destination
+                })}
+              </span>
+            )}
           </div>
         </div>
       ) : null}

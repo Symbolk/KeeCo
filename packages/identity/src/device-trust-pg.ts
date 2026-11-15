@@ -59,6 +59,8 @@ import {
  */
 
 export interface PgDeviceTrustOptions {
+  /** Capture admission for the verified invitation owner and check it inside each pairing write. */
+  pairingAdmission?(accountId: string): Promise<(client: PoolClient) => Promise<void>>;
   now?: () => Date;
   /** Invitation lifetime; the design default is ten minutes. */
   pairingTtlMs?: number;
@@ -304,6 +306,7 @@ export class PgDeviceTrustStore
   private readonly presenceWindowMs: number;
   private readonly cacheTtlMs: number;
   private readonly cryptoOption: IdentityCryptoPort | undefined;
+  private readonly pairingAdmission: PgDeviceTrustOptions['pairingAdmission'];
   private readonly sealerOption: OutboundCredentialSealer | undefined;
 
   constructor(
@@ -319,6 +322,7 @@ export class PgDeviceTrustStore
     this.cacheTtlMs = options.cacheTtlMs ?? 24 * 60 * 60_000;
     this.cryptoOption = options.crypto;
     this.sealerOption = options.outboundSealer;
+    this.pairingAdmission = options.pairingAdmission;
   }
 
   // ---- Infrastructure ----------------------------------------------------
@@ -447,11 +451,13 @@ export class PgDeviceTrustStore
       Date.parse(effective) + (input.ttlMs ?? this.pairingTtlMs)
     ).toISOString();
     const maxAttempts = input.maxAttempts ?? this.pairingMaxAttempts;
+    const checkPairing = await this.pairingAdmission?.(session.account_id);
     const invitationId = newEntityId();
     // The raw value exists only in this response; storage keeps its hash, so a
     // relay that observes traffic never holds a usable credential (H07).
     const code = `pair_${this.identityCrypto.randomUrlSafeToken()}`;
     await this.withTransaction(async (client) => {
+      await checkPairing?.(client);
       await this.bumpTrustFloor(client, effective);
       await client.query(
         `INSERT INTO identity_pairing_invitations
@@ -533,11 +539,13 @@ export class PgDeviceTrustStore
     ) {
       mapInvitationState(invitation, effective);
     }
+    const checkPairing = await this.pairingAdmission?.(invitation.account_id);
     // Batch A — burn one attempt under every validity condition. Committed on
     // its own: a failed bind below still spends the attempt, so repeated
     // hostile confirmations exhaust the invitation (H07). It also ratchets the
     // trust clock floor (H14).
     await this.withTransaction(async (client) => {
+      await checkPairing?.(client);
       await this.bumpTrustFloor(client, effective);
       const burned = await client.query(
         'UPDATE identity_pairing_invitations SET attempts=attempts+1 WHERE id=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>$2 AND attempts<max_attempts',
@@ -558,6 +566,7 @@ export class PgDeviceTrustStore
     // the generation row reference it), then the single-consumption CAS.
     try {
       await this.withTransaction(async (client) => {
+        await checkPairing?.(client);
         await client.query(
           `INSERT INTO identity_login_devices
              (id,account_id,key_hash,user_agent,first_ip,last_ip,first_login_at,last_login_at,last_seen_at,is_primary)

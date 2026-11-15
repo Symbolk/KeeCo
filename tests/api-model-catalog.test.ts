@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
+import { ProviderHttpError } from '@keeco/model-adapters';
 import { SecretsBox } from '@keeco/secrets';
 import {
   InMemoryModelCatalogStore,
@@ -28,7 +29,8 @@ function fixtureActor(header: string | undefined): CatalogActor {
 }
 
 async function server(
-  fakeFetch: { impl: typeof fetch } = { impl: fetch }
+  fakeFetch: { impl: typeof fetch } = { impl: fetch },
+  checkModel?: () => Promise<void>
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const store = new InMemoryModelCatalogStore();
@@ -49,6 +51,7 @@ async function server(
   );
   registerModelCatalogRoutes(app, {
     service,
+    ...(checkModel ? { checkModel } : {}),
     resolveActor: (request) => fixtureActor(request.headers['x-test-user'] as string | undefined)
   });
   return app;
@@ -59,6 +62,33 @@ const userA = { 'x-test-user': 'user-a' };
 const userB = { 'x-test-user': 'user-b' };
 
 describe('model catalog API', () => {
+  it('returns only safe diagnostic fields when readiness fails and allows a fresh check', async () => {
+    let first = true;
+    const app = await server(undefined, async () => {
+      if (first) {
+        first = false;
+        throw new ProviderHttpError('provider_http_error', 429, CANARY);
+      }
+    });
+    try {
+      const check = () =>
+        app.inject({
+          method: 'POST',
+          url: '/api/v1/models/check',
+          headers: userA,
+          payload: { modelId: 'requested-model' }
+        });
+      const refused = await check();
+      expect(refused.json()).toMatchObject({
+        status: 'unavailable',
+        failure: { code: 'provider_http_error', status: 429 }
+      });
+      expect(refused.body).not.toContain(CANARY);
+      expect((await check()).json()).toMatchObject({ status: 'available' });
+    } finally {
+      await app.close();
+    }
+  });
   it('filters and sorts the catalog before paging the matching models', async () => {
     const app = await server();
     try {

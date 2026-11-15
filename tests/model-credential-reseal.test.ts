@@ -125,14 +125,14 @@ describe('provider credential re-seal (P1 rotation)', () => {
     });
     expect(store.updates.map((update) => update.id)).toEqual(['p-stale']);
     const rewritten = store.rows.find((row) => row.id === 'p-stale')!.credentialRef;
-    expect(rotated.sealedByActiveKey(rewritten)).toBe(true);
-    expect(rotated.decrypt(rewritten)).toBe('sk-stale');
+    expect(credentials.needsReencryption(provider('p-stale', rewritten))).toBe(false);
+    expect(credentials.resolve(provider('p-stale', rewritten))).toBe('sk-stale');
     // The active-key row is untouched byte for byte.
     expect(store.rows.find((row) => row.id === 'p-fresh')!.credentialRef).toBe(fresh);
   });
 
   it('is idempotent: a second run rewrites nothing', async () => {
-    const { oldBox, rotated, credentials } = rotation();
+    const { oldBox, credentials } = rotation();
     const store = new FakeStore([provider('p-1', oldBox.encrypt('sk-1'))]);
 
     const first = await resealProviderCredentials({ store, credentials, tenantId: 'tenant-a' });
@@ -141,7 +141,7 @@ describe('provider credential re-seal (P1 rotation)', () => {
     expect(first.resealed).toBe(1);
     expect(second).toMatchObject({ scanned: 1, resealed: 0, current: 1, failures: [] });
     expect(store.updates).toHaveLength(1);
-    expect(rotated.decrypt(store.rows[0]!.credentialRef)).toBe('sk-1');
+    expect(credentials.resolve(store.rows[0]!)).toBe('sk-1');
   });
 
   it('reports an unreadable row instead of aborting the batch', async () => {

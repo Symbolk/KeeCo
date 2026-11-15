@@ -52,7 +52,9 @@ export function assertBoundGraph(graph: BoundGraph, checkModel: (model: BoundMod
     nodes.add(node.nodeId);
     if (node.parameters !== undefined)
       compileGenerationParameters(
-        graph.models.find((pin) => pin.dependencyId === node.dependencyId)!.model.routeProtocol,
+        graph.models.find((pin) => pin.dependencyId === node.dependencyId)!.model.routing
+          ?.protocol ??
+          graph.models.find((pin) => pin.dependencyId === node.dependencyId)!.model.routeProtocol,
         node.parameters,
         {}
       );

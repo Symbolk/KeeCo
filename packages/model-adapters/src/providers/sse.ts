@@ -70,6 +70,11 @@ export async function* iterateSse(
   } catch (error) {
     if (error instanceof ProviderHttpError) throw error;
     throw classifyAbort(caller, timeoutMs);
+  } finally {
+    // A downstream converter can reject a frame or the caller can close early.
+    // Release the upstream body and its accounting lifecycle in both cases.
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 }
 

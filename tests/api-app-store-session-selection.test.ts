@@ -13,7 +13,7 @@ import {
   SqliteSkillPublicationStore
 } from '@keeco/skills';
 import {
-  appStoreRegistration,
+  pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration,
   SkillAppStoreSource
@@ -28,9 +28,9 @@ async function fixture(composed = false) {
     { id: 'store', name: '@keeco/app-store' }
   ]);
   await composition.mount(sqliteOwnerRegistration(join(root, 'isolated.sqlite')));
-  await composition.mount(appStoreRegistration({ sqlite: true }));
+  await composition.mount(pluginResourceRegistration({ sqlite: true }));
   const db = context.sqliteDatabase,
-    store = context.appStore;
+    store = context.pluginResources;
   const owner = { kind: 'local-owner' as const, id: newEntityId() },
     tenantId = newEntityId(),
     userId = newEntityId();
@@ -129,7 +129,7 @@ async function fixture(composed = false) {
     service: store.management,
     principal: () => ({ owner: requestingOwner })
   });
-  const url = `/api/v1/app-store/installations/${committed.installation.id}`;
+  const url = `/api/v1/plugin-resources/installations/${committed.installation.id}`;
   return {
     db,
     store,

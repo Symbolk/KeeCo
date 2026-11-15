@@ -63,6 +63,10 @@ export interface AppStoreCatalog {
   ): Promise<AppStoreAdmissionDecision | null>;
   createItem(owner: AppStoreOwner, input: AppStoreItemInput): Promise<AppStoreItem>;
   getItem(owner: AppStoreOwner, itemId: string): Promise<AppStoreItem | null>;
+  installedResource(
+    owner: AppStoreOwner,
+    installationId: string
+  ): Promise<{ item: AppStoreItem; version: AppStoreVersion } | null>;
   listItems(owner: AppStoreOwner, kind?: AppStoreKind): Promise<AppStoreItem[]>;
   listVersions(owner: AppStoreOwner, itemId: string): Promise<AppStoreVersion[]>;
   appendVersion(

@@ -765,7 +765,7 @@ describe('current Run Office working window', () => {
             };
           }
         });
-        bootstrap.registerNativeToolDefinitions(
+        bootstrap.registerCapabilityTools(
           defineNativeToolDefinitions({
             specs: [
               ...specs,

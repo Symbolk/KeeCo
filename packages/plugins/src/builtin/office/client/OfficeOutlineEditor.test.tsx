@@ -62,6 +62,8 @@ it('offers only shipped theme layouts for a new presentation outline', () => {
               'agenda',
               'bullets',
               'steps',
+              'case-study',
+              'decision',
               'timeline',
               'metrics',
               'matrix',
@@ -76,7 +78,7 @@ it('offers only shipped theme layouts for a new presentation outline', () => {
               'comparison'
             ]
           },
-          document: { result: { inspect: {} } }
+          document: { result: { inspect: { layouts: ['case-study', 'decision'] } } }
         } as unknown as OfficeSession
       }
       generation={{
@@ -96,6 +98,8 @@ it('offers only shipped theme layouts for a new presentation outline', () => {
         'agenda',
         'bullets',
         'steps',
+        'case-study',
+        'decision',
         'timeline',
         'metrics',
         'matrix',
@@ -122,12 +126,15 @@ it('offers only shipped theme layouts for a new presentation outline', () => {
     'picture',
     'data',
     'quote',
-    'end'
+    'end',
+    'steps',
+    'case-study',
+    'decision'
   ]);
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '大纲第 1 页版式' }));
   const labels = screen.getAllByRole('option').map((option) => option.textContent);
   expect(labels).toContain('hero');
-  expect(labels).not.toContain('steps');
+  expect(labels).toContain('case-study');
   expect(labels).not.toContain('timeline');
 });
 

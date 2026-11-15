@@ -61,7 +61,7 @@ import { useSessionProgressNotices } from './useSessionProgressNotices';
 import { SessionProgressCard } from './SessionProgressCard';
 import { approvedTabCloses } from '../workspace/workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { appSessionSelectionSchema, appEntityIdSchema } from '@keeco/contracts';
+import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import { readContinuationSummary } from './sessionContinuation';
 import { useSessionOptimizations } from './useSessionOptimizations';
 import { SessionOptimizationCards } from './SessionOptimizationCards';
@@ -223,6 +223,7 @@ function SessionPageContent() {
   const location = useLocation();
   const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
   const returnToTask = returnTo?.startsWith('/automations') === true;
+  const automationAuthoring = returnToTask && location.state?.purpose === 'automation';
   const office = useOfficePreview();
   const projectId = !sessionId ? new URLSearchParams(location.search).get('project') : null;
   const agendaProject = useMeetingAgendaProject(projectId, authSubjectId(user));
@@ -257,15 +258,10 @@ function SessionPageContent() {
     typeof launchState.launchPrompt === 'string'
       ? launchState.launchPrompt
       : readContinuationSummary(location.hash);
-  const launchApplicationParse = appSessionSelectionSchema
+  const launchPluginParse = sessionPluginSelectionSchema
     .array()
-    .safeParse((location.state as { sessionApplications?: unknown } | null)?.sessionApplications);
-  const launchApplications = launchApplicationParse.success
-    ? launchApplicationParse.data
-    : undefined;
-  const launchApplicationInstallation = appEntityIdSchema.safeParse(
-    (location.state as { applicationInstallationId?: unknown } | null)?.applicationInstallationId
-  );
+    .safeParse((location.state as { sessionPlugins?: unknown } | null)?.sessionPlugins);
+  const launchPlugins = launchPluginParse.success ? launchPluginParse.data : undefined;
   const launchAgent = useMemo(
     () => readAgentMentionNavigationState(sessionLaunchContext(location.search, location.state)),
     [location.search, location.state]
@@ -1010,7 +1006,12 @@ function SessionPageContent() {
     approvals.length ||
     questions.some((item) => (item.payload as { blocking?: string } | null)?.blocking === 'run')
       ? 'waiting'
-      : (liveSessionActivity(state.liveRun) ?? (hasPendingSessionInput(state) ? 'queued' : null));
+      : (liveSessionActivity(state.liveRun) ??
+        (queuePresentation.queued.length
+          ? 'queued'
+          : hasPendingSessionInput(state)
+            ? 'running'
+            : null));
   const reportActiveSession = layout?.reportActiveSession;
   useEffect(() => {
     reportActiveSession?.(
@@ -1487,7 +1488,7 @@ function SessionPageContent() {
       aria-label={state.session ? sessionTitle(state.session) : interfaceCopy('会话操作')}
       onKeyDown={onWorkspaceKeyDown}
     >
-      {(mobile || returnToTask) && sessionId ? (
+      {((mobile || returnToTask) && sessionId) || automationAuthoring ? (
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
@@ -1507,7 +1508,10 @@ function SessionPageContent() {
           <ChevronLeft size={24} />
         </ControlButton>
       ) : null}
-      {layout && mobile && (remoteSession || !sessionId) ? (
+      {automationAuthoring && (
+        <strong className="sess-project-title">{interfaceCopy('对话创建')}</strong>
+      )}
+      {layout && mobile && !automationAuthoring && (remoteSession || !sessionId) ? (
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
@@ -1861,7 +1865,7 @@ function SessionPageContent() {
                       session={session}
                       onNavigationGuard={layout?.setDraftNavigationGuard}
                       onSubmitted={() => setBottomRequest((request) => request + 1)}
-                      showStart={showStart}
+                      showStart={showStart && !automationAuthoring}
                       focusRequest={
                         projectId && new URLSearchParams(location.search).get('compose') === '1'
                           ? location.key
@@ -1912,18 +1916,10 @@ function SessionPageContent() {
                                     ? {
                                         text: launchPrompt,
                                         key: location.key,
-                                        applications: launchApplications,
+                                        plugins: launchPlugins,
                                         oncePerNavigation: true
                                       }
-                                    : launchApplicationInstallation.success
-                                      ? {
-                                          text: '',
-                                          key: location.key,
-                                          applicationInstallationId:
-                                            launchApplicationInstallation.data,
-                                          oncePerNavigation: true
-                                        }
-                                      : undefined
+                                    : undefined
                       }
                       locked={
                         (!!projectId && readyProject !== projectId) ||

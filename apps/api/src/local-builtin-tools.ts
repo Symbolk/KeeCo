@@ -576,6 +576,18 @@ export async function mountLocalBuiltinTools(input: {
     documents,
     files: routedFiles,
     projectFileTarget: files.target.bind(files),
+    revisionProjectFiles: {
+      readBytes: async (...args: Parameters<typeof files.readBytes>) =>
+        (localFolders && (await localFolders.has(args[0], args[1]))
+          ? localCoding.files
+          : files
+        ).readBytes(...args),
+      sourcePath: async (...args: Parameters<typeof files.sourcePath>) =>
+        (localFolders && (await localFolders.has(args[0], args[1]))
+          ? localCoding.files
+          : files
+        ).sourcePath(...args)
+    },
     localCoding,
     sandboxReadiness: codeSandbox?.readiness,
     materials,

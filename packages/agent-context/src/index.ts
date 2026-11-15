@@ -1,6 +1,11 @@
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
-import { originalFirstStrategy } from './working-set.js';
+import {
+  DEFAULT_INLINE_RESULT_BYTES,
+  originalFirstStrategy,
+  type ToolResultBudget
+} from './working-set.js';
 export {
   workingSetStrategy,
   originalFirstStrategy,
@@ -70,7 +75,7 @@ export interface AgentContextStrategy {
   readonly version: string;
   /** Required when a projection is adopted; re-read current authority and exact sources. */
   validate?(request: AgentReferenceRequest, adoption: AgentHistoryAdoption): Promise<void>;
-  project(request: AgentContextAssemblyRequest): Promise<
+  project(request: AgentContextAssemblyRequest & { toolResultBudget?: ToolResultBudget }): Promise<
     readonly {
       toolCallId: string;
       expectedContent: string;
@@ -423,13 +428,24 @@ export class AgentContextService
     timer.unref();
     try {
       const result = compactAgentContext(request, this.config);
+      const budget: ToolResultBudget | undefined =
+        this.config.strategy === 'auto' && this.strategies.has('automatic-history-v1')
+          ? {
+              maxInlineBytes: this.config.maxInlineToolResultBytes ?? DEFAULT_INLINE_RESULT_BYTES,
+              clearOlderResults: automaticContextPressure(request, this.config)
+            }
+          : undefined;
       const selectedStrategy =
-        this.config.strategy === 'auto'
-          ? automaticContextPressure(request, this.config) &&
-            this.strategies.has('automatic-history-v1')
+        this.config.strategy !== 'auto'
+          ? this.config.strategy
+          : budget &&
+              (budget.clearOlderResults ||
+                request.transcript.some(
+                  (entry) =>
+                    entry.role === 'tool' && utf8ByteLength(entry.content) > budget.maxInlineBytes
+                ))
             ? 'automatic-history-v1'
-            : 'full'
-          : this.config.strategy;
+            : 'full';
       if (selectedStrategy !== 'full') {
         const strategy = this.strategies.get(selectedStrategy);
         if (!strategy) throw new Error(`Context strategy unavailable: ${selectedStrategy}`);
@@ -438,6 +454,7 @@ export class AgentContextService
         const replacements = await this.withAbort(controller.signal, () =>
           strategy.project({
             ...structuredClone(facts),
+            ...(budget ? { toolResultBudget: budget } : {}),
             signal: controller.signal
           })
         );

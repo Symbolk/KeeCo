@@ -54,20 +54,20 @@ export class PgInstallationRecords {
     return row ? schema.parse(JSON.parse(String(row['record_json']))) : null;
   }
   plan(owner: AppStoreOwner, id: string): Promise<AppStorePlan | null> {
-    return this.owned('store_install_plans', owner, id, appStorePlanSchema);
+    return this.owned('plugin_resource_install_plans', owner, id, appStorePlanSchema);
   }
   installation(owner: AppStoreOwner, id: string): Promise<AppStoreInstallation | null> {
-    return this.owned('store_installations', owner, id, appStoreInstallationSchema);
+    return this.owned('plugin_resource_installations', owner, id, appStoreInstallationSchema);
   }
   operation(owner: AppStoreOwner, id: string): Promise<AppStoreOperation | null> {
-    return this.owned('store_install_operations', owner, id, appStoreOperationSchema);
+    return this.owned('plugin_resource_install_operations', owner, id, appStoreOperationSchema);
   }
   async revision(owner: AppStoreOwner, id: string): Promise<AppStoreInstallationRevision | null> {
     const actor = validate(appStoreOwnerSchema, owner);
     requireId(id);
     const row = (
       await pgExecutor(this.pool).query(
-        `SELECT r.record_json FROM store_install_revisions r JOIN store_installations i
+        `SELECT r.record_json FROM plugin_resource_install_revisions r JOIN plugin_resource_installations i
       ON i.id=r.installation_id WHERE r.id=$1 AND i.owner_kind=$2 AND i.owner_id=$3`,
         [id, actor.kind, actor.id]
       )
@@ -84,7 +84,7 @@ export class PgInstallationRecords {
     if (selection === null) return null;
     const rows = (
       await pgExecutor(this.pool).query(
-        'SELECT record_json FROM store_installations WHERE owner_kind=$1 AND owner_id=$2 AND item_id=$3',
+        'SELECT record_json FROM plugin_resource_installations WHERE owner_kind=$1 AND owner_id=$2 AND item_id=$3',
         [owner.kind, owner.id, itemId]
       )
     ).rows
@@ -110,15 +110,15 @@ export class PgInstallationRecords {
   }
   rawOperation(id: string): Promise<AppStoreOperation | null> {
     requireId(id);
-    return this.read('store_install_operations', 'id=$1', [id], appStoreOperationSchema);
+    return this.read('plugin_resource_install_operations', 'id=$1', [id], appStoreOperationSchema);
   }
   async outstandingBindings(installation: AppStoreInstallation) {
     if (!installation.target) return [];
     const history = (
       await pgExecutor(this.pool).query(
-        `SELECT o.record_json,r.evidence_json,p.record_json AS plan_json FROM store_install_operations o
-       LEFT JOIN store_install_receipts r ON r.operation_id=o.id AND r.attempt=o.attempt
-       LEFT JOIN store_install_plans p ON p.id=o.plan_id AND p.owner_kind=o.owner_kind AND p.owner_id=o.owner_id
+        `SELECT o.record_json,r.evidence_json,p.record_json AS plan_json FROM plugin_resource_install_operations o
+       LEFT JOIN plugin_resource_install_receipts r ON r.operation_id=o.id AND r.attempt=o.attempt
+       LEFT JOIN plugin_resource_install_plans p ON p.id=o.plan_id AND p.owner_kind=o.owner_kind AND p.owner_id=o.owner_id
        WHERE o.installation_id=$1 AND o.owner_kind=$2 AND o.owner_id=$3 ORDER BY o.control_revision`,
         [installation.id, installation.owner.kind, installation.owner.id]
       )
@@ -148,7 +148,7 @@ export class PgInstallationRecords {
   ): AppStorePgStatement {
     return previous
       ? {
-          sql: `UPDATE store_installations SET control_revision=$1,operation_id=$2,record_json=$3 WHERE id=$4 AND control_revision=$5 AND operation_id=$6 AND record_json=$7 RETURNING id`,
+          sql: `UPDATE plugin_resource_installations SET control_revision=$1,operation_id=$2,record_json=$3 WHERE id=$4 AND control_revision=$5 AND operation_id=$6 AND record_json=$7 RETURNING id`,
           params: [
             next.controlRevision,
             next.operationId,
@@ -161,7 +161,7 @@ export class PgInstallationRecords {
           expectRows: 1
         }
       : {
-          sql: `INSERT INTO store_installations(id,owner_kind,owner_id,item_id,control_revision,operation_id,record_json) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+          sql: `INSERT INTO plugin_resource_installations(id,owner_kind,owner_id,item_id,control_revision,operation_id,record_json) VALUES($1,$2,$3,$4,$5,$6,$7)`,
           params: [
             next.id,
             next.owner.kind,
@@ -177,7 +177,7 @@ export class PgInstallationRecords {
   operationWrite(next: AppStoreOperation, previous: AppStoreOperation | null): AppStorePgStatement {
     return previous
       ? {
-          sql: `UPDATE store_install_operations SET phase=$1,attempt=$2,lease_until=$3,record_json=$4,event_id=$5 WHERE id=$6 AND record_json=$7 RETURNING id`,
+          sql: `UPDATE plugin_resource_install_operations SET phase=$1,attempt=$2,lease_until=$3,record_json=$4,event_id=$5 WHERE id=$6 AND record_json=$7 RETURNING id`,
           params: [
             next.phase,
             next.attempt,
@@ -190,7 +190,7 @@ export class PgInstallationRecords {
           expectRows: 1
         }
       : {
-          sql: `INSERT INTO store_install_operations(id,installation_id,owner_kind,owner_id,plan_id,phase,control_revision,attempt,lease_until,record_json,event_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          sql: `INSERT INTO plugin_resource_install_operations(id,installation_id,owner_kind,owner_id,plan_id,phase,control_revision,attempt,lease_until,record_json,event_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
           params: [
             next.id,
             next.installationId,
@@ -209,14 +209,14 @@ export class PgInstallationRecords {
   }
   currentGuard(operation: AppStoreOperation): AppStorePgStatement {
     return {
-      sql: 'SELECT id FROM store_installations WHERE id=$1 AND operation_id=$2 AND control_revision=$3',
+      sql: 'SELECT id FROM plugin_resource_installations WHERE id=$1 AND operation_id=$2 AND control_revision=$3',
       params: [operation.installationId, operation.id, operation.controlRevision],
       expectRows: 1
     };
   }
   leaseGuard(operation: AppStoreOperation, timestamp: string): AppStorePgStatement {
     return {
-      sql: `SELECT id FROM store_install_operations WHERE id=$1 AND phase='preparing' AND attempt=$2 AND lease_until>$3`,
+      sql: `SELECT id FROM plugin_resource_install_operations WHERE id=$1 AND phase='preparing' AND attempt=$2 AND lease_until>$3`,
       params: [operation.id, operation.attempt, timestamp],
       expectRows: 1
     };
@@ -228,7 +228,7 @@ export class PgInstallationRecords {
   ): Promise<AppStoreInstallationResult | null> {
     const row = (
       await pgExecutor(this.pool).query(
-        `SELECT input_digest,result_json FROM store_install_commands WHERE owner_kind=$1 AND owner_id=$2 AND idempotency_key=$3`,
+        `SELECT input_digest,result_json FROM plugin_resource_install_commands WHERE owner_kind=$1 AND owner_id=$2 AND idempotency_key=$3`,
         [owner.kind, owner.id, key]
       )
     ).rows[0];
@@ -251,7 +251,7 @@ export class PgInstallationRecords {
     result: AppStoreInstallationResult
   ): AppStorePgStatement {
     return {
-      sql: `INSERT INTO store_install_commands(owner_kind,owner_id,idempotency_key,input_digest,operation_id,result_json) VALUES($1,$2,$3,$4,$5,$6)`,
+      sql: `INSERT INTO plugin_resource_install_commands(owner_kind,owner_id,idempotency_key,input_digest,operation_id,result_json) VALUES($1,$2,$3,$4,$5,$6)`,
       params: [owner.kind, owner.id, key, inputDigest, result.operation.id, JSON.stringify(result)],
       expectRows: 1
     };

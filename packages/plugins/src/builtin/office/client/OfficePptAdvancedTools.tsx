@@ -67,6 +67,36 @@ export const officeSlideLayoutLabels: Record<string, string> = {
   get steps() {
     return interfaceCopy('步骤');
   },
+  get 'case-study'() {
+    return interfaceCopy('案例对照');
+  },
+  get decision() {
+    return interfaceCopy('决策与下一步');
+  },
+  get exhibit() {
+    return interfaceCopy('图文证据');
+  },
+  get architecture() {
+    return interfaceCopy('分层架构');
+  },
+  get pipeline() {
+    return interfaceCopy('输入到交付');
+  },
+  get figure() {
+    return interfaceCopy('单个数字');
+  },
+  get canvas() {
+    return interfaceCopy('自由画布');
+  },
+  get swimlane() {
+    return interfaceCopy('跨角色泳道');
+  },
+  get cycle() {
+    return interfaceCopy('反馈循环');
+  },
+  get branch() {
+    return interfaceCopy('条件分支');
+  },
   get timeline() {
     return interfaceCopy('时间线');
   },

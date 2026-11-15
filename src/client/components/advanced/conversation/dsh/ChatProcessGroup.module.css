@@ -100,7 +100,7 @@
 }
 
 .body {
-  --dsh-chat-flow-gap: 4px;
+  --dsh-chat-flow-gap: 8px;
   max-height: min(400px, 50vh);
   overflow-y: auto;
   overscroll-behavior-y: auto;
@@ -158,9 +158,10 @@
   flex-shrink: 0;
 }
 .content > :not([hidden]):not(:empty) ~ :not([hidden]):not(:empty) {
-  margin-top: var(--dsh-chat-flow-gap, 4px);
+  margin-top: var(--dsh-chat-flow-gap, 8px);
 }
 .expandedBody {
+  --dsh-chat-flow-gap: 16px;
   max-height: none;
   overflow: visible;
   scrollbar-gutter: auto;

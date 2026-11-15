@@ -3,7 +3,10 @@ import { afterEach, expect, it } from 'vitest';
 import ProcessDisclosure from './ProcessDisclosure';
 import type { ProcessEntry, TimelineEntry } from './timelinePresentation';
 import type { SessionItemView } from './types';
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+});
 const item = (id: string, status: string, extra = {}): SessionItemView => ({
   itemId: id,
   sessionId: 'session',
@@ -24,7 +27,7 @@ const processOf = (items: SessionItemView[]): ProcessEntry => ({
 });
 const renderEntry = (entry: TimelineEntry) =>
   entry.kind === 'item' ? <p key={entry.item.itemId}>{entry.item.itemId}</p> : null;
-it('shows live work, folds successful completion and keeps the final answer visible', () => {
+it('keeps steps in order after completion and restores expanded details when reopened', () => {
   const items = [item('普通步骤', 'succeeded')];
   const process = processOf(items);
   const answer = {
@@ -46,21 +49,22 @@ it('shows live work, folds successful completion and keeps the final answer visi
     duration: '2 秒'
   };
   view.rerender(<ProcessDisclosure {...props} process={completed} />);
+  const turn = screen.getByRole('button', { name: '用时 2 秒' });
+  expect(turn.getAttribute('aria-expanded')).toBe('true');
+  expect(seat.closest('[hidden]')).toBeNull();
+  fireEvent.click(turn);
+  expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+  expect(screen.getByText('最终答复').closest('[hidden]')).toBeNull();
+  view.unmount();
+  const reopened = render(<ProcessDisclosure {...props} process={completed} />);
   expect(screen.getByRole('button', { name: '用时 2 秒' }).getAttribute('aria-expanded')).toBe(
     'false'
   );
-  expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '用时 2 秒' }));
-  expect(screen.getByRole('button', { name: /操作组/ }).getAttribute('aria-expanded')).toBe(
-    'false'
-  );
-  expect(screen.getByText('普通步骤').closest('[hidden]')).not.toBeNull();
-  expect(screen.getByText('普通步骤')).toBe(seat);
-  expect(screen.getByText('最终答复').closest('[hidden]')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
-  expect(screen.getByText('普通步骤')).toBeTruthy();
-  view.rerender(<ProcessDisclosure {...props} process={{ ...completed }} />);
   expect(screen.getByRole('button', { name: /操作组/ }).getAttribute('aria-expanded')).toBe('true');
+  reopened.unmount();
+  render(<ProcessDisclosure {...props} process={completed} />);
+  expect(screen.getByText('普通步骤').closest('[hidden]')).toBeNull();
   expect(screen.getAllByText('最终答复')).toHaveLength(1);
 });
 it('retains a recovered failure at its original position when the completed process is reopened', () => {
@@ -75,7 +79,6 @@ it('retains a recovered failure at its original position when the completed proc
   expect(screen.getByText('失败步骤')).toBeTruthy();
   expect(screen.getByText('已完成步骤')).toBeTruthy();
   expect(screen.queryByText(/次调用异常/)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '已完成' }));
   fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
   expect(screen.getAllByText('失败步骤')).toHaveLength(1);
   expect(screen.getByText('已完成步骤')).toBeTruthy();
@@ -114,9 +117,8 @@ it('folds completed tools with approval receipts and the completed plan', () => 
     />
   );
   expect(screen.getByText('批准后完成的工具').closest('[hidden]')).not.toBeNull();
-  expect(screen.getByText('已完成计划').closest('[hidden]')).not.toBeNull();
+  expect(screen.getByText('已完成计划').closest('[hidden]')).toBeNull();
   expect(screen.getByText('公开进展回复')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '已完成' }));
   fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
   expect(screen.getByText('批准后完成的工具')).toBeTruthy();
   expect(screen.getByText('已完成计划')).toBeTruthy();

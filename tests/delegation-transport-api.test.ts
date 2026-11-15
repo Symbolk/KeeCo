@@ -306,7 +306,7 @@ describe('delegation transport routes (target side)', () => {
     const response = await receive(
       order({
         identity: identity('order-late', 2),
-        payload: payload({ hardDeadline: Date.now() - 1_000 })
+        payload: payload({ hardDeadline: currentTime - 1_000 })
       })
     );
     expect(response.statusCode).toBe(200);
@@ -398,7 +398,7 @@ describe('delegation transport routes (target side)', () => {
     const admitted = await receive(order({ identity: identity('order-renew-1', 20) }));
     expect(admitted.json().receipt.state).toBe('accepted');
 
-    const extended = Date.now() + 120_000;
+    const extended = currentTime + 120_000;
     const renew = (
       over: Partial<{ orderKey: string; renewalSeq: number; extendedDeadline: number }> = {}
     ) =>

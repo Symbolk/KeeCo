@@ -323,6 +323,8 @@ export class LocalCodeFiles implements ProjectFileStore {
     expectedVersion?: number
   ): Promise<
     ProjectFileRead & {
+      fileId: string;
+      projectId: string;
       instructions: { path: string; text: string }[];
     }
   > {
@@ -349,10 +351,19 @@ export class LocalCodeFiles implements ProjectFileStore {
         }
       }
       await access.validate();
+      const identity = (
+        await this.db.query(
+          "SELECT id FROM local_code_files WHERE project_id=? AND path=? AND lifecycle='alive'",
+          [id, path]
+        )
+      ).rows[0];
+      if (!identity) throw conflict();
+      const source = { projectId: id, fileId: String(identity.id) };
       const text = textOf(found.bytes);
       if (text === null)
         return {
           file,
+          ...source,
           formatClass: 'binary',
           contentLength: found.bytes.length,
           note: '非 UTF-8 文本，仅展示文件信息。',
@@ -361,6 +372,7 @@ export class LocalCodeFiles implements ProjectFileStore {
       const at = Math.max(0, Math.min(offset, text.length));
       return {
         file,
+        ...source,
         formatClass: 'text',
         offset: at,
         text: text.slice(at, at + 20000),

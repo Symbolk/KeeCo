@@ -249,6 +249,10 @@
   text-align: left;
 }
 
+.usage-natural-period-shortcut-options {
+  flex-direction: column;
+  align-items: stretch;
+}
 .usage-natural-period-shortcut span {
   font-size: 14px;
   font-weight: inherit;

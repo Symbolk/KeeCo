@@ -20,6 +20,7 @@ export type {
   RouteRecord,
   RouteStatus
 } from './catalog/types.js';
+export { modelCheckRequest, modelCheckResult } from './model-readiness.js';
 export { CatalogError } from './catalog/types.js';
 export type { ContextBudgetPolicy } from './context-budget.js';
 export { contextModelCapacityOf } from './context-budget.js';
@@ -237,3 +238,11 @@ export * from './catalog/revisions-sqlite.js';
 export { createProviderUsageLookup } from './usage-reconciliation.js';
 export * from './catalog/source-types.js';
 export * from './catalog/descriptor.js';
+export * from './protocol-routing.js';
+export * from './catalog/protocol-graph-pg.js';
+export * from './provider-transport.js';
+
+export { summarizeModelRequest } from './tracing.js';
+export * from './video/types.js';
+export * from './video/store.js';
+export * from './video/service.js';

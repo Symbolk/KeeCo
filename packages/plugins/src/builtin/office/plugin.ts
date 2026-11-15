@@ -1,6 +1,6 @@
 import { ComputeHost, type ComputeHostOptions } from '@keeco/office';
 import type { Context } from '@keeco/cordis';
-import { provideOfficeSkills } from './skills.js';
+import { officeSkillDefinitions, provideOfficeSkills } from './skills.js';
 import {
   OfficeHost as SharedOfficeHost,
   createOfficePlugin as sharedPlugin,
@@ -16,11 +16,12 @@ export interface OfficePluginOptions extends Omit<
 > {
   computeOptions?: ComputeHostOptions;
 }
-function facilities(options: OfficePluginOptions): SharedOptions {
+function facilities<T extends Omit<OfficePluginOptions, 'store'>>(options: T) {
   return {
     ...options,
+    skillDefinitions: options.skillDefinitions ?? officeSkillDefinitions,
     computeFactory: () => new ComputeHost(options.computeOptions),
-    provideSkills: (ctx) => {
+    provideSkills: (ctx: Context) => {
       if (options.skills && options.skillArtifacts)
         provideOfficeSkills(ctx, options.skills, options.skillArtifacts, options.skillDefinitions);
     }
@@ -35,12 +36,5 @@ export function createOfficePlugin(options: OfficePluginOptions) {
   return sharedPlugin(facilities(options));
 }
 export function createDocumentOfficePlugin(options: Omit<OfficePluginOptions, 'store'>) {
-  return sharedDocumentPlugin({
-    ...options,
-    computeFactory: () => new ComputeHost(options.computeOptions),
-    provideSkills: (ctx) => {
-      if (options.skills && options.skillArtifacts)
-        provideOfficeSkills(ctx, options.skills, options.skillArtifacts, options.skillDefinitions);
-    }
-  });
+  return sharedDocumentPlugin(facilities(options));
 }

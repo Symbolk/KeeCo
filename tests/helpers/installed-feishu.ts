@@ -1,3 +1,4 @@
+import { hostPluginBinding } from './host-plugin.js';
 import { expect, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteConnectionCoreStore } from '@keeco/connections';
@@ -29,10 +30,13 @@ export async function installFeishuTestSource(
     expect(response.statusCode, response.body).toBe(200);
     return response.json();
   };
-  const item = (await request('/api/v1/app-store/items?category=external-app')).find(
-    (row: { item: { name: string } }) => row.item.name === '飞书'
-  ).item;
-  const detail = await request(`/api/v1/app-store/items/${item.id}`);
+  const plugin = await hostPluginBinding(host, 'feishu');
+  const base = `/api/v1/plugins/installations/${plugin.installationId}/feishu-calendar`;
+  const { item } = await host.runtime.context.pluginResources.nativeSource.initializeKey(
+    { kind: 'local-owner', id: owner.ownerId },
+    'feishu'
+  );
+  const detail = await request(`${base}/items/${item.id}`);
   const core = new SqliteConnectionCoreStore(host.runtime.context.sqliteDatabase);
   const app = await core.saveApp({
     providerId: 'feishu',
@@ -75,11 +79,11 @@ export async function installFeishuTestSource(
     credentialKey('connection', connection.connectionId),
     () => ({ token: 'isolated-native-credential' })
   );
-  const ref = await request(`/api/v1/app-store/items/${item.id}/credential-references`, {
+  const ref = await request(`${base}/items/${item.id}/credential-references`, {
     configurationKey: 'credential',
     externalAuthorizationId: connection.connectionId
   });
-  const plan = await request('/api/v1/app-store/plans', {
+  const plan = await request(`${base}/plans`, {
     itemId: item.id,
     versionId: detail.version.id,
     host: 'desktop',
@@ -91,17 +95,17 @@ export async function installFeishuTestSource(
       }
     ]
   });
-  const committed = await request(`/api/v1/app-store/plans/${plan.id}/commit`, {
+  const committed = await request(`${base}/plans/${plan.id}/commit`, {
     idempotencyKey: 'native-feishu'
   });
   await expect
     .poll(async () => {
-      await host.runtime.context.appStore.feishuHost!.tick();
-      return (await request(`/api/v1/app-store/installations/${committed.installation.id}`))
-        .installation.realizationState;
+      await host.runtime.context.pluginResources.feishuHost!.tick();
+      return (await request(`${base}/installations/${committed.installation.id}`)).installation
+        .realizationState;
     })
     .toBe('ready');
-  const facts = await host.runtime.context.appStore.feishuHost!.resolve(
+  const facts = await host.runtime.context.pluginResources.feishuHost!.resolve(
     { kind: 'local-owner', id: owner.ownerId },
     committed.installation.id
   );

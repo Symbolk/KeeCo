@@ -61,14 +61,12 @@ it('fetches the directory once for a stable subject at refresh 0', async () => {
 
 it('refetches in the background on refresh changes without flashing the pending row', async () => {
   let release!: (groups: RemoteSessionGroup[]) => void;
-  apiCommandMock
-    .mockResolvedValueOnce({ groups: [group('device-a')] })
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          release = (groups) => resolve({ groups });
-        })
-    );
+  apiCommandMock.mockResolvedValueOnce({ groups: [group('device-a')] }).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = (groups) => resolve({ groups });
+      })
+  );
   const view = mount(0);
   expect(await screen.findByText('ready:device-a')).toBeTruthy();
 

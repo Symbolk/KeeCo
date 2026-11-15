@@ -891,7 +891,24 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         code: 'invalid_request',
         message: '输入内容不能为空。'
       });
-    let result: Awaited<ReturnType<typeof service.submit>>;
+    type SubmitResult = Awaited<ReturnType<typeof service.submit>>;
+    const sendReceipt = (result: Extract<SubmitResult, { ok: true }>) =>
+      reply.code(result.disposition === 'scheduled' ? 202 : 200).send({
+        status: 'accepted',
+        commandReceiptId: result.inputId,
+        sessionId: result.sessionId,
+        inputId: result.inputId,
+        inputSeq: result.inputSeq,
+        disposition: result.disposition,
+        eventCursor: result.cursor
+      });
+    // onSend hooks can still be flushing when dispatch completes.
+    let acknowledged = false;
+    const acknowledgeScheduled = (result: Extract<SubmitResult, { ok: true }>) => {
+      acknowledged = true;
+      sendReceipt(result);
+    };
+    let result: SubmitResult;
     try {
       result = await service.submit(
         { tenantId: tenantOf(actor), workspaceId },
@@ -914,23 +931,21 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
             ])
           ]
         },
-        sessionApplicationFor(options, request)
+        sessionApplicationFor(options, request),
+        request.headers.prefer === 'respond-async' ? acknowledgeScheduled : undefined
       );
     } catch (error) {
+      if (acknowledged) {
+        request.log.error({ err: error }, 'Session dispatch failed after durable acknowledgement');
+        return reply;
+      }
       const application = sessionApplicationFailureOf(error);
       if (application) return sendError(request, reply, application);
       throw error;
     }
+    if (acknowledged) return reply;
     if (!result.ok) return sendError(request, reply, result);
-    return reply.code(result.disposition === 'scheduled' ? 202 : 200).send({
-      status: 'accepted',
-      commandReceiptId: result.inputId,
-      sessionId: result.sessionId,
-      inputId: result.inputId,
-      inputSeq: result.inputSeq,
-      disposition: result.disposition,
-      eventCursor: result.cursor
-    });
+    return sendReceipt(result);
   });
 
   app.post('/api/v1/sessions/:sessionId/recovery', async (request, reply) => {

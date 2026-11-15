@@ -3,8 +3,8 @@ import { hashSessionToken } from '@keeco/identity';
 import { expect, it } from 'vitest';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
-  'applies account Session settings to operations, commits and open subscriptions',
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
+  'fences Session operations, commits and open subscriptions by account and plugin installation',
   async () => {
     const world = await cloudCredentialWorld();
     const controller = new AbortController();
@@ -28,47 +28,55 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       expect(session.statusCode, session.body).toBe(201);
       const sessionId: string = session.json().sessionId,
         path = '/api/v1/sessions/' + sessionId;
-      const item = (
-        await world.pool.query("SELECT item_id FROM store_source_items WHERE source_key='sessions'")
-      ).rows[0]!.item_id;
-      const settings = '/api/v1/applications/' + item + '/permissions';
-      const set = async (capability: string, mode: 'deny' | 'allow') => {
-        const response = await call('GET', settings, owner);
-        expect(response.statusCode, response.body).toBe(200);
-        const row = response
-          .json()
-          .capabilities.find((entry: { id: string }) => entry.id === capability);
-        const changed = await call('POST', settings + '/mode', owner, {
-          mode,
-          capability,
-          revision: row.settingsRevision,
-          definitionDigest: row.definitionDigest
-        });
+      const installations = await call('GET', '/api/v1/standard-plugins/installations', owner);
+      expect(installations.statusCode, installations.body).toBe(200);
+      const installed = installations
+        .json()
+        .find(
+          (entry: { revision: { packageKey: string } }) =>
+            entry.revision.packageKey === '@keeco/bundle-sessions'
+        );
+      expect(installed).toBeDefined();
+      const settings = `/api/v1/plugins/installations/${installed.installation.id}/permissions`;
+      const installationPath = `/api/v1/standard-plugins/installations/${installed.installation.id}`;
+      const setSessionsEnabled = async (enabled: boolean) => {
+        const before = await call('GET', installationPath, owner);
+        expect(before.statusCode, before.body).toBe(200);
+        const changed = await call(
+          'POST',
+          installationPath + (enabled ? '/enable' : '/disable'),
+          owner,
+          {
+            expectedControlVersion: before.json().installation.controlVersion
+          }
+        );
         expect(changed.statusCode, changed.body).toBe(200);
       };
-      const denied = (response: { statusCode: number; json(): unknown }) => {
-        expect(response.statusCode).toBe(403);
-        expect(response.json()).toMatchObject({ error: { code: 'session_application_denied' } });
+      const unavailable = (response: { statusCode: number; json(): unknown }) => {
+        expect(response.statusCode).toBe(503);
+        expect(response.json()).toMatchObject({
+          error: { code: 'session_application_unavailable' }
+        });
       };
-      await set('sessions.create', 'deny');
-      denied(
+      const revision = (await call('GET', path, owner)).json().session.revision;
+      const draft = await call('POST', '/api/v1/session-drafts', owner, {});
+      expect(draft.statusCode, draft.body).toBe(201);
+      await setSessionsEnabled(false);
+      unavailable(
         await call('POST', '/api/v1/sessions', owner, {
           commandKey: 'denied-create',
           title: 'Forbidden'
         })
       );
-      await set('sessions.send', 'deny');
-      const token = (await call('POST', '/api/v1/session-drafts', owner, {})).json()
-        .submissionToken;
-      denied(
+      unavailable(
         await call('POST', '/api/v1/session-inputs', owner, {
           sessionId,
-          submissionToken: token,
+          submissionToken: draft.json().submissionToken,
           kind: 'advance',
           text: 'Forbidden'
         })
       );
-      const revision = (await call('GET', path, owner)).json().session.revision;
+      await setSessionsEnabled(true);
       const blocker = await world.pool.connect();
       try {
         await blocker.query('BEGIN');
@@ -90,15 +98,15 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             { timeout: 5000 }
           )
           .toBeGreaterThan(0);
-        await set('sessions.manage', 'deny');
+        await setSessionsEnabled(false);
         await blocker.query('COMMIT');
-        denied(await patch);
+        unavailable(await patch);
       } finally {
         await blocker.query('ROLLBACK');
         blocker.release();
       }
+      await setSessionsEnabled(true);
       expect((await call('GET', path, owner)).json().session.title).toBe('Initial');
-      await set('sessions.manage', 'allow');
       const origin = await world.app.listen({ host: '127.0.0.1', port: 0 });
       const stream = (cookie: string) =>
         fetch(origin + path + '/events?stream=1&from=head', {
@@ -108,7 +116,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const sub = await stream(owner);
       expect(sub.status).toBe(200);
       const reader = sub.body!.getReader();
-      await set('sessions.read', 'deny');
+      await setSessionsEnabled(false);
       for (const url of [
         path,
         path + '/events',
@@ -116,16 +124,15 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         '/api/v1/sessions',
         '/api/v1/session-attention'
       ])
-        denied(await call('GET', url, owner));
-      expect(
-        (await call('PATCH', path, owner, { title: 'Read-denied', expectedRevision: revision }))
-          .statusCode
-      ).toBe(200);
+        unavailable(await call('GET', url, owner));
+      unavailable(
+        await call('PATCH', path, owner, { title: 'Read-denied', expectedRevision: revision })
+      );
       const control = new TextDecoder().decode((await reader.read()).value);
       expect(control).toContain('resync_required');
       expect(control).not.toContain('Read-denied');
       await reader.cancel();
-      await set('sessions.read', 'allow');
+      await setSessionsEnabled(true);
       const stranger = await call('POST', '/api/v1/auth/register', '', {
         email: 'stranger@example.test',
         password

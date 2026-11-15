@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-system-contacts
+      name: '@keeco/plugins/builtin/system-contacts'

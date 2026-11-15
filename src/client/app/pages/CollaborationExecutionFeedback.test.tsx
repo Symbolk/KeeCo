@@ -267,14 +267,14 @@ describe('CollaborationExecutionFeedback', () => {
       scope: 'run',
       kind: 'tool',
       status: 'failed',
-      subject: 'KeeCo Office',
+      subject: 'KeeCo-Office',
       operation: 'tool_f015345679abcdef_inspect',
       output: { error: 'target_missing', message: 'private provider diagnostics' }
     }));
     const { rerender } = render(<CollaborationExecutionFeedback run={value} />);
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.getByLabelText('执行遇到问题').textContent).toContain(
-      'KeeCo Office：阅读，目标不存在'
+      'KeeCo-Office：阅读，目标不存在'
     );
     expect(screen.queryByText('private provider diagnostics')).toBeNull();
     expect(screen.queryByRole('region', { name: '助手回复' })).toBeNull();

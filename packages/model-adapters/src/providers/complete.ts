@@ -81,6 +81,11 @@ export async function completeProviderTurn(input: {
   );
   const post = () =>
     postProvider({
+      ...(input.options.dispatch ? { dispatch: input.options.dispatch } : {}),
+      protocol: input.protocol,
+      ...(input.protocol === 'gemini.generate_content' && input.request.stream
+        ? { operation: 'stream' }
+        : {}),
       inference: true,
       url: wire.url,
       headers: wire.headers,
@@ -97,8 +102,9 @@ export async function completeProviderTurn(input: {
     // Never infer a limit from arbitrary errors, increase an allowance, replay
     // an interrupted stream, or skip per-transmission authorization/accounting.
     if (
+      input.options.dispatch ||
       !(error instanceof ProviderOutputLimitError) ||
-      !['openai.chat', 'ark.chat'].includes(input.protocol) ||
+      !['openai.chat', 'ark.chat', 'anthropic.messages'].includes(input.protocol) ||
       typeof wire.body.max_tokens !== 'number' ||
       error.maximum >= wire.body.max_tokens
     )
@@ -143,11 +149,20 @@ export async function completeProviderTurn(input: {
         if (
           delta.text ||
           delta.reasoning ||
+          delta.reasoningSummary ||
           delta.toolCall?.arguments ||
           delta.toolCall?.name ||
           delta.toolCall?.id
         )
           posted.touch();
+        if (
+          delta.toolCallComplete &&
+          (!posted.liveToolDeclarations ||
+            !input.request.streamToolDeclarations ||
+            input.request.callBudget ||
+            input.request.signal?.aborted)
+        )
+          return;
         input.request.onDelta?.(delta);
       },
       wire.body,

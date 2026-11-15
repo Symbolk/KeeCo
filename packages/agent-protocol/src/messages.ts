@@ -55,6 +55,8 @@ export interface ModelMessage {
 }
 
 export interface ModelResponse {
+  /** Provider-designated display text, separate from private reasoning and answer text. */
+  reasoningSummary?: string;
   /** Confirmed provider output limit; partial tool calls must not execute. */
   termination?: 'max-tokens';
   content: string | null;

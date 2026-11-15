@@ -31,7 +31,7 @@ import type {
   SessionForkOriginView,
   SessionItemView,
   SessionMembersView,
-  AppSessionSelection,
+  SessionPluginSelection,
   SessionStreamEnvelope,
   SessionSubmissionAccepted,
   SessionSubmissionStatus,
@@ -109,7 +109,7 @@ export interface SessionSubmitInputRequest {
    * Session 边界终审（steer_content_invalid）。普通发送不带此字段。
    */
   content?: { text?: string; annotations?: SessionSteerAnnotation[] };
-  applications?: AppSessionSelection[];
+  plugins?: SessionPluginSelection[];
   connectors?: import('@keeco/contracts').SessionConnectorSelection[];
   modelId?: string;
   agentId?: string;
@@ -484,7 +484,9 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
 
   /** One send: 202 scheduled / 200 attached; conflicts throw ApiError. */
   function submitSessionInput(body: SessionSubmitInputRequest): Promise<SessionSubmissionAccepted> {
-    return apiCommand<SessionSubmissionAccepted>(`${BASE}/session-inputs`, body);
+    return apiCommand<SessionSubmissionAccepted>(`${BASE}/session-inputs`, body, {
+      headers: { Prefer: 'respond-async' }
+    });
   }
 
   function listSessions(

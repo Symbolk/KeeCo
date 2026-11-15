@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
+import clsx from 'clsx';
+import { TextShimmer } from '@keeco/components/advanced/conversation/dsh/TextShimmer';
+import css from '@keeco/components/advanced/conversation/dsh/ToolRow.module.css';
 import { toolIcon } from '../tool-presentation/toolIcon';
 import '@keeco/components/advanced/conversation/dsh/host.css';
 
@@ -9,33 +12,45 @@ export default function HostToolRow({
   label,
   title,
   hint,
+  errorSummary,
   enterpriseProvided,
   category,
   status,
   running,
   open,
   onToggle,
-  children,
+  summary,
+  failed,
+  stopped,
   providerLink,
   fileLink
 }: {
   label: string;
   title?: string;
   hint?: string;
+  errorSummary?: string;
   enterpriseProvided?: boolean;
   category: string;
   status?: string;
   running: boolean;
   open: boolean;
   onToggle(): void;
-  children?: ReactNode;
+  summary?: string;
+  failed?: boolean;
+  stopped?: boolean;
   providerLink?: ReactNode;
   fileLink?: ReactNode;
 }) {
   const Icon = toolIcon(category);
+  const failureLine = failed ? errorSummary?.split(/\r?\n/, 1)[0] : undefined;
+  const summaryText = failureLine || summary || status;
   return (
     <DisclosureRow
-      className="sess-dsh"
+      className={`sess-dsh ${css.root}`}
+      rowClassName={css.row}
+      leadingClassName={css.leading}
+      titleClassName={css.title}
+      chevronClassName={css.chevron}
       icon={<Icon aria-hidden />}
       title={title ?? label}
       ariaLabel={label}
@@ -46,12 +61,24 @@ export default function HostToolRow({
       running={running}
       expandOnRowClick
       keepContentWhenOpen
-      contentLayoutClassName="sess-dsh-tool-content"
       collapsedContent={
-        <>
-          {children}
-          {status && <span>{status}</span>}
-        </>
+        summaryText && (
+          <>
+            <span className={css.sep} aria-hidden data-shimmer-decoration />
+            <span
+              className={clsx(
+                css.summary,
+                failed && css.errorSummary,
+                stopped && css.stoppedSummary
+              )}
+            >
+              <TextShimmer>{summaryText}</TextShimmer>
+            </span>
+            {status && summaryText !== status && !failed && !stopped && (
+              <TextShimmer className={css.summarySuffix}>{status}</TextShimmer>
+            )}
+          </>
+        )
       }
       headerAccessory={
         fileLink || providerLink || enterpriseProvided ? (

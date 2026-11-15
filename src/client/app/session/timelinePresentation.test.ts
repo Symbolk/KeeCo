@@ -5,6 +5,7 @@ import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 import { describe, expect, it } from 'vitest';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
 import {
+  assembleSessionConversation,
   presentationEntries,
   turnAgentProfile,
   durationLabel,
@@ -64,24 +65,27 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
   return turn;
 };
 
-it('keeps a host-delivered application document visible beside the model summary', () => {
-  const delivery = item('app-delivery', 'agent_message', {
-    runId: 'r1',
-    text: '# 图文简报',
-    lastEventType: 'application.delivery',
-    conversation: {
-      version: 1,
-      kind: 'document',
-      role: 'result',
-      status: 'succeeded',
-      title: '知识订阅',
-      runId: 'r1'
-    }
-  });
-  const turn = onlyTurn(presentationEntries(state([delivery, message('summary'), end()])));
-  expect(idOf(turn.answer!)).toBe('summary');
-  expect(ids(turn.surfaces)).toContain('app-delivery');
-});
+it.each(['application.delivery', 'plugin.delivery'])(
+  'keeps a %s document visible beside the model summary',
+  (lastEventType) => {
+    const delivery = item('app-delivery', 'agent_message', {
+      runId: 'r1',
+      text: '# 图文简报',
+      lastEventType,
+      conversation: {
+        version: 1,
+        kind: 'document',
+        role: 'result',
+        status: 'succeeded',
+        title: '知识订阅',
+        runId: 'r1'
+      }
+    });
+    const turn = onlyTurn(presentationEntries(state([delivery, message('summary'), end()])));
+    expect(idOf(turn.answer!)).toBe('summary');
+    expect(ids(turn.surfaces)).toContain('app-delivery');
+  }
+);
 
 it('shows only an unresolved blocking question as waiting activity for its own run', () => {
   const question = item('question:q', 'question', {
@@ -317,6 +321,24 @@ describe('turn grouping', () => {
       name: 'Codex',
       avatarUrl: externalAgentIcons.codex
     });
+  });
+  it('keeps the main agent as author when a delegated worker supplies the answer', () => {
+    const main = item('prepare', 'call', {
+      runId: 'main',
+      tool: 'research.fetch',
+      status: 'succeeded',
+      agentProfile: { agentId: 'researcher', name: '研究助手' }
+    });
+    const workerReply = item('worker-reply', 'agent_message', {
+      runId: 'worker',
+      parentRunId: 'main',
+      agentProfile: { agentId: 'writer', name: '写作助手' },
+      phase: 'final_answer',
+      text: '结果'
+    });
+    const turn = onlyTurn(presentationEntries(state([main, workerReply])));
+    expect(turn.runIds).toEqual(['main']);
+    expect(turnAgentProfile(turn, [workerReply, main])).toEqual({ name: '研究助手' });
   });
   it.each([false, true])(
     'keeps a deduplicated final reply visible after agent.finish (envelope=%s)',
@@ -1257,6 +1279,18 @@ describe('durable question continuation turns', () => {
     expect(onlyTurn(presentationEntries(value)).process?.duration).toBe('24 秒');
   });
 
+  it('shows progress in the same reply after the answer and before the next run has a step', () => {
+    const value = continuationState();
+    value.itemOrder = value.itemOrder.filter((key) => key !== 'current');
+    delete value.items.current;
+    const resumed = onlyTurn(presentationEntries(value));
+    expect(resumed.live).toEqual({ kind: 'continuing' });
+    expect(resumed.running).toBe(true);
+    expect(resumed.startedAt).toBe(Date.parse(value.inputs[1]!.createdAt));
+    value.inputs[1]!.status = 'processed';
+    expect(onlyTurn(presentationEntries(value)).running).toBe(false);
+  });
+
   it('uses accepted-event lineage before the detail refresh and legacy input lineage after reload', () => {
     const value = continuationState();
     value.inputs = [];
@@ -1290,6 +1324,35 @@ describe('durable question continuation turns', () => {
       expect(ordered.indexOf('question:q')).toBeLessThan(ordered.indexOf('current'));
     }
   );
+
+  it('keeps historical questions with the run that asked them, independent of the visibility floor', () => {
+    const value = continuationState();
+    const question = value.items['question:q'];
+    // The run answers input 4; existing members may see history starting at input 1.
+    value.inputs[0]!.inputSeq = 4;
+    value.inputs[1]!.inputSeq = 5;
+    for (const [id, field, seq] of [
+      ['first', 'answeringInputSeq', 4],
+      ['current', 'answeringInputSeq', 5],
+      ['input:answer', 'inputSeq', 5]
+    ] as const) {
+      const item = value.items[id]!;
+      item.payload = { ...(item.payload as object), [field]: seq };
+    }
+    question.payload = {
+      ...(question.payload as object),
+      sourceInputSeq: 1,
+      conversation: {
+        ...assembleSessionConversation(value).byId.get('question:q')!.process,
+        inputSeq: 1
+      }
+    };
+    for (const inputs of [value.inputs, []]) {
+      const turn = onlyTurn(presentationEntries({ ...value, inputs }));
+      expect(turn.runIds).toEqual(['original', 'continued']);
+      expect(ids(turn.process?.entries)).toEqual(['first', 'question:q', 'current']);
+    }
+  });
 
   it('replaces the checklist across an answered question before and after reload', () => {
     const value = continuationState();

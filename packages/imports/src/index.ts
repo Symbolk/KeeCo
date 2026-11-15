@@ -379,3 +379,5 @@ export { inspectAgentPluginPackage, inspectParsedAgentPlugin } from './standard/
 export type { StandardInspection, StandardPackageHandoff } from './standard/adapt.js';
 
 export { toStandardPackageSupply } from './standard/supply.js';
+export * from './dsh/market.js';
+export { toBundlePackageSupply } from './bundle.js';

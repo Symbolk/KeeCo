@@ -21,10 +21,10 @@ it('keeps PG multi-skill publication atomic per component and preserves successf
     });
     const queued = await w.service.submit(w.actor, input);
     await w.pool!.query(
-      "CREATE FUNCTION reject_second_external() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF (SELECT name FROM store_items WHERE id=NEW.item_id)='Second' THEN RAISE EXCEPTION 'isolated_admission_failure'; END IF; RETURN NEW; END $$"
+      "CREATE FUNCTION reject_second_external() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF (SELECT name FROM plugin_resource_items WHERE id=NEW.item_id)='Second' THEN RAISE EXCEPTION 'isolated_admission_failure'; END IF; RETURN NEW; END $$"
     );
     await w.pool!.query(
-      'CREATE TRIGGER reject_second_external BEFORE INSERT ON store_publication_admissions FOR EACH ROW EXECUTE FUNCTION reject_second_external()'
+      'CREATE TRIGGER reject_second_external BEFORE INSERT ON plugin_resource_publication_admissions FOR EACH ROW EXECUTE FUNCTION reject_second_external()'
     );
     await w.service.runOnce();
     const partial = await w.service.detail(w.owner, queued.id);
@@ -33,7 +33,9 @@ it('keeps PG multi-skill publication atomic per component and preserves successf
     const failed = (await w.catalog.getItem(w.owner, partial.components[1]!.itemId!))!;
     expect(failed.head.versionId).toBeNull();
     const first = (await w.catalog.getItem(w.owner, partial.components[0]!.itemId!))!;
-    await w.pool!.query('DROP TRIGGER reject_second_external ON store_publication_admissions');
+    await w.pool!.query(
+      'DROP TRIGGER reject_second_external ON plugin_resource_publication_admissions'
+    );
     await w.catalog.withdraw(w.owner, first.id, first.head.revision);
     await w.service.control(w.owner, queued.id, 'retry');
     await w.service.runOnce();
@@ -59,13 +61,13 @@ it('rejects PG stale claims, immutable receipt rewrites and drift of genuine per
       receipt = (await w.state.scan(job))!;
     await expect(
       w.pool!.query(
-        'UPDATE store_external_scan_receipts SET receipt_json=receipt_json WHERE attempt_id=$1',
+        'UPDATE plugin_resource_external_scan_receipts SET receipt_json=receipt_json WHERE attempt_id=$1',
         [receipt.attemptId]
       )
     ).rejects.toThrow('app_store_source_immutable');
     // Isolated corruption injection: production immutable receipt trigger is tested above.
     await w.pool!.query(
-      'DROP TRIGGER store_external_scan_receipts_immutable ON store_external_scan_receipts'
+      'DROP TRIGGER store_external_scan_receipts_immutable ON plugin_resource_external_scan_receipts'
     );
     const corruptions = [
       (r: typeof receipt) => {
@@ -97,13 +99,13 @@ it('rejects PG stale claims, immutable receipt rewrites and drift of genuine per
       const changed = structuredClone(receipt);
       corrupt(changed);
       await w.pool!.query(
-        'UPDATE store_external_scan_receipts SET receipt_json=$2 WHERE attempt_id=$1',
+        'UPDATE plugin_resource_external_scan_receipts SET receipt_json=$2 WHERE attempt_id=$1',
         [receipt.attemptId, JSON.stringify(changed)]
       );
       expect(await w.service.source.verify(binding)).toBeNull();
     }
     await w.pool!.query(
-      'UPDATE store_external_scan_receipts SET receipt_json=$2 WHERE attempt_id=$1',
+      'UPDATE plugin_resource_external_scan_receipts SET receipt_json=$2 WHERE attempt_id=$1',
       [receipt.attemptId, JSON.stringify(receipt)]
     );
     expect(await w.service.source.verify(binding)).not.toBeNull();

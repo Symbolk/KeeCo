@@ -149,6 +149,27 @@ it('shows the actual file tool and failure before expansion, with its callable n
 });
 
 describe('RunTree approval affordance', () => {
+  it('shows the Office export failure inline and keeps the version with the expanded recovery message', () => {
+    const published = '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。';
+    const explanation = '内容核验暂未完成，草稿已保存。请在同一文档上重试导出。';
+    render(
+      <RunTree
+        executionRelation
+        item={callItem({
+          tool: 'office.export',
+          status: 'failed',
+          receipt: { parameters: { arguments: { baseVersion: 20 } }, error: published }
+        })}
+      />
+    );
+    const row = screen.getByRole('button', { name: /^导出文档/ });
+    expect(row.textContent).toContain(explanation);
+    expect(screen.queryByText('基于版本')).toBeNull();
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(row.textContent).toContain('执行失败');
+    expect(screen.getAllByText(explanation)).toHaveLength(1);
+    expect(screen.getByText('基于版本').nextElementSibling?.textContent).toBe('20');
+  });
   it('opens a native Office result with the document identity from its actual receipt', () => {
     const openOfficePreview = vi.fn();
     const existing = OfficePreview.useOfficePreview;
@@ -764,7 +785,9 @@ describe('compact execution cards and file links', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /运行命令/ }));
-    expect(screen.getByRole('region', { name: '输入' }).textContent).toBe(command);
+    expect(screen.getByRole('region', { name: '输入' }).querySelector('pre')?.textContent).toBe(
+      command
+    );
     const output = screen.getByRole('region', { name: '执行输出' });
     expect(output.textContent).toContain(stdout);
     expect(output.textContent).toContain('permission denied');

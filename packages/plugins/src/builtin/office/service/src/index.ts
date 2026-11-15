@@ -1,6 +1,7 @@
 import './node-platform.js';
 export {
   OfficeService,
+  OFFICE_PUBLICATION_WINDOW_MS,
   withThemeVariants,
   HANDLER_ID,
   OPERATIONS,

@@ -90,29 +90,28 @@ try {
     'automatic local connection setup, invitation cancellation, persisted device name, 1440/390/320 layout'
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(origin + '/profile/model-access');
-  await page.getByRole('heading', { name: '自行连接', exact: true }).waitFor();
-  await page.getByRole('heading', { name: '账号授权', exact: true }).waitFor();
-  await page.getByRole('heading', { name: '企业提供', exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: '连接服务', exact: true }).count(), 1);
-  assert.equal(await page.locator('.personal-model-settings input').count(), 0);
+  await page.goto(origin + '/settings/models?tab=services');
+  await page.getByRole('heading', { name: '供应商目录', exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, 'models-empty.png') });
-  await page.getByRole('button', { name: '连接服务', exact: true }).click();
+  await page.getByRole('button', { name: '自定义供应商', exact: true }).click();
+  await page.getByRole('combobox', { name: '配置用途' }).click();
+  await page
+    .locator('.ant-select-item-option-content')
+    .filter({ hasText: /^会话默认模型$/ })
+    .click();
   provider = await openConnectedCodingModel(acceptancePath(), process.argv[3]);
   await page.getByLabel('API 地址', { exact: true }).fill(provider.baseUrl);
   await page.getByLabel('API Key', { exact: true }).fill(provider.apiKey);
   await page.getByRole('button', { name: '验证并开始使用', exact: true }).click();
-  await page
-    .getByRole('dialog', { name: '连接模型服务', exact: true })
-    .waitFor({ state: 'hidden', timeout: 90000 });
-  await page.getByText('会话默认模型', { exact: true }).waitFor();
+  await page.waitForURL('**/settings/models?tab=services', { timeout: 90000 });
+  await page.getByRole('heading', { name: '自行连接', exact: true }).waitFor();
   const before = await (await context.request.get(origin + '/api/self/v1/models/default')).json();
   assert.equal(before.available, true);
   assert.equal(before.modelAccessSource, 'self-connected');
   await page.reload();
   const after = await (await context.request.get(origin + '/api/self/v1/models/default')).json();
   assert.equal(after.defaultModelId, before.defaultModelId);
-  await page.getByRole('button', { name: '更换', exact: true }).click();
+  await page.getByRole('tab', { name: '默认模型', exact: true }).click();
   const saved = page.waitForResponse(
     (response) =>
       response.url().includes('/api/self/v1/models/default') &&
@@ -120,11 +119,10 @@ try {
       response.ok(),
     { timeout: 90000 }
   );
-  await page.getByRole('button', { name: '验证并设为默认', exact: true }).click();
+  await page.getByRole('button', { name: '重新验证', exact: true }).click();
   await saved;
-  await page
-    .getByRole('dialog', { name: '选择会话模型', exact: true })
-    .waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.getByRole('tab', { name: '模型服务', exact: true }).click();
   report.checks.push(
     'real model discovery and inference, saved default restored after reload, existing default revalidated'
   );

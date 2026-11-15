@@ -249,6 +249,19 @@ it('publishes the formal deck plan and rejects the failed slides-as-outline shap
   ).toBe(false);
 });
 
+it('accepts a single canvas plan with a slide-wide editable path', () => {
+  const plan = {
+    layout: 'canvas',
+    drawing: [{ kind: 'path', name: '视线', path: 'M 50 30 L 50 60', stroke: 'soft' }]
+  };
+  const args = { documentId: 'document', generationId: 'generation', pageIndex: 1, plan };
+  expect(tool('generatepage').schema.safeParse({ arguments: args }).success).toBe(true);
+  expect(
+    tool('generatepage').schema.safeParse({ arguments: { ...args, plan: { slides: [plan] } } })
+      .success
+  ).toBe(true);
+});
+
 it('generatepage requires stable task and page addressing while inheriting title from the outline', () => {
   expect(
     tool('generatepage').schema.safeParse({

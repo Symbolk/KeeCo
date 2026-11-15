@@ -169,7 +169,7 @@ export function ExplorerLayoutSwitch({
 }) {
   useInterfaceLanguage();
   return (
-    <div className="resource-layout-switch tm-option-switch" aria-label={interfaceCopy('显示方式')}>
+    <div className="resource-layout-switch tm-option-tags" aria-label={interfaceCopy('显示方式')}>
       <ControlButton
         htmlType="button"
         aria-label={interfaceCopy('平铺视图')}

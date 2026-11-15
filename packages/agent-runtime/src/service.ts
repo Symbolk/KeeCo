@@ -876,7 +876,6 @@ export class AgentRunService {
         ...(context.includeConnectionTools === undefined
           ? {}
           : { includeConnectionTools: context.includeConnectionTools }),
-        ...(context.applications ? { applications: context.applications } : {}),
         ...(context.plugins ? { plugins: context.plugins } : {}),
         ...(context.connectors?.length ? { connectors: context.connectors } : {}),
         ...(context.skills?.length ? { skills: context.skills } : {}),

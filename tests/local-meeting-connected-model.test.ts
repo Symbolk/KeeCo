@@ -1,4 +1,4 @@
-import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { meetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -98,7 +98,7 @@ it('routes meeting analysis through the selected enterprise connection and recov
       origin: 'http://127.0.0.1',
       cookie: `isolated_meeting=${login.token}`
     };
-    await grantLocalApplicationPermissions(host, headers, login.owner.ownerId, 'meeting', [
+    await setLocalPluginAvailability(host, headers, login.owner.ownerId, 'meeting', [
       'meeting.read',
       'meeting.organize'
     ]);

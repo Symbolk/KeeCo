@@ -5,7 +5,7 @@ import {
   type AuthoringComputerDriver
 } from './local-authoring-computer.js';
 import { join } from 'node:path';
-import { toolUserArguments } from '@keeco/agent-runtime';
+import { toolUserArguments, type ExecutionPrincipal } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -113,7 +113,21 @@ export async function openLocalAuthoring(options: {
     optimizers.register(skillOptimizerContribution()),
     optimizers.register(agentOptimizerContribution())
   ];
-  app.addHook('onClose', () => {
+  let closed = false;
+  const recoveries = new Set<Promise<unknown>>();
+  const recovering = async <T>(task: () => Promise<T>): Promise<T> => {
+    if (closed) throw new CreatorError('creator_code_binding_required');
+    const pending = task();
+    recoveries.add(pending);
+    try {
+      return await pending;
+    } finally {
+      recoveries.delete(pending);
+    }
+  };
+  app.addHook('onClose', async () => {
+    closed = true;
+    await Promise.allSettled([...archives.values(), ...recoveries]);
     for (const release of releases.reverse()) release();
   });
   const archives = new Map<
@@ -121,6 +135,7 @@ export async function openLocalAuthoring(options: {
     Promise<{ creator: CreatorCodeArchive; optimization: OptimizationCodeArchive }>
   >();
   const archiveFor = (actor: { tenantId: string; userId: string }) => {
+    if (closed) throw new CreatorError('creator_code_binding_required');
     const key = JSON.stringify([actor.tenantId, actor.userId]);
     let pending = archives.get(key);
     if (!pending) {
@@ -163,13 +178,13 @@ export async function openLocalAuthoring(options: {
     return true;
   };
   // The API host retains the builtin creator/optimizer code under its startup
-  // lock; this host has no such phase, and without a warmup the whole
-  // retention (closure build over the deployment tree, staged install and
-  // module import of every pinned package) runs lazily INSIDE the first
-  // send's delivery — tens of seconds on a personal host. Warm it in the
-  // background once the owner actor exists: the same archiveFor cache the
-  // request path joins, so a send that arrives early waits only for the
-  // remaining warmup, and every later send finds it complete.
+  // lock. The personal host can only start retention once the owner exists.
+  // Preparing a cold archive builds its deployment closure, stages the install
+  // and imports the pinned code, so warm it outside the message delivery path.
+  //
+  // A creator command or a session with an existing job can join the same
+  // verified archive load if the warmup is still running. Ordinary messages
+  // with no authoring state can proceed while the archives are warming.
   const warmup = setInterval(() => {
     void options
       .actor()
@@ -178,7 +193,7 @@ export async function openLocalAuthoring(options: {
         if (pending) clearInterval(warmup);
       })
       .catch(() => {
-        /* retry on the next tick; a failed retain stays a per-send failure too */
+        /* retry on the next tick; authoring requests also retry a failed retain */
       });
   }, 2000);
   warmup.unref();
@@ -280,10 +295,12 @@ export async function openLocalAuthoring(options: {
     skills: options.skills.service,
     code: {
       async load(pin: CreatorPin) {
-        const actor = await options.actor();
-        if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
-          throw new CreatorError('creator_code_binding_required');
-        return (await archiveFor(actor)).creator.load(pin);
+        return recovering(async () => {
+          const actor = await options.actor();
+          if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
+            throw new CreatorError('creator_code_binding_required');
+          return (await archiveFor(actor)).creator.load(pin);
+        });
       }
     },
     storage: {
@@ -321,12 +338,14 @@ export async function openLocalAuthoring(options: {
         ).rows.length > 0
     }
   });
-  optimizers.setRecovery(async (pin) => {
-    const actor = await options.actor();
-    if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
-      throw new OptimizationError('optimization_code_binding_required');
-    return (await (await archiveFor(actor)).optimization.load(pin)).contribution;
-  });
+  optimizers.setRecovery((pin) =>
+    recovering(async () => {
+      const actor = await options.actor();
+      if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
+        throw new OptimizationError('optimization_code_binding_required');
+      return (await (await archiveFor(actor)).optimization.load(pin)).contribution;
+    })
+  );
   const ako = await SqliteAkoStore.open(db);
   const optimization = createPersonalOptimizationServices({
     execution,
@@ -441,9 +460,24 @@ export async function openLocalAuthoring(options: {
       return { tenantId: run.tenantId, actor: principal.subject.id };
     }
   });
+  const development = combineDevelopmentServices(host, optimization);
   return {
     ...host,
-    ...combineDevelopmentServices(host, optimization),
+    ...development,
+    async contextNotices(principal: ExecutionPrincipal, sessionId: string) {
+      if (principal.subject.kind !== 'user') return [];
+      // An ordinary chat has no authoring context. Check existence before opening
+      // the verified code archives. The owning services still authorize every notice.
+      const scope = [principal.tenantId, principal.subject.id, sessionId];
+      const tasks = await db.query(
+        `SELECT 1 FROM session_creations WHERE tenant_id=? AND owner_user_id=? AND session_id=?
+         UNION ALL
+         SELECT 1 FROM session_optimizations WHERE tenant_id=? AND owner_user_id=? AND session_id=?
+         LIMIT 1`,
+        [...scope, ...scope]
+      );
+      return tasks.rows.length ? development.contextNotices(principal, sessionId) : [];
+    },
     registry,
     optimization,
     tools: [

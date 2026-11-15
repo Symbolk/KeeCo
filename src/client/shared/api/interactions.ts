@@ -730,6 +730,7 @@ export const interactionOpsApi = {
  * 答 200（configured:false），页面据此引导而不是死路。
  */
 export interface ComputerUseStatus {
+  setting?: { enabled: boolean; revision: number };
   probedAt?: string | null;
   configured: boolean;
   permissionHost?: { name: string; settingsUrl: string } | null;
@@ -763,6 +764,11 @@ export interface ComputerUseStatus {
 }
 
 export const computerUseApi = {
+  setEnabled: (enabled: boolean, revision: number) =>
+    apiCommand<{ enabled: boolean; revision: number }>(
+      '/api/v1/interactions/computer-use/enabled',
+      { enabled, revision }
+    ),
   status: (signal?: AbortSignal) =>
     apiQuery<ComputerUseStatus>('/api/v1/interactions/computer-use/status', { signal })
 };

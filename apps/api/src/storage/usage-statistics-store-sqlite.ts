@@ -1,3 +1,5 @@
+import { readModelUsageHistory, type UsageHistorySubject } from './model-usage-history.js';
+import type { ModelUsageHistoryQuery } from '@keeco/contracts/model-usage';
 import { SqliteBudgetStorage, type SqliteBudgetTransaction } from './budget-store-sqlite.js';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import {
@@ -86,6 +88,17 @@ class SqliteUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
     private readonly budget: SqliteBudgetStorage,
     private readonly tx: SqliteBudgetTransaction
   ) {}
+  async history(tenantId: string, subject: UsageHistorySubject, filters: ModelUsageHistoryQuery) {
+    await SqliteUsageStore.open(this.db);
+    return readModelUsageHistory(
+      'sqlite',
+      async (sql, params) =>
+        (await this.db.query(sql, params)).rows as Record<string, string | number | null>[],
+      tenantId,
+      subject,
+      filters
+    );
+  }
   async cycleDay(tenantId: string): Promise<number | null> {
     return this.tx.get('tenant', tenantId)?.billing_cycle_day ?? null;
   }

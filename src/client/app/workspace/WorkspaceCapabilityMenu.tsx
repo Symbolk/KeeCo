@@ -29,7 +29,9 @@ export function WorkspaceCapabilityMenu({
       <Badge
         count={updateCount}
         size="small"
-        title={updateCount ? interfaceCopy('{{v0}} 个应用可更新', { v0: updateCount }) : undefined}
+        title={
+          updateCount ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount }) : undefined
+        }
       >
         <spectrumIcons.application size={24} aria-hidden />
       </Badge>

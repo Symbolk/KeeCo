@@ -17,7 +17,7 @@ export function OfficeRibbon({
   useInterfaceLanguage();
   const id = useId();
   return (
-    <div className="office-ribbon-tabs" role="tablist" aria-label={label}>
+    <div className="office-ribbon-tabs tm-option-switch" role="tablist" aria-label={label}>
       {tabs.map((tab, index) => (
         <ControlButton
           key={tab}

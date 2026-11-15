@@ -1,4 +1,4 @@
-import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -58,7 +58,7 @@ it('uses the authenticated local owner in the actual SQLite host and restores it
     const me = await host.app.inject({ url: '/api/v1/me', headers });
     expect(me.json().ownerId).toBe(ownerId);
     expect(me.json().unavailableFeatures).not.toContain('personalCompanion');
-    await grantLocalApplicationPermissions(host, headers, ownerId, 'sessions', [
+    await setLocalPluginAvailability(host, headers, ownerId, 'sessions', [
       'sessions.read',
       'sessions.create',
       'sessions.send'

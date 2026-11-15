@@ -2,6 +2,23 @@
 
 Read [AGENTS.md](AGENTS.md) before changing architecture or product behavior. Use Node.js 24, npm 11 and the npm lockfile. Keep changes focused, preserve unrelated workspace edits, and explain the user-visible result and verification in the pull request.
 
+## Branches and pull requests
+
+In the upstream repository, `dev` is the integration branch, `release` is reserved for release preparation, and `master` holds published code. All changes to these branches, including version bumps and urgent fixes, must go through a pull request (PR). Direct pushes, force pushes and branch deletion are prohibited for all three.
+
+When submitting a PR, name its source branch `<type>/<short-description>`. Choose the type that describes the main change. Write the description in lowercase letters and digits, with hyphens between words.
+
+| Change                                     | Prefix      | Example                     |
+| ------------------------------------------ | ----------- | --------------------------- |
+| New feature or enhancement                 | `feature/`  | `feature/session-search`    |
+| Bug fix, including urgent production fixes | `hotfix/`   | `hotfix/sidebar-focus-loss` |
+| Documentation only                         | `docs/`     | `docs/contributor-branches` |
+| Refactoring without a behavior change      | `refactor/` | `refactor/model-routing`    |
+| Tests only                                 | `test/`     | `test/session-recovery`     |
+| Tooling, dependencies or other maintenance | `chore/`    | `chore/update-test-runner`  |
+
+Target `dev` for normal PRs. If you need a new source branch for the PR, create it from the latest `dev` in the repository that will receive it. Push the source branch to your fork if you have read-only access upstream. For a fix targeting `release` or `master`, branch from that target, open the fix PR against it, and bring the fix back to `dev` through a PR if it is still needed there.
+
 ## Reporting and review
 
 Open an issue in the repository that distributes your copy. Include the version, platform, steps, expected result and actual result. Send suspected vulnerabilities through [SECURITY.md](SECURITY.md).

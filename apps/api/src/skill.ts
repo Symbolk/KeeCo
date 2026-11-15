@@ -4,7 +4,11 @@ import type { Principal } from '@keeco/contracts';
 import { assetLocalization, assetLocalizationSchema } from '@keeco/contracts';
 import { refreshOfficeSkillCatalog } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { StandardPluginError, type StandardPluginService } from '@keeco/plugin-platform';
+import {
+  standardInstallationInScope,
+  StandardPluginError,
+  type StandardPluginService
+} from '@keeco/plugin-platform';
 import {
   SkillError,
   validateNativeSkill,
@@ -39,6 +43,7 @@ export interface SkillRouteOptions {
   artifacts?: ArtifactService | null;
   publications?: SkillPublicationService | null;
   standard?: StandardPluginService | null;
+  workspaceId?: string;
   standardSkillPublication?: (tenantId: string, acquisitionKey: string) => Promise<string | null>;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
@@ -284,27 +289,27 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     if (!options.standard || !(await authorize(actor, 'plugin.read')))
       return reply.send({ data: [] });
     try {
-      const revisions = await options.standard.listRevisions({
+      const standardActor = {
         tenantId: actor.tenantId,
         subjectId: actor.userId,
-        subjectKind: 'user'
-      });
+        subjectKind: 'user' as const
+      };
+      const revisions = await options.standard.listRevisions(standardActor);
       const heads = new Map<string, (typeof revisions)[number]>();
       for (const revision of revisions) {
         const current = heads.get(revision.packageKey);
         if (!current || revision.sequence > current.sequence)
           heads.set(revision.packageKey, revision);
       }
-      const installations = await options.standard.listInstallations({
-        tenantId: actor.tenantId,
-        subjectId: actor.userId,
-        subjectKind: 'user'
-      });
+      const installations = (await options.standard.listInstallations(standardActor)).filter(
+        ({ installation }) =>
+          standardInstallationInScope(installation, standardActor, options.workspaceId)
+      );
       const activePackageIds = new Set<string>();
       for (const { installation, control, revision } of installations) {
         if (
           installation.desiredState === 'enabled' &&
-          installation.observedState === 'active' &&
+          ['active', 'partially_active'].includes(installation.observedState) &&
           control.phase === 'idle' &&
           control.acquisitions.some(
             (item) =>
@@ -359,7 +364,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
                 const current = bindings.find(
                   ({ installation, control, item }) =>
                     installation.desiredState === 'enabled' &&
-                    installation.observedState === 'active' &&
+                    ['active', 'partially_active'].includes(installation.observedState) &&
                     control.phase === 'idle' &&
                     !item.released
                 );

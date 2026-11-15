@@ -124,6 +124,50 @@ beforeEach(() => {
   resetMobileNativeTransportForTest();
 });
 
+it('routes plugin lifecycle controls to the trusted owner and rejects forged owner fields before dispatch', async () => {
+  const id = ownerView.ownerId;
+  const { calls } = installCarrier((call, key) =>
+    call.operation === 'host.describe'
+      ? describeResult(key)
+      : resultEnvelope(key, { id, controlVersion: 4 })
+  );
+  expect(
+    (
+      await handleMobileNativeApiRequest(
+        'POST',
+        `/api/v1/standard-plugins/installations/${id}/disable`,
+        undefined,
+        { expectedControlVersion: 3 }
+      )
+    )?.status
+  ).toBe(200);
+  expect(calls.at(-1)).toEqual({
+    operation: 'plugin.installations.control',
+    payload: { id, action: 'disable', expectedControlVersion: 3 }
+  });
+  const count = calls.length;
+  expect(
+    (
+      await handleMobileNativeApiRequest(
+        'POST',
+        `/api/v1/standard-plugins/installations/${id}/enable`,
+        undefined,
+        { expectedControlVersion: 4, ownerId: 'forged' }
+      )
+    )?.status
+  ).not.toBe(200);
+  expect(calls).toHaveLength(count);
+  const capabilities = await handleMobileNativeApiRequest(
+    'GET',
+    '/api/v1/standard-plugins/capabilities'
+  );
+  expect(await capabilities?.json()).toEqual({ import: false, catalog: true });
+  expect(
+    (await handleMobileNativeApiRequest('POST', '/api/v1/standard-plugins/imports', undefined, {}))
+      ?.status
+  ).toBe(501);
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();

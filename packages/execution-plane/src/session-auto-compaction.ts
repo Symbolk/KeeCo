@@ -5,7 +5,7 @@ import {
   type SessionMaintenanceSourceValidator
 } from './session-maintenance-evidence.js';
 import { newEntityId } from '@keeco/ids';
-import { estimateSerializedTextTokens } from '@keeco/agent-protocol';
+import { logicalModelDigest, estimateSerializedTextTokens } from '@keeco/agent-protocol';
 import type { ExecutionBinding, ExecutionPrincipal } from '@keeco/agent-runtime';
 import type { ContextSection, ContextSnapshot } from '@keeco/plugins/builtin/sessions';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
@@ -22,7 +22,12 @@ export interface SessionAutoCompactionInput {
   snapshot: ContextSnapshot;
   principal: ExecutionPrincipal;
   model: Pick<NonNullable<ExecutionBinding['model']>, 'identifier'> &
-    Partial<Pick<NonNullable<ExecutionBinding['model']>, 'modelCatalogId' | 'semanticDigest'>>;
+    Partial<
+      Pick<
+        NonNullable<ExecutionBinding['model']>,
+        'modelCatalogId' | 'semanticDigest' | 'routing' | 'routeProtocol'
+      >
+    >;
   /** User-requested maintenance bypasses pressure thresholds and covers complete idle history. */
   trigger?: 'manual';
   prompt: string;
@@ -240,7 +245,15 @@ export function createSessionAutoCompaction(
           return null;
         }
         let summary = '';
-        let fingerprint = input.model.semanticDigest;
+        const ingressProtocol = input.model.routing?.protocol ?? input.model.routeProtocol;
+        let fingerprint =
+          input.model.modelCatalogId && ingressProtocol
+            ? logicalModelDigest({
+                identifier: input.model.identifier,
+                modelCatalogId: input.model.modelCatalogId,
+                protocol: ingressProtocol
+              })
+            : input.model.semanticDigest;
         for (const [index, part] of parts.entries()) {
           signal.throwIfAborted();
           await abortable(signal, validateSources);
@@ -251,6 +264,7 @@ export function createSessionAutoCompaction(
               tenantId: input.principal.tenantId,
               userId: input.principal.subject.id,
               modelIdentifier: input.model.identifier,
+              ...(ingressProtocol ? { ingressProtocol } : {}),
               ...(input.model.modelCatalogId ? { modelCatalogId: input.model.modelCatalogId } : {}),
               ...(fingerprint ? { expectedModelFingerprint: fingerprint } : {}),
               generate: {

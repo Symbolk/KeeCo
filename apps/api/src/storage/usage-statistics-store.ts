@@ -1,3 +1,5 @@
+import type { ModelUsageHistoryPage, ModelUsageHistoryQuery } from '@keeco/contracts/model-usage';
+import type { UsageHistorySubject } from './model-usage-history.js';
 import type { CurrencyRow, TotalsRow } from '../usage-statistics-projection.js';
 export type UsageDimension =
   | 'tenant'
@@ -44,6 +46,11 @@ export interface UsageStatisticsData {
   delivery: { pending: number; failed: number; oldest: Date | null };
 }
 export interface UsageStatisticsSnapshot {
+  history(
+    tenantId: string,
+    subject: UsageHistorySubject,
+    filters: ModelUsageHistoryQuery
+  ): Promise<ModelUsageHistoryPage>;
   cycleDay(tenantId: string): Promise<number | null>;
   selfFilter(
     tenantId: string,

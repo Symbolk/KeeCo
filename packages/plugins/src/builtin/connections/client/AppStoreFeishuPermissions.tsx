@@ -1,9 +1,9 @@
+import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Button, ContentState, Pagination } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import type { AppStoreInstallation } from '@keeco/contracts';
-import { appStoreApi } from '@keeco/shared/api/appStore';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { AppStoreFeishuCalendarAuthorization } from './AppStoreFeishuCalendarAuthorization';
 
@@ -19,6 +19,7 @@ export function AppStoreFeishuPermissions({
   queryScope: string[];
   onConfigure(): void;
 }) {
+  const api = usePluginResourceClient();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const facts = useQuery({
@@ -29,7 +30,7 @@ export function AppStoreFeishuPermissions({
       installation.controlRevision,
       installation.effectiveRevisionId
     ],
-    queryFn: ({ signal }) => appStoreApi.feishuPlatform(installation.id, signal),
+    queryFn: ({ signal }) => api.feishuPlatform(installation.id, signal),
     enabled: false,
     retry: false
   });

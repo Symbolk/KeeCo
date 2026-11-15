@@ -109,6 +109,33 @@ describe('one reply per actual model dispatch', () => {
       JSON.stringify(await h.store.listEvents(scope, sessionId, { afterSeq: -1 }))
     ).not.toContain('已修改并通过验证。');
   });
+  it('projects a displayable summary from a tool-only model step without copying it into events', async () => {
+    const h = await fixture();
+    const call: CallCorrelationRecord = {
+      ...reply('step', '', '2026-10-01T00:00:01Z'),
+      receipt: {
+        outcome: 'succeeded',
+        blocks: [
+          { type: 'reasoning', text: 'private' },
+          { type: 'reasoning', publicSummary: true, text: '先核对可用资料。' },
+          { type: 'tool-call', id: 't', name: 'read', arguments: '{}' }
+        ]
+      }
+    };
+    expect(readSessionModelMessage(call)).toMatchObject({
+      text: '',
+      reasoningSummary: '先核对可用资料。'
+    });
+    await projectSessionModelMessage(h.store, scope, sessionId, run, call);
+    await h.projection.advance(scope, sessionId);
+    expect((await h.store.listItems(scope, sessionId))[0]?.payload).toMatchObject({
+      outputLength: 0,
+      reasoningSummaryLength: 8
+    });
+    expect(
+      JSON.stringify(await h.store.listEvents(scope, sessionId, { afterSeq: -1 }))
+    ).not.toMatch(/先核对|private/);
+  });
   it('keeps reasoning-only receipts out of public session messages', async () => {
     const h = await fixture();
     const call: CallCorrelationRecord = {

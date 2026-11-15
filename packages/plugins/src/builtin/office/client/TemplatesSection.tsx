@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { officeThemeLayoutNames as layoutNames } from './officeThemeLayoutNames';
+import { useMemo, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Input, Modal, FilePicker, Radio } from '@keeco/components/basic';
 import { CatalogItem, CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
+import { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
+import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
+import type { SurfaceProps } from '@keeco/shared/pluginUI';
+import { invokeOffice as callOffice } from '@keeco/plugins/builtin/office/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { useOfficePreview } from './OfficePreview';
 import './TemplatesSection.css';
@@ -29,7 +34,7 @@ interface TemplateRow {
   name: string;
   format: 'pptx' | 'docx' | 'xlsx';
   kind: 'theme' | 'template';
-  origin: 'personal' | 'enterprise' | 'builtin';
+  origin: 'personal' | 'enterprise' | 'builtin' | 'project';
   manifestStatus: 'pending' | 'confirmed';
   revisionNumber?: number;
   pages: TemplatePage[];
@@ -69,6 +74,12 @@ function displayName(row: TemplateRow): string {
 
 const formats = new Set(['pptx', 'docx', 'xlsx']);
 
+function originLabel(origin: TemplateRow['origin']): string {
+  return interfaceCopy(
+    { project: '本项目', builtin: '内置', enterprise: '企业', personal: '个人' }[origin]
+  );
+}
+
 function formatLabel(format: TemplateRow['format']): string {
   if (format === 'pptx') return interfaceCopy('PPT');
   if (format === 'docx') return interfaceCopy('Word');
@@ -80,19 +91,6 @@ function manifestOf(row: { manifest?: unknown }): Record<string, unknown> | null
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
   return manifest as Record<string, unknown>;
 }
-
-const layoutNames: Record<string, string> = {
-  cover: '封面',
-  agenda: '目录',
-  section: '章节',
-  bullets: '正文',
-  columns: '两栏',
-  comparison: '对比',
-  picture: '图片',
-  data: '数据',
-  quote: '引用',
-  end: '结束'
-};
 
 function readPages(row: { manifest?: unknown }): TemplatePage[] {
   const pages = manifestOf(row)?.['pages'];
@@ -489,7 +487,10 @@ function readRows(view: OfficeDocument): TemplateRow[] {
         name: row.name,
         format: row.format as TemplateRow['format'],
         kind: row.kind,
-        origin: row.origin === 'enterprise' || row.origin === 'builtin' ? row.origin : 'personal',
+        origin:
+          row.origin === 'enterprise' || row.origin === 'builtin' || row.origin === 'project'
+            ? row.origin
+            : 'personal',
         manifestStatus: row.manifestStatus === 'pending' ? 'pending' : 'confirmed',
         ...(typeof row.revisionNumber === 'number' ? { revisionNumber: row.revisionNumber } : {}),
         pages: readPages(row),
@@ -510,7 +511,68 @@ function readRows(view: OfficeDocument): TemplateRow[] {
   });
 }
 
-export function TemplatesSection() {
+/** One visible content template per format, from the same authorized catalog as the library. */
+export function OfficeTemplateLibraryPreview() {
+  const location = useLocation();
+  const [rows, setRows] = useState<TemplateRow[]>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError('');
+    void callOffice('listtemplates', { kind: 'template' }, undefined, controller.signal)
+      .then((view) => {
+        if (!controller.signal.aborted) setRows(readRows(view));
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setError(failureText(reason));
+      });
+    return () => controller.abort();
+  }, [attempt]);
+  if (error)
+    return (
+      <p role="alert">
+        {error}{' '}
+        <Button type="text" onClick={() => setAttempt(attempt + 1)}>
+          {interfaceCopy('重试')}
+        </Button>
+      </p>
+    );
+  if (!rows) return <p role="status">{interfaceCopy('正在读取')}</p>;
+  const examples = (['docx', 'xlsx', 'pptx'] as const).flatMap(
+    (format) => rows.find((r) => r.format === format) ?? []
+  );
+  if (!examples.length) return <p>{interfaceCopy('没有模板')}</p>;
+  return (
+    <ul className="plugin-features">
+      {examples.map((row) => (
+        <li key={row.templateId}>
+          <Link
+            to={'/market/templates?' + new URLSearchParams({ id: row.templateId })}
+            state={{ officePluginReturn: location.pathname + location.search }}
+          >
+            {displayName(row)}
+          </Link>
+          <span>{formatLabel(row.format)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}) {
+  const projectId = project?.id;
+  const invokeOffice = useMemo<typeof callOffice>(
+    () =>
+      projectId
+        ? (operation, input, key, signal) => callOffice(operation, input, key, signal, projectId)
+        : callOffice,
+    [projectId]
+  );
+  const location = useLocation();
+  const readOnly = useFileReadOnlyPresentation() || project?.active === false;
+  const createReceipt = useRef<{ selection: string; key: string } | undefined>(undefined);
+
   useInterfaceLanguage();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -525,7 +587,7 @@ export function TemplatesSection() {
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [variantChoice, setVariantChoice] = useState<Record<string, string>>({});
   const [defaultThemeId, setDefaultThemeId] = useState<string | null>(null);
-  const brandsOpen = params.get('panel') === 'brands';
+  const brandsOpen = !project && params.get('panel') === 'brands';
   const [brandLoadAttempt, setBrandLoadAttempt] = useState(0);
   const [brandFormOpen, setBrandFormOpen] = useState(false);
   const [brandError, setBrandError] = useState('');
@@ -550,12 +612,15 @@ export function TemplatesSection() {
   function selectTemplate(id: string | null) {
     setNotice('');
     setRevokeOpen(false);
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (id) next.set('id', id);
-      else next.delete('id');
-      return next;
-    });
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (id) next.set('id', id);
+        else next.delete('id');
+        return next;
+      },
+      { state: location.state }
+    );
   }
 
   useEffect(() => {
@@ -607,27 +672,33 @@ export function TemplatesSection() {
 
   const uploadControl = (
     <div className="office-template-actions">
-      <FilePicker
-        ref={fileRef}
+      {!readOnly && (
+        <>
+          <FilePicker
+            ref={fileRef}
 
-        hidden
-        accept=".pptx,.docx,.xlsx"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) void uploadTemplate(file);
-        }}
-      />
-      <Button
-        variant="outlined"
-        disabled={busy}
-        loading={busy}
-        onClick={() => fileRef.current?.click()}
-      >
-        {interfaceCopy('上传模板')}
-      </Button>
-      <Button type="text" disabled={busy} onClick={() => void openBrands()}>
-        {interfaceCopy('品牌')}
-      </Button>
+            hidden
+            accept=".pptx,.docx,.xlsx"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void uploadTemplate(file);
+            }}
+          />
+          <Button
+            variant="outlined"
+            disabled={busy}
+            loading={busy}
+            onClick={() => fileRef.current?.click()}
+          >
+            {interfaceCopy('上传模板')}
+          </Button>
+        </>
+      )}
+      {!project && (
+        <Button type="text" disabled={busy} onClick={() => void openBrands()}>
+          {interfaceCopy('品牌')}
+        </Button>
+      )}
       {notice ? <p role="status">{notice}</p> : null}
     </div>
   );
@@ -644,7 +715,7 @@ export function TemplatesSection() {
         if (!control.signal.aborted) setError(failureText(reason));
       });
     return () => control.abort();
-  }, [loadAttempt]);
+  }, [loadAttempt, invokeOffice]);
 
   const selected = rows?.find((row) => row.templateId === selectedId) ?? null;
   const draftKey = selected?.revisionId ?? selected?.templateId ?? '';
@@ -655,7 +726,7 @@ export function TemplatesSection() {
       [draftKey]: { ...current[draftKey], [order]: value }
     }));
   }
-  const selectedTheme = shippedThemeId(selected?.key);
+  const selectedTheme = project ? undefined : shippedThemeId(selected?.key);
   const savedTheme = shippedThemeId(rows?.find((row) => row.templateId === defaultThemeId)?.key);
   const sameDefault = Boolean(
     selected &&
@@ -677,7 +748,7 @@ export function TemplatesSection() {
         if (!control.signal.aborted) setNotice(failureText(reason));
       });
     return () => control.abort();
-  }, [selectedTheme]);
+  }, [selectedTheme, invokeOffice]);
 
   async function saveDefault(row: TemplateRow, clear: boolean) {
     setBusy(true);
@@ -702,11 +773,14 @@ export function TemplatesSection() {
   }
 
   function openBrands() {
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set('panel', 'brands');
-      return next;
-    });
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set('panel', 'brands');
+        return next;
+      },
+      { state: location.state }
+    );
     setBrandLoadAttempt((value) => value + 1);
   }
 
@@ -729,7 +803,7 @@ export function TemplatesSection() {
         if (!control.signal.aborted) setBrandError(failureText(reason));
       });
     return () => control.abort();
-  }, [brandsOpen, brandLoadAttempt]);
+  }, [brandsOpen, brandLoadAttempt, invokeOffice]);
 
   async function saveBrandKit(event: { preventDefault(): void }) {
     event.preventDefault();
@@ -869,7 +943,7 @@ export function TemplatesSection() {
           setPreview({ templateId, variant: variant ?? 'default', pages: [], failed: true });
       });
     return () => control.abort();
-  }, [selected, selectedVariant, previewAttempt]);
+  }, [selected, selectedVariant, previewAttempt, invokeOffice]);
   const pendingPages = selected?.manifestStatus === 'pending' ? selected.pages : [];
   const purposesReady =
     pendingPages.length === 0 ||
@@ -941,6 +1015,9 @@ export function TemplatesSection() {
     setBusy(true);
     setNotice('');
     try {
+      const selection = JSON.stringify([projectId, row.templateId, row.revisionId, variant]);
+      if (createReceipt.current?.selection !== selection)
+        createReceipt.current = { selection, key: createClientCorrelationToken() };
       const created = await invokeOffice(
         'create',
         {
@@ -952,11 +1029,18 @@ export function TemplatesSection() {
             ...(row.revisionId ? { revisionId: row.revisionId } : {})
           }
         },
-        createClientCorrelationToken()
+        createReceipt.current.key
       );
       if (!created.documentId) throw new Error(interfaceCopy('没有返回文档'));
       const file = { documentId: created.documentId, name: displayName(row) };
+      window.dispatchEvent(new Event(FILE_CATALOG_CHANGED));
+      if (project || location.pathname === '/files') {
+        navigate(personalFileHref({ id: file.documentId, kind: 'document' }));
+        createReceipt.current = undefined;
+        return;
+      }
       const opened = await openOfficePreview(file);
+      createReceipt.current = undefined;
       if (opened === false) {
         navigate(`/session?documentId=${encodeURIComponent(file.documentId)}`);
         return;
@@ -1133,7 +1217,7 @@ export function TemplatesSection() {
           <Button type="text" disabled={busy} onClick={() => selectTemplate(null)}>
             {interfaceCopy('返回')}
           </Button>
-          {selected.manifestStatus === 'confirmed' ? (
+          {!readOnly && selected.manifestStatus === 'confirmed' ? (
             <Button
               type="primary"
               loading={busy}
@@ -1152,7 +1236,8 @@ export function TemplatesSection() {
               {sameDefault ? interfaceCopy('取消默认') : interfaceCopy('设为默认')}
             </Button>
           ) : null}
-          {selected.origin === 'personal' &&
+          {!readOnly &&
+          (selected.origin === 'personal' || selected.origin === 'project') &&
           selected.revisionId &&
           selected.key &&
           !selected.key.startsWith('builtin.office.') ? (
@@ -1182,13 +1267,7 @@ export function TemplatesSection() {
           {' · '}
           {selected.kind === 'theme' ? interfaceCopy('主题') : interfaceCopy('模板')}
           {' · '}
-          {interfaceCopy(
-            selected.origin === 'builtin'
-              ? '内置'
-              : selected.origin === 'enterprise'
-                ? '企业'
-                : '个人'
-          )}
+          {originLabel(selected.origin)}
         </p>
         {sameDefault ? <p role="status">{interfaceCopy('当前默认')}</p> : null}
         {selected.manifestStatus === 'pending' ? <p>{interfaceCopy('用途待确认')}</p> : null}
@@ -1298,7 +1377,7 @@ export function TemplatesSection() {
             ))}
           </div>
         ) : null}
-        {selected.manifestStatus === 'pending' ? (
+        {!readOnly && selected.manifestStatus === 'pending' ? (
           <div className="office-template-actions">
             <Button
               type="primary"
@@ -1458,13 +1537,7 @@ export function TemplatesSection() {
                       title: displayName(row),
                       description: '',
                       icon: <span>{formatLabel(row.format)}</span>,
-                      source: interfaceCopy(
-                        row.origin === 'builtin'
-                          ? '内置'
-                          : row.origin === 'enterprise'
-                            ? '企业'
-                            : '个人'
-                      ),
+                      source: originLabel(row.origin),
                       tags: [row.kind === 'theme' ? interfaceCopy('主题') : interfaceCopy('模板')],
                       ...(row.manifestStatus === 'pending'
                         ? { status: interfaceCopy('用途待确认') }

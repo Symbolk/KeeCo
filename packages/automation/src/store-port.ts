@@ -14,7 +14,12 @@ export interface AutomationStore {
   write(actor: AutomationActor, input: TaskCommand, taskId?: string): Promise<AutomationTask>;
   setEnabled(actor: AutomationActor, taskId: string, enabled: boolean): Promise<AutomationTask>;
   delete(actor: AutomationActor, taskId: string, expectedDefinitionDigest?: string): Promise<void>;
-  listRuns(actor: AutomationActor, taskId?: string, limit?: number): Promise<AutomationRun[]>;
+  listRuns(
+    actor: AutomationActor,
+    taskId?: string,
+    limit?: number,
+    runId?: string
+  ): Promise<AutomationRun[]>;
   inFlight(actor: AutomationActor, taskId: string): Promise<AutomationRun[]>;
   settleCanceling(runId: string, reason: string): Promise<boolean>;
   materializeDue(limit?: number): Promise<number>;

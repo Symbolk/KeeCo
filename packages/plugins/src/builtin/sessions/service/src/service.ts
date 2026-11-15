@@ -38,7 +38,6 @@ export interface SessionExecutionPort {
     idempotencyKey: string;
     prompt: string;
     actor: SessionActorRef;
-    applications?: readonly import('@keeco/contracts').AppSessionSelection[];
     plugins: readonly SessionPluginSelection[];
     attachmentVersionIds?: readonly string[];
     /** T6 connector selections: the submitter's own authorized external-service
@@ -79,6 +78,7 @@ export interface SessionExecutionPort {
         ok: true;
         recoveryRunId?: string;
         executionBinding?: unknown;
+        pluginHistory?: import('@keeco/contracts').SessionPluginHistory;
         companionPolicy?: PersonalDataOwner & { revision: number };
         commandBinding?: unknown;
         debugRunLimit?: number;
@@ -196,7 +196,6 @@ export type SubmitBody = {
   text?: string | undefined;
   content?: unknown | undefined;
   attachmentVersionIds?: string[] | undefined;
-  applications?: import('@keeco/contracts').AppSessionSelection[] | undefined;
   plugins?: SessionPluginSelection[] | undefined;
   connectors?: SessionConnectorSelection[] | undefined;
   skills?: { skillId: string; revisionId: string }[] | undefined;
@@ -383,16 +382,18 @@ export class SessionService {
     scope: { tenantId: string; workspaceId: string },
     actor: SessionActorRef,
     body: SubmitBody,
-    application = this.application
+    application = this.application,
+    onScheduled?: (receipt: Extract<ServiceSubmitResult, { ok: true }>) => void
   ): Promise<ServiceSubmitResult> {
-    return this.submitAuthorized(scope, actor, body, application);
+    return this.submitAuthorized(scope, actor, body, application, onScheduled);
   }
 
   private async submitAuthorized(
     scope: { tenantId: string; workspaceId: string },
     actor: SessionActorRef,
     body: SubmitBody,
-    application: SessionServiceOptions['application']
+    application: SessionServiceOptions['application'],
+    onScheduled?: (receipt: Extract<ServiceSubmitResult, { ok: true }>) => void
   ): Promise<ServiceSubmitResult> {
     const represented = (actor.authorityCeiling as { onBehalfOf?: { userId?: string } } | undefined)
       ?.onBehalfOf?.userId;
@@ -414,7 +415,6 @@ export class SessionService {
         body.modelId ||
         body.agentId ||
         body.agents?.length ||
-        body.applications?.length ||
         body.plugins?.length ||
         body.connectors?.length ||
         body.skills?.length ||
@@ -459,7 +459,7 @@ export class SessionService {
         message: '文档修改引用请作为下一轮发送。'
       };
     let prompt = promptOf(body);
-    const payloadDigest = digestOf({
+    const submissionFacts = {
       token: body.submissionToken,
       sessionId: body.sessionId ?? null,
       ...(body.projectId ? { projectId: body.projectId } : {}),
@@ -469,7 +469,9 @@ export class SessionService {
       expectedControlRevision: body.expectedControlRevision ?? null,
       content: body.content ?? body.text ?? null,
       attachmentVersionIds: body.attachmentVersionIds ?? [],
-      ...(body.applications ? { applications: body.applications } : {}),
+      // Older clients sent an empty applications list. Reserve its original
+      // position for exact-byte receipt replay; new hashes omit this property.
+      applications: undefined,
       plugins: body.plugins ?? [],
       connectors: body.connectors ?? [],
       skills: body.skills ?? [],
@@ -491,7 +493,8 @@ export class SessionService {
       runtimeMode: body.runtimeMode ?? null,
       executionOptions: body.executionOptions ?? null,
       ...(body.reviewedPlan ? { reviewedPlan: body.reviewedPlan } : {})
-    });
+    };
+    const payloadDigest = digestOf(submissionFacts);
 
     // Preflight admission BEFORE consuming anything: a refusal leaves the
     // draft usable and writes no session facts (S02).
@@ -565,7 +568,6 @@ export class SessionService {
           actor: acceptedActor,
           ...(continuationRunId ? { continuationRunId } : {}),
           ...(body.retryRunId ? { retryRunId: body.retryRunId } : {}),
-          ...(body.applications ? { applications: body.applications } : {}),
           plugins: body.plugins ?? [],
           ...(body.attachmentVersionIds?.length
             ? { attachmentVersionIds: body.attachmentVersionIds }
@@ -711,6 +713,7 @@ export class SessionService {
           ...(preflight.executionBinding === undefined
             ? {}
             : { executionBinding: preflight.executionBinding }),
+          ...(preflight.pluginHistory?.length ? { pluginHistory: preflight.pluginHistory } : {}),
           ...(preflight.companionPolicy ? { companionPolicy: preflight.companionPolicy } : {}),
           ...(preflight.commandBinding === undefined
             ? {}
@@ -738,6 +741,9 @@ export class SessionService {
         ...(debugRunLimit === undefined ? {} : { debugRunLimit }),
         submissionToken: body.submissionToken,
         payloadDigest,
+        ...(prior?.status === 'accepted'
+          ? { legacyEmptyApplicationsDigest: digestOf({ ...submissionFacts, applications: [] }) }
+          : {}),
         ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
         ...(body.projectId ? { projectId: body.projectId } : {}),
         kind: body.kind,
@@ -761,6 +767,8 @@ export class SessionService {
         actor: acceptedActor,
         text: prompt
       });
+
+    if (mapped.disposition === 'scheduled') onScheduled?.(mapped);
 
     // Delivery happens AFTER the durable accept: submit the run intent and
     // bind it as the session's mainline run.

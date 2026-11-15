@@ -16,7 +16,7 @@ import type {
   ConnectorRegistry
 } from '@keeco/connections';
 import type { RefreshRequest } from '@keeco/connections';
-import { httpAppDescription, feishuAppDescription } from '@keeco/plugins/composition';
+import { feishuAppDescription } from '@keeco/plugins/composition';
 import type { SqliteDatabase } from '@keeco/storage';
 import {
   credentialConsumptionGuards,
@@ -71,33 +71,28 @@ export class LocalAppStoreCredentialAuthority {
     return owner;
   }
   private async item(owner: AppStoreOwner, itemId: string) {
-    for (const [definition, providerId, label] of [
-      [httpAppDescription(), 'http-request', 'HTTP 服务授权'],
-      [feishuAppDescription(), 'feishu', '飞书授权']
-    ] as const) {
-      const mapped = await this.options.catalog.findSource(
-        owner,
-        definition.sourceIdentity,
-        definition.sourceKey,
-        definition.revision
-      );
-      if (!mapped?.source || mapped.item.id !== itemId) continue;
-      if (!sameOwner(mapped.item.owner, owner)) throw new AppStoreError('app_store_forbidden');
-      const { itemId: _item, versionId: _version, ...source } = mapped.source;
-      if (JSON.stringify(source) !== JSON.stringify(definition))
-        throw new AppStoreError('app_store_source_drift');
-      const version = await this.options.catalog.getVersion(owner, itemId, mapped.source.versionId);
-      if (!version || version.revokedAt) throw new AppStoreError('app_store_admission_denied');
-      return {
-        providerId,
-        label,
-        versionId: version.id,
-        credentialKeys: (version.manifest.configuration ?? [])
-          .filter((field) => field.kind === 'secret-reference')
-          .map((field) => field.key)
-      };
-    }
-    throw new AppStoreError('app_store_forbidden');
+    const definition = feishuAppDescription();
+    const mapped = await this.options.catalog.findSource(
+      owner,
+      definition.sourceIdentity,
+      definition.sourceKey,
+      definition.revision
+    );
+    if (!mapped?.source || mapped.item.id !== itemId || !sameOwner(mapped.item.owner, owner))
+      throw new AppStoreError('app_store_forbidden');
+    const { itemId: _item, versionId: _version, ...source } = mapped.source;
+    if (JSON.stringify(source) !== JSON.stringify(definition))
+      throw new AppStoreError('app_store_source_drift');
+    const version = await this.options.catalog.getVersion(owner, itemId, mapped.source.versionId);
+    if (!version || version.revokedAt) throw new AppStoreError('app_store_admission_denied');
+    return {
+      providerId: 'feishu' as const,
+      label: '飞书授权',
+      versionId: version.id,
+      credentialKeys: (version.manifest.configuration ?? [])
+        .filter((field) => field.kind === 'secret-reference')
+        .map((field) => field.key)
+    };
   }
   private async feishuIdentity(
     principal: Extract<Principal, { kind: 'local-owner' }>,
@@ -178,19 +173,12 @@ export class LocalAppStoreCredentialAuthority {
           (Date.parse(row.expiresAt) <= Date.now() && !this.refreshable(row))))
     )
       return false;
-    const identity =
-      item.providerId === 'feishu' ? await this.feishuIdentity(principal, row) : null;
+    const identity = await this.feishuIdentity(principal, row);
     if (
-      reference.audience.configurationKey === 'applicationCredential' &&
-      identity?.identityKind !== 'app'
-    )
-      return false;
-    if (
-      item.providerId === 'feishu'
-        ? !identity || JSON.stringify(identity) !== JSON.stringify(reference.externalIdentity)
-        : reference.externalIdentity !== undefined ||
-          row.authMethod !== 'secret-input' ||
-          !row.grantedScopes.includes('http.request')
+      !identity ||
+      JSON.stringify(identity) !== JSON.stringify(reference.externalIdentity) ||
+      (reference.audience.configurationKey === 'applicationCredential' &&
+        identity.identityKind !== 'app')
     )
       return false;
     await this.options.management.authorizeConnection(
@@ -207,10 +195,7 @@ export class LocalAppStoreCredentialAuthority {
       JSON.stringify(await this.options.core.connectionOf(row.connectionId)) !== JSON.stringify(row)
     )
       return false;
-    if (
-      identity &&
-      JSON.stringify(await this.feishuIdentity(current, row)) !== JSON.stringify(identity)
-    )
+    if (JSON.stringify(await this.feishuIdentity(current, row)) !== JSON.stringify(identity))
       return false;
     await this.item(reference.owner, reference.audience.itemId);
     return true;
@@ -243,9 +228,7 @@ export class LocalAppStoreCredentialAuthority {
         scope: 'connection',
         recordId: row.connectionId,
         audience: { itemId, configurationKey },
-        ...(item.providerId === 'feishu'
-          ? { externalIdentity: (await this.feishuIdentity(current, row)) ?? undefined }
-          : {})
+        externalIdentity: (await this.feishuIdentity(current, row)) ?? undefined
       };
       const allowed = await this.authorize(reference);
       const present =
@@ -301,20 +284,15 @@ export class LocalAppStoreCredentialAuthority {
           ))
       };
     }
-    const item = await this.item(owner, itemId);
     return {
       configurationKey,
       options,
       selected,
-      ...(item.providerId === 'feishu'
-        ? {
-            authorizationProvider: 'feishu' as const,
-            authorizationMethod:
-              configurationKey === 'applicationCredential'
-                ? ('client-credentials' as const)
-                : ('oauth-pkce' as const)
-          }
-        : {})
+      authorizationProvider: 'feishu' as const,
+      authorizationMethod:
+        configurationKey === 'applicationCredential'
+          ? ('client-credentials' as const)
+          : ('oauth-pkce' as const)
     };
   }
   async issue(
@@ -328,15 +306,11 @@ export class LocalAppStoreCredentialAuthority {
     const item = await this.item(owner, itemId);
     if (!item.credentialKeys.includes(configurationKey))
       throw new AppStoreError('app_store_forbidden');
-    let externalIdentity: AppStoreCredentialReference['externalIdentity'];
-    if (item.providerId === 'feishu') {
-      const row = await this.options.core.connectionOf(externalAuthorizationId);
-      const identity = row && (await this.feishuIdentity(current, row));
-      if (!identity) throw new AppStoreError('app_store_forbidden');
-      externalIdentity = identity;
-    }
+    const row = await this.options.core.connectionOf(externalAuthorizationId);
+    const externalIdentity = row && (await this.feishuIdentity(current, row));
+    if (!externalIdentity) throw new AppStoreError('app_store_forbidden');
     const reference = await this.references.issue({
-      ...(externalIdentity ? { externalIdentity } : {}),
+      externalIdentity,
       owner,
       tenantId: current.scope.tenantId,
       scope: 'connection',
@@ -346,8 +320,11 @@ export class LocalAppStoreCredentialAuthority {
     });
     return { secretRef: reference.id };
   }
-  async revoke(principal: Principal, id: string) {
+  async revoke(principal: Principal, id: string, itemId: string) {
     const owner = await this.ownerOf(principal);
+    const reference = await this.options.store.get(owner, id);
+    if (!reference || reference.audience.itemId !== itemId)
+      throw new AppStoreError('app_store_not_found');
     await this.references.revoke(owner, id);
   }
   authorizeReferences(
@@ -373,7 +350,7 @@ export class LocalAppStoreCredentialAuthority {
   async authorization(principal: Principal, use: AppStoreCredentialUse) {
     const owner = await this.ownerOf(principal);
     const item = await this.item(owner, use.itemId);
-    if (item.providerId !== 'feishu' || !item.credentialKeys.includes(use.configurationKey))
+    if (!item.credentialKeys.includes(use.configurationKey))
       throw new AppStoreError('app_store_forbidden');
     const reference = await this.options.store.get(owner, use.secretRef);
     if (

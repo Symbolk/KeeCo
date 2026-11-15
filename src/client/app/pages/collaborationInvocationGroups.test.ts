@@ -32,7 +32,7 @@ function item(
       activityId: options.id ?? operation,
       kind: options.kind ?? 'tool',
       status: 'succeeded',
-      subject: options.subject ?? 'KeeCo Office',
+      subject: options.subject ?? 'KeeCo-Office',
       title: options.title,
       operation,
       output: options.output,
@@ -242,7 +242,10 @@ describe('invocationAction', () => {
 
 describe('invocationPluginName', () => {
   it('recognises the plugin a call went through and ignores caller chrome', () => {
-    expect(invocationPluginName(item('office_inspect'))).toBe('KeeCo Office');
+    expect(invocationPluginName(item('office_inspect'))).toBe('KeeCo-Office');
+    expect(invocationPluginName(item('office_inspect', { subject: 'KeeCo Office' }))).toBe(
+      'KeeCo-Office'
+    );
     expect(invocationPluginName(item('search', { kind: 'plugin', subject: 'github' }))).toBe(
       'github'
     );
@@ -283,7 +286,7 @@ describe('buildCollaborationProcessStream', () => {
     expect(entries.map((entry) => entry.kind)).toEqual(['plugin', 'reasoning', 'call', 'plugin']);
     expect(entries[0]).toMatchObject({
       kind: 'plugin',
-      name: 'KeeCo Office',
+      name: 'KeeCo-Office',
       calls: [{ id: 'inspect-1' }, { id: 'propose-1' }]
     });
     expect(entries[3]).toMatchObject({ kind: 'plugin', calls: [{ id: 'list-1' }] });

@@ -34,6 +34,7 @@
   background: var(--keeco-color-bg-container);
 }
 .console-brand,
+.console-brand > a,
 .console-account-tools,
 .admin-pro-account-trigger {
   display: flex;
@@ -47,6 +48,14 @@
   color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-section);
   gap: var(--keeco-space-2);
+}
+.console-brand > a {
+  color: inherit;
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+}
+.console-brand > a:hover,
+.console-brand > a:focus-visible {
+  color: var(--keeco-color-primary);
 }
 .console-brand img {
   width: var(--keeco-space-8);

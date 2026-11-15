@@ -1,3 +1,4 @@
+import type { PicturePlacement } from './picture.js';
 export const PROTOCOL_VERSION = 'office.commands.v1';
 export const KERNEL_VERSION = 'keeco.pptx-kernel.0.2.0';
 
@@ -103,6 +104,7 @@ export interface InsertSlideCommand {
   title?: string;
   theme?: import('./templates.js').DeckTheme | import('./theme-ids.js').OfficeThemeId;
   layout?: import('./templates.js').SlideLayout;
+  headline?: import('./drawing.js').CanvasHeadline;
   bullets?: string[];
 }
 
@@ -136,6 +138,7 @@ export interface InsertImageCommand {
   /** Owner-authorized platform asset id; image bytes never travel in commands. */
   assetId: string;
   name?: string;
+  picture?: PicturePlacement;
   /** When the box is omitted, refuse a free placement if this slide has no picture placeholder. */
   requirePlaceholder?: boolean;
   xEmu?: number;
@@ -153,10 +156,12 @@ export interface OfficeChartSeries {
 
 export interface InsertChartCommand {
   type: 'insertChart';
+  sharePlaceholder?: boolean;
   slideId: string;
   clientRef: string;
   chartType: OfficeChartKind;
   title?: string;
+  highlightCategory?: string;
   categories: string[];
   series: OfficeChartSeries[];
   xEmu?: number;
@@ -170,6 +175,7 @@ export interface SetChartDataCommand {
   elementId: string;
   chartType: OfficeChartKind;
   title?: string;
+  highlightCategory?: string;
   categories: string[];
   series: OfficeChartSeries[];
 }
@@ -226,14 +232,34 @@ export interface SetParagraphPropsCommand {
 
 export interface InsertTableCommand {
   type: 'insertTable';
+  sharePlaceholder?: boolean;
   slideId: string;
   clientRef: string;
   rows: number;
   columns: number;
+  cells?: string[][];
   xEmu?: number;
   yEmu?: number;
   cxEmu?: number;
   cyEmu?: number;
+}
+
+export function validateTableCells(cells: unknown, rows: number, columns: number): void {
+  if (cells === undefined) return;
+  if (
+    !Array.isArray(cells) ||
+    cells.length !== rows ||
+    cells.some(
+      (row) =>
+        !Array.isArray(row) ||
+        row.length !== columns ||
+        row.some((value) => typeof value !== 'string')
+    )
+  )
+    throw new OfficeError(
+      'operationInvalid',
+      'Slide table cells must match its row and column counts.'
+    );
 }
 
 export interface ApplyThemeCommand {
@@ -293,6 +319,12 @@ export interface ConvertLegacyCommand {
   type: 'convertLegacy';
 }
 
+export interface InsertDrawingCommand {
+  type: 'insertDrawing';
+  slideId: string;
+  layers: import('./drawing.js').DrawingLayer[];
+}
+
 export interface InsertTextBoxCommand {
   type: 'insertTextBox';
   slideId: string;
@@ -335,6 +367,7 @@ export type DocumentCommand =
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
   | ConvertLegacyCommand
+  | InsertDrawingCommand
   | InsertTextBoxCommand
   | DeleteElementCommand;
 
@@ -380,7 +413,7 @@ export const COMMAND_REGISTRY: Record<
   insertImage: {
     edit: true,
     description:
-      'Insert a PNG/JPEG from an owner-authorized platform assetId. Fields: slideId, clientRef, assetId, optional name and xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout picture placeholder, including its mask and crop. Set requirePlaceholder when a missing picture placeholder must be refused instead of a free placement. Never send image bytes in tool JSON.'
+      'Insert a PNG/JPEG from an owner-authorized platform assetId. Fields: slideId, clientRef, assetId, optional name and xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout picture placeholder, including its mask and crop. With an explicit frame, picture.fit accepts cover or contain with optional cover focusX/focusY and behindText. Set requirePlaceholder when a missing picture placeholder must be refused instead of a free placement. Never send image bytes in tool JSON.'
   },
   insertChart: {
     edit: true,
@@ -407,7 +440,7 @@ export const COMMAND_REGISTRY: Record<
   insertTable: {
     edit: true,
     description:
-      'Insert a native editable table. Fields: slideId, clientRef, rows and columns (positive integers; capacity depends on cell geometry and XML resources), xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout table placeholder. Fill cells afterwards with setTableCell.'
+      'Insert a native editable table. Fields: slideId, clientRef, rows and columns (positive integers; capacity depends on cell geometry and XML resources), xEmu/yEmu/cxEmu/cyEmu. Omit the box to fill the slide layout table placeholder. Supply cells as a rectangular text matrix or edit individual cells afterwards with setTableCell.'
   },
   applyTheme: {
     edit: true,
@@ -448,6 +481,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Map absolute Title and Body N shapes onto layout placeholders so a later rearrangeTheme can restack them. No fields. Text stays. Other shapes stay on the slide; mapped and kept names are returned in allocatedIds. Preview with render before transact.'
+  },
+  insertDrawing: {
+    edit: true,
+    description:
+      'Append ordered, editable native vector layers to slideId. layers share the drawing schema of a slide plan: named text, preset shapes or custom paths, positioned in whole-slide percentages. The first layer paints behind later layers.'
   },
   insertTextBox: {
     edit: true,

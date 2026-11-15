@@ -106,3 +106,9 @@
 .sess-dock-permission-detail p {
   margin-block: var(--keeco-space-2);
 }
+
+.sess-process-failure {
+  color: var(--keeco-color-error);
+  font-size: var(--keeco-font-caption);
+  white-space: nowrap;
+}

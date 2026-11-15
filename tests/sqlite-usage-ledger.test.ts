@@ -17,6 +17,9 @@ it('retains exact receipts across restart and fences competing outbox leases', a
       id: newEntityId(),
       tenantId: newEntityId(),
       requestId: newEntityId(),
+      logicalRequestId: newEntityId(),
+      attemptIndex: 2,
+      measurements: [{ unit: 'image', quantity: '2' }],
       subjectUserId: newEntityId(),
       modelId: 'protocol-test',
       protocol: 'openai.chat',
@@ -56,7 +59,10 @@ it('retains exact receipts across restart and fences competing outbox leases', a
     expect((await ledger.list(input.tenantId))[0]).toMatchObject({
       costMicros: input.costMicros,
       costDecimal: input.costDecimal,
-      usage: input.usage
+      usage: input.usage,
+      logicalRequestId: input.logicalRequestId,
+      attemptIndex: input.attemptIndex,
+      measurements: input.measurements
     });
     expect(await ledger.record({ ...input, id: newEntityId(), costMicros: 1n })).toEqual({
       outcome: 'duplicate'

@@ -24,17 +24,29 @@ export async function generateWithEmptyCompletionRetry(
   for (let attempt = 0; ; attempt++) {
     const toolDeltas: ModelStreamDelta[] = [];
     let previewed = false;
+    let declared = false;
     const onDelta = request.onDelta
       ? (delta: ModelStreamDelta) => {
           if (delta.toolCall) {
-            if (request.streamToolArguments) {
+            // Declaration consumers also need earlier, still-open tool items
+            // to preserve ordering across mutating or interactive barriers.
+            if (request.streamToolArguments || request.streamToolDeclarations) {
               previewed = true;
               request.onDelta!({ toolCall: delta.toolCall });
             } else toolDeltas.push({ toolCall: delta.toolCall });
           }
-          if (delta.text || delta.reasoning) {
+          if (
+            delta.toolCallComplete &&
+            request.streamToolDeclarations &&
+            !request.signal?.aborted
+          ) {
+            declared = true;
+            request.onDelta!({ toolCallComplete: delta.toolCallComplete });
+          }
+          if (delta.text || delta.reasoning || delta.reasoningSummary) {
             previewed = true;
             request.onDelta!({
+              ...(delta.reasoningSummary ? { reasoningSummary: delta.reasoningSummary } : {}),
               ...(delta.text ? { text: delta.text } : {}),
               ...(delta.reasoning ? { reasoning: delta.reasoning } : {})
             });
@@ -46,11 +58,16 @@ export async function generateWithEmptyCompletionRetry(
       for (const delta of toolDeltas) request.onDelta?.(delta);
       return response;
     } catch (error) {
+      // A consumer may already be reading against this attempt. A replacement
+      // generation cannot reuse that declaration or reset its identity.
+      if (declared) throw error;
       if (previewed) request.onDelta?.({ reset: true });
       // Only a definite HTTP refusal without reported inference usage may be
       // retried by an explicitly configured host. Timeouts, partial streams,
       // truncated tools, and unknown outcomes require caller recovery instead.
       if (
+        !previewed &&
+        !toolDeltas.length &&
         attempt < (policy?.transientHttpRetries ?? 0) &&
         isProviderHttpError(error) &&
         error.code === 'provider_http_error' &&

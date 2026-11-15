@@ -74,7 +74,7 @@ const cacheSchema = legacyCacheSchema
   .refine((cache) => cache.observedAt !== null || cache.rows.length === 0);
 const storedCacheSchema = z.discriminatedUnion('version', [legacyCacheSchema, cacheSchema]);
 const syncMessages = {
-  authorization: '日历授权已失效，请在应用商店检查授权。',
+  authorization: '日历授权已失效，请在对应插件中检查授权。',
   network: '无法连接日历服务，请检查网络后重试。',
   client: '日历客户端不可用，请检查安装和系统权限后重试。',
   provider: '日历服务未返回有效日程，请稍后重试。'

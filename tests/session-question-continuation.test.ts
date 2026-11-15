@@ -133,6 +133,7 @@ async function fixture(omitRunId = false) {
     resolver
   });
   let recoverable = true;
+  const listNativeDiscoveredTools = vi.fn(async (_runId: string) => ['recent.read', 'older.read']);
   const realPort = createAgentRunSessionExecutionPort({
     runs,
     workspaceId: scope.workspaceId,
@@ -145,6 +146,7 @@ async function fixture(omitRunId = false) {
       recoverableEffects: async () => recoverable
     },
     runStore: {
+      listNativeDiscoveredTools,
       getRun: async (id) => (id === source.id ? source : null),
       reserveChildBudget: async () => ({ budget: sealed.budget, deadlineAt: Date.now() + 60_000 }),
       revalidateSessionRun: async () =>
@@ -181,6 +183,7 @@ async function fixture(omitRunId = false) {
     );
   return {
     answer,
+    listNativeDiscoveredTools,
     realPort,
     runs,
     source: () => source,
@@ -371,6 +374,55 @@ describe('question continuation preserves the original capability ceiling', () =
     };
     expect(await h.answer()).toMatchObject({ outcome: 'answered' });
     expect(h.resolved[0]?.submission).toMatchObject({ approvalMode: 'full_access' });
+  });
+
+  it.each([
+    'task',
+    'new conversational prompt',
+    'owner changed',
+    'history restricted',
+    'not settled'
+  ])('carries native tool names from sealed task questions only (%s)', async (condition) => {
+    const h = await fixture();
+    h.changeSource({ executionKind: 'harness' });
+    h.source().input.sessionContext!.continuedToolNames = ['older.read', 'original.read'];
+    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
+    if (condition === 'new conversational prompt') {
+      // submitRun consumes the durable question mode from admission.
+      const accepted = await h.admission.getInput(scope, 'session', h.submitted[0]!.inputId);
+      vi.spyOn(h.admission, 'getInput').mockResolvedValue({
+        ...accepted!,
+        authorityCeiling: {
+          ...(accepted!.authorityCeiling as Record<string, unknown>),
+          questionResponseMode: 'respond'
+        }
+      });
+    }
+    if (condition === 'owner changed')
+      h.changeSource({
+        input: {
+          ...h.source().input,
+          principal: {
+            ...h.sealed.principal,
+            subject: { kind: 'user', id: 'someone-else' }
+          }
+        }
+      });
+    if (condition === 'history restricted')
+      Object.assign(h.submitted[0]!.actor.authorityCeiling!, { historyFromInputSeq: 2 });
+    if (condition === 'not settled') h.changeSource({ status: 'running' });
+    const submit = vi.spyOn(h.runs, 'submit').mockResolvedValue({
+      outcome: 'created',
+      run: { ...h.source(), id: 'continued', createdAt: new Date() }
+    });
+    await h.realPort.submitRun(h.submitted[0]!);
+    const snapshot = submit.mock.calls[0]?.[1]?.sessionContext;
+    expect(snapshot?.continuedToolNames).toEqual(
+      condition === 'task' ? ['recent.read', 'older.read', 'original.read'] : undefined
+    );
+    expect(h.listNativeDiscoveredTools).toHaveBeenCalledTimes(
+      condition === 'task' || condition === 'receipt lookup unavailable' ? 1 : 0
+    );
   });
 
   it('seals plan intent across question continuation without forwarding it as a model parameter', async () => {

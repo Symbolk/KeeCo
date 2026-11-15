@@ -38,3 +38,25 @@ it('explains exhausted recovery without offering a blind replay', () => {
     failureText({ failure: { message: 'decision_blocked:tool_recovery_exhausted' } })
   ).toContain('检查已保存内容后继续');
 });
+
+it('uses the typed Office receipt even if the model-facing wording changes', () => {
+  expect(toolFailureText('another provider message', 'office.not_found')).toContain('未找到文档');
+  expect(
+    toolFailureText('another provider message', 'office.publication_review_pending')
+  ).toContain('草稿已保存');
+  expect(toolFailureText('office: document or proposal not found')).toContain('未找到文档');
+});
+
+it('distinguishes the recovery actions recorded for an Office export and a stale history reference', () => {
+  const old =
+    '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。. Supply correct parameters before retrying.';
+  expect(toolFailureText(old)).toContain('同一文档');
+  const last = '内容核验超时，草稿已保存。已完成 73 条初核、32 条复核。继续导出将从这里接续。';
+  expect(toolFailureText(last, 'office.publication_review_timeout')).toBe(last);
+  expect(toolFailureText('private upstream error', 'office.publication_review_rejected')).toContain(
+    '补充依据'
+  );
+  expect(failureText({ failure: { message: 'office_catalog_history_source_changed' } })).toContain(
+    '主题或模板'
+  );
+});

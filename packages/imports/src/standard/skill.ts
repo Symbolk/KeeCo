@@ -16,8 +16,8 @@ export const STANDARD_SKILL_NAME_PATTERN = /^[\p{Ll}\p{Lo}\p{Nd}]+(?:-[\p{Ll}\p{
 /** Explicit Agent Skills parser; unrelated to permissive legacy market formats. */
 export function parseAgentSkill(
   bytes: Uint8Array,
-  directoryName: string,
-  path = `${directoryName}/SKILL.md`
+  directoryName?: string,
+  path?: string
 ): StandardSkill {
   let text: string;
   try {
@@ -41,7 +41,7 @@ export function parseAgentSkill(
     typeof name !== 'string' ||
     [...name].length > 64 ||
     !STANDARD_SKILL_NAME_PATTERN.test(name) ||
-    name !== directoryName
+    (directoryName !== undefined && name !== directoryName)
   ) {
     throw new Error('Skill name must match its directory and naming constraints');
   }
@@ -71,7 +71,7 @@ export function parseAgentSkill(
   return {
     kind: 'agent-skill',
     name,
-    path,
+    path: path ?? `${name}/SKILL.md`,
     metadata,
     body: match[2]!,
     digest: `sha256:${sha256BytesHex(bytes)}`,

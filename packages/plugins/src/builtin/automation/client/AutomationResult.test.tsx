@@ -28,7 +28,7 @@ function show(payload: unknown) {
       <AutomationUIHostContext.Provider
         value={{ MessageText: ({ text }) => <p>{text}</p> } as AutomationUIHost}
       >
-        <AutomationResult run={run} onClose={vi.fn()} />
+        <AutomationResult run={run} />
       </AutomationUIHostContext.Provider>
     </ConfigProvider>
   );

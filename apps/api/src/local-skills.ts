@@ -1,6 +1,6 @@
 import {
   SkillAppStoreSource,
-  type AppStoreServices,
+  type PluginResourceServices,
   type AppStoreSkillHost
 } from '@keeco/plugins/composition';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
@@ -69,13 +69,14 @@ export async function createLocalSkillServices(
 }
 
 export async function openLocalSkills(options: {
-  appStore?: AppStoreServices;
-  appStoreCurrent?: () => AppStoreServices | undefined;
+  pluginResources?: PluginResourceServices;
+  pluginResourcesCurrent?: () => PluginResourceServices | undefined;
   app: FastifyInstance;
   composition: Composition;
   db: SqliteDatabase;
   artifacts: ArtifactService;
   standard?: StandardPluginService;
+  workspaceId: string;
   services?: Awaited<ReturnType<typeof createLocalSkillServices>>;
   hubSources?: HubSourceConfig[];
   prepareMeetingSkills(tenantId: string): Promise<void>;
@@ -94,8 +95,8 @@ export async function openLocalSkills(options: {
     name: '@keeco/automation/skills',
     plugin: createAutomationSkillsPlugin(service)
   });
-  if (options.appStore) {
-    const source = new SkillAppStoreSource(options.appStore.catalog, service, publications, {
+  if (options.pluginResources) {
+    const source = new SkillAppStoreSource(options.pluginResources.catalog, service, publications, {
       async authorize(principal, skill) {
         const actor = await options.actor();
         return (
@@ -119,13 +120,13 @@ export async function openLocalSkills(options: {
           : null;
       }
     });
-    options.appStore.attachSkillSource(source);
+    options.pluginResources.attachSkillSource(source);
     registerSkillStorePublication(
       options.app,
       service,
       source,
-      options.appStore,
-      options.appStoreCurrent ?? (() => options.appStore)
+      options.pluginResources,
+      options.pluginResourcesCurrent ?? (() => options.pluginResources)
     );
   }
   registerSkillRoutes(options.app, {
@@ -141,6 +142,7 @@ export async function openLocalSkills(options: {
     publications,
     standardSkillPublication: (tenantId, key) => owner.publicationOf(tenantId, key),
     ...(options.standard ? { standard: options.standard } : {}),
+    workspaceId: options.workspaceId,
     enterpriseSource: async () => false,
     resolveActor: (request) => request.localActor,
     authorize: async (actor) => {
@@ -197,17 +199,21 @@ export async function openLocalSkills(options: {
       if (installedRuntime) throw new Error('skill_runtime_already_attached');
       installedRuntime = host;
     },
-    authority: skillAuthorityOf(service, {
-      async resolveInstallation(principal, id, skillId) {
-        const host = installedRuntime;
-        if (!host) throw new Error('skill_application_host_unavailable');
-        return host.resolveInstallation(principal, id, skillId);
+    authority: skillAuthorityOf(
+      service,
+      {
+        async resolveInstallation(principal, id, skillId) {
+          const host = installedRuntime;
+          if (!host) throw new Error('skill_application_host_unavailable');
+          return host.resolveInstallation(principal, id, skillId);
+        },
+        async assertInstallation(principal, pin) {
+          const host = installedRuntime;
+          if (!host) throw new Error('skill_application_host_unavailable');
+          await host.assertInstallation(principal, pin);
+        }
       },
-      async assertInstallation(principal, pin) {
-        const host = installedRuntime;
-        if (!host) throw new Error('skill_application_host_unavailable');
-        await host.assertInstallation(principal, pin);
-      }
-    })
+      options.standard
+    )
   };
 }

@@ -215,14 +215,35 @@ export async function migrate(
     .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
     .sort();
   if (!names.length) throw new Error('No migration files found');
-  if (new Set(names.map((n) => n.slice(0, 4))).size !== names.length)
-    throw new Error('Duplicate migration version');
+  // Both 0383 migrations shipped independently. Their full names and checksums
+  // identify them in the ledger, including hosts that applied just one of them.
+  const parallel0383 = new Map([
+    [
+      '0383_mcp_approval_protocol_version.sql',
+      'f4faa85eb2787d9dabdce2f803374047913c702854a69a31a706a5402d317b6a'
+    ],
+    [
+      '0383_personal_todo_details.sql',
+      'ebdc7f0eef4aa0701ade0116ad859803b27ae44888253e6b974e75b4780c915b'
+    ]
+  ]);
   const migrations = await Promise.all(
     names.map(async (name) => {
       const sql = await readFile(join(directory, name), 'utf8');
       return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
     })
   );
+  const shipped0383 = (migration: { name: string; checksum: string }) =>
+    parallel0383.get(migration.name) === migration.checksum;
+  for (const [i, current] of migrations.entries()) {
+    const previous = migrations[i - 1];
+    if (
+      previous &&
+      previous.name.slice(0, 4) === current.name.slice(0, 4) &&
+      !(shipped0383(previous) && shipped0383(current))
+    )
+      throw new Error('Duplicate migration version');
+  }
   const throughVersion = options.throughVersion;
   if (
     throughVersion !== undefined &&
@@ -306,7 +327,12 @@ export async function migrate(
     const executed: string[] = [];
     for (const migration of selected) {
       if (existing.has(migration.name)) continue;
-      if (lastApplied && migration.name < lastApplied && !independent(migration.name))
+      if (
+        lastApplied &&
+        migration.name < lastApplied &&
+        !independent(migration.name) &&
+        !shipped0383(migration)
+      )
         throw new Error('Cannot insert a historical migration');
       // Historical migrations 0030–0036 include their own transaction envelope.
       // Execute the body inside our transaction so COMMIT cannot release the

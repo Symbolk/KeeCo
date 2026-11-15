@@ -15,6 +15,14 @@ export function isOfficeThemeId(value: unknown): value is OfficeThemeId {
   return typeof value === 'string' && (OFFICE_THEME_IDS as readonly string[]).includes(value);
 }
 
+export const THEME_COLOR_ROLES: Readonly<Record<string, string>> = {
+  ink: 'dk1',
+  paper: 'lt2',
+  accent: 'accent1',
+  soft: 'accent2',
+  muted: 'dk2'
+};
+
 /** Built-in chart style index. Briefing stays 10; the others differ. */
 const CHART_STYLE: Record<OfficeThemeId, number> = {
   briefing: 10,

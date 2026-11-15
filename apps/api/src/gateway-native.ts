@@ -1,3 +1,4 @@
+import { registerNativeVideoRoutes } from './gateway-video.js';
 import { Readable } from 'node:stream';
 import { TLSSocket } from 'node:tls';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
@@ -10,10 +11,12 @@ import {
 
 export interface NativeGatewayOptions {
   nativeCall?: NativeModelCall | null;
+  videoGateway?: import('@keeco/model-gateway').VideoGateway | null;
   securityPolicies?: GatewaySecurityPolicyService;
 }
 
 export interface NativeGatewayActor {
+  gatewayKeyId?: string;
   tenantId: string;
   userId: string;
   accountAuthentication?: import('@keeco/identity').ResourceAuthentication;
@@ -268,7 +271,9 @@ export function registerNativeMediaRoutes(
       { parseAs: 'buffer', bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
       (_request, body, done) => done(null, body)
     );
+  registerNativeVideoRoutes(app, prefix, requireActor, options);
   for (const [path, protocol] of [
+    ['/multimodal-embeddings', 'multimodal.embeddings'],
     ['/images/generations', 'openai.images.generations'],
     ['/images/edits', 'openai.images.edits'],
     ['/images/variations', 'openai.images.variations'],

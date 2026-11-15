@@ -213,7 +213,7 @@ it.each(['running', 'failed'] as const)(
       activity: {
         kind: 'tool',
         status: state as 'succeeded' | typeof status,
-        subject: 'KeeCo Office',
+        subject: 'KeeCo-Office',
         operation: 'office_generatepage',
         output:
           index === 0
@@ -223,7 +223,7 @@ it.each(['running', 'failed'] as const)(
     }));
     render(
       <PluginSpan
-        name="KeeCo Office"
+        name="KeeCo-Office"
         calls={calls}
         known={new Map()}
         running={status === 'running'}
@@ -260,12 +260,12 @@ it('shows one current outline per document across repeated page calls', async ()
     activity: {
       kind: 'tool',
       status: 'succeeded',
-      subject: 'KeeCo Office',
+      subject: 'KeeCo-Office',
       operation: 'office_generatepage',
       output: currentReceipt(version)
     }
   }));
-  render(<PluginSpan name="KeeCo Office" calls={calls} known={new Map()} running={false} />);
+  render(<PluginSpan name="KeeCo-Office" calls={calls} known={new Map()} running={false} />);
   await screen.findByText('当前大纲8');
   expect(screen.getAllByRole('region', { name: '逐页生成过程' })).toHaveLength(1);
   expect(screen.queryByText('当前大纲3')).toBeNull();
@@ -304,7 +304,7 @@ it('keeps one current outline when sequential generation spans separate plugin c
     activity: {
       kind: 'tool',
       status: version === 5 ? 'running' : 'succeeded',
-      subject: 'KeeCo Office',
+      subject: 'KeeCo-Office',
       operation: 'office_generatepage',
       output: version === 5 ? undefined : currentReceipt(version)
     }
@@ -315,7 +315,7 @@ it('keeps one current outline when sequential generation spans separate plugin c
       {calls.map((call) => (
         <PluginSpan
           key={call.id}
-          name="KeeCo Office"
+          name="KeeCo-Office"
           calls={[call]}
           known={new Map()}
           running

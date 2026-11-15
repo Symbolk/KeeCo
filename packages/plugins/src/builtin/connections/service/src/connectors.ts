@@ -320,6 +320,10 @@ export function parseLegacyConnectionRecord(payload: unknown, where: string): Co
 }
 
 export interface ConnectionsOptions {
+  readonly captureLegacyUse?: (
+    connectorId: string,
+    scope: { tenantId: string; userId: string }
+  ) => Promise<(() => Promise<void>) | undefined>;
   /** Explicit read-side migration of encrypted legacy records. A new write persists ownerId. */
   readonly legacyOwner?: (
     accountId: string,
@@ -635,7 +639,9 @@ export class ConnectionsService {
             );
           return undefined;
         }
+        const check = await this.options.captureLegacyUse?.(adapter.id, input);
         const credential = await adapter.connect(input.account);
+        await check?.();
         if (this.registrations.get(adapter.id) !== registration)
           throw new ConnectionError(
             'connector_unavailable',
@@ -767,7 +773,13 @@ export class ConnectionsService {
           );
         if (record.status === 'revoked') return undefined;
         await this.requireLegacyAuthority(tenantId, connectionId, reader);
-        return this.rotate(record);
+        const check = await this.options.captureLegacyUse?.(record.connectorId, {
+          tenantId,
+          userId
+        });
+        const rotated = await this.rotate(record);
+        await check?.();
+        return rotated;
       }
     );
     return viewOf(await this.parseRecord(updated, connectionId));
@@ -803,7 +815,12 @@ export class ConnectionsService {
         if (!adapter.updateCredential)
           throw new ConnectionError('connector_unavailable', '此服务不支持直接更新凭据。');
         await this.requireLegacyAuthority(tenantId, connectionId, reader);
+        const check = await this.options.captureLegacyUse?.(record.connectorId, {
+          tenantId,
+          userId
+        });
         const credential = await adapter.updateCredential(record.credential, input);
+        await check?.();
         if (this.registrations.get(record.connectorId) !== registration)
           throw new ConnectionError('connector_unavailable', '连接插件已停用。');
         if (!(await this.isOwner(tenantId, userId, record, undefined, reader)))
@@ -1055,6 +1072,10 @@ export class ConnectionsService {
         );
     };
     const work = async () => {
+      const check = await this.options.captureLegacyUse?.(selection.connectorId, {
+        tenantId,
+        userId
+      });
       ensureLive();
       let record = await this.read(tenantId, selection.connectionId);
       await this.validate(tenantId, userId, selectionForCall, record);
@@ -1067,6 +1088,7 @@ export class ConnectionsService {
         connectionId: selection.connectionId,
         lifetime: registration.controller.signal,
         revalidate: async (reader?: ConnectorAuthorityReader) => {
+          await check?.();
           if (
             registration.controller.signal.aborted ||
             this.registrations.get(selection.connectorId) !== registration
@@ -1086,7 +1108,7 @@ export class ConnectionsService {
         if (operation?.effect === 'external-unknown' && operation.effectBoundary !== 'explicit')
           effectMayHaveStarted = true;
         try {
-          return await adapter.invoke(operationId, record.credential, input, {
+          const output = await adapter.invoke(operationId, record.credential, input, {
             signal,
             authority,
             markEffectStarted: () => {
@@ -1098,6 +1120,8 @@ export class ConnectionsService {
               }
             }
           });
+          if (operation.effect === 'none') await check?.();
+          return output;
         } catch (error) {
           if (
             !explicitlyMarked &&
@@ -1133,6 +1157,7 @@ export class ConnectionsService {
             ensureLive();
             // A concurrent process already refreshed this generation: use its result.
             if (latest.credentialRevision !== observedRevision) return undefined;
+            await check?.();
             const rotated = await this.rotate(latest);
             await this.validate(tenantId, userId, selectionForCall, latest, undefined, reader);
             ensureLive();

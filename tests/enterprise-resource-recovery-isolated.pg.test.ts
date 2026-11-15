@@ -18,6 +18,11 @@ it('withdraws the enterprise membership from a bound Run across restart while th
     });
     expect(signup.statusCode, signup.body).toBe(201);
     const headers = { cookie: w.cookieOf(signup), host: 'localhost', origin: 'http://localhost' };
+    const installed = await w.app.inject({
+      url: '/api/v1/standard-plugins/installations',
+      headers
+    });
+    expect(installed.statusCode, installed.body).toBe(200);
     const post = async (url: string, payload: object) =>
       w.app.inject({ method: 'POST', url, headers, payload });
     const accountId = signup.json().accountId as string;

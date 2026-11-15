@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { changeInterfaceLanguage } from '@keeco/shared/i18n';
-import { PrimaryActionButton } from '@keeco/components/basic/index';
+import { PrimaryActionButton, ProductTags } from '@keeco/components/basic/index';
 import { SocialAuthButton, VerificationCodeButton } from '@keeco/components/advanced/AuthControls';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -416,7 +416,7 @@ export function LoginPage({
 
             {showLoginModeSwitch ? (
               <div
-                className="tm-login-mode-tabs"
+                className="tm-login-mode-tabs tm-option-switch"
                 role="tablist"
                 aria-label={t('auth.loginModeSwitch')}
               >
@@ -437,7 +437,7 @@ export function LoginPage({
                   onClick={() => switchLoginMode('emailOtp')}
                 >
                   {t('auth.emailOtpMode')}
-                  <span className="tm-login-mode-beta">{t('auth.emailOtpBeta')}</span>
+                  <ProductTags tags={['beta']} />
                 </ControlButton>
               </div>
             ) : null}

@@ -6,6 +6,7 @@ import {
   useMeetingComposerContribution
 } from '@keeco/plugins/builtin/meeting/client';
 import { createApplicationUI, type UIPluginSnapshot } from './runtime';
+import type { ClientModuleDescriptor } from './clientModules';
 it('disposes only changed bindings, restores stopped plugins, and rejects unknown UI versions', async () => {
   const runtime = createApplicationUI();
   const state = (routing: boolean, generation = 'one'): UIPluginSnapshot => ({
@@ -142,4 +143,68 @@ it('keeps the meeting action unavailable until the authenticated account project
     view.unmount();
     await runtime.dispose();
   }
+});
+
+it('isolates failed external clients, drains replaced modules, and fences a late generation', async () => {
+  const id = '01960d4d-6400-7000-8000-000000000003';
+  const module = (generation: string): ClientModuleDescriptor => ({
+    installationId: id,
+    moduleId: '@test/external',
+    version: '1.0.0',
+    generation,
+    format: 'dsh-client-v1',
+    entry: 'client.js',
+    assets: [],
+    dependencies: [],
+    external: []
+  });
+  const dispose = vi.fn();
+  let resolveLate!: (value: { exports: unknown; dispose(): void }) => void;
+  const loader = {
+    dispose: vi.fn(),
+    load: vi.fn(async (descriptor: ClientModuleDescriptor) => {
+      if (descriptor.generation === 'failed') throw new Error('unavailable');
+      if (descriptor.generation === 'late')
+        return new Promise<{ exports: unknown; dispose(): void }>((resolve) => {
+          resolveLate = resolve;
+        });
+      return { exports: { apply() {} }, dispose };
+    })
+  };
+  const runtime = createApplicationUI(undefined, { loader });
+  const state = (generation: string): UIPluginSnapshot => ({
+    bindings: [
+      { pluginKey: 'keeco.model-routing', version: '0.1.0', active: true, generation: 'host' }
+    ],
+    modules: [module(generation)]
+  });
+  try {
+    await runtime.reconcile(state('failed'));
+    expect(runtime.clientFailures().get(id)).toBe('client_load_failed');
+    expect(runtime.registry.snapshot().some((entry) => entry.id === 'model-routing.settings')).toBe(
+      true
+    );
+    await runtime.reconcile(state('one'));
+    await runtime.reconcile(state('one'));
+    expect(loader.load).toHaveBeenCalledTimes(2);
+    const late = runtime.reconcile(state('late'));
+    await vi.waitFor(() => expect(resolveLate).toBeTypeOf('function'));
+    expect(dispose).toHaveBeenCalledTimes(1);
+    const cleared = runtime.reconcile({ bindings: [] });
+    const staleDispose = vi.fn();
+    resolveLate({
+      exports: {
+        apply() {
+          throw new Error('stale factory must not mount');
+        }
+      },
+      dispose: staleDispose
+    });
+    await Promise.all([late, cleared]);
+    expect(staleDispose).toHaveBeenCalledOnce();
+    expect(runtime.registry.snapshot()).toEqual([]);
+  } finally {
+    await runtime.dispose();
+  }
+  expect(loader.dispose).toHaveBeenCalledOnce();
 });

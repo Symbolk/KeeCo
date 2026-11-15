@@ -39,14 +39,14 @@ modelSourceContract(async () => ({
   },
   async failPublication(on) {
     await pool.query(
-      'DROP TRIGGER IF EXISTS fail_model_publication ON store_publication_admissions'
+      'DROP TRIGGER IF EXISTS fail_model_publication ON plugin_resource_publication_admissions'
     );
     if (on) {
       await pool.query(
         "CREATE OR REPLACE FUNCTION fail_model_publication() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated_publication_failure'; END $$"
       );
       await pool.query(
-        'CREATE TRIGGER fail_model_publication BEFORE INSERT ON store_publication_admissions FOR EACH ROW EXECUTE FUNCTION fail_model_publication()'
+        'CREATE TRIGGER fail_model_publication BEFORE INSERT ON plugin_resource_publication_admissions FOR EACH ROW EXECUTE FUNCTION fail_model_publication()'
       );
     }
   },

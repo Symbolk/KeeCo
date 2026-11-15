@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -20,11 +20,6 @@ for (const engine of ['sqlite', 'postgres'] as const)
       if (engine === 'sqlite') {
         db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
         await db.migrate('app-store-credential-references', 1, sqliteCredentialReferenceSchema);
-      } else {
-        pg = await isolatedAppStorePg();
-        await pg.pool.query(
-          await readFile('migrations/0377_app_store_credential_references.sql', 'utf8')
-        );
       }
       const query = (sql: string, params: string[] = []) => {
         if (db) return db.query(sql, params);
@@ -40,16 +35,24 @@ for (const engine of ['sqlite', 'postgres'] as const)
         itemId = newEntityId(),
         tenantId = newEntityId();
       const createdAt = new Date().toISOString();
-      await query(
-        `INSERT INTO store_credential_references
+      const seed = (query: (sql: string, values: string[]) => Promise<unknown>) =>
+        query(
+          `INSERT INTO store_credential_references
         (id,owner_kind,owner_id,tenant_id,scope,record_id,authority_kind,authority_id,item_id,configuration_key,created_at)
         VALUES (?,?,?,?,'connection',?,'connection',?,?,'credential',?)`,
-        [id, owner.kind, owner.id, tenantId, recordId, recordId, itemId, createdAt]
-      );
-      if (pg)
-        await pg.pool.query(
-          await readFile('migrations/0379_app_store_credential_identity.sql', 'utf8')
+          [id, owner.kind, owner.id, tenantId, recordId, recordId, itemId, createdAt]
         );
+      if (db) await seed(query);
+      else
+        pg = await isolatedAppStorePg(async (pool) => {
+          await seed((sql, params) => {
+            let n = 0;
+            return pool.query(
+              sql.replace(/\?/g, () => '$' + ++n),
+              params
+            );
+          });
+        });
       const store = db
         ? await SqliteAppStoreCredentialReferences.open(db)
         : new PgAppStoreCredentialReferences(pg!.pool);
@@ -77,7 +80,7 @@ for (const engine of ['sqlite', 'postgres'] as const)
       ).rejects.toMatchObject({ code: 'app_store_operation_stale' });
       await expect(
         query(
-          'UPDATE store_credential_references SET external_identity_json=?,revoked_at=? WHERE id=?',
+          'UPDATE plugin_resource_credential_references SET external_identity_json=?,revoked_at=? WHERE id=?',
           ['{}', createdAt, id]
         )
       ).rejects.toThrow();

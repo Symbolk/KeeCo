@@ -1,0 +1,18 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Plugin/linkeemem">
+<path id="Vector" d="M6 18.6L24 8L42 18.6V28.6L24 40L6 28.6V18.6Z" fill="#CEC5FF"/>
+<path id="Vector_2" d="M4 14.6L24 3.2L44 14.6V20.6L24 32L4 20.6V14.6Z" fill="url(#paint0_linear_0_107)"/>
+<path id="Vector_3" d="M4 26.4L24 37.8L44 26.4V32.8L24 44.6L4 32.8V26.4Z" fill="url(#paint1_linear_0_107)"/>
+<path id="Vector_4" d="M17 15.4L24 11.2L31 15.4L24 19.4L17 15.4Z" fill="white"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_107" x1="4" y1="2" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+<stop stop-color="#A388FF"/>
+<stop offset="1" stop-color="#5943D6"/>
+</linearGradient>
+<linearGradient id="paint1_linear_0_107" x1="4" y1="2" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+<stop stop-color="#A388FF"/>
+<stop offset="1" stop-color="#5943D6"/>
+</linearGradient>
+</defs>
+</svg>

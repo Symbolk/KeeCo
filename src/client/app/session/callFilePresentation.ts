@@ -2,6 +2,7 @@ import {
   decodeCallValue,
   formatCallValue,
   officeTargetName,
+  officeFileName,
   officeCallReceipt,
   presentCall,
   record
@@ -57,7 +58,7 @@ export function callFile(
       ? string(view.activity?.target)
       : undefined);
   const name = office
-    ? (string(fields?.sourceName) ?? officeTargetName(item, descendants))
+    ? (officeFileName(fields) ?? officeTargetName(item, descendants))
     : (path?.split(/[\\/]/).filter(Boolean).pop() ??
       (resource ? string(fields?.sourceName ?? fields?.name) : undefined));
   if (!name || (!office && !resource && !['read', 'edit'].includes(view.category))) return;

@@ -162,3 +162,18 @@ it('keeps a preview with its producing run when another run is visible and when 
   const after = groups.replace([inRun('stream', 'first'), other], false);
   expect(after.map((seat) => seat.key)).toEqual(before.map((seat) => seat.key));
 });
+
+it('gives named business operations a direct row and keeps background work foldable', () => {
+  const groups = new ConversationProcessGroups();
+  const call = entry('export') as Extract<TimelineEntry, { kind: 'item' }>;
+  for (const tool of [
+    { tool: 'office.export' },
+    { tool: 'session.office', receipt: { parameters: { operation: 'export' } } },
+    { tool: 'app.custom', toolDisplay: { provider: '文档库', operation: '归档简报' } }
+  ]) {
+    call.item.payload = { ...tool, status: 'failed' };
+    expect(groups.replace([call], true)[0]?.kind).toBe('node');
+    const background = groups.replace([call], true, undefined, true)[0];
+    expect(background?.kind === 'group' && background.hasFailure).toBe(true);
+  }
+});

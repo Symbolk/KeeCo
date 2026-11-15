@@ -1,8 +1,8 @@
+import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, ContentState, Modal } from '@keeco/components/basic';
 import type { AppStoreInstallation, AppStoreUninstallImpact } from '@keeco/contracts';
-import { appStoreApi } from '@keeco/shared/api/appStore';
 import { ApiError } from '@keeco/shared/api/errors';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -34,6 +34,7 @@ export function AppStoreUninstallConfirmation({
   unavailable: boolean;
   visible: boolean;
 }) {
+  const api = usePluginResourceClient();
   const client = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -72,7 +73,7 @@ export function AppStoreUninstallConfirmation({
   const impact = useQuery({
     queryKey: impactKey,
     queryFn: async ({ signal }) => {
-      const result = await appStoreApi.uninstallImpact(snapshot!.installationId, signal);
+      const result = await api.uninstallImpact(snapshot!.installationId, signal);
       if (
         result.installationId !== snapshot!.installationId ||
         result.controlRevision !== snapshot!.controlRevision
@@ -145,7 +146,7 @@ export function AppStoreUninstallConfirmation({
     setPending(true);
     setError('');
     try {
-      await appStoreApi.control(request.snapshot.installationId, {
+      await api.control(request.snapshot.installationId, {
         action: 'uninstall',
         expectedRevision: request.snapshot.controlRevision,
         idempotencyKey: request.key

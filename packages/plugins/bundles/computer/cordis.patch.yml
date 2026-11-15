@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-device-execution
+      name: '@keeco/plugins/builtin/device-execution'

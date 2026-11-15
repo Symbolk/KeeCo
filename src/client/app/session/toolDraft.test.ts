@@ -67,7 +67,7 @@ describe('describeToolDraft', () => {
       JSON.stringify({ title: '行程.html', content: 'a\nb\n上' }).slice(0, -2)
     );
     expect(view).toMatchObject({
-      headline: '正在写入',
+      headline: '正在准备写入',
       category: 'edit',
       target: '行程.html',
       body: 'a\nb\n上',
@@ -88,7 +88,7 @@ describe('describeToolDraft', () => {
   it('names a call that writes no content by what it does', () => {
     const view = describeToolDraft('web.search', '{"query":"上海 天气');
     expect(view.headline).toMatch(/^正在/);
-    expect(view.headline).not.toBe('正在写入');
+    expect(view.headline).not.toBe('正在准备写入');
     expect(view.target).toBe('上海 天气');
   });
 });
@@ -102,7 +102,7 @@ it('formats byte sizes', () => {
 it('does not present meeting notes or memory arguments as a file write', () => {
   for (const tool of ['session.meeting.update', 'memory.write', 'session.question']) {
     const view = describeToolDraft(tool, '{"text":"整理会议风险与下一步行动');
-    expect(view.headline).not.toBe('正在写入');
+    expect(view.headline).not.toBe('正在准备写入');
     expect(view.body).toBeUndefined();
     expect(view.size).toBeUndefined();
   }

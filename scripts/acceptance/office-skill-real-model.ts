@@ -60,6 +60,13 @@ interface SessionBody {
 
 const TASKS: Record<string, CatalogCase> = {
   ...officeCatalogCases,
+  'source-led-pptx': {
+    skill: 'builtin.office.report-pptx',
+    format: 'pptx',
+    minutes: 45,
+    prompt:
+      '用商务汇报主题做两页 AgentOS 售后介绍，直接给 PPTX。手头有这样一张教学工单 A-17，客户说“外壳已经破损，我想退货。”订单号已知，缺一张破损照片。助手起草补件请求，客服确认后发给客户。另一条材料是试点目标：客户服务的效率提升目标为 40%，尚未实测。请把这两件事讲清楚。'
+  },
   'quarterly-pptx': {
     skill: 'builtin.office.report-pptx',
     format: 'pptx' as const,
@@ -389,7 +396,11 @@ try {
   const skill = catalog.find((row) => row.key === task.skill && row.latestRevisionId);
   if (!skill?.latestRevisionId) throw new Error(`skill_missing:${task.skill}`);
   report.skillRevisionId = skill.latestRevisionId;
-  const skillPins = [{ skillId: skill.id, revisionId: skill.latestRevisionId }, ...scenarioPins];
+  // The source-led case exercises normal chat discovery without an explicitly attached skill.
+  const skillPins =
+    taskId === 'source-led-pptx'
+      ? []
+      : [{ skillId: skill.id, revisionId: skill.latestRevisionId }, ...scenarioPins];
   report.selectedSkills = skillPins.map((pin) => ({
     ...pin,
     key: catalog.find((row) => row.id === pin.skillId)?.key
@@ -966,6 +977,19 @@ function checkFile(id: string, bytes: Buffer): string[] {
     });
     const text = pages.map((page) => `${page.title}\n${page.body}`).join('\n');
     if (!text.includes('120') || !text.includes('45')) failures.push('换主题后经营数字丢失');
+    return failures;
+  }
+  if (id === 'source-led-pptx') {
+    const pages = slidePages(bytes);
+    const failures = pptStructureFailures({ pages, plannedPages: 2 });
+    const contents = pages.map((p) => (p.title + p.body).replace(/\s+/g, ''));
+    const example = contents.find((text) => text.includes('外壳已经破损，我想退货'));
+    const target = contents.find((text) => /40[%％]/.test(text));
+    if (!example || !['照片', '客服', '确认'].every((word) => example.includes(word)))
+      failures.push('缺少客户原话、凭证或客服确认环节');
+    if (!target || !target.includes('目标') || !/未.{0,6}(测|验证)/.test(target))
+      failures.push('目标值缺少衡量状态');
+    if (target && target === example) failures.push('两份材料挤在同一页');
     return failures;
   }
   if (id === 'quarterly-pptx') return checkPptx(bytes);

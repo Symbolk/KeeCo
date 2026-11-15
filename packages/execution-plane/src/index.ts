@@ -94,6 +94,7 @@ export * from './office-working-context.js';
 export * from './office-history-resources.js';
 export * from './office-current-run-context.js';
 export * from './office-combined-context.js';
+export * from './session-result-history.js';
 export * from './session-title-generation.js';
 export * from './session-resource-context.js';
 export * from './session-artifacts.js';
@@ -198,6 +199,7 @@ export {
 export { SqliteApplicationInvocation } from './application-invocation.js';
 export {
   applicationDomain,
+  applicationDomains,
   applicationPolicyCapability,
   applicationCallDependencies,
   type ApplicationPermissionPort,
@@ -209,3 +211,4 @@ export {
 } from './application-permission-port.js';
 
 export { webTodoRuntime } from './web-todos.js';
+export { createGovernedVideoGateway } from './model-video-governance.js';

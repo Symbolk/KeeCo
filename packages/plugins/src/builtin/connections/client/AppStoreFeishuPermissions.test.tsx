@@ -2,10 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AppStoreInstallation } from '@keeco/contracts';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { AppStoreFeishuPermissions } from './AppStoreFeishuPermissions';
 
-vi.mock('@keeco/shared/api/appStore', () => ({ appStoreApi: { feishuPlatform: vi.fn() } }));
+vi.mock('@keeco/shared/api/pluginResources', () => ({
+  pluginResourcesApi: { feishuPlatform: vi.fn() }
+}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -36,18 +38,18 @@ function mount() {
   };
 }
 it('queries only on request and sends missing app authorization to the current installation settings', async () => {
-  vi.mocked(appStoreApi.feishuPlatform).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.feishuPlatform).mockResolvedValue({
     status: 'application-authorization-required'
   });
   const { onConfigure } = mount();
-  expect(appStoreApi.feishuPlatform).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.feishuPlatform).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '检查平台权限' }));
   fireEvent.click(await screen.findByRole('button', { name: '安装设置' }));
   expect(onConfigure).toHaveBeenCalledOnce();
   expect(screen.queryByText('已开通')).toBeNull();
 });
 it('discards prior facts on failed recheck and keeps search bounded to the verified observation', async () => {
-  vi.mocked(appStoreApi.feishuPlatform)
+  vi.mocked(pluginResourcesApi.feishuPlatform)
     .mockResolvedValueOnce({
       status: 'verified',
       clientId: 'cli_first',
@@ -73,8 +75,8 @@ it('discards prior facts on failed recheck and keeps search bounded to the verif
   expect(screen.queryByText('cli_first')).toBeNull();
 });
 it('never shows a late response for a different installation', async () => {
-  let complete!: (value: Awaited<ReturnType<typeof appStoreApi.feishuPlatform>>) => void;
-  vi.mocked(appStoreApi.feishuPlatform).mockImplementationOnce(
+  let complete!: (value: Awaited<ReturnType<typeof pluginResourcesApi.feishuPlatform>>) => void;
+  vi.mocked(pluginResourcesApi.feishuPlatform).mockImplementationOnce(
     () =>
       new Promise((resolve) => {
         complete = resolve;
@@ -82,7 +84,7 @@ it('never shows a late response for a different installation', async () => {
   );
   const { change } = mount();
   fireEvent.click(screen.getByRole('button', { name: '检查平台权限' }));
-  await waitFor(() => expect(appStoreApi.feishuPlatform).toHaveBeenCalledOnce());
+  await waitFor(() => expect(pluginResourcesApi.feishuPlatform).toHaveBeenCalledOnce());
   change({ ...installation, id: 'other-installation' });
   complete({
     status: 'verified',
@@ -92,5 +94,5 @@ it('never shows a late response for a different installation', async () => {
     publication: { status: 'not-queried' }
   });
   await waitFor(() => expect(screen.queryByText('cli_old')).toBeNull());
-  expect(appStoreApi.feishuPlatform).toHaveBeenCalledOnce();
+  expect(pluginResourcesApi.feishuPlatform).toHaveBeenCalledOnce();
 });

@@ -1,7 +1,7 @@
 import { agendaEventMutationSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAppStoreLegacyInventory } from '@keeco/app-store';
-import { findNativeAgendaApplication, type AppStoreServices } from '@keeco/plugins/composition';
+import { StandardPluginError } from '@keeco/plugin-platform';
+import type { LocalPluginAdmission } from './local-plugin-authority.js';
 import type {
   AgendaInvocation,
   AgendaServiceOptions,
@@ -27,7 +27,7 @@ export async function localAgendaAuthority(options: {
   ): Promise<T>;
   database: SqliteDatabase;
   store: AgendaStore;
-  appStore: AppStoreServices;
+  plugin(): LocalPluginAdmission;
   authorization: Pick<AuthorizationPortService, 'authorize'>;
   owner: () => Promise<{
     ownerId: string;
@@ -38,19 +38,6 @@ export async function localAgendaAuthority(options: {
 }): Promise<Pick<AgendaServiceOptions, 'admission'> & { evaluator: ResourceEvaluator }> {
   const owner = await options.owner();
   if (!owner) throw new Error('local_owner_required');
-  const scope = { kind: 'local-owner' as const, id: owner.ownerId };
-  const mapping = await findNativeAgendaApplication(options.appStore.catalog, scope);
-  if (!mapping?.source) throw new Error('app_store_source_drift');
-  const itemId = mapping.item.id;
-  const inventory = new SqliteAppStoreLegacyInventory(options.database);
-  await inventory.capture(scope, itemId, {
-    sources: (await options.store.sources(owner.ownerId)).map((s) => s.id),
-    events: (await options.store.events(owner.ownerId)).map((e) => ({
-      id: e.id,
-      sourceId: e.sourceId
-    })),
-    projectId: await options.store.projectId(owner.ownerId)
-  });
   const matches = async (principal: Principal) => {
     const current = await options.owner();
     return (
@@ -117,7 +104,16 @@ export async function localAgendaAuthority(options: {
           (await options.store.sources(owner.ownerId)).some(
             (source) => source.id === args[1] && source.provider === 'keeco'
           );
-        const admitted = await options.appStore.agendaHost?.admitted(writeCapability);
+        const actor = {
+          tenantId: owner.tenantId,
+          subjectId: owner.userId,
+          subjectKind: 'user' as const
+        };
+        const admitted =
+          invocation.kind === 'agent'
+            ? invocation.context.pluginComponent
+            : await options.plugin().resolve(actor);
+        if (admitted) await options.plugin().assert(actor, admitted);
         if (admitted) {
           const installedSync =
             operation === 'syncCalendar' &&
@@ -158,90 +154,41 @@ export async function localAgendaAuthority(options: {
             !installedWrite &&
             !personalWrite
           )
-            throw failure(503, '此日程能力尚未接通应用授权。', 'agenda_operation_unavailable');
-          const guard = options.appStore.installations.withUseCommitGuard;
-          if (!guard) throw failure(503, '日程宿主暂不可用。', 'agenda_host_unavailable');
-          return (await guard.call(
-            options.appStore.installations,
-            admitted.installation,
-            admitted.scope,
-            async () => {
-              if (!(await options.appStore.agendaHost?.admitted()))
-                throw failure(
-                  409,
-                  '日程暂不可用，请在应用商店查看状态或重试。',
-                  'agenda_installation_required'
-                );
-              const execute = () => {
-                const consume = () =>
-                  invocation.kind === 'agent' ? invocation.withCommitGuard(action) : action();
-                return installedSync || installedWrite
-                  ? options.withInstalledSource!(
-                      invocation,
-                      owner.ownerId,
-                      args[1] as string,
-                      consume
-                    )
-                  : consume();
-              };
-              const permission = personalWrite
-                ? writeCapability!
-                : installedWrite && invocation.kind === 'agent'
-                  ? invocation.context.capabilityId!
-                  : ['createPersonalEvent', 'dismiss', 'saveInvitation'].includes(operation)
-                    ? 'agenda.events.create'
-                    : 'agenda.events.read';
-              return options.policy
-                ? options.policy(owner.ownerId, permission, execute)
-                : execute();
-            }
-          )) as ReturnType<typeof action>;
+            throw failure(503, '此日程能力尚未接通插件授权。', 'agenda_operation_unavailable');
+          return (await options.plugin().withCommit(actor, admitted, async () => {
+            const execute = () => {
+              const consume = () =>
+                invocation.kind === 'agent' ? invocation.withCommitGuard(action) : action();
+              return installedSync || installedWrite
+                ? options.withInstalledSource!(
+                    invocation,
+                    owner.ownerId,
+                    args[1] as string,
+                    consume
+                  )
+                : consume();
+            };
+            const permission = personalWrite
+              ? writeCapability!
+              : installedWrite && invocation.kind === 'agent'
+                ? invocation.context.capabilityId!
+                : ['createPersonalEvent', 'dismiss', 'saveInvitation'].includes(operation)
+                  ? 'agenda.events.create'
+                  : 'agenda.events.read';
+            return options.policy ? options.policy(owner.ownerId, permission, execute) : execute();
+          })) as ReturnType<typeof action>;
         }
-        const legacy = await inventory.read(scope, itemId);
-        if (invocation.kind !== 'human' || legacy?.phase !== 'retained')
-          throw failure(
-            409,
-            '日程暂不可用，请在应用商店查看状态或重试。',
-            'agenda_installation_required'
-          );
-        const retained = new Set(legacy.facts.sources);
-        const event =
-          typeof args[1] === 'string'
-            ? (await options.store.events(owner.ownerId)).find((e) => e.id === args[1])
-            : null;
-        const allowed =
-          ['snapshot', 'available', 'due'].includes(operation) ||
-          (operation === 'project' && !!legacy.facts.projectId) ||
-          (['syncCalendar', 'setEnabled', 'createEvent', 'ingest'].includes(operation) &&
-            retained.has(String(args[1]))) ||
-          (['dismiss', 'join', 'openMeeting', 'prepareMeeting', 'launchMeeting'].includes(
-            operation
-          ) &&
-            !!event &&
-            retained.has(event.sourceId));
-        if (!allowed)
-          throw failure(409, '此日程操作尚未准备完成。', 'agenda_installation_required');
-        return await options.database.withCommitGuard(
-          [
-            {
-              sql: "SELECT id FROM store_legacy_migrations WHERE owner_kind='local-owner' AND owner_id=? AND item_id=? AND phase='retained'",
-              params: [owner.ownerId, itemId],
-              expectRows: 1
-            }
-          ],
-          () =>
-            options.policy
-              ? options.policy(
-                  owner.ownerId,
-                  ['createEvent', 'ingest', 'dismiss'].includes(operation)
-                    ? 'agenda.events.create'
-                    : 'agenda.events.read',
-                  action
-                )
-              : action()
+        throw failure(
+          409,
+          '日程暂不可用，请在插件中心查看状态或重试。',
+          'agenda_installation_required'
         );
       } catch (error) {
-        if (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed')
+        if (
+          (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed') ||
+          (error instanceof StandardPluginError &&
+            ['conflict', 'owner_unavailable', 'unauthorized'].includes(error.code))
+        )
           throw failure(
             409,
             '日程状态或权限已变更，请重新打开后重试。',

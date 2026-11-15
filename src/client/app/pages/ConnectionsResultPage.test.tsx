@@ -16,7 +16,7 @@ function renderAt(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/connections/result" element={<ConnectionsResultPage />} />
-        <Route path="/profile/connections" element={<LocationProbe />} />
+        <Route path="/settings/capabilities/plugins" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>
   );
@@ -26,15 +26,15 @@ function renderAt(path: string) {
 it('shows the failure outcome with a way back to connection settings', () => {
   renderAt('/connections/result?error=access_denied');
   expect(screen.getByRole('heading', { name: '连接未完成' })).toBeTruthy();
-  expect(screen.getByText('授权失败或已过期，可以在连接设置中重试。')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '打开连接设置' }));
+  expect(screen.getByText('请返回发起授权的插件重试。')).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: '打开插件管理' }));
   expect(screen.queryByRole('heading', { name: '连接未完成' })).toBeNull();
 });
 
 it('confirms a completed connection', () => {
   renderAt('/connections/result?state=connected');
   expect(screen.getByRole('heading', { name: '已连接' })).toBeTruthy();
-  expect(screen.getByText('服务已连接，可以在服务连接中管理。')).toBeTruthy();
+  expect(screen.getByText('请返回插件查看已授权的账号。')).toBeTruthy();
 });
 
 it('does not navigate away before a result is confirmed', async () => {

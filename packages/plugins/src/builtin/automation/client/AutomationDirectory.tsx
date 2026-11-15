@@ -1,0 +1,184 @@
+import { currentTimezone, timezoneLabel } from './automationTimezones';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import dayjs from 'dayjs';
+import { ChevronRight, Clock3, History } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  formatFrequency,
+  runStatusLabels,
+  type AutomationRunRecord,
+  type AutomationTask
+} from './automationTaskModel';
+
+export function occurrenceTime(at: string) {
+  const date = new Date(at);
+  return new Intl.DateTimeFormat(interfaceLocale(), {
+    year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined,
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).format(date);
+}
+
+export function nextOccurrenceText(task: AutomationTask) {
+  if (!task.enabled) return '—';
+  if (task.frequency.kind === 'change') {
+    if (task.observation?.status === 'unavailable') return interfaceCopy('来源不可用');
+    return interfaceCopy(task.observation?.status === 'waiting' ? '等待记忆变化' : '检查来源中');
+  }
+  if (task.nextDueAt) return occurrenceTime(task.nextDueAt);
+  if (
+    task.frequency.kind === 'once' &&
+    task.frequency.runAt &&
+    dayjs(task.frequency.runAt).isBefore(dayjs())
+  )
+    return interfaceCopy('已过期');
+  return interfaceCopy('待计算');
+}
+
+export function TaskStatus({ enabled }: { enabled: boolean }) {
+  return (
+    <span className="automation-status" data-enabled={enabled}>
+      {interfaceCopy(enabled ? '已开启' : '已暂停')}
+    </span>
+  );
+}
+
+export function RunStatus({ run }: { run: AutomationRunRecord }) {
+  return (
+    <span className="automation-run-status" data-status={run.status}>
+      {interfaceCopy(run.pendingInteraction ? '待你处理' : runStatusLabels[run.status])}
+    </span>
+  );
+}
+
+export function executionTime(run: AutomationRunRecord) {
+  if (!run.startedAt && !run.finishedAt) return '—';
+  const crossesDay =
+    run.startedAt && run.finishedAt && !dayjs(run.startedAt).isSame(run.finishedAt, 'day');
+  return [run.startedAt, run.finishedAt]
+    .filter(Boolean)
+    .map((at) => dayjs(at).format(crossesDay ? 'YYYY-MM-DD HH:mm:ss' : 'HH:mm:ss'))
+    .join(' – ');
+}
+
+export function TaskTable({
+  tasks,
+  detailPath
+}: {
+  tasks: AutomationTask[];
+  detailPath(id: string): string;
+}) {
+  return (
+    <section aria-label={interfaceCopy('已安排任务列表')}>
+      <table className="automation-table">
+        <thead>
+          <tr>
+            <th scope="col">{interfaceCopy('任务名称')}</th>
+            <th scope="col">{interfaceCopy('触发条件')}</th>
+            <th scope="col">{interfaceCopy('下次执行')}</th>
+            <th scope="col">{interfaceCopy('状态')}</th>
+            <th aria-hidden="true" />
+          </tr>
+        </thead>
+        <tbody>
+          {tasks.map((task) => {
+            const next = nextOccurrenceText(task);
+            const condition = formatFrequency(task.frequency);
+            const source = interfaceCopy(
+              { manual: '手动创建', conversation: '对话创建', agent_authored: '智能体创建' }[
+                task.source
+              ]
+            );
+            return (
+              <tr key={task.id}>
+                <th scope="row">
+                  <Link className="automation-row-link" to={detailPath(task.id)}>
+                    {task.name}
+                  </Link>
+                  <small className="automation-wide">
+                    {[task.agentName, source].filter(Boolean).join(' · ')}
+                  </small>
+                  <small className="automation-narrow">
+                    {[condition, task.enabled ? next : undefined].filter(Boolean).join(' · ')}
+                  </small>
+                </th>
+                <td className="automation-wide">{condition}</td>
+                <td className="automation-wide">{next}</td>
+                <td>
+                  <TaskStatus enabled={task.enabled} />
+                </td>
+                <td className="automation-chevron automation-wide" aria-hidden="true">
+                  <ChevronRight size={16} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="automation-zone">
+        <Clock3 size={14} aria-hidden />
+        {interfaceCopy('系统时区 {{v0}}', { v0: timezoneLabel(currentTimezone()) })}
+      </p>
+    </section>
+  );
+}
+
+export function RunList({
+  runs,
+  runPath
+}: {
+  runs: AutomationRunRecord[];
+  runPath(id: string): string;
+}) {
+  if (!runs.length)
+    return (
+      <div className="automation-empty-state">
+        <History size={28} aria-hidden />
+        <h2>{interfaceCopy('还没有运行记录')}</h2>
+      </div>
+    );
+  return (
+    <table className="automation-table automation-run-table" aria-label={interfaceCopy('运行记录')}>
+      <thead>
+        <tr>
+          <th scope="col">{interfaceCopy('任务名称')}</th>
+          <th scope="col">{interfaceCopy('计划时间')}</th>
+          <th scope="col">{interfaceCopy('运行状态')}</th>
+          <th scope="col">{interfaceCopy('执行时间')}</th>
+          <th aria-hidden="true" />
+        </tr>
+      </thead>
+      <tbody>
+        {runs.map((run) => (
+          <tr key={run.id}>
+            <th scope="row">
+              <Link
+                className="automation-row-link"
+                to={runPath(run.id)}
+                aria-label={interfaceCopy('查看运行：{{v0}}，{{v1}}', {
+                  v0: run.automationName,
+                  v1: occurrenceTime(run.scheduledAt)
+                })}
+              >
+                {run.automationName}
+              </Link>
+              <small className="automation-narrow">{occurrenceTime(run.scheduledAt)}</small>
+            </th>
+            <td className="automation-wide">{occurrenceTime(run.scheduledAt)}</td>
+            <td>
+              <RunStatus run={run} />
+            </td>
+            <td className="automation-wide">{executionTime(run)}</td>
+            <td className="automation-chevron" aria-hidden="true">
+              <ChevronRight size={16} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

@@ -7,7 +7,11 @@ function doc(sourceNamespace: string, packageKey: string) {
 it('separates runtime infrastructure from discoverable capabilities without hiding third-party packages', () => {
   expect(isUserFacingPlugin(doc('bundled', 'personal-local-storage'))).toBe(false);
   expect(isUserFacingPlugin(doc('bundled', 'harness.loader'))).toBe(false);
-  expect(isUserFacingPlugin(doc('bundled', 'connector-feishu'))).toBe(true);
+  expect(isUserFacingPlugin(doc('bundled', 'feishu'))).toBe(true);
+  for (const old of ['connector-feishu', 'feishu-channel', 'connectors-feishu'])
+    expect(isUserFacingPlugin(doc('bundled', old))).toBe(false);
+  expect(pluginServiceProvider(doc('bundled', 'feishu'))).toBe('feishu');
+  expect(pluginServiceProvider(doc('community', 'feishu'))).toBeUndefined();
   expect(isUserFacingPlugin(doc('bundled', 'meeting'))).toBe(true);
   expect(isUserFacingPlugin(doc('community', 'personal-local-storage'))).toBe(true);
 });

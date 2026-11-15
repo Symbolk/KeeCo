@@ -65,12 +65,13 @@ export interface LockedProfile extends ResolvedProfile {
 
 export type PublishedCompositionRole = 'api' | 'worker';
 
-/** Legacy records describe Worker code only; they cannot prepare an API owner. */
+/** Runtime ownership must be explicitly declared by the published composition. */
 export function publishedEntriesForRole(
   profile: ResolvedProfile,
   role: PublishedCompositionRole
 ): readonly CompositionEntry[] {
-  if (!profile.deployment) return role === 'worker' ? profile.entries : [];
+  if (!profile.deployment)
+    throw new Error('Published composition requires explicit API and Worker deployment entries');
   const selected = new Set(
     role === 'api' ? profile.deployment.apiEntryIds : profile.deployment.workerEntryIds
   );

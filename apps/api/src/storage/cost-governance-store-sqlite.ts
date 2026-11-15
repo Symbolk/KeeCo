@@ -9,6 +9,7 @@ export class SqliteCostGovernanceStore implements CostGovernanceStore {
     return this.storage.transaction(tenantId, async (tx) => {
       const groups = new Map<string, CostGroup>();
       const currencies = new Map<string, Map<string, bigint>>();
+      const logicalRequests = new Map<string, Map<string, { attempt: number; status: string }>>();
       const models = new Map(
         (
           await this.storage.database.query(
@@ -65,6 +66,7 @@ export class SqliteCostGovernanceStore implements CostGovernanceStore {
               id,
               label,
               requests: 0,
+              attempts: 0,
               success: 0,
               failure: 0,
               input: null,
@@ -82,10 +84,13 @@ export class SqliteCostGovernanceStore implements CostGovernanceStore {
             };
             groups.set(key, group);
             currencies.set(key, new Map());
+            logicalRequests.set(key, new Map());
           }
-          group.requests++;
-          group.success += Number(event.status === 'succeeded');
-          group.failure += Number(event.status === 'failed');
+          const logical = logicalRequests.get(key)!;
+          group.attempts = (group.attempts ?? 0) + 1;
+          const request = event.logicalRequestId ?? event.requestId;
+          if ((logical.get(request)?.attempt ?? 0) <= (event.attemptIndex ?? 0))
+            logical.set(request, { attempt: event.attemptIndex ?? 0, status: event.status });
           group.missingTokens += Number(!hasTokens);
           group.missingCost += Number(!direct && (amount === null || unit === null));
           group.directBilling += Number(direct);
@@ -115,6 +120,10 @@ export class SqliteCostGovernanceStore implements CostGovernanceStore {
         }
       }
       for (const [key, group] of groups) {
+        const logical = [...logicalRequests.get(key)!.values()];
+        group.requests = logical.length;
+        group.success = logical.filter((row) => row.status === 'succeeded').length;
+        group.failure = logical.filter((row) => row.status === 'failed').length;
         group.costs = Array.from(currencies.get(key)!, ([currency, amount]) => ({
           currency,
           amount: formatPicos(amount)

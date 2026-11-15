@@ -7,10 +7,14 @@
   color: var(--welcome-text);
 }
 .personal-welcome-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   margin: 0 0 var(--keeco-space-6);
-  text-align: start;
+  text-align: center;
 }
 .personal-welcome-back {
+  align-self: flex-start;
   margin-bottom: var(--keeco-space-4);
 }
 .personal-welcome-heading h1 {

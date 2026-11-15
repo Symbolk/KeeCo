@@ -13,9 +13,11 @@ nativeSourceContract(async () => {
       installations: f.store,
       sql: (sql: string) => f.pool.query(sql),
       async allowCorruption() {
-        await f.pool.query('ALTER TABLE store_versions DISABLE TRIGGER store_version_guard');
         await f.pool.query(
-          'ALTER TABLE store_source_revisions DISABLE TRIGGER store_source_revision_immutable'
+          'ALTER TABLE plugin_resource_versions DISABLE TRIGGER store_version_guard'
+        );
+        await f.pool.query(
+          'ALTER TABLE plugin_resource_source_revisions DISABLE TRIGGER store_source_revision_immutable'
         );
       },
       close: () => f.close()
@@ -30,20 +32,22 @@ it('rolls back all source entities on a real PostgreSQL constraint failure', asy
   try {
     const owner = { kind: 'account' as const, id: newEntityId() };
     await f.pool.query(
-      "ALTER TABLE store_source_revisions ADD CONSTRAINT isolated_failure CHECK(source_revision='not-a-release')"
+      "ALTER TABLE plugin_resource_source_revisions ADD CONSTRAINT isolated_failure CHECK(source_revision='not-a-release')"
     );
     await expect(
       f.catalog.reserveSource(owner, nativeAppStoreDescriptions()[0]!)
     ).rejects.toThrow();
     for (const table of [
-      'store_items',
-      'store_item_heads',
-      'store_versions',
-      'store_source_items',
-      'store_source_revisions'
+      'plugin_resource_items',
+      'plugin_resource_item_heads',
+      'plugin_resource_versions',
+      'plugin_resource_source_items',
+      'plugin_resource_source_revisions'
     ])
       expect((await f.pool.query(`SELECT * FROM ${table}`)).rows).toEqual([]);
-    await f.pool.query('ALTER TABLE store_source_revisions DROP CONSTRAINT isolated_failure');
+    await f.pool.query(
+      'ALTER TABLE plugin_resource_source_revisions DROP CONSTRAINT isolated_failure'
+    );
     expect(
       (await f.catalog.reserveSource(owner, nativeAppStoreDescriptions()[0]!)).item.id
     ).toBeTruthy();

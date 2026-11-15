@@ -72,6 +72,7 @@ function toConfigurationView(resolution: CandidateConfigurationResolutionRecord)
       dependencyId: model.dependencyId,
       modelId: model.modelId,
       catalogId: model.catalogId,
+      ...(model.routing ? { routing: model.routing } : {}),
       providerId: model.providerId,
       providerRouteId: model.providerRouteId,
       ingressProtocol: model.ingressProtocol,

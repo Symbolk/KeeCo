@@ -6,9 +6,12 @@ import { apiCommand, apiGet } from '../../shared/api/client';
 import { createClientIdempotencyKey } from '../../shared/api/idempotency';
 import { ApiError } from '../../shared/api/errors';
 
-type Revision = { packageId: string; packageKey: string };
-const maxFileBytes = 2 * 1024 * 1024;
-const maxTotalBytes = 16 * 1024 * 1024;
+type Revision = Pick<
+  import('./pluginLibraryPresentation').PluginPackage,
+  'packageId' | 'packageKey' | 'components'
+>;
+const maxFileBytes = 8 * 1024 * 1024;
+const maxTotalBytes = 64 * 1024 * 1024;
 
 function base64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -32,6 +35,13 @@ export function StandardPluginImportModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
+  const [head, setHead] = useState<string>();
+  const select = (files: FileList | null) => {
+    setFiles(Array.from(files ?? []));
+    setError('');
+    setHead(undefined);
+    key.current = createClientIdempotencyKey('standard-plugin-import');
+  };
   const key = useRef(createClientIdempotencyKey('standard-plugin-import'));
   const controller = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -43,8 +53,7 @@ export function StandardPluginImportModal({
     })
       .then((capabilities) => {
         if (!mounted.current || probe.signal.aborted) return;
-        setReady(capabilities.import && capabilities.catalog);
-        if (!capabilities.catalog) setError('此宿主尚未装配标准插件目录与安装界面。');
+        setReady(capabilities.import);
       })
       .catch((cause) => {
         if (mounted.current && !probe.signal.aborted)
@@ -68,11 +77,11 @@ export function StandardPluginImportModal({
     controller.current = request;
     try {
       if (
-        files.length > 512 ||
+        files.length > 4096 ||
         files.some((file) => file.size > maxFileBytes) ||
         files.reduce((total, file) => total + file.size, 0) > maxTotalBytes
       )
-        throw new Error('最多选择 512 个文件，每个不超过 2 MiB，总大小不超过 16 MiB。');
+        throw new Error('最多选择 4096 个文件，每个不超过 8 MiB，总大小不超过 64 MiB。');
       const entries = await Promise.all(
         files.map(async (file) => ({
           path: file.webkitRelativePath
@@ -81,20 +90,43 @@ export function StandardPluginImportModal({
           contentBase64: await base64(file)
         }))
       );
-      if (!entries.some((entry) => entry.path === 'plugin.json'))
-        throw new Error('请选择根目录包含 plugin.json 的完整插件目录。');
+      const format = entries.some((entry) => entry.path === 'plugin.json')
+        ? 'agent-plugins'
+        : entries.some((entry) => entry.path === 'package.json')
+          ? 'bundle'
+          : entries.some((entry) => entry.path === 'SKILL.md')
+            ? 'skill'
+            : null;
+      if (!format) throw new Error('请选择包含 plugin.json、package.json 或 SKILL.md 的目录。');
       request.signal.throwIfAborted();
       const result = await apiCommand<{ revision: Revision }>(
         '/api/v1/standard-plugins/imports',
         {
           idempotencyKey: key.current,
+          format,
+          ...(head ? { expectedHeadDigest: head } : {}),
           files: entries
         },
         { signal: request.signal }
       );
       if (mounted.current) onImported(result.revision);
     } catch (cause) {
-      if (mounted.current && !request.signal.aborted)
+      if (mounted.current && !request.signal.aborted) {
+        const conflict =
+          cause instanceof ApiError && cause.status === 409
+            ? (cause.body as { error?: { code?: string; expectedHeadDigest?: string } } | null)
+                ?.error
+            : undefined;
+        if (
+          conflict?.code === 'skill_version_exists' &&
+          typeof conflict.expectedHeadDigest === 'string' &&
+          /^sha256:[0-9a-f]{64}$/.test(conflict.expectedHeadDigest)
+        ) {
+          setHead(conflict.expectedHeadDigest);
+          key.current = createClientIdempotencyKey('standard-plugin-import');
+          setError('此技能已有版本。可以保留现有安装并导入新版本。');
+          return;
+        }
         setError(
           cause instanceof ApiError
             ? cause.status === 403
@@ -104,6 +136,7 @@ export function StandardPluginImportModal({
               ? cause.message
               : '导入未完成，请重试。'
         );
+      }
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -116,11 +149,6 @@ export function StandardPluginImportModal({
       onCancel={onClose}
       footer={null}
     >
-      <p>
-        {interfaceCopy(
-          '选择包含 plugin.json 的完整标准插件目录。导入后可在详情中安装，连接及工具授权需另行确认。'
-        )}
-      </p>
       <label>
         {interfaceCopy('插件目录')}
         <FilePicker
@@ -130,11 +158,16 @@ export function StandardPluginImportModal({
           ref={(node) => {
             node?.setAttribute('webkitdirectory', '');
           }}
-          onChange={(event) => {
-            setFiles(Array.from(event.target.files ?? []));
-            key.current = createClientIdempotencyKey('standard-plugin-import');
-            setError('');
-          }}
+          onChange={(event) => select(event.target.files)}
+        />
+      </label>
+      <label>
+        {interfaceCopy('技能文件')}
+        <FilePicker
+          accept=".md"
+          aria-label={interfaceCopy('技能文件')}
+          disabled={busy || !ready}
+          onChange={(event) => select(event.target.files)}
         />
       </label>
       {files.length > 0 && (
@@ -146,13 +179,13 @@ export function StandardPluginImportModal({
       )}
       {error && <p role="alert">{error}</p>}
       <Button
-        aria-label={interfaceCopy('导入插件目录')}
+        aria-label={interfaceCopy(head ? '导入新版本' : '导入插件目录')}
         type="primary"
         loading={busy}
         disabled={!files.length || busy || !ready}
         onClick={() => void submit()}
       >
-        {interfaceCopy('导入')}
+        {interfaceCopy(head ? '导入新版本' : '导入')}
       </Button>
     </Modal>
   );

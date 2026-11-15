@@ -220,7 +220,9 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 async function database(directory = resolve('migrations')) {
-  const loaded = await loadConfig('.local/test-database.yaml');
+  const loaded = await loadConfig(
+    process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+  );
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `graph_build_${randomBytes(8).toString('hex')}`;
   const config = boundedTestDatabase(loaded.database, schema);
@@ -388,7 +390,9 @@ function contract(make: () => Promise<AgentPlatformStore>) {
 }
 describe('native graph construction (memory)', () =>
   contract(async () => new InMemoryAgentPlatformStore()));
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 describePg('native graph construction (isolated PostgreSQL)', () => {
   contract(async () => new PgAgentPlatformStore((await database()).pool));
 

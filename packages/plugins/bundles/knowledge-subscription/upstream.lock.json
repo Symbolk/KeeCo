@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "crawler": {
+    "repository": "https://gitee.com/gaozibo/tech-news-crawler.git",
+    "commit": "96d869a5ca2d37f87031ff86decc4e2be89d3475",
+    "entry": "tech_news.agent.run_agent",
+    "license": "MIT"
+  },
+  "video": {
+    "repository": "https://gitee.com/WEB-05/video-agent-content.git",
+    "commit": "62c4f62c986ffd7173a0fbcf3436e95dd7a03528",
+    "entry": "creater.toutiao.make_toutiao_video",
+    "patches": ["patches/video-host-media.patch"],
+    "redistributionLicense": "not_verified"
+  }
+}

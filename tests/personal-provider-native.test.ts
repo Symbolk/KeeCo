@@ -77,6 +77,7 @@ async function fixture(scheduler?: FairScheduler) {
     ...(scheduler ? { scheduler } : {})
   });
   const nativeCall = createGovernedNativeModelCall({
+    fetchImpl: fetch,
     store,
     policy,
     credentials,
@@ -151,6 +152,7 @@ describe('personal provider native addresses', () => {
     vi.spyOn(meter, 'reserve').mockRejectedValue(new MonthlyBudgetError('monthly_quota_exceeded'));
     const traces: GatewayTraceRecord[] = [];
     const call = createGovernedNativeModelCall({
+      fetchImpl: fetch,
       store: fixtureState.store,
       policy: fixtureState.policy,
       credentials: fixtureState.credentials,
@@ -319,7 +321,9 @@ describe('personal provider native addresses', () => {
               ...(change === 'disabled' ? { status: 'disabled' as const } : {}),
               ...(change === 'credential' ? { apiKey: 'rotated-secret' } : {}),
               ...(change === 'limits' ? { rpmLimit: 1 } : {}),
-              ...(change === 'address' ? { baseUrl: 'https://changed.invalid' } : {})
+              ...(change === 'address'
+                ? { baseUrl: 'https://changed.invalid', apiKey: 'changed-fixture' }
+                : {})
             });
         };
         if (phase === 'resolution') await mutate();
@@ -414,6 +418,7 @@ describe('personal provider native addresses', () => {
     const usage = new InMemoryUsageStore();
     const meter = new UsageMeter(usage, pricing, monthly as unknown as MonthlyBudgetService);
     const call = createGovernedNativeModelCall({
+      fetchImpl: fetch,
       store: f.store,
       policy: f.policy,
       credentials: f.credentials,

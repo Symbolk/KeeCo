@@ -32,7 +32,20 @@ describe('mobile model setup transport boundaries', () => {
       upstreamModelId: 'actual-model',
       protocol: 'anthropic.messages'
     };
-    expect(validate('model.model.save', model).ok).toBe(true);
+    for (const protocol of [
+      'openai.chat',
+      'openai.responses',
+      'anthropic.messages',
+      'gemini.generate_content'
+    ]) {
+      expect(validate('model.model.save', { ...model, protocol }).ok).toBe(true);
+      expect(validate('model.provider.discover', { providerId: 'provider', protocol }).ok).toBe(
+        true
+      );
+    }
+    expect(
+      validate('model.provider.discover', { providerId: 'provider', protocol: 'unknown' }).ok
+    ).toBe(false);
     expect(validate('model.model.save', { ...model, protocol: 'unknown' }).ok).toBe(false);
     expect(validate('model.model.save', { ...model, userId: 'other' }).ok).toBe(false);
   });

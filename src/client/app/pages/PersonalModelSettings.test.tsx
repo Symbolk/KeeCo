@@ -5,6 +5,7 @@ import { PersonalModelSettings } from './PersonalModelSettings';
 const state = vi.hoisted(() => ({
   providers: {} as Record<string, unknown>,
   available: {} as Record<string, unknown>,
+  usage: {} as Record<string, unknown>,
   models: {} as Record<string, unknown>,
   defaults: {} as Record<string, unknown>,
   update: vi.fn(),
@@ -16,10 +17,11 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { accountId: 'account-owner' } })
 }));
 vi.mock('@keeco/shared/hooks', () => ({
-  useSelfExecutionModels: () => state.available,
+  useSelfModels: () => state.available,
+  useSelfUsage: () => state.usage,
   useSelfMaasProviders: () => state.providers,
   useSelfMaasModels: () => state.models,
-  useUpdateSelfMaasProvider: () => ({ mutateAsync: state.update }),
+  useUpdateSelfMaasProvider: () => ({ mutateAsync: state.update, reset: vi.fn() }),
   useDeleteSelfMaasProvider: () => ({ mutateAsync: vi.fn() }),
   useDeleteSelfMaasModel: () => ({ mutateAsync: vi.fn() })
 }));
@@ -40,6 +42,7 @@ const mount = () =>
     </App>
   );
 beforeEach(() => {
+  state.usage = { isSuccess: false };
   state.available = { data: [], providers: [], isPending: false, refetch: state.retry };
   state.providers = { data: [], isPending: false, refetch: state.retry };
   state.models = { data: [], isPending: false, refetch: state.retry };
@@ -206,4 +209,36 @@ it('collapses authorized models in services and opens matches while searching', 
   });
   expect(container.querySelector('details')?.open).toBe(true);
   expect(screen.getByRole('button', { name: /Example Model/ })).toBeTruthy();
+});
+
+it('attributes metered calls to their exact connection and model, keeping unpriced usage visible', () => {
+  state.providers.data = [service];
+  state.models.data = [
+    {
+      id: 'speech-a',
+      providerId: service.id,
+      displayName: '转写 A',
+      modelTypes: ['audio'],
+      nativeProtocols: ['openai.audio.transcriptions'],
+      status: 'enabled'
+    }
+  ];
+  const metrics = { requestCount: 3, totalTokens: 180, pricingStatus: 'unpriced', costCents: 0 };
+  state.usage = {
+    isSuccess: true,
+    data: {
+      byProvider: [{ ...metrics, id: service.id }],
+      byModel: [
+        { ...metrics, id: 'speech-a', requestCount: 2 },
+        { ...metrics, id: 'other', requestCount: 99 }
+      ]
+    }
+  };
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  expect(screen.getByText(/3 次调用.*180 tokens.*未计价/)).toBeTruthy();
+  expect(screen.getByText(/2 次调用.*180 tokens.*未计价/)).toBeTruthy();
+  expect(screen.queryByText(/99 次调用/)).toBeNull();
+  expect(screen.queryByRole('button', { name: '选择使用' })).toBeNull();
+  expect(screen.getByRole('button', { name: '语音转写' })).toBeTruthy();
 });

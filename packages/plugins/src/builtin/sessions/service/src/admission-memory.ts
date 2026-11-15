@@ -1,5 +1,5 @@
 import { deliveryRetryReady } from './admission.js';
-import { inputApplicationSnapshots } from './application-snapshots.js';
+import { inputPluginHistory } from './plugin-history.js';
 import { goalAdmissionFence, goalAdmissionMatches } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
 import { isCompanionGreetingActor } from './companion-greeting.js';
@@ -394,7 +394,10 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     const submissionKey = this.draftKey(input.tenantId, input.actor.id, input.submissionToken);
     const raced = this.submissions.get(submissionKey);
     if (raced) {
-      if (raced.payloadDigest !== input.payloadDigest) {
+      if (
+        raced.payloadDigest !== input.payloadDigest &&
+        !(raced.receipt && raced.payloadDigest === input.legacyEmptyApplicationsDigest)
+      ) {
         return { outcome: 'submission_conflict' };
       }
       if (raced.receipt) {
@@ -409,7 +412,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
 
     // Validate presentation before mutating the in-memory transaction. A bad
     // trusted binding must not leave an input without its accepted event.
-    const applicationSnapshots = inputApplicationSnapshots(input.actor.authorityCeiling);
+    const pluginHistory = inputPluginHistory(input.actor.authorityCeiling);
     const pending = [...this.inputs.values()]
       .flat()
       .filter(
@@ -727,7 +730,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         itemId: `input:${inputId}`,
         type: 'input.accepted',
         payload: {
-          ...applicationSnapshots,
+          ...pluginHistory,
           inputId,
           inputSeq,
           kind: input.kind,

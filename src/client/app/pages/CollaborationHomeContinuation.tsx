@@ -100,7 +100,7 @@ export function CollaborationHomeContinuation({
           <Clock3 size={17} aria-hidden />
           {interfaceCopy('继续处理')}
         </h2>
-        <div className="tm-option-switch" role="group" aria-label={interfaceCopy('会话筛选')}>
+        <div className="tm-option-tags" role="group" aria-label={interfaceCopy('会话筛选')}>
           <ControlButton
             htmlType="button"
             aria-pressed={filter === 'recent'}

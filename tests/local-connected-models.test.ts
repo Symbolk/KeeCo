@@ -769,8 +769,8 @@ it.each([
     try {
       const connected = w!;
       await f.validate(f.owner, f.invocation);
-      if (operation === 'revoke') await f.deny();
-      else if (operation === 'stop') await f.stopFiles();
+      if (operation === 'revoke') await f.revokeFiles();
+      else if (operation === 'stop') await f.deny();
       const original = vi.fn(async () => {});
       if (operation === 'retry')
         connected.respond(async () => {
@@ -817,8 +817,8 @@ it.each([
             beforeDispatch: original
           })
         ).rejects.toMatchObject({
-          statusCode: 403,
-          applicationPublicMessage: '此文件权限已关闭。'
+          statusCode: 409,
+          applicationPublicMessage: '文件暂不可用，请在插件中心查看状态或重试。'
         });
       }
       expect(original).toHaveBeenCalled();

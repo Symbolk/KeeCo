@@ -1,8 +1,9 @@
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
@@ -11,9 +12,9 @@ import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/l
 import { projectWorkspaceLabel } from '../packages/execution-plane/src/project-sandbox.js';
 
 const exec = promisify(execFile);
-// Real host, application policy, SQLite and Docker. No model is invoked.
+// Real host, plugin availability, SQLite and Docker. No model is invoked.
 describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
-  'project execution application permissions in real Docker',
+  'project execution plugin availability in real Docker',
   () => {
     let root: string, repository: string, projectId: string;
     let host: PersonalLocalRuntime;
@@ -22,23 +23,8 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
     let stop: AbortController;
     const request = (url: string, payload?: object) =>
       host.app.inject({ url, headers, ...(payload ? { method: 'POST' as const, payload } : {}) });
-    const mode = async (value: 'allow' | 'deny', capability = 'projects.execute') => {
-      const ready = await host.runtime.context.appStore.projectsHost!.admitted();
-      const path = `/api/v1/applications/${ready!.plan.itemId}/permissions`;
-      const response = await request(path);
-      expect(response.statusCode, response.body).toBe(200);
-      const permission = response
-        .json()
-        .capabilities.find((entry: { id: string }) => entry.id === capability);
-      expect(permission).toBeDefined();
-      const saved = await request(`${path}/mode`, {
-        capability: permission.id,
-        mode: value,
-        revision: permission.settingsRevision,
-        definitionDigest: permission.definitionDigest
-      });
-      expect(saved.statusCode, saved.body).toBe(200);
-    };
+    let installationId: string;
+    const setEnabled = (enabled: boolean) => setHostPluginEnabled(host, installationId, enabled);
     const input = (script: string) => ({
       actor,
       projectId,
@@ -73,7 +59,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
         )
       ).stdout.trim();
     beforeEach(async () => {
-      root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-project-execution-policy-')));
+      root = await realpath(mkDockerMountableDir('keeco-project-execution-policy'));
       repository = join(root, 'repository');
       await mkdir(repository);
       await writeFile(join(repository, 'original.txt'), 'original source');
@@ -123,7 +109,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       });
       expect(created.statusCode, created.body).toBe(200);
       projectId = created.json().project.id;
-      await mode('allow');
+      installationId = (await hostPluginBinding(host, 'projects')).installationId;
     }, 30000);
     afterEach(async () => {
       stop?.abort();
@@ -131,89 +117,79 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       await host?.close();
       if (root) await rm(root, { recursive: true, force: true });
     });
-    it.each(['projects.execute', 'projects.files.read'])(
-      'refuses dispatch when %s is revoked during the original dependency preparation',
-      async (capability) => {
-        const coding = host.runtime.context.localCoding;
-        const dependencies = coding.environments!;
-        const prepare = dependencies.forCommand.bind(dependencies);
-        vi.spyOn(dependencies, 'forCommand').mockImplementationOnce(async (...args) => {
-          const result = await prepare(...args);
-          await mode('deny', capability);
-          return result;
-        });
-        const command = input("console.log('must not run')");
-        const result = await coding.execution.run(command);
-        expect(result).toMatchObject({
-          status: 'failed',
-          result: null,
-          error: '此项目权限已关闭。'
-        });
-        expect(await containers(result.id)).toBe('');
-        await mode('allow', capability);
-        expect((await coding.execution.run(command)).id).toBe(result.id);
-        expect((await recordFor(command.runId))?.status).toBe('failed');
-        const fresh = await coding.execution.run(input("console.log('restored')"));
-        expect(fresh).toMatchObject({
-          status: 'completed',
-          result: { exitCode: 0, canceled: false }
-        });
-        expect(fresh.result!.stdout.text).toContain('restored');
-        expect(await containers(fresh.id)).toBe('');
-      },
-      45000
-    );
-    it.each(['projects.execute', 'projects.files.read'])(
-      'stops a running container after %s revocation and preserves its receipt without replay',
-      async (capability) => {
-        const execution = host.runtime.context.localCoding.execution;
-        const command = input(
-          "console.log('permission-test-running'); setInterval(() => {}, 1000)"
-        );
-        const job = execution.run(command);
-        void job.catch(() => {});
-        let id: string | undefined;
-        await expect
-          .poll(
-            async () => {
-              id = (await recordFor(command.runId))?.id;
-              if (!id) return '';
-              const container = await containers(id);
-              return container
-                ? (await exec('docker', ['logs', container], { timeout: 5000 })).stdout
-                : '';
-            },
-            { timeout: 10000, interval: 100 }
-          )
-          .toContain('permission-test-running');
-        await mode('deny', capability);
-        const stopped = await job;
-        expect(stopped).toMatchObject({
-          id,
-          status: 'interrupted',
-          result: { canceled: true, timedOut: false, exitCode: null }
-        });
-        expect(await containers(stopped.id)).toBe('');
-        expect(await readFile(join(repository, 'original.txt'), 'utf8')).toBe('original source');
-        expect(await readdir(join(root, 'data', 'coding-snapshots'))).not.toContain(
-          `run-${stopped.id}`
-        );
-        await mode('allow', capability);
-        const replay = await execution.run(command);
-        expect(replay).toMatchObject({
-          id: stopped.id,
-          status: 'interrupted',
-          result: { canceled: true }
-        });
-        expect(await containers(stopped.id)).toBe('');
-        const fresh = await execution.run(input("console.log('new authorized command')"));
-        expect(fresh).toMatchObject({
-          status: 'completed',
-          result: { exitCode: 0, canceled: false }
-        });
-        expect(await containers(fresh.id)).toBe('');
-      },
-      45000
-    );
+    it('refuses dispatch when the project plugin stops during the original dependency preparation', async () => {
+      const coding = host.runtime.context.localCoding;
+      const dependencies = coding.environments!;
+      const prepare = dependencies.forCommand.bind(dependencies);
+      vi.spyOn(dependencies, 'forCommand').mockImplementationOnce(async (...args) => {
+        const result = await prepare(...args);
+        await setEnabled(false);
+        return result;
+      });
+      const command = input("console.log('must not run')");
+      const result = await coding.execution.run(command);
+      expect(result).toMatchObject({
+        status: 'failed',
+        result: null,
+        error: '项目暂不可用，请重试。'
+      });
+      expect(await containers(result.id)).toBe('');
+      await setEnabled(true);
+      expect((await coding.execution.run(command)).id).toBe(result.id);
+      expect((await recordFor(command.runId))?.status).toBe('failed');
+      const fresh = await coding.execution.run(input("console.log('restored')"));
+      expect(fresh).toMatchObject({
+        status: 'completed',
+        result: { exitCode: 0, canceled: false }
+      });
+      expect(fresh.result!.stdout.text).toContain('restored');
+      expect(await containers(fresh.id)).toBe('');
+    }, 45000);
+    it('stops a running container after the project plugin stops and preserves its receipt without replay', async () => {
+      const execution = host.runtime.context.localCoding.execution;
+      const command = input("console.log('permission-test-running'); setInterval(() => {}, 1000)");
+      const job = execution.run(command);
+      void job.catch(() => {});
+      let id: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            id = (await recordFor(command.runId))?.id;
+            if (!id) return '';
+            const container = await containers(id);
+            return container
+              ? (await exec('docker', ['logs', container], { timeout: 5000 })).stdout
+              : '';
+          },
+          { timeout: 10000, interval: 100 }
+        )
+        .toContain('permission-test-running');
+      await setEnabled(false);
+      const stopped = await job;
+      expect(stopped).toMatchObject({
+        id,
+        status: 'interrupted',
+        result: { canceled: true, timedOut: false, exitCode: null }
+      });
+      expect(await containers(stopped.id)).toBe('');
+      expect(await readFile(join(repository, 'original.txt'), 'utf8')).toBe('original source');
+      expect(await readdir(join(root, 'data', 'coding-snapshots'))).not.toContain(
+        `run-${stopped.id}`
+      );
+      await setEnabled(true);
+      const replay = await execution.run(command);
+      expect(replay).toMatchObject({
+        id: stopped.id,
+        status: 'interrupted',
+        result: { canceled: true }
+      });
+      expect(await containers(stopped.id)).toBe('');
+      const fresh = await execution.run(input("console.log('new authorized command')"));
+      expect(fresh).toMatchObject({
+        status: 'completed',
+        result: { exitCode: 0, canceled: false }
+      });
+      expect(await containers(fresh.id)).toBe('');
+    }, 45000);
   }
 );

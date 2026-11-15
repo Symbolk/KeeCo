@@ -14,6 +14,7 @@ import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal
 import { inheritedTaskMode } from './harness/task-mode.js';
 import {
   sessionPluginSelectionKey,
+  type SessionPluginHistory,
   type SessionPluginSelection,
   type SessionDocumentReference
 } from '@keeco/contracts';
@@ -27,6 +28,7 @@ import {
   type AgentRunService,
   type ExecutionBinding,
   type ExecutionPrincipal,
+  type RunSessionContext,
   type RunStore
 } from '@keeco/agent-runtime';
 import {
@@ -34,6 +36,8 @@ import {
   isGoalContinuationActor,
   SessionItemProjection,
   readingPositionOf,
+  type ContextSection,
+  type ContextSnapshot,
   type SessionActorRef,
   type SessionExecutionPort,
   type SessionProjectionStore,
@@ -48,6 +52,30 @@ import {
   modeRevision,
   runtimeModeSelectionId
 } from '@keeco/plugins/builtin/agents';
+
+/** Capture only the user's explicit choices after authority sealed the binding. */
+function selectedPluginHistory(
+  binding: ExecutionBinding,
+  selections: readonly SessionPluginSelection[]
+): SessionPluginHistory {
+  return selections.flatMap((selection) => {
+    const key = sessionPluginSelectionKey(selection);
+    const entry = binding.pluginComposition?.find(
+      (row) => sessionPluginSelectionKey(row.selection) === key
+    );
+    const tool = binding.tools.find(
+      (row) => row.sessionPlugin && sessionPluginSelectionKey(row.sessionPlugin) === key
+    );
+    const name = entry?.entry.name ?? tool?.plugin?.packageKey ?? tool?.cordis?.packageKey;
+    const version = entry?.version ?? tool?.plugin?.packageVersion ?? tool?.cordis?.version;
+    if (!name || !version) return [];
+    // Component-qualified operation IDs share a human-readable operation suffix.
+    const operations = (entry?.selection ?? tool!.sessionPlugin!).operations.map(
+      (id) => id.slice(id.lastIndexOf('#') + 1) || id
+    );
+    return [{ name, version, operations }];
+  });
+}
 
 interface KnowledgeReferenceContext {
   sources: {
@@ -143,10 +171,26 @@ export function createDebugRunQuota(
   };
 }
 
+type SourceRefreshRanges = NonNullable<RunSessionContext['sourceRefreshes']>;
+export type SessionHistoryRefresh = (input: {
+  principal: ExecutionPrincipal;
+  sessionId: string;
+  snapshot: ContextSnapshot;
+  previous: SourceRefreshRanges;
+}) => Promise<{
+  sections: readonly ContextSection[];
+  ranges: SourceRefreshRanges;
+  changed: boolean;
+}>;
+
 export function createAgentRunSessionExecutionPort(options: {
+  refreshHistory?: SessionHistoryRefresh;
   runs: AgentRunService;
   graphRuns?: () => AgentRunService | null;
-  runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
+  runStore: Pick<
+    RunStore,
+    'getRun' | 'revalidateSessionRun' | 'reserveChildBudget' | 'listNativeDiscoveredTools'
+  >;
   workspaceId: string;
   nativeTools: readonly string[];
   /** Host-owned defaults for fresh ordinary conversations; sealed runs keep their original bindings. */
@@ -335,7 +379,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.agents?.length ||
           input.externalAgent ||
-          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
@@ -355,7 +398,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.runtimeMode ||
           input.skills?.length ||
-          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length ||
           input.resourceReferences?.length ||
@@ -370,10 +412,7 @@ export function createAgentRunSessionExecutionPort(options: {
       // the automatic lane. Other service lanes retain their consent gate.
       if (
         !selectedByUser &&
-        (input.applications?.length ||
-          input.plugins.length ||
-          input.connectors?.length ||
-          input.skills?.length)
+        (input.plugins.length || input.connectors?.length || input.skills?.length)
       )
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
@@ -432,7 +471,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agents?.length ||
           (!companionPolicy && input.skills?.length) ||
           input.connectors?.length ||
-          input.applications?.length ||
           input.plugins?.length ||
           (input.parentRunId && !companionAllows('session.delegate')) ||
           input.runtimeMode ||
@@ -462,7 +500,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.agentDebug ||
           input.agents?.length ||
-          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
@@ -516,7 +553,6 @@ export function createAgentRunSessionExecutionPort(options: {
         if (
           input.agents?.length ||
           input.agentId ||
-          input.applications?.length ||
           input.plugins.length ||
           input.connectors?.length
         )
@@ -1045,7 +1081,6 @@ export function createAgentRunSessionExecutionPort(options: {
         },
         {
           principal,
-          ...(input.applications ? { applications: input.applications } : {}),
           plugins,
           includeConnectionTools:
             !decision &&
@@ -1097,6 +1132,9 @@ export function createAgentRunSessionExecutionPort(options: {
       ];
       return {
         ok: true,
+        ...(input.plugins?.length
+          ? { pluginHistory: selectedPluginHistory(result.binding, input.plugins) }
+          : {}),
         ...(input.retryRunId ? { recoveryRunId: input.retryRunId } : {}),
         ...(companionPolicy ? { companionPolicy: companionPolicy.stamp } : {}),
         ...(commandBinding ? { commandBinding } : {}),
@@ -1121,7 +1159,10 @@ export function createAgentRunSessionExecutionPort(options: {
                   ...(freshAgent && inherited?.pluginComposition
                     ? { pluginComposition: inherited.pluginComposition }
                     : {}),
-                  tools: childTools.filter((tool) => tool.capability !== 'session.question')
+                  tools: (input.actor.authorityCeiling as { revisionTask?: boolean } | undefined)
+                    ?.revisionTask
+                    ? []
+                    : childTools.filter((tool) => tool.capability !== 'session.question')
                 })
               : result.binding,
         ...(input.parentRunId || input.continuationRunId ? { executionOptions } : {}),
@@ -1271,6 +1312,13 @@ export function createAgentRunSessionExecutionPort(options: {
             ? (accepted.authorityCeiling as { continuationRunId?: string } | null)
                 ?.continuationRunId
             : undefined);
+        const questionResponseMode =
+          (
+            accepted?.authorityCeiling as {
+              questionResponseMode?: 'continue' | 'respond';
+            } | null
+          )?.questionResponseMode ?? 'continue';
+        let continuedToolNames: string[] = [];
         if (continuation) {
           const prior = await options.runStore.getRun(continuation);
           if (
@@ -1278,6 +1326,30 @@ export function createAgentRunSessionExecutionPort(options: {
             prior.input.sessionContext?.sessionId === session.id
           ) {
             planRunIds.push(continuation);
+            const previous = prior.input.sessionContext;
+            if (
+              !recovery &&
+              input.runRole !== 'child' &&
+              questionResponseMode === 'continue' &&
+              prior.executionKind === 'harness' &&
+              prior.status === 'succeeded' &&
+              prior.input.principal?.workspaceId === principal.workspaceId &&
+              principal.subject.kind === 'user' &&
+              prior.input.principal.subject.kind === 'user' &&
+              prior.input.principal.subject.id === principal.subject.id &&
+              previous.sourceInputSeq >= position.historyFromInputSeq
+            ) {
+              // Prefer the most recent search. Carry names across consecutive questions,
+              // never tool definitions, binding grants or provider replay state.
+              const recent = await options.runStore
+                .listNativeDiscoveredTools?.(prior.id)
+                .catch(() => []);
+              continuedToolNames = [
+                ...new Set([...(recent ?? []), ...(previous.continuedToolNames ?? [])])
+              ]
+                .filter((name) => name.length > 0 && name.length <= 256)
+                .slice(0, 32);
+            }
             // A yielded continuation may have inherited the original plan without
             // writing another one; the previous snapshot already limits its ancestry.
             for (const section of prior.input.sessionContext.sections) {
@@ -1413,7 +1485,43 @@ export function createAgentRunSessionExecutionPort(options: {
             });
           }
         }
-        const sections = [...built.sections];
+        let refresh: Awaited<ReturnType<SessionHistoryRefresh>> | undefined;
+        if (
+          options.refreshHistory &&
+          'digest' in built &&
+          built.sections.length &&
+          input.actor.type === 'human' &&
+          position.audience === 'owner' &&
+          position.historyFromInputSeq <= 1
+        ) {
+          const previous = session.mainRunId
+            ? await options.runStore.getRun(session.mainRunId)
+            : null;
+          const previousContext = previous?.input.sessionContext;
+          refresh = await options.refreshHistory({
+            principal,
+            sessionId: session.id,
+            snapshot: built,
+            previous:
+              previous?.tenantId === principal.tenantId &&
+              previous.workspaceId === principal.workspaceId &&
+              previous.input.principal?.subject.id === principal.subject.id &&
+              previousContext?.sessionId === session.id
+                ? (previousContext.sourceRefreshes ?? [])
+                : []
+          });
+        }
+        const sections = [...(refresh?.sections ?? built.sections)];
+        if (refresh?.changed)
+          sections.push({
+            role: 'notice',
+            sourceItemId: null,
+            inputId: accepted!.id,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0,
+            text: '项目来源文件已更新。依赖旧版本的读取结果和分析已从本轮上下文移除。请根据用户先前的要求，重新接入并读取所需项目文件的最新版，继续完成当前任务。'
+          });
         const externalProjectGrantId = (
           accepted?.authorityCeiling as { externalProjectGrantId?: string } | undefined
         )?.externalProjectGrantId;
@@ -1652,7 +1760,10 @@ export function createAgentRunSessionExecutionPort(options: {
           if (text.length > 60_000)
             return { outcome: 'refused', reason: 'delegation_context_too_large' };
           sections.push({
-            role: 'input',
+            role: (input.actor.authorityCeiling as { revisionTask?: boolean } | undefined)
+              ?.revisionTask
+              ? 'notice'
+              : 'input',
             text,
             inputId: null,
             sourceItemId: null,
@@ -1735,7 +1846,8 @@ export function createAgentRunSessionExecutionPort(options: {
                   : work();
               prepared = await prepareAttachmentInput({
                 attachment,
-                protocol: saved.model?.routeProtocol ?? 'openai.chat',
+                protocol:
+                  saved.model?.routing?.protocol ?? saved.model?.routeProtocol ?? 'openai.chat',
                 ...(options.session.understandAttachment
                   ? {
                       understand: () =>
@@ -1793,6 +1905,8 @@ export function createAgentRunSessionExecutionPort(options: {
                 ?.answeringInputSeq
             : undefined);
         snapshot = {
+          ...(refresh?.ranges.length ? { sourceRefreshes: refresh.ranges } : {}),
+          ...(refresh?.changed ? { sourceRevisionChanged: true } : {}),
           ...(externalAgent ? { externalAgent } : {}),
           ...(externalProjectGrantId ? { externalProjectGrantId } : {}),
           sessionId: session.id,
@@ -1803,12 +1917,8 @@ export function createAgentRunSessionExecutionPort(options: {
           ...(continuation && planRunIds.includes(continuation) && input.runRole !== 'child'
             ? {
                 continuationRunId: continuation,
-                questionResponseMode:
-                  (
-                    accepted?.authorityCeiling as {
-                      questionResponseMode?: 'continue' | 'respond';
-                    } | null
-                  )?.questionResponseMode ?? 'continue'
+                questionResponseMode,
+                ...(continuedToolNames.length ? { continuedToolNames } : {})
               }
             : {}),
           executionOptions: structuredClone(
@@ -1937,6 +2047,27 @@ export function createAgentRunSessionExecutionPort(options: {
           { tenantId: result.run.tenantId },
           input.sessionId,
           [
+            ...(captured.sourceRevisionChanged
+              ? [
+                  {
+                    eventId: `context:${result.run.id}:source-change`,
+                    type: 'input.source_changed',
+                    source: {
+                      kind: 'session',
+                      id: input.sessionId,
+                      eventId: `context:${result.run.id}:source-change`
+                    },
+                    actor: { type: 'service' as const, id: 'context-builder' },
+                    itemId: `input:${input.inputId}`,
+                    cause: { runId: result.run.id, inputId: input.inputId },
+                    payload: {
+                      sourceRevisionChanged: true,
+                      sourceInputSeq: captured.answeringInputSeq
+                    },
+                    occurredAt: result.run.createdAt
+                  }
+                ]
+              : []),
             {
               eventId: `context:${result.run.id}:snapshot`,
               type: 'context.snapshot',
@@ -1953,6 +2084,7 @@ export function createAgentRunSessionExecutionPort(options: {
                 sourceInputSeq: captured.sourceInputSeq,
                 answeringInputSeq: captured.answeringInputSeq,
                 policyRevision: captured.policyRevision,
+                ...(captured.sourceRevisionChanged ? { sourceRevisionChanged: true } : {}),
                 sectionCount: captured.sections.length
               },
               occurredAt: result.run.createdAt

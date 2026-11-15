@@ -1126,7 +1126,7 @@ it('does not save a reminder receipt if the source is revoked at its encrypted w
     (
       await w
         .db()
-        .query('SELECT partition_id FROM external_app_data_records WHERE partition_id<>?', [''])
+        .query('SELECT partition_id FROM plugin_resource_data_records WHERE partition_id<>?', [''])
     ).rows
   ).toEqual([]);
 });
@@ -1190,7 +1190,7 @@ it('reads v1 personal records without rewriting them and preserves their identit
   });
   const before = await w
     .db()
-    .query('SELECT sealed_data FROM external_app_data_records WHERE partition_id=?', [
+    .query('SELECT sealed_data FROM plugin_resource_data_records WHERE partition_id=?', [
       w.owner.ownerId
     ]);
   expect(
@@ -1199,7 +1199,7 @@ it('reads v1 personal records without rewriting them and preserves their identit
   expect(
     await w
       .db()
-      .query('SELECT sealed_data FROM external_app_data_records WHERE partition_id=?', [
+      .query('SELECT sealed_data FROM plugin_resource_data_records WHERE partition_id=?', [
         w.owner.ownerId
       ])
   ).toEqual(before);
@@ -1291,7 +1291,9 @@ it('persists a personal snooze for an installed event across reopening without c
   expect((await restored.snapshot(w.owner.ownerId)).events).toEqual([dismissed]);
   expect((await w.db().query('SELECT body FROM meeting_agenda_events')).rows).toEqual([]);
   const rows = (
-    await w.db().query('SELECT partition_id FROM external_app_data_records ORDER BY partition_id')
+    await w
+      .db()
+      .query('SELECT partition_id FROM plugin_resource_data_records ORDER BY partition_id')
   ).rows;
   expect(rows.map((row) => row.partition_id)).toEqual(['', w.owner.ownerId]);
 });
@@ -1345,7 +1347,7 @@ it('isolates personal metadata on a shared installation by the original reader a
     (
       await w
         .db()
-        .query('SELECT resource_hash FROM external_app_data_records WHERE partition_id=?', [
+        .query('SELECT resource_hash FROM plugin_resource_data_records WHERE partition_id=?', [
           w.owner.ownerId
         ])
     ).rows
@@ -1459,7 +1461,7 @@ it('does not invent a personal owner for service principals', async () => {
     (
       await w
         .db()
-        .query('SELECT partition_id FROM external_app_data_records WHERE partition_id<>?', [''])
+        .query('SELECT partition_id FROM plugin_resource_data_records WHERE partition_id<>?', [''])
     ).rows
   ).toEqual([]);
 });
@@ -1535,7 +1537,7 @@ it('rejects a personal write when the original reader is revoked at the actual e
     (
       await w
         .db()
-        .query('SELECT partition_id FROM external_app_data_records WHERE partition_id<>?', [''])
+        .query('SELECT partition_id FROM plugin_resource_data_records WHERE partition_id<>?', [''])
     ).rows
   ).toEqual([]);
 });
@@ -1654,7 +1656,7 @@ it('reads legacy calendar caches without rewriting and upgrades only on an autho
   const { syncFailure: _failure, ...legacy } = value;
   await w.cacheFixture({ ...legacy, version: 1 });
   const records = () =>
-    w.db().query("SELECT sealed_data FROM external_app_data_records WHERE partition_id=''");
+    w.db().query("SELECT sealed_data FROM plugin_resource_data_records WHERE partition_id=''");
   const before = (await records()).rows;
   const original = await w
     .open()
@@ -1718,7 +1720,7 @@ it('refuses a final revoked cache write and never publishes partial or duplicate
   const failed = await w.open().withSnapshot(w.invocation, w.owner.ownerId, async (value) => value);
   expect(failed.events).toEqual([]);
   expect(failed.sources[0]).toMatchObject({ connection: 'error', syncErrorKind: 'provider' });
-  const sealed = (await w.db().query('SELECT * FROM external_app_data_records')).rows;
+  const sealed = (await w.db().query('SELECT * FROM plugin_resource_data_records')).rows;
   w.respond(async () => ({ label: 'Calendar', events: [event], cancelledIds: [] }));
   let revoke!: () => void;
   const wait = new Promise<void>((resolve) => {
@@ -1732,7 +1734,7 @@ it('refuses a final revoked cache write and never publishes partial or duplicate
   await expect(
     w.open().sync(w.invocation, w.owner.ownerId, w.source.sourceId, range)
   ).rejects.toThrow();
-  expect((await w.db().query('SELECT * FROM external_app_data_records')).rows).toEqual(sealed);
+  expect((await w.db().query('SELECT * FROM plugin_resource_data_records')).rows).toEqual(sealed);
 });
 
 it('refuses an old synchronization result after another synchronization committed', async () => {
@@ -1778,7 +1780,7 @@ it('does not publish an external cache after its original agenda service stops d
   await expect(
     service.forInvocation(w.invocation).syncCalendar(w.owner.ownerId, w.source.sourceId)
   ).rejects.toThrow();
-  expect((await w.db().query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+  expect((await w.db().query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
 });
 
 it('keeps the captured installation revision through network waits and accepts a later authorized retry', async () => {
@@ -1799,7 +1801,7 @@ it('keeps the captured installation revision through network waits and accepts a
   await expect(
     w.open().sync(w.invocation, w.owner.ownerId, w.source.sourceId, range)
   ).rejects.toThrow();
-  expect((await w.db().query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+  expect((await w.db().query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
   w.respond(async (pin) => {
     expect(pin.revisionDigest).toBe(next.revisionDigest);
     return { label: 'Current source', events: [event], cancelledIds: [] };

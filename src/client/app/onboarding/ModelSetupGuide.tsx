@@ -27,7 +27,6 @@ export default function ModelSetupGuide() {
     ((location.pathname === '/' || location.pathname === '/desktop') && params.has('homeDevice')) ||
     (location.pathname.startsWith('/session/') &&
       ['device', 'pairing', 'grant'].some((key) => params.has(key))) ||
-    location.pathname === '/profile/connections' ||
     /^\/(?:tenant|admin|enterprise|device)(?:\/|$)/.test(location.pathname)
   )
     return null;

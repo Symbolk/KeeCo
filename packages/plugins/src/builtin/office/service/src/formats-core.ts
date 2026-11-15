@@ -257,7 +257,7 @@ class PptxEngine implements FormatEngine {
         } else if (body) spec.bodyElementId = body.elementId;
       }
     }
-    const commands = composeDeck(plan as never, undefined, sourceSlides);
+    const commands = composeDeck(plan as never, undefined, sourceSlides, opened.model);
     const currentTheme = opened.parts.get('ppt/theme/theme1.xml');
     if (
       deck.designMode === 'newTheme' &&

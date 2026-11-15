@@ -1,6 +1,6 @@
 import { deferred } from './helpers/resource-deferred.js';
 import { it, expect } from 'vitest';
-import { Context } from '@keeco/cordis';
+import { Context, FiberState } from '@keeco/cordis';
 it('settles an empty plugin during unload', async () => {
   const root = new Context();
   const fiber = root.plugin(() => {});
@@ -110,5 +110,67 @@ it('rejects repeated next without running the terminal twice', async () => {
     (root.waterfall as unknown as (name: string, next: () => void) => void)('chain', () => calls++)
   ).toThrow('already called');
   expect(calls).toBe(1);
+  await root.fiber.dispose();
+});
+
+it('fences failed dependency cleanup until explicit recovery without withdrawing its replacement', async () => {
+  const root = new Context();
+  let failing = true,
+    live = 0,
+    starts = 0;
+  const original = { value: 1 };
+  const withdraw = root.provide('lifecycleDependency', original);
+  const consumer = root.plugin({
+    inject: ['lifecycleDependency'],
+    apply(ctx) {
+      live++;
+      starts++;
+      const dependency = ctx.get('lifecycleDependency');
+      ctx.effect(() => () => {
+        // Cleanup retries retain the activation's injected service snapshot.
+        expect(Reflect.get(ctx, 'lifecycleDependency')).toBe(dependency);
+        if (failing) throw new Error('resource still held');
+        live--;
+      });
+    }
+  });
+  try {
+    await consumer;
+    await expect(withdraw()).rejects.toThrow('cleanup failed');
+    expect(consumer.state).toBe(FiberState.FAILED);
+    const replacement = { value: 2 };
+    root.provide('lifecycleDependency', replacement);
+    await expect(consumer.await()).rejects.toThrow('cleanup failed');
+    consumer.update({ revision: 2 });
+    await expect(consumer.await()).rejects.toThrow('cleanup failed');
+    expect({ starts, live }).toEqual({ starts: 1, live: 1 });
+    failing = false;
+    await withdraw();
+    expect(root.get('lifecycleDependency')).toBe(replacement);
+    expect(live).toBe(0);
+    await consumer.restart();
+    expect({ starts, live, state: consumer.state }).toEqual({
+      starts: 2,
+      live: 1,
+      state: FiberState.ACTIVE
+    });
+  } finally {
+    failing = false;
+    await root.fiber.dispose();
+  }
+  expect(live).toBe(0);
+});
+
+it('does not treat a dependent startup error as a failed resource release', async () => {
+  const root = new Context();
+  const withdraw = root.provide('failedStartupDependency', {});
+  const consumer = root.plugin({
+    inject: ['failedStartupDependency'],
+    apply() {
+      throw new Error('startup refused');
+    }
+  });
+  await expect(consumer.await()).rejects.toThrow('startup refused');
+  await withdraw();
   await root.fiber.dispose();
 });

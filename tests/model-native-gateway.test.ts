@@ -120,10 +120,31 @@ async function fixture(
     resolveActor: (req) => (req.headers.cookie === 'isolated-test=yes' ? actor : null),
     listAuthorizedModels: async () => []
   });
-  return { app, nativeCall, service, model, store, policy, captured, receipts };
+  return { app, nativeCall, service, model, store, policy, credentials, captured, receipts };
 }
 
 describe('native gateway composition without shared database writes', () => {
+  it('applies the host transport deadline to a native model operation', async () => {
+    const { store, policy, credentials } = await fixture('openai.embeddings');
+    const call = createNativeModelCall({
+      store,
+      policy,
+      credentials,
+      timeoutMs: 25,
+      fetchImpl: async (_url, init) => {
+        const signal = init!.signal!;
+        return new Promise<Response>((_resolve, reject) => {
+          signal.throwIfAborted();
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      }
+    });
+    const client = createEmbeddingClient(call, { ...actor, modelIdentifier: 'model' });
+    await expect(client.embed({ input: 'example' })).rejects.toMatchObject({
+      code: 'provider_timeout'
+    });
+  });
+
   it('reports monthly budget rejection as non-retryable payment admission, not rate limiting', async () => {
     const app = Fastify();
     closes.push(() => app.close());

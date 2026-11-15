@@ -406,7 +406,7 @@ describe('builtin session runtime tools', () => {
       'agent.result'
     ]);
     expect(agents.map((entry) => entry.sideEffect)).toEqual([
-      undefined,
+      'none',
       undefined,
       undefined,
       undefined
@@ -508,6 +508,40 @@ describe('builtin session runtime tools', () => {
         callId: 'call-title'
       })
     ).rejects.toThrow('session_title_unavailable');
+  });
+
+  it('accepts a role alongside tracked sources without mixing caller-supplied data into the snapshot', async () => {
+    const submit = vi.fn(async () => ({
+      delegationId: 'step',
+      state: 'pending',
+      childRunId: null
+    }));
+    const delegate = sessionRuntimeTools({
+      resolve: () => ({ revisionTasks: { submit } }) as never,
+      interactions: []
+    }).find((tool) => tool.id === 'session.delegate')!;
+    const source = { kind: 'project-file', path: 'results.csv' };
+    const run = sessionRunRecord();
+    await delegate.run(
+      { task: '计算正确率', sources: [source], context: { role: '数据提取' }, resourceKeys: [] },
+      run,
+      undefined,
+      { callId: 'extract' }
+    );
+    expect(submit).toHaveBeenCalledWith(run, 'extract', {
+      task: '数据提取\n计算正确率',
+      sources: [source],
+      dependsOn: []
+    });
+    await expect(
+      delegate.run(
+        { task: '分析', sources: [source], context: { cachedText: '旧数据' } },
+        run,
+        undefined,
+        { callId: 'stale' }
+      )
+    ).rejects.toThrow();
+    expect(submit).toHaveBeenCalledTimes(1);
   });
 
   it('reads the last recorded plan without inventing one', async () => {

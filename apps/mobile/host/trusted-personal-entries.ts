@@ -4,14 +4,10 @@ import {
   personalContactsMigration,
   type ContactRow
 } from '@keeco/plugins/builtin/directory/personal-repository';
-import {
-  personalApplicationDescription,
-  personalApplicationDescriptions
-} from '@keeco/plugins/composition/personal-application-history';
 import { createSqliteAgendaStore } from '@keeco/plugins/builtin/meeting-agenda/sqlite';
 import { personalAgenda } from '@keeco/plugins/builtin/meeting-agenda/personal';
 import { NotificationService, SqliteNotificationStore } from '@keeco/notifications/portable';
-import { openTrustedBuiltin, type TrustedBuiltinInput } from './trusted-builtin-application.js';
+import { openTrustedBuiltin, type TrustedBuiltinInput } from './trusted-builtin-plugin.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 export async function openTrustedPersonalApplications(input: TrustedBuiltinInput) {
   await input.driver.migrate('personal_contacts', 1, [
@@ -21,17 +17,14 @@ export async function openTrustedPersonalApplications(input: TrustedBuiltinInput
   await SqliteNotificationStore.open(input.driver);
   const applications = new Map<string, Awaited<ReturnType<typeof openTrustedBuiltin>>>();
   for (const domain of ['directory', 'agenda', 'notifications'] as const) {
-    const definition = personalApplicationDescription(domain),
-      abi = JSON.parse(definition.artifact).hostABI;
     applications.set(
       domain,
       await openTrustedBuiltin({
         ...input,
         domain,
-        destination: definition.item.name,
-        definition,
-        definitions: personalApplicationDescriptions(domain),
-        implementation: abi
+        destination: { directory: '本机通讯录', agenda: '本机日程', notifications: '本机通知' }[
+          domain
+        ]
       })
     );
   }

@@ -1,4 +1,4 @@
-import { installationPredicates } from './helpers/local-application-permissions.js';
+import { hostPluginBinding, hostPluginScope, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -80,6 +80,7 @@ it.each(['organizer', 'research'])(
         localOwnerAuthentication: proof.facts.localOwnerAuthentication
       };
       const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host, 'meeting');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -90,6 +91,7 @@ it.each(['organizer', 'research'])(
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          component,
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -249,13 +251,7 @@ it.each(['organizer', 'research'])(
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
-      const appActor = { kind: 'local-owner' as const, id: owner.ownerId };
-      // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.management.browse(appActor, { category: 'builtin-app' });
-      const row = catalog.find((row) => row.item.name === '会议')!;
-      await expect.poll(async () => !!(await apps.meetingHost!.admitted())).toBe(true);
-      const policyKey = `application:${row.item.id}`;
+      const pluginScope = hostPluginScope(host, 'meeting', '本机会议记录');
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -263,22 +259,10 @@ it.each(['organizer', 'research'])(
       const declarations = await SqliteApplicationPermissionDeclarations.open(
         db,
         store,
-        async (_run, capability) => {
-          const current = await apps.meetingHost!.admitted(capability);
-          return current
-            ? {
-                ownerId: owner.ownerId,
-                installationId: current.installation.id,
-                revisionId: current.revision.id,
-                versionId: current.plan.versionId,
-                controlRevision: current.installation.controlRevision,
-                destination: '本机会议记录'
-              }
-            : null;
-        },
-        { ownerId: owner.ownerId, itemId: row.item.id, domain: 'meeting' }
+        (_run, operation, retained) => pluginScope.current(owner.ownerId, operation, retained),
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'meeting' }
       );
-      declarations.bindInstallationPredicates(installationPredicates(apps.installations));
+      declarations.bindInstallationPredicates(pluginScope.predicates);
       const args = lane === 'organizer' ? { expectedRevision: 0, through: 1, digest } : {};
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),
@@ -297,8 +281,6 @@ it.each(['organizer', 'research'])(
         ]
       );
       permissions.attachApplications(declarations);
-      await permissions.setEnabled(owner.userId, 'meeting.read', true, 0, policyKey);
-      await permissions.setEnabled(owner.userId, 'meeting.organize', true, 0, policyKey);
       const offer = (await permissions.offer(run, capability, args))!;
       expect(offer).toBeTruthy();
       const approve = createRunToolApprovalPolicyCore(
@@ -381,10 +363,6 @@ it.each(['organizer', 'research'])(
       expect(await tool.run(args, run, signal, dispatch)).toEqual(result);
       if (lane === 'organizer')
         expect((await meetingStore.read(sessionId))?.meeting.revision).toBe(1);
-      await permissions.setEnabled(owner.userId, 'meeting.read', false, 1, policyKey);
-      await expect(tool.run(args, run, signal, dispatch)).rejects.toThrow();
-      await permissions.setEnabled(owner.userId, 'meeting.read', true, 2, policyKey);
-      expect(await tool.run(args, run, signal, dispatch)).toEqual(result);
       if (lane === 'organizer') {
         await db.query(
           "UPDATE session_meetings SET body=json_remove(body,'$.task.inputId') WHERE session_id=?",
@@ -411,6 +389,10 @@ it.each(['organizer', 'research'])(
         await meeting.command(actor, sessionId, { action: 'research', enabled: false });
         await expect(tool.run(args, run, signal, dispatch)).rejects.toThrow();
       }
+      await setHostPluginEnabled(host, component.installationId, false);
+      await expect(tool.run(args, run, signal, dispatch)).rejects.toThrow();
+      await setHostPluginEnabled(host, component.installationId, true);
+      await expect(tool.run(args, run, signal, dispatch)).rejects.toThrow();
       await original.store.bumpStopEpoch(scope, sessionId, 0, new Date(), true);
       await expect(tool.run(args, run, signal, dispatch)).rejects.toThrow();
       await meeting.dispose();

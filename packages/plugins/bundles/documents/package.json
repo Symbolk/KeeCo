@@ -1,0 +1,21 @@
+{
+  "name": "@keeco/bundle-documents",
+  "version": "1.0.0",
+  "private": true,
+  "description": "文档",
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": [
+          "desktop",
+          "mobile",
+          "web"
+        ],
+        "patch": [
+          "cordis.patch.yml"
+        ]
+      }
+    }
+  }
+}

@@ -87,7 +87,18 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       actor = { ...actor, tenantId: tenant };
       expect((await get(first)).json()).toEqual(graph(first));
       expect((await put(second, graph(second, 'reject'))).statusCode).toBe(200);
-      expect((await get(second)).json()).toEqual(graph(second, 'reject'));
+      expect((await get(second)).json()).toMatchObject({
+        ...graph(second, 'reject'),
+        routing: { version: 1, maxAttempts: 1 }
+      });
+      expect(
+        (
+          await pool.query(
+            "SELECT actor_user_id,action FROM identity_audit_log WHERE resource_id=$1 AND action='model.routing.update'",
+            [second]
+          )
+        ).rows
+      ).toEqual([{ actor_user_id: user, action: 'model.routing.update' }]);
       expect((await get(first)).json()).toEqual(graph(first));
       expect((await put(first, graph(second))).statusCode).toBe(400);
       expect((await put(foreign)).statusCode).toBe(404);

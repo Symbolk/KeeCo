@@ -1,11 +1,13 @@
+import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
+import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { providerFailure, failureText } from './executionFailure';
-import { callFamily, record } from './callPresentation';
+import { callFamily, record, savedPageMessages } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
-import { ApplicationDeliveryMessage } from './ApplicationDeliveryMessage';
+import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
@@ -42,23 +44,29 @@ import {
   Check,
   Copy,
   Split,
-  Lightbulb,
   ListChecks,
   Target,
   Loader2,
-  Undo2,
-  User
+  Undo2
 } from 'lucide-react';
 import RunTree from './RunTree';
 import CollaborationActivity from './CollaborationActivity';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
 import { parallelDelegations, presentCall } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
-import { ToolDraftCard, TurnLiveStatus, turnRuntimeInfo } from './LiveActivity';
+import { SessionUserBubble, SessionUserMessage } from './SessionUserBubble';
+import {
+  LiveElapsed,
+  ToolDraftCard,
+  TurnLiveStatus,
+  TurnTokenUsage,
+  turnRuntimeInfo
+} from './LiveActivity';
 import {
   presentationEntries,
   assembleSessionConversation,
   turnAgentProfile,
+  liveRootRunId,
   timeOf,
   type PresentationEntry,
   type TimelineEntry,
@@ -77,7 +85,10 @@ import { completedReplyRun } from './productTaskObservations';
 import { goalStatusLabels, goalAttentionText } from './goalPresentation';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachment } from './SessionAttachment';
-import { SessionMessageApplications } from './applications/SessionMessageApplications';
+import {
+  SessionMessagePlugins,
+  SessionMessageApplications
+} from './applications/SessionMessageApplications';
 import { ArtifactCard } from './ArtifactCard';
 import { SessionResourceName } from './SessionResourceName';
 import { useStreamReveal } from './useStreamReveal';
@@ -142,11 +153,20 @@ interface ItemPayload {
   memory?: { callItemId: string };
   attachmentVersionIds?: string[];
   applications?: unknown;
+  plugins?: unknown;
+  pluginDelivery?: { artifactId: string; mediaType?: string };
   applicationDelivery?: { artifactId: string; mediaType?: string };
   excerpt?: string;
   inputSeq?: number;
   rejected?: boolean;
   retrying?: boolean;
+  sourceRevisionChanged?: boolean;
+  collaborationSourcesChanged?: boolean;
+  collaborationSourceRevisions?: {
+    kind: 'project-file' | 'office-document';
+    from: number;
+    to: number;
+  }[];
   reason?: string;
   summary?: string;
   objective?: string;
@@ -154,6 +174,8 @@ interface ItemPayload {
   text?: string;
   outputLength?: number;
   reasoning?: string;
+  reasoningSummary?: string;
+  phase?: string;
   question?: string;
   answeredBy?: { id: string };
   answer?: string;
@@ -337,15 +359,12 @@ function UserMessageItem({
       </p>
     );
   return (
-    <div className="sess-message" data-role="user" data-item-id={item ? item.itemId : undefined}>
-      <span className="sess-message-role">
-        <User size={12} aria-hidden /> {interfaceCopy(' 我')}
-      </span>
-      <div className="sess-message-bubble">
+    <SessionUserMessage itemId={item?.itemId} actions={actions}>
+      <SessionUserBubble>
         {text ??
           (item ? messageTextOf(item) : undefined) ??
           interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
-      </div>
+      </SessionUserBubble>
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
         <div className="sess-attachments" aria-label={interfaceCopy('消息附件')}>
           {payload.attachmentVersionIds
@@ -362,14 +381,30 @@ function UserMessageItem({
             : interfaceCopy('该输入未被接纳')}
         </span>
       ) : null}
+      {payload.sourceRevisionChanged || payload.collaborationSourcesChanged ? (
+        <span className="sess-item-flag" role="status">
+          {payload.collaborationSourcesChanged
+            ? interfaceCopy('协作资料已更新，受影响的步骤将自动重算。')
+            : interfaceCopy('项目文件已更新，本轮将按最新版本继续。')}
+          {payload.collaborationSourceRevisions?.map((change, index) => (
+            <span key={index}>
+              {' '}
+              {change.kind === 'project-file'
+                ? interfaceCopy('项目文件')
+                : interfaceCopy('Office 文档')}{' '}
+              v{change.from} → v{change.to}
+            </span>
+          ))}
+        </span>
+      ) : null}
       {payload.retrying && !payload.rejected ? (
         <span className="sess-item-flag" role="status">
           {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
         </span>
       ) : null}
+      <SessionMessagePlugins value={payload.plugins} />
       <SessionMessageApplications value={payload.applications} />
-      {actions}
-    </div>
+    </SessionUserMessage>
   );
 }
 
@@ -499,12 +534,16 @@ function AgentMessageItem({
   item,
   text: savedText,
   preview,
+  summaryPreview,
+  pageLabel,
   phase,
   actions
 }: {
   item?: SessionItemView;
   text?: string;
   preview?: string;
+  summaryPreview?: string;
+  pageLabel?: string | undefined;
   phase?: ReturnType<typeof previewPhase>;
   actions?: ReactNode;
 }): JSX.Element {
@@ -527,27 +566,38 @@ function AgentMessageItem({
     );
   // External adapters publish protocol-designated summaries. Old native
   // projections can still contain provider-private reasoning.
-  const reasoning = payload.externalActivity ? payload.reasoning : undefined;
+  const reasoning =
+    summaryPreview ??
+    payload.reasoningSummary ??
+    (payload.externalActivity ? payload.reasoning : undefined);
   if (payload.externalActivity && !String(text ?? '').trim() && !String(reasoning ?? '').trim())
     return <></>;
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
-        <Disclosure
-          className="sess-reasoning"
-          open={reasoningOpen}
-          onToggle={(event) => setReasoningChoice({ thinking, open: event.currentTarget.open })}
+        <ReasoningRow
+          text={reasoning}
+          title={interfaceCopy('思考过程')}
+          running={thinking}
+          settledPreview={transcriptPolicy.settledReasoningPreview}
+          expanded={reasoningOpen}
+          onToggle={() => setReasoningChoice({ thinking, open: !reasoningOpen })}
         >
-          <Disclosure.Summary>
-            <Lightbulb size={14} aria-hidden />
-            <span>{interfaceCopy('思考过程')}</span>
-          </Disclosure.Summary>
           <SessionMessageText text={reasoning} streaming={streaming} />
-        </Disclosure>
+        </ReasoningRow>
       ) : null}
       <div className="sess-message-bubble">
-        {text ? (
-          <SessionMessageText text={text} streaming={streaming} />
+        {text && pageLabel && payload.phase !== 'final_answer' ? (
+          <Disclosure className="sess-reasoning">
+            <Disclosure.Summary>{pageLabel}</Disclosure.Summary>
+            <SessionMessageText text={text} />
+          </Disclosure>
+        ) : text ? (
+          <SessionMessageText
+            text={text}
+            streaming={streaming}
+            finalAnswer={payload.phase === 'final_answer'}
+          />
         ) : reasoning ? null : preview !== undefined ? (
           interfaceCopy('正在同步回复…')
         ) : payload.status === 'failed' ? (
@@ -751,15 +801,35 @@ function AgentTurn({
   const needsRecovery =
     lastToolCall?.kind === 'item' &&
     ['failed', 'unknown'].includes(presentCall(lastToolCall.item.payload).status);
-  const body =
-    !!turn.process ||
-    turn.inline.length > 0 ||
-    !!answer ||
-    turn.surfaces.length > 0 ||
-    turn.files.length > 0 ||
-    !!turn.plan ||
-    turn.notices.length > 0;
-  if (!body && !turn.running) return <>{turn.notices.map(renderEntry)}</>;
+  const liveStatus = turn.running && !(compact && needsRecovery) && (
+    <TurnLiveStatus
+      compact
+      live={turn.live ?? { kind: 'thinking' }}
+      startedAt={turn.startedAt}
+      runIds={turn.runIds}
+      state={state}
+      items={items}
+    />
+  );
+  const activeToolId =
+    turn.live?.kind === 'draft'
+      ? turn.live.itemId
+      : turn.live?.kind === 'call'
+        ? turn.live.item.itemId
+        : undefined;
+  const groupActivity =
+    liveStatus && activeToolId && (!compact || turn.process?.attention)
+      ? {
+          itemId: activeToolId,
+          indicator: (
+            <>
+              <span className="sess-live-dot" aria-hidden />
+              <LiveElapsed startedAt={turn.startedAt} />
+            </>
+          ),
+          fallback: liveStatus
+        }
+      : undefined;
   return (
     <article
       className="sess-turn"
@@ -767,7 +837,7 @@ function AgentTurn({
       data-running={turn.running || undefined}
       data-latest={latest || undefined}
     >
-      {!compact && <AgentHeading profile={profile} />}
+      {!compact && !turn.continuesHeading && <AgentHeading profile={profile} />}
       {compact && !turn.process?.attention ? (
         <>
           {turn.process?.outcome === 'failed' || needsRecovery ? (
@@ -800,6 +870,7 @@ function AgentTurn({
             )
           }
           background={background}
+          groupActivity={groupActivity}
         />
       )}
       {turn.surfaces.map(renderEntry)}
@@ -808,24 +879,9 @@ function AgentTurn({
           {turn.files.map(renderEntry)}
         </div>
       ) : null}
-      {turn.running &&
-      !(compact && needsRecovery) &&
-      (!turn.process?.entries.length ||
-        turn.live?.kind === 'reply' ||
-        (turn.process.entries.at(-1)?.kind === 'item' &&
-          (turn.process.entries.at(-1) as { kind: 'item'; item: SessionItemView }).item.kind ===
-            'agent_message')) ? (
-        <TurnLiveStatus
-          compact
-          live={turn.live ?? { kind: 'thinking' }}
-          startedAt={turn.startedAt}
-          runIds={turn.runIds}
-          state={state}
-          items={items}
-        />
-      ) : null}
+      {!groupActivity && liveStatus}
       {turn.notices.map(renderEntry)}
-      {turn.running ? null : actions}
+      {actions}
     </article>
   );
 }
@@ -940,6 +996,7 @@ export default function SessionTimeline({
   const historyThreshold = 240;
 
   const items = useMemo(() => orderedItems(state), [state]);
+  const savedPages = useMemo(() => savedPageMessages(items), [items]);
   const conversation = useMemo(
     () => assembleSessionConversation(state, assembler),
     [state, assembler, processDefinitions]
@@ -962,7 +1019,7 @@ export default function SessionTimeline({
     items.length,
     items.map((item) => [item.itemId, item.revision]),
     Object.values(visiblePreviews).map((preview) => [preview.epoch, preview.text.length]),
-    Object.keys(state.previews).map((id) => previewText(state, id, 'reasoning').length),
+    Object.keys(state.previews).map((id) => previewText(state, id, 'reasoning_summary').length),
     Object.keys(state.previews).map((id) => previewText(state, id, 'tool').length),
     state.inputs.length
   ]);
@@ -971,7 +1028,7 @@ export default function SessionTimeline({
     () =>
       Object.fromEntries<string>([
         ...Object.keys(state.previews).flatMap((id) =>
-          (['text', 'reasoning', 'tool'] as const).map((kind): [string, string] => [
+          (['text', 'reasoning_summary', 'tool'] as const).map((kind): [string, string] => [
             `${id}:${kind}`,
             previewText(state, id, kind)
           ])
@@ -1102,11 +1159,36 @@ export default function SessionTimeline({
   const lastEntry = entries.at(-1);
   // Between sending and the first visible step, the reply still has an author.
   const awaitingReply =
-    state.liveRun != null &&
     lastEntry?.kind === 'item' &&
     lastEntry.item.kind === 'user_message' &&
+    (state.liveRun != null ||
+      (!state.session?.dispatchPaused &&
+        state.inputs.some(
+          (input) =>
+            input.kind === 'advance' &&
+            input.status === 'accepted' &&
+            input.id === record(lastEntry.item.payload)?.inputId
+        ))) &&
     !entries.some((entry) => entry.kind === 'turn' && entry.running);
   const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
+  const awaitingRunId = liveRootRunId(state);
+  const awaitingTurn: TurnEntry | undefined = awaitingReply
+    ? {
+        kind: 'turn',
+        key: 'awaiting',
+        continuesHeading:
+          !!awaitingRunId &&
+          entries.some((entry) => entry.kind === 'turn' && entry.runIds?.includes(awaitingRunId)),
+        ...(awaitingRunId ? { runIds: [awaitingRunId] } : {}),
+        inline: [],
+        surfaces: [],
+        files: [],
+        notices: [],
+        running: true,
+        live: { kind: state.liveRun ? 'thinking' : 'starting' },
+        ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
+      }
+    : undefined;
   const latestTurnKey = entries.findLast((entry): entry is TurnEntry => entry.kind === 'turn')?.key;
   // A question asked in one round splits into rounds of its own.
   const rounds = useMemo(() => {
@@ -1287,12 +1369,14 @@ export default function SessionTimeline({
     if (presentation === 'assistant') return null;
     const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
     const text = answer?.text ?? answer?.summary;
-    const { modelName, modelOrigin, enterpriseProvided } = turnRuntimeInfo(
-      items,
-      turn.runIds ?? []
-    );
-    const hasUsage = modelName !== undefined;
-    if (!text && !hasUsage) return null;
+    const { modelName, modelOrigin, enterpriseProvided, inputTokens, outputTokens } =
+      turnRuntimeInfo(items, turn.runIds ?? []);
+    const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
+    const usage = hasUsage ? (
+      <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
+    ) : null;
+    if (turn.running) return usage;
+    if (!text && !modelName && !hasUsage) return null;
     const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
     return (
       <div className="sess-turn-actions" role="group" aria-label={interfaceCopy('回复操作')}>
@@ -1312,12 +1396,13 @@ export default function SessionTimeline({
               interfaceCopy('新建会话，带上到这条回复为止的对话继续')
             )
           : null}
-        {hasUsage ? (
+        {modelName ? (
           <span className="sess-turn-usage" aria-label={interfaceCopy('所用模型')}>
             <ModelOriginMark origin={modelOrigin} enterpriseProvided={enterpriseProvided} />
-            <span className="sess-live-model">{modelName ?? '—'}</span>
+            <span className="sess-live-model">{modelName}</span>
           </span>
         ) : null}
+        {usage}
       </div>
     );
   };
@@ -1355,10 +1440,12 @@ export default function SessionTimeline({
       return <ToolDraftCard key={entry.itemId} state={state} itemId={entry.itemId} items={items} />;
     if (entry.kind === 'preview') {
       const fragment = visiblePreviews[entry.itemId]?.text;
-      return fragment || previewPhase(state, entry.itemId) === 'recovering' ? (
+      const summary = previewText(state, entry.itemId, 'reasoning_summary');
+      return fragment || summary || previewPhase(state, entry.itemId) === 'recovering' ? (
         <AgentMessageItem
           key={entry.itemId}
           preview={fragment ?? ''}
+          summaryPreview={summary}
           phase={previewPhase(state, entry.itemId)}
         />
       ) : null;
@@ -1383,17 +1470,32 @@ export default function SessionTimeline({
         return <UserMessageItem key={item.itemId} item={item} actions={userActions(item)} />;
       case 'agent_message': {
         const payload = payloadOf(item);
-        if (payload.lastEventType === 'application.delivery') {
+        if (
+          payload.lastEventType === 'plugin.delivery' ||
+          payload.lastEventType === 'application.delivery'
+        ) {
+          const media =
+            payload.lastEventType === 'plugin.delivery'
+              ? payload.pluginDelivery
+              : payload.applicationDelivery;
           return (
-            <ApplicationDeliveryMessage
+            <PluginDeliveryMessage
               key={item.itemId}
-              title={payload.title ?? interfaceCopy('应用结果')}
+              title={payload.title ?? interfaceCopy('插件结果')}
               text={payload.text ?? ''}
-              {...(payload.applicationDelivery ? { media: payload.applicationDelivery } : {})}
+              {...(media ? { media } : {})}
             />
           );
         }
-        return <AgentMessageItem key={item.itemId} item={item} />;
+        return (
+          <AgentMessageItem
+            key={item.itemId}
+            item={item}
+            pageLabel={savedPages.get(
+              JSON.stringify([payload.runId, record(item.payload)?.callId])
+            )}
+          />
+        );
       }
       case 'call':
         return (
@@ -1744,15 +1846,19 @@ export default function SessionTimeline({
                         : undefined
                     }
                   >
-                    {round.replies.map((message) => (
-                      <article className="sess-turn" key={message.index}>
+                    {round.replies.length > 0 && (
+                      <article className="sess-turn">
                         <AgentHeading profile={agentProfile} />
-                        <AgentMessageItem text={message.text} />
-                        <div className="sess-turn-actions">
-                          <CopyButton text={message.text} label={interfaceCopy('复制回复')} />
-                        </div>
+                        {round.replies.map((message) => (
+                          <div key={message.index}>
+                            <AgentMessageItem text={message.text} />
+                            <div className="sess-turn-actions">
+                              <CopyButton text={message.text} label={interfaceCopy('复制回复')} />
+                            </div>
+                          </div>
+                        ))}
                       </article>
-                    ))}
+                    )}
                   </TimelineRound>
                 ))
               : null}
@@ -1789,23 +1895,11 @@ export default function SessionTimeline({
                     }
                   >
                     <QuestionResultSequence entries={round.entries} renderEntry={renderEntry} />
-                    {awaitingReply && round.key === rounds.at(-1)?.key ? (
+                    {awaitingTurn && round.key === rounds.at(-1)?.key ? (
                       <AgentTurn
                         compact={presentation === 'assistant'}
-                        turn={{
-                          kind: 'turn',
-                          key: 'awaiting',
-                          ...(state.session?.mainRunId
-                            ? { runIds: [state.session.mainRunId] }
-                            : {}),
-                          inline: [],
-                          surfaces: [],
-                          files: [],
-                          notices: [],
-                          running: true,
-                          live: { kind: 'thinking' },
-                          ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
-                        }}
+                        turn={awaitingTurn}
+                        profile={turnAgentProfile(awaitingTurn, items) ?? agentProfile}
                         renderEntry={renderEntry}
                         state={state}
                         items={items}

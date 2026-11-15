@@ -7,12 +7,14 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { buildApp } from '../apps/api/src/app.js';
 
-const run = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
+const run = existsSync(databaseConfig) ? describe : describe.skip;
 run('personal provider in isolated full API assembly', () => {
   it('calls without model rows, streams/counts, records usage, rejects foreign callers/scopes/revocation and enforces limits', async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw Error('Independent TEST database required');
     const daily = existsSync('config/local.yaml') ? await loadConfig('config/local.yaml') : null;
     if (daily?.database) {
@@ -95,7 +97,8 @@ run('personal provider in isolated full API assembly', () => {
           identity: { cookieName },
           logging: { level: 'silent' },
           secrets: { masterKey: randomBytes(32).toString('base64') }
-        })
+        }),
+        { modelProviderFetch: createModelProviderFetch({ allowPrivate: true }) }
       );
       const app = api.app;
       const register = async (email: string) => {

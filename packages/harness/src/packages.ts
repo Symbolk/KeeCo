@@ -17,7 +17,7 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from '
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HarnessErrorCode, HarnessOperationError, sanitizeReason } from './errors.js';
-import type { DshPackageMetadata } from './profile.js';
+import type { BundlePackageManifest } from './profile.js';
 
 /** How a package's content may enter the runtime (C03.1). */
 export type PackageSourceKind = 'builtin' | 'approved-archive' | 'local-dev';
@@ -44,7 +44,7 @@ export interface PackageDescriptor {
   readonly license?: string;
   /** Set when the tree contains native addons (C03.9). */
   readonly nativeAddon?: { readonly os: string; readonly arch: string; readonly abi: string };
-  readonly dsh?: DshPackageMetadata;
+  readonly manifest?: BundlePackageManifest;
 }
 
 /** Host peer packages that must stay single-instanced across a closure (C03.8). */
@@ -648,6 +648,10 @@ export interface ModuleResolverOptions {
  */
 export class ModuleResolver {
   private readonly table = new Map<string, ResolvedModule>();
+  private readonly packageDirectories = new Map<
+    string,
+    { descriptor: PackageDescriptor; directory: string }
+  >();
   private readonly mode: ModuleResolverOptions['mode'];
   private readonly hostPeers: readonly HostPeerRequirement[];
   private readonly expectedPlatform: string;
@@ -671,7 +675,11 @@ export class ModuleResolver {
    * the exact required version — a second, incompatible Cordis inside a
    * closure is rejected, never accommodated (C03.8).
    */
-  async add(descriptor: PackageDescriptor, directory: string): Promise<ResolvedModule> {
+  async add(
+    descriptor: PackageDescriptor,
+    directory: string,
+    subpath = '.'
+  ): Promise<ResolvedModule> {
     for (const peer of this.hostPeers) {
       if (descriptor.name !== peer.name) continue;
       if (descriptor.version !== peer.exactVersion)
@@ -716,16 +724,65 @@ export class ModuleResolver {
         reason: `development-sourced package ${descriptor.name} cannot load in release mode`,
         retryable: false
       });
-    const entryUrl = await resolvePackageEntry(directory);
+    const entryUrl = await resolvePackageEntry(directory, subpath);
+    const name = descriptor.name + (subpath === '.' ? '' : subpath.slice(1));
     const resolved: ResolvedModule = {
-      name: descriptor.name,
+      name,
       entryUrl,
       descriptor,
       restartRequired: descriptor.nativeAddon !== undefined,
       devOnly
     };
-    this.table.set(descriptor.name, resolved);
+    this.table.set(name, resolved);
+    this.packageDirectories.set(descriptor.name, { descriptor, directory });
     return resolved;
+  }
+
+  /** Configuration-only Bundles and libraries exporting only subpaths need no root JavaScript entry. */
+  async addPackage(descriptor: PackageDescriptor, directory: string): Promise<void> {
+    this.packageDirectories.set(descriptor.name, { descriptor, directory });
+    const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    const exports = manifest['exports'];
+    const rootExport =
+      typeof exports === 'string' ||
+      Array.isArray(exports) ||
+      (exports &&
+        typeof exports === 'object' &&
+        (Object.hasOwn(exports, '.') || Object.keys(exports).every((key) => !key.startsWith('.'))));
+    if (
+      rootExport ||
+      manifest['main'] ||
+      manifest['module'] ||
+      (exports === undefined &&
+        (await stat(join(directory, 'index.js')).then(
+          (value) => value.isFile(),
+          () => false
+        )))
+    )
+      await this.add(descriptor, directory);
+  }
+
+  async resolve(name: string): Promise<ResolvedModule> {
+    const cached = this.table.get(name);
+    if (cached) return cached;
+    const parts = name.split('/');
+    const packageName = name.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!;
+    const pkg = this.packageDirectories.get(packageName);
+    if (!pkg) throw new Error(`Package ${packageName} is outside the fixed module closure`);
+    const subpath = name === packageName ? '.' : `.${name.slice(packageName.length)}`;
+    return this.add(pkg.descriptor, pkg.directory, subpath);
+  }
+
+  async canResolve(name: string): Promise<boolean> {
+    try {
+      await this.resolve(name);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   has(name: string): boolean {
@@ -757,10 +814,10 @@ export class ModuleResolver {
    * Import a package's entry through Node's real loader. Cached per resolver
    * instance — one generation imports one identity of every package (C03.6).
    */
-  import(name: string): Promise<unknown> {
+  async import(name: string): Promise<unknown> {
     const cached = this.imports.get(name);
     if (cached) return cached;
-    const resolved = this.table.get(name);
+    const resolved = await this.resolve(name);
     if (!resolved)
       return Promise.reject(
         new HarnessOperationError({

@@ -1,6 +1,6 @@
 import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from './primitives';
+import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from './process-icons';
 import { TextShimmer } from './TextShimmer.tsx';
 import css from './DisclosureRow.module.css';
 

@@ -16,7 +16,7 @@ import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgIdentityStore, hashPassword } from '@keeco/identity';
+import { pgOwnsPersonalPluginPartition, pgPluginOwner } from '@keeco/identity';
 import {
   HighlightsDiscovery,
   PgHighlights,
@@ -29,14 +29,16 @@ interface Actor {
   actor: { tenantId: string; userId: string };
 }
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'highlights: marking lifecycle, human-only cancellation, projections and auto-discovery',
   async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     const schema = 'highlights_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-highlights-'));
     const database = boundedTestDatabase(config.database!, schema);
-    let organizationId = newEntityId();
+    const runtimeTenantId = newEntityId();
     // Same logical execution authority as the app's pool: the agent_runs
     // admission trigger rejects rows whose session belongs to another scope.
     const pool = createPool(database, () => {}, config.runtime?.authority ?? 'keeco-local');
@@ -46,7 +48,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       api = await buildApp(
         configSchema.parse({
           database,
-          runtime: { tenantId: organizationId },
+          runtime: { tenantId: runtimeTenantId },
           artifacts: { directory },
           identity: { cookieName: 'keeco_' + schema },
           secrets: { masterKey: randomBytes(32).toString('base64') },
@@ -123,36 +125,16 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         }
       });
       expect(enrolled.statusCode, enrolled.body).toBe(201);
-      organizationId = (
-        await pool.query(
-          "SELECT tenant_id FROM identity_users WHERE email='highlights-owner@example.test'"
-        )
-      ).rows[0].tenant_id;
-      await new PgIdentityStore(pool).createUser({
-        id: newEntityId(),
-        tenantId: organizationId,
-        email: 'highlights-other@example.test',
-        displayName: 'other',
-        roles: ['member'],
-        passwordHash: await hashPassword('Highlights-isolated-123')
+      const otherEnrolled = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/register',
+        payload: {
+          email: 'highlights-other@example.test',
+          password: 'Highlights-isolated-123',
+          displayName: 'other'
+        }
       });
-      // createUser writes users, not account participation; the highlights
-      // personal scope resolves through identity_accounts, so seed one
-      // account per user the way enrollment does.
-      for (const email of ['highlights-other@example.test']) {
-        const user = (
-          await pool.query<{ id: string }>('SELECT id FROM identity_users WHERE email=$1', [email])
-        ).rows[0]!;
-        const accountId = newEntityId();
-        await pool.query('INSERT INTO identity_accounts(id) VALUES($1) ON CONFLICT DO NOTHING', [
-          accountId
-        ]);
-        await pool.query(
-          `INSERT INTO identity_account_memberships(user_id,account_id,tenant_id)
-           VALUES($1,$2,$3) ON CONFLICT DO NOTHING`,
-          [user.id, accountId, organizationId]
-        );
-      }
+      expect(otherEnrolled.statusCode, otherEnrolled.body).toBe(201);
       async function login(email: string): Promise<Actor> {
         const result = await app.inject({
           method: 'POST',
@@ -172,6 +154,36 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       }
       const owner = await login('highlights-owner@example.test');
       const other = await login('highlights-other@example.test');
+      const otherAccount = (
+        await pool.query<{ account_id: string }>(
+          'SELECT account_id FROM identity_account_memberships WHERE user_id=$1',
+          [other.actor.userId]
+        )
+      ).rows[0]!.account_id;
+      const guestId = newEntityId();
+      await pool.query(
+        `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
+         VALUES($1,$2,'highlights-guest@example.test','Viewer member','active','[]','unusable:account',now(),now())`,
+        [guestId, owner.actor.tenantId]
+      );
+      await pool.query(
+        'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
+        [guestId, otherAccount, owner.actor.tenantId]
+      );
+      other.actor = { userId: guestId, tenantId: owner.actor.tenantId };
+      // A linked guest account never takes ownership of this personal plugin partition.
+      const expectedOwner = (
+        await pool.query<{ account_id: string }>(
+          'SELECT account_id FROM identity_account_memberships WHERE user_id=$1',
+          [owner.actor.userId]
+        )
+      ).rows[0]!.account_id;
+      expect(await pgPluginOwner(pool, owner.actor.tenantId)).toEqual({
+        kind: 'account',
+        id: expectedOwner
+      });
+      expect(await pgOwnsPersonalPluginPartition(pool, owner.actor)).toBe(true);
+      expect(await pgOwnsPersonalPluginPartition(pool, other.actor)).toBe(false);
 
       const createdProject = await app.inject({
         method: 'POST',
@@ -181,6 +193,23 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       });
       expect(createdProject.statusCode, createdProject.body).toBe(200);
       const project = createdProject.json().project as { id: string; revision: number };
+      const bundles = await app.inject({
+        url: '/api/v1/standard-plugins/installations',
+        headers: owner.headers
+      });
+      expect(bundles.statusCode, bundles.body).toBe(200);
+      const sessionsBundle = bundles
+        .json()
+        .find(
+          (row: { revision: { packageKey: string } }) =>
+            row.revision.packageKey === '@keeco/bundle-sessions'
+        );
+      expect(sessionsBundle).toBeDefined();
+      const guestSettings = await app.inject({
+        url: `/api/v1/plugins/installations/${sessionsBundle.installation.id}/permissions`,
+        headers: other.headers
+      });
+      expect(guestSettings.statusCode, guestSettings.body).toBe(403);
 
       const credential = await app.inject({
         method: 'POST',
@@ -369,7 +398,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
          VALUES($1,$2,'human',$3,'active',$4,'viewer',true)`,
         [sessionId, sessionRow.tenant_id, other.actor.userId, newEntityId()]
       );
-      expect((await sessionList('', other.headers)).statusCode).toBe(200);
+      const sharedList = await sessionList('', other.headers);
+      expect(sharedList.statusCode, sharedList.body).toBe(200);
+      expect((await highlights.listSession(other.actor, sessionId)).total).toBe(2);
       const viewerMark = await app.inject({
         method: 'POST',
         url: '/api/v1/highlights',

@@ -15,16 +15,9 @@ const agent: ExternalAgentAvailability = {
   message: '请允许委托执行任务',
   installationUrl: ''
 };
-const permission = {
-  id: 'external.codex.run',
-  description: '委托 Codex 执行任务',
-  registered: true,
-  canAuthorize: true,
-  settingsRevision: 3,
-  definitionDigest: 'a'.repeat(64)
-};
+const permission = { enabled: false, revision: 3 };
 beforeEach(() => {
-  get.mockResolvedValue({ capabilities: [permission] });
+  get.mockResolvedValue(permission);
 });
 afterEach(() => {
   cleanup();
@@ -35,7 +28,8 @@ it('opens without granting and authorizes only the reviewed capability revision 
   const close = vi.fn(),
     refresh = vi.fn().mockResolvedValue(undefined);
   command.mockResolvedValue({
-    changes: [{ capability: permission.id, enabled: true, revision: 4 }]
+    enabled: true,
+    revision: 4
   });
   render(
     <ExternalAgentAccessDialog
@@ -46,15 +40,14 @@ it('opens without granting and authorizes only the reviewed capability revision 
       onClose={close}
     />
   );
-  const allow = await screen.findByRole('button', { name: '授权并继续' });
+  const allow = await screen.findByRole('button', { name: '启用并继续' });
   await waitFor(() => expect((allow as HTMLButtonElement).disabled).toBe(false));
   expect(command).not.toHaveBeenCalled();
   fireEvent.click(allow);
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  expect(command).toHaveBeenCalledExactlyOnceWith('/api/v1/account/capability-settings/batch', {
-    executorKey: 'external:codex',
+  expect(command).toHaveBeenCalledExactlyOnceWith('/api/v1/external-agents/codex/enabled', {
     enabled: true,
-    items: [{ capability: 'external.codex.run', revision: 3, definitionDigest: 'a'.repeat(64) }]
+    revision: 3
   });
   expect(refresh).toHaveBeenCalledOnce();
 });
@@ -72,24 +65,24 @@ it('keeps a rejected authorization open and requires a fresh review before retry
       onClose={close}
     />
   );
-  const allow = await screen.findByRole('button', { name: '授权并继续' });
+  const allow = await screen.findByRole('button', { name: '启用并继续' });
   await waitFor(() => expect((allow as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(allow);
   await screen.findByText('未能确认授权结果，请重新检查后再试。');
   expect(close).not.toHaveBeenCalled();
   expect((allow as HTMLButtonElement).disabled).toBe(true);
   expect(refresh).toHaveBeenCalledOnce();
-  get.mockResolvedValue({ capabilities: [{ ...permission, settingsRevision: 4 }] });
+  get.mockResolvedValue({ ...permission, revision: 4 });
   command.mockResolvedValue({ changes: [] });
   fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
   await waitFor(() => expect((allow as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(allow);
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  expect(command.mock.calls[1]?.[1].items[0].revision).toBe(4);
+  expect(command.mock.calls[1]?.[1].revision).toBe(4);
 });
 
 it('does not offer approval for denied capabilities or turn connection failures into authorization', async () => {
-  get.mockResolvedValue({ capabilities: [{ ...permission, canAuthorize: false }] });
+  get.mockRejectedValue(new Error('unavailable'));
   const props = {
     provider: 'codex' as const,
     loading: false,
@@ -97,8 +90,8 @@ it('does not offer approval for denied capabilities or turn connection failures 
     onClose: vi.fn()
   };
   const view = render(<ExternalAgentAccessDialog {...props} agent={agent} />);
-  await screen.findByText('当前无法授权这项能力，请检查能力与授权设置。');
-  expect((screen.getByRole('button', { name: '授权并继续' }) as HTMLButtonElement).disabled).toBe(
+  await screen.findByText('授权信息读取失败，请重试。');
+  expect((screen.getByRole('button', { name: '启用并继续' }) as HTMLButtonElement).disabled).toBe(
     true
   );
   view.rerender(
@@ -107,7 +100,7 @@ it('does not offer approval for denied capabilities or turn connection failures 
       agent={{ ...agent, state: 'connection-required', message: '连接检查失败' }}
     />
   );
-  expect(screen.queryByRole('button', { name: '授权并继续' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '启用并继续' })).toBeNull();
   expect(screen.getByText('连接检查失败')).toBeTruthy();
   expect(command).not.toHaveBeenCalled();
 });
@@ -154,12 +147,9 @@ it('reviews the original folder and both scopes in one dialog, granting only aft
     '/api/v1/external-agents/codex/projects/grant/approve',
     {}
   );
-  expect(command).toHaveBeenNthCalledWith(3, '/api/v1/account/capability-settings/batch', {
-    executorKey: 'external:codex',
+  expect(command).toHaveBeenNthCalledWith(3, '/api/v1/external-agents/codex/enabled', {
     enabled: true,
-    items: [
-      { capability: permission.id, revision: 3, definitionDigest: permission.definitionDigest }
-    ]
+    revision: 3
   });
   expect(changed).toHaveBeenLastCalledWith({ ...pending, state: 'active' });
 });

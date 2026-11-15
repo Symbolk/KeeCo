@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PluginServiceAccounts } from './PluginServiceAccounts';
@@ -65,6 +65,53 @@ it('keeps expired accounts recoverable through the fixed provider without claimi
   expect(await within(dialog).findByRole('button', { name: '重新授权 Gitee' })).toBeTruthy();
   expect(within(dialog).queryByRole('combobox')).toBeNull();
   expect(within(dialog).queryByLabelText('访问令牌')).toBeNull();
+});
+it('reauthorizes an indexed grant with its original supported method and disables unknown methods', async () => {
+  const indexed = {
+    connectionId: connection.connectionId,
+    providerId: 'gitee',
+    appId: 'original-app',
+    displayLabel: 'Known grant',
+    externalAccountId: null,
+    authMethod: 'oauth-pkce',
+    status: 'reauth_required',
+    credentialRevision: 1,
+    grantedScopes: ['read'],
+    enabledOperations: [],
+    expiresAt: null
+  };
+  rows = [
+    indexed,
+    {
+      ...indexed,
+      connectionId: 'other-grant',
+      displayLabel: 'Unknown grant',
+      authMethod: 'future-method'
+    }
+  ];
+  const other = request.getMockImplementation()!;
+  request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/connections/providers')
+      return { providers: [{ providerId: 'gitee', title: 'Gitee', manifest: {}, connectors: [] }] };
+    return other(path);
+  });
+  setup();
+  const buttonFor = (name: string) =>
+    within(screen.getByText(name).closest('li')!).getByRole('button', { name: '重新授权' });
+  await screen.findByText('Known grant');
+  await waitFor(() => expect(buttonFor('Known grant').hasAttribute('disabled')).toBe(false));
+  expect(buttonFor('Unknown grant').hasAttribute('disabled')).toBe(true);
+  fireEvent.click(buttonFor('Known grant'));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      '/api/v1/connections/attempts',
+      expect.objectContaining({
+        authMethod: 'oauth-pkce',
+        appId: indexed.appId,
+        connectionId: indexed.connectionId
+      })
+    )
+  );
 });
 it('isolates providers and leaves shared accounts read-only', async () => {
   rows = [

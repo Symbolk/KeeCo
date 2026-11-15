@@ -50,11 +50,27 @@ a.sess-tool-provider:focus-visible {
   padding-top: 8px;
   margin-bottom: 8px;
   display: grid;
-  gap: 12px;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  padding-inline-start: 22px;
+}
+.sess-tool-attribution {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-inline-start: 4px;
+  color: var(--dsw-alias-label-caption);
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+}
+.sess-tool-attribution > span + span::before {
+  content: '·';
+  margin-inline-end: 8px;
 }
 .sess-tool-empty {
-  color: #898b8e;
-  font-size: 14px;
+  color: var(--sess-muted);
+  font-size: var(--keeco-font-body);
   margin: 0;
 }
 /* A sub-task's steps continue the sequence; only parallel sub-tasks branch. */
@@ -77,6 +93,12 @@ a.sess-tool-provider:focus-visible {
 .sess-process {
   width: 100%;
   min-width: 0;
+}
+.sess-process > :not([hidden]):not(:empty) ~ :not([hidden]):not(:empty) {
+  margin-block-start: var(--dsh-chat-flow-gap, 16px);
+}
+.sess-process > [data-turn-process-answer] {
+  --dsh-chat-flow-gap: 8px;
 }
 .sess-process-toggle {
   display: inline-flex;
@@ -131,14 +153,7 @@ a.sess-tool-provider:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.sess-tool-subject {
-  color: var(--sess-text);
-}
-.sess-tool-outcome {
-  color: var(--sess-muted);
-}
-
-/* The native disclosure button and file link are siblings, with separate focus targets. */
+/* File actions retain their own keyboard focus outside the disclosure target. */
 .sess-tool-file-link {
   position: relative;
   min-width: 0;
@@ -147,8 +162,8 @@ a.sess-tool-provider:focus-visible {
   white-space: nowrap;
   pointer-events: auto;
   color: inherit;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-decoration: underline dotted;
+  text-decoration-color: var(--dsw-alias-label-tertiary);
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
   transition:
@@ -160,60 +175,23 @@ a.sess-tool-provider:focus-visible {
   text-decoration-color: currentColor;
 }
 .sess-tool-file-link:focus-visible {
-  outline: 2px solid #abb8d4;
+  outline: 2px solid var(--keeco-color-primary);
   outline-offset: 3px;
   border-radius: 2px;
 }
-.sess-tool-card {
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--sess-border, #e6e7eb);
-  border-radius: 10px;
-  background: var(--sess-subtle, #f7f7f8);
-  color: var(--sess-muted, #74777e);
-  font-size: 12px;
-  line-height: 1.7;
-}
-.sess-tool-card pre,
+.sess-tool-call pre,
 .sess-tool-file-preview pre {
   margin: 0;
-  font:
-    12px/1.7 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Consolas,
-    monospace;
+  font: inherit;
   tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.sess-tool-card-input {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--sess-border, #e6e7eb);
-  color: var(--sess-text-secondary, #5f626a);
-  max-height: 112px;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.sess-tool-card-output {
-  box-sizing: border-box;
-  height: 240px;
-  overflow: auto;
-  padding: 12px 14px;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #c5c7cd transparent;
-}
-.sess-tool-card-output:focus-visible {
-  outline: 2px solid #abb8d4;
-  outline-offset: -3px;
-  border-radius: 3px;
 }
 .sess-tool-result + .sess-tool-result {
   margin-top: 12px;
 }
 .sess-tool-result[data-error] {
-  color: #b43b45;
+  color: var(--keeco-color-error);
 }
 .sess-tool-file-facts {
   display: flex;
@@ -240,24 +218,36 @@ a.sess-tool-provider:focus-visible {
   border-radius: 8px;
   background: var(--sess-subtle, #f7f7f8);
 }
-@media (max-width: 600px) {
-  .sess-tool-card-output {
-    height: 200px;
-  }
-  .sess-tool-card-input,
-  .sess-tool-card-output {
-    padding-inline: 12px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .sess-tool-file-link {
     transition: none;
   }
 }
-.sess-tool-error-summary {
-  margin: 3px 0 6px 24px;
-  color: var(--app-text-secondary, var(--app-muted));
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
+
+/* DSH ui-attachment/MessageImage's single-image frame in the authorized KeeCo attachment button. */
+.sess-tool-preview .sess-attachment[data-visual] {
+  display: grid;
+  place-items: center;
+  position: relative;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-interactive-bg-hover);
+  cursor: zoom-in;
+}
+.sess-tool-preview .sess-attachment[data-visual] .sess-attachment-thumb {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+}
+.sess-tool-preview .sess-attachment[data-visual] .sess-attachment-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }

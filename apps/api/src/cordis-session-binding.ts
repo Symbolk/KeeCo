@@ -1,3 +1,4 @@
+import type { BundleSession } from './bundle-session.js';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import {
   executorSealFacts,
@@ -20,7 +21,7 @@ import type { BoundSessionPlugin } from '@keeco/agent-runtime';
 import type { StandardMcpSession } from './standard-mcp-session.js';
 
 /** Import only through the installation's existing digest-locked resolver. */
-async function nativeSessionModule(
+export async function nativeSessionModule(
   generation: NonNullable<ReturnType<NativeTextOptions['bootstrap']['installationGeneration']>>,
   id: string
 ) {
@@ -44,7 +45,7 @@ async function nativeSessionModule(
 export async function resolveSealedSessionModule(
   entry: BoundSessionPlugin,
   application: Composition,
-  options: NativeTextOptions | null
+  options: Pick<NativeTextOptions, 'bootstrap'> | null
 ): Promise<PluginRegistration> {
   if (entry.native) {
     const generation = options?.bootstrap.host.generation(entry.native.generationId);
@@ -65,9 +66,11 @@ export async function resolveSessionPluginComposition(
   selections: readonly SessionPluginSelection[],
   catalog: CordisCatalogReader,
   application: Composition,
-  standardMcp?: StandardMcpSession | null
+  standardMcp?: StandardMcpSession | null,
+  bundles?: BundleSession | null
 ): Promise<{ tools: BoundTool[]; composition: BoundSessionPlugin[] }> {
   if (principal.subject.kind !== 'user') throw new Error('Session composition requires a user');
+  if (!selections.length) return { tools: [], composition: [] };
   if (new Set(selections.map(sessionPluginSelectionKey)).size !== selections.length)
     throw new Error('Duplicate Cordis composition entries');
   const documents = await catalog({ tenantId: principal.tenantId, userId: principal.subject.id });
@@ -75,6 +78,23 @@ export async function resolveSessionPluginComposition(
   const mcpTools: BoundTool[] = [];
   const moduleSelections: SessionPluginSelection[] = [];
   for (const selection of selections) {
+    if (
+      bundles &&
+      (await bundles.handles(
+        {
+          tenantId: principal.tenantId,
+          subjectId: principal.subject.id,
+          subjectKind: principal.subject.kind
+        },
+        selection
+      ))
+    ) {
+      const projected = await bundles.compose(principal, selection);
+      mcpTools.push(...projected.tools);
+      composition.push(...projected.composition);
+      continue;
+    }
+
     if (
       standardMcp &&
       (await standardMcp.handles(

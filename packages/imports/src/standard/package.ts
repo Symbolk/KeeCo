@@ -2,7 +2,7 @@ import { contentDigest } from '../formats/util.js';
 import { parseStandardManifest } from './manifest.js';
 import { parseAgentSkill } from './skill.js';
 import { parseAgentPluginMcp } from './mcp.js';
-import { diagnostic, isPlatformVersion, packageLimits, validPackagePath } from './types.js';
+import { diagnostic, packageLimits, validPackagePath } from './types.js';
 import type {
   AgentPluginBundle,
   PackageLimits,
@@ -191,7 +191,6 @@ export function parseAgentPluginInventory(
     'mcp_runtime_not_connected',
     'filesystem_containment_unverified'
   ];
-  if (!isPlatformVersion(version)) reasons.push('platform_requires_semver');
   diagnostics.push(
     ...reasons.map((code) =>
       diagnostic(

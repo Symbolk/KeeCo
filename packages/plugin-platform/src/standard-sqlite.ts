@@ -1,37 +1,111 @@
-import type { SqliteDatabase } from '@keeco/storage';
+import {
+  applyDomainMigrations,
+  type SqliteDriverPort,
+  type SqliteDriverStatement,
+  type SqliteDriverValue
+} from '@keeco/storage/driver';
+type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'>;
+type SqliteStatement = Omit<SqliteDriverStatement, 'params'> & {
+  params?: SqliteDriverValue[];
+  repeatableRead?: true;
+};
+import {
+  pluginOwnerKey,
+  pluginOwnerSchema,
+  pluginComponentBindingSchema,
+  type PluginOwner
+} from '@keeco/contracts';
 import {
   emptyStandardState,
   StandardPluginError,
+  type StandardAssetRecord,
   type StandardPluginStore,
   type StandardState
 } from './standard-types.js';
+import type { PluginComponentBinding } from './standard-types.js';
 
 /** Personal-local adapter. The database's OS lock excludes other processes;
  * all service instances share its coordination locks. Owner IO never holds a SQL transaction. */
 export class SqliteStandardPluginStore implements StandardPluginStore {
   readonly standardDurability = 'sqlite' as const;
-  private constructor(private readonly db: SqliteDatabase) {}
-  static async open(db: SqliteDatabase) {
-    await db.migrate('standard-plugins', 1, [
+  private constructor(
+    private readonly db: SqliteDatabase,
+    readonly ownerOf: (tenantId: string) => Promise<PluginOwner>
+  ) {}
+  static async open(db: SqliteDatabase, ownerOf: (tenantId: string) => Promise<PluginOwner>) {
+    // The host uses one current schema; persisted ownership is never inferred.
+    await applyDomainMigrations(db, 'standard-plugins', [
       {
-        sql: 'CREATE TABLE standard_plugin_state(tenant_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL)'
+        version: 1,
+        statements: [
+          {
+            sql: `CREATE TABLE standard_plugin_state(
+          owner_key TEXT PRIMARY KEY, owner TEXT NOT NULL,
+          tenant_id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL, state TEXT NOT NULL)`
+          },
+          {
+            sql: `CREATE TABLE plugin_component_admissions (
+          owner_key TEXT NOT NULL REFERENCES standard_plugin_state(owner_key) ON DELETE CASCADE,
+          tenant_id TEXT NOT NULL, installation_id TEXT NOT NULL, component_id TEXT NOT NULL,
+          package_id TEXT NOT NULL, package_key TEXT NOT NULL, package_digest TEXT NOT NULL,
+          control_version INTEGER NOT NULL, resource_id TEXT NOT NULL,
+          requires_code_approval INTEGER NOT NULL, code_approved INTEGER NOT NULL,
+          PRIMARY KEY(owner_key,installation_id,component_id))`
+          }
+        ]
+      },
+      {
+        version: 2,
+        statements: [
+          { sql: 'ALTER TABLE plugin_component_admissions ADD COLUMN user_scope_id TEXT' },
+          { sql: 'ALTER TABLE plugin_component_admissions ADD COLUMN assets TEXT' },
+          {
+            sql: `UPDATE plugin_component_admissions AS a SET (user_scope_id, assets) = (
+              SELECT json_extract(i.value,'$.scopeId'), (
+                SELECT json_group_array(json(asset.value)) FROM json_each(r.value,'$.assets') asset
+                WHERE json_extract(asset.value,'$.path') IN (SELECT value FROM json_each(c.value,'$.assetPaths'))
+              )
+              FROM standard_plugin_state s, json_each(s.state,'$.installations') i,
+                json_each(s.state,'$.revisions') r, json_each(r.value,'$.components') c
+              WHERE s.owner_key=a.owner_key AND s.tenant_id=a.tenant_id
+                AND json_extract(i.value,'$.id')=a.installation_id AND json_extract(i.value,'$.scopeKind')='user'
+                AND json_extract(r.value,'$.packageId')=a.package_id AND json_extract(r.value,'$.digest')=a.package_digest
+                AND json_extract(c.value,'$.id')=a.component_id
+            )`
+          }
+        ]
       }
     ]);
-    return new SqliteStandardPluginStore(db);
+    return new SqliteStandardPluginStore(db, async (tenantId) =>
+      pluginOwnerSchema.parse(await ownerOf(tenantId))
+    );
   }
   async transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T> {
-    return this.db.coordinate(`standard-state:${tenantId}`, async () => {
+    const owner = await this.ownerOf(tenantId);
+    const ownerKey = pluginOwnerKey(owner);
+    return this.db.coordinate(`standard-state:${ownerKey}`, async () => {
       const row = (
-        await this.db.query('SELECT revision,state FROM standard_plugin_state WHERE tenant_id=?', [
-          tenantId
-        ])
+        await this.db.query(
+          'SELECT owner,tenant_id,revision,state FROM standard_plugin_state WHERE owner_key=?',
+          [ownerKey]
+        )
       ).rows[0];
+      if (
+        row &&
+        (row.tenant_id !== tenantId || pluginOwnerKey(JSON.parse(String(row.owner))) !== ownerKey)
+      )
+        throw new StandardPluginError('conflict', 'Plugin owner partition changed');
       const state: StandardState = row ? JSON.parse(String(row.state)) : emptyStandardState();
       const result = structuredClone(mutate(state));
       for (const values of Object.values(state)) {
         if (values.some((value: { tenantId: string }) => value.tenantId !== tenantId))
           throw new StandardPluginError('conflict', 'Cross-partition standard state');
       }
+      for (const field of ['packages', 'installations', 'revisions'] as const)
+        if (
+          state[field].some((record) => !record.owner || pluginOwnerKey(record.owner) !== ownerKey)
+        )
+          throw new StandardPluginError('conflict', 'Cross-owner plugin record');
       for (const field of ['packages', 'installations', 'imports', 'audits'] as const) {
         if (new Set(state[field].map((r) => r.id)).size !== state[field].length)
           throw new StandardPluginError('conflict', 'Duplicate standard identity');
@@ -40,20 +114,109 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
         if (new Set(state[field].map((r) => r.idempotencyKey)).size !== state[field].length)
           throw new StandardPluginError('conflict', 'Duplicate idempotency key');
       }
+      const serialized = JSON.stringify(state);
+      // Discovery and invocation revalidation must not write the whole owner
+      // document. The coordination lock still serializes real mutations.
+      if (row && serialized === row.state) return result;
+      // This indexed serving projection is derived in the SAME state transaction.
+      // Domain SQL checks it without reparsing every package/audit on every row read.
+      const admissions = componentAdmissions(ownerKey, tenantId, state);
       await this.db.transaction([
         row
           ? {
-              sql: 'UPDATE standard_plugin_state SET revision=revision+1,state=? WHERE tenant_id=? AND revision=? RETURNING revision',
-              params: [JSON.stringify(state), tenantId, Number(row.revision)],
+              sql: 'UPDATE standard_plugin_state SET revision=revision+1,state=? WHERE owner_key=? AND revision=? RETURNING revision',
+              params: [serialized, ownerKey, Number(row.revision)],
               expectRows: 1
             }
           : {
-              sql: 'INSERT INTO standard_plugin_state VALUES(?,1,?)',
-              params: [tenantId, JSON.stringify(state)]
-            }
+              sql: 'INSERT INTO standard_plugin_state(owner_key,owner,tenant_id,revision,state) VALUES(?,?,?,1,?)',
+              params: [ownerKey, JSON.stringify(owner), tenantId, serialized]
+            },
+        ...admissions
       ]);
       return result;
     });
+  }
+  async installationScope(tenantId: string, installationId: string) {
+    const owner = await this.ownerOf(tenantId);
+    const { rows } = await this.db.query(
+      `SELECT json_extract(i.value,'$.scopeKind') AS kind, json_extract(i.value,'$.scopeId') AS id
+         FROM standard_plugin_state s, json_each(s.state,'$.installations') i
+         WHERE s.owner_key=? AND s.tenant_id=? AND json_extract(i.value,'$.id')=?
+           AND json_extract(i.value,'$.tenantId')=s.tenant_id
+           AND json_extract(s.owner,'$.kind')=? AND json_extract(s.owner,'$.id')=?
+           AND json_extract(i.value,'$.owner.kind')=json_extract(s.owner,'$.kind')
+           AND json_extract(i.value,'$.owner.id')=json_extract(s.owner,'$.id')`,
+      [pluginOwnerKey(owner), tenantId, installationId, owner.kind, owner.id]
+    );
+    const row = rows[0];
+    if (rows.length !== 1 || !row || typeof row.kind !== 'string') return null;
+    return { scopeKind: row.kind, scopeId: row.id === null ? null : String(row.id) };
+  }
+  /** Repeated by the original domain DB at each read/write and before disclosure.
+   * A management request may revoke intent while a consumer awaits network IO. */
+  async componentUseGuard(
+    tenantId: string,
+    binding: PluginComponentBinding
+  ): Promise<SqliteStatement> {
+    const owner = pluginOwnerKey(await this.ownerOf(tenantId));
+    return {
+      sql: `SELECT 1 FROM plugin_component_admissions WHERE owner_key=? AND tenant_id=?
+        AND installation_id=? AND package_id=? AND control_version=? AND component_id=? AND resource_id=?
+        AND package_key=? AND package_digest=? AND (requires_code_approval=0 OR code_approved=1)`,
+      params: [
+        owner,
+        tenantId,
+        binding.installationId,
+        binding.packageId,
+        binding.controlVersion,
+        binding.componentId,
+        binding.resourceId,
+        binding.packageKey,
+        binding.packageDigest
+      ],
+      expectRows: 1,
+      repeatableRead: true
+    };
+  }
+  /** Read the atomically maintained serving projection without copying package bytes or audit history. */
+  async resolveUserComponent(
+    tenantId: string,
+    subjectId: string,
+    packageKey: string,
+    componentId: string,
+    installationId?: string
+  ): Promise<{ binding: PluginComponentBinding; assets: StandardAssetRecord[] } | null> {
+    const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
+    const rows = (
+      await this.db.query(
+        `SELECT a.installation_id AS installationId,a.package_id AS packageId,
+        a.package_key AS packageKey,a.package_digest AS packageDigest,
+        a.control_version AS controlVersion,a.component_id AS componentId,a.resource_id AS resourceId,
+        a.assets
+       FROM plugin_component_admissions a
+       WHERE a.owner_key=? AND a.tenant_id=? AND a.package_key=? AND a.component_id=?
+         AND a.user_scope_id=? AND a.assets IS NOT NULL
+         AND (a.requires_code_approval=0 OR a.code_approved=1)
+         ${installationId ? 'AND a.installation_id=?' : ''}`,
+        [
+          ownerKey,
+          tenantId,
+          packageKey,
+          componentId,
+          subjectId,
+          ...(installationId ? [installationId] : [])
+        ]
+      )
+    ).rows;
+    if (rows.length > 1) throw new StandardPluginError('conflict', 'Ambiguous plugin contribution');
+    const row = rows[0];
+    if (!row) return null;
+    const { assets, ...binding } = row;
+    return {
+      binding: pluginComponentBindingSchema.parse(binding),
+      assets: JSON.parse(String(assets)) as StandardAssetRecord[]
+    };
   }
   withStandardTransitionLock<T>(
     tenantId: string,
@@ -87,4 +250,89 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
       installationId: String(r.installationId)
     }));
   }
+  async activeStandardInstallations(
+    limit: number,
+    after?: { tenantId: string; installationId: string }
+  ) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+      throw new RangeError('Invalid scan limit');
+    const result = await this.db.query(
+      `SELECT s.tenant_id AS tenantId,json_extract(i.value,'$.id') AS installationId
+      FROM standard_plugin_state s,json_each(s.state,'$.installations') i
+      WHERE json_extract(i.value,'$.desiredState')='enabled' AND json_extract(i.value,'$.observedState') IN ('active','partially_active')
+      ${after ? "AND (s.tenant_id>? OR (s.tenant_id=? AND json_extract(i.value,'$.id')>?))" : ''}
+      ORDER BY tenantId,installationId LIMIT ?`,
+      after ? [after.tenantId, after.tenantId, after.installationId, limit] : [limit]
+    );
+    return result.rows.map((row) => ({
+      tenantId: String(row.tenantId),
+      installationId: String(row.installationId)
+    }));
+  }
+}
+
+/** Serving authorization is committed atomically with the installation state. */
+function componentAdmissions(
+  ownerKey: string,
+  tenantId: string,
+  state: StandardState
+): SqliteStatement[] {
+  const admissions: SqliteStatement[] = [
+    { sql: 'DELETE FROM plugin_component_admissions WHERE owner_key=?', params: [ownerKey] }
+  ];
+  for (const installation of state.installations) {
+    const control = state.controls.find((entry) => entry.installationId === installation.id);
+    const revision = state.revisions.find((entry) => entry.packageId === installation.packageId);
+    const pkg = state.packages.find((entry) => entry.id === installation.packageId);
+    if (
+      installation.desiredState !== 'enabled' ||
+      !['active', 'partially_active'].includes(installation.observedState) ||
+      control?.phase !== 'idle' ||
+      !revision ||
+      pkg?.status !== 'available'
+    )
+      continue;
+    const approved =
+      state.audits.findLast(
+        (audit) =>
+          ['code_approved', 'code_revoked'].includes(audit.action) &&
+          audit.detail.packageId === pkg.id &&
+          audit.detail.digest === revision.digest
+      )?.action === 'code_approved';
+    for (const acquisition of control.acquisitions) {
+      const component = revision.components.find((entry) => entry.id === acquisition.componentId);
+      if (
+        !component ||
+        acquisition.released ||
+        !acquisition.resourceId ||
+        acquisition.failure ||
+        acquisition.controlVersion !== installation.controlVersion ||
+        acquisition.packageId !== pkg.id
+      )
+        continue;
+      admissions.push({
+        sql: `INSERT INTO plugin_component_admissions
+            (owner_key,tenant_id,installation_id,component_id,package_id,package_key,package_digest,control_version,resource_id,requires_code_approval,code_approved,user_scope_id,assets)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        params: [
+          ownerKey,
+          tenantId,
+          installation.id,
+          component.id,
+          pkg.id,
+          pkg.packageKey,
+          revision.digest,
+          installation.controlVersion,
+          acquisition.resourceId,
+          ['bundle-host', 'client-module'].includes(component.kind) ? 1 : 0,
+          approved ? 1 : 0,
+          installation.scopeKind === 'user' ? installation.scopeId : null,
+          JSON.stringify(
+            revision.assets.filter((asset) => component.assetPaths.includes(asset.path))
+          )
+        ]
+      });
+    }
+  }
+  return admissions;
 }

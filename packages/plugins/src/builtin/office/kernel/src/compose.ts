@@ -1,6 +1,19 @@
+import { isPicturePlacement, type PicturePlacement } from './picture.js';
+import { placeDiagramLabels } from './diagram-labels.js';
+import {
+  canvasBox,
+  isCanvasHeadline,
+  type CanvasHeadline,
+  isCanvasFrame,
+  validateDrawing,
+  type DrawingLayer,
+  type CanvasFrame
+} from './drawing.js';
+import { isRelationshipDiagram } from './relationship-diagrams.js';
 import { assertOfficeControlBudget } from './resource-budget.js';
 import {
   OFFICE_CHART_KINDS,
+  validateTableCells,
   OfficeError,
   type DocumentCommand,
   type InsertSlideCommand,
@@ -12,10 +25,21 @@ import {
 import { isDeckTheme, isSlideLayout, type DeckTheme, type SlideLayout } from './templates.js';
 import { isOfficeThemeId, type OfficeThemeId } from './theme-ids.js';
 
+interface SlidePicture {
+  assetId: string;
+  name?: string;
+  frame?: CanvasFrame;
+  picture?: PicturePlacement;
+}
+
 export interface SlideSpec {
   title: string;
   bullets?: string[];
   notes?: string;
+  drawing?: DrawingLayer[];
+  autoPlaceLabels?: boolean;
+  headline?: CanvasHeadline;
+  blocks?: { heading: string; body: string }[];
   clientRef: string;
   layout?: SlideLayout;
   /** Exact source page to clone when following an uploaded template. */
@@ -27,16 +51,19 @@ export interface SlideSpec {
   /** Explicit text mapping for all body frames on an in-place template page. */
   textBodies?: { elementId: string; paragraphs: string[] }[];
   /** Fills the layout picture placeholder. The asset is already authorized. Omit geometry. */
-  image?: { assetId: string; name?: string };
+  image?: SlidePicture;
+  images?: (SlidePicture & { frame: CanvasFrame })[];
   /** Fills the layout chart placeholder. Omit geometry. */
   chart?: {
+    frame?: CanvasFrame;
     chartType: OfficeChartKind;
+    highlightCategory?: string;
     title?: string;
     categories: string[];
     series: OfficeChartSeries[];
   };
   /** Fills the layout table placeholder. Omit geometry. */
-  table?: { rows: number; columns: number };
+  table?: { rows: number; columns: number; cells?: string[][]; frame?: CanvasFrame };
 }
 
 export interface DeckPlan {
@@ -55,7 +82,8 @@ export interface DeckPlan {
 export function composeDeck(
   plan: DeckPlan,
   afterSlideId?: string,
-  existingSlideIds: string[] = []
+  existingSlideIds: string[] = [],
+  page = { pageWidthEmu: 9144000, pageHeightEmu: 5143500 }
 ): DocumentCommand[] {
   if (
     !plan ||
@@ -126,6 +154,10 @@ export function composeDeck(
             'title',
             'clientRef',
             'bullets',
+            'blocks',
+            'drawing',
+            'autoPlaceLabels',
+            'headline',
             'notes',
             'layout',
             'templateSlideId',
@@ -134,6 +166,7 @@ export function composeDeck(
             'textBodies',
             'chart',
             'table',
+            'images',
             'image'
           ].includes(key)
       ) ||
@@ -150,6 +183,63 @@ export function composeDeck(
       (!Array.isArray(spec.bullets) || spec.bullets.some((line) => typeof line !== 'string'))
     )
       throw new OfficeError('operationInvalid', 'Slide bullets must be text.');
+    if (
+      spec.headline !== undefined &&
+      (preserveTemplate || spec.layout !== 'canvas' || !isCanvasHeadline(spec.headline))
+    ) {
+      throw new OfficeError(
+        'operationInvalid',
+        '自由画布标题使用页内百分比 x、y、w、h 和 8 至 144 磅的 size。'
+      );
+    }
+    if (
+      spec.autoPlaceLabels !== undefined &&
+      (typeof spec.autoPlaceLabels !== 'boolean' || preserveTemplate || spec.layout !== 'canvas')
+    )
+      throw new OfficeError('operationInvalid', '自动避让标注仅适用于新设计的自由画布。');
+    if (spec.drawing !== undefined) {
+      if (preserveTemplate)
+        throw new OfficeError(
+          'operationInvalid',
+          '自由构图需要新设计。编辑已有页请使用 insertDrawing 并指定目标页。'
+        );
+      validateDrawing(spec.drawing);
+    }
+    if (spec.blocks !== undefined) {
+      const count =
+        spec.layout === 'case-study' || spec.layout === 'columns' || spec.layout === 'comparison'
+          ? 2
+          : spec.layout === 'steps' ||
+              spec.layout === 'decision' ||
+              spec.layout === 'branch' ||
+              isRelationshipDiagram(spec.layout ?? '')
+            ? 3
+            : 0;
+      if (
+        (!count && spec.layout !== 'swimlane') ||
+        preserveTemplate ||
+        spec.bullets !== undefined ||
+        !Array.isArray(spec.blocks) ||
+        (spec.layout === 'swimlane'
+          ? spec.blocks.length < 2 || spec.blocks.length > 6
+          : spec.blocks.length !== count) ||
+        spec.blocks.some(
+          (block) =>
+            !block ||
+            Object.keys(block).some((key) => key !== 'heading' && key !== 'body') ||
+            typeof block.heading !== 'string' ||
+            !block.heading.trim() ||
+            (spec.layout === 'swimlane' && /[\r\n]/.test(block.heading)) ||
+            typeof block.body !== 'string' ||
+            !block.body.trim()
+        )
+      ) {
+        throw new OfficeError(
+          'operationInvalid',
+          'New-theme case-study, columns and comparison require two labeled blocks; steps, branch, decision, architecture, pipeline and cycle require three. Swimlane takes two to six ordered actions across two to four owners. Supply heading and body for each, without bullets.'
+        );
+      }
+    }
     if (
       spec.textBodies !== undefined &&
       (!plan.reuseTemplateSlides ||
@@ -172,14 +262,31 @@ export function composeDeck(
         'textBodies requires unique inspected body targets on a reused template page; do not combine it with bullets/bodyElementId.'
       );
     if (
-      spec.image !== undefined &&
-      (!spec.image ||
-        typeof spec.image.assetId !== 'string' ||
-        spec.image.assetId.trim() === '' ||
-        (spec.image.name !== undefined && typeof spec.image.name !== 'string') ||
-        Object.keys(spec.image).some((key) => key !== 'assetId' && key !== 'name'))
+      spec.images !== undefined &&
+      (spec.image !== undefined ||
+        !Array.isArray(spec.images) ||
+        !spec.images.length ||
+        spec.images.some((image) => !image?.frame))
     )
-      throw new OfficeError('operationInvalid', 'Slide image must name an authorized asset.');
+      throw new OfficeError(
+        'operationInvalid',
+        'Use images with a frame for each picture, or a single image placeholder.'
+      );
+    const pictures = spec.images ?? (spec.image === undefined ? [] : [spec.image]);
+    for (const image of pictures) {
+      if (
+        !image ||
+        typeof image.assetId !== 'string' ||
+        !image.assetId.trim() ||
+        (image.name !== undefined && typeof image.name !== 'string') ||
+        (image.picture !== undefined && (!image.frame || !isPicturePlacement(image.picture))) ||
+        Object.keys(image).some((key) => !['assetId', 'name', 'frame', 'picture'].includes(key))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Slide image must name an authorized asset and valid placement.'
+        );
+    }
     if (spec.chart !== undefined && !validChart(spec.chart))
       throw new OfficeError(
         'operationInvalid',
@@ -187,7 +294,8 @@ export function composeDeck(
       );
     if (
       spec.table !== undefined &&
-      (!Number.isSafeInteger(spec.table.rows) ||
+      (!spec.table ||
+        !Number.isSafeInteger(spec.table.rows) ||
         !Number.isSafeInteger(spec.table.columns) ||
         spec.table.rows < 1 ||
         spec.table.columns < 1)
@@ -196,6 +304,21 @@ export function composeDeck(
         'operationInvalid',
         'Slide table must give a positive row and column count.'
       );
+    for (const media of [...pictures, spec.chart, spec.table]) {
+      if (media?.frame === undefined) continue;
+      if (
+        preserveTemplate ||
+        spec.layout !== 'canvas' ||
+        !isCanvasFrame(media.frame) ||
+        Object.keys(media.frame).some((key) => !['x', 'y', 'w', 'h'].includes(key))
+      ) {
+        throw new OfficeError(
+          'operationInvalid',
+          '自定义媒体位置需要新设计的 canvas 画布。frame 用整页百分比给出 x、y、w、h 并保持在页内。'
+        );
+      }
+    }
+    if (spec.table) validateTableCells(spec.table.cells, spec.table.rows, spec.table.columns);
     if (preserveTemplate) {
       const sourceSlideId =
         spec.templateSlideId ?? existingSlideIds[index % existingSlideIds.length];
@@ -219,7 +342,7 @@ export function composeDeck(
           commands.push(
             bodyCommand(body.elementId, body.paragraphs.length ? body.paragraphs : [''], true)
           );
-        commands.push(...mediaCommands({ ...spec, clientRef: sourceSlideId }));
+        commands.push(...mediaCommands({ ...spec, clientRef: sourceSlideId }, page));
         if (spec.notes !== undefined)
           commands.push({ type: 'setNotes', slideId: sourceSlideId, text: spec.notes });
         continue;
@@ -237,7 +360,7 @@ export function composeDeck(
         commands.push(
           bodyCommand(spec.clientRef + ':body', spec.bullets.length ? spec.bullets : [''], true)
         );
-      commands.push(...mediaCommands(spec));
+      commands.push(...mediaCommands(spec, page));
       previous = spec.clientRef;
       if (spec.notes)
         commands.push({
@@ -253,13 +376,15 @@ export function composeDeck(
       title: spec.title,
       afterSlideId: previous
     };
+    if (spec.headline) insert.headline = spec.headline;
     commands.push(insert);
     const styled = plan.theme !== undefined || spec.layout !== undefined;
     if (styled) {
-      if (plan.theme === undefined || isDeckTheme(plan.theme))
+      if (spec.blocks || plan.theme === undefined || isDeckTheme(plan.theme))
         insert.theme = plan.theme ?? 'business';
       insert.layout = spec.layout ?? 'bullets';
-      insert.bullets = spec.bullets ?? [];
+      insert.bullets =
+        spec.blocks?.map((block) => block.heading + '\n' + block.body) ?? spec.bullets ?? [];
     }
     if (spec.bullets !== undefined) {
       if (!styled)
@@ -267,7 +392,7 @@ export function composeDeck(
           bodyCommand(spec.clientRef + ':body', spec.bullets.length ? spec.bullets : [''])
         );
     }
-    commands.push(...mediaCommands(spec));
+    commands.push(...mediaCommands(spec, page));
     previous = spec.clientRef;
     if (spec.notes) {
       const notes: SetNotesCommand = {
@@ -311,35 +436,82 @@ function validChart(chart: NonNullable<SlideSpec['chart']>): boolean {
   );
 }
 
-function mediaCommands(spec: SlideSpec): DocumentCommand[] {
+function mediaCommands(
+  spec: SlideSpec,
+  page: { pageWidthEmu: number; pageHeightEmu: number }
+): DocumentCommand[] {
+  const placement = (frame?: CanvasFrame) => {
+    if (!frame) return {};
+    const box = canvasBox(frame, page.pageWidthEmu, page.pageHeightEmu);
+    return { xEmu: box.x, yEmu: box.y, cxEmu: box.cx, cyEmu: box.cy };
+  };
+
+  const share =
+    spec.layout === 'data' &&
+    !spec.templateSlideId &&
+    spec.chart &&
+    spec.table &&
+    !spec.chart.frame &&
+    !spec.table.frame
+      ? { sharePlaceholder: true }
+      : {};
   const commands: DocumentCommand[] = [];
-  if (spec.image)
+  const pictures = spec.images ?? (spec.image ? [spec.image] : []);
+  for (const [index, image] of pictures.entries()) {
+    const picture = image.picture ?? (spec.images ? { fit: 'cover' as const } : undefined);
     commands.push({
       type: 'insertImage',
       slideId: spec.clientRef,
-      clientRef: `${spec.clientRef}:image`,
-      assetId: spec.image.assetId,
-      ...(spec.image.name ? { name: spec.image.name } : {}),
-      requirePlaceholder: true
+      clientRef: spec.images ? `${spec.clientRef}:image:${index + 1}` : `${spec.clientRef}:image`,
+      assetId: image.assetId,
+      ...(image.name ? { name: image.name } : {}),
+      ...(picture ? { picture } : {}),
+      ...placement(image.frame),
+      requirePlaceholder: image.frame === undefined
     });
+  }
   if (spec.chart)
     commands.push({
       type: 'insertChart',
+      ...share,
       slideId: spec.clientRef,
       clientRef: `${spec.clientRef}:chart`,
       chartType: spec.chart.chartType,
+      ...(spec.chart.highlightCategory !== undefined
+        ? { highlightCategory: spec.chart.highlightCategory }
+        : {}),
+      ...placement(spec.chart.frame),
       ...(spec.chart.title ? { title: spec.chart.title } : {}),
       categories: spec.chart.categories,
       series: spec.chart.series
     });
-  if (spec.table)
+  if (spec.table) {
     commands.push({
       type: 'insertTable',
+      ...share,
       slideId: spec.clientRef,
       clientRef: `${spec.clientRef}:table`,
       rows: spec.table.rows,
-      columns: spec.table.columns
+      ...placement(spec.table.frame),
+      columns: spec.table.columns,
+      ...(spec.table.cells ? { cells: spec.table.cells } : {})
     });
+  }
+  if (spec.drawing) {
+    const layers =
+      spec.autoPlaceLabels && !pictures.length && !spec.chart && !spec.table
+        ? placeDiagramLabels(
+            spec.drawing,
+            [
+              spec.headline ?? { x: 5, y: 4, w: 90, h: 17 },
+              ...(spec.bullets?.length ? [{ x: 5, y: 68, w: 90, h: 28 }] : [])
+            ],
+            page.pageWidthEmu,
+            page.pageHeightEmu
+          )
+        : spec.drawing;
+    commands.push({ type: 'insertDrawing', slideId: spec.clientRef, layers });
+  }
   return commands;
 }
 

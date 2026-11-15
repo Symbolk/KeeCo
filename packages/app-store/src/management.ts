@@ -127,19 +127,6 @@ export class AppStoreManagementService {
     return { kind: 'enterprise', id: enterpriseId };
   }
   async browse(owner: AppStoreOwner, query: unknown) {
-    return this.browseRows(owner, query);
-  }
-  /** Search reuses catalog visibility and presentation; discovery never grants execution. */
-  async searchItems(owner: AppStoreOwner, search: string, take: number) {
-    if (!Number.isSafeInteger(take) || take < 1 || take > 2021)
-      throw new AppStoreError('app_store_invalid');
-    return this.browseRows(owner, { search }, { newestFirst: true, take });
-  }
-  private async browseRows(
-    owner: AppStoreOwner,
-    query: unknown,
-    options: { newestFirst?: boolean; take?: number } = {}
-  ) {
     const input = appStoreBrowseQuerySchema.parse(query),
       result: ({
         item: AppStoreItem;
@@ -159,15 +146,7 @@ export class AppStoreManagementService {
             : undefined;
     const items = (
       await this.catalog.listItems(owner, input.kind ?? (position ? undefined : categoryKind))
-    ).sort((a, b) =>
-      options.newestFirst
-        ? b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
-        : a.id < b.id
-          ? -1
-          : a.id > b.id
-            ? 1
-            : 0
-    );
+    ).sort((a, b) => a.id.localeCompare(b.id));
     for (const item of items) {
       if (input.after && item.id <= input.after) continue;
       if (
@@ -179,7 +158,8 @@ export class AppStoreManagementService {
       const version = await this.catalog.getVersion(owner, item.id, item.head.versionId);
       if (!version || version.revokedAt) continue;
       const presentation = await this.catalogPresentation(owner, item, version);
-      if (presentation.catalogListed === false) continue;
+      if (presentation.catalogListed === false && input.kind !== 'agent' && input.kind !== 'skill')
+        continue;
       if (position && presentation.application?.position !== position) continue;
       const text = [
         item.name,
@@ -195,7 +175,7 @@ export class AppStoreManagementService {
           ? await this.detailVersion(owner, item, version, presentation)
           : { item, version, ...presentation }
       );
-      if (result.length >= (options.take ?? input.limit)) break;
+      if (result.length >= input.limit) break;
     }
     return result;
   }
@@ -243,7 +223,12 @@ export class AppStoreManagementService {
     if (source?.sourceIdentity !== 'keeco.native-descriptions') return { application };
     if (source.sourceKey === 'http-service')
       return { application: { ...application, display: 'component' }, catalogListed: false };
-    if (source.sourceKey === 'feishu') return { application, brandKey: 'feishu' };
+    if (source.sourceKey === 'feishu')
+      return {
+        application: { ...application, display: 'component' },
+        brandKey: 'feishu',
+        catalogListed: false
+      };
     return { application };
   }
   /** Read-only projection of delivered parts. Requires/uses never contribute labels. */
@@ -489,7 +474,8 @@ export class AppStoreManagementService {
   async createPlan(
     owner: AppStoreOwner,
     input: AppStorePlanInput,
-    trustedTarget?: AppStorePreparationTarget
+    trustedTarget?: AppStorePreparationTarget,
+    excludeItemId?: string
   ) {
     const parsed = appStorePlanInputSchema.parse(input);
     await this.rejectProductManaged(owner, parsed.itemId);
@@ -504,7 +490,7 @@ export class AppStoreManagementService {
       owner,
       parsed.configuration.map((c) => ({ itemId: c.itemId, settings: c.values }))
     );
-    const plan = await this.installations.createPlan(owner, parsed, target);
+    const plan = await this.installations.createPlan(owner, parsed, target, excludeItemId);
     await this.adapters.source?.revalidate(owner, plan.graph);
     await this.adapters.host?.validatePlan?.(plan);
     return plan;
@@ -522,8 +508,8 @@ export class AppStoreManagementService {
     await this.adapters.host?.validatePlan?.(plan);
     return this.installations.commit(owner, id, key);
   }
-  listInstallations(owner: AppStoreOwner) {
-    return this.installations.list(owner);
+  listInstallations(owner: AppStoreOwner, kind?: 'skill' | 'agent') {
+    return this.installations.list(owner, kind);
   }
   async usage(owner: AppStoreOwner, id: string, query: unknown) {
     const installation = this.required(await this.installations.get(owner, id));
@@ -574,6 +560,7 @@ export class AppStoreManagementService {
       : null;
     const plan = revision ? await this.plan(owner, revision.planId) : null;
     const version = plan ? await this.catalog.getVersion(owner, plan.itemId, plan.versionId) : null;
+    const resource = await this.catalog.installedResource(owner, installation.id);
     const effective =
       revision && plan
         ? { revision, plan, version: version ? { id: version.id, label: version.label } : null }
@@ -616,6 +603,7 @@ export class AppStoreManagementService {
       operation,
       candidate,
       effective,
+      ...(resource ? { resource } : {}),
       actions: {
         openAvailable,
         useInSessionAvailable,

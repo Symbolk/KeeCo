@@ -1594,7 +1594,25 @@ export class PgRunStore implements RunStore {
       : null;
   }
 
-  async listNativeToolResults(runId: string) {
+  async listNativeDiscoveredTools(runId: string): Promise<string[]> {
+    const { rows } = await this.database.query<{ names: unknown }>(
+      `SELECT receipt #> '{result,value,loadedTools}' AS names FROM agent_call_correlations
+       WHERE run_id=$1 AND kind='tool' AND provider_or_tool='agent.capabilities'
+         AND dispatch_state='completed' AND intent->>'notDispatched' IS NULL
+         AND intent #>> '{executionPin,capability}'='agent.capabilities'
+         AND intent #> '{executionPin,operation}' IS NULL
+         AND receipt->>'outcome'='succeeded' AND receipt->>'toolResultVersion'='native-tool-result-v1'
+         AND receipt #> '{result,isError}'='false'::jsonb
+         AND receipt #>> '{result,value,toolDiscovery}'='search-v1'
+       ORDER BY receipt_recorded_at DESC, call_id`,
+      [runId]
+    );
+    return rows.flatMap(({ names }) =>
+      Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : []
+    );
+  }
+
+  async listNativeToolResults(runId: string, tools?: readonly string[]) {
     const rows = await this.database.query<{
       call_id: string;
       provider_or_tool: string;
@@ -1604,8 +1622,8 @@ export class PgRunStore implements RunStore {
     }>(
       `SELECT call_id,provider_or_tool,intent,receipt,receipt_recorded_at
         FROM agent_call_correlations WHERE run_id=$1 AND kind='tool' AND dispatch_state='completed'
-          AND receipt->>'outcome'='succeeded' ORDER BY receipt_recorded_at DESC,call_id`,
-      [runId]
+          AND receipt->>'outcome'='succeeded' AND ($2::text[] IS NULL OR provider_or_tool=ANY($2::text[])) ORDER BY receipt_recorded_at DESC,call_id`,
+      [runId, tools ?? null]
     );
     return rows.rows.map((row) => ({
       callId: row.call_id,

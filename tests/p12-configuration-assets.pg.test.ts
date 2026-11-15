@@ -20,6 +20,7 @@
  * throwaway schema and a throwaway package-store root.
  */
 import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
+import { nativeBundleFiles } from './helpers/native-bundle-fixture.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -39,7 +40,7 @@ import {
   type PluginPlatformStore
 } from '@keeco/plugin-platform';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -229,18 +230,14 @@ async function buildChain(caseId: string): Promise<Chain> {
   });
   const installed = await service.installPackageContent(
     { name: '@keeco/test-widget', version: '1.0.0', trust: 'trusted' },
-    archiveFromEntries([
-      {
-        path: 'package.json',
-        bytes: Buffer.from(
-          JSON.stringify({ name: '@keeco/test-widget', version: '1.0.0', main: 'index.js' })
-        )
-      },
-      {
-        path: 'index.js',
-        bytes: Buffer.from('export default { name: "test-widget", apply() {} };\n')
-      }
-    ])
+    archiveFromEntries(
+      nativeBundleFiles(
+        '@keeco/test-widget',
+        '1.0.0',
+        'export default { name: "test-widget", apply() {} };\n',
+        'widget'
+      )
+    )
   );
   // Fixture deployment explicitly approves the installed bytes and tenant;
   // request registration/content installation never grants this authority.

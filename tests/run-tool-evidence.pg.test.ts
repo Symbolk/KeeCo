@@ -120,6 +120,29 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       for (const id of ['native', 'unknown', 'model', 'collision', 'exact'])
         expect(await store.readNativeToolFailure('harness', id)).toBeNull();
       expect(await store.readNativeToolFailure('legacy', 'failed')).toBeNull();
+      // Only the trusted discovery operation may carry schema visibility across a question.
+      const recordDiscovery = async (callId: string, intent: object, isError = false) => {
+        await pool.query(
+          `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,kind,dispatch_state,intent,receipt,receipt_recorded_at)
+           VALUES ('harness',$1,$1,'agent.capabilities','tool','completed',$2,$3,now())`,
+          [
+            callId,
+            intent,
+            {
+              outcome: 'succeeded',
+              toolResultVersion: 'native-tool-result-v1',
+              result: { isError, value: { toolDiscovery: 'search-v1', loadedTools: [callId] } }
+            }
+          ]
+        );
+      };
+      const pin = { executionPin: { capability: 'agent.capabilities' } };
+      await recordDiscovery('read', pin);
+      await recordDiscovery('refusal', { ...pin, notDispatched: true });
+      await recordDiscovery('forged', { executionPin: { capability: 'another.plugin' } });
+      await recordDiscovery('error', pin, true);
+      expect(await store.listNativeDiscoveredTools('harness')).toEqual(['read']);
+      expect(await store.listNativeDiscoveredTools('future')).toEqual([]);
       // A legacy successful row cannot impersonate a native receipt in a bridged Run.
       await pool.query("UPDATE agent_calls SET run_id='harness' WHERE id='exact'");
       expect(await store.readToolEvidence('harness', 'exact')).toBeNull();

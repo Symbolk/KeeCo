@@ -1,21 +1,29 @@
-import { selfMaasProvidersApi, selfMaasCatalogApi } from '@keeco/shared/api';
+import {
+  selfMaasProvidersApi,
+  selfMaasCatalogApi,
+  type SelfMaasProviderView
+} from '@keeco/shared/api';
 import { apiCommand } from '@keeco/shared/api/client';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
-import { checkModelReadiness } from './modelReadiness';
+import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
+import { omniRouteModelDeclaration } from '@keeco/contracts/omniroute/model-declarations';
+import type { SetupProvider } from '@keeco/contracts/omniroute/setup-providers';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { checkModelReadiness, modelCheckFailure } from './modelReadiness';
 
-export type SetupProtocol = 'openai.chat' | 'anthropic.messages';
 export class SetupConnectionError extends Error {}
 export interface ModelSetupValues {
   name: string;
   baseUrl: string;
   apiKey: string;
   upstreamModelId: string;
-  protocol: SetupProtocol;
+  protocol: LanguageProtocol;
 }
 /** Successful writes survive retries in memory; credentials never enter browser storage. */
 export interface SetupProgress {
   providerKey: string;
   providerId?: string;
+  savedProvider?: SelfMaasProviderView;
   modelId?: string;
 }
 
@@ -27,15 +35,15 @@ export async function saveModelSetupConnection(values: ModelSetupValues, progres
     baseUrl,
     ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
   };
-  if (progress.providerId) await selfMaasProvidersApi.update(progress.providerId, provider);
-  else
-    progress.providerId = (
-      await selfMaasProvidersApi.create({
+  const saved = progress.providerId
+    ? await selfMaasProvidersApi.update(progress.providerId, provider)
+    : await selfMaasProvidersApi.create({
         ...provider,
         providerKey: progress.providerKey,
-        apiKey: values.apiKey.trim()
-      })
-    ).id;
+        apiKey: values.apiKey?.trim() ?? ''
+      });
+  progress.providerId = saved.id;
+  progress.savedProvider = saved;
   return progress.providerId;
 }
 
@@ -43,7 +51,9 @@ export async function saveModelSetup(
   values: ModelSetupValues,
   progress: SetupProgress,
   onStage: (stage: string) => void,
-  isCurrent: () => boolean = () => true
+  isCurrent: () => boolean = () => true,
+  preset?: SetupProvider,
+  loadedModels: DiscoveredProviderModel[] = []
 ) {
   const checkCurrent = () => {
     if (!isCurrent()) throw new Error('setup_context_changed');
@@ -53,22 +63,32 @@ export async function saveModelSetup(
   const providerId = await saveModelSetupConnection(values, progress);
   checkCurrent();
   let candidates = [values.upstreamModelId?.trim()].filter(Boolean);
-  let discoveredModels: DiscoveredProviderModel[] = [];
+  let discoveredModels = loadedModels;
   if (!candidates.length) {
     onStage('读取可用模型…');
     try {
       const discovered = await selfMaasProvidersApi.discoverModels(providerId, values.protocol);
       discoveredModels = discovered.data;
       // Discovery is advisory. Only real language inference can mark a candidate usable.
-      candidates = [...new Set(discovered.data.map((model) => model.id))]
+      const listed = discovered.data.map((model) => model.id);
+      const preferred = preset
+        ? [
+            preset.suggestedModel,
+            ...listed.filter((id) => omniRouteModelDeclaration(preset.id, id))
+          ]
+        : listed;
+      candidates = [...new Set(preferred)]
         .filter((id) => !/(embed|rerank|whisper|tts|dall-e|image|moderation)/i.test(id))
         .slice(0, 3);
     } catch {
-      throw new SetupConnectionError('无法自动读取模型，请填写模型名称 后重试。');
+      if (!preset)
+        throw new SetupConnectionError(interfaceCopy('无法读取模型列表，请输入模型名称后重试。'));
     }
+    if (!candidates.length && preset) candidates = [preset.suggestedModel];
     if (!candidates.length)
-      throw new SetupConnectionError('未找到可用的对话模型，请填写模型名称 后重试。');
+      throw new SetupConnectionError(interfaceCopy('未找到对话模型，请输入模型名称后重试。'));
   }
+  let failure = '';
   for (const upstreamModelId of candidates) {
     checkCurrent();
     const metadata = discoveredModels.find((model) => model.id === upstreamModelId);
@@ -88,7 +108,23 @@ export async function saveModelSetup(
     checkCurrent();
     const checked = await checkModelReadiness(progress.modelId);
     checkCurrent();
-    if (checked.status !== 'available') continue;
+    if (checked.status !== 'available') {
+      failure = modelCheckFailure(checked);
+      // Trying another model cannot fix credentials, throttling or a connection outage.
+      if (
+        checked.failure &&
+        ([
+          'provider_authentication_failed',
+          'provider_subscription_invalid',
+          'provider_unreachable',
+          'provider_timeout',
+          'modelhub_credential_unavailable'
+        ].includes(checked.failure.code) ||
+          checked.failure.status === 429)
+      )
+        break;
+      continue;
+    }
     onStage('设置默认模型…');
     await apiCommand('/api/self/v1/models/default', {
       defaultModelId: progress.modelId
@@ -96,9 +132,5 @@ export async function saveModelSetup(
     checkCurrent();
     return;
   }
-  throw new SetupConnectionError(
-    values.upstreamModelId?.trim()
-      ? '模型验证未通过，请检查 服务地址、访问密钥、模型名称、接口格式及可用额度后重试。'
-      : '自动验证未通过，请填写可用的模型名称，或检查 服务地址与访问密钥 后重试。'
-  );
+  throw new SetupConnectionError(failure);
 }

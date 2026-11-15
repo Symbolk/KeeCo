@@ -25,6 +25,7 @@ export const OFFICE_TEMPLATE_ACTOR = 'system:office-templates';
 type OfficeTemplateOrigin = OfficeTemplateSummary['origin'];
 
 interface TemplateRow {
+  projectId: string | undefined;
   id: string;
   tenantId: string;
   key: string;
@@ -271,6 +272,7 @@ function mergeBuiltinManifest(stored: string, fresh: string): string {
 }
 
 function originOf(row: TemplateRow, actor: DocumentActor): OfficeTemplateOrigin {
+  if (row.projectId) return 'project';
   if (row.createdBy === OFFICE_TEMPLATE_ACTOR) return 'builtin';
   return row.tenantId === actor.tenantId ? 'personal' : 'enterprise';
 }
@@ -287,8 +289,39 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     private readonly visibleTenants: (actor: DocumentActor) => Promise<readonly string[]>,
     private readonly now: () => Date = () => new Date(),
     private readonly manifestOf?: (format: OfficeTemplateFormat, bytes: Uint8Array) => string,
-    private readonly mutation?: TemplateMutationRunner
+    private readonly mutation?: TemplateMutationRunner,
+    private readonly projectId?: string
   ) {}
+
+  forProject(projectId: string): OfficeTemplateCatalog {
+    return new OfficeTemplateCatalog(
+      this.repo,
+      this.blobs,
+      this.visibleTenants,
+      this.now,
+      this.manifestOf,
+      this.mutation,
+      projectId
+    );
+  }
+
+  private visibleInLibrary(actor: DocumentActor, row: TemplateRow): boolean {
+    if (row.projectId !== this.projectId) return false;
+    if (this.projectId) return row.tenantId === actor.tenantId;
+    return (
+      row.tenantId !== actor.tenantId ||
+      row.createdBy === actor.userId ||
+      row.createdBy === OFFICE_TEMPLATE_ACTOR
+    );
+  }
+
+  private ownsTemplate(actor: DocumentActor, row: TemplateRow): boolean {
+    return (
+      row.tenantId === actor.tenantId &&
+      row.projectId === this.projectId &&
+      (Boolean(this.projectId) || row.createdBy === actor.userId)
+    );
+  }
 
   async mutate(
     request: OfficeTemplateMutation,
@@ -296,7 +329,17 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
   ): Promise<unknown> {
     if (!this.mutation) throw new OfficeServiceError('unavailable', '模板事务暂不可用。');
     return this.mutation(request, (repo, blobs) =>
-      action(new OfficeTemplateCatalog(repo, blobs, this.visibleTenants, this.now, this.manifestOf))
+      action(
+        new OfficeTemplateCatalog(
+          repo,
+          blobs,
+          this.visibleTenants,
+          this.now,
+          this.manifestOf,
+          undefined,
+          this.projectId
+        )
+      )
     );
   }
 
@@ -305,6 +348,14 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
       throw new OfficeServiceError('invalid_request', '模板名称或文件无效。');
     const stamp = this.now().toISOString();
     const existing = await this.repo.byKey(input.actor.tenantId, input.key);
+    const builtin = input.createdBy === OFFICE_TEMPLATE_ACTOR && !this.projectId;
+    if (
+      (this.projectId && input.key.startsWith('builtin.office.')) ||
+      (existing &&
+        !(builtin && existing.createdBy === OFFICE_TEMPLATE_ACTOR) &&
+        !this.ownsTemplate(input.actor, existing))
+    )
+      throw new OfficeServiceError('permission_denied', '无权更新此模板。');
     const templateId = existing?.id ?? newEntityId();
     const revisionId = newEntityId();
     const stored = await this.blobs.put(
@@ -321,6 +372,7 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     });
     const previous = existing ? await this.repo.revisions(templateId) : [];
     const row: TemplateRow = existing ?? {
+      projectId: this.projectId,
       id: templateId,
       tenantId: input.actor.tenantId,
       key: input.key,
@@ -363,15 +415,17 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
 
   async list(
     actor: DocumentActor,
-    filter: { format?: string; kind?: string; tag?: string; source?: string }
+    filter: { format?: string; kind?: string; tag?: string; source?: string },
+    revisions?: ReadonlyMap<string, string>
   ): Promise<OfficeTemplateSummary[]> {
-    await this.materializeBuiltins(actor.tenantId);
-    const tenants = await this.visibleTenants(actor);
+    if (!this.projectId && !revisions) await this.materializeBuiltins(actor.tenantId);
+    const tenants = this.projectId ? [actor.tenantId] : await this.visibleTenants(actor);
     const rows = await this.repo.templates(tenants);
     const summaries: OfficeTemplateSummary[] = [];
     for (const row of rows) {
-      if (row.status !== 'active') continue;
-      const revision = await this.liveRevision(row, undefined);
+      if (row.status !== 'active' || !this.visibleInLibrary(actor, row)) continue;
+      if (revisions && !revisions.has(row.id)) continue;
+      const revision = await this.liveRevision(row, revisions?.get(row.id));
       if (!revision) continue;
       if (row.tenantId !== actor.tenantId && revision.manifestStatus !== 'confirmed') continue;
       const summary = this.summary(actor, row, revision);
@@ -390,7 +444,12 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
   ): ReturnType<OfficeTemplatePort['resolve']> {
     const row = await this.repo.byId(ref.templateId);
     const tenants = await this.visibleTenants(actor);
-    if (!row || row.status !== 'active' || !tenants.includes(row.tenantId))
+    if (
+      !row ||
+      row.status !== 'active' ||
+      !tenants.includes(row.tenantId) ||
+      !this.visibleInLibrary(actor, row)
+    )
       throw new OfficeServiceError('not_found', '模板不存在或已不可用。');
     const revision = await this.liveRevision(row, ref.revisionId);
     if (!revision) throw new OfficeServiceError('not_found', '模板修订不存在或已撤销。');
@@ -448,7 +507,13 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
   }
 
   async confirm(actor: DocumentActor, revisionId: string): Promise<void> {
-    if (!(await this.repo.confirm(actor.tenantId, revisionId)))
+    const revision = await this.repo.revisionById(actor.tenantId, revisionId);
+    const row = revision && (await this.repo.byId(revision.templateId));
+    if (
+      !row ||
+      !this.ownsTemplate(actor, row) ||
+      !(await this.repo.confirm(actor.tenantId, revisionId))
+    )
       throw new OfficeServiceError('not_found', '模板修订不存在。');
   }
 
@@ -459,9 +524,15 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
   ): Promise<OfficeTemplateSummary> {
     const revision = await this.repo.revisionById(actor.tenantId, revisionId);
     const template = revision ? await this.repo.byId(revision.templateId) : null;
-    if (!revision || !template || revision.revoked || template.status !== 'active')
+    if (
+      !revision ||
+      !template ||
+      !this.visibleInLibrary(actor, template) ||
+      revision.revoked ||
+      template.status !== 'active'
+    )
       throw new OfficeServiceError('not_found', '模板修订不存在。');
-    if (template.tenantId !== actor.tenantId)
+    if (!this.ownsTemplate(actor, template))
       throw new OfficeServiceError('permission_denied', '只能确认自己的模板。');
     if (revision.manifestStatus === 'confirmed')
       throw new OfficeServiceError('invalid_request', '用途已确认。');
@@ -509,7 +580,12 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
   async revoke(actor: DocumentActor, revisionId: string): Promise<void> {
     const revision = await this.repo.revisionById(actor.tenantId, revisionId);
     const template = revision ? await this.repo.byId(revision.templateId) : null;
-    if (!revision || !template || template.tenantId !== actor.tenantId)
+    if (
+      !revision ||
+      !template ||
+      !this.visibleInLibrary(actor, template) ||
+      template.tenantId !== actor.tenantId
+    )
       throw new OfficeServiceError('not_found', '模板修订不存在。');
     if (template.key.startsWith('builtin.office.'))
       throw new OfficeServiceError('invalid_request', '随插件提供的模板不能撤销。');
@@ -746,11 +822,14 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     row: TemplateRow,
     revisionId: string | undefined
   ): Promise<RevisionRow | null> {
+    if (revisionId) {
+      const revision = await this.repo.revisionById(row.tenantId, revisionId);
+      return revision?.templateId === row.id && !revision.revoked ? revision : null;
+    }
     const revisions = await this.repo.revisions(row.id);
-    const chosen = revisionId
-      ? revisions.find((item) => item.id === revisionId)
-      : (revisions.find((item) => item.id === row.latestRevisionId) ??
-        [...revisions].reverse().find((item) => !item.revoked));
+    const chosen =
+      revisions.find((item) => item.id === row.latestRevisionId) ??
+      [...revisions].reverse().find((item) => !item.revoked);
     if (!chosen || chosen.revoked) return null;
     return chosen;
   }
@@ -1114,6 +1193,7 @@ const DEFAULTS_DDL = [
 
 function templateOf(row: Record<string, unknown>): TemplateRow {
   return {
+    projectId: row['project_id'] ? String(row['project_id']) : undefined,
     id: String(row['id']),
     tenantId: String(row['tenant_id']),
     key: String(row['key']),
@@ -1159,8 +1239,8 @@ class SqlTemplateRepository implements TemplateRepository {
   async insertTemplate(row: TemplateRow, now: string): Promise<void> {
     await this.sql.run(
       `INSERT INTO office_templates
-        (id,tenant_id,key,name,description,format,kind,status,tags,latest_revision_id,created_by,created_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        (id,tenant_id,key,name,description,format,kind,status,tags,latest_revision_id,created_by,created_at,updated_at,project_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         row.id,
         row.tenantId,
@@ -1174,7 +1254,8 @@ class SqlTemplateRepository implements TemplateRepository {
         row.latestRevisionId,
         row.createdBy,
         now,
-        now
+        now,
+        row.projectId ?? null
       ]
     );
   }
@@ -1553,7 +1634,8 @@ export async function sqliteOfficeTemplateCatalog(
     {
       version: 5,
       statements: [{ sql: 'ALTER TABLE office_template_uses ADD COLUMN editing_contract TEXT' }]
-    }
+    },
+    { version: 6, statements: [{ sql: 'ALTER TABLE office_templates ADD COLUMN project_id TEXT' }] }
   ];
   for (const step of steps) {
     if (step.version >= current)

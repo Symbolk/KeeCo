@@ -33,6 +33,7 @@ type Component = {
   };
 };
 type Snapshot = {
+  managedRevisionDigest?: string;
   codeApproved?: boolean;
   installation: {
     id: string;
@@ -291,18 +292,22 @@ export function StandardPluginManagement({
                   )}
                 </p>
               )}
-              {packageId && packageId !== row.installation.packageId && (
-                <>
-                  <Button
-                    type="text"
-                    disabled={busy || state.isError || active || transitioning}
-                    onClick={() => void action(row, 'upgrade')}
-                  >
-                    {interfaceCopy('切换到此版本')}
-                  </Button>
-                  {active && <p>{interfaceCopy('切换版本前请先停用，再核对新版本的连接设置。')}</p>}
-                </>
-              )}
+              {!row.managedRevisionDigest &&
+                packageId &&
+                packageId !== row.installation.packageId && (
+                  <>
+                    <Button
+                      type="text"
+                      disabled={busy || state.isError || active || transitioning}
+                      onClick={() => void action(row, 'upgrade')}
+                    >
+                      {interfaceCopy('切换到此版本')}
+                    </Button>
+                    {active && (
+                      <p>{interfaceCopy('切换版本前请先停用，再核对新版本的连接设置。')}</p>
+                    )}
+                  </>
+                )}
               {remove &&
                 (uninstallSlot && state.data.installations.length === 1
                   ? createPortal(remove, uninstallSlot)

@@ -112,7 +112,12 @@ it('shows the shipped Lingji release above built-ins and omits uncategorized pac
       return [
         {
           installation: { id: id(35), observedState: 'installed_disabled' },
-          revision: packages[1]
+          revision: packages[2]
+        },
+        {
+          installation: { id: id(36), observedState: 'releasing' },
+          revision: { ...packages[4], digest: 'prior-release' },
+          managedRevisionDigest: 'digest'
         }
       ] as never;
     return { import: false, catalog: true } as never;
@@ -132,7 +137,9 @@ it('shows the shipped Lingji release above built-ins and omits uncategorized pac
   ]);
   expect(within(builtins!).getAllByRole('link')).toHaveLength(1);
   expect(within(library).queryByText('灵玑•Klein')).toBeNull();
-  expect(within(showcase!).getByText('已安装其他版本')).toBeTruthy();
+  expect(within(showcase!).getByText('已停用')).toBeTruthy();
+  expect(within(showcase!).getByText('释放中')).toBeTruthy();
+  expect(within(library).queryByText('已安装其他版本')).toBeNull();
   const klein = within(showcase!).getByRole('link', { name: /Klein.*灵玑.*官方/ });
   fireEvent.click(klein);
   const header = (await screen.findByRole('heading', { name: 'Klein' })).closest('header')!;
@@ -142,7 +149,7 @@ it('shows the shipped Lingji release above built-ins and omits uncategorized pac
       .map((tag) => tag.textContent)
   ).toEqual(['灵玑', '官方']);
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
-  fireEvent.click(await screen.findByRole('link', { name: /已安装 · 1/ }));
+  fireEvent.click(await screen.findByRole('link', { name: /已安装 · 2/ }));
   expect(screen.queryByText('LinKeeMem')).toBeNull();
 });
 it('finds Plane by its generator tag and shows both provenance labels in the library and detail', async () => {

@@ -145,6 +145,7 @@ export async function openLocalPluginHost(options: {
     sharedMcpPackages: options.sharedMcpPackages,
     ...(options.customMcpPrograms ? { customMcpPrograms: options.customMcpPrograms } : {}),
     hostBundles: options.hostBundles?.bundles,
+    syncShippedRevisions: true,
     ...(feishu
       ? {
           builtins: [

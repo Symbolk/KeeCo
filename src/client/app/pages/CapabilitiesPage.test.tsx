@@ -90,7 +90,7 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
-it('pins Lingji above built-ins, and keeps copied package names and keywords out of both sections', async () => {
+it('shows the shipped Lingji release above built-ins and omits uncategorized packages from discovery', async () => {
   const pkg = { packageId: id(31), digest: 'digest', originalVersion: '1.0', components: [] };
   const packages = [
     {
@@ -100,6 +100,7 @@ it('pins Lingji above built-ins, and keeps copied package names and keywords out
       publisher: 'KeeCo',
       tags: ['官方', 'Lingji', '工具']
     },
+    { ...pkg, packageKey: '@keeco/bundle-klein', digest: 'other-content', name: '灵玑•Klein' },
     { ...pkg, packageKey: '@keeco/bundle-klein', hostKey: 'klein' },
     { ...pkg, packageKey: '@keeco/bundle-whiteboard', hostKey: 'whiteboard', name: '白板' },
     { ...pkg, packageKey: '@keeco/bundle-appweave', hostKey: 'appweave' }
@@ -107,7 +108,18 @@ it('pins Lingji above built-ins, and keeps copied package names and keywords out
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
     if (path === '/api/v1/plugin-resources/items') return [] as never;
     if (path.endsWith('/packages')) return { packages } as never;
-    if (path.endsWith('/installations')) return [] as never;
+    if (path.endsWith('/installations'))
+      return [
+        {
+          installation: { id: id(35), observedState: 'installed_disabled' },
+          revision: packages[2]
+        },
+        {
+          installation: { id: id(36), observedState: 'releasing' },
+          revision: { ...packages[4], digest: 'prior-release' },
+          managedRevisionDigest: 'digest'
+        }
+      ] as never;
     return { import: false, catalog: true } as never;
   });
   mount('/market/plugins');
@@ -116,17 +128,18 @@ it('pins Lingji above built-ins, and keeps copied package names and keywords out
     within(library)
       .getAllByRole('heading')
       .map((h) => h.textContent)
-  ).toEqual(['灵玑专区', 'KeeCo 内置', '其他插件']);
-  const [showcase, builtins, other] = library.querySelectorAll('section');
+  ).toEqual(['灵玑专区', 'KeeCo 内置']);
+  const [showcase, builtins] = library.querySelectorAll('section');
   expect([...showcase!.querySelectorAll('strong')].map((item) => item.textContent)).toEqual([
     'LinKeeMem',
     '织语',
     'Klein'
   ]);
   expect(within(builtins!).getAllByRole('link')).toHaveLength(1);
-  expect(within(other!).getByText('工具')).toBeTruthy();
-  expect(within(other!).queryByText('官方')).toBeNull();
-  expect(within(other!).queryByText('Lingji')).toBeNull();
+  expect(within(library).queryByText('灵玑•Klein')).toBeNull();
+  expect(within(showcase!).getByText('已停用')).toBeTruthy();
+  expect(within(showcase!).getByText('释放中')).toBeTruthy();
+  expect(within(library).queryByText('已安装其他版本')).toBeNull();
   const klein = within(showcase!).getByRole('link', { name: /Klein.*灵玑.*官方/ });
   fireEvent.click(klein);
   const header = (await screen.findByRole('heading', { name: 'Klein' })).closest('header')!;
@@ -136,7 +149,7 @@ it('pins Lingji above built-ins, and keeps copied package names and keywords out
       .map((tag) => tag.textContent)
   ).toEqual(['灵玑', '官方']);
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
-  fireEvent.click(await screen.findByRole('link', { name: /已安装 · 0/ }));
+  fireEvent.click(await screen.findByRole('link', { name: /已安装 · 2/ }));
   expect(screen.queryByText('LinKeeMem')).toBeNull();
 });
 it('finds Plane by its generator tag and shows both provenance labels in the library and detail', async () => {

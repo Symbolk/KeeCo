@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { openComposition } from '@keeco/plugins/composition';
+import { toBundlePackageSupply } from '@keeco/imports';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
@@ -125,6 +126,73 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it.each(['enabled', 'disabled', 'revoked'] as const)(
+  'synchronizes shipped content on the original %s desktop installation',
+  async (intent) => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-bundle-update-'));
+    const db = await SqliteDatabase.open(join(root, 'owner.sqlite'));
+    try {
+      const actor = {
+        tenantId: newEntityId(),
+        subjectId: newEntityId(),
+        subjectKind: 'user' as const
+      };
+      const identity = { kind: 'local-owner' as const, id: newEntityId() };
+      const store = await SqliteStandardPluginStore.open(db, async () => identity);
+      const service = new StandardPluginService(store, {
+        artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+        authority: { authorize: async () => true },
+        owners: {
+          'bundle-host': {
+            acquire: async (context) => ({
+              resourceId: newEntityId(),
+              acquisitionKey: context.acquisitionKey
+            }),
+            release: async () => {}
+          }
+        }
+      });
+      const bundle = await readHostBundle('appweave');
+      const oldSupply = toBundlePackageSupply([
+        ...bundle.supply.files,
+        { path: 'release-note.txt', content: new TextEncoder().encode('Earlier desktop release') }
+      ]);
+      const original = await initializeHostBundle(
+        service,
+        actor,
+        { ...bundle, supply: oldSupply },
+        { enabled: false }
+      );
+      if (intent === 'enabled') await service.enable(actor, original.id, original.controlVersion);
+      if (intent === 'revoked')
+        await service.setCodeApproval(actor, original.packageId, oldSupply.digest, false);
+      const updated = await initializeHostBundle(service, actor, bundle, {
+        syncShippedRevision: true
+      });
+      expect(updated).toMatchObject({
+        id: original.id,
+        desiredState: intent === 'enabled' ? 'enabled' : 'disabled',
+        observedState: intent === 'enabled' ? 'active' : 'installed_disabled'
+      });
+      const versions = await service.listRevisions(actor);
+      expect(versions.map((version) => version.digest)).toEqual([
+        bundle.supply.digest,
+        oldSupply.digest
+      ]);
+      expect(updated.packageId).toBe(versions[0]!.packageId);
+      expect(
+        await initializeHostBundle(service, actor, bundle, { syncShippedRevision: true })
+      ).toEqual(updated);
+      expect(await service.listInstallations(actor)).toMatchObject([
+        { codeApproved: intent === 'enabled' }
+      ]);
+    } finally {
+      await db.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
 
 it('isolates account Bundle admission while retaining the host-owned shared service', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-shared-bundle-'));

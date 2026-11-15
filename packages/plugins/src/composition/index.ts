@@ -184,4 +184,9 @@ export { createSystemCalendarSource } from '../builtin/system-apps/calendar-sour
 
 export { readHostBundle, type HostBundle } from './host-bundle.js';
 
-export { HostBundleOwner, initializeHostBundle, selectBundleOwner } from './host-bundle-owner.js';
+export {
+  HostBundleOwner,
+  hostBundleInstallKey,
+  initializeHostBundle,
+  selectBundleOwner
+} from './host-bundle-owner.js';

@@ -214,22 +214,58 @@ export function selectBundleOwner(
   };
 }
 
+export function hostBundleInstallKey(packageKey: string, scopeKind: 'tenant' | 'user') {
+  return `host:${packageKey}${scopeKind === 'tenant' ? ':tenant' : ''}`;
+}
+
 /** Initial selection is a host Profile decision. A restart never overrides a user's stop or trust withdrawal. */
 export async function initializeHostBundle(
   service: StandardPluginService,
   actor: StandardActor,
   bundle: HostBundle,
-  options: { enabled?: boolean; scopeKind?: 'tenant' | 'user' } = {}
+  options: { enabled?: boolean; scopeKind?: 'tenant' | 'user'; syncShippedRevision?: boolean } = {}
 ) {
   const scopeKind = options.scopeKind ?? 'user';
   const scopeId = scopeKind === 'user' ? actor.subjectId : null;
+  const hostInstallKey = hostBundleInstallKey(bundle.supply.packageKey, scopeKind);
   const installed = (await service.listInstallations(actor)).find(
     (row) =>
       row.revision.packageKey === bundle.supply.packageKey &&
       row.installation.scopeKind === scopeKind &&
       row.installation.scopeId === scopeId
   );
-  if (installed) return installed.installation;
+  if (installed) {
+    if (
+      options.syncShippedRevision &&
+      installed.installation.observedState !== 'tombstoned' &&
+      installed.revision.digest !== bundle.supply.digest
+    ) {
+      // Keep imported installations under manual lifecycle control even when a package name matches.
+      const versions = (await service.listRevisions(actor)).filter(
+        (revision) => revision.packageKey === bundle.supply.packageKey
+      );
+      const shipped =
+        versions.find((revision) => revision.digest === bundle.supply.digest) ??
+        (await service.importPackage(
+          actor,
+          bundle.supply,
+          `host-update:${versions[0]!.digest}:${bundle.supply.digest}`,
+          versions[0]!.digest
+        ));
+      if (
+        installed.installation.idempotencyKey === hostInstallKey &&
+        installed.control.phase === 'idle'
+      ) {
+        return service.synchronizeHostRevision(
+          actor,
+          installed.installation.id,
+          installed.installation.controlVersion,
+          shipped
+        );
+      }
+    }
+    return installed.installation;
+  }
   const revision = await service.importPackage(
     actor,
     bundle.supply,
@@ -238,7 +274,7 @@ export async function initializeHostBundle(
   await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
   const installation = await service.install(actor, {
     packageId: revision.packageId,
-    idempotencyKey: `host:${bundle.supply.packageKey}${scopeKind === 'tenant' ? ':tenant' : ''}`,
+    idempotencyKey: hostInstallKey,
     scopeKind,
     scopeId
   });

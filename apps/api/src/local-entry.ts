@@ -6275,6 +6275,7 @@ export async function startPersonalLocal(
     };
     for (const bundle of hostBundles) {
       const installation = await initializeHostBundle(pluginPlatform.service, bundleActor, bundle, {
+        syncShippedRevision: true,
         enabled:
           (!bundle.platforms.length ||
             bundle.platforms.includes(options.hostProfile ?? 'desktop')) &&
@@ -7444,6 +7445,7 @@ export async function startPersonalLocal(
           available.some((row) => row.id === entry.id && row.name === entry.name && row.registered)
         );
       const installation = await initializeHostBundle(pluginPlatform!.service, actor, bundle, {
+        syncShippedRevision: true,
         enabled
       });
       hostInstallationIds.set(bundle.supply.packageKey, installation.id);

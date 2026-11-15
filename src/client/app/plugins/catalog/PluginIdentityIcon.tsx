@@ -4,8 +4,16 @@ import { Code2, GitBranch, Mic, type LucideIcon } from 'lucide-react';
 import feishuLogo from '../../../shared/assets/logos/communications/feishu.svg';
 import tencentMeetingLogo from '../../../shared/assets/logos/communications/tencent-meeting.png';
 import type { PluginDisplayDocument } from './display';
+import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import { isLingjiPlugin } from './pluginCapabilities';
 import './PluginIdentityIcon.css';
+
+const bundledLogos: Record<string, string | undefined> = {
+  feishu: feishuLogo,
+  'connector-tencent-meeting': tencentMeetingLogo,
+  appweave: capabilityMarks.appweave,
+  klein: capabilityMarks.klein
+};
 
 const identities: Record<string, { icon: LucideIcon; tone: string }> = {
   whiteboard: { icon: spectrumIcons.whiteboard, tone: 'violet' },
@@ -40,15 +48,9 @@ export function PluginIdentityIcon({ product }: { product: PluginDisplayDocument
     (product.sourceNamespace === 'agent-plugins'
       ? spectrumIcons.application
       : spectrumIcons.plugin);
-  const bundledLogo =
-    product.sourceNamespace === 'bundled'
-      ? product.packageKey === 'feishu'
-        ? feishuLogo
-        : product.packageKey === 'connector-tencent-meeting'
-          ? tencentMeetingLogo
-          : undefined
-      : undefined;
-  const image = product.icon || bundledLogo;
+  const image =
+    product.icon ||
+    (product.sourceNamespace === 'bundled' ? bundledLogos[product.packageKey] : undefined);
   return (
     <span
       className="plugin-identity-icon"

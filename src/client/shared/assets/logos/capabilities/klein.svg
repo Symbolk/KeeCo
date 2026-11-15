@@ -1,0 +1,17 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Plugin/klein">
+<path id="Vector" d="M6 8.4L16.2 3V45L6 39.6V8.4Z" fill="url(#paint0_linear_0_86)"/>
+<path id="Vector_2" d="M19 22L34.6 5H45L27.4 26L19 22Z" fill="#94BDFF"/>
+<path id="Vector_3" d="M19 22L27.8 20L45 41.6L32.8 44.8L19 26.8V22Z" fill="url(#paint1_linear_0_86)"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_86" x1="4" y1="2" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+<stop stop-color="#668EFF"/>
+<stop offset="1" stop-color="#4134C2"/>
+</linearGradient>
+<linearGradient id="paint1_linear_0_86" x1="4" y1="2" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+<stop stop-color="#668EFF"/>
+<stop offset="1" stop-color="#4134C2"/>
+</linearGradient>
+</defs>
+</svg>

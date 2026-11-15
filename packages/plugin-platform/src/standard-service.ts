@@ -53,6 +53,14 @@ function revision(state: StandardState, packageId: string): StandardRevision {
     fail('not_found', 'Standard revision not found')
   );
 }
+function codeDecision(state: StandardState, rev: Pick<StandardRevision, 'packageId' | 'digest'>) {
+  return state.audits.findLast(
+    (audit) =>
+      ['code_approved', 'code_revoked'].includes(audit.action) &&
+      audit.detail.packageId === rev.packageId &&
+      audit.detail.digest === rev.digest
+  )?.action;
+}
 function installation(
   state: StandardState,
   id: string
@@ -136,15 +144,10 @@ export class StandardPluginService {
     context: Pick<StandardResourceContext, 'actor' | 'packageId' | 'revisionDigest'>
   ): Promise<boolean> {
     return this.store.transactStandard(context.actor.tenantId, (state) => {
-      const decision = [...state.audits]
-        .reverse()
-        .find(
-          (row) =>
-            ['code_approved', 'code_revoked'].includes(row.action) &&
-            row.detail.packageId === context.packageId &&
-            row.detail.digest === context.revisionDigest
-        );
-      return decision?.action === 'code_approved';
+      return (
+        codeDecision(state, { packageId: context.packageId, digest: context.revisionDigest }) ===
+        'code_approved'
+      );
     });
   }
   private audit(
@@ -596,13 +599,7 @@ export class StandardPluginService {
           installation: row,
           control,
           revision: revision(state, row.packageId),
-          codeApproved:
-            state.audits.findLast(
-              (audit) =>
-                ['code_approved', 'code_revoked'].includes(audit.action) &&
-                audit.detail.packageId === row.packageId &&
-                audit.detail.digest === revision(state, row.packageId).digest
-            )?.action === 'code_approved'
+          codeApproved: codeDecision(state, revision(state, row.packageId)) === 'code_approved'
         });
       })
     );
@@ -802,26 +799,35 @@ export class StandardPluginService {
             digest: approvedDigest
           });
         }
-        row.controlVersion++;
-        row.desiredState = 'enabled';
-        row.observedState = 'activating';
-        row.lastError = null;
-        row.updatedAt = this.now().toISOString();
-        control.phase = 'activating';
-        control.operation = 'enable';
-        control.operationId = operationId;
-        control.acquisitions = revision(state, row.packageId).components.map((component) => ({
-          key: `${id}:${row.controlVersion}:${component.id}`,
-          componentId: component.id,
-          packageId: row.packageId,
-          controlVersion: row.controlVersion,
-          resourceId: null,
-          released: false
-        }));
-        this.audit(state, actor, 'enable_requested', row, { operationId });
+        this.beginActivation(state, actor, row, control, operationId);
       });
       return this.finishEnable(actor, id, operationId);
     });
+  }
+  private beginActivation(
+    state: StandardState,
+    actor: StandardActor,
+    row: StandardState['installations'][number],
+    control: StandardControl,
+    operationId: string
+  ) {
+    row.controlVersion++;
+    row.desiredState = 'enabled';
+    row.observedState = 'activating';
+    row.lastError = null;
+    row.updatedAt = this.now().toISOString();
+    control.phase = 'activating';
+    control.operation = 'enable';
+    control.operationId = operationId;
+    control.acquisitions = revision(state, row.packageId).components.map((component) => ({
+      key: `${row.id}:${row.controlVersion}:${component.id}`,
+      componentId: component.id,
+      packageId: row.packageId,
+      controlVersion: row.controlVersion,
+      resourceId: null,
+      released: false
+    }));
+    this.audit(state, actor, 'enable_requested', row, { operationId });
   }
   private async finishEnable(
     actor: StandardActor,
@@ -970,19 +976,33 @@ export class StandardPluginService {
   ): Promise<PluginInstallationRecord> {
     return this.release(actor, id, expected, 'upgrade', targetPackageId);
   }
+  /** Desktop startup supplies the exact shipped digest. Imported packages use the manual upgrade path. */
+  async synchronizeHostRevision(
+    actor: StandardActor,
+    id: string,
+    expected: number,
+    target: Pick<StandardRevision, 'packageId' | 'digest'>
+  ) {
+    return this.release(actor, id, expected, 'upgrade', target.packageId, null, target.digest);
+  }
   private async release(
     actor: StandardActor,
     id: string,
     expected: number,
     operation: 'disable' | 'revoke' | 'upgrade',
     targetPackageId: string | null = null,
-    reason: string | null = null
+    reason: string | null = null,
+    shippedDigest?: string
   ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, operation, { installationId: id });
     if (targetPackageId) {
       const rev = await this.store.transactStandard(actor.tenantId, (state) =>
         revision(state, targetPackageId)
       );
+      if (shippedDigest !== undefined) {
+        if (rev.digest !== shippedDigest) fail('conflict', 'Shipped bundle digest changed');
+        await this.authorize(actor, 'trust', { packageId: targetPackageId });
+      }
       await this.checkAssets(actor, rev.assets);
     }
     await this.authorize(actor, operation, {
@@ -1001,8 +1021,22 @@ export class StandardPluginService {
         revision(state, targetPackageId).packageKey !== revision(state, row.packageId).packageKey
       )
         fail('conflict', 'Upgrade must preserve package identity');
+      const keepEnabled =
+        shippedDigest !== undefined &&
+        row.desiredState === 'enabled' &&
+        codeDecision(state, revision(state, row.packageId)) === 'code_approved';
+      if (keepEnabled) {
+        const target = revision(state, targetPackageId!);
+        if (!codeDecision(state, target)) {
+          this.audit(state, actor, 'code_approved', undefined, {
+            packageId: target.packageId,
+            digest: target.digest
+          });
+        }
+      }
       row.controlVersion++;
-      row.desiredState = operation === 'revoke' ? 'uninstalled' : 'disabled';
+      row.desiredState =
+        operation === 'revoke' ? 'uninstalled' : keepEnabled ? 'enabled' : 'disabled';
       row.observedState = 'releasing';
       row.updatedAt = this.now().toISOString();
       control.phase = 'releasing';
@@ -1113,7 +1147,8 @@ export class StandardPluginService {
               : {})
           }
         );
-      return await this.store.transactStandard(actor.tenantId, (state) => {
+      const activationId = newEntityId();
+      const updated = await this.store.transactStandard(actor.tenantId, (state) => {
         const { row, control } = installation(state, id);
         if (
           control.operationId !== operationId ||
@@ -1134,8 +1169,18 @@ export class StandardPluginService {
         control.operation = null;
         control.operationId = null;
         control.targetPackageId = null;
+        if (row.desiredState === 'enabled') {
+          if (codeDecision(state, revision(state, row.packageId)) === 'code_approved') {
+            this.beginActivation(state, actor, row, control, activationId);
+          } else {
+            row.desiredState = 'disabled';
+          }
+        }
         return row;
       });
+      return updated.observedState === 'activating'
+        ? this.finishEnable(actor, id, activationId)
+        : updated;
     } catch (error) {
       if (error instanceof StandardResourceDrainPending) {
         // The owner still serves sealed work. Keep the durable release target

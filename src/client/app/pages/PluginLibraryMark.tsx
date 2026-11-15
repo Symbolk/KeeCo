@@ -34,16 +34,16 @@ const pluginMarks: Record<string, SpectrumIconName> = {
 };
 
 export function PluginMark({ pkg }: { pkg: Package }) {
-  if (pkg.command) return <Terminal className="capability-mark" aria-hidden />;
   const key = pkg.resource
     ? pkg.resource.item.kind === 'agent'
       ? 'agent'
       : 'skills'
-    : (pkg.hostKey ?? pkg.builtin ?? '');
+    : (pkg.command ?? pkg.hostKey ?? pkg.builtin ?? '');
   const image = key === 'feishu' ? feishu : capabilityMarks[key];
   const artwork = pluginMarks[key];
   if (!artwork && image)
     return <img className="capability-mark" src={image} width={32} height={32} alt="" />;
+  if (pkg.command) return <Terminal className="capability-mark" aria-hidden />;
   return (
     <SpectrumIcon name={artwork ?? 'plugin'} fitArtwork className="capability-mark" size={32} />
   );

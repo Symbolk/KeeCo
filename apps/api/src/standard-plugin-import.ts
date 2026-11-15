@@ -2,7 +2,7 @@ import { packageArchiveOwner } from './package-archive.js';
 import { skillPluginSupply } from './skill-plugin-supply.js';
 import { decodePluginFiles, pluginFilesSchema } from './plugin-upload.js';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
-import { initializeHostBundle, type HostBundle } from './builtin-bundles.js';
+import { hostBundleInstallKey, initializeHostBundle, type HostBundle } from './builtin-bundles.js';
 import {
   parseAgentPluginPackage,
   toStandardPackageSupply,
@@ -21,6 +21,7 @@ export interface StandardPluginRoutesOptions {
   /** Explicitly composed persistent service. No memory/default-authority fallback. */
   service: StandardPluginService;
   hostBundles?: readonly HostBundle[] | undefined;
+  syncShippedRevisions?: boolean;
   sharedMcpPackages?: readonly string[] | undefined;
   builtins?: readonly {
     key: string;
@@ -200,7 +201,23 @@ export function registerStandardPluginRoutes(
   );
   app.get(
     '/api/v1/standard-plugins/installations',
-    handler((actor) => options.service.listInstallations(actor))
+    handler(async (actor) => {
+      const rows = await options.service.listInstallations(actor);
+      if (!options.syncShippedRevisions) return rows;
+      const shipped = new Map(
+        options.hostBundles?.map(({ supply }) => [supply.packageKey, supply.digest])
+      );
+      return rows.map((row) => {
+        const { installation, revision } = row;
+        const digest = shipped.get(revision.packageKey);
+        return digest &&
+          installation.scopeKind === 'user' &&
+          installation.scopeId === actor.subjectId &&
+          installation.idempotencyKey === hostBundleInstallKey(revision.packageKey, 'user')
+          ? { ...row, managedRevisionDigest: digest }
+          : row;
+      });
+    })
   );
   app.get(
     '/api/v1/standard-plugins/mcp-registrations',

@@ -1368,6 +1368,45 @@ describe('unified session composer', () => {
     );
   });
 
+  it('shows the first message once while pending and restores its draft if refused', async () => {
+    let refuse!: (value: { ok: false; error: string }) => void;
+    const session = hookWith(
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            refuse = resolve;
+          })
+      )
+    );
+    const props = {
+      showStart: true,
+      projectContext: { projectId: null, onChange: vi.fn(), onRestore: vi.fn() }
+    };
+    const view = renderWithProps(session, props);
+    const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+    const text = '开始整理';
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(session.submit).toHaveBeenCalledOnce());
+    session.pendingFirstMessage = text;
+    session.submitting = true;
+    view.rerenderWith(props);
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(input.value).toBe('');
+    expect(input.disabled).toBe(true);
+    expect(screen.queryByLabelText('项目上下文')).toBeNull();
+    expect(localStorage.getItem('keeco.session.draft.user.new')).toBe(text);
+
+    await act(async () => refuse({ ok: false, error: '暂不可用' }));
+    session.pendingFirstMessage = undefined;
+    session.submitting = false;
+    view.rerenderWith(props);
+    expect(input.value).toBe(text);
+    expect(input.disabled).toBe(false);
+    expect(screen.getByRole('alert').textContent).toContain('暂不可用');
+    expect(screen.getByLabelText('项目上下文')).toBeTruthy();
+  });
+
   it('keeps the text for editing when admission refuses', async () => {
     get.mockResolvedValue({ items: [] });
     const submit = vi.fn().mockResolvedValue({ ok: false, error: '模型暂不可用' });

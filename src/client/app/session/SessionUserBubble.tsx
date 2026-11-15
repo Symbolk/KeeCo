@@ -28,14 +28,16 @@ export function SessionUserMessage({
 export function PendingFirstMessage({ text }: { text: string }) {
   useInterfaceLanguage();
   return (
-    <div className="sess-column">
-      <SessionUserMessage>
-        <SessionUserBubble>{text}</SessionUserBubble>
-      </SessionUserMessage>
-      <p className="sess-live" role="status">
-        <span className="sess-live-dot" aria-hidden />
-        {interfaceCopy('发送中')}
-      </p>
+    <div className="sess-scroll">
+      <div className="sess-column">
+        <SessionUserMessage>
+          <SessionUserBubble>{text}</SessionUserBubble>
+        </SessionUserMessage>
+        <p className="sess-live" role="status">
+          <span className="sess-live-dot" aria-hidden />
+          {interfaceCopy('发送中')}
+        </p>
+      </div>
     </div>
   );
 }

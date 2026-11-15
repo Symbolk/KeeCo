@@ -1226,8 +1226,11 @@ export default function SessionComposerAdapter({
   function selectProject(project: ProjectView | null) {
     if (!projectAssignmentBlocked) changeProject(project);
   }
+  const presentingFirstMessage = Boolean(
+    (showStart || renderSurface) && session.pendingFirstMessage
+  );
   const projectChrome =
-    signedIn && projectContext && !existingSession ? (
+    signedIn && projectContext && !existingSession && !presentingFirstMessage ? (
       <div
         className="sess-project-context"
         hidden={compactViewport}
@@ -2418,9 +2421,9 @@ export default function SessionComposerAdapter({
                   }
                 : undefined
             }
-            value={value}
+            value={presentingFirstMessage ? '' : value}
             onValueChange={(next) => {
-              if (preparingFresh) return;
+              if (preparingFresh || presentingFirstMessage) return;
               valueRef.current = next;
               setValue(next);
               persist(next);
@@ -2435,7 +2438,7 @@ export default function SessionComposerAdapter({
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
             onAttachmentRemove={removeAttachment}
-            inputDisabled={preparingFresh || Boolean(locked) || !signedIn}
+            inputDisabled={preparingFresh || presentingFirstMessage || Boolean(locked) || !signedIn}
             placeholder={
               preparingFresh
                 ? interfaceCopy('正在准备新会话…')

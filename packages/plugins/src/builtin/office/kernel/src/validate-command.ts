@@ -1,3 +1,4 @@
+import { isCanvasHeadline, validateDrawing } from './drawing.js';
 import {
   OFFICE_CHART_KINDS,
   validateTableCells,
@@ -17,7 +18,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setTextBody: ['elementId', 'paragraphs', 'stylePolicy'],
   replaceTextRange: ['elementId', 'paragraphId', 'range', 'expectedText', 'text', 'stylePolicy'],
   setNotes: ['slideId', 'text'],
-  insertSlide: ['clientRef', 'title', 'afterSlideId', 'theme', 'layout', 'bullets'],
+  insertSlide: ['clientRef', 'title', 'afterSlideId', 'theme', 'layout', 'bullets', 'headline'],
   duplicateSlide: ['sourceSlideId', 'titleElementId', 'bodyElementId', 'afterSlideId', 'clientRef'],
   moveSlide: ['slideId', 'afterSlideId'],
   deleteSlide: ['slideId'],
@@ -36,6 +37,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'slideId',
     'clientRef',
     'chartType',
+    'highlightCategory',
     'title',
     'categories',
     'series',
@@ -44,7 +46,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'cxEmu',
     'cyEmu'
   ],
-  setChartData: ['elementId', 'chartType', 'title', 'categories', 'series'],
+  setChartData: ['elementId', 'chartType', 'highlightCategory', 'title', 'categories', 'series'],
   setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   setTableCell: ['elementId', 'row', 'column', 'text'],
   setElementStyle: [
@@ -82,6 +84,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'cyEmu'
   ],
   applyTheme: ['theme'],
+  insertDrawing: ['slideId', 'layers'],
   insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   deleteElement: ['elementId'],
   setThemeColors: ['colors'],
@@ -123,6 +126,8 @@ const optional = new Set([
   'requirePlaceholder',
   'theme',
   'layout',
+  'headline',
+  'highlightCategory',
   'variant',
   'bullets',
   'colors',
@@ -203,6 +208,15 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         continue;
       if (item === undefined)
         invalid(`${command.type} requires field ${field}; allowed fields: ${allowed.join(', ')}`);
+      if (field === 'headline') {
+        if (command.layout !== 'canvas' || !isCanvasHeadline(item))
+          invalid('headline requires a valid canvas title frame and point size');
+        continue;
+      }
+      if (field === 'layers') {
+        validateDrawing(item);
+        continue;
+      }
       if (field === 'requirePlaceholder') {
         if (item !== undefined && typeof item !== 'boolean') invalid();
         continue;
@@ -426,6 +440,14 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         invalid();
       if (!Array.isArray(command.series) || command.series.length < 1) invalid();
+      if (
+        command.highlightCategory !== undefined &&
+        (command.series.length !== 1 ||
+          !['bar', 'column'].includes(command.chartType) ||
+          command.categories.filter((value: string) => value === command.highlightCategory)
+            .length !== 1)
+      )
+        invalid('highlightCategory must name one category in a single-series bar or column chart');
       for (const item of command.series as OfficeChartSeries[]) {
         if (
           !item ||

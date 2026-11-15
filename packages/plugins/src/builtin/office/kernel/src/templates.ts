@@ -1,3 +1,5 @@
+import type { CanvasHeadline } from './drawing.js';
+import { swimlaneShapes, swimlaneFrame } from './swimlane.js';
 import {
   isRelationshipDiagram,
   relationshipShapes,
@@ -399,7 +401,10 @@ export const SLIDE_LAYOUTS = [
   'architecture',
   'pipeline',
   'cycle',
-  'exhibit'
+  'exhibit',
+  'swimlane',
+  'canvas',
+  'figure'
 ] as const;
 export type SlideLayout = (typeof SLIDE_LAYOUTS)[number];
 export const isDeckTheme = (value: unknown): value is DeckTheme =>
@@ -494,7 +499,8 @@ export function themedSlideXml(
   theme: DeckTheme,
   layout: SlideLayout,
   width = 9144000,
-  height = 5143500
+  height = 5143500,
+  headline?: CanvasHeadline
 ): Uint8Array {
   if (!isDeckTheme(theme) || !isSlideLayout(layout))
     throw new OfficeError('operationInvalid', 'Unknown presentation theme or layout.');
@@ -606,6 +612,9 @@ export function themedSlideXml(
     shape('Rule', 64, 398, 832, 3, [], 'accent1', 18, 'accent1');
     if (!(bullets.length === 1 && /^\d{1,2}$/.test(bullets[0]!)))
       shape('Body 2', 64, 420, 832, 84, bullets, 'dk2', 16);
+  } else if (layout === 'figure') {
+    shape('Title 1', 56, 175, 450, 162, [title], 'dk1', 64, undefined, true, 'major');
+    shape('Body 2', 545, 198, 350, 176, bullets, 'dk2', 19);
   } else if (quote) {
     // Title text stays exactly as provided; quote marks are a decoration.
     shape('Title 1', 96, 150, 768, 240, [title], 'dk1', 28, undefined, false, 'major');
@@ -617,18 +626,32 @@ export function themedSlideXml(
     shape('Rule', 64, 344, 832, 3, [], 'accent1', 18, 'accent1');
     shape('Body 2', 64, 368, 832, 60, bullets.length ? bullets : [''], 'dk2', 16);
   } else {
-    shape(
-      'Title 1',
-      64,
-      cover ? 94 : hero ? 94 : 42,
-      hero ? 470 : 832,
-      cover ? 226 : hero ? 188 : 94,
-      [title],
-      cover ? 'lt1' : 'dk1',
-      cover ? 36 : hero ? 34 : 29,
-      undefined,
-      true
-    );
+    if (headline && layout === 'canvas') {
+      shape(
+        'Title 1',
+        headline.x * 9.6,
+        headline.y * 5.4,
+        headline.w * 9.6,
+        headline.h * 5.4,
+        [title],
+        'dk1',
+        headline.size,
+        undefined,
+        true
+      );
+    } else
+      shape(
+        'Title 1',
+        64,
+        cover ? 94 : hero ? 94 : 42,
+        hero ? 470 : 832,
+        cover ? 226 : hero ? 188 : 94,
+        [title],
+        cover ? 'lt1' : 'dk1',
+        cover ? 36 : hero ? 34 : 29,
+        undefined,
+        true
+      );
     if (cover) {
       shape('Body 2', 68, 338, 772, 156, bullets.length ? bullets : [''], 'lt1', 16);
       shape('Accent', 64, 61, 68, 5, [], 'accent1', 18, 'accent1');
@@ -644,6 +667,21 @@ export function themedSlideXml(
           90
         );
       else shape('Edge', 926, 0, 34, 540, [], 'accent1', 18, 'accent1');
+    } else if (layout === 'canvas') {
+      if (bullets.length)
+        throw new OfficeError('operationInvalid', '自由画布使用 drawing 图层承载正文。');
+    } else if (layout === 'swimlane') {
+      shapes.push(
+        swimlaneShapes(
+          {
+            x: Math.round((swimlaneFrame.x * width) / 9144000),
+            y: Math.round((swimlaneFrame.y * height) / 5143500),
+            cx: Math.round((swimlaneFrame.cx * width) / 9144000),
+            cy: Math.round((swimlaneFrame.cy * height) / 5143500)
+          },
+          bullets
+        )
+      );
     } else if (isRelationshipDiagram(layout)) {
       shapes.push(relationshipShapes(layout, width, height));
       const geometry = relationshipLayouts[layout];

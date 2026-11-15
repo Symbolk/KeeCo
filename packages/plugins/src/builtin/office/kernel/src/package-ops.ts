@@ -1,4 +1,5 @@
-import { chartLayout } from './chart-layout.js';
+import { canvasBox } from './drawing.js';
+import { chartLayout, compactBarLabels } from './chart-layout.js';
 import { utf8Encode, utf8Decode } from './bytes.js';
 import { MAX_PART_BYTES, MAX_XML_NODES, type KernelHost } from './host.js';
 import { blankSlideXml } from './create.js';
@@ -264,10 +265,19 @@ export function applyInsertSlide(
   parts.set(
     part,
     named
-      ? placeholderSlideXml(named, {
-          title: command.title ?? 'Untitled',
-          bodies: command.bullets ?? []
-        })
+      ? placeholderSlideXml(
+          command.headline
+            ? {
+                ...named,
+                title: canvasBox(command.headline, model.pageWidthEmu, model.pageHeightEmu),
+                titlePt: command.headline.size
+              }
+            : named,
+          {
+            title: command.title ?? 'Untitled',
+            bodies: command.bullets ?? []
+          }
+        )
       : command.theme || command.layout || command.bullets
         ? themedSlideXml(
             command.title ?? 'Untitled',
@@ -275,7 +285,8 @@ export function applyInsertSlide(
             legacyTheme,
             command.layout ?? 'bullets',
             model.pageWidthEmu,
-            model.pageHeightEmu
+            model.pageHeightEmu,
+            command.headline
           )
         : blankSlideXml(command.title ?? 'Untitled')
   );
@@ -665,21 +676,25 @@ const chartNumberCache = (values: number[]) =>
 function chartSeriesXml(
   categories: string[],
   series: OfficeChartSeries[],
-  kind: OfficeChartKind
+  kind: OfficeChartKind,
+  highlightCategory?: string
 ): string {
   const slots = ['accent1', 'accent3', 'accent4', 'accent5', 'accent6', 'accent2'];
   return series
     .map((item, index) => {
+      const pointFill = (point: number, slot: string) =>
+        `<c:dPt><c:idx val="${point}"/><c:spPr><a:solidFill><a:schemeClr val="${slot}"/></a:solidFill></c:spPr></c:dPt>`;
       const points =
-        kind === 'pie' || kind === 'doughnut'
-          ? categories
-              .map(
-                (_, point) =>
-                  `<c:dPt><c:idx val="${point}"/><c:spPr><a:solidFill><a:schemeClr val="${slots[point % slots.length]}"/></a:solidFill></c:spPr></c:dPt>`
-              )
-              .join('')
-          : '';
-      return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx><c:strRef><c:f>Sheet1!$${String.fromCharCode(66 + index)}$1</c:f>${chartStringCache([item.name])}</c:strRef></c:tx><c:spPr><a:solidFill><a:schemeClr val="${slots[index % slots.length]}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>${points}<c:cat><c:strRef><c:f>${chartFormula(0, 2, categories.length + 1)}</c:f>${chartStringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${chartFormula(index + 1, 2, categories.length + 1)}</c:f>${chartNumberCache(item.values)}</c:numRef></c:val></c:ser>`;
+        highlightCategory !== undefined
+          ? pointFill(categories.indexOf(highlightCategory), 'accent1')
+          : kind === 'pie' || kind === 'doughnut'
+            ? categories.map((_, point) => pointFill(point, slots[point % slots.length]!)).join('')
+            : '';
+      const seriesFill = highlightCategory !== undefined ? 'accent4' : slots[index % slots.length];
+      // Make signed bars explicit. Impress can paint cached negative points as positive
+      // when a series with a theme fill omits invertIfNegative.
+      const signedBars = kind === 'bar' || kind === 'column' ? '<c:invertIfNegative val="0"/>' : '';
+      return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx><c:strRef><c:f>Sheet1!$${String.fromCharCode(66 + index)}$1</c:f>${chartStringCache([item.name])}</c:strRef></c:tx><c:spPr><a:solidFill><a:schemeClr val="${seriesFill}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>${signedBars}${points}<c:cat><c:strRef><c:f>${chartFormula(0, 2, categories.length + 1)}</c:f>${chartStringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${chartFormula(index + 1, 2, categories.length + 1)}</c:f>${chartNumberCache(item.values)}</c:numRef></c:val></c:ser>`;
     })
     .join('');
 }
@@ -698,16 +713,20 @@ function chartXml(
   title: string | undefined,
   categories: string[],
   series: OfficeChartSeries[],
-  style = 10
+  style = 10,
+  highlightCategory?: string
 ): Uint8Array {
-  const body = chartSeriesXml(categories, series, kind);
+  const body = chartSeriesXml(categories, series, kind, highlightCategory);
   const axis =
     kind === 'pie' || kind === 'doughnut'
       ? ''
       : '<c:axId val="184422312"/><c:axId val="184424376"/>';
+  const valueLabels = compactBarLabels(kind, series)
+    ? '<c:dLbls><c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/></c:dLbls>'
+    : '';
   const plot =
     kind === 'column' || kind === 'bar'
-      ? `<c:barChart><c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}<c:gapWidth val="90"/>${axis}</c:barChart>`
+      ? `<c:barChart><c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}${valueLabels}<c:gapWidth val="90"/>${axis}</c:barChart>`
       : kind === 'line'
         ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${body}<c:marker val="1"/>${axis}</c:lineChart>`
         : kind === 'area'
@@ -795,7 +814,8 @@ export function applyInsertChart(
       command.title,
       command.categories,
       command.series,
-      packagedChartStyle(parts)
+      packagedChartStyle(parts),
+      command.highlightCategory
     )
   );
   contentType(parts, part, 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml');
@@ -839,6 +859,14 @@ export function applySetChartData(
     command.series
   );
   const part = chartPartForElement(parts, element);
+  const previous = parseChart(parseXml(requirePart(parts, part)))?.highlightCategory;
+  const retained =
+    previous &&
+    command.series.length === 1 &&
+    ['bar', 'column'].includes(command.chartType) &&
+    command.categories.filter((value) => value === previous).length === 1
+      ? previous
+      : undefined;
   parts.set(
     part,
     chartXml(
@@ -846,7 +874,8 @@ export function applySetChartData(
       command.title,
       command.categories,
       command.series,
-      packagedChartStyle(parts)
+      packagedChartStyle(parts),
+      command.highlightCategory ?? retained
     )
   );
   return parts;

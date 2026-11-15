@@ -924,6 +924,9 @@ const THEME_PREVIEW_TITLES: Record<string, string> = {
   architecture: '分层架构',
   pipeline: '输入到交付',
   cycle: '反馈循环',
+  swimlane: '跨角色泳道',
+  canvas: '自由画布',
+  figure: '单个数字',
   branch: '条件分支',
   'case-study': '案例对照',
   decision: '决策与下一步'
@@ -942,6 +945,16 @@ function themePreviewContent(layout: string, key: string): { bodies?: string[] }
           '交互层\n接收请求，展示交付物。',
           '编排层\n组织步骤并处理反馈。',
           '执行层\n调用已授权的工具。'
+        ]
+      };
+    case 'swimlane':
+      return {
+        bodies: [
+          '客户\n提交工单',
+          '助手\n核对凭证',
+          '客服\n请求补件',
+          '客户\n补交照片',
+          '客服\n确认退款'
         ]
       };
     case 'pipeline':
@@ -3500,10 +3513,16 @@ export class OfficeService {
     const index = pageIndex - 1;
     const replacing = index < state.completedPages;
     const page = state.pages[index]!;
-    const pageRequestDigest = requestDigest('generatepage', args);
+    const input = decodeRawObject(args['plan']);
+    const plan: Record<string, unknown> = Object.hasOwn(input, 'slides')
+      ? input
+      : { slides: [input] };
+    const pageRequestDigest = requestDigest(
+      'generatepage',
+      plan === input ? args : { ...args, plan: JSON.stringify(plan) }
+    );
     if (replacing && args['pageIndex'] !== undefined && page.requestDigest === pageRequestDigest)
       return response(document, format, { generation: state, generatedPage: index + 1 }, {});
-    const plan = decodeRawObject(args['plan']);
     const designMode = state.designMode ?? 'preserveTemplate';
     if (
       (plan['designMode'] !== undefined && plan['designMode'] !== designMode) ||

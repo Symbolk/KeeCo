@@ -31,6 +31,9 @@ const LAYOUT_BULLETS: Record<string, string[]> = {
   comparison: ['方案 A 优势', '方案 A 风险', '方案 B 优势', '方案 B 风险'],
   'case-study': ['输入与资料', '拟定答复'],
   branch: ['材料齐全吗', '缺件', '可审'],
+  canvas: [],
+  figure: ['处理时长目标，尚未测量。'],
+  swimlane: ['客户\n申请退款', '客服\n审核材料', '客户\n补交照片'],
   exhibit: ['图文证据'],
   architecture: ['产品入口', '任务编排', '工具执行'],
   pipeline: ['接收材料', '核对信息', '交付回复'],
@@ -226,14 +229,16 @@ test.each(Object.keys(DECK_THEMES) as DeckTheme[])(
       for (const bullet of plan.slides[index]!.bullets) {
         const parts = ['table', 'metrics', 'dashboard'].includes(layout)
           ? bullet.split('|').map((cell) => cell.trim())
-          : [bullet];
+          : layout === 'swimlane'
+            ? bullet.split('\n')
+            : [bullet];
         for (const part of parts)
           expect(text.includes(part) || cells.includes(part), `${layout} must keep "${part}"`).toBe(
             true
           );
       }
       // ${layout} exposes a body alias:
-      if (!['section', 'table'].includes(layout))
+      if (!['section', 'table', 'canvas'].includes(layout))
         expect(candidate.allocatedIds[`p${index}:body`]).toBeTruthy();
       const nativeXml = new TextDecoder().decode(next.parts.get(slide.partName));
       expect(nativeXml).toMatch(/<a:solidFill>/);

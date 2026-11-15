@@ -54,7 +54,7 @@ function expand(
 }
 
 function splitInsertSlide(command: InsertSlideCommand, used: Set<string>): InsertSlideCommand[] {
-  if (isOfficeThemeId(command.theme)) return [command];
+  if (isOfficeThemeId(command.theme) || command.layout === 'swimlane') return [command];
   if (!canonicalKeys(command, ['clientRef', 'title', 'afterSlideId', 'theme', 'layout', 'bullets']))
     return [command];
   const bullets = command.bullets;

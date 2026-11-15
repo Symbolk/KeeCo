@@ -74,7 +74,7 @@ import {
 } from './zip.js';
 import {
   applyDeleteElement,
-  applyInsertTextBox,
+  applyInsertShapes,
   applyMasterBackground,
   applySetElementStyle,
   applySetParagraphProps,
@@ -1160,8 +1160,8 @@ export function applyCommands(
       const converted = convertLegacyParts(parts);
       if (converted.mapped.length > 0) allocatedIds['mapped'] = converted.mapped.join('\n');
       if (converted.kept.length > 0) allocatedIds['kept'] = converted.kept.join('\n');
-    } else if (command.type === 'insertTextBox') {
-      applyInsertTextBox(parts, model, command);
+    } else if (command.type === 'insertTextBox' || command.type === 'insertDrawing') {
+      applyInsertShapes(parts, model, command);
     } else if (command.type === 'deleteElement') {
       applyDeleteElement(parts, model, command);
     }
@@ -1224,7 +1224,11 @@ export function applyCommands(
     }
     if (assertF2(model, [command], allocatedIds, parts, beforeModel) !== 'pass')
       throw new OfficeError('fidelityViolation', 'Native command postcondition failed.');
-    inverse.push(inverseFor(command, allocatedIds));
+    if (command.type === 'insertDrawing') {
+      const slide = model.slides.find((item) => item.slideId === command.slideId)!;
+      for (const layer of slide.elements.slice(-command.layers.length))
+        inverse.push({ type: 'deleteElement', elementId: layer.elementId });
+    } else inverse.push(inverseFor(command, allocatedIds));
     const touched = emptySet();
     const objectId =
       'elementId' in command && typeof command.elementId === 'string'
@@ -1617,6 +1621,22 @@ function assertF2(
           (series, index) =>
             series.name !== command.series[index]?.name ||
             series.values.some((value, point) => value !== command.series[index]?.values[point])
+        )
+      )
+        return 'fail';
+    }
+    if (command.type === 'insertDrawing') {
+      const prior = before.slides.find((item) => item.slideId === command.slideId);
+      const slide = model.slides.find((item) => item.slideId === command.slideId);
+      const added = slide?.elements.slice(prior?.elements.length);
+      if (
+        !prior ||
+        !added ||
+        added.length !== command.layers.length ||
+        added.some(
+          (element, i) =>
+            element.name !== command.layers[i]!.name ||
+            element.text !== (command.layers[i]!.text ?? '')
         )
       )
         return 'fail';

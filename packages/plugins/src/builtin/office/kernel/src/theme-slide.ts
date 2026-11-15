@@ -1,3 +1,4 @@
+import { swimlaneShapes } from './swimlane.js';
 import { isRelationshipDiagram, relationshipShapes } from './relationship-diagrams.js';
 import { branchConnector } from './branch-connector.js';
 /** Fill a shipped layout. Geometry comes from the layout part, not from a generated shape. */
@@ -372,10 +373,14 @@ function placeholderShape(
         .join('')
     : `<a:p><a:endParaRPr lang="zh-CN" sz="${size * 100}"/></a:p>`;
   // Branch nodes have slide-local geometry so PowerPoint can move them and reroute their connectors.
+  const paint =
+    type === 'title'
+      ? '<a:noFill/><a:ln><a:noFill/></a:ln>'
+      : '<a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln w="12700"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln>';
   const properties = box
-    ? `<p:spPr><a:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln w="12700"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></p:spPr>`
+    ? `<p:spPr><a:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${paint}</p:spPr>`
     : '<p:spPr/>';
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr>${properties}<p:txBody><a:bodyPr wrap="square"${box ? ' anchor="ctr" lIns="146050" rIns="146050"' : ''}/><a:lstStyle/>${body}</p:txBody></p:sp>`;
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr>${properties}<p:txBody><a:bodyPr wrap="square"${box && type !== 'title' ? ' anchor="ctr" lIns="146050" rIns="146050"' : ''}/><a:lstStyle/>${body}</p:txBody></p:sp>`;
 }
 
 /** Share extra lines across the body placeholders. A title-only layout cannot take a body. */
@@ -392,7 +397,12 @@ export function placeholderSlideXml(
   content: { title: string; bodies?: string[] }
 ): Uint8Array {
   const bodies = content.bodies ?? [];
-  const slots = geometry.bodies.length === 0 ? bodies : bodySlots(bodies, geometry.bodies.length);
+  const swimlane = geometry.name === 'swimlane' && geometry.bodies[0];
+  const slots = swimlane
+    ? []
+    : geometry.bodies.length === 0
+      ? bodies
+      : bodySlots(bodies, geometry.bodies.length);
   if (slots.length > geometry.bodies.length)
     throw new OfficeError(
       'operationInvalid',
@@ -405,7 +415,7 @@ export function placeholderSlideXml(
     ) || isRelationshipDiagram(layout);
   // Keep a one-line conclusion in its title placeholder when it fits at a readable size.
   let titlePt = geometry.titlePt;
-  const minimumTitle = Math.min(titlePt, 24);
+  const minimumTitle = Math.min(titlePt, layout === 'canvas' ? 14 : 24);
   while (
     titlePt > minimumTitle &&
     measurePlaceholder(geometry.title, content.title, titlePt).ratio > 1.02
@@ -435,7 +445,18 @@ export function placeholderSlideXml(
       bodyPt = Math.max(minimum, bodyPt - 1);
   }
   const shapes = [
-    placeholderShape(2, 'Title', 'title', undefined, content.title, titlePt),
+    placeholderShape(
+      2,
+      'Title',
+      'title',
+      undefined,
+      content.title,
+      titlePt,
+      0,
+      false,
+      layout === 'canvas' ? geometry.title : undefined
+    ),
+    ...(swimlane ? [swimlaneShapes(swimlane, bodies)] : []),
     ...(isRelationshipDiagram(layout) ? [relationshipShapes(layout)] : []),
     ...(branch
       ? geometry.bodies

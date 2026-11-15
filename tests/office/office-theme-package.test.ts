@@ -631,6 +631,314 @@ describe('office theme packages', () => {
       expect(elements.some((element) => element.text.includes('同期观察'))).toBe(true);
     }
   });
+  it.each(['bar', 'column'] as const)(
+    'plots negative %s values across zero and preserves numeric labels after export',
+    (kind) => {
+      const source = openDocument(
+        presentationWithSlide('briefing', 'data', { title: '变化' }),
+        host
+      );
+      const result = applyCommands(
+        source,
+        [
+          {
+            type: 'insertChart',
+            slideId: source.model.slides[0]!.slideId,
+            clientRef: 'sample-chart',
+            chartType: kind,
+            categories: ['甲', '乙', '丙'],
+            series: [{ name: '分钟', values: [-4, 2, 0] }]
+          }
+        ],
+        host
+      );
+      const reopened = openDocument(result.output, host);
+      const list = displayList(reopened.model, reopened.model.slides[0]!.slideId, reopened.parts);
+      expect(new TextDecoder().decode(reopened.parts.get('ppt/charts/chart1.xml'))).toContain(
+        '<c:invertIfNegative val="0"/>'
+      );
+      const chart = list.items.find((item) => item.chartView)!;
+      expect(chart.chartView?.showValues).toBe(true);
+      const svg = renderSvg({ ...list, items: [chart] });
+      const rectangles = [
+        ...svg.matchAll(
+          /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="[^"]+"\/>/g
+        )
+      ].map((match) => match.slice(1).map(Number));
+      const [negative, positive, zero] = rectangles.slice(-3);
+      const size = kind === 'bar' ? 2 : 3;
+      expect(negative![size]).toBeCloseTo(positive![size]! * 2, 1);
+      expect(negative![size]).toBeGreaterThan(0);
+      expect(zero![size]).toBe(0);
+      if (kind === 'bar') expect(positive![0]).toBeCloseTo(negative![0]! + negative![2]!, 1);
+      else expect(negative![1]).toBeCloseTo(positive![1]! + positive![3]!, 1);
+      for (const value of [-4, 2, 0]) expect(svg).toContain('>' + value + '</text>');
+    }
+  );
+
+  it('places the real title beside the evidence and resolves native series colors from this deck', () => {
+    const source = openDocument(deckFromTheme(officeThemePackage('briefing'), '封面'), host);
+    const next = openDocument(
+      applyCommands(
+        source,
+        composeDeck({
+          title: '事实',
+          theme: 'briefing',
+          designMode: 'newTheme',
+          slides: [
+            {
+              title: '先补照片\n再审核',
+              clientRef: 'page',
+              layout: 'canvas',
+              headline: { x: 6, y: 36, w: 30, h: 33, size: 30 },
+              chart: {
+                chartType: 'bar',
+                highlightCategory: '客服',
+                categories: ['办公', '客服'],
+                series: [{ name: '目标', values: [50, 40] }],
+                frame: { x: 45, y: 24, w: 50, h: 60 }
+              }
+            }
+          ]
+        }),
+        host
+      ).output,
+      host
+    );
+    const slide = next.model.slides[1]!;
+    const title = slide.elements.find((el) => el.name === 'Title')!;
+    expect(title.xEmu).toBe(Math.round(next.model.pageWidthEmu * 0.06));
+    expect(title.text).toBe('先补照片\n再审核');
+    const view = displayList(next.model, slide.slideId, next.parts);
+    const chart = view.items.find((item) => item.chartView)!.chartView!;
+    expect(chart.series[0]!.color).not.toBe('#8c3a2f');
+    expect(chart.pointColors?.[1]).toBe('#8c3a2f');
+    expect(chart.highlightCategory).toBe('客服');
+    expect(chart.background).toBe('#f7f4ef');
+    expect(chart.ink).toBe('#1c2834');
+    expect(chart.showLegend).toBe(false);
+  });
+
+  it('positions native chart and table against the actual canvas size and draws callouts above them', () => {
+    const page = {
+      title: '凭证',
+      clientRef: 'folio',
+      layout: 'canvas' as const,
+      chart: {
+        chartType: 'column' as const,
+        categories: ['甲', '乙'],
+        series: [{ name: '数量', values: [8, 5] }],
+        frame: { x: 3, y: 28, w: 46, h: 62 }
+      },
+      table: {
+        rows: 2,
+        columns: 1,
+        cells: [['凭证'], ['照片']],
+        frame: { x: 60, y: 30, w: 30, h: 40 }
+      },
+      drawing: [
+        {
+          kind: 'text' as const,
+          name: '注释',
+          text: '教学示例',
+          x: 60,
+          y: 75,
+          w: 30,
+          h: 14,
+          size: 14
+        }
+      ]
+    };
+    const plan = {
+      title: '审查',
+      theme: 'briefing' as const,
+      designMode: 'newTheme' as const,
+      slides: [page]
+    };
+    const opened = openDocument(deckFromTheme(officeThemePackage('briefing'), '封面'), host);
+    const commands = composeDeck(plan, undefined, [], opened.model);
+    const next = openDocument(applyCommands(opened, commands, host).output, host);
+    const slide = next.model.slides[1]!;
+    const chart = slide.elements.find((e) => e.name.startsWith('Chart'))!;
+    expect(chart.xEmu).toBe(Math.round(opened.model.pageWidthEmu * 0.03));
+    expect(slide.elements.at(-1)!.text).toBe('教学示例');
+    expect(
+      composeDeck(plan, undefined, [], { pageWidthEmu: 1000000, pageHeightEmu: 800000 }).find(
+        (c) => c.type === 'insertChart'
+      )
+    ).toMatchObject({ xEmu: 30000, yEmu: 224000, cxEmu: 460000, cyEmu: 496000 });
+    expect(() => composeDeck({ ...plan, slides: [{ ...page, layout: 'data' }] })).toThrow('canvas');
+    expect(() =>
+      composeDeck({
+        ...plan,
+        slides: [{ ...page, image: { assetId: 'abc', frame: { x: 50, y: 20, w: 60, h: 30 } } }]
+      })
+    ).toThrow('frame');
+  });
+
+  it('exports layered curves and editable annotations and rejects malformed drawing batches atomically', () => {
+    const source = openDocument(deckFromTheme(officeThemePackage('studio'), '封面'), host);
+    const drawing = [
+      {
+        kind: 'path' as const,
+        name: '两股材料 & 证据',
+        x: 10,
+        y: 30,
+        w: 65,
+        h: 50,
+        path: 'M 0 0 C 45 0 48 70 100 68 L 100 94 Q 45 98 0 18 Z',
+        fill: 'accent1',
+        gradientTo: '#75DCC5',
+        opacity: 78
+      },
+      {
+        kind: 'text' as const,
+        name: '批注',
+        x: 60,
+        y: 65,
+        w: 28,
+        h: 14,
+        text: '人工核对',
+        size: 21,
+        bold: true,
+        color: 'dk1'
+      }
+    ];
+    const generate = () =>
+      composeDeck({
+        title: '证据',
+        theme: 'studio',
+        designMode: 'newTheme',
+        slides: [{ clientRef: 'evidence', title: '两份凭证', layout: 'canvas', drawing }]
+      });
+    const result = applyCommands(source, generate(), host);
+    const reopened = openDocument(result.output, host);
+    const slide = reopened.model.slides[1]!;
+    expect(slide.elements.map((e) => e.name)).toEqual(['Title', '两股材料 & 证据', '批注']);
+    const xml = new TextDecoder().decode(reopened.parts.get(slide.partName));
+    for (const tag of ['a:cubicBezTo', 'a:quadBezTo', 'a:gradFill', 'a:alpha val="78000"'])
+      expect(xml).toContain(tag);
+    const svg = renderSvg(displayList(reopened.model, slide.slideId, reopened.parts));
+    expect(svg).toContain('linearGradient');
+    expect(svg).toContain('人工核对');
+    const annotation = slide.elements[2]!;
+    const edited = applyCommands(
+      reopened,
+      [
+        {
+          type: 'replaceText',
+          elementId: annotation.elementId,
+          expectedText: '人工核对',
+          text: '主管复核'
+        }
+      ],
+      host
+    );
+    expect(openDocument(edited.output, host).model.slides[1]!.elements[2]!.text).toBe('主管复核');
+    drawing[0]!.path = 'M 0 0 C 10 10 25';
+    expect(generate).toThrow('路径');
+    expect(source.model.slides).toHaveLength(1);
+  });
+  it('allows a slide-space path and rejects partially specified geometry', () => {
+    const layer = {
+      kind: 'path' as const,
+      name: '导线',
+      path: 'M 5 50 L 90 50',
+      stroke: 'accent1'
+    };
+    const slide = {
+      title: '传感器',
+      clientRef: 'diagram',
+      layout: 'canvas' as const,
+      drawing: [layer]
+    };
+    const plan = {
+      title: '装置',
+      theme: 'plain' as const,
+      designMode: 'newTheme' as const,
+      slides: [slide]
+    };
+    expect(composeDeck(plan)).toContainEqual({
+      type: 'insertDrawing',
+      slideId: 'diagram',
+      layers: [layer]
+    });
+    expect(() =>
+      composeDeck({
+        ...plan,
+        slides: [{ ...slide, drawing: [{ ...layer, x: 5 } as typeof layer] }]
+      })
+    ).toThrow('位置');
+  });
+
+  it('fits a compact canvas title before drawing and retains the contrasting theme stroke', () => {
+    const source = openDocument(deckFromTheme(officeThemePackage('plain'), '封面'), host);
+    const plan = composeDeck({
+      title: '交接',
+      theme: 'plain',
+      designMode: 'newTheme',
+      slides: [
+        {
+          layout: 'canvas',
+          clientRef: 'drawing',
+          title: '装置位置关系（俯视）',
+          headline: { x: 8, y: 4, w: 84, h: 8, size: 22 },
+          drawing: [{ kind: 'path', name: '视线', path: 'M 50 28 L 50 40', stroke: 'soft' }]
+        }
+      ]
+    });
+    const next = openDocument(applyCommands(source, plan, host).output, host);
+    const page = next.model.slides.at(-1)!;
+    expect(page.elements[0]?.text).toBe('装置位置关系（俯视）');
+    expect(new TextDecoder().decode(next.parts.get(page.partName))).toContain('val="accent2"');
+  });
+
+  it('reuses lanes on return and attaches each native handoff to the adjacent editable steps', () => {
+    const source = openDocument(deckFromTheme(officeThemePackage('launch'), '封面'), host);
+    const blocks = [
+      { heading: '客户', body: '提交报损' },
+      { heading: '客服', body: '核对凭证' },
+      { heading: '客服', body: '联系客户' },
+      { heading: '客户', body: '补交照片' },
+      { heading: '负责人', body: '确认退款' }
+    ];
+    const generate = (steps: typeof blocks) =>
+      applyCommands(
+        source,
+        composeDeck({
+          title: '退货',
+          theme: 'launch',
+          designMode: 'newTheme',
+          slides: [{ title: '退货交接', clientRef: 'case', layout: 'swimlane', blocks: steps }]
+        }),
+        host
+      );
+    const reopened = openDocument(generate(blocks).output, host);
+    const slide = reopened.model.slides[1]!;
+    const steps = slide.elements.filter((el) => /^Step /.test(el.name));
+    expect(steps.map((el) => el.text)).toEqual(blocks.map((block) => block.body));
+    expect(slide.elements.filter((el) => /^Lane owner/.test(el.name)).map((el) => el.text)).toEqual(
+      ['客户', '客服', '负责人']
+    );
+    expect(steps[0]?.yEmu).toBe(steps[3]?.yEmu);
+    expect(steps[0]!.xEmu).toBeLessThan(steps[3]!.xEmu);
+    const xml = new TextDecoder().decode(reopened.parts.get(slide.partName));
+    steps
+      .slice(1)
+      .forEach((step, i) =>
+        expect(xml).toContain(
+          `<a:stCxn id="${steps[i]!.sourceId}" idx="3"/><a:endCxn id="${step.sourceId}" idx="1"/>`
+        )
+      );
+    const list = displayList(reopened.model, slide.slideId, reopened.parts);
+    expect(list.items.filter((item) => item.triangleEnd)).toHaveLength(4);
+    expect(renderSvg(list)).toContain('marker-end=');
+    expect(() => generate([blocks[0]!, blocks[0]!])).toThrow('不同角色');
+    expect(() => generate([blocks[0]!, { heading: '客服', body: '核对材料'.repeat(40) }])).toThrow(
+      '放不下'
+    );
+  });
+
   it('marks overflowing text and slides that have neither title nor body', () => {
     const crowded = inspectDocument(
       openDocument(
@@ -806,7 +1114,10 @@ describe('office theme packages', () => {
       'architecture',
       'pipeline',
       'cycle',
-      'exhibit'
+      'exhibit',
+      'swimlane',
+      'canvas',
+      'figure'
     ]);
   });
 
@@ -982,7 +1293,7 @@ describe('office theme packages', () => {
         )
       )
     );
-    expect(titleBox(deckFromTheme(shipped, '封面')).yEmu).toBe(88 * 12700);
+    expect(titleBox(deckFromTheme(shipped, '封面')).yEmu).toBe(114 * 12700);
     const word = new TextDecoder().decode(
       readFileSync(
         new URL(
@@ -1420,7 +1731,7 @@ describe('office theme packages', () => {
     }
   });
 
-  it('fills ten slides from the shipped briefing file', () => {
+  it('fills every layout from the shipped briefing file', () => {
     const shipped = new Uint8Array(
       readFileSync(
         new URL(
@@ -1434,7 +1745,12 @@ describe('office theme packages', () => {
       THEME_LAYOUTS.map((layout) => ({
         layout,
         title: layout === 'end' ? '谢谢' : '季度回顾',
-        bodies: layout === 'cover' || layout === 'end' || layout === 'section' ? [] : ['经营情况']
+        bodies:
+          layout === 'swimlane'
+            ? ['员工\n提交报表', '主管\n审批报表']
+            : layout === 'cover' || layout === 'end' || layout === 'section' || layout === 'canvas'
+              ? []
+              : ['经营情况']
       }))
     );
     const opened = openDocument(bytes, host);
@@ -1738,7 +2054,11 @@ describe('office theme packages', () => {
       );
       const content = {
         title: '季度回顾',
-        ...(bodyCount > 0 ? { bodies: ['经营情况', '下周安排'].slice(0, bodyCount) } : {})
+        ...(layout === 'swimlane'
+          ? { bodies: ['员工\n提交报表', '主管\n审核报表'] }
+          : bodyCount > 0
+            ? { bodies: ['经营情况', '下周安排'].slice(0, bodyCount) }
+            : {})
       };
       const source = presentationWithSlide('briefing', layout, content);
       for (const theme of OFFICE_THEME_IDS) {
@@ -1747,7 +2067,8 @@ describe('office theme packages', () => {
         const texts = (slide?.elements ?? []).map((element) => element.text).join('\n');
         expect(texts, `${layout} ${theme}`).toContain(content.title);
         for (const body of content.bodies ?? [])
-          expect(texts, `${layout} ${theme}`).toContain(body);
+          for (const paragraph of body.split('\n'))
+            expect(texts, `${layout} ${theme}`).toContain(paragraph);
         for (const element of slide?.elements ?? []) {
           if (!element.text) continue;
           const fit = textOccupancy(element, [

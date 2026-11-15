@@ -82,6 +82,15 @@ export const officeSlideLayoutLabels: Record<string, string> = {
   get pipeline() {
     return interfaceCopy('输入到交付');
   },
+  get figure() {
+    return interfaceCopy('单个数字');
+  },
+  get canvas() {
+    return interfaceCopy('自由画布');
+  },
+  get swimlane() {
+    return interfaceCopy('跨角色泳道');
+  },
   get cycle() {
     return interfaceCopy('反馈循环');
   },

@@ -1,4 +1,5 @@
 /** Shipped Office theme packages. Runtime fills placeholders; it does not invent layout geometry. */
+import { swimlaneFrame, swimlaneShapes } from './swimlane.js';
 import { relationshipLayouts } from './relationship-diagrams.js';
 import { utf8Encode } from './bytes.js';
 import { openDocument } from './document.js';
@@ -6,7 +7,12 @@ import type { KernelHost } from './host.js';
 import { textOccupancy, type ElementModel } from './model.js';
 import { OfficeError } from './protocol.js';
 import { OFFICE_THEME_TABLE_STYLE, officeChartStyle, type OfficeThemeId } from './theme-ids.js';
-import { paintThemeXml, themeVariantColors, type ThemeColors } from './theme-variants.js';
+import {
+  presentationAccentSlots,
+  paintThemeXml,
+  themeVariantColors,
+  type ThemeColors
+} from './theme-variants.js';
 import { adoptLayoutTypeSize, realignSlideMedia } from './theme-slide.js';
 import { attr, elementsByNs, NS, parseXml } from './xml.js';
 import {
@@ -44,7 +50,10 @@ export const THEME_LAYOUTS = [
   'architecture',
   'pipeline',
   'cycle',
-  'exhibit'
+  'exhibit',
+  'swimlane',
+  'canvas',
+  'figure'
 ] as const;
 export type ThemeLayoutName = (typeof THEME_LAYOUTS)[number];
 
@@ -92,6 +101,9 @@ function pt(x: number, y: number, width: number, height: number): Box {
 }
 const diagramLayouts = {
   ...relationshipLayouts,
+  figure: { title: pt(43, 117, 325, 160), bodies: [pt(385, 142, 286, 166)] },
+  canvas: { title: pt(38, 17, 644, 68), bodies: [] },
+  swimlane: { title: pt(38, 17, 644, 72), bodies: [swimlaneFrame] },
   exhibit: {
     title: pt(38, 17, 646, 72),
     bodies: [pt(38, 323, 644, 65)],
@@ -135,7 +147,15 @@ const diagramLayouts = {
   }
 } satisfies Pick<
   Record<ThemeLayoutName, LayoutSpec>,
-  'steps' | 'case-study' | 'decision' | 'branch' | keyof typeof relationshipLayouts | 'exhibit'
+  | 'steps'
+  | 'case-study'
+  | 'decision'
+  | 'branch'
+  | keyof typeof relationshipLayouts
+  | 'exhibit'
+  | 'figure'
+  | 'swimlane'
+  | 'canvas'
 >;
 
 /** Six compositions. A recolor of one geometry is not a theme. */
@@ -143,17 +163,9 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
   briefing: {
     ...diagramLayouts,
     cover: {
-      title: pt(42, 88, 407, 148),
-      bodies: [pt(44, 260, 395, 98)],
-      marks: [
-        { name: 'Cover panel', box: pt(477, 0, 243, 405), paint: 'dk1' },
-        { name: 'Cover edge', box: pt(477, 0, 5, 405), paint: 'accent1' },
-        ...[0, 1, 2, 3, 4].map((i) => ({
-          name: 'Cover register',
-          box: pt(510 + i * 19, 86 + i * 40, 210 - i * 19, i === 2 ? 5 : 1),
-          paint: i === 2 ? ('accent1' as const) : ('lt2' as const)
-        }))
-      ]
+      title: pt(44, 114, 596, 132),
+      bodies: [pt(46, 275, 508, 91)],
+      marks: [{ name: 'Cover rule', box: pt(46, 263, 64, 1.5), paint: 'accent1' }]
     },
     agenda: {
       title: box(540000, 280000, 8000000, 760000),
@@ -188,7 +200,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     },
     quote: {
       title: box(900000, 1500000, 7300000, 1800000),
-      bodies: [box(900000, 3600000, 5000000, 520000)]
+      bodies: [box(900000, 3450000, 7110000, 1350000)]
     },
     end: { title: box(720000, 2000000, 7700000, 1000000), bodies: [] }
   },
@@ -236,7 +248,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     },
     quote: {
       title: box(700000, 700000, 7700000, 2800000),
-      bodies: [box(700000, 3800000, 4000000, 520000)],
+      bodies: [box(700000, 3570000, 7200000, 1260000)],
       rail: box(0, 0, 120000, 5143500)
     },
     end: { title: box(540000, 3800000, 7000000, 800000), bodies: [] }
@@ -280,7 +292,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     },
     quote: {
       title: box(1700000, 1400000, 5700000, 1600000),
-      bodies: [box(2200000, 3300000, 4700000, 520000)]
+      bodies: [box(1700000, 3200000, 6200000, 1400000)]
     },
     end: { title: box(1600000, 2100000, 5900000, 800000), bodies: [] }
   },
@@ -330,7 +342,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     },
     quote: {
       title: box(720000, 1200000, 7700000, 1800000),
-      bodies: [box(720000, 3300000, 5000000, 520000)],
+      bodies: [box(720000, 3160000, 7450000, 1500000)],
       rail: box(0, 4900000, 9144000, 243500)
     },
     end: {
@@ -384,7 +396,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     },
     quote: {
       title: box(480000, 600000, 6200000, 2400000),
-      bodies: [box(480000, 3300000, 3600000, 520000)],
+      bodies: [box(480000, 3200000, 6500000, 1450000)],
       rail: box(7600000, 400000, 1100000, 1100000)
     },
     end: { title: box(480000, 3400000, 5600000, 900000), bodies: [] }
@@ -428,7 +440,7 @@ const themeLayouts: Record<OfficeThemeId, Record<ThemeLayoutName, LayoutSpec>> =
     },
     quote: {
       title: box(1200000, 1400000, 6700000, 1400000),
-      bodies: [box(1200000, 3100000, 4000000, 520000)]
+      bodies: [box(1200000, 3000000, 6750000, 1460000)]
     },
     end: { title: box(900000, 2100000, 7344000, 760000), bodies: [] }
   }
@@ -541,9 +553,14 @@ const themeType = {
   plain: { title: 24, body: 16 }
 } as const;
 
+function layoutType(themeId: OfficeThemeId, layout: ThemeLayoutName) {
+  const type = themeType[themeId];
+  return layout === 'figure' ? { ...type, title: 66 } : type;
+}
+
 function layoutXml(themeId: OfficeThemeId, name: ThemeLayoutName, spec: LayoutSpec): Uint8Array {
   const mask = pictureMask[themeId];
-  const type = themeType[themeId];
+  const type = layoutType(themeId, name);
   const shapes = [
     ...(spec.marks ?? []).map((mark, i) =>
       shapeXml(
@@ -607,8 +624,9 @@ function themeXml(spec: ThemeSpec): Uint8Array {
     `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="${esc(spec.name)}">`,
     `<a:themeElements><a:clrScheme name="${esc(spec.name)}">`,
     `<a:dk1>${color(spec.ink)}</a:dk1><a:lt1>${color('FFFFFF')}</a:lt1><a:dk2>${color(spec.ink)}</a:dk2><a:lt2>${color(spec.paper)}</a:lt2>`,
-    `<a:accent1>${color(spec.accent)}</a:accent1><a:accent2>${color(spec.accent)}</a:accent2><a:accent3>${color(spec.ink)}</a:accent3>`,
-    `<a:accent4>${color(spec.accent)}</a:accent4><a:accent5>${color(spec.ink)}</a:accent5><a:accent6>${color(spec.paper)}</a:accent6>`,
+    ...Object.entries(presentationAccentSlots(spec)).map(
+      ([slot, hex]) => `<a:${slot}>${color(hex)}</a:${slot}>`
+    ),
     `<a:hlink>${color(spec.accent)}</a:hlink><a:folHlink>${color(spec.ink)}</a:folHlink></a:clrScheme>`,
     `<a:fontScheme name="${esc(spec.name)}"><a:majorFont><a:latin typeface="${latin}"/><a:ea typeface="${eastAsia}"/><a:cs typeface="${latin}"/><a:font script="Hans" typeface="${hans}"/><a:font script="Hant" typeface="${hant}"/></a:majorFont>`,
     `<a:minorFont><a:latin typeface="${latin}"/><a:ea typeface="${eastAsia}"/><a:cs typeface="${latin}"/><a:font script="Hans" typeface="${hans}"/><a:font script="Hant" typeface="${hant}"/></a:minorFont></a:fontScheme>`,
@@ -756,8 +774,8 @@ export function presentationWithSlide(
   extra?: { name: string; text: string }
 ): Uint8Array {
   const spec = OFFICE_THEMES[themeId].layouts[layout];
-  const type = themeType[themeId];
-  const bodies = content.bodies ?? [];
+  const type = layoutType(themeId, layout);
+  const bodies = layout === 'swimlane' ? [] : (content.bodies ?? []);
   if (bodies.length > spec.bodies.length)
     throw new OfficeError(
       'operationInvalid',
@@ -775,6 +793,7 @@ export function presentationWithSlide(
       content.title,
       type.title
     ).replace(/<p:spPr>[\s\S]*?<\/p:spPr>/, '<p:spPr/>'),
+    ...(layout === 'swimlane' ? [swimlaneShapes(spec.bodies[0]!, content.bodies ?? [])] : []),
     ...bodies.map((text, bodyIndex) =>
       shapeXml(
         3 + bodyIndex,
@@ -788,7 +807,7 @@ export function presentationWithSlide(
     ...(extra
       ? [
           shapeXml(
-            30,
+            layout === 'swimlane' ? 50 : 30,
             extra.name,
             { x: 400000, y: 400000, cx: 2000000, cy: 400000 },
             undefined,

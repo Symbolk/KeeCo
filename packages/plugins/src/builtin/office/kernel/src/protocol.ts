@@ -103,6 +103,7 @@ export interface InsertSlideCommand {
   title?: string;
   theme?: import('./templates.js').DeckTheme | import('./theme-ids.js').OfficeThemeId;
   layout?: import('./templates.js').SlideLayout;
+  headline?: import('./drawing.js').CanvasHeadline;
   bullets?: string[];
 }
 
@@ -157,6 +158,7 @@ export interface InsertChartCommand {
   clientRef: string;
   chartType: OfficeChartKind;
   title?: string;
+  highlightCategory?: string;
   categories: string[];
   series: OfficeChartSeries[];
   xEmu?: number;
@@ -170,6 +172,7 @@ export interface SetChartDataCommand {
   elementId: string;
   chartType: OfficeChartKind;
   title?: string;
+  highlightCategory?: string;
   categories: string[];
   series: OfficeChartSeries[];
 }
@@ -312,6 +315,12 @@ export interface ConvertLegacyCommand {
   type: 'convertLegacy';
 }
 
+export interface InsertDrawingCommand {
+  type: 'insertDrawing';
+  slideId: string;
+  layers: import('./drawing.js').DrawingLayer[];
+}
+
 export interface InsertTextBoxCommand {
   type: 'insertTextBox';
   slideId: string;
@@ -354,6 +363,7 @@ export type DocumentCommand =
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
   | ConvertLegacyCommand
+  | InsertDrawingCommand
   | InsertTextBoxCommand
   | DeleteElementCommand;
 
@@ -467,6 +477,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Map absolute Title and Body N shapes onto layout placeholders so a later rearrangeTheme can restack them. No fields. Text stays. Other shapes stay on the slide; mapped and kept names are returned in allocatedIds. Preview with render before transact.'
+  },
+  insertDrawing: {
+    edit: true,
+    description:
+      'Append ordered, editable native vector layers to slideId. layers share the drawing schema of a slide plan: named text, preset shapes or custom paths, positioned in whole-slide percentages. The first layer paints behind later layers.'
   },
   insertTextBox: {
     edit: true,

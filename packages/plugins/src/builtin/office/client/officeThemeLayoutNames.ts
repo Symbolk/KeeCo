@@ -16,5 +16,8 @@ export const officeThemeLayoutNames: Record<string, string> = {
   architecture: '分层架构',
   pipeline: '输入到交付',
   cycle: '反馈循环',
+  swimlane: '跨角色泳道',
+  canvas: '自由画布',
+  figure: '单个数字',
   branch: '条件分支'
 };

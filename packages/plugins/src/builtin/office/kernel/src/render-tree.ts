@@ -100,6 +100,7 @@ export interface DisplayItem {
   flipH?: boolean | undefined;
   flipV?: boolean | undefined;
   shapePath?: string | undefined;
+  triangleEnd?: boolean | undefined;
   fill?: DisplayFill | undefined;
   line?: { color: string; width: number } | undefined;
   paragraphs?: DisplayParagraph[];
@@ -1202,7 +1203,9 @@ function geometryPath(
     case 'line':
       return `M0,0L${w},${h}`;
     case 'bentConnector2':
+      return `M0,0H${w}V${h}`;
     case 'bentConnector3':
+      return `M0,0H${w * adj(0, 0.5)}V${h}H${w}`;
     case 'bentConnector4':
     case 'bentConnector5':
     case 'curvedConnector2':
@@ -1810,7 +1813,7 @@ function convertShape(
     Number(attr(xfrm.ext, 'cx') ?? '0'),
     Number(attr(xfrm.ext, 'cy') ?? '0')
   );
-  if (cxEmu <= 0 || cyEmu <= 0) return undefined;
+  if (shape.localName !== 'cxnSp' && (cxEmu <= 0 || cyEmu <= 0)) return undefined;
   const x = px(xEmu),
     y = px(yEmu),
     width = px(cxEmu),
@@ -1844,6 +1847,12 @@ function convertShape(
     flipH: xfrm.flipH || undefined,
     flipV: xfrm.flipV || undefined,
     shapePath: customPath ?? presetPath,
+    triangleEnd:
+      (spPr &&
+        elementsByNs(spPr, NS.drawing, 'tailEnd').some(
+          (end) => attr(end, 'type') === 'triangle'
+        )) ||
+      undefined,
     fill,
     line,
     ...effects
@@ -2041,7 +2050,9 @@ function collectShapes(
         attr(elementsByNs(data, NS.chart, 'chart')[0] ?? data, 'id');
       const bytes = relatedById(parts, sourcePart, rid);
       const root = bytes ? parseXml(bytes) : undefined;
-      item.chartView = root ? parseChart(root) : undefined;
+      item.chartView = root
+        ? parseChart(root, (fill) => css(childColor(fill, context.theme)))
+        : undefined;
       if (!item.chartView)
         visuals.add(root ? (chartHasUnsupportedType(root) ?? 'chart.render') : 'chart.render');
     } else if (smartArt && data) {

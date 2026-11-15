@@ -3539,6 +3539,13 @@ export class OfficeService {
       throw new GenerationError('commandInvalid', 'generatepage 每次只接受一张幻灯片。');
     const slide = slides[0]!;
     if (slide['layout'] === undefined && page.layout !== undefined) slide['layout'] = page.layout;
+    if (
+      designMode === 'newTheme' &&
+      slide['layout'] === 'canvas' &&
+      slide['drawing'] &&
+      slide['autoPlaceLabels'] === undefined
+    )
+      slide['autoPlaceLabels'] = true;
     if (slide['templateSlideId'] === undefined && page.templateSlideId !== undefined)
       slide['templateSlideId'] = page.templateSlideId;
     slide['title'] = page.title;

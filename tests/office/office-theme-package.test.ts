@@ -70,7 +70,7 @@ describe('office theme packages', () => {
     expect(title.transformEditable).toBe(false);
     const xml = new TextDecoder().decode(bytes);
     expect(xml).toContain('PingFang SC');
-    expect(xml).toContain('script="Hans" typeface="Microsoft YaHei"');
+    expect(xml).toContain('script="Hans" typeface="PingFang SC"');
     expect(xml).toContain('+mj-ea');
     expect(xml).not.toContain('微软雅黑');
   });
@@ -869,6 +869,44 @@ describe('office theme packages', () => {
         slides: [{ ...slide, drawing: [{ ...layer, x: 5 } as typeof layer] }]
       })
     ).toThrow('位置');
+  });
+
+  it('moves loose annotations away from the title and symbols while keeping their internal labels', () => {
+    const drawing = [
+      { kind: 'rect' as const, name: '开关', x: 25, y: 28, w: 8, h: 14, fill: 'ink' },
+      { kind: 'text' as const, name: '字母', text: 'A', size: 12, x: 26, y: 32, w: 6, h: 5 },
+      { kind: 'text' as const, name: '图注', text: '俯视示意', size: 12, x: 8, y: 8, w: 20, h: 5 },
+      {
+        kind: 'text' as const,
+        name: '开关说明',
+        text: '经过开关时开始记录',
+        size: 12,
+        x: 17,
+        y: 27,
+        w: 28,
+        h: 5
+      }
+    ];
+    const slide = {
+      clientRef: 'example',
+      layout: 'canvas' as const,
+      title: '采集装置',
+      headline: { x: 6, y: 4, w: 70, h: 9, size: 24 },
+      drawing
+    };
+    const layers = (autoPlaceLabels: boolean) =>
+      composeDeck({
+        title: '交接',
+        theme: 'plain',
+        designMode: 'newTheme',
+        slides: [{ ...slide, autoPlaceLabels }]
+      }).find((command) => command.type === 'insertDrawing')!.layers;
+    expect(layers(false)).toEqual(drawing);
+    const placed = layers(true);
+    expect(placed.slice(0, 2)).toEqual(drawing.slice(0, 2));
+    expect(placed[2]?.y).toBeGreaterThanOrEqual(13);
+    expect(placed[3]).not.toEqual(drawing[3]);
+    expect(placed.map((layer) => layer.text)).toEqual(drawing.map((layer) => layer.text));
   });
 
   it('fits a compact canvas title before drawing and retains the contrasting theme stroke', () => {

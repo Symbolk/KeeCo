@@ -88,7 +88,6 @@ interface ThemeSpec {
 
 const latin = 'Arial';
 const eastAsia = 'PingFang SC';
-const hans = 'Microsoft YaHei';
 const hant = 'PingFang TC';
 
 function box(x: number, y: number, cx: number, cy: number): Box {
@@ -628,8 +627,8 @@ function themeXml(spec: ThemeSpec): Uint8Array {
       ([slot, hex]) => `<a:${slot}>${color(hex)}</a:${slot}>`
     ),
     `<a:hlink>${color(spec.accent)}</a:hlink><a:folHlink>${color(spec.ink)}</a:folHlink></a:clrScheme>`,
-    `<a:fontScheme name="${esc(spec.name)}"><a:majorFont><a:latin typeface="${latin}"/><a:ea typeface="${eastAsia}"/><a:cs typeface="${latin}"/><a:font script="Hans" typeface="${hans}"/><a:font script="Hant" typeface="${hant}"/></a:majorFont>`,
-    `<a:minorFont><a:latin typeface="${latin}"/><a:ea typeface="${eastAsia}"/><a:cs typeface="${latin}"/><a:font script="Hans" typeface="${hans}"/><a:font script="Hant" typeface="${hant}"/></a:minorFont></a:fontScheme>`,
+    `<a:fontScheme name="${esc(spec.name)}"><a:majorFont><a:latin typeface="${latin}"/><a:ea typeface="${eastAsia}"/><a:cs typeface="${latin}"/><a:font script="Hans" typeface="${eastAsia}"/><a:font script="Hant" typeface="${hant}"/></a:majorFont>`,
+    `<a:minorFont><a:latin typeface="${latin}"/><a:ea typeface="${eastAsia}"/><a:cs typeface="${latin}"/><a:font script="Hans" typeface="${eastAsia}"/><a:font script="Hant" typeface="${hant}"/></a:minorFont></a:fontScheme>`,
     `<a:fmtScheme name="${esc(spec.name)}"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>`,
     `<a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="12700"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>`,
     `<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>`,

@@ -112,6 +112,8 @@ export function officeOperationArgumentSchema(
     attachmentId: nonempty,
     theme: {
       type: 'string',
+      description:
+        'Use the exact catalog name: 商务汇报=briefing, 科技发布=launch, 学术答辩=defense, 政务=civic, 创意=studio, 极简=plain. business denotes the separate 简约商务 color variant.',
       enum: [...OFFICE_THEME_IDS, ...Object.keys(DECK_THEMES), 'blank', '']
     },
     outline: {

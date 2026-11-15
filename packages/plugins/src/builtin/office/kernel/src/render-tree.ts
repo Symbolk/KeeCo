@@ -2261,6 +2261,10 @@ export function wrapParagraph(
   return lines;
 }
 
-export function advanceText(text: string, size: number): number {
-  return advanceWithFonts(text, size, activeFonts, (next, px) => metrics.advance(next, px));
+export function advanceText(
+  text: string,
+  size: number,
+  fonts: EmbeddedFontMetrics[] = activeFonts
+): number {
+  return advanceWithFonts(text, size, fonts, (next, px) => metrics.advance(next, px));
 }

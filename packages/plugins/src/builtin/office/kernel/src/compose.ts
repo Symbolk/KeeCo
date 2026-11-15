@@ -1,3 +1,4 @@
+import { placeDiagramLabels } from './diagram-labels.js';
 import {
   canvasBox,
   isCanvasHeadline,
@@ -28,6 +29,7 @@ export interface SlideSpec {
   bullets?: string[];
   notes?: string;
   drawing?: DrawingLayer[];
+  autoPlaceLabels?: boolean;
   headline?: CanvasHeadline;
   blocks?: { heading: string; body: string }[];
   clientRef: string;
@@ -145,6 +147,7 @@ export function composeDeck(
             'bullets',
             'blocks',
             'drawing',
+            'autoPlaceLabels',
             'headline',
             'notes',
             'layout',
@@ -179,6 +182,11 @@ export function composeDeck(
         '自由画布标题使用页内百分比 x、y、w、h 和 8 至 144 磅的 size。'
       );
     }
+    if (
+      spec.autoPlaceLabels !== undefined &&
+      (typeof spec.autoPlaceLabels !== 'boolean' || preserveTemplate || spec.layout !== 'canvas')
+    )
+      throw new OfficeError('operationInvalid', '自动避让标注仅适用于新设计的自由画布。');
     if (spec.drawing !== undefined) {
       if (preserveTemplate)
         throw new OfficeError(
@@ -449,8 +457,18 @@ function mediaCommands(
       ...(spec.table.cells ? { cells: spec.table.cells } : {})
     });
   }
-  if (spec.drawing)
-    commands.push({ type: 'insertDrawing', slideId: spec.clientRef, layers: spec.drawing });
+  if (spec.drawing) {
+    const layers =
+      spec.autoPlaceLabels && !spec.image && !spec.chart && !spec.table
+        ? placeDiagramLabels(
+            spec.drawing,
+            spec.headline ?? { x: 5, y: 4, w: 90, h: 17 },
+            page.pageWidthEmu,
+            page.pageHeightEmu
+          )
+        : spec.drawing;
+    commands.push({ type: 'insertDrawing', slideId: spec.clientRef, layers });
+  }
   return commands;
 }
 

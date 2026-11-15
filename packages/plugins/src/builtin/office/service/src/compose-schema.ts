@@ -40,6 +40,11 @@ export const DECK_PLAN_SCHEMA = {
           title: { type: 'string' },
           clientRef: { type: 'string' },
           bullets: { type: 'array', items: { type: 'string' } },
+          autoPlaceLabels: {
+            type: 'boolean',
+            description:
+              'On a standalone canvas diagram, move colliding text annotations clear of the title and opaque symbols. Page generation enables this by default. Set false for exact art-directed positions.'
+          },
           headline: {
             type: 'object',
             description:

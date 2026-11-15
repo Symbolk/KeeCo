@@ -4,9 +4,9 @@ Read [AGENTS.md](AGENTS.md) before changing architecture or product behavior. Us
 
 ## Branches and pull requests
 
-`dev` is the integration branch, `release` is reserved for release preparation, and `master` holds published code. All changes to these branches, including version bumps and urgent fixes, must go through a pull request (PR). Direct pushes, force pushes and branch deletion are prohibited for all three.
+In the upstream repository, `dev` is the integration branch, `release` is reserved for release preparation, and `master` holds published code. All changes to these branches, including version bumps and urgent fixes, must go through a pull request (PR). Direct pushes, force pushes and branch deletion are prohibited for all three.
 
-Name each new contribution branch `<type>/<short-description>`. Choose the type that describes the main change. Write the description in lowercase letters and digits, with hyphens between words.
+When submitting a PR, name its source branch `<type>/<short-description>`. Choose the type that describes the main change. Write the description in lowercase letters and digits, with hyphens between words.
 
 | Change                                     | Prefix      | Example                     |
 | ------------------------------------------ | ----------- | --------------------------- |
@@ -17,7 +17,7 @@ Name each new contribution branch `<type>/<short-description>`. Choose the type 
 | Tests only                                 | `test/`     | `test/session-recovery`     |
 | Tooling, dependencies or other maintenance | `chore/`    | `chore/update-test-runner`  |
 
-For normal work, fetch the latest `dev` from the repository that will receive the PR, create your topic branch from that commit, and open the PR against `dev`. Push the topic branch to your fork if you have read-only access upstream. For a fix targeting `release` or `master`, branch from that target, open the fix PR against it, and bring the fix back to `dev` through a PR if it is still needed there.
+Target `dev` for normal PRs. If you need a new source branch for the PR, create it from the latest `dev` in the repository that will receive it. Push the source branch to your fork if you have read-only access upstream. For a fix targeting `release` or `master`, branch from that target, open the fix PR against it, and bring the fix back to `dev` through a PR if it is still needed there.
 
 ## Reporting and review
 

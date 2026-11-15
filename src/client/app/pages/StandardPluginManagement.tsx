@@ -205,7 +205,7 @@ export function StandardPluginManagement({
               )}
               {failure && <p role="alert">{failure}</p>}
               <Button
-                type="text"
+                type={connectionOnly ? 'primary' : 'text'}
                 disabled={
                   busy ||
                   state.isError ||
@@ -253,7 +253,8 @@ export function StandardPluginManagement({
               )}
               {!row.revision.components.some((c) => c.kind === 'session-command') && (
                 <Button
-                  type="text"
+                  type={connectionOnly ? 'primary' : 'text'}
+                  className={connectionOnly ? 'mcp-remove-connector-button' : undefined}
                   disabled={busy || state.isError || active || transitioning}
                   onClick={() =>
                     modal.confirm({
@@ -509,7 +510,11 @@ function McpApprovalForm({
                   disabled={busy}
                 />
               </label>
-              <Button type="text" disabled={busy} onClick={() => void run('resolve')}>
+              <Button
+                type={connectionOnly ? 'primary' : 'text'}
+                disabled={busy}
+                onClick={() => void run('resolve')}
+              >
                 {interfaceCopy('解析地址')}
               </Button>
               <ChoiceInput
@@ -611,8 +616,9 @@ function McpApprovalForm({
           >
             {interfaceCopy('保存连接授权')}
           </PrimaryActionButton>
-          <Button
-            type="text"
+          <PrimaryActionButton
+            className="mcp-revoke-button"
+            danger
             disabled={busy || approval?.status !== 'approved'}
             onClick={() =>
               modal.confirm({
@@ -627,7 +633,7 @@ function McpApprovalForm({
             }
           >
             {interfaceCopy('撤销连接授权')}
-          </Button>
+          </PrimaryActionButton>
         </div>
       </section>
     </section>

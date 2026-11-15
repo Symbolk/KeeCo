@@ -15,6 +15,9 @@
 .standard-plugin-management article > p {
   margin: 0 0 12px;
 }
+.standard-plugin-management .mcp-remove-connector-button {
+  margin-inline-start: 8px;
+}
 .mcp-connection-form {
   display: grid;
   gap: 12px;
@@ -47,6 +50,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.mcp-connection-actions .mcp-revoke-button.ant-btn.ant-btn-variant-solid {
+  --ant-btn-text-color: #ffffff;
 }
 
 .plugin-connection-facts {

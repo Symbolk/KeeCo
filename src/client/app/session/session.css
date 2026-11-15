@@ -926,6 +926,13 @@
   margin-left: var(--keeco-space-2);
   color: var(--sess-muted);
 }
+.sess-turn-actions > .sess-live-tokens:not(:first-child) {
+  margin-inline-start: var(--keeco-space-2);
+}
+.sess-turn > .sess-live-tokens,
+.sess-turn-actions > .sess-live-tokens {
+  color: var(--sess-muted);
+}
 .sess-turn-usage:first-child {
   margin-left: 0;
 }

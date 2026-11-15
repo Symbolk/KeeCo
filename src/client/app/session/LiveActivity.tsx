@@ -5,7 +5,7 @@ import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
 import { useEffect, useState, type JSX } from 'react';
-import { officeDocumentName, presentCall, record } from './callPresentation';
+import { decodeCallValue, officeDocumentName, presentCall, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { describeToolDraft, type ToolDraftView } from './toolDraft';
@@ -100,14 +100,8 @@ export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: reado
   for (const item of items) {
     const payload = record(item.payload);
     if (item.kind !== 'call' || !runIds.includes(String(payload?.runId))) continue;
-    let detail = record(payload?.receipt ?? payload?.detail);
-    if (!detail && typeof payload?.detail === 'string') {
-      try {
-        detail = record(JSON.parse(payload.detail));
-      } catch {
-        // Old or incomplete receipts need not contain usage.
-      }
-    }
+    const detail =
+      record(decodeCallValue(payload?.receipt)) ?? record(decodeCallValue(payload?.detail));
     if (payload?.kind !== 'model' && detail?.kind !== 'model' && payload?.tool !== 'model.generate')
       continue;
     if (typeof payload?.modelName === 'string' && payload.modelName.trim()) {

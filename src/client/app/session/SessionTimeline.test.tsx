@@ -2168,7 +2168,7 @@ describe('SessionTimeline rounds and branching', () => {
     ).toBeNull();
   });
 
-  it('keeps model provenance without token counters on ordinary replies', () => {
+  it('keeps reported token usage with its turn while running, after settlement and in history', () => {
     const messages = [
       item('input:i5', 'user_message', { text: '写一份季度复盘', inputSeq: 5 }),
       item('model:r1', 'call', {
@@ -2203,8 +2203,8 @@ describe('SessionTimeline rounds and branching', () => {
         })}
       />
     );
-    expect(screen.queryByLabelText('输入 1,000 tokens')).toBeNull();
-    expect(screen.queryByLabelText('输出 234 tokens')).toBeNull();
+    expect(screen.getByLabelText('输入 1,000 tokens')).toBeTruthy();
+    expect(screen.getByLabelText('输出 234 tokens')).toBeTruthy();
     expect(screen.queryByText(/缓存命中率/)).toBeNull();
     expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
 
@@ -2222,8 +2222,8 @@ describe('SessionTimeline rounds and branching', () => {
     expect(document.querySelector('.sess-live')).toBeNull();
     const toolbar = screen.getByRole('group', { name: '回复操作' });
     expect(within(toolbar).getByText('DeepSeek-V3.2')).toBeTruthy();
-    expect(within(toolbar).queryByLabelText('输入 1,000 tokens')).toBeNull();
-    expect(within(toolbar).queryByLabelText('输出 234 tokens')).toBeNull();
+    expect(within(toolbar).getByLabelText('输入 1,000 tokens')).toBeTruthy();
+    expect(within(toolbar).getByLabelText('输出 234 tokens')).toBeTruthy();
     expect(within(toolbar).queryByText(/缓存命中率/)).toBeNull();
     expect(within(toolbar).getByRole('button', { name: '复制回复' })).toBeTruthy();
 
@@ -2243,9 +2243,10 @@ describe('SessionTimeline rounds and branching', () => {
     );
     const previous = screen.getAllByRole('group', { name: '回复操作' })[0];
     expect(previous.textContent).toContain('DeepSeek-V3.2');
-    expect(within(previous).queryByLabelText('输入 1,000 tokens')).toBeNull();
-    expect(within(previous).queryByLabelText('输出 234 tokens')).toBeNull();
-    expect(within(previous).queryByText(/缓存命中率/)).toBeNull();
+    expect(within(previous).getByLabelText('输入 1,000 tokens')).toBeTruthy();
+    expect(within(previous).getByLabelText('输出 234 tokens')).toBeTruthy();
+    const current = screen.getAllByRole('group', { name: '回复操作' })[1];
+    expect(within(current).queryByText('tokens')).toBeNull();
   });
 
   it('reports a refused clipboard instead of claiming a copy', async () => {

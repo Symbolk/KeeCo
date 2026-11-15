@@ -2,7 +2,17 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 type FailurePayload = { failure?: { message?: string; code?: string } | null };
 
 /** Only known diagnostic codes become product copy; arbitrary provider errors may contain secrets. */
-export function toolFailureText(error: unknown): string | undefined {
+export function toolFailureText(error: unknown, failureCode?: string): string | undefined {
+  switch (failureCode) {
+    case 'office.publication_review_pending':
+      return interfaceCopy('内容核验暂未完成，草稿已保存。请在同一文档上重试导出。');
+    case 'office.not_found':
+      return interfaceCopy('未找到文档或方案。请检查所选文档。');
+    case 'office.version_conflict':
+      return interfaceCopy('文档版本已变化。请打开最新版本后重试。');
+    case 'office.permission_denied':
+      return interfaceCopy('当前身份没有执行这项文档操作的权限。');
+  }
   const message =
     typeof error === 'string'
       ? error
@@ -12,12 +22,17 @@ export function toolFailureText(error: unknown): string | undefined {
           typeof error.message === 'string'
         ? error.message
         : '';
+  // Older receipts contain only the public message from the Office service.
+  if (message === 'office: document or proposal not found')
+    return interfaceCopy('未找到文档或方案。请检查所选文档。');
   if (/^生成已启动（generationId=/.test(message))
     return interfaceCopy('此文档已启动生成。请继续生成页面或修改大纲，无需重新创建文档。');
   if (message.includes('的占位符放不下这段内容。请改版式或拆页，不要删掉内容。'))
     return interfaceCopy('当前版式容纳不下内容。请调整版式或拆页，并保留原有内容。');
   if (message === 'Error: Native tool owner closed')
     return interfaceCopy('文档服务已关闭。请恢复服务并检查文档当前状态后继续。');
+  if (message === '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。')
+    return interfaceCopy('内容核验暂未完成，草稿已保存。请在同一文档上重试导出。');
   const code = message.split(':', 1)[0]?.trim();
   switch (code) {
     case 'office_history_source_unavailable':

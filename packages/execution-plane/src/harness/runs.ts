@@ -41,7 +41,7 @@ import {
 } from './context-overflow.js';
 import { isProviderHttpError } from '@keeco/agent-runtime';
 import { taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
-import { NativeToolVisibility } from './tool-visibility.js';
+import { discoverContinuedTools, NativeToolVisibility } from './tool-visibility.js';
 import type { RunToolApprovalPolicy } from './approval.js';
 import {
   receiptUsageToRuntime,
@@ -116,6 +116,7 @@ import type {
   SessionRecoveryDisposition
 } from '@keeco/harness';
 import {
+  cancelledStreamedReadReceipt,
   AcceptRunInputRefusalError,
   isRunInputProcessed,
   foldInputProcessing
@@ -356,6 +357,8 @@ export class MissingSessionPersistenceError extends Error {
  * dispatch, input delivery, and durable write from this holder refuses.
  */
 interface LiveHold {
+  readParent?: { modelCallId: string; requestDigest: string } | undefined;
+  replayedReads?: Set<string> | undefined;
   readonly singleApprovalCapability?: string;
   readonly toolPreparation?: BridgeToolPreparation;
   readonly executionSeal?: { readonly generation: number; readonly bindingDigest: string };
@@ -754,10 +757,35 @@ export class AgentRunBridge {
         }
         // Shared by history composition and final prompt assembly: ContextPack
         // accounting must describe the same tool definitions the model receives.
-        const projectTools = (schemas: ToolSchema[]): ToolSchema[] => {
+        const continuedNames = input.sessionContext?.continuedToolNames;
+        const readContinued = (signal?: AbortSignal) =>
+          discoverContinuedTools(
+            continuedNames ?? [],
+            input.executionBinding!,
+            ownership.runId,
+            (name) => agentCtx.tools.get(name, agent),
+            signal
+          );
+        // The history contributor and the final tool list share one authorization
+        // snapshot per assembly. Revalidate the adopted names at dispatch.
+        type Assembly = import('@keeco/harness/runtime/context').AssembleContext;
+        const continuedByAssembly = new WeakMap<Assembly, Promise<ReadonlySet<string>>>();
+        const continuedFor = (assembly: Assembly) => {
+          if (!continuedNames?.length || !input.executionBinding || !visibility) return undefined;
+          let current = continuedByAssembly.get(assembly);
+          if (!current) {
+            current = readContinued(assembly.signal);
+            continuedByAssembly.set(assembly, current);
+          }
+          return current;
+        };
+        const projectTools = (
+          schemas: ToolSchema[],
+          continued?: ReadonlySet<string>
+        ): ToolSchema[] => {
           if (!input.sessionContext || !input.executionBinding) return schemas;
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
-          const visible = visibility ? visibility.project(schemas) : schemas;
+          const visible = visibility ? visibility.project(schemas, continued) : schemas;
           return visible
             .filter((schema) => {
               const definition = scopedTools?.get(schema.name, agent);
@@ -798,6 +826,8 @@ export class AgentRunBridge {
           const pending = await this.ledger.loadRunInputs(ownership.runId);
           for (const entry of pending) {
             if (entry.deliveryBoundary !== 'tool' || entry.sessionEventSeq !== undefined) continue;
+            // Adopt a pending human correction only at a committed tool boundary.
+            if (agentCtx.tools.dispatchFacts(exec)?.confirmStreamingRead) return { kind: 'cancel' };
             exec.signal.throwIfAborted();
             await this.handPersistedInputToLoop(hold, exec.agent, entry, 'steer');
           }
@@ -840,6 +870,7 @@ export class AgentRunBridge {
               String(assembly.agent.id) === ownership.runtimeSessionId
                 ? [
                     taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
+                    'When the next action is clear, answer directly or call the tool with the information already available. Group independent reads in one step. Use their results to decide dependent actions, and ask the user only for information you need. After a task question, use the answer and the tools already available to continue.',
                     'For work with agent.plan, keep one step in_progress at a time. Review actual receipts and update the plan when a step changes or new evidence changes the work. Continue authorized work within the active step without repeating an unchanged plan. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Do not defer progress updates until the final answer. A new request has its own plan; historical plans belong to their original requests.'
                   ]
                     .filter(Boolean)
@@ -853,7 +884,18 @@ export class AgentRunBridge {
               context.scope === context.agent &&
               String(context.agent.id) === ownership.runtimeSessionId
             ) {
-              result.tools = projectTools(result.tools);
+              const continued = await continuedFor(context);
+              continuedByAssembly.delete(context);
+              result.tools = projectTools(result.tools, continued);
+              if (continued?.size) {
+                const prior = result.validate;
+                result.validate = async (signal) => {
+                  await prior?.(signal);
+                  const current = await readContinued(signal);
+                  if ([...continued].some((name) => !current.has(name)))
+                    throw new Error('native_continued_tool_visibility_changed');
+                };
+              }
               context.signal?.throwIfAborted();
               const reminder = nativePlanProgressReminder(
                 ownership.runId,
@@ -891,7 +933,7 @@ export class AgentRunBridge {
             name: `keeco-session:${snapshot.digest}`,
             order: 400,
             interpolate: false,
-            text: (assembly) => {
+            text: async (assembly) => {
               // This sealed history belongs to this Run, not an inherited child scope.
               if (
                 !assembly.agent ||
@@ -904,7 +946,8 @@ export class AgentRunBridge {
                     runId: input.ownership.runId,
                     snapshot,
                     tools: projectTools(
-                      (agentCtx.get('tools') as ToolRuntime | undefined)?.schemas() ?? []
+                      (agentCtx.get('tools') as ToolRuntime | undefined)?.schemas() ?? [],
+                      await continuedFor(assembly)
                     ).map((tool) => ({
                       id: tool.name,
                       description: tool.description,
@@ -2294,7 +2337,13 @@ function attachDurableToolDispatch(
     const declaration = original?.receipt
       ? original.intent?.applicationDeclaration
       : applicationDeclarationOf(exec);
+    const streamedRead =
+      original?.intent?.streamedRead ??
+      (facts.confirmStreamingRead || hold.replayedReads?.has(callId) ? hold.readParent : undefined);
+    if (facts.confirmStreamingRead && (!streamedRead || facts.sideEffect !== 'none'))
+      throw new Error('native_streamed_read_parent_required');
     const intent = {
+      ...(streamedRead ? { streamedRead } : {}),
       ...(atomicResource &&
       ledger.resourceCommitProtocol === 'pg-atomic-v1' &&
       (!original?.receipt || original.intent?.resourceCommit)
@@ -2438,6 +2487,25 @@ function attachDurableToolDispatch(
         receipt = await ledger.commitResourceResult(record, execute);
       } else {
         receipt = await execute();
+        if (facts.confirmStreamingRead) {
+          // Keep provisional values out of every receipt consumer (including
+          // discovery restore and result readback) until the same call has a
+          // committed model declaration and a durable Session call event.
+          const confirmed = await facts.confirmStreamingRead();
+          if (confirmed && session && sessions) {
+            await confirmCommit(() => sessions.flush(session)).catch((cause: unknown) => {
+              if (exec.agent) quarantineUnconfirmedCommit(hold, exec.agent, cause);
+              throw new Error('native_tool_log_unconfirmed', { cause });
+            });
+          }
+          const authority =
+            confirmed && !exec.signal.aborted
+              ? await ctx.get('approval')?.check?.(exec, facts)
+              : undefined;
+          if (authority?.kind !== 'allow' || exec.signal.aborted) {
+            receipt = cancelledStreamedReadReceipt();
+          }
+        }
         receiptAttempted = true;
         await commitDispatchReceipt(ledger, record, receipt);
       }
@@ -2466,11 +2534,10 @@ function attachDurableToolDispatch(
           },
           content: [{ type: 'text', text: 'Tool outcome requires reconciliation.' }]
         };
-        await commitDispatchReceipt(ledger, record, {
-          outcome: 'external-unknown',
-          result,
-          reason: String(error)
-        }).catch((writeError: unknown) => {
+        const receipt: DispatchReceipt = facts.confirmStreamingRead
+          ? cancelledStreamedReadReceipt()
+          : { outcome: 'external-unknown', result, reason: String(error) };
+        await commitDispatchReceipt(ledger, record, receipt).catch((writeError: unknown) => {
           hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
           if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
         });
@@ -2813,6 +2880,24 @@ function attachDurableDispatch(
           throw new LlmDispatchBlockedError('native_model_receipt_adoption_blocked', { cause });
         }
       }
+      if (isAgentLoopRequest(options)) {
+        hold.readParent =
+          deferModelEntry && modelInput
+            ? { modelCallId: callId, requestDigest: modelInput.requestDigest }
+            : undefined;
+        hold.replayedReads =
+          begin.state === 'completed' && hold.readParent
+            ? new Set(
+                (await ledger.loadCorrelations(ownership.runId))
+                  .filter(
+                    (row) =>
+                      row.intent?.streamedRead?.modelCallId === callId &&
+                      row.intent.streamedRead.requestDigest === modelInput?.requestDigest
+                  )
+                  .map((row) => row.callId)
+              )
+            : undefined;
+      }
       if (begin.state === 'completed') hold.receiptReplay = undefined;
       if (begin.state === 'completed') {
         // Replay the recorded receipt (R04.2; F04.3): completed means a
@@ -2928,24 +3013,30 @@ function attachDurableDispatch(
       let receiptRecorded = false;
       let receiptAttempted = false;
       let streamThrew = false;
-      const retractFinalAnswerPreviews = () => {
-        for (const draft of drafts.values()) {
-          if (draft.name !== 'agent.finish' || draft.summaryChunkIndex === 0) continue;
-          try {
-            preview?.publish({
-              runId: ownership.runId,
-              itemId: sessionModelMessageItemId(ownership.runId, `tool:${draft.id}`),
-              anchorItemId: `native-call:${ownership.runId}:tool:${draft.id}`,
-              attemptId,
-              streamEpoch: `${previewEpoch}:retracted`,
-              chunkIndex: 0,
-              contentKind: 'text',
-              delta: ''
-            });
-          } catch {
-            /* Preview transport never controls execution. */
-          }
+      const retractPreview = (itemId: string, anchorItemId: string) => {
+        try {
+          preview?.publish({
+            runId: ownership.runId,
+            itemId,
+            anchorItemId,
+            attemptId,
+            streamEpoch: `${previewEpoch}:retracted`,
+            chunkIndex: 0,
+            contentKind: 'text',
+            delta: ''
+          });
+        } catch {
+          /* Preview transport never controls execution. */
         }
+      };
+      const retractToolDrafts = () => {
+        for (const draft of drafts.values()) {
+          const itemId = `native-call:${ownership.runId}:tool:${draft.id}`;
+          if (draft.announced) retractPreview(itemId, `native-call:${ownership.runId}:${callId}`);
+          if (draft.summaryChunkIndex)
+            retractPreview(sessionModelMessageItemId(ownership.runId, `tool:${draft.id}`), itemId);
+        }
+        drafts.clear();
       };
       try {
         const stream = await next();
@@ -3071,15 +3162,13 @@ function attachDurableDispatch(
             yield chunk;
             continue;
           }
-          if (
-            chunk.type === 'block-end' &&
-            (chunk.block.type === 'text' || chunk.block.type === 'reasoning') &&
-            chunk.block.text === ''
-          ) {
-            // A provider retry retracts failed textual blocks. A fresh epoch
-            // also replaces their live preview instead of appending the retry.
-            retractFinalAnswerPreviews();
-            drafts.clear();
+          if (chunk.type === 'stream-reset') {
+            retractToolDrafts();
+            if (previewChunkIndex)
+              retractPreview(
+                sessionModelMessageItemId(ownership.runId, callId),
+                `native-call:${ownership.runId}:${callId}`
+              );
             previewEpoch = `${attemptId}:retry:${++clearedBlocks}`;
             previewChunkIndex = 0;
           }
@@ -3162,7 +3251,15 @@ function attachDurableDispatch(
             }
           }
           assembler.push(chunk);
-          yield chunk;
+          // Legacy ledgers lack the stable model identity required to recover an early read.
+          if (
+            chunk.type === 'block-end' &&
+            chunk.providerConfirmed &&
+            (!deferModelEntry || !modelEntered || !isAgentLoopRequest(options))
+          ) {
+            const { providerConfirmed: _confirmation, ...ordinary } = chunk;
+            yield ordinary;
+          } else yield chunk;
         }
         // F04.2: a stream that ENDS without a terminal finish is an abnormal
         // end with an explicit failed receipt — never a silently open intent.
@@ -3184,7 +3281,7 @@ function attachDurableDispatch(
         }
       } catch (error) {
         streamThrew = true;
-        retractFinalAnswerPreviews();
+        retractToolDrafts();
         if (
           error instanceof LlmDispatchBlockedError &&
           deferModelEntry &&
@@ -3329,6 +3426,10 @@ class StreamAssembler {
 
   push(chunk: StreamChunk): void {
     switch (chunk.type) {
+      case 'stream-reset':
+        this.blocks.clear();
+        this.order.length = 0;
+        return;
       case 'block-start':
         if (
           chunk.blockType === 'text' ||

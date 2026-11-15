@@ -1,3 +1,5 @@
+import { budgetedRunResultView, hasToolResultFailure } from './tool-result-preview.js';
+import { toolEvidenceOwner } from '@keeco/plugins/builtin/sessions';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
 const isDeepStrictEqual = (left: unknown, right: unknown) =>
@@ -11,6 +13,11 @@ import {
   type RunToolEvidence,
   type SessionToolEvidence
 } from '@keeco/agent-runtime';
+
+// Office aliases have a dedicated revision owner. Protected Session resources,
+// readbacks and Harness control calls must keep their own semantics.
+const canPreviewRunResult = (tool: string) =>
+  toolEvidenceOwner(tool) === 'run' && !/^(office|session|memory|agent|data)\./.test(tool);
 
 const VERSION = 'coding-current-run-v1';
 const TOOLS = new Set([
@@ -40,6 +47,14 @@ const sameJson = (left: string, right: string) => {
     return false;
   }
 };
+
+function hasToolResultFailureFromEvidence(evidence: RunToolEvidence): boolean {
+  try {
+    return hasToolResultFailure(JSON.parse(evidence.result.content));
+  } catch {
+    return false;
+  }
+}
 
 /** Preserve receipt metadata and failure status; only bulky payload fields leave the view. */
 export function codingResultView(evidence: RunToolEvidence): string | null {
@@ -153,15 +168,17 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
         !properties.part.enum.includes('result')
       )
         return [];
-      const eligible = eligibleWorkingSetResults(request.transcript);
+      const eligible = eligibleWorkingSetResults(request.transcript, 2, request.toolResultBudget);
       const calls = new Map(
         request.transcript.flatMap((entry) => entry.toolCalls ?? []).map((call) => [call.id, call])
       );
       const candidates = [...eligible].filter((index) => {
         const result = request.transcript[index]!;
+        const name = calls.get(result.toolCallId!)?.name;
         return (
-          TOOLS.has(calls.get(result.toolCallId!)?.name ?? '') &&
-          utf8ByteLength(result.content) > 4096 &&
+          name !== undefined &&
+          (TOOLS.has(name) || (request.toolResultBudget && canPreviewRunResult(name))) &&
+          utf8ByteLength(result.content) >= 2048 &&
           !result.contentParts?.length &&
           !request.historicalEvidence?.some((evidence) => evidence.toolCallId === result.toolCallId)
         );
@@ -192,7 +209,14 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
             : sameJson(evidence.result.content, result.content))
         )
           continue;
-        const content = codingResultView(evidence);
+        if (request.toolResultBudget && hasToolResultFailureFromEvidence(evidence)) continue;
+        let content = codingResultView(evidence);
+        if (
+          request.toolResultBudget &&
+          canPreviewRunResult(evidence.tool) &&
+          (!content || utf8ByteLength(result.content) > request.toolResultBudget.maxInlineBytes)
+        )
+          content = budgetedRunResultView(evidence) ?? content;
         if (!content || utf8ByteLength(content) >= utf8ByteLength(result.content)) continue;
         const source: SessionToolEvidence = {
           reference: evidence.callId,
@@ -226,8 +250,15 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
           entry.projection
         )
           throw new Error('coding_context_evidence_changed');
-        const content = codingResultView(evidence);
-        if (!content || historyContentDigest(content) !== entry.projectedDigest)
+        const views = [
+          codingResultView(evidence),
+          canPreviewRunResult(evidence.tool) ? budgetedRunResultView(evidence) : null
+        ];
+        if (
+          !views.some(
+            (content) => content !== null && historyContentDigest(content) === entry.projectedDigest
+          )
+        )
           throw new Error('coding_context_projection_changed');
       }
       if (!(await settled(run.id))) throw new Error('coding_context_unsettled');

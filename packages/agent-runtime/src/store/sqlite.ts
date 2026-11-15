@@ -2151,6 +2151,28 @@ export class SqliteRunStore implements RunStore {
     };
   }
 
+  async listNativeDiscoveredTools(runId: string): Promise<string[]> {
+    const { rows } = await this.database.query(
+      `SELECT json_extract(receipt,'$.result.value.loadedTools') AS names FROM agent_call_correlations
+       WHERE run_id=? AND kind='tool' AND provider_or_tool='agent.capabilities'
+         AND dispatch_state='completed' AND json_type(intent,'$.notDispatched') IS NULL
+         AND json_extract(intent,'$.executionPin.capability')='agent.capabilities'
+         AND json_type(intent,'$.executionPin.operation') IS NULL
+         AND json_extract(receipt,'$.outcome')='succeeded'
+         AND json_extract(receipt,'$.toolResultVersion')='native-tool-result-v1'
+         AND json_type(receipt,'$.result.isError')='false'
+         AND json_extract(receipt,'$.result.value.toolDiscovery')='search-v1'
+         AND json_type(receipt,'$.result.value.loadedTools')='array'
+       ORDER BY receipt_recorded_at DESC, call_id`,
+      [runId]
+    );
+    return rows.flatMap((row) =>
+      (JSON.parse(row.names as string) as unknown[]).filter(
+        (name): name is string => typeof name === 'string'
+      )
+    );
+  }
+
   async listNativeToolResults(runId: string) {
     const rows = await this.database.query(
       `SELECT call_id, provider_or_tool, intent, receipt, receipt_recorded_at

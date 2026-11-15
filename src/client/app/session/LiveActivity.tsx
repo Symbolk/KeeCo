@@ -5,11 +5,12 @@ import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
 import { useEffect, useState, type JSX } from 'react';
-import { officeDocumentName, presentCall, record } from './callPresentation';
+import { decodeCallValue, officeDocumentName, presentCall, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { describeToolDraft, type ToolDraftView } from './toolDraft';
 import type { SessionItemView } from './types';
+import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { toolIcon } from './tool-presentation/toolIcon';
 
 function draftView(
@@ -39,17 +40,23 @@ export function ToolDraftCard({
   const view = draftView(state, itemId, items);
   const Icon = toolIcon(view.category);
   return (
-    <section className="sess-draft" aria-label={view.headline}>
-      <div className="sess-draft-head">
-        <Icon size={16} aria-hidden />
-        <span className="sess-draft-headline">{view.headline}</span>
-        {view.size ? (
-          <span className="sess-draft-meta">
-            {view.size} · {view.lines}
-            {interfaceCopy(' 行')}
-          </span>
-        ) : null}
-      </div>
+    <section className="sess-draft sess-dsh" aria-label={view.headline}>
+      <DisclosureRow
+        icon={<Icon size={16} aria-hidden />}
+        title={view.headline}
+        running
+        open={false}
+        expandable={false}
+        onToggle={() => {}}
+        headerAccessory={
+          view.size ? (
+            <span className="sess-draft-meta">
+              {view.size} · {view.lines}
+              {interfaceCopy(' 行')}
+            </span>
+          ) : undefined
+        }
+      />
     </section>
   );
 }
@@ -93,14 +100,8 @@ export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: reado
   for (const item of items) {
     const payload = record(item.payload);
     if (item.kind !== 'call' || !runIds.includes(String(payload?.runId))) continue;
-    let detail = record(payload?.receipt ?? payload?.detail);
-    if (!detail && typeof payload?.detail === 'string') {
-      try {
-        detail = record(JSON.parse(payload.detail));
-      } catch {
-        // Old or incomplete receipts need not contain usage.
-      }
-    }
+    const detail =
+      record(decodeCallValue(payload?.receipt)) ?? record(decodeCallValue(payload?.detail));
     if (payload?.kind !== 'model' && detail?.kind !== 'model' && payload?.tool !== 'model.generate')
       continue;
     if (typeof payload?.modelName === 'string' && payload.modelName.trim()) {

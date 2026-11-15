@@ -3,21 +3,23 @@
  * and capped scrolling follow the upstream Chat seat. */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
-  Brain,
-  FileSearch,
   Search,
   Pencil,
-  Terminal,
   Code,
   Globe,
   Users,
   ListChecks,
   MessageCircle,
-  Sparkles,
   Layers
 } from 'lucide-react';
+import {
+  IconThinkOutlineRegular,
+  IconBrowseOutlineRegular,
+  IconApiOutlineRegular,
+  IconSparkleRegular,
+  IconChevronDownOutlineRegular,
+  IconChevronUpOutlineRegular
+} from './process-icons';
 import { TextShimmer } from './TextShimmer';
 import { useSessionDisclosure } from '../useSessionDisclosure';
 import { useProcessScroll } from './use-process-scroll';
@@ -25,20 +27,20 @@ import css from './ChatProcessGroup.module.css';
 
 const PROCESS_TITLE_MINIMUM_MS = 150;
 const icons: Record<string, ReactNode> = {
-  thinking: <Brain />,
-  read: <FileSearch />,
-  readImage: <FileSearch />,
+  thinking: <IconThinkOutlineRegular />,
+  read: <IconBrowseOutlineRegular size={14} />,
+  readImage: <IconBrowseOutlineRegular size={14} />,
   search: <Search />,
   edit: <Pencil />,
   write: <Pencil />,
-  commands: <Terminal />,
+  commands: <IconApiOutlineRegular />,
   code: <Code />,
   webSearch: <Globe />,
-  webFetch: <FileSearch />,
+  webFetch: <IconBrowseOutlineRegular size={14} />,
   subagents: <Users />,
   plan: <ListChecks />,
   questions: <MessageCircle />,
-  tools: <Sparkles />,
+  tools: <IconSparkleRegular size={14} />,
   context: <Layers />
 };
 interface LiveTitle {
@@ -76,6 +78,7 @@ function useStableLiveTitle(desired: LiveTitle, active: boolean): LiveTitle {
 }
 
 export function ChatProcessGroup({
+  grouped,
   groupKey,
   disclosureKey,
   closed,
@@ -87,6 +90,7 @@ export function ChatProcessGroup({
   children
 }: {
   groupKey: string;
+  grouped: boolean;
   disclosureKey: string;
   closed: boolean;
   title: string;
@@ -100,7 +104,7 @@ export function ChatProcessGroup({
   const bodyRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const bodyId = useId();
-  const { edges, events, initialize } = useProcessScroll(bodyRef, contentRef, open, true);
+  const { edges, events, initialize } = useProcessScroll(bodyRef, contentRef, open, grouped);
   const live = useStableLiveTitle({ activity, title }, !closed);
   const toggle = useCallback(() => {
     if (!open) initialize(closed ? 'top' : 'bottom');
@@ -114,40 +118,44 @@ export function ChatProcessGroup({
       data-chat-flow-key={groupKey}
       data-chat-anchor-key={`group:${groupKey}`}
       data-step-process
+      data-group-expanded-mode={!grouped || undefined}
     >
-      <button
-        type="button"
-        className={css.title}
-        aria-label={label}
-        aria-expanded={open}
-        aria-controls={bodyId}
-        data-process-activity={live.activity}
-        onClick={(event) => {
-          event.currentTarget.focus();
-          toggle();
-        }}
-      >
-        <span className={css.leading} aria-hidden="true">
-          <span className={css.activityIcon} data-step-process-icon>
-            {icons[live.activity] ?? icons.tools}
+      <div hidden={!grouped}>
+        <button
+          type="button"
+          className={css.title}
+          aria-label={label}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          data-process-activity={live.activity}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            toggle();
+          }}
+        >
+          <span className={css.leading} aria-hidden="true">
+            <span className={css.activityIcon} data-step-process-icon>
+              {icons[live.activity] ?? icons.tools}
+            </span>
+            <span className={css.chevron} data-step-process-chevron>
+              {open ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
+            </span>
           </span>
-          <span className={css.chevron} data-step-process-chevron>
-            {open ? <ChevronUp /> : <ChevronDown />}
-          </span>
-        </span>
-        <TextShimmer active={!closed}>
-          <TextShimmer className={css.label}>{live.title}</TextShimmer>
-        </TextShimmer>
-        {trailing}
-      </button>
+          <TextShimmer active={!closed}>
+            <TextShimmer className={css.label}>{live.title}</TextShimmer>
+          </TextShimmer>
+          {trailing}
+        </button>
+      </div>
       <div
         ref={bodyRef}
         id={bodyId}
-        hidden={!open}
+        hidden={grouped && !open}
         className={[
           css.body,
-          edges.canScrollUp ? css.fadeTop : '',
-          edges.canScrollDown ? css.fadeBottom : ''
+          !grouped ? css.expandedBody : '',
+          grouped && edges.canScrollUp ? css.fadeTop : '',
+          grouped && edges.canScrollDown ? css.fadeBottom : ''
         ].join(' ')}
         data-step-process-body
         data-scroll-up={edges.canScrollUp || undefined}

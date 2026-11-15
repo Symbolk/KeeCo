@@ -2,8 +2,16 @@ import { materializeModelInput } from './content.js';
 import { outputContent } from './output-content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
 import { completeProviderTurn } from './complete.js';
+import { providerError } from './errors.js';
 import { versionedBase } from './http.js';
-import { asArray, asRecord, classifyFinishReason, settleTurn, usageFromUnknown } from './parse.js';
+import {
+  asArray,
+  asRecord,
+  classifyFinishReason,
+  hasObjectArguments,
+  settleTurn,
+  usageFromUnknown
+} from './parse.js';
 import { parseJsonData } from './sse.js';
 import { responsesInput } from './request-input.js';
 import type {
@@ -60,11 +68,22 @@ function parseResponsesBody(body: Record<string, unknown>): ProviderTurn {
   const rawFinish =
     (typeof incomplete?.['reason'] === 'string' && (incomplete['reason'] as string)) || status;
   const usage = usageFromUnknown(body['usage'], 'openai');
+  const finishReason = classifyFinishReason(rawFinish, toolCalls.length > 0);
+  if (
+    (status === 'incomplete' && finishReason !== 'length' && finishReason !== 'refused') ||
+    status === 'failed'
+  )
+    throw providerError(
+      'provider_stream_interrupted',
+      200,
+      'model provider did not complete the response',
+      usage
+    );
   return settleTurn({
     content: content || null,
     ...(parts.some((part) => part.type !== 'text') ? { contentParts: parts } : {}),
     toolCalls,
-    finishReason: classifyFinishReason(rawFinish, toolCalls.length > 0),
+    finishReason,
     ...(usage ? { usage } : {})
   });
 }
@@ -75,13 +94,19 @@ async function consumeResponsesSse(
 ): Promise<ProviderTurn> {
   let content = '';
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
+  const itemIds = new Map<number, string>();
+  let nextIndex = 0;
+  let ordered = true;
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'openai');
   for await (const frame of frames) {
     const payload = parseJsonData(frame.data);
-    if (!payload) continue;
-    const type =
-      frame.event || (typeof payload['type'] === 'string' ? (payload['type'] as string) : '');
+    if (!payload) {
+      // A dropped frame may contain arguments or an earlier tool item.
+      ordered = false;
+      continue;
+    }
+    const type = frame.event && frame.event !== 'message' ? frame.event : payload['type'];
     if (type === 'response.output_text.delta' && typeof payload['delta'] === 'string') {
       content += payload['delta'];
       onDelta?.({ text: payload['delta'] as string });
@@ -93,22 +118,60 @@ async function consumeResponsesSse(
         typeof payload['output_index'] === 'number'
           ? (payload['output_index'] as number)
           : calls.size;
+      // Missing items leave the position of potential tool barriers unknown.
+      ordered &&= payload.output_index === nextIndex && typeof item?.type === 'string';
+      nextIndex++;
       if (item && item['type'] === 'function_call') {
-        calls.set(index, {
+        const call = {
           id:
             (typeof item['call_id'] === 'string' && (item['call_id'] as string)) ||
             (typeof item['id'] === 'string' && (item['id'] as string)) ||
             '',
           name: typeof item['name'] === 'string' ? (item['name'] as string) : '',
           arguments: typeof item['arguments'] === 'string' ? (item['arguments'] as string) : ''
-        });
+        };
+        calls.set(index, call);
+        if (typeof item.id === 'string' && item.id && item.call_id === call.id)
+          itemIds.set(index, item.id);
+        if (call.id && call.name)
+          onDelta?.({
+            toolCall: { index, id: call.id, name: call.name, arguments: call.arguments }
+          });
+        else ordered = false;
       }
+      continue;
+    }
+    if (type === 'response.output_item.done') {
+      const index = payload.output_index;
+      const item = asRecord(payload.item);
+      if (typeof index !== 'number' || item?.type !== 'function_call') continue;
+      const call = calls.get(index);
+      if (
+        ordered &&
+        call &&
+        call.id &&
+        call.name &&
+        item.status === 'completed' &&
+        itemIds.has(index) &&
+        item.id === itemIds.get(index) &&
+        item.call_id === call.id &&
+        item.name === call.name &&
+        typeof item.arguments === 'string' &&
+        (!call.arguments || call.arguments === item.arguments) &&
+        hasObjectArguments(item.arguments)
+      ) {
+        call.arguments = item.arguments;
+        onDelta?.({ toolCallComplete: { index, ...call } });
+      }
+      itemIds.delete(index);
       continue;
     }
     if (type === 'response.function_call_arguments.delta' && typeof payload['delta'] === 'string') {
       const index =
         typeof payload['output_index'] === 'number' ? (payload['output_index'] as number) : 0;
       const current = calls.get(index) ?? { id: '', name: '', arguments: '' };
+      if (payload.output_index !== index || payload.item_id !== itemIds.get(index))
+        itemIds.delete(index);
       current.arguments += payload['delta'] as string;
       calls.set(index, current);
       onDelta?.({ toolCall: { index, arguments: payload['delta'] as string } });
@@ -119,15 +182,22 @@ async function consumeResponsesSse(
     const incomplete = asRecord(response['incomplete_details']);
     if (typeof incomplete?.['reason'] === 'string') finishRaw = incomplete['reason'] as string;
     else if (typeof response['status'] === 'string') finishRaw = response['status'] as string;
+    if (type === 'error' || type === 'response.failed')
+      throw providerError(
+        'provider_stream_interrupted',
+        200,
+        'model provider did not complete the response',
+        usage
+      );
     if (type === 'response.completed' || type === 'response.incomplete') {
-      const nested = parseResponsesBody(response);
+      const nested = parseResponsesBody(
+        type === 'response.incomplete' ? { ...response, status: 'incomplete' } : response
+      );
       const settledUsage = nested.usage ?? usage;
       return settleTurn({
         content: nested.content || content || null,
         ...(nested.contentParts ? { contentParts: nested.contentParts } : {}),
-        toolCalls: nested.toolCalls.length
-          ? nested.toolCalls
-          : [...calls.values()].filter((call) => call.id && call.name),
+        toolCalls: nested.toolCalls,
         finishReason: nested.finishReason,
         ...(settledUsage ? { usage: settledUsage } : {})
       });

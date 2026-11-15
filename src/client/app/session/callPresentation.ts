@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { entityIdSchema } from '@keeco/contracts/interaction/identity';
 import { officeActions } from '@keeco/shared/domain/officeActions';
 import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
@@ -191,6 +193,11 @@ export function officeTargetName(
   if (typeof documentId !== 'string') return;
   return officeDocumentName(documentId, item.sessionId, items);
 }
+export function officeFileName(output: RecordValue | undefined): string | undefined {
+  if (typeof output?.sourceName === 'string' && output.sourceName) return output.sourceName;
+  if (typeof output?.documentId === 'string' && typeof output.name === 'string') return output.name;
+}
+
 /** File name of an Office document from its confirmed receipts in this session. */
 export function officeDocumentName(
   documentId: string,
@@ -207,8 +214,8 @@ export function officeDocumentName(
     )
       continue;
     const output = record(officeCallReceipt(facts)?.output);
-    if (output?.documentId === documentId && typeof output.sourceName === 'string')
-      return output.sourceName;
+    const name = officeFileName(output);
+    if (output?.documentId === documentId && name) return name;
   }
 }
 /** Context preparation has no tool dispatch. Keep its durable receipt while
@@ -525,6 +532,13 @@ function toolDisplayLabel(
   }
   return provider ? `${provider} · ${display.operation}` : display.operation;
 }
+const officeRenderPreview = z.object({
+  attachmentId: entityIdSchema,
+  mediaType: z.enum(['image/svg+xml', 'image/png', 'image/jpeg', 'application/pdf']),
+  sizeBytes: z.number().int().positive(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/)
+});
+
 export function presentCall(value: unknown, language = i18n.language) {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
@@ -786,10 +800,16 @@ export function presentCall(value: unknown, language = i18n.language) {
         ])
       );
   }
+  const renderResult = operation === 'render' ? record(record(output)?.result) : undefined;
+  const renderPreview =
+    office && operation === 'render' && status === 'succeeded'
+      ? officeRenderPreview.safeParse(record(output)?.preview ?? renderResult?.preview).data
+      : undefined;
   if (office && record(output)) {
     const file = record(output)!;
     const details: Record<string, string | number> = {};
-    if (typeof file.sourceName === 'string') details['文件名'] = file.sourceName;
+    const filename = officeFileName(file);
+    if (filename) details['文件名'] = filename;
     if (typeof file.format === 'string') details['格式'] = file.format.toUpperCase();
     if (typeof file.version === 'number') details['版本'] = file.version;
     const metadata = record(file.metadata);
@@ -830,11 +850,17 @@ export function presentCall(value: unknown, language = i18n.language) {
     if (Object.keys(details).length) {
       documentFacts = details;
     }
-    const visible = Object.fromEntries(
-      Object.entries(record(officeContent(file)) ?? {}).filter(
-        ([key]) => !['sourceName', 'format', 'version'].includes(key)
-      )
-    );
+    // A published render occupies DSH's media seat. The retained SVG or byte
+    // payload represents the same media and has no text-result presentation.
+    const visible = renderPreview
+      ? {}
+      : Object.fromEntries(
+          Object.entries(record(officeContent(file)) ?? {}).filter(
+            ([key]) =>
+              !['sourceName', 'format', 'version'].includes(key) &&
+              !(key === 'name' && file.name === filename)
+          )
+        );
     if (record(visible.metadata)) {
       // Preserve separately returned body content alongside prose. The
       // remaining Office layout/style/editability metadata is diagnostic,
@@ -889,6 +915,9 @@ export function presentCall(value: unknown, language = i18n.language) {
         ? toolProviderName(toolDisplay, language, identity.startsWith('app.'))
         : undefined,
     category,
+    officeOperation: office ? operation : undefined,
+    dedicatedToolRow: office || (category === 'tool' && !!toolDisplay),
+    renderPreview,
     activity,
     subject: office
       ? (documentFacts?.['文件名'] as string | undefined)
@@ -949,6 +978,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     hasOutput: output !== null && output !== undefined,
     // Translate known refusals; keep the raw receipt for diagnostics and do
     // not infer a failure from the requested tool name or its arguments.
+    failureCode: typeof errorCode === 'string' ? errorCode : undefined,
     error: toolUnavailable
       ? interfaceCopy('本次调用未匹配到可执行工具，未执行该操作。', {}, language)
       : office && receipt?.error === 'invalid_request'

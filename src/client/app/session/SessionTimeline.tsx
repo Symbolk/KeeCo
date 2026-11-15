@@ -1,4 +1,6 @@
+import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
+import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { providerFailure, failureText } from './executionFailure';
 import { callFamily, record, savedPageMessages } from './callPresentation';
@@ -42,20 +44,24 @@ import {
   Check,
   Copy,
   Split,
-  Lightbulb,
   ListChecks,
   Target,
   Loader2,
-  Undo2,
-  User
+  Undo2
 } from 'lucide-react';
 import RunTree from './RunTree';
 import CollaborationActivity from './CollaborationActivity';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
 import { parallelDelegations, presentCall } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
-import { SessionUserBubble } from './SessionUserBubble';
-import { LiveElapsed, ToolDraftCard, TurnLiveStatus, turnRuntimeInfo } from './LiveActivity';
+import { SessionUserBubble, SessionUserMessage } from './SessionUserBubble';
+import {
+  LiveElapsed,
+  ToolDraftCard,
+  TurnLiveStatus,
+  TurnTokenUsage,
+  turnRuntimeInfo
+} from './LiveActivity';
 import {
   presentationEntries,
   assembleSessionConversation,
@@ -346,10 +352,7 @@ function UserMessageItem({
       </p>
     );
   return (
-    <div className="sess-message" data-role="user" data-item-id={item ? item.itemId : undefined}>
-      <span className="sess-message-role">
-        <User size={12} aria-hidden /> {interfaceCopy(' 我')}
-      </span>
+    <SessionUserMessage itemId={item?.itemId} actions={actions}>
       <SessionUserBubble>
         {text ??
           (item ? messageTextOf(item) : undefined) ??
@@ -378,8 +381,7 @@ function UserMessageItem({
       ) : null}
       <SessionMessagePlugins value={payload.plugins} />
       <SessionMessageApplications value={payload.applications} />
-      {actions}
-    </div>
+    </SessionUserMessage>
   );
 }
 
@@ -550,17 +552,16 @@ function AgentMessageItem({
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
-        <Disclosure
-          className="sess-reasoning"
-          open={reasoningOpen}
-          onToggle={(event) => setReasoningChoice({ thinking, open: event.currentTarget.open })}
+        <ReasoningRow
+          text={reasoning}
+          title={interfaceCopy('思考过程')}
+          running={thinking}
+          settledPreview={transcriptPolicy.settledReasoningPreview}
+          expanded={reasoningOpen}
+          onToggle={() => setReasoningChoice({ thinking, open: !reasoningOpen })}
         >
-          <Disclosure.Summary>
-            <Lightbulb size={14} aria-hidden />
-            <span>{interfaceCopy('思考过程')}</span>
-          </Disclosure.Summary>
           <SessionMessageText text={reasoning} streaming={streaming} />
-        </Disclosure>
+        </ReasoningRow>
       ) : null}
       <div className="sess-message-bubble">
         {text && pageLabel && payload.phase !== 'final_answer' ? (
@@ -857,7 +858,7 @@ function AgentTurn({
       ) : null}
       {!groupActivity && liveStatus}
       {turn.notices.map(renderEntry)}
-      {turn.running ? null : actions}
+      {actions}
     </article>
   );
 }
@@ -1345,12 +1346,14 @@ export default function SessionTimeline({
     if (presentation === 'assistant') return null;
     const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
     const text = answer?.text ?? answer?.summary;
-    const { modelName, modelOrigin, enterpriseProvided } = turnRuntimeInfo(
-      items,
-      turn.runIds ?? []
-    );
-    const hasUsage = modelName !== undefined;
-    if (!text && !hasUsage) return null;
+    const { modelName, modelOrigin, enterpriseProvided, inputTokens, outputTokens } =
+      turnRuntimeInfo(items, turn.runIds ?? []);
+    const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
+    const usage = hasUsage ? (
+      <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
+    ) : null;
+    if (turn.running) return usage;
+    if (!text && !modelName && !hasUsage) return null;
     const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
     return (
       <div className="sess-turn-actions" role="group" aria-label={interfaceCopy('回复操作')}>
@@ -1370,12 +1373,13 @@ export default function SessionTimeline({
               interfaceCopy('新建会话，带上到这条回复为止的对话继续')
             )
           : null}
-        {hasUsage ? (
+        {modelName ? (
           <span className="sess-turn-usage" aria-label={interfaceCopy('所用模型')}>
             <ModelOriginMark origin={modelOrigin} enterpriseProvided={enterpriseProvided} />
-            <span className="sess-live-model">{modelName ?? '—'}</span>
+            <span className="sess-live-model">{modelName}</span>
           </span>
         ) : null}
+        {usage}
       </div>
     );
   };

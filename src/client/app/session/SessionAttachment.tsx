@@ -1,3 +1,4 @@
+import { singleImageFit } from '@keeco/components/advanced/conversation/dsh/single-image-fit';
 import { useRemoteSession } from './SessionAccess';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
@@ -113,7 +114,16 @@ export function SessionAttachmentPreview({
 }
 
 /** Attachment names and bytes come from the authorized attachment endpoint. */
-export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
+export function SessionAttachment({
+  attachmentId,
+  expectedContent,
+  presentation
+}: {
+  attachmentId: string;
+  presentation?: 'single-image';
+  expectedContent?: Pick<AgentAttachmentView, 'contentDigest' | 'sizeBytes' | 'mediaType'>;
+}) {
+  const { contentDigest, sizeBytes, mediaType } = expectedContent ?? {};
   const remote = useRemoteSession();
   const transport = useMemo(
     () => (remote ? createRemoteSessionAttachments(remote) : undefined),
@@ -130,7 +140,18 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
     setFailed(false);
     void (transport ? transport.get(attachmentId) : getAgentAttachment(attachmentId))
       .then((value) => {
-        if (active) setAttachment(value);
+        if (!active) return;
+        if (
+          contentDigest &&
+          (value.id !== attachmentId ||
+            value.contentDigest.replace(/^sha256:/, '') !== contentDigest ||
+            value.sizeBytes !== sizeBytes ||
+            value.mediaType !== mediaType)
+        ) {
+          setFailed(true);
+          return;
+        }
+        setAttachment(value);
       })
       .catch(() => {
         if (active) setFailed(true);
@@ -138,7 +159,7 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
     return () => {
       active = false;
     };
-  }, [attachmentId, transport]);
+  }, [attachmentId, transport, contentDigest, sizeBytes, mediaType]);
   const kind = attachment ? artifactKind(attachment.name, attachment.mediaType) : 'other';
   const thumbnail =
     !!attachment && (kind === 'image' || kind === 'svg') && attachment.sizeBytes <= THUMBNAIL_LIMIT;
@@ -161,7 +182,26 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
         }}
       >
         {url ? (
-          <img className="sess-attachment-thumb" src={url} alt="" />
+          <img
+            className="sess-attachment-thumb"
+            src={url}
+            alt=""
+            onLoad={
+              presentation === 'single-image'
+                ? ({ currentTarget: image }) => {
+                    const fit = singleImageFit({
+                      width: image.naturalWidth,
+                      height: image.naturalHeight
+                    });
+                    Object.assign(image.style, {
+                      width: `${fit.width}px`,
+                      height: `${fit.height}px`,
+                      objectPosition: fit.objectPosition
+                    });
+                  }
+                : undefined
+            }
+          />
         ) : (
           <FileTypeIcon name={attachment?.name ?? ''} mediaType={attachment?.mediaType} />
         )}

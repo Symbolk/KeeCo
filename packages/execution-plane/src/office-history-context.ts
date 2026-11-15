@@ -3,13 +3,9 @@ import {
   type OfficeHistoryEntry,
   type OfficeHistoryLedger
 } from './office-history-selection.js';
-import {
-  historyEvidenceDigest,
-  historyContentDigest,
-  renderHistoricalToolFact,
-  isolatedHistoricalPairIndex
-} from '@keeco/agent-runtime';
+import { historyContentDigest } from '@keeco/agent-runtime';
 import type { AgentContextStrategy } from '@keeco/agent-context';
+import { sessionResultHistoryStrategy } from './session-result-history.js';
 import type { RunStore, RunHistorySource, SessionToolEvidence } from '@keeco/agent-runtime';
 import type { DocumentActor, DocumentStore } from '@keeco/document';
 import {
@@ -616,122 +612,12 @@ function createOfficeHistoryStrategy(
   evidenceReader: SessionEvidenceReader,
   version: 'office-history-v1' | 'office-history-v2' | 'office-history-v3'
 ): AgentContextStrategy {
-  const receiptView = (evidence: SessionToolEvidence) =>
-    (version === 'office-history-v3' ? officeHistoryInspectionView(evidence) : null) ??
-    officeHistoryView(evidence);
-  return {
-    id: version,
+  return sessionResultHistoryStrategy(runs, evidenceReader, {
     version,
-    requiredTools: ['session.evidence.read'],
-    async validate(request, adoption) {
-      const run = await (runs.getHistorySource
-        ? runs.getHistorySource(request.runId)
-        : runs.getRun(request.runId));
-      if (
-        !run ||
-        run.id !== request.runId ||
-        request.scope?.tenantId !== run.tenantId ||
-        request.scope.workspaceId !== run.workspaceId ||
-        !isDeepStrictEqual(request.principal, run.input.principal) ||
-        request.sessionId !== run.input.sessionContext?.sessionId
-      )
-        throw new Error('office_history_context_mismatch');
-      const originals = await evidenceReader.readMany(run, adoption.entries, request.signal);
-      for (const [index, entry] of adoption.entries.entries()) {
-        const original = originals[index];
-        const content = original
-          ? entry.projection === 'historical-fact'
-            ? officeHistoryFact(original)
-            : receiptView(original)
-          : null;
-        if (entry.projection === 'historical-fact' && version === 'office-history-v1')
-          throw new Error('office_history_adoption_changed');
-        const view =
-          content !== null && entry.projection === 'historical-fact'
-            ? renderHistoricalToolFact(entry.toolCallId, entry.reference, content)
-            : content;
-        if (
-          !original ||
-          original.toolCallId !== entry.toolCallId ||
-          historyEvidenceDigest(original) !== entry.sourceDigest ||
-          view === null ||
-          historyContentDigest(view) !== entry.projectedDigest
-        )
-          throw new Error('office_history_adoption_changed');
-      }
-    },
-    async project(request) {
-      if (!request.tools?.some((tool) => tool.id === 'session.evidence.read' && tool.inputSchema))
-        return [];
-      const readSchema = request.tools?.find(
-        (tool) => tool.id === 'session.evidence.read'
-      )?.inputSchema;
-      const properties =
-        record(readSchema) && record(readSchema.properties) ? readSchema.properties : null;
-      const part = properties && record(properties.part) ? properties.part : null;
-      const canReadArguments = part && Array.isArray(part.enum) && part.enum.includes('arguments');
-      const candidates: {
-        evidence: SessionToolEvidence;
-        content: string;
-        projection?: 'historical-fact';
-      }[] = [];
-      for (const evidence of request.historicalEvidence ?? []) {
-        const content = receiptView(evidence);
-        const pairIndex = isolatedHistoricalPairIndex(request.transcript, evidence);
-        const fact =
-          version !== 'office-history-v1' && canReadArguments && pairIndex >= 0
-            ? officeHistoryFact(evidence)
-            : null;
-        if (fact) {
-          const entry = {
-            role: 'assistant',
-            content: renderHistoricalToolFact(evidence.toolCallId, evidence.reference, fact)
-          };
-          const pair = request.transcript
-            .slice(pairIndex - 1, pairIndex + 1)
-            .map((item) => ({ ...item }));
-          if (content) pair[1]!.content = content;
-          if (
-            Buffer.byteLength(JSON.stringify([entry])) < Buffer.byteLength(JSON.stringify(pair))
-          ) {
-            candidates.push({ evidence, content: fact, projection: 'historical-fact' });
-            continue;
-          }
-        }
-        if (content) candidates.push({ evidence, content });
-      }
-      if (!candidates.length) return [];
-      const run = await (runs.getHistorySource
-        ? runs.getHistorySource(request.runId)
-        : runs.getRun(request.runId));
-      if (
-        !run ||
-        run.id !== request.runId ||
-        request.scope?.tenantId !== run.tenantId ||
-        request.scope.workspaceId !== run.workspaceId ||
-        !isDeepStrictEqual(request.principal, run.input.principal) ||
-        request.sessionId !== run.input.sessionContext?.sessionId
-      )
-        throw new Error('office_history_context_mismatch');
-      const originals = await evidenceReader.readMany(
-        run,
-        candidates.map(({ evidence }) => evidence),
-        request.signal
-      );
-      const replacements = [];
-      for (const [index, { evidence, content, projection }] of candidates.entries()) {
-        const original = originals[index];
-        if (!original) continue;
-        if (original.content !== evidence.content)
-          throw new Error('office_history_evidence_mismatch');
-        replacements.push({
-          toolCallId: evidence.toolCallId,
-          expectedContent: evidence.content,
-          ...(projection ? { projection } : {}),
-          content
-        });
-      }
-      return replacements;
-    }
-  };
+    receipt: (evidence) =>
+      (version === 'office-history-v3' ? officeHistoryInspectionView(evidence) : null) ??
+      officeHistoryView(evidence),
+    ...(version !== 'office-history-v1' ? { fact: officeHistoryFact } : {}),
+    budgeted: version === 'office-history-v3'
+  });
 }

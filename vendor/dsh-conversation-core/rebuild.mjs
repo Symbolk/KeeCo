@@ -8,7 +8,7 @@ for (const [name, path] of Object.entries(sources)) {
   let source = readFileSync(resolve(root, 'upstream', path), 'utf8');
   if (name === 'chat-settings') {
     const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
-    source = ast.statements.filter(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(d => ['DEFAULT_FOLDED_REPLIES','COLLAPSE_TIMINGS','FOLDED_REPLIES'].includes(d.name.getText(ast)))).map(node => node.getFullText(ast)).join('\n');
+    source = ast.statements.filter(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(d => ['DEFAULT_TRANSCRIPT_VIEW_MODE','DEFAULT_FOLDED_REPLIES','COLLAPSE_TIMINGS','FOLDED_REPLIES'].includes(d.name.getText(ast)))).map(node => node.getFullText(ast)).join('\n');
   }
   if (name === 'values') {
     const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);

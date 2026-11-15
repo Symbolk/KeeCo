@@ -1,6 +1,7 @@
 import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
 import { finishRecoveredTurn } from './native-turn-recovery.js';
 import {
+  cancelledStreamedReadReceipt,
   foldInputProcessing,
   reviewAgentToolFailures,
   isRunInputProcessed,
@@ -28,6 +29,11 @@ type PendingTool =
       readonly kind: 'receipt' | 'resource-retry';
       readonly event: ToolCallEvent;
       readonly call: CallCorrelationRecord;
+    }
+  | {
+      readonly kind: 'cancelled-read';
+      readonly call: CallCorrelationRecord;
+      readonly data: ToolCallEvent['data'];
     }
   | UnstartedTool;
 type ToolCallEvent = Extract<SessionEvent, { type: 'tool/call' }>;
@@ -283,6 +289,50 @@ export function nativeToolRecoveryPlan(
     } catch {
       args = block.arguments;
     }
+    // Takeover can discard an uncommitted read after its parent completed
+    // but before the live writer appended the Session call. Only the exact
+    // cancellation can be restored here. No private value or body is replayed.
+    if (
+      !event &&
+      !committed &&
+      call.intent?.streamedRead?.modelCallId === model.callId &&
+      call.intent.streamedRead.requestDigest === model.modelInput.requestDigest &&
+      call.kind === 'tool' &&
+      call.intent.sideEffect === 'none' &&
+      call.writerFence === model.writerFence &&
+      call.runtimeCallId === block.id &&
+      call.attemptId === `tool:${ownership.runId}:${block.id}` &&
+      call.providerOrTool === block.name &&
+      digest(call.intent.arguments) === digest(args) &&
+      digest(receipt) === digest(cancelledStreamedReadReceipt()) &&
+      Array.isArray(model.modelInput.request.tools) &&
+      model.modelInput.request.tools.some((tool) => tool?.name === block.name) &&
+      !events.some((entry) => entry.type === 'tool/call' && entry.data.callId === block.id)
+    ) {
+      if (
+        events.some(
+          (entry) =>
+            entry.seq > assistant.seq &&
+            ((entry.type === 'turn/end' && entry.data.turn === assistant.data.turn) ||
+              (entry.type === 'step/end' &&
+                entry.data.turn === assistant.data.turn &&
+                entry.data.step === assistant.data.step))
+        )
+      )
+        return;
+      pending.push({
+        kind: 'cancelled-read',
+        call,
+        data: {
+          turn: assistant.data.turn,
+          step: assistant.data.step,
+          callId: block.id,
+          name: block.name,
+          arguments: block.arguments
+        }
+      });
+      continue;
+    }
     const retry = retryable.has(call);
     if (
       matches.length !== 1 ||
@@ -432,7 +482,10 @@ export async function consumeNativeToolReceipts(
       );
       continue;
     }
-    const { event } = pending;
+    const event =
+      pending.kind === 'cancelled-read'
+        ? agent.session.append('tool/call', pending.data)
+        : pending.event;
     const result = await executeCall(pending.call, () =>
       tools.execute({
         agent,
@@ -447,7 +500,7 @@ export async function consumeNativeToolReceipts(
     // Keep the original claim unresolved instead of recording a fabricated result.
     if (
       result.isError &&
-      (pending.kind === 'receipt'
+      (pending.kind !== 'resource-retry'
         ? ['UNKNOWN_TOOL', 'DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
         : ['DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
       ).includes(result.error.info?.code ?? '')
@@ -480,7 +533,12 @@ export async function consumeNativeToolReceipts(
   if (concluded && !plan.hasUnstarted && agent.inbox.nextStep.length === 0) {
     const last = plan.pending.at(-1);
     const position =
-      plan.concluded ?? (last && last.kind !== 'unstarted' ? last.event.data : undefined);
+      plan.concluded ??
+      (last && last.kind !== 'unstarted'
+        ? last.kind === 'cancelled-read'
+          ? last.data
+          : last.event.data
+        : undefined);
     if (position) await finishRecoveredTurn(agent, signal, position);
   } else {
     const assistant = agent.session

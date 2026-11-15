@@ -1,7 +1,7 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import { useSessionDisclosure } from '@keeco/components/advanced/conversation/useSessionDisclosure';
-import { dshPresentationPolicyFor } from '@keeco/session/conversation';
+import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { ChatTurnProcess } from '@keeco/components/advanced/conversation/dsh/ChatTurnProcess';
 import type { ProcessEntry, TimelineEntry } from './timelinePresentation';
 import type { SessionItemView } from './types';
@@ -54,7 +54,7 @@ export default function ProcessDisclosure({
     !!process?.settled &&
     !process.running &&
     process.outcome === 'succeeded' &&
-    dshPresentationPolicyFor('standard').foldCompletedTurns;
+    transcriptPolicy.foldCompletedTurns;
   const open = !foldable || expanded;
   const turnLabel =
     process?.outcome === 'failed'
@@ -84,10 +84,7 @@ export default function ProcessDisclosure({
     .filter(Boolean)
     .join(' · ');
   return (
-    <section
-      className={process ? 'sess-process' : undefined}
-      aria-label={process ? interfaceCopy('处理过程') : undefined}
-    >
+    <section className="sess-process" aria-label={process ? interfaceCopy('处理过程') : undefined}>
       {process?.settled && !process.running ? (
         <ChatTurnProcess
           turnKey={process.key}

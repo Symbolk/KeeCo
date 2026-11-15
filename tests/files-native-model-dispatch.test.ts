@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { checkStreamedReadTakeover } from './helpers/streamed-read-takeover.js';
 import { filesNativeModelFixture } from './helpers/files-native-model.js';
 
 it('validates a repeated DOCX reference using one prepared source under the real native ledger', async () => {
@@ -205,6 +206,24 @@ it('refuses a sealed non-user message claiming the initial user receipt', async 
     await expect(f.validate(f.owner, f.invocation)).rejects.toThrow(
       'file_model_initial_input_invalid'
     );
+  } finally {
+    await f.cleanup();
+  }
+}, 30000);
+
+it('discards only an exact previously entered model’s in-flight read on SQLite takeover', async () => {
+  const f = await filesNativeModelFixture('none');
+  try {
+    const parent = { modelCallId: f.invocation.callId, requestDigest: f.modelInput.requestDigest };
+    expect(
+      await f.ledger.enterModelDispatch({
+        ownership: f.ownership,
+        callId: parent.modelCallId,
+        attemptId: f.invocation.attemptId,
+        requestDigest: parent.requestDigest
+      })
+    ).toBe(true);
+    await checkStreamedReadTakeover(f.ledger, f.ownership, parent);
   } finally {
     await f.cleanup();
   }

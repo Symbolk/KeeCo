@@ -1421,7 +1421,7 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
     expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('1/2');
     items.push(
@@ -1437,8 +1437,6 @@ describe('SessionTimeline', () => {
     );
     const updated = stateWith(items);
     view.rerender(<SessionTimeline {...props} state={updated} />);
-    const currentGroup = screen.getByRole('button', { name: /操作组/ });
-    if (currentGroup.getAttribute('aria-expanded') === 'false') fireEvent.click(currentGroup);
     expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
     expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('2/3');
     expect(screen.getByRole('region', { name: '计划' }).getAttribute('data-live')).toBe('true');
@@ -1535,27 +1533,20 @@ describe('SessionTimeline', () => {
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     const process = within(turn).getByRole('region', { name: '处理过程' });
-    for (const button of within(turn).getAllByRole('button', { name: /操作组/ }))
-      if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button);
+    expect(within(turn).queryByRole('button', { name: /操作组/ })).toBeNull();
     const plan = within(turn).getByRole('region', { name: '计划' });
     expect(process.contains(plan)).toBe(true);
     expect(plan.getAttribute('data-live')).toBe('true');
     fireEvent.click(within(plan).getByRole('button', { name: '计划' }));
     expect(plan.querySelector('li[data-status="in_progress"] .sess-spinner')).toBeTruthy();
     expect(process.querySelector('.sess-process-toggle')).toBeNull();
-    expect(turn.querySelector('.sess-live')).toBeNull();
-    expect(turn.querySelectorAll('button .sess-live-dot')).toHaveLength(1);
-    expect(turn.querySelectorAll('button .sess-live-elapsed')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     expect(
       [...process.querySelectorAll('[data-process-item-id]')].map((node) =>
         node.getAttribute('data-process-item-id')
       )
     ).toEqual(['c1', 'plan:r1', 'c2']);
-    expect(
-      within(turn)
-        .getAllByRole('button', { name: /操作组/ })
-        .at(-1)?.textContent
-    ).toContain('正在');
   });
   it('shows a file as it is being written, then hands over to the recorded call', () => {
     const args = JSON.stringify({
@@ -1603,14 +1594,14 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
-    const card = screen.getByRole('region', { name: /正在写入/ });
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+    const card = screen.getByRole('region', { name: /正在准备写入/ });
     expect(card.textContent).not.toContain('<h1>上海三日游');
     expect(card.textContent).toMatch(/\d+ B · 3 行/);
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(within(turn).getByRole('region', { name: '处理过程' }).contains(card)).toBe(true);
-    expect(turn.querySelector('.sess-live')).toBeNull();
-    expect(turn.querySelectorAll('button .sess-live-elapsed')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     const recorded = sessionViewReducer(state, {
       type: 'itemsLoaded',
       items: [
@@ -1623,7 +1614,7 @@ describe('SessionTimeline', () => {
       ]
     });
     rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
-    expect(screen.queryByRole('region', { name: /正在写入/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: /正在准备写入/ })).toBeNull();
   });
   it('expands incoming public thinking before the answer and keeps it readable after reopening', async () => {
     const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });
@@ -1640,8 +1631,8 @@ describe('SessionTimeline', () => {
     };
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={state} />);
-    const details = () => view.container.querySelector<HTMLDetailsElement>('.sess-reasoning');
-    expect(details()?.open).toBe(true);
+    const details = () => view.container.querySelector('.sess-reasoning [aria-expanded]');
+    expect(details()?.getAttribute('aria-expanded')).toBe('true');
     expect(await screen.findByText('核对')).toBeTruthy();
     const preview = state.previews.message!;
     view.rerender(
@@ -1676,7 +1667,7 @@ describe('SessionTimeline', () => {
       />
     );
     expect(await screen.findByText('答复')).toBeTruthy();
-    expect(details()?.open).toBe(false);
+    expect(details()?.getAttribute('aria-expanded')).toBe('false');
     view.unmount();
     const finished = stateWith([
       item('message', 'agent_message', {
@@ -1686,10 +1677,10 @@ describe('SessionTimeline', () => {
       })
     ]);
     const restored = render(<SessionTimeline {...props} state={finished} />);
-    const summary = restored.container.querySelector<HTMLDetailsElement>('.sess-reasoning')!;
-    expect(summary.open).toBe(false);
+    const summary = restored.getByRole('button', { name: '思考过程' });
+    expect(summary.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(screen.getByText('思考过程'));
-    expect(summary.open).toBe(true);
+    expect(summary.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('核对条件。')).toBeTruthy();
   });
   it('excludes provider-private reasoning during streaming, settlement and reopen', async () => {
@@ -2177,7 +2168,7 @@ describe('SessionTimeline rounds and branching', () => {
     ).toBeNull();
   });
 
-  it('keeps model provenance without token counters on ordinary replies', () => {
+  it('keeps reported token usage with its turn while running, after settlement and in history', () => {
     const messages = [
       item('input:i5', 'user_message', { text: '写一份季度复盘', inputSeq: 5 }),
       item('model:r1', 'call', {
@@ -2212,8 +2203,8 @@ describe('SessionTimeline rounds and branching', () => {
         })}
       />
     );
-    expect(screen.queryByLabelText('输入 1,000 tokens')).toBeNull();
-    expect(screen.queryByLabelText('输出 234 tokens')).toBeNull();
+    expect(screen.getByLabelText('输入 1,000 tokens')).toBeTruthy();
+    expect(screen.getByLabelText('输出 234 tokens')).toBeTruthy();
     expect(screen.queryByText(/缓存命中率/)).toBeNull();
     expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
 
@@ -2231,8 +2222,8 @@ describe('SessionTimeline rounds and branching', () => {
     expect(document.querySelector('.sess-live')).toBeNull();
     const toolbar = screen.getByRole('group', { name: '回复操作' });
     expect(within(toolbar).getByText('DeepSeek-V3.2')).toBeTruthy();
-    expect(within(toolbar).queryByLabelText('输入 1,000 tokens')).toBeNull();
-    expect(within(toolbar).queryByLabelText('输出 234 tokens')).toBeNull();
+    expect(within(toolbar).getByLabelText('输入 1,000 tokens')).toBeTruthy();
+    expect(within(toolbar).getByLabelText('输出 234 tokens')).toBeTruthy();
     expect(within(toolbar).queryByText(/缓存命中率/)).toBeNull();
     expect(within(toolbar).getByRole('button', { name: '复制回复' })).toBeTruthy();
 
@@ -2252,9 +2243,10 @@ describe('SessionTimeline rounds and branching', () => {
     );
     const previous = screen.getAllByRole('group', { name: '回复操作' })[0];
     expect(previous.textContent).toContain('DeepSeek-V3.2');
-    expect(within(previous).queryByLabelText('输入 1,000 tokens')).toBeNull();
-    expect(within(previous).queryByLabelText('输出 234 tokens')).toBeNull();
-    expect(within(previous).queryByText(/缓存命中率/)).toBeNull();
+    expect(within(previous).getByLabelText('输入 1,000 tokens')).toBeTruthy();
+    expect(within(previous).getByLabelText('输出 234 tokens')).toBeTruthy();
+    const current = screen.getAllByRole('group', { name: '回复操作' })[1];
+    expect(within(current).queryByText('tokens')).toBeNull();
   });
 
   it('reports a refused clipboard instead of claiming a copy', async () => {
@@ -2967,7 +2959,7 @@ it('keeps authorization results in order through decision, execution, collapse a
     '[data-turn-process][aria-expanded="false"]'
   ))
     fireEvent.click(turn);
-  fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^创建文档/ }));
   expect(screen.getByLabelText('授权结果')).toBe(card);
   expect(
     card.compareDocumentPosition(screen.getByLabelText('问题与回答')) &

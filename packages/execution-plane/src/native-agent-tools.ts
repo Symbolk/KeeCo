@@ -1,3 +1,4 @@
+import { registerDiscoveryFilter } from './harness/tool-visibility.js';
 import { isBoundResourceRead } from './application-permission-port.js';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
@@ -78,6 +79,8 @@ import {
   withModelInvocationOrigin
 } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
+import { HarnessError } from '@keeco/harness/runtime/types';
+import { OfficeArgumentError, OfficeServiceError } from '@keeco/office';
 import { WebSearchError, type WebSearchService } from '@keeco/plugins/builtin/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
 import { authorizeSessionMeetingReceipt } from './session-meeting-evidence.js';
@@ -111,9 +114,15 @@ export type NativeAgentToolContribution = BuiltinToolContribution;
 
 type Tool = NativeAgentToolContribution;
 
+function officeFailureCode(error: OfficeServiceError): string {
+  return 'office.' + ((error instanceof OfficeArgumentError && error.reason) || error.code);
+}
+
 function nativeToolFailure(error: unknown): { code: string; message: string } {
   if (error instanceof Error && 'code' in error && error.code === 'EXTERNAL_UNKNOWN')
     return { code: 'EXTERNAL_UNKNOWN', message: error.message };
+  if (error instanceof OfficeServiceError)
+    return { code: officeFailureCode(error), message: error.message };
   if (error instanceof WebSearchError) return { code: error.code, message: error.message };
   if (error instanceof z.ZodError) {
     const violations = error.issues.map((issue) => {
@@ -358,15 +367,33 @@ export class NativeAgentTools implements ExecutionTarget {
     const specs = new Map(this.toolSpecs().map((spec) => [spec.id, spec]));
     try {
       for (const tool of this.tools) {
-        const retract = input.register(
-          defineNativeToolDefinitions({
-            specs: [specs.get(tool.id)!],
-            invoke: (id, args, run, signal, dispatch) =>
-              this.invokeTool(id, args, run, signal, dispatch),
-            runFor: input.runFor,
-            ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
-          })
-        );
+        const definitions = defineNativeToolDefinitions({
+          specs: [
+            { ...specs.get(tool.id)!, ...(tool.streamingRead ? { streamingRead: true } : {}) }
+          ],
+          invoke: (id, args, run, signal, dispatch) =>
+            this.invokeTool(id, args, run, signal, dispatch),
+          runFor: input.runFor,
+          ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
+        });
+        if (tool.id === 'agent.capabilities') {
+          registerDiscoveryFilter(definitions[0]!, async (runId, names) => {
+            const run = await this.options.store.getRun(runId);
+            if (
+              this.closed ||
+              !this.permissions ||
+              !run?.binding ||
+              run.input.principal?.subject.kind !== 'user' ||
+              run.status !== 'running' ||
+              run.barrier.active ||
+              !run.input.sessionContext ||
+              !(await this.options.store.revalidateSessionRun?.(runId))?.ok
+            )
+              return new Set();
+            return this.filterDiscoverable(run, names);
+          });
+        }
+        const retract = input.register(definitions);
         const entries = this.registrationsByTool.get(tool) ?? new Set<() => void>();
         let active = true;
         const release = () => {
@@ -534,6 +561,11 @@ export class NativeAgentTools implements ExecutionTarget {
     this.jobs.add(job);
     try {
       return await job;
+    } catch (error) {
+      // Preserve the owner's typed reason in the native tool receipt, alongside the model's text.
+      if (error instanceof OfficeServiceError)
+        throw new HarnessError(error.message, officeFailureCode(error), { cause: error });
+      throw error;
     } finally {
       this.controllers.delete(controller);
       this.jobs.delete(job);

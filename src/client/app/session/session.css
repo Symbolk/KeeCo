@@ -211,6 +211,10 @@
   position: relative;
 }
 .sess-conversation {
+  /* ConversationRoot's shared transcript/composer axis, measured in the conversation pane. */
+  container-type: inline-size;
+  --keeco-conversation-width: clamp(680px, 64cqw, 920px);
+  --sess-column: calc(var(--keeco-conversation-width) + 2 * var(--keeco-conversation-gutter, 24px));
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -580,20 +584,31 @@
 }
 .sess-message[data-role='user'] {
   align-items: flex-end;
+  gap: 6px;
 }
-.sess-message[data-role='user'] .sess-message-role {
-  display: none;
+.sess-user-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);
 }
-.sess-message[data-role='user'] .sess-message-bubble,
 .sess-round-pin-card {
   border-radius: 13px;
   padding: 10px 16px;
 }
-.sess-message[data-role='user'] .sess-message-bubble {
-  max-width: 88%;
+/* The shared DSH bubble owns its reading metrics inside the right-aligned stack. */
+.sess-user-stack .sess-message-bubble {
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+}
+/* DSH AssistantMarkdown's 14/24 body axis and 16px spacing between blocks. */
+.sess-message[data-role='agent'] {
+  gap: 16px;
 }
 .sess-message[data-role='agent'] .sess-message-bubble {
   width: 100%;
+  line-height: calc(1em + 10px);
 }
 .sess-message-markdown {
   white-space: normal;
@@ -606,6 +621,12 @@
 }
 .sess-message-markdown p {
   margin: 10px 0;
+}
+.sess-message[data-role='agent'] .sess-message-bubble > .sess-message-markdown > * {
+  margin-block: 0;
+}
+.sess-message[data-role='agent'] .sess-message-bubble > .sess-message-markdown > * + * {
+  margin-block-start: 16px;
 }
 .sess-message-markdown ul,
 .sess-message-markdown ol {
@@ -812,7 +833,7 @@
 .sess-round {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
   min-width: 0;
 }
 .sess-round-question {
@@ -903,6 +924,13 @@
   min-width: 0;
   max-width: 100%;
   margin-left: var(--keeco-space-2);
+  color: var(--sess-muted);
+}
+.sess-turn-actions > .sess-live-tokens:not(:first-child) {
+  margin-inline-start: var(--keeco-space-2);
+}
+.sess-turn > .sess-live-tokens,
+.sess-turn-actions > .sess-live-tokens {
   color: var(--sess-muted);
 }
 .sess-turn-usage:first-child {
@@ -1270,7 +1298,7 @@
 .sess-turn {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
 }
 .sess-turn-head {
@@ -1408,74 +1436,12 @@
   min-width: 0;
   animation: sess-rise 220ms ease-out;
 }
-.sess-draft-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 24px;
-  font-size: var(--keeco-font-body);
-  color: #898b8e;
-}
-.sess-draft-head > svg {
-  flex-shrink: 0;
-}
-.sess-draft-head .sess-tool-subject {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.sess-draft-headline {
-  flex-shrink: 0;
-}
 .sess-draft-meta {
   flex-shrink: 0;
   margin-left: auto;
   font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
   color: var(--sess-muted);
-}
-.sess-draft-body {
-  position: relative;
-  margin: 0;
-  max-height: calc(12 * 1.6em + 20px);
-  padding: 10px 12px;
-  overflow: hidden;
-  border: 1px solid var(--sess-border);
-  border-radius: 10px;
-  background: var(--sess-subtle);
-  color: var(--sess-muted);
-  font:
-    12px/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  mask-image: linear-gradient(to bottom, transparent 0, #000 36px);
-}
-.sess-draft-body > code {
-  font: inherit;
-}
-.sess-draft-body > code::after {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 1.15em;
-  margin-left: 2px;
-  vertical-align: text-bottom;
-  border-radius: 1px;
-  background: var(--sess-accent);
-  animation: sess-caret 1s steps(1) infinite;
-}
-@keyframes sess-caret {
-  50% {
-    opacity: 0;
-  }
 }
 @keyframes sess-rise {
   from {
@@ -1587,7 +1553,6 @@
   .sess-live,
   .sess-live-dot::after,
   .sess-live-label,
-  .sess-draft-body > code::after,
   .sess-plan-bar > span,
   .sess-plan-steps li,
   .sess-plan-mark {

@@ -7,13 +7,31 @@ export function SessionUserBubble({ children }: { children: ReactNode }) {
   return <UserMessageBubble className="sess-dsh sess-message-bubble">{children}</UserMessageBubble>;
 }
 
+// DSH MessageItem places the content stack and the action strip on separate rows.
+export function SessionUserMessage({
+  children,
+  actions,
+  itemId
+}: {
+  children: ReactNode;
+  actions?: ReactNode;
+  itemId?: string | undefined;
+}) {
+  return (
+    <div className="sess-message sess-dsh" data-role="user" data-item-id={itemId}>
+      <div className="sess-user-stack">{children}</div>
+      {actions}
+    </div>
+  );
+}
+
 export function PendingFirstMessage({ text }: { text: string }) {
   useInterfaceLanguage();
   return (
     <div className="sess-column">
-      <div className="sess-message" data-role="user">
+      <SessionUserMessage>
         <SessionUserBubble>{text}</SessionUserBubble>
-      </div>
+      </SessionUserMessage>
       <p className="sess-live" role="status">
         <span className="sess-live-dot" aria-hidden />
         {interfaceCopy('发送中')}

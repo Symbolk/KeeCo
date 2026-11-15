@@ -1,4 +1,6 @@
 {
+  "内容核验暂未完成，草稿已保存。请在同一文档上重试导出。": "Content review is incomplete. Your draft is saved. Retry the export on the same document.",
+  "已申报 · {{destination}}": "Declared · {{destination}}",
   "暂无可用的外部框架": "No external frameworks available",
   "MCP 目录": "MCP catalog",
   "发现 MCP": "Discover MCP servers",
@@ -687,6 +689,11 @@
   "默认模型读取失败，请重试。": "Could not load the default model. Please retry.",
   "所选企业模型当前不可用。请查看企业资源与授权，或选择其他模型。": "The selected enterprise model is unavailable. Check enterprise resources and access, or choose another model.",
   "尚无可用的默认模型。请选择已有模型，或连接模型服务。": "No default model is available. Select an existing model or connect a model service.",
+  "未找到文档或方案。请检查所选文档。": "Document or proposal not found. Check the selected document.",
+  "文档版本已变化。请打开最新版本后重试。": "The document version has changed. Open the latest version and try again.",
+  "当前身份没有执行这项文档操作的权限。": "You do not have permission to perform this document operation.",
+  "正在准备写入": "Preparing to write",
+  "正在准备{{v0}}": "Preparing {{v0}}",
   "正在准备创建": "Preparing creation",
   "正在创建": "Creating",
   "草稿已保存": "Draft saved",

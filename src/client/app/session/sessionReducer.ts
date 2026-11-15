@@ -363,9 +363,8 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
       const chunkKinds =
         current?.streamEpoch === frame.streamEpoch ? { ...current.chunkKinds } : {};
       chunkKinds[frame.chunkIndex] = frame.contentKind ?? 'text';
-      const processRole =
-        frame.processRole ??
-        (current?.streamEpoch === frame.streamEpoch ? current.processRole : undefined);
+      const previous = current?.streamEpoch === frame.streamEpoch ? current : undefined;
+      const processRole = frame.processRole ?? previous?.processRole;
       return {
         ...state,
         previews: {
@@ -382,8 +381,8 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
             attemptId: frame.attemptId,
             chunks,
             chunkKinds,
-            ...(frame.contentKind === 'tool' || current?.tool
-              ? { tool: { name: frame.toolName ?? current?.tool?.name } }
+            ...(frame.contentKind === 'tool' || previous?.tool
+              ? { tool: { name: frame.toolName ?? previous?.tool?.name } }
               : {})
           }
         }
@@ -489,7 +488,8 @@ export function visibleConversationPreviews(state: SessionViewState) {
       ['failed', 'cancelled', 'canceled', 'rejected'].includes(payload.status ?? '')
     )
       return false;
-    return !preview.tool || toolDraftActive(state, itemId);
+    if (preview.tool) return toolDraftActive(state, itemId);
+    return Object.values(preview.chunks).some(Boolean);
   });
 }
 

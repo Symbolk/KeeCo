@@ -213,7 +213,10 @@ import {
   repositorySubmissionsTable
 } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
-import { automaticCodingContextStrategy } from '@keeco/execution-plane';
+import {
+  automaticCodingContextStrategy,
+  sessionResultHistoryStrategy
+} from '@keeco/execution-plane';
 import {
   createWhiteboardPlugin,
   createSqliteWhiteboardStore,
@@ -8252,7 +8255,7 @@ export async function startPersonalLocal(
     }
   }
   if (runsLedger) {
-    const officeHistory =
+    const historyStrategy =
       sessionDocuments && localSessionEvidence
         ? officeCombinedStrategy(
             runsLedger.store,
@@ -8273,11 +8276,13 @@ export async function startPersonalLocal(
             ),
             'office-combined-v2'
           )
-        : undefined;
+        : localSessionEvidence
+          ? sessionResultHistoryStrategy(runsLedger.store, localSessionEvidence)
+          : undefined;
     runtime.context.effect(
       () =>
         runtime.agentContext.addStrategy(
-          automaticCodingContextStrategy(runsLedger.store, officeHistory ? [officeHistory] : [])
+          automaticCodingContextStrategy(runsLedger.store, historyStrategy ? [historyStrategy] : [])
         ),
       'local-automatic-history'
     );

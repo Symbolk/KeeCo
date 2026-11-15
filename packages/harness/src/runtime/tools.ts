@@ -1420,6 +1420,8 @@ export interface ToolDefinition extends ToolSchema {
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
   /** Business dispatch retry semantics. Omission is conservatively external-unknown. */
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
+  /** Owner attests that both preparation and the body are non-interactive reads. */
+  readonly streamingRead?: true;
   /** Mandatory canonical output declaration. */
   readonly output: ToolOutputDefinition;
   /**
@@ -1662,6 +1664,12 @@ export type ScheduledToolDispatch =
 export interface ToolRuntimeScheduler {
   /** Materialize input, run the ordered pre-execute/guard gate, and decide what stage follows. */
   prepare(exec: ToolExecutionInput): Promise<ScheduledToolPreparation>;
+  /** Attempt an explicitly admitted read. A policy that requires interaction defers it to settlement. */
+  streamRead(
+    input: ToolExecutionInput,
+    admitted: () => void,
+    confirm: () => Promise<boolean>
+  ): Promise<{ exec: ToolRunContext; result: ScheduledToolDispatch } | undefined>;
   /** Run only the around-dispatch/body stage. */
   dispatch(exec: ToolRunContext): Promise<ScheduledToolDispatch>;
   /** Run post-execute and definition-owned content finalization, then materialize and notify. */
@@ -2026,6 +2034,7 @@ export class ToolRuntime extends Service {
   /** Internal staged view consumed by the agent loop's parallel scheduler. */
   readonly [TOOL_RUNTIME_SCHEDULER]: ToolRuntimeScheduler = {
     prepare: (exec) => this.prepareScheduledExecution(exec),
+    streamRead: (input, admitted, confirm) => this.streamRead(input, admitted, confirm),
     dispatch: (exec) => this.dispatchScheduledExecution(exec),
     finalize: (exec, result) => this.finalizeScheduledExecution(exec, result),
     finish: (exec, result) => this.finishScheduledExecution(exec, result)
@@ -2038,6 +2047,7 @@ export class ToolRuntime extends Service {
   private readonly approvalRevisions = new WeakMap<ToolRunContext, number>();
   private readonly approvedOnce = new WeakSet<ToolRunContext>();
   private readonly dispatchedExecutions = new WeakSet<ToolRunContext>();
+  private readonly streamingExecutions = new WeakMap<ToolExecutionToken, () => Promise<boolean>>();
   /** Original caller cancellation, kept outside the wrapper-mutable execution object. */
   private readonly cancellationStates = new WeakMap<
     ToolRunContext,
@@ -2360,6 +2370,7 @@ export class ToolRuntime extends Service {
 
   /** Read only the entry-frozen metadata of this execution, never a newer registration. */
   dispatchFacts(exec: Readonly<Pick<ToolExecution, 'token' | 'name' | 'agent' | 'parent'>>): {
+    readonly confirmStreamingRead?: () => Promise<boolean>;
     readonly name: string;
     readonly parameters: ToolSchema['parameters'];
     readonly executionPin?: ToolDefinition['executionPin'];
@@ -2370,7 +2381,9 @@ export class ToolRuntime extends Service {
     if (!definition || definition.name !== exec.name) return null;
     const input = this.inputValidators.get(definition);
     if (!input) return null;
+    const confirmStreamingRead = this.streamingExecutions.get(exec.token);
     return {
+      ...(confirmStreamingRead ? { confirmStreamingRead } : {}),
       name: definition.name,
       ...(definition.display ? { display: migrateToolDisplay(definition.display) } : {}),
       parameters: input.schema,
@@ -2615,14 +2628,47 @@ export class ToolRuntime extends Service {
     return this.prepareExecution(input, (prepared) => prepared);
   }
 
+  private async streamRead(
+    input: ToolExecutionInput,
+    admitted: () => void,
+    confirm: () => Promise<boolean>
+  ) {
+    const tool = this.get(input.name, input.agent);
+    if (
+      tool?.streamingRead !== true ||
+      tool.sideEffect !== 'none' ||
+      this.executionMode(input).kind !== 'parallel' ||
+      input.signal.aborted
+    )
+      return;
+    // Pin exactly the audited registration. A refusal (including an ask on
+    // the final policy revision check) leaves normal ordered dispatch in charge.
+    const prepared = await this.prepareExecution<ScheduledToolPreparation | undefined>(
+      input,
+      (value) => value,
+      tool,
+      { defer: () => undefined, confirm }
+    );
+    if (
+      prepared?.kind !== 'dispatch' ||
+      input.signal.aborted ||
+      !deepEqualJson(prepared.exec.arguments, input.arguments)
+    )
+      return;
+    const result = await this.dispatchScheduledExecution(prepared.exec, admitted);
+    return result && { exec: prepared.exec, result };
+  }
+
   private async prepareExecution<R>(
     input: ToolExecutionInput,
     next: (prepared: ScheduledToolPreparation) => Promise<R> | R,
-    pinned?: ToolDefinition
+    pinned?: ToolDefinition,
+    streaming?: { defer: () => R; confirm: () => Promise<boolean> }
   ): Promise<R> {
     const created = this.createExecution(input, pinned);
     if (created.kind !== 'ready') return await next(created);
     const exec = created.exec;
+    if (streaming) this.streamingExecutions.set(exec.token, streaming.confirm);
     if (this.callerCancelled(exec))
       return await next({
         kind: 'final-result',
@@ -2659,6 +2705,7 @@ export class ToolRuntime extends Service {
           this.approvalRevisions.set(exec, required.approvalRevision);
         if (required && (gate.kind === 'allow' || required.kind !== 'allow')) gate = required;
       }
+      if (streaming && gate.kind !== 'allow') return streaming.defer();
       const askResolution =
         gate.kind === 'ask'
           ? await this.serviceAsk(exec, gate, !explicitAsk)
@@ -2772,7 +2819,15 @@ export class ToolRuntime extends Service {
    * @returns whether the result still needs post-execute.
    * @internal
    */
-  private async dispatchScheduledExecution(exec: ToolRunContext): Promise<ScheduledToolDispatch> {
+  private dispatchScheduledExecution(exec: ToolRunContext): Promise<ScheduledToolDispatch>;
+  private dispatchScheduledExecution(
+    exec: ToolRunContext,
+    admitStreamedRead: () => void
+  ): Promise<ScheduledToolDispatch | undefined>;
+  private async dispatchScheduledExecution(
+    exec: ToolRunContext,
+    admitStreamedRead?: () => void
+  ): Promise<ScheduledToolDispatch | undefined> {
     try {
       // Queued executions may have been prepared before a permission change.
       // Recheck before entering the dispatch ledger; already-started bodies continue.
@@ -2781,6 +2836,7 @@ export class ToolRuntime extends Service {
         let current = approval?.check
           ? await approval.check(exec, this.dispatchFacts(exec))
           : { kind: 'deny' as const, reason: 'tool_approval_unavailable' };
+        if (admitStreamedRead && current?.kind !== 'allow') return undefined;
         if (
           current?.kind === 'ask' &&
           (!this.approvedOnce.has(exec) ||
@@ -2804,6 +2860,7 @@ export class ToolRuntime extends Service {
       }
       const mutableExec = exec as ToolDispatchExecution;
       const carrier = scopeTarget(this, exec.agent);
+      admitStreamedRead?.();
       this.dispatchedExecutions.add(exec);
       const result = await this.ctx.waterfall(carrier, 'tools/execute', mutableExec, () =>
         this.dispatchToolBody(exec)

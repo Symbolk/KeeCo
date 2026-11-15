@@ -2697,12 +2697,13 @@
   outline-offset: 2px;
 }
 
+/* Single-action conversation dock, following DSH InputBar's draft and toolbar insets. */
 .agent-input-composer[data-layout='single'] .agent-home-composer {
   display: flex;
   flex-direction: column;
-  gap: var(--keeco-space-2);
+  gap: 12px;
   min-height: 0;
-  padding: var(--keeco-space-3);
+  padding: 8px 0 0;
   background: var(--keeco-color-bg-container);
   border: 1px solid var(--keeco-color-border);
   border-radius: var(--keeco-radius-xl);
@@ -2716,12 +2717,25 @@
 }
 
 .agent-input-composer[data-layout='single'] .agent-home-composer-input-stack {
-  min-height: 40px;
-  padding: var(--keeco-space-1);
+  min-height: 36px;
+  padding: 0;
+}
+
+.agent-input-composer[data-layout='single']
+  .agent-home-composer
+  :is(textarea.agent-composer__input, .agent-composer__tag-mirror) {
+  min-height: 36px;
+  padding: 4px 12px 0 14px;
+  line-height: calc(var(--keeco-font-content) + 10px);
 }
 
 .agent-input-composer[data-layout='single'] .agent-home-composer-actions {
-  gap: var(--keeco-space-1);
+  padding: 2px 8px 6px;
+  gap: var(--keeco-space-2);
+}
+
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-composer-actions {
+  gap: 12px;
 }
 
 .agent-input-composer[data-layout='single'] .agent-home-circle-action,
@@ -2825,9 +2839,9 @@
   flex-direction: column;
   grid-template-columns: none;
   align-items: stretch;
-  gap: var(--keeco-space-2);
+  gap: 12px;
   min-height: 0;
-  padding: var(--keeco-space-3);
+  padding: 8px 0 0;
   border-radius: var(--keeco-radius-xl);
 }
 

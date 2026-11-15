@@ -45,7 +45,8 @@ const response = () =>
 async function setup(
   legacy = false,
   secondaryProtocol:
-    'openai.chat' | 'anthropic.messages' | 'gemini.generate_content' = 'openai.chat'
+    'openai.chat' | 'anthropic.messages' | 'gemini.generate_content' = 'openai.chat',
+  primaryProtocol: 'openai.chat' | 'anthropic.messages' = 'openai.chat'
 ) {
   const actor = {
     tenantId: PRINCIPAL.tenantId,
@@ -75,7 +76,7 @@ async function setup(
     modelId: 'logical-agent-model',
     name: 'Agent model',
     upstreamModelId: 'primary-model',
-    protocol: 'openai.chat',
+    protocol: primaryProtocol,
     contextLength: 4096,
     maxOutputTokens: 128
   });
@@ -139,7 +140,7 @@ async function setup(
     upstreamModelId: 'secondary-model',
     priority: 50
   });
-  const protocols = [...new Set(['openai.chat', secondaryProtocol])];
+  const protocols = [...new Set([primaryProtocol, secondaryProtocol])];
   const graph = protocolRouteGraphSchema.parse({
     modelId: model.id,
     protocols,
@@ -378,6 +379,135 @@ describe('Agent uses one routed model gateway', () => {
       status: 'succeeded',
       usage: { totalTokens: 5 }
     });
+  });
+
+  it.each(['live', 'dlp', 'bounded'])(
+    'releases a completed Anthropic call before the response only on a live policy path (%s)',
+    async (path) => {
+      const dlpEnabled = path === 'dlp';
+      const f = await setup(false, 'anthropic.messages', 'anthropic.messages');
+      if (dlpEnabled)
+        vi.spyOn(f.store, 'getSecurityPolicy').mockResolvedValue(
+          gatewaySecurityPolicySchema.parse({
+            dlpEnabled: true,
+            dlpRules: [{ name: 'test', kind: 'contains', pattern: 'SECRET' }]
+          })
+        );
+      const deltas: import('@keeco/agent-protocol').ModelStreamDelta[] = [];
+      const body = new TransformStream<Uint8Array>();
+      const writer = body.writable.getWriter();
+      const frame = (value: unknown) =>
+        writer.write(new TextEncoder().encode('data: ' + JSON.stringify(value) + '\n\n'));
+      const call = { id: 'lookup-1', name: 'lookup', arguments: '{"query":"A"}' };
+      const response = f
+        .client(
+          async () =>
+            new Response(body.readable, { headers: { 'content-type': 'text/event-stream' } })
+        )
+        .generate({
+          ...f.request,
+          ...(path === 'bounded'
+            ? {
+                callBudget: {
+                  maxInputTokens: 4096,
+                  maxOutputTokens: 128,
+                  inputAccounting: 'capacity-reservation' as const
+                }
+              }
+            : {}),
+          tools: [{ id: call.name, inputSchema: { type: 'object' } }],
+          stream: true,
+          streamToolArguments: true,
+          streamToolDeclarations: true,
+          onDelta: (delta) => deltas.push(delta)
+        });
+      try {
+        await frame({
+          type: 'message_start',
+          message: { usage: { input_tokens: 3, output_tokens: 0 } }
+        });
+        await frame({
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'tool_use', id: call.id, name: call.name, input: {} }
+        });
+        await frame({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'input_json_delta', partial_json: call.arguments }
+        });
+        if (!dlpEnabled)
+          await expect
+            .poll(() => deltas.some((delta) => delta.toolCall?.arguments === call.arguments))
+            .toBe(true);
+        expect(deltas.some((delta) => delta.toolCallComplete)).toBe(false);
+        await frame({ type: 'content_block_stop', index: 0 });
+        if (path === 'live')
+          await expect
+            .poll(() => deltas.flatMap((delta) => delta.toolCallComplete ?? []))
+            .toEqual([{ index: 0, ...call }]);
+        else if (dlpEnabled) expect(deltas).toEqual([]);
+      } finally {
+        await frame({
+          type: 'message_delta',
+          delta: { stop_reason: 'tool_use' },
+          usage: { output_tokens: 2 }
+        });
+        await frame({ type: 'message_stop' });
+        await writer.close();
+      }
+      expect((await response).toolCalls).toEqual([call]);
+      expect(deltas.filter((delta) => delta.toolCallComplete)).toHaveLength(
+        path === 'live' ? 1 : 0
+      );
+    }
+  );
+
+  it('keeps a synthesized item stop on a translated fallback on the final-response path', async () => {
+    const f = await setup(false, 'openai.chat', 'anthropic.messages');
+    const deltas: import('@keeco/agent-protocol').ModelStreamDelta[] = [];
+    const call = { id: 'lookup-1', name: 'lookup', arguments: '{}' };
+    let attempts = 0;
+    const result = await f
+      .client(async () => {
+        if (++attempts === 1) return new Response('', { status: 429 });
+        const data = {
+          id: 'chat',
+          model: 'model',
+          choices: [
+            {
+              index: 0,
+              delta: {
+                role: 'assistant',
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: call.id,
+                    type: 'function',
+                    function: { name: call.name, arguments: call.arguments }
+                  }
+                ]
+              },
+              finish_reason: 'tool_calls'
+            }
+          ],
+          usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 }
+        };
+        return new Response('data: ' + JSON.stringify(data) + '\n\ndata: [DONE]\n\n', {
+          headers: { 'content-type': 'text/event-stream' }
+        });
+      })
+      .generate({
+        ...f.request,
+        tools: [{ id: call.name, inputSchema: { type: 'object' } }],
+        stream: true,
+        streamToolArguments: true,
+        streamToolDeclarations: true,
+        onDelta: (delta) => deltas.push(delta)
+      });
+    expect(result.toolCalls).toEqual([call]);
+    expect(deltas.some((delta) => delta.toolCallComplete)).toBe(false);
+    expect(attempts).toBe(2);
   });
 
   it('settles a valid stream once and does not retry an incomplete stream', async () => {

@@ -379,7 +379,16 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           };
         }
       }
-      if (!embedding && !contentPolicy.dlpEnabled) return result;
+      if (!embedding && !contentPolicy.dlpEnabled) {
+        // Translated item-stop events are synthesized during final assembly.
+        // Only the original Messages/Responses stream can attest a live item.
+        if (
+          !translated &&
+          ['anthropic.messages', 'openai.responses'].includes(binding.route.protocol)
+        )
+          return { ...result, liveToolDeclarations: true };
+        return result;
+      }
       try {
         const bytes = await readPolicyResponse(result.body, input.request.signal);
         const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);

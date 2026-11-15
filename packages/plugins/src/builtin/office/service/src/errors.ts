@@ -31,7 +31,10 @@ export class OfficeServiceError extends Error {
 /** Locally generated argument guidance, safe to return to tool callers.
  * Keep infrastructure and compute-worker messages on their existing boundary. */
 export class OfficeArgumentError extends OfficeServiceError {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly reason?: 'publication_review_pending'
+  ) {
     super('invalid_request', message);
     this.name = 'OfficeArgumentError';
   }

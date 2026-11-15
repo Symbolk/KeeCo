@@ -307,8 +307,10 @@ export const SQLITE_SESSION_RECOVERY_FILTER = `NOT EXISTS (
        <= CAST(json_extract(rr.value,'$.throughEventSeq') AS INTEGER))
     OR EXISTS (
       SELECT 1 FROM (SELECT json_extract(session_items.payload,'$.inputSeq') AS v
+        UNION ALL SELECT json_extract(session_items.payload,'$.answeringInputSeq')
         UNION ALL SELECT json_extract(session_items.payload,'$.sourceInputSeq')
-        UNION ALL SELECT json_extract(session_items.payload,'$.answeringInputSeq')) s
+          WHERE json_type(session_items.payload,'$.inputSeq') IS NOT 'integer'
+            AND json_type(session_items.payload,'$.answeringInputSeq') IS NOT 'integer') s
       WHERE s.v IS NOT NULL AND typeof(s.v)='integer'
         AND s.v >= CAST(json_extract(rr.value,'$.fromInputSeq') AS INTEGER)
         AND s.v <= CAST(json_extract(rr.value,'$.throughInputSeq') AS INTEGER))

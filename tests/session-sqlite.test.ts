@@ -8,6 +8,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   appendProcessCheckpoint,
   SessionError,
+  SessionEventReader,
   SessionItemProjection,
   SqliteSessionStore,
   type RunBindingInput,
@@ -158,6 +159,72 @@ it.each(externalAgentProviderSchema.options)(
     );
   }
 );
+
+it('reads the retried answer and settlement after restoring the first input', async () => {
+  const sessionId = newEntityId();
+  const scope = { tenantId: 'tenant-a' };
+  await create(sessionId);
+  const events = [
+    { type: 'agent.message.committed', itemId: 'old', payload: { answeringInputSeq: 1 } },
+    {
+      type: 'session.conversation_restored',
+      payload: {
+        recovery: {
+          version: 1,
+          ranges: [{ fromInputSeq: 1, throughInputSeq: 1, afterEventSeq: -1, throughEventSeq: 0 }]
+        }
+      }
+    },
+    { type: 'agent.message.committed', itemId: 'reply', payload: { answeringInputSeq: 2 } },
+    {
+      type: 'run.settled',
+      itemId: 'run:retry',
+      payload: {
+        answeringInputSeq: 2,
+        status: 'succeeded',
+        modelMessageProjection: true,
+        resultItemId: 'reply'
+      }
+    },
+    { type: 'agent.message.committed', itemId: 'late-old', payload: { answeringInputSeq: 1 } },
+    { type: 'agent.message.committed', itemId: 'late-legacy', payload: {} }
+  ];
+  await store.appendEvents(
+    scope,
+    sessionId,
+    events.map((event) => {
+      const eventId = newEntityId();
+      return {
+        ...event,
+        eventId,
+        actor: { type: 'service' as const, id: 'test' },
+        source: { kind: 'test', id: sessionId, eventId },
+        payload: { sourceInputSeq: 1, ...event.payload },
+        occurredAt: T0
+      };
+    })
+  );
+  const projection = new SessionItemProjection({ store });
+  await projection.advance(scope, sessionId);
+  const reader = new SessionEventReader({ store });
+  const page = await reader.items(
+    scope,
+    sessionId,
+    { audience: 'owner', historyFromInputSeq: 0 },
+    store
+  );
+  expect(page.items).toMatchObject([
+    { itemId: 'reply', kind: 'agent_message' },
+    { itemId: 'run:retry', kind: 'notice', payload: { status: 'succeeded', resultItemId: 'reply' } }
+  ]);
+  const restricted = await reader.items(
+    scope,
+    sessionId,
+    { audience: 'members', historyFromInputSeq: 2 },
+    store
+  );
+  expect(restricted.items).toEqual([]);
+});
 
 describe('session identity', () => {
   it('creates an open session with an owner membership and its aliases', async () => {

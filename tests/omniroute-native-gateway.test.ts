@@ -702,6 +702,47 @@ it.each(['openai.chat', 'anthropic.messages'] as const)(
   }
 );
 
+it('reuses an upstream ceiling across structured calls within the same catalog and user', async () => {
+  const f = await fixture((_path, body, response) => {
+    response.setHeader('content-type', 'application/json');
+    if (Number(body.max_tokens) > 32768) {
+      response.statusCode = 400;
+      response.end(
+        JSON.stringify({
+          error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,32768]' }
+        })
+      );
+    } else response.end(JSON.stringify(chatResponse));
+  });
+  const generate = async (max_tokens: number, userId = actor.userId) => {
+    const call = createNativeModelCall({ ...f.deps, reuseOutputLimits: true });
+    const result = await call({
+      ...actor,
+      userId,
+      modelIdentifier: f.model.id,
+      request: {
+        protocol: 'openai.chat',
+        body: { max_tokens, messages: [{ role: 'user', content: 'hello' }] }
+      }
+    });
+    await new Response(result.body).json();
+  };
+  await generate(256000);
+  await generate(256000);
+  await generate(100);
+  await expect(generate(256000, 'another-user')).rejects.toMatchObject({
+    code: 'model_not_authorized'
+  });
+  await f.service.createGrant(
+    { ...actor, admin: true },
+    { modelCatalogId: f.model.id, scope: 'user', subjectId: 'another-user' }
+  );
+  await generate(256000, 'another-user');
+  expect(f.captured.map((row) => row.body.max_tokens)).toEqual([
+    256000, 32768, 32768, 100, 256000, 32768
+  ]);
+});
+
 it('does not loop on repeated structured output rejections', async () => {
   let requests = 0;
   const f = await fixture((_path, _body, response) => {

@@ -53,6 +53,27 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
           PRIMARY KEY(owner_key,installation_id,component_id))`
           }
         ]
+      },
+      {
+        version: 2,
+        statements: [
+          { sql: 'ALTER TABLE plugin_component_admissions ADD COLUMN user_scope_id TEXT' },
+          { sql: 'ALTER TABLE plugin_component_admissions ADD COLUMN assets TEXT' },
+          {
+            sql: `UPDATE plugin_component_admissions AS a SET (user_scope_id, assets) = (
+              SELECT json_extract(i.value,'$.scopeId'), (
+                SELECT json_group_array(json(asset.value)) FROM json_each(r.value,'$.assets') asset
+                WHERE json_extract(asset.value,'$.path') IN (SELECT value FROM json_each(c.value,'$.assetPaths'))
+              )
+              FROM standard_plugin_state s, json_each(s.state,'$.installations') i,
+                json_each(s.state,'$.revisions') r, json_each(r.value,'$.components') c
+              WHERE s.owner_key=a.owner_key AND s.tenant_id=a.tenant_id
+                AND json_extract(i.value,'$.id')=a.installation_id AND json_extract(i.value,'$.scopeKind')='user'
+                AND json_extract(r.value,'$.packageId')=a.package_id AND json_extract(r.value,'$.digest')=a.package_digest
+                AND json_extract(c.value,'$.id')=a.component_id
+            )`
+          }
+        ]
       }
     ]);
     return new SqliteStandardPluginStore(db, async (tenantId) =>
@@ -116,6 +137,22 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
       return result;
     });
   }
+  async installationScope(tenantId: string, installationId: string) {
+    const owner = await this.ownerOf(tenantId);
+    const { rows } = await this.db.query(
+      `SELECT json_extract(i.value,'$.scopeKind') AS kind, json_extract(i.value,'$.scopeId') AS id
+         FROM standard_plugin_state s, json_each(s.state,'$.installations') i
+         WHERE s.owner_key=? AND s.tenant_id=? AND json_extract(i.value,'$.id')=?
+           AND json_extract(i.value,'$.tenantId')=s.tenant_id
+           AND json_extract(s.owner,'$.kind')=? AND json_extract(s.owner,'$.id')=?
+           AND json_extract(i.value,'$.owner.kind')=json_extract(s.owner,'$.kind')
+           AND json_extract(i.value,'$.owner.id')=json_extract(s.owner,'$.id')`,
+      [pluginOwnerKey(owner), tenantId, installationId, owner.kind, owner.id]
+    );
+    const row = rows[0];
+    if (rows.length !== 1 || !row || typeof row.kind !== 'string') return null;
+    return { scopeKind: row.kind, scopeId: row.id === null ? null : String(row.id) };
+  }
   /** Repeated by the original domain DB at each read/write and before disclosure.
    * A management request may revoke intent while a consumer awaits network IO. */
   async componentUseGuard(
@@ -156,22 +193,14 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
         `SELECT a.installation_id AS installationId,a.package_id AS packageId,
         a.package_key AS packageKey,a.package_digest AS packageDigest,
         a.control_version AS controlVersion,a.component_id AS componentId,a.resource_id AS resourceId,
-        json_extract(r.value,'$.assets') AS assets,json_extract(c.value,'$.assetPaths') AS assetPaths
-       FROM plugin_component_admissions a JOIN standard_plugin_state s ON s.owner_key=a.owner_key,
-         json_each(s.state,'$.installations') i,json_each(s.state,'$.revisions') r,
-         json_each(r.value,'$.components') c
-       WHERE a.owner_key=? AND a.tenant_id=? AND s.tenant_id=?
-         AND a.package_key=? AND a.component_id=?
+        a.assets
+       FROM plugin_component_admissions a
+       WHERE a.owner_key=? AND a.tenant_id=? AND a.package_key=? AND a.component_id=?
+         AND a.user_scope_id=? AND a.assets IS NOT NULL
          AND (a.requires_code_approval=0 OR a.code_approved=1)
-         AND json_extract(i.value,'$.id')=a.installation_id
-         AND json_extract(i.value,'$.scopeKind')='user' AND json_extract(i.value,'$.scopeId')=?
-         AND json_extract(r.value,'$.packageId')=a.package_id
-         AND json_extract(r.value,'$.digest')=a.package_digest
-         AND json_extract(c.value,'$.id')=a.component_id
          ${installationId ? 'AND a.installation_id=?' : ''}`,
         [
           ownerKey,
-          tenantId,
           tenantId,
           packageKey,
           componentId,
@@ -183,12 +212,10 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
     if (rows.length > 1) throw new StandardPluginError('conflict', 'Ambiguous plugin contribution');
     const row = rows[0];
     if (!row) return null;
-    const { assets: assetJson, assetPaths: pathJson, ...binding } = row;
-    const assets = JSON.parse(String(assetJson)) as StandardAssetRecord[];
-    const paths = JSON.parse(String(pathJson)) as string[];
+    const { assets, ...binding } = row;
     return {
       binding: pluginComponentBindingSchema.parse(binding),
-      assets: assets.filter((asset) => paths.includes(asset.path))
+      assets: JSON.parse(String(assets)) as StandardAssetRecord[]
     };
   }
   withStandardTransitionLock<T>(
@@ -285,8 +312,8 @@ function componentAdmissions(
         continue;
       admissions.push({
         sql: `INSERT INTO plugin_component_admissions
-            (owner_key,tenant_id,installation_id,component_id,package_id,package_key,package_digest,control_version,resource_id,requires_code_approval,code_approved)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+            (owner_key,tenant_id,installation_id,component_id,package_id,package_key,package_digest,control_version,resource_id,requires_code_approval,code_approved,user_scope_id,assets)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         params: [
           ownerKey,
           tenantId,
@@ -298,7 +325,11 @@ function componentAdmissions(
           installation.controlVersion,
           acquisition.resourceId,
           ['bundle-host', 'client-module'].includes(component.kind) ? 1 : 0,
-          approved ? 1 : 0
+          approved ? 1 : 0,
+          installation.scopeKind === 'user' ? installation.scopeId : null,
+          JSON.stringify(
+            revision.assets.filter((asset) => component.assetPaths.includes(asset.path))
+          )
         ]
       });
     }

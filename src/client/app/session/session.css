@@ -210,11 +210,14 @@
   display: flex;
   position: relative;
 }
-.sess-conversation {
-  /* ConversationRoot's shared transcript/composer axis, measured in the conversation pane. */
-  container-type: inline-size;
+.sess-conversation,
+.workspace-home-content[data-session-home] {
+  /* Measure the transcript and composer against the same conversation pane. */
   --keeco-conversation-width: clamp(680px, 64cqw, 920px);
   --sess-column: calc(var(--keeco-conversation-width) + 2 * var(--keeco-conversation-gutter, 24px));
+}
+.sess-conversation {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   flex: 1;

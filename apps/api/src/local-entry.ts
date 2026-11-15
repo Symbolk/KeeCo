@@ -5066,9 +5066,9 @@ export async function startPersonalLocal(
             (scope.scopeKind === 'workspace' && scope.scopeId === config.runtime.workspaceId);
           if (!permitted(target)) return false;
           if (!target.installationId) return true;
-          const installation = await pluginPlatform!.store.transactStandard(
+          const installation = await pluginPlatform!.store.installationScope(
             actor.tenantId,
-            (state) => state.installations.find((row) => row.id === target.installationId)
+            target.installationId
           );
           return !!installation && permitted(installation);
         }

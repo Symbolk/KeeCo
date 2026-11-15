@@ -22,6 +22,12 @@ import { ManagementCredentialBoundary } from '@keeco/components/advanced/auth/Ma
 import { ManagementSurfaceBoundary } from '@keeco/components/advanced/auth/ManagementSurfaceBoundary';
 import { useManagementSurface } from '@keeco/shared/auth/managementSurface';
 import App from './App';
+import {
+  appLayoutRoute,
+  sessionLayoutRoute,
+  sessionPageRoute,
+  preloadSessionRoute
+} from './session/preloadSessionRoute';
 import { legacyManagementSurfaceHref } from './adminConsoleRedirect';
 import { agentMentionNavigationState } from './agentLaunchNavigation';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
@@ -47,9 +53,9 @@ import { ResourcesCenter } from './workspace/ResourcesCenter';
 import { profileRoutes } from './settings/profileRoutes';
 
 const CompanionWidget = lazy(() => import('./companion/CompanionWidget'));
-const AppLayout = lazy(() => import('./shells/AppLayout'));
-const SessionLayout = lazy(() => import('./session/SessionLayout'));
-const SessionPage = lazy(() => import('./session/SessionPage'));
+const AppLayout = appLayoutRoute.Component;
+const SessionLayout = sessionLayoutRoute.Component;
+const SessionPage = sessionPageRoute.Component;
 const MeetingAgendaPage = lazy(() =>
   import('@keeco/plugins/builtin/meeting-agenda/client').then((module) => ({
     default: module.MeetingAgendaSurface
@@ -112,7 +118,7 @@ const applicationPageRoutes: RouteObject[] = [
       { index: true, element: <SessionPage /> },
       { path: 'agenda', element: <MeetingAgendaPage /> },
       { path: 'companion', element: <PersonalCompanionEntry /> },
-      { path: ':sessionId', element: <SessionPage /> }
+      { path: ':sessionId', loader: preloadSessionRoute, element: <SessionPage /> }
     ]
   },
   { path: '/matters', element: <MattersPage /> },

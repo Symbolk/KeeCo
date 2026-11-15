@@ -70,6 +70,31 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
     const binding = await service.componentBinding(actor, installation.id, 'host');
     expect(owner.ready(installation.id, binding.resourceId)).toBe(true);
     expect(binding.packageKey).toBe('@keeco/bundle-data');
+    const readBinding = (from: SqliteStandardPluginStore, userId = actor.subjectId) =>
+      from.resolveUserComponent(
+        actor.tenantId,
+        userId,
+        binding.packageKey,
+        'host',
+        installation.id
+      );
+    const admitted = await readBinding(store);
+    expect(admitted?.binding).toEqual(binding);
+    expect(admitted?.assets.length).toBeGreaterThan(0);
+    // Reopen a populated v1 database with its original projection.
+    await db.query('ALTER TABLE plugin_component_admissions DROP COLUMN assets');
+    await db.query('ALTER TABLE plugin_component_admissions DROP COLUMN user_scope_id');
+    await db.query(
+      "DELETE FROM keeco_domain_migrations WHERE domain='standard-plugins' AND version=2"
+    );
+    await db.query("UPDATE keeco_schema_versions SET version=1 WHERE domain='standard-plugins'");
+    const migrated = await SqliteStandardPluginStore.open(db, async () => identity);
+    expect(await readBinding(migrated)).toEqual(admitted);
+    expect(await readBinding(migrated, newEntityId())).toBeNull();
+    expect(await migrated.installationScope(actor.tenantId, installation.id)).toEqual({
+      scopeKind: 'user',
+      scopeId: actor.subjectId
+    });
     await db.query('CREATE TABLE example (value TEXT NOT NULL)');
     const guard = await store.componentUseGuard(actor.tenantId, binding);
     await db.withCommitGuard([guard], () =>
@@ -102,6 +127,7 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
     const stopped = await stopping;
     expect(stopped.observedState).toBe('installed_disabled');
     expect(stops).toBe(1);
+    expect(await readBinding(migrated)).toBeNull();
     expect((await db.query('SELECT value FROM example')).rows).toEqual([{ value: 'before' }]);
     expect((await initializeHostBundle(service, actor, bundle)).desiredState).toBe('disabled');
     expect(starts).toBe(1);

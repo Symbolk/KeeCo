@@ -903,15 +903,18 @@ export function useSessionView(
           );
           query.delete('project');
           const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
-          navigate(`/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`, {
-            replace: true,
-            state: {
-              workspaceContinuation,
-              ...(returnTo && location.state?.purpose === 'automation'
-                ? { sessionReturnTo: returnTo, purpose: 'automation' }
-                : {})
+          await navigate(
+            `/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`,
+            {
+              replace: true,
+              state: {
+                workspaceContinuation,
+                ...(returnTo && location.state?.purpose === 'automation'
+                  ? { sessionReturnTo: returnTo, purpose: 'automation' }
+                  : {})
+              }
             }
-          });
+          );
           return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
         }
         // Same session: the tail delivers the facts; refresh the page so

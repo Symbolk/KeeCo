@@ -450,7 +450,7 @@ function DesktopHomeShell({
           <HomeOverview composer={sessionComposeCard} />
         ) : (
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
-            <div className="workspace-home-content">
+            <div className="workspace-home-content" data-session-home={!todoPage || undefined}>
               {todoPage ? <TodoHomeSection active={!background} /> : welcome}
               <div className="workspace-home-composer" hidden={todoPage}>
                 {sessionComposeCard}

@@ -59,7 +59,10 @@ export interface DispatchModelClientDeps {
   readonly nativeCall?: (
     request: ModelGenerateRequest,
     principal: ModelPrincipal,
-    facade: Pick<NativeModelCallDeps, 'deferSuccess' | 'acceptsRoute' | 'wireOptions' | 'onAttempt'>
+    facade: Pick<
+      NativeModelCallDeps,
+      'deferSuccess' | 'acceptsRoute' | 'wireOptions' | 'onAttempt' | 'reuseOutputLimits'
+    >
   ) => NativeModelCall;
   /** Records an admission refusal only when no inference lifecycle was started. */
   readonly onRefused?: (
@@ -164,7 +167,10 @@ function facadeOptions(
   settlement: ReturnType<typeof structuredSettlement>,
   wire: NonNullable<NativeModelCallDeps['wireOptions']>,
   counting: boolean
-): Pick<NativeModelCallDeps, 'deferSuccess' | 'acceptsRoute' | 'wireOptions' | 'onAttempt'> {
+): Pick<
+  NativeModelCallDeps,
+  'deferSuccess' | 'acceptsRoute' | 'wireOptions' | 'onAttempt' | 'reuseOutputLimits'
+> {
   const scopedMedia = request.transcript.some((entry) =>
     entry.contentParts?.some(
       (part) =>
@@ -177,6 +183,7 @@ function facadeOptions(
     onAttempt: () => {
       if (!counting) settlement.markAttempt();
     },
+    reuseOutputLimits: !counting,
     wireOptions: wire,
     deferSuccess: settlement.deferSuccess,
     acceptsRoute: (candidate) =>

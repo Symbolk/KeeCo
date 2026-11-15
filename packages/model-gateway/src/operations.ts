@@ -37,6 +37,7 @@ import {
   type NativeAttemptContext,
   type ProtocolRouteGraphReader
 } from './protocol-routing.js';
+import { observedOutputLimit } from './output-limits.js';
 import { readEmbeddingMedia } from './media-read.js';
 
 export interface NativeModelCallDeps {
@@ -45,6 +46,8 @@ export interface NativeModelCallDeps {
   /** Trusted logical identity from a durable execution attempt, never a provider request field. */
   logicalRequestId?: string;
   scheduler?: NativeRouteScheduler;
+  /** Structured generation can reuse a ceiling explicitly reported by this upstream. */
+  reuseOutputLimits?: boolean;
   store: ModelCatalogStore;
   policy: ModelAccessPolicy;
   credentials: ProviderCredentialResolver;
@@ -164,9 +167,15 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         ingressProtocol: input.request.protocol,
         routingStrategy: graph?.routing?.strategy ?? 'priority'
       });
+    const originalRequest = input.request;
     for (let attempt = 0; attempt < limit; attempt++) {
       const binding = candidates[attempt]!;
-      input.request.signal?.throwIfAborted();
+      originalRequest.signal?.throwIfAborted();
+      const ceiling =
+        deps.reuseOutputLimits && binding.route.protocol === originalRequest.protocol
+          ? observedOutputLimit(deps.store, binding, principal)
+          : undefined;
+      input = { ...input, request: ceiling?.apply(originalRequest) ?? originalRequest };
       try {
         try {
           return await send(binding);
@@ -187,6 +196,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           )
             throw error;
           correctedOutputLimit = true;
+          ceiling?.remember(error.maximum);
           input = {
             ...input,
             request: { ...input.request, body: { ...body, max_tokens: error.maximum } }

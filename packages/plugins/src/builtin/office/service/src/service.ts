@@ -550,6 +550,7 @@ export interface OfficeServiceOptions {
       format: string;
       metadata: unknown;
       templateFields?: { blockId: string; labels: string[] }[];
+      resumeReview?: boolean;
     },
     signal: AbortSignal
   ): Promise<void | { reviewId: string; sourceDigest: string; documentDigest: string }>;
@@ -1950,6 +1951,7 @@ export class OfficeService {
               digest: candidate.digest,
               format: candidate.format,
               metadata: inspected.metadata,
+              ...(invocation.args.resumeReview ? { resumeReview: true } : {}),
               ...(templateFields ? { templateFields } : {})
             },
             signal

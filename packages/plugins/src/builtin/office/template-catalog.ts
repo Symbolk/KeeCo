@@ -415,15 +415,17 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
 
   async list(
     actor: DocumentActor,
-    filter: { format?: string; kind?: string; tag?: string; source?: string }
+    filter: { format?: string; kind?: string; tag?: string; source?: string },
+    revisions?: ReadonlyMap<string, string>
   ): Promise<OfficeTemplateSummary[]> {
-    if (!this.projectId) await this.materializeBuiltins(actor.tenantId);
+    if (!this.projectId && !revisions) await this.materializeBuiltins(actor.tenantId);
     const tenants = this.projectId ? [actor.tenantId] : await this.visibleTenants(actor);
     const rows = await this.repo.templates(tenants);
     const summaries: OfficeTemplateSummary[] = [];
     for (const row of rows) {
       if (row.status !== 'active' || !this.visibleInLibrary(actor, row)) continue;
-      const revision = await this.liveRevision(row, undefined);
+      if (revisions && !revisions.has(row.id)) continue;
+      const revision = await this.liveRevision(row, revisions?.get(row.id));
       if (!revision) continue;
       if (row.tenantId !== actor.tenantId && revision.manifestStatus !== 'confirmed') continue;
       const summary = this.summary(actor, row, revision);
@@ -820,11 +822,14 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     row: TemplateRow,
     revisionId: string | undefined
   ): Promise<RevisionRow | null> {
+    if (revisionId) {
+      const revision = await this.repo.revisionById(row.tenantId, revisionId);
+      return revision?.templateId === row.id && !revision.revoked ? revision : null;
+    }
     const revisions = await this.repo.revisions(row.id);
-    const chosen = revisionId
-      ? revisions.find((item) => item.id === revisionId)
-      : (revisions.find((item) => item.id === row.latestRevisionId) ??
-        [...revisions].reverse().find((item) => !item.revoked));
+    const chosen =
+      revisions.find((item) => item.id === row.latestRevisionId) ??
+      [...revisions].reverse().find((item) => !item.revoked);
     if (!chosen || chosen.revoked) return null;
     return chosen;
   }

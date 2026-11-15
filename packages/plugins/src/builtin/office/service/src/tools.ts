@@ -70,7 +70,8 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
     PPTX_STORY_GUIDANCE +
     ' ' +
     PPTX_PROGRESS_GUIDANCE,
-  export: 'Publish the exact current document as a downloadable platform attachment.',
+  export:
+    'Publish the exact current document as a downloadable platform attachment. When continuing an interrupted export in a later turn, set resumeReview:true to finish the saved review against its original materials. Omit it for a fresh review against updated materials.',
   generatepage:
     'Generate EXACTLY ONE PPTX slide using the saved outline. Pass a single slide object directly as plan, or put that same object inside plan.slides[0]. Put headline, drawing and chart on that slide. On canvas position local callouts as drawing text. Optional bullets occupy the lower caption area (y=68 to 96); keep the illustration above that area when using it. For quote or figure the outline title is already the main exhibit; put only its source or meaning and status in bullets. Leave out a repetition of the displayed number, quote or measurement status. Always pass generationId from startgeneration/inspect and an explicit one-based pageIndex. Wait for each page to succeed before requesting the next page; do not batch several dependent pages in one model response. Retrying the same page content preserves the saved result; changed content explicitly replaces that page. Theme and designMode belong to the outline, never to an individual slide. Text layouts use available geometry, not a fixed bullet count; agenda supports a two-column directory. There is no automatic pagination in this operation. If content cannot fit, the error identifies the layout or text box. Adjust the pending outline/layout or content grouping, preserving all requested information, and retry the same pageIndex. Inspect existing progress after an interruption; do not recreate completed pages. ' +
     PPTX_PROGRESS_GUIDANCE,

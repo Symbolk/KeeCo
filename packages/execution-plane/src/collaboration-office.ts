@@ -351,6 +351,7 @@ const SAFE_GATE_ERRORS = new Set([
 ]);
 
 function safeFailureCode(cause: unknown): string {
+  if (cause instanceof OfficeArgumentError && cause.reason) return 'office.' + cause.reason;
   if (cause instanceof OfficeServiceError) return cause.code;
   if (cause instanceof Error && SAFE_GATE_ERRORS.has(cause.message)) return cause.message;
   return 'office_unavailable';
@@ -358,7 +359,11 @@ function safeFailureCode(cause: unknown): string {
 
 /** Argument guidance is returned to the model. Other failures stay on their code. */
 function failureMessage(cause: unknown, code: string): string {
-  if (cause instanceof OfficeResourceError) return cause.message;
+  if (
+    cause instanceof OfficeResourceError ||
+    (cause instanceof OfficeArgumentError && cause.reason)
+  )
+    return cause.message;
   if (cause instanceof OfficeServiceError && code === 'review_scope_denied') {
     if (
       cause.message === 'selected revision is stale' ||
@@ -574,6 +579,11 @@ const capability: ToolCapability = {
           sourceSearch: { type: 'string' },
           textSearch: { type: 'string' },
           baseVersion: { type: 'integer' },
+          resumeReview: {
+            type: 'boolean',
+            description:
+              'For export only. Set true to resume an interrupted review of the same saved draft against its original sources when the user asks to continue. Omit when reviewing new materials.'
+          },
           targetVersion: {
             type: 'integer',
             minimum: 1,

@@ -73,7 +73,7 @@ async function world(text = '完成12篇') {
   };
   const invoke = (callback = review) =>
     callback(context as never, document as never, new AbortController().signal);
-  return { db, run, options, document, open, invoke };
+  return { db, run, options, context, document, open, invoke };
 }
 
 it('persists a verdict for the exact bytes and revalidates the run before cache reuse', async () => {
@@ -286,8 +286,11 @@ it.each(['truncated', 'schema'])(
       return response(related(ids));
     });
     await expect(w.invoke()).resolves.toMatchObject({ documentDigest: w.document.digest });
-    const expected = [['t1/r0c0/0', 't1/r1c0/0'], ['t1/r0c0/0'], ['t1/r1c0/0']];
-    expect(requests).toEqual({ facts: expected, relations: expected });
+    const singles = [['t1/r0c0/0'], ['t1/r1c0/0']];
+    expect(requests).toEqual({
+      facts: [['t1/r0c0/0', 't1/r1c0/0'], ...singles],
+      relations: singles
+    });
   }
 );
 
@@ -310,4 +313,140 @@ it('resumes the remaining relationship checks and retains an earlier rejection',
   expect(dispatch).toHaveBeenCalledTimes(1);
   const payload = JSON.parse(dispatch.mock.calls[0]![0].request.body.messages[1].content);
   expect(payload.claims.map((c: { claimId: string }) => c.claimId)).toEqual(['p1/20']);
+});
+
+it('resumes an interrupted legacy checkpoint across turns of the same session with its original inputs', async () => {
+  const w = await world();
+  const origin = structuredClone(w.run);
+  Object.assign(origin.input, { sessionContext: { sessionId: 'same-session' } });
+  Object.assign(w.run.input, { sessionContext: { sessionId: 'same-session' } });
+  Object.assign(w.options.runs, {
+    getRun: async (id: string) => (id === origin.id ? origin : w.run),
+    revalidateSessionRun: async () => ({ ok: true })
+  });
+  dispatch
+    .mockResolvedValueOnce(response(supported()))
+    .mockRejectedValueOnce(new Error('deadline'));
+  await expect(w.invoke()).rejects.toThrow('草稿已保存');
+  // Previous releases only counted attempts and stopped even after saving valid checks.
+  await w.db.query(
+    "UPDATE office_publication_reviews SET attempts=3,result=json_remove(result,'$.stalledAttempts')"
+  );
+  const gateway = w.options.gateway;
+  w.options.gateway = async () => {
+    throw new Error('temporarily offline');
+  };
+  await expect(w.invoke(await w.open())).rejects.toThrow('草稿已保存');
+  const checkpoint = (await w.db.query('SELECT result FROM office_publication_reviews')).rows[0]!;
+  expect(JSON.parse(String(checkpoint.result)).checks).toHaveLength(1);
+  w.options.gateway = gateway;
+  origin.status = 'failed';
+  w.run.id = newEntityId();
+  w.context.application.principal.runId = w.run.id;
+  Object.assign(w.document, { resumeReview: true });
+  Object.assign(w.options, {
+    sources: async (active: typeof w.run, original = active) => {
+      expect(active.id).toBe(w.run.id);
+      return original.id === origin.id ? ['原始材料：完成12篇'] : ['继续核验'];
+    }
+  });
+  dispatch.mockReset().mockResolvedValueOnce(response(related()));
+  await expect(w.invoke(await w.open())).resolves.toMatchObject({
+    documentDigest: w.document.digest
+  });
+  await expect(w.invoke(await w.open())).resolves.toMatchObject({
+    documentDigest: w.document.digest
+  });
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  const payload = JSON.parse(dispatch.mock.calls[0]![0].request.body.messages[1].content);
+  expect(payload.candidateEvidence).toHaveLength(1);
+  expect(payload.sources).toEqual(['原始材料：完成12篇']);
+  expect(
+    (await w.db.query('SELECT run_id,state,attempts FROM office_publication_reviews')).rows
+  ).toEqual([{ run_id: origin.id, state: 'complete', attempts: 5 }]);
+});
+
+it.each(['other session', 'changed sources'])(
+  'starts a fresh review after %s',
+  async (difference) => {
+    const w = await world();
+    const origin = structuredClone(w.run);
+    Object.assign(origin.input, { sessionContext: { sessionId: 'original-session' } });
+    Object.assign(w.run.input, { sessionContext: { sessionId: 'original-session' } });
+    Object.assign(w.options.runs, {
+      getRun: async (id: string) => (id === origin.id ? origin : w.run),
+      revalidateSessionRun: async () => ({ ok: true })
+    });
+    dispatch
+      .mockResolvedValueOnce(response(supported()))
+      .mockRejectedValueOnce(new Error('deadline'));
+    await expect(w.invoke()).rejects.toThrow('草稿已保存');
+    w.run.id = newEntityId();
+    w.context.application.principal.runId = w.run.id;
+    Object.assign(w.document, { resumeReview: true });
+    if (difference === 'other session')
+      Object.assign(w.run.input, { sessionContext: { sessionId: 'other-session' } });
+    else w.options.sources = async () => ['更新后的原始材料：完成12篇'];
+    dispatch
+      .mockReset()
+      .mockResolvedValueOnce(response(supported()))
+      .mockResolvedValueOnce(response(related()));
+    await expect(w.invoke(await w.open())).resolves.toMatchObject({
+      documentDigest: w.document.digest
+    });
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(
+      (
+        await w.db.query('SELECT run_id,state FROM office_publication_reviews WHERE run_id=?', [
+          origin.id
+        ])
+      ).rows
+    ).toEqual([{ run_id: origin.id, state: 'interrupted' }]);
+  }
+);
+
+it('remembers a truncated batch split even when the next request times out before any verdict', async () => {
+  const w = await world('完成12篇，完成12篇');
+  dispatch
+    .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ finish_reason: 'length' }] })))
+    .mockRejectedValue(new Error('timeout'));
+  await expect(w.invoke()).rejects.toThrow('草稿已保存');
+  dispatch.mockReset().mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    expect(payload.claims).toHaveLength(1);
+    return response(related([payload.claims[0].claimId]));
+  });
+  await expect(w.invoke(await w.open())).resolves.toMatchObject({
+    documentDigest: w.document.digest
+  });
+  expect(dispatch).toHaveBeenCalledTimes(4);
+});
+
+it('reports checked progress and the first confirmed correction on a timed-out publication', async () => {
+  const w = await world(Array.from({ length: 21 }, () => '完成12篇').join('，'));
+  const signal = new AbortController();
+  let expireWindow = false;
+  dispatch.mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    const ids = payload.claims.map((claim: { claimId: string }) => claim.claimId);
+    if (payload.candidateEvidence && ids.includes('p1/20')) {
+      if (!expireWindow) throw new Error('provider disconnected');
+      signal.abort(new Error('office: service window exceeded'));
+      throw signal.signal.reason;
+    }
+    const verdicts = related(ids);
+    if (payload.candidateEvidence) {
+      verdicts.checks[0]!.verdict = 'unsupported';
+      verdicts.checks[0]!.reason = '原材料没有建立负责人关系，请补充责任分工表。';
+    }
+    return response(verdicts);
+  });
+  await expect(w.invoke()).rejects.toThrow('草稿已保存');
+  expireWindow = true;
+  await expect(
+    (await w.open())(w.context as never, w.document as never, signal.signal)
+  ).rejects.toMatchObject({
+    reason: 'publication_review_timeout',
+    message: expect.stringMatching(/21 条初核、20 条复核[\s\S]*请补充责任分工表/)
+  });
 });

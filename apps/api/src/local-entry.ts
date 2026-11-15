@@ -5981,16 +5981,22 @@ export async function startPersonalLocal(
               }
             : null;
         },
-        sources: async (run) => {
-          const current = run.input.sessionContext;
-          if (!current) return [run.input.prompt];
+        sources: async (run, sourceRun = run) => {
+          const current = sourceRun.input.sessionContext;
+          if (!current) return [sourceRun.input.prompt];
           const scope = { tenantId: run.tenantId };
           const session = await sessions.store.getSession(scope, current.sessionId);
           const members = await sessions.store.listMemberships(scope, current.sessionId);
           const position =
             session &&
             readingPositionOf(session, members, 'human', run.input.principal!.subject.id);
-          if (!position) throw new Error('office_review_history_unavailable');
+          if (
+            !position ||
+            (sourceRun.id !== run.id &&
+              (current.answeringInputSeq === undefined ||
+                current.answeringInputSeq < position.historyFromInputSeq))
+          )
+            throw new Error('office_review_history_unavailable');
           const snapshot = await sessionContext.buildSnapshot(scope, current.sessionId, {
             position,
             ...(current.answeringInputSeq !== undefined
@@ -6001,7 +6007,7 @@ export async function startPersonalLocal(
             ...snapshot.sections
               .filter((section) => section.role === 'input')
               .map((section) => section.text),
-            run.input.prompt
+            sourceRun.input.prompt
           ];
           const attachmentIds = new Set(
             snapshot.sections
@@ -6020,7 +6026,7 @@ export async function startPersonalLocal(
               const claim = input.claim as { adoptedByRun?: string } | null;
               if (
                 input.kind === 'steer' &&
-                claim?.adoptedByRun === run.id &&
+                claim?.adoptedByRun === sourceRun.id &&
                 ['applied', 'processed'].includes(input.status) &&
                 input.inputSeq >= position.historyFromInputSeq
               ) {
@@ -7903,7 +7909,7 @@ export async function startPersonalLocal(
       historyContext: nativeSessionHistoryContext(
         runs.store,
         runtime.agentContext,
-        10_000,
+        config.runtime.context.contributorTimeoutMs,
         undefined,
         secrets && config.runtime.context.strategy === 'auto'
           ? createLocalRunCompaction({

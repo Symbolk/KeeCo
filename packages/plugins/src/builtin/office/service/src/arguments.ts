@@ -78,7 +78,7 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   transact: 'documentId baseVersion baseDigest commands',
   propose: 'documentId baseVersion baseDigest commands',
   compose: 'documentId baseVersion baseDigest plan',
-  export: 'documentId baseVersion baseDigest targetVersion',
+  export: 'documentId baseVersion baseDigest targetVersion resumeReview',
   undo: 'documentId baseVersion baseDigest targetVersion',
   startgeneration: 'documentId outline',
   generatepage: 'documentId generationId pageIndex plan',
@@ -109,6 +109,11 @@ export function officeOperationArgumentSchema(
   const fields = ALLOWED_FIELDS[operation].split(' ').filter(Boolean);
   const nonempty = { type: 'string', minLength: 1 };
   const properties: Record<string, unknown> = {
+    resumeReview: {
+      type: 'boolean',
+      description:
+        'Continue an interrupted export of the same saved draft using its original sources. Omit when the user supplies revised material.'
+    },
     attachmentId: nonempty,
     theme: {
       type: 'string',
@@ -355,6 +360,7 @@ export interface OfficeArguments {
   generationId?: string;
   pageIndex?: number;
   targetVersion?: number;
+  resumeReview?: boolean;
   documentId?: string;
   attachmentId?: string;
   format?: string;
@@ -490,6 +496,7 @@ export function parseInvocation(
     'generationId',
     'pageIndex',
     'targetVersion',
+    'resumeReview',
     'documentId',
     'attachmentId',
     'format',
@@ -544,6 +551,8 @@ export function parseInvocation(
     throw new OfficeArgumentError(
       'create.theme must be a short theme id: briefing, launch, defense, civic, studio or plain. A catalog key is not a theme id; use template: {templateId} for catalog entries.'
     );
+  if (args.resumeReview !== undefined && typeof args.resumeReview !== 'boolean')
+    throw invalidRequest();
   if ((args.baseVersion ?? 0) < 0) throw invalidRequest();
   if (
     args.template !== undefined &&

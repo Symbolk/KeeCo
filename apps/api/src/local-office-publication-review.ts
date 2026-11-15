@@ -91,7 +91,7 @@ export async function createLocalOfficePublicationReview(options: {
     catalog: ModelCatalogStore;
     credentials: ProviderCredentialResolver;
   } | null>;
-  sources(run: RunRecord): Promise<readonly string[]>;
+  sources(run: RunRecord, sourceRun?: RunRecord): Promise<readonly string[]>;
   guard<T>(run: RunRecord, action: () => Promise<T>): Promise<T>;
 }): Promise<NonNullable<OfficeServiceOptions['reviewPublication']>> {
   await options.db.migrate('office-publication-review', 1, [
@@ -131,7 +131,43 @@ export async function createLocalOfficePublicationReview(options: {
     if (!run.binding!.model) return;
     const sealedModel = sha256Hex(JSON.stringify(run.binding!.model));
     return options.guard(run, async () => {
-      const sources = await options.sources(run);
+      const keyFor = (sources: readonly string[]) =>
+        sha256Hex(
+          JSON.stringify({
+            version: REVIEW_VERSION,
+            digest: document.digest,
+            sources,
+            templateFields: document.templateFields,
+            model: run.binding!.model
+          })
+        );
+      let sourceRun = run;
+      let sources = await options.sources(run);
+      if (document.resumeReview && run.input.sessionContext) {
+        // Resolve the original inputs through the active reader. An old run never grants access.
+        const previous = await options.db.query(
+          `SELECT run_id,review_key FROM office_publication_reviews
+           WHERE tenant_id=? AND user_id=? AND document_id=? AND state IN ('interrupted','pending','complete')
+           ORDER BY updated_at DESC`,
+          [run.tenantId, context.actor.userId, document.id]
+        );
+        for (const row of previous.rows) {
+          const origin = await options.runs.getRun(String(row.run_id));
+          if (
+            !origin ||
+            origin.tenantId !== run.tenantId ||
+            origin.workspaceId !== run.workspaceId ||
+            origin.input.sessionContext?.sessionId !== run.input.sessionContext.sessionId ||
+            origin.input.principal?.subject.id !== context.actor.userId
+          )
+            continue;
+          const original = origin.id === run.id ? sources : await options.sources(run, origin);
+          if (keyFor(original) !== row.review_key) continue;
+          sourceRun = origin;
+          sources = original;
+          break;
+        }
+      }
       if (!sources.some((s) => s.trim()))
         throw new OfficeArgumentError('缺少可核对的原始材料；草稿已保留，请先提供材料。');
       const metadata =
@@ -208,28 +244,98 @@ export async function createLocalOfficePublicationReview(options: {
           ...(block.table ? { table: block.table, row: block.row, column: block.column } : {})
         }));
       if (!blocks.length) throw new OfficeArgumentError('文档没有可核验的正文；请先完成写作。');
-      const reviewKey = sha256Hex(
-        JSON.stringify({
-          version: REVIEW_VERSION,
-          digest: document.digest,
-          sources,
-          templateFields: document.templateFields,
-          model: run.binding!.model
-        })
+      // The host assigns exhaustive clause identities. The reviewer cannot
+      // claim coverage by citing only one number in a longer paragraph.
+      const claims = blocks.flatMap((block) =>
+        block.text
+          .split(/(?<=[。！？；，;!?\n])/u)
+          .map((text, index) => ({
+            claimId: `${block.blockId}/${index}`,
+            blockId: block.blockId,
+            text
+          }))
+          .filter((claim) => /[\p{L}\p{N}]/u.test(claim.text))
       );
-      const params = [context.actor.tenantId, context.actor.userId, runId, document.id, reviewKey];
+      const reviewKey = keyFor(sources);
+      const params = [
+        context.actor.tenantId,
+        context.actor.userId,
+        sourceRun.id,
+        document.id,
+        reviewKey
+      ];
       const fail = (issues: z.infer<typeof resultSchema>['issues']): never => {
         throw new OfficeArgumentError(
           '内容核验未通过，草稿已保存但尚未发布。请按 blockId 修正后重新导出：\n' +
-            issues.map((issue) => `${issue.blockId}「${issue.quote}」：${issue.reason}`).join('\n')
+            issues.map((issue) => `${issue.blockId}「${issue.quote}」：${issue.reason}`).join('\n'),
+          'publication_review_rejected'
         );
       };
-      const cached = (
-        await options.db.query(
-          'SELECT id,state,result FROM office_publication_reviews WHERE tenant_id=? AND user_id=? AND run_id=? AND document_id=? AND review_key=?',
-          params
-        )
-      ).rows[0];
+      const lease = await options.db.coordinate(
+        `office-review:${sourceRun.id}:${document.id}`,
+        async () => {
+          const records = (
+            await options.db.query(
+              'SELECT id,review_key,state,result,attempts,updated_at FROM office_publication_reviews WHERE tenant_id=? AND user_id=? AND run_id=? AND document_id=?',
+              params.slice(0, 4)
+            )
+          ).rows;
+          const cached = records.find((row) => row.review_key === reviewKey);
+          const prior = cached?.result ? JSON.parse(String(cached.result)) : {};
+          const previousFacts = checksSchema.safeParse({ checks: prior.checks });
+          const previousRelations = relationsSchema.safeParse({ checks: prior.relations });
+          const facts = previousFacts.success ? previousFacts.data.checks : [];
+          const relations = previousRelations.success ? previousRelations.data.checks : [];
+          const attempt = Number(cached?.attempts ?? 0) + 1;
+          const maximum = document.format === 'pptx' ? 8 : 20;
+          const batchSize =
+            Number.isSafeInteger(prior.batchSize) && prior.batchSize >= 1
+              ? Math.min(prior.batchSize, maximum)
+              : prior.failure === 'office_review_canceled' && document.format === 'pptx'
+                ? Math.ceil(maximum / 2)
+                : maximum;
+          // Legacy rows only counted calls. A nonempty legacy checkpoint earns a continuation.
+          const stalled = Number(
+            prior.activeRunId && prior.activeRunId !== runId
+              ? 0
+              : (prior.stalledAttempts ?? (facts.length || relations.length ? 0 : attempt - 1))
+          );
+          if (cached?.state !== 'complete') {
+            if (stalled >= 3)
+              throw new OfficeArgumentError(
+                '同一草稿的内容核验已连续三次未取得进展，本次任务不再自动重试。草稿与核验进度已保留。',
+                'publication_review_stalled'
+              );
+            if (
+              (!cached && records.reduce((sum, row) => sum + Number(row.attempts), 0) >= 10) ||
+              (cached?.state === 'pending' &&
+                Number(cached.updated_at) + OFFICE_PUBLICATION_WINDOW_MS + 20_000 > Date.now())
+            )
+              throw new OfficeArgumentError(
+                '内容核验正在进行或已达到本次修订上限；草稿与核验进度已保留。'
+              );
+            await options.db.query(
+              'INSERT INTO office_publication_reviews VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(tenant_id,user_id,run_id,document_id,review_key) DO UPDATE SET state=excluded.state,result=excluded.result,attempts=excluded.attempts,updated_at=excluded.updated_at',
+              [
+                newEntityId(),
+                ...params,
+                'pending',
+                JSON.stringify({
+                  checks: facts,
+                  relations,
+                  batchSize,
+                  activeRunId: runId,
+                  stalledAttempts: stalled + 1
+                }),
+                attempt,
+                Date.now()
+              ]
+            );
+          }
+          return { cached, facts, relations, attempt, stalled, batchSize };
+        }
+      );
+      const { cached } = lease;
       if (cached?.state === 'complete') {
         const result = resultSchema.parse(JSON.parse(String(cached.result)));
         await validate(sealedModel);
@@ -240,49 +346,33 @@ export async function createLocalOfficePublicationReview(options: {
           documentDigest: document.digest
         };
       }
-      // Transport failures remain retryable on the same saved document, but
-      // every attempt consumes the durable bound; restart cannot reset it.
-      await options.db.coordinate(`office-review:${runId}:${document.id}`, async () => {
-        const records = (
-          await options.db.query(
-            'SELECT review_key,state,attempts,updated_at FROM office_publication_reviews WHERE tenant_id=? AND user_id=? AND run_id=? AND document_id=?',
-            params.slice(0, 4)
-          )
-        ).rows;
-        const pending = records.find((row) => row.review_key === reviewKey);
-        if (pending?.state === 'interrupted' && Number(pending.attempts) >= 3)
-          throw new OfficeArgumentError(
-            '同一草稿的内容核验已连续中断三次，本次任务不再自动重试。草稿与已有授权已保留；请报告核验中断，恢复服务后从原任务继续，不要重建文档。'
-          );
-        if (
-          records.reduce((sum, row) => sum + Number(row.attempts), 0) >= 10 ||
-          (pending?.state === 'pending' && Number(pending.updated_at) + 320_000 > Date.now())
-        )
-          throw new OfficeArgumentError(
-            '内容核验暂未完成或已达到本次修订上限；草稿已保留，请检查核验问题后继续。'
-          );
-        await options.db.query(
-          'INSERT INTO office_publication_reviews VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(tenant_id,user_id,run_id,document_id,review_key) DO UPDATE SET state=excluded.state,attempts=office_publication_reviews.attempts+1,updated_at=excluded.updated_at',
-          [newEntityId(), ...params, 'pending', null, 1, Date.now()]
-        );
+      let reviewChecks = lease.facts;
+      const relationChecks = new Map(lease.relations.map((check) => [check.claimId, check]));
+      let batchSize = lease.batchSize;
+      const progress = () => ({
+        batchSize,
+        activeRunId: runId,
+        checks: reviewChecks,
+        relations: [...relationChecks.values()],
+        stalledAttempts:
+          batchSize < lease.batchSize ||
+          reviewChecks.length + relationChecks.size > lease.facts.length + lease.relations.length
+            ? 0
+            : lease.stalled + 1
       });
-      let reviewChecks: z.infer<typeof checksSchema>['checks'] = [];
-      const relationChecks = new Map<string, z.infer<typeof relationsSchema>['checks'][number]>();
       const checkpoint = () =>
-        options.db.coordinate(`office-review-progress:${runId}:${document.id}`, () =>
-          options.db.query(
-            'UPDATE office_publication_reviews SET result=? WHERE tenant_id=? AND user_id=? AND run_id=? AND document_id=? AND review_key=? AND state=?',
+        options.db.coordinate(`office-review-progress:${sourceRun.id}:${document.id}`, async () => {
+          const write = await options.db.query(
+            "UPDATE office_publication_reviews SET result=?,updated_at=? WHERE tenant_id=? AND user_id=? AND run_id=? AND document_id=? AND review_key=? AND state='pending' AND attempts=?",
             [
-              JSON.stringify({
-                phase: 'checking',
-                checks: reviewChecks,
-                relations: [...relationChecks.values()]
-              }),
+              JSON.stringify({ phase: 'checking', ...progress() }),
+              Date.now(),
               ...params,
-              'pending'
+              lease.attempt
             ]
-          )
-        );
+          );
+          if (!write.changes) throw new Error('office_review_attempt_superseded');
+        });
       try {
         const deps = await options.gateway();
         if (!deps) throw new Error('office_review_gateway_unavailable');
@@ -327,7 +417,7 @@ export async function createLocalOfficePublicationReview(options: {
               validateInput: async () => {
                 await validate(sealedModel);
                 if (
-                  sha256Hex(JSON.stringify(await options.sources(run))) !==
+                  sha256Hex(JSON.stringify(await options.sources(run, sourceRun))) !==
                   sha256Hex(JSON.stringify(sources))
                 )
                   throw new Error('office_review_sources_changed');
@@ -382,21 +472,8 @@ export async function createLocalOfficePublicationReview(options: {
               .replace(/\s*```$/, '')
           );
         };
-        // The host assigns exhaustive clause identities. The reviewer cannot
-        // claim coverage by citing only one number in a longer paragraph.
-        const claims = blocks.flatMap((block) =>
-          block.text
-            .split(/(?<=[。！？；，;!?\n])/u)
-            .map((text, index) => ({
-              claimId: `${block.blockId}/${index}`,
-              blockId: block.blockId,
-              text
-            }))
-            .filter((claim) => /[\p{L}\p{N}]/u.test(claim.text))
-        );
         // Slide text is often split into many short clauses. Keep individual review
         // responses within the provider window, while still checking every clause.
-        const batchSize = document.format === 'pptx' ? 8 : 20;
         // Retry only the truncated subset. The same saved bytes and sources still
         // go through both checks, including row context for presentation tables.
         const reviewBatches = async (
@@ -410,6 +487,7 @@ export async function createLocalOfficePublicationReview(options: {
             while (queue.length) {
               signal.throwIfAborted();
               const batch = queue.shift()!;
+              if (batch.length > batchSize) queue.unshift(batch.splice(batchSize));
               try {
                 await review(batch);
               } catch (error) {
@@ -419,6 +497,10 @@ export async function createLocalOfficePublicationReview(options: {
                   (error instanceof Error && error.message === 'office_review_output_truncated');
                 if (!invalidResponse || batch.length < 2) throw error;
                 const middle = Math.ceil(batch.length / 2);
+                if (middle < batchSize) {
+                  batchSize = middle;
+                  await checkpoint();
+                }
                 queue.unshift(batch.slice(0, middle), batch.slice(middle));
               }
             }
@@ -447,12 +529,7 @@ export async function createLocalOfficePublicationReview(options: {
           }
           reviewChecks = [...accepted.values()];
         };
-        if (cached?.result) {
-          const prior = checksSchema.safeParse({
-            checks: JSON.parse(String(cached.result)).checks
-          });
-          if (prior.success) accept(claims, prior.data);
-        }
+        accept(claims, { checks: lease.facts });
         let remaining = claims.filter((claim) => !accepted.has(claim.claimId));
         for (let pass = 0; pass < 2 && remaining.length; pass++) {
           await reviewBatches(remaining, async (batch) => {
@@ -518,10 +595,8 @@ export async function createLocalOfficePublicationReview(options: {
               relationChecks.set(claim.claimId, check);
             }
           };
-          const prior = relationsSchema.safeParse({
-            checks: cached?.result && JSON.parse(String(cached.result)).relations
-          });
-          if (prior.success) acceptRelations(claims, prior.data);
+          relationChecks.clear();
+          acceptRelations(claims, { checks: lease.relations });
           await reviewBatches(
             claims.filter((claim) => !relationChecks.has(claim.claimId)),
             async (batch) => {
@@ -571,14 +646,15 @@ export async function createLocalOfficePublicationReview(options: {
         result.issues = result.issues.slice(0, 80);
         await validate(sealedModel);
         if (
-          sha256Hex(JSON.stringify(await options.sources(run))) !==
+          sha256Hex(JSON.stringify(await options.sources(run, sourceRun))) !==
           sha256Hex(JSON.stringify(sources))
         )
           throw new Error('office_review_sources_changed');
-        await options.db.query(
-          'UPDATE office_publication_reviews SET state=?,result=? WHERE tenant_id=? AND user_id=? AND run_id=? AND document_id=? AND review_key=?',
-          ['complete', JSON.stringify(result), ...params]
+        const written = await options.db.query(
+          "UPDATE office_publication_reviews SET state='complete',result=?,updated_at=? WHERE tenant_id=? AND user_id=? AND run_id=? AND document_id=? AND review_key=? AND state='pending' AND attempts=?",
+          [JSON.stringify(result), Date.now(), ...params, lease.attempt]
         );
+        if (!written.changes) throw new Error('office_review_attempt_superseded');
         if (!result.supported) fail(result.issues);
         const saved = (
           await options.db.query(
@@ -594,11 +670,10 @@ export async function createLocalOfficePublicationReview(options: {
       } catch (error) {
         // Content rejection is durable; infrastructure failure is not a verdict.
         await options.db.query(
-          "UPDATE office_publication_reviews SET state='interrupted',result=? WHERE tenant_id=? AND user_id=? AND run_id=? AND document_id=? AND review_key=? AND state='pending'",
+          "UPDATE office_publication_reviews SET state='interrupted',result=?,updated_at=? WHERE tenant_id=? AND user_id=? AND run_id=? AND document_id=? AND review_key=? AND state='pending' AND attempts=?",
           [
             JSON.stringify({
-              checks: reviewChecks,
-              relations: [...relationChecks.values()],
+              ...progress(),
               failure:
                 error instanceof z.ZodError
                   ? 'office_review_schema_invalid'
@@ -608,14 +683,30 @@ export async function createLocalOfficePublicationReview(options: {
                       ? 'office_review_canceled'
                       : 'office_review_provider_unavailable'
             }),
-            ...params
+            Date.now(),
+            ...params,
+            lease.attempt
           ]
         );
         if (error instanceof OfficeArgumentError) throw error;
+        const timedOut =
+          signal.aborted &&
+          signal.reason instanceof Error &&
+          signal.reason.message === 'office: service window exceeded';
+        const flagged = [...reviewChecks, ...relationChecks.values()].find(
+          (check) => check.verdict === 'unsupported'
+        );
+        const phrase = flagged && claims.find((claim) => claim.claimId === flagged.claimId);
+        const finding =
+          phrase && flagged
+            ? `\n已发现待修改内容：「${phrase.text.trim().slice(0, 120)}」\n${flagged.reason.trim().slice(0, 320)}`
+            : '';
         throw Object.assign(
           new OfficeArgumentError(
-            '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。',
-            'publication_review_pending'
+            timedOut
+              ? `内容核验超时，草稿已保存。已完成 ${reviewChecks.length} 条初核、${relationChecks.size} 条复核。继续导出将从这里接续。${finding}`
+              : '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。',
+            timedOut ? 'publication_review_timeout' : 'publication_review_pending'
           ),
           { cause: error }
         );

@@ -33,7 +33,11 @@ export class OfficeServiceError extends Error {
 export class OfficeArgumentError extends OfficeServiceError {
   constructor(
     message: string,
-    readonly reason?: 'publication_review_pending'
+    readonly reason?:
+      | 'publication_review_pending'
+      | 'publication_review_timeout'
+      | 'publication_review_rejected'
+      | 'publication_review_stalled'
   ) {
     super('invalid_request', message);
     this.name = 'OfficeArgumentError';

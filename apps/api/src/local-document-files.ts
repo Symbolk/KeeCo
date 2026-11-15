@@ -213,7 +213,8 @@ export async function mountLocalDocumentFiles(input: {
   const readCatalogHistory: import('@keeco/execution-plane').OfficeCatalogHistoryReader = async (
     actor,
     operation,
-    args
+    args,
+    revisions
   ) => {
     const parsed = parseInvocation(operation, JSON.stringify(args));
     if (!['listtemplates', 'listthemes', 'listbrands'].includes(operation))
@@ -224,16 +225,20 @@ export async function mountLocalDocumentFiles(input: {
     return input.documentsAuthority.input(actor, 'read', validate, async () => {
       if (operation === 'listbrands') return { brands: await templates.listBrands(actor) };
       const options = parsed.args;
-      const rows = await templates.list(actor, {
-        ...(options.format ? { format: String(options.format) } : {}),
-        ...(operation === 'listthemes'
-          ? { kind: 'theme' }
-          : options.kind
-            ? { kind: String(options.kind) }
-            : {}),
-        ...(options.tag ? { tag: String(options.tag) } : {}),
-        ...(options.source ? { source: String(options.source) } : {})
-      });
+      const rows = await templates.list(
+        actor,
+        {
+          ...(options.format ? { format: String(options.format) } : {}),
+          ...(operation === 'listthemes'
+            ? { kind: 'theme' }
+            : options.kind
+              ? { kind: String(options.kind) }
+              : {}),
+          ...(options.tag ? { tag: String(options.tag) } : {}),
+          ...(options.source ? { source: String(options.source) } : {})
+        },
+        revisions
+      );
       return { templates: rows.map(withThemeVariants) };
     });
   };

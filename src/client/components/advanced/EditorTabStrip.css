@@ -8,6 +8,13 @@
   border-bottom: 1px solid var(--ant-color-border-secondary);
   background: var(--ant-color-fill-quaternary);
 }
+.keeco-editor-tab-list-shell {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  gap: 2px;
+}
 .keeco-editor-tab-list {
   container: tabstrip / inline-size;
   display: flex;
@@ -16,7 +23,6 @@
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  align-self: stretch;
   gap: 2px;
 }
 .keeco-editor-tab {
@@ -81,6 +87,13 @@
   width: 32px;
   min-width: 32px;
   padding: 0;
+}
+.keeco-editor-tab-scroll.ant-btn {
+  align-self: center;
+}
+.keeco-editor-tab-scroll[data-hidden='true'] {
+  visibility: hidden;
+  pointer-events: none;
 }
 .keeco-editor-tab .keeco-editor-tab-close {
   flex-basis: 28px;
@@ -176,9 +189,14 @@
   border-bottom: 1px solid var(--keeco-color-split);
   pointer-events: none;
 }
-.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list {
+/* A positioned shell keeps the tabs painting above the header's ::before
+   split line once they overflow it. */
+.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list-shell {
   position: relative;
   flex: 0 1 auto;
+  gap: var(--keeco-space-1);
+}
+.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list {
   container-type: normal;
   align-items: stretch;
   gap: var(--keeco-space-1);
@@ -234,48 +252,4 @@
     min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
     pointer-events: auto;
   }
-}
-
-/* Management navigation follows the same text-width selection rule as view tabs. */
-.keeco-editor-tab-header[data-variant='management'] .keeco-editor-tab-list {
-  gap: var(--keeco-space-2);
-}
-.keeco-editor-tab-header[data-variant='management'] .keeco-editor-tab {
-  min-width: calc(var(--keeco-space-12) + var(--keeco-space-8));
-  height: calc(var(--keeco-space-8) + var(--keeco-space-2));
-  gap: var(--keeco-space-2);
-  padding-inline: var(--keeco-space-3);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.keeco-editor-tab-header[data-variant='management'] .keeco-editor-tab-select[role='tab'] {
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-regular);
-  line-height: var(--keeco-leading-body);
-  color: var(--keeco-color-text-secondary);
-}
-.keeco-editor-tab-header[data-variant='management'] .keeco-editor-tab-select[aria-selected='true'] {
-  color: var(--keeco-color-primary);
-}
-.keeco-editor-tab-header[data-variant='management']
-  .keeco-editor-tab-select
-  > .keeco-editor-tab-label {
-  padding-bottom: 2px;
-  margin-bottom: -2px;
-}
-.keeco-editor-tab-header[data-variant='management']
-  .keeco-editor-tab-select[aria-selected='true']
-  > .keeco-editor-tab-label::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 2px;
-  background: var(--keeco-color-primary);
-  pointer-events: none;
-}
-.keeco-editor-tab-header[data-variant='management'] .keeco-editor-tab-close {
-  flex-basis: var(--keeco-space-6);
-  width: var(--keeco-space-6);
-  min-width: var(--keeco-space-6);
 }

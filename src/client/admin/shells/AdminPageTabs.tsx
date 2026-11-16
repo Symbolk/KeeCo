@@ -113,7 +113,7 @@ export function AdminPageTabs({
     );
   }
   return (
-    <EditorTabHeader role="presentation" className="admin-page-tabs" variant="management">
+    <EditorTabHeader role="presentation" className="admin-page-tabs">
       <EditorTabList ref={list} aria-label="已打开的管理页面">
         {visible.map((tab, index) => (
           <EditorTab

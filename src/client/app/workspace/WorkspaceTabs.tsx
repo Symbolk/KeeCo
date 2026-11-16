@@ -273,7 +273,7 @@ export function WorkspaceTabs({
           }}
         />
       ) : null}
-      <EditorTabHeader variant="card">
+      <EditorTabHeader>
         <EditorTabList
           ref={tabList}
           aria-label={interfaceCopy('协作内容')}

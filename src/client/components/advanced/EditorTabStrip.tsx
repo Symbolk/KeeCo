@@ -8,31 +8,31 @@ import {
   type HTMLAttributes,
   type ReactNode
 } from 'react';
-import { X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Dropdown, type ButtonProps, type DropdownProps } from '../basic';
 import { Button } from '../basic/Controls';
 import { Input } from '../basic';
 import './EditorTabStrip.css';
 
-export const EditorTabHeader = forwardRef<
-  HTMLElement,
-  HTMLAttributes<HTMLElement> & { variant?: 'card' | 'management' }
->(function EditorTabHeader({ className, variant = 'card', ...props }, ref) {
-  useInterfaceLanguage();
-  return (
-    <header
-      {...props}
-      ref={ref}
-      data-variant={variant}
-      className={['keeco-editor-tab-header', className].filter(Boolean).join(' ')}
-    />
-  );
-});
+export const EditorTabHeader = forwardRef<HTMLElement, HTMLAttributes<HTMLElement>>(
+  function EditorTabHeader({ className, ...props }, ref) {
+    useInterfaceLanguage();
+    return (
+      <header
+        {...props}
+        ref={ref}
+        data-variant="card"
+        className={['keeco-editor-tab-header', className].filter(Boolean).join(' ')}
+      />
+    );
+  }
+);
 
 export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   function EditorTabList({ className, ...props }, ref) {
     useInterfaceLanguage();
     const list = useRef<HTMLDivElement>(null);
+    const [edges, setEdges] = useState({ overflow: false, start: false, end: false });
     useImperativeHandle(ref, () => list.current!, []);
     useEffect(() => {
       const element = list.current;
@@ -66,13 +66,80 @@ export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEl
       element.addEventListener('wheel', scroll, { passive: false });
       return () => element.removeEventListener('wheel', scroll);
     }, []);
+    useEffect(() => {
+      const element = list.current;
+      if (!element) return;
+      // Arrows mirror the live scroll edges: rendered once the tabs overflow,
+      // then hidden per side so the strip geometry stays stable while scrolling.
+      const update = () => {
+        const max = element.scrollWidth - element.clientWidth;
+        const next = {
+          overflow: max > 1,
+          start: element.scrollLeft > 1,
+          end: element.scrollLeft < max - 1
+        };
+        setEdges((previous) =>
+          previous.overflow === next.overflow &&
+          previous.start === next.start &&
+          previous.end === next.end
+            ? previous
+            : next
+        );
+      };
+      update();
+      element.addEventListener('scroll', update, { passive: true });
+      const resize =
+        typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+      resize?.observe(element);
+      const mutations = new MutationObserver(update);
+      mutations.observe(element, { childList: true });
+      return () => {
+        element.removeEventListener('scroll', update);
+        resize?.disconnect();
+        mutations.disconnect();
+      };
+    }, []);
+    const nudge = (direction: -1 | 1) => () => {
+      const element = list.current;
+      if (!element) return;
+      element.scrollBy({
+        left: direction * Math.max(96, Math.round(element.clientWidth * 0.75)),
+        behavior: 'smooth'
+      });
+    };
     return (
-      <div
-        {...props}
-        ref={list}
-        role="tablist"
-        className={['keeco-editor-tab-list', className].filter(Boolean).join(' ')}
-      />
+      <div className="keeco-editor-tab-list-shell">
+        {edges.overflow && (
+          <EditorTabAction
+            htmlType="button"
+            className="keeco-editor-tab-scroll"
+            data-hidden={!edges.start || undefined}
+            tabIndex={!edges.start ? -1 : undefined}
+            aria-label={interfaceCopy('向左滚动标签页')}
+            onClick={nudge(-1)}
+          >
+            <ChevronLeft size={16} aria-hidden />
+          </EditorTabAction>
+        )}
+        <div
+          {...props}
+          ref={list}
+          role="tablist"
+          className={['keeco-editor-tab-list', className].filter(Boolean).join(' ')}
+        />
+        {edges.overflow && (
+          <EditorTabAction
+            htmlType="button"
+            className="keeco-editor-tab-scroll"
+            data-hidden={!edges.end || undefined}
+            tabIndex={!edges.end ? -1 : undefined}
+            aria-label={interfaceCopy('向右滚动标签页')}
+            onClick={nudge(1)}
+          >
+            <ChevronRight size={16} aria-hidden />
+          </EditorTabAction>
+        )}
+      </div>
     );
   }
 );

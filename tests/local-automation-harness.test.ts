@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
@@ -11,8 +11,8 @@ import { SqliteAutomationStore } from '@keeco/automation';
 import { SqliteAgentPlatformStore, AgentLifecycleService } from '@keeco/agent-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
-it.each(['loop', 'graph'])(
-  'publishes and installs a %s through shared HTTP, runs a missed SQLite schedule through Session after restart, and refuses revoked releases',
+it.each(['loop', 'graph', 'plugin'])(
+  'executes a scheduled %s through personal-local Session with its current authority',
   async (kind) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-automation-harness-'));
     let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
@@ -39,7 +39,22 @@ it.each(['loop', 'graph'])(
       );
     });
     await new Promise<void>((done) => wire.listen(0, '127.0.0.1', done));
+    const sources = JSON.stringify([{ name: '技术动态', listing: 'https://example.org/news' }]);
+    const sourcesPath = join(root, 'sources.json');
+    if (kind === 'plugin') await writeFile(sourcesPath, sources);
     const config = configSchema.parse({
+      artifacts: { directory: join(root, 'attachments') },
+      ...(kind === 'plugin'
+        ? {
+            knowledgeSubscription: {
+              networkHosts: ['example.org'],
+              configuration: {
+                sourcesPath,
+                sourcesSha256: createHash('sha256').update(sources).digest('hex')
+              }
+            }
+          }
+        : {}),
       personal: {
         dataRoot: root,
         externalAgents: {
@@ -60,6 +75,7 @@ it.each(['loop', 'graph'])(
     const key = randomBytes(32);
     const options = {
       admissionRuns: true,
+      userTerminalHome: join(root, 'home'),
       hostKey: {
         id: 'isolated',
         state: async () => 'available' as const,
@@ -108,6 +124,89 @@ it.each(['loop', 'graph'])(
         201
       );
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
+      if (kind === 'plugin') {
+        const planUrl = '/api/v1/knowledge-subscription/plans';
+        const fields = { name: '工程周报', sources: ['技术动态'], focus: '部署成本' };
+        const plan = await call('POST', planUrl, fields);
+        const actor = { tenantId: boot.owner.tenantId, userId: boot.owner.userId };
+        const { context, composition } = host.runtime;
+        const creator = context.automationCreator;
+        const ref = { provider: 'knowledge-subscription', id: plan.id };
+        const catalog = () => creator.invoke('catalog', actor, {}, '');
+        expect(await catalog()).toMatchObject({
+          agents: [],
+          resources: [{ name: plan.name, ref }]
+        });
+        expect(await context.automation.listResources({ ...actor, userId: newEntityId() })).toEqual(
+          []
+        );
+        expect(await call('GET', '/api/v1/automation-tasks/resources')).toMatchObject({
+          data: [{ ref }]
+        });
+        const task = {
+          name: '每周工程动态',
+          prompt: '用我的工程周报方案生成简报。',
+          resources: [ref],
+          schedule: {
+            kind: 'once',
+            runAt: new Date(Date.now() + 3500).toISOString(),
+            timezone: 'Asia/Shanghai'
+          }
+        };
+        await expect(
+          creator.invoke(
+            'create',
+            actor,
+            { task: { ...task, resources: [{ ...ref, id: newEntityId() }] } },
+            'missing'
+          )
+        ).rejects.toThrow();
+        const receipt = await creator.invoke('create', actor, { task }, 'schedule-plan');
+        expect(receipt).toMatchObject({
+          saved: true,
+          task: { agentId: '', resources: [ref], enabled: true, source: 'conversation' }
+        });
+        const taskId = (receipt.task as { id: string }).id;
+        await composition.setEnabled('keeco-knowledge-subscription', false);
+        expect(await catalog()).toMatchObject({ resources: [] });
+        expect(await context.automation.get(actor, taskId)).toMatchObject({ resources: [ref] });
+        await composition.setEnabled('keeco-knowledge-subscription', true);
+        expect(await catalog()).toMatchObject({ resources: [{ ref }] });
+        await call('POST', planUrl + '/' + plan.id + '/update', {
+          ...fields,
+          name: '工程观察',
+          focus: '推理性能',
+          version: 1
+        });
+        const scheduler = context.automation;
+        await expect
+          .poll(
+            async () => {
+              await scheduler.runOnce();
+              return (await scheduler.listRuns(actor, taskId))[0];
+            },
+            { timeout: 18000, interval: 100 }
+          )
+          .toMatchObject({ status: 'succeeded' });
+        const runs = await scheduler.listRuns(actor, taskId);
+        expect(runs).toHaveLength(1);
+        const runRow = (
+          await context.sqliteDatabase.query('SELECT id FROM agent_runs WHERE session_id=?', [
+            runs[0]!.sessionId!
+          ])
+        ).rows[0]!;
+        const run = await host.runs!.store.getRun(String(runRow.id));
+        expect(run?.binding).toMatchObject({
+          agent: null,
+          principal: { source: 'automation', subject: { id: actor.userId } },
+          tools: [{ capability: 'knowledge.brief' }],
+          pluginComposition: [
+            { entry: { config: { plan: { id: plan.id, focus: '推理性能', version: 2 } } } }
+          ]
+        });
+        expect(seen.length).toBeGreaterThan(0);
+        return;
+      }
       const revision = await call(
         'POST',
         `/api/v1/models/${model.data.id}/publication-revisions`,
@@ -354,5 +453,5 @@ it.each(['loop', 'graph'])(
       await rm(root, { recursive: true, force: true });
     }
   },
-  30_000
+  90_000
 );

@@ -1,0 +1,90 @@
+// Keep grading independent of the inference run so recorded receipts can be audited.
+export function scoreHarnessTask({ id, turns, tools }) {
+  if (
+    turns.length !== (id === 'history' ? 3 : 1) ||
+    turns.some((turn) => turn.status !== 'succeeded')
+  )
+    return false;
+  const final = turns.at(-1).final?.trim() ?? '';
+  const used = (name) => tools.some((tool) => tool.ok && tool.name === name);
+  if (id === 'direct')
+    return tools.length === 0 && /^96(?:\.0+)?[，,、\s]+98\.4[，,、\s]+2\.4$/.test(final);
+  if (id === 'planned')
+    return (
+      tools.some((t) => t.ok && t.name === 'agent.plan' && t.plannedSteps?.length === 2) &&
+      tools.some((t) => t.ok && t.name === 'agent.finish' && t.finishStatus === 'completed') &&
+      /^A\s*[=＝]\s*66\s*[，,]\s*B\s*[=＝]\s*63$/.test(final)
+    );
+  if (id === 'history')
+    return (
+      tools.length === 0 &&
+      turns.slice(0, -1).every((turn) => turn.final?.trim() === '收到') &&
+      ['QUARTZ-716', 'LIME-39', '待复核'].every((fact) => final.includes(fact))
+    );
+
+  const catalog = tools.filter(
+    (tool) =>
+      tool.ok &&
+      (tool.name === 'office.listthemes' ||
+        (tool.name === 'session.office' && tool.operation === 'listthemes'))
+  );
+  const ids = new Set(catalog.flatMap((tool) => tool.themeIds ?? []));
+  if (id === 'office') {
+    const answer = final.split(/[，,、\s]+/);
+    return (
+      used('agent.capabilities') &&
+      answer.length === 2 &&
+      new Set(answer).size === 2 &&
+      answer.every((value) => ids.has(value))
+    );
+  }
+  if (id === 'readback')
+    return tools.some(
+      (tool) =>
+        tool.ok &&
+        tool.name === 'agent.result' &&
+        tool.part === 'result' &&
+        tool.sourceCallId &&
+        catalog.some(
+          (source) =>
+            source.callId === tool.sourceCallId &&
+            source.name === tool.sourceTool &&
+            source.themeIds.some((id) => tool.idsInReadPage?.includes(id) && final.includes(id))
+        )
+    );
+  throw new Error('Unknown harness benchmark task');
+}
+
+// Regrade stored reports without another provider request.
+if (import.meta.main) {
+  const { readFile } = await import('node:fs/promises');
+  if (!process.argv[2]) throw new Error('Pass one or more recorded benchmark JSON paths');
+  for (const path of process.argv.slice(2)) {
+    const report = JSON.parse(await readFile(path, 'utf8'));
+    for (const result of report.results) {
+      const calls = result.providerCalls;
+      const complete = calls.length > 0 && calls.every((call) => call.usage?.total != null);
+      console.log(
+        JSON.stringify({
+          path,
+          id: result.id,
+          taskDigest: report.taskDigest,
+          passed: scoreHarnessTask(result),
+          elapsedMs: result.elapsedMs,
+          providerCalls: calls.length,
+          ledgerCalls: result.usage.length,
+          input: complete ? calls.reduce((sum, call) => sum + call.usage.input, 0) : null,
+          output: complete ? calls.reduce((sum, call) => sum + call.usage.output, 0) : null,
+          total: complete ? calls.reduce((sum, call) => sum + call.usage.total, 0) : null,
+          cachedInput:
+            complete && calls.every((call) => call.usage.cached != null)
+              ? calls.reduce((sum, call) => sum + call.usage.cached, 0)
+              : null,
+          ledgerTotal: result.usage.every((row) => row.usage?.totalTokens != null)
+            ? result.usage.reduce((sum, row) => sum + row.usage.totalTokens, 0)
+            : null
+        })
+      );
+    }
+  }
+}

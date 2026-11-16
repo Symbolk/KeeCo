@@ -33,34 +33,28 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
     readonly ownerOf: (tenantId: string) => Promise<PluginOwner>
   ) {}
   static async open(db: SqliteDatabase, ownerOf: (tenantId: string) => Promise<PluginOwner>) {
-    // The host uses one current schema; persisted ownership is never inferred.
-    await applyDomainMigrations(db, 'standard-plugins', [
-      {
-        version: 1,
-        statements: [
-          {
-            sql: `CREATE TABLE standard_plugin_state(
-          owner_key TEXT PRIMARY KEY, owner TEXT NOT NULL,
-          tenant_id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL, state TEXT NOT NULL)`
-          },
-          {
-            sql: `CREATE TABLE plugin_component_admissions (
+    const domain = 'standard-plugins';
+    // The tenant-keyed development schema and the owner-keyed schema shipped
+    // with different v1/v2 receipts. Replay each recorded lineage unchanged.
+    const initialReceipt = (
+      await db.query('SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=1', [
+        domain
+      ])
+    ).rows[0]?.checksum;
+    const admissions = {
+      sql: `CREATE TABLE plugin_component_admissions (
           owner_key TEXT NOT NULL REFERENCES standard_plugin_state(owner_key) ON DELETE CASCADE,
           tenant_id TEXT NOT NULL, installation_id TEXT NOT NULL, component_id TEXT NOT NULL,
           package_id TEXT NOT NULL, package_key TEXT NOT NULL, package_digest TEXT NOT NULL,
           control_version INTEGER NOT NULL, resource_id TEXT NOT NULL,
           requires_code_approval INTEGER NOT NULL, code_approved INTEGER NOT NULL,
           PRIMARY KEY(owner_key,installation_id,component_id))`
-          }
-        ]
-      },
+    };
+    const projection = [
+      { sql: 'ALTER TABLE plugin_component_admissions ADD COLUMN user_scope_id TEXT' },
+      { sql: 'ALTER TABLE plugin_component_admissions ADD COLUMN assets TEXT' },
       {
-        version: 2,
-        statements: [
-          { sql: 'ALTER TABLE plugin_component_admissions ADD COLUMN user_scope_id TEXT' },
-          { sql: 'ALTER TABLE plugin_component_admissions ADD COLUMN assets TEXT' },
-          {
-            sql: `UPDATE plugin_component_admissions AS a SET (user_scope_id, assets) = (
+        sql: `UPDATE plugin_component_admissions AS a SET (user_scope_id, assets) = (
               SELECT json_extract(i.value,'$.scopeId'), (
                 SELECT json_group_array(json(asset.value)) FROM json_each(r.value,'$.assets') asset
                 WHERE json_extract(asset.value,'$.path') IN (SELECT value FROM json_each(c.value,'$.assetPaths'))
@@ -72,10 +66,59 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
                 AND json_extract(r.value,'$.packageId')=a.package_id AND json_extract(r.value,'$.digest')=a.package_digest
                 AND json_extract(c.value,'$.id')=a.component_id
             )`
-          }
-        ]
       }
-    ]);
+    ];
+    if (initialReceipt === 'eef7aa62cfc8132697173854a4c3488f4c3132b941b047dd29de83ff02c71583') {
+      await applyDomainMigrations(db, domain, [
+        {
+          version: 1,
+          statements: [
+            {
+              sql: 'CREATE TABLE standard_plugin_state(tenant_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL)'
+            }
+          ]
+        },
+        {
+          version: 2,
+          statements: [
+            { sql: 'ALTER TABLE standard_plugin_state ADD COLUMN owner_key TEXT' },
+            { sql: 'ALTER TABLE standard_plugin_state ADD COLUMN owner TEXT' },
+            {
+              sql: 'CREATE UNIQUE INDEX standard_plugin_state_owner ON standard_plugin_state(owner_key)'
+            },
+            admissions
+          ]
+        },
+        {
+          version: 3,
+          statements: [
+            // Never infer ownership for rows from a host that did not finish adopting its data.
+            {
+              sql: `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM standard_plugin_state
+                WHERE owner IS NULL OR owner_key IS NULL OR json_valid(owner) <> 1
+                OR owner_key IS NOT (json_extract(owner,'$.kind') || ':' || json_extract(owner,'$.id')))`,
+              expectRows: 1
+            },
+            ...projection
+          ]
+        }
+      ]);
+    } else {
+      await applyDomainMigrations(db, domain, [
+        {
+          version: 1,
+          statements: [
+            {
+              sql: `CREATE TABLE standard_plugin_state(
+          owner_key TEXT PRIMARY KEY, owner TEXT NOT NULL,
+          tenant_id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL, state TEXT NOT NULL)`
+            },
+            admissions
+          ]
+        },
+        { version: 2, statements: projection }
+      ]);
+    }
     return new SqliteStandardPluginStore(db, async (tenantId) =>
       pluginOwnerSchema.parse(await ownerOf(tenantId))
     );

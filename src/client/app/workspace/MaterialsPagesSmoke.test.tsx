@@ -1,6 +1,9 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
+import { apiGet } from '@keeco/shared/api/client';
+import { describeSessionResource } from '../session/sessionApi';
+import { resultPage } from './WorkResultsBrowser';
 import { FilesScopeResources } from './WorkspaceAppPanels';
 
 vi.mock('@keeco/plugins/builtin/knowledge/client/hooks', () => ({
@@ -75,4 +78,21 @@ it('work results listing renders heading, columns and the linked artifact row', 
   expect(screen.getByText('大小')).toBeTruthy();
   expect(screen.getByText('季度复盘会话')).toBeTruthy();
   expect(screen.getAllByLabelText('搜索工作成果').length).toBeGreaterThan(0);
+});
+
+it('opens the latest readable delivery when the newest linked revision is unavailable', async () => {
+  const link = { resourceId: 'document:report', sessionId: 's1', linkedAt: '2026-11-02T00:00:00Z' };
+  vi.mocked(apiGet).mockResolvedValueOnce({
+    links: ['v2', 'v11', 'v10', 'v11'].map((versionRef, index) => ({
+      ...link,
+      linkId: String(index),
+      versionRef
+    }))
+  });
+  const describe = vi.mocked(describeSessionResource);
+  describe.mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 404 }));
+  const page = await resultPage(undefined, new AbortController().signal);
+  expect(page.results).toHaveLength(1);
+  expect(page.results[0]).toMatchObject({ resourceId: 'document:report', versionRef: 'v10' });
+  expect(describe.mock.calls.map(([, , version]) => version)).toEqual(['v11', 'v10']);
 });

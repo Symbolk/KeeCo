@@ -89,7 +89,7 @@ import type {
   ToolSchema,
   UserMessage
 } from '@keeco/harness/runtime/types';
-import { createUserMessage } from '@keeco/harness/runtime/types';
+import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
 import {
   requestSourceOf,
   isAgentLoopRequest,
@@ -184,6 +184,11 @@ export function assertNativeModelInput(options: GenerateOptions, required = fals
 
 /** Start input for one bridged agent run. */
 export interface AgentRunStartInput {
+  /** Rebuild a host-owned view on a proven live continuation through the normal tool boundary. */
+  readonly restoreBrowserPage?: (
+    runId: string,
+    open: (resourceId: string, url: string) => Promise<boolean>
+  ) => Promise<void>;
   readonly plainReplyContinuation?: (runId: string) => Promise<string | undefined>;
   /** Trusted resource owner captured for this hold, never a browser or model field. */
   readonly toolPreparation?: BridgeToolPreparation;
@@ -748,7 +753,7 @@ export class AgentRunBridge {
               ])
             : undefined;
         if (visibility) {
-          if (input.resume) visibility.restore(await this.ledger.loadCorrelations(ownership.runId));
+          if (resume) visibility.restore(await this.ledger.loadCorrelations(ownership.runId));
           agentCtx.on('tools/commit', async (exec, result) => {
             if (!result.isError) {
               const pin = agentCtx.tools.dispatchFacts(exec)?.executionPin;
@@ -1288,6 +1293,20 @@ export class AgentRunBridge {
           throw new InputReconciliationError(
             `input_reconciliation_required: run ${ownership.runId} input ${pending.inputId} has no proven completion or native continuation; inspect durable calls before retry`
           );
+      }
+      if (resume && recoverable.size && !humanRecovery?.waiting && input.restoreBrowserPage) {
+        await input.restoreBrowserPage(ownership.runId, async (resourceId, url) => {
+          const tools = ownedHandle.agent.ctx.get('tools') as ToolRuntime;
+          const result = await tools.execute({
+            agent: ownedHandle.agent,
+            signal: hold.abort.signal,
+            name: 'browser.open',
+            callId: ToolCallId(`restore-browser-${resourceId}`),
+            arguments: { url }
+          });
+          if (result.isError) throw new Error(result.error.info?.code ?? 'browser_open_refused');
+          return true;
+        });
       }
       for (const pending of persisted.filter((row) => !isRunInputProcessed(row))) {
         if (humanRecovery?.waiting) continue;

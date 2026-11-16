@@ -29,6 +29,20 @@ suite('independent file catalog over existing document and attachment identities
         'secret.txt',
         'document-host:user-a:attachment-tenant'
       ],
+      [
+        'tenant-a',
+        'user-a',
+        'rendered-svg',
+        'preview.svg',
+        'document-host:user-a:document-preview-' + 'a'.repeat(40)
+      ],
+      [
+        'tenant-a',
+        'user-a',
+        'theme-svg',
+        'preview.svg',
+        'document-host:user-a:theme-preview-' + 'b'.repeat(40)
+      ],
       ['tenant-a', 'user-a', 'bundle', 'plugin.zip', 'plugin-bundle:user-a']
     ])
       await pool.query(
@@ -66,6 +80,9 @@ suite('independent file catalog over existing document and attachment identities
       'doc-one'
     ]);
     expect(body.data.find((entry: { id: string }) => entry.id === 'doc-one').version).toBe(2);
+    expect(
+      body.data.find((entry: { id: string }) => entry.id === 'attachment-one').artifactId
+    ).toBe('bytes-one');
     expect(response.body).not.toContain('blob_key');
     expect(response.body).not.toContain('idempotency_key');
   });
@@ -81,6 +98,11 @@ suite('independent file catalog over existing document and attachment identities
       version: 2,
       preview: 'text'
     });
+    const attachment = await server.inject({
+      method: 'GET',
+      url: '/api/v1/files/entry?kind=attachment&id=attachment-one'
+    });
+    expect(attachment.json()).toMatchObject({ id: 'attachment-one', artifactId: 'bytes-one' });
     for (const headers of [{ 'x-test-user': 'user-b' }, { 'x-test-tenant': 'tenant-b' }]) {
       const hidden = await server.inject({
         method: 'GET',

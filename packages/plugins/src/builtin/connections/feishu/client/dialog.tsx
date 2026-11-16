@@ -1,3 +1,7 @@
+import {
+  ConnectionDialogTitle,
+  DisconnectAccountButton
+} from '@keeco/components/basic/ConnectionDialogTitle';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Input, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
@@ -125,7 +129,7 @@ export function FeishuConnectionDialog({
       authorizationWindow.current = null;
     };
   }, [open, load]);
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, reportToConfirmation = false) {
     if (pending.current) return;
     pending.current = true;
     generation.current += 1;
@@ -136,6 +140,7 @@ export function FeishuConnectionDialog({
       await action();
       if (live.current) await load();
     } catch (cause) {
+      if (reportToConfirmation) throw cause;
       if (live.current) setError(cause instanceof Error ? cause.message : '操作失败，请重试');
     } finally {
       pending.current = false;
@@ -178,7 +183,11 @@ export function FeishuConnectionDialog({
 
   return (
     <Modal
-      title={renewAccount ? '重新授权 · ' + renewAccount.label : `${label}日历`}
+      title={
+        <ConnectionDialogTitle>
+          {renewAccount ? '重新授权 · ' + renewAccount.label : `${label}日历`}
+        </ConnectionDialogTitle>
+      }
       open={open}
       overlaySize="compact"
       onCancel={close}
@@ -338,11 +347,11 @@ export function FeishuConnectionDialog({
                       >
                         重新授权
                       </Button>
-                      <Button
-                        type="text"
+                      <DisconnectAccountButton
+                        name={connection.label}
                         disabled={busy}
-                        onClick={() =>
-                          void run(async () => {
+                        onConfirm={() =>
+                          run(async () => {
                             await apiCommand(path, {
                               action: 'disconnect',
                               connectionId: connection.id
@@ -352,11 +361,9 @@ export function FeishuConnectionDialog({
                               setCalendars([]);
                             }
                             await onConnected();
-                          })
+                          }, true)
                         }
-                      >
-                        断开
-                      </Button>
+                      />
                     </div>
                   </div>
                 ))}

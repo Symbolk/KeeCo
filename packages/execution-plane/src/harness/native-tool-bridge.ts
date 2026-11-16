@@ -256,12 +256,16 @@ export function defineNativeToolDefinitions(
       // product vocabulary so Chinese queries can find English-described tools.
       description: describeToolForModel(
         [
-          spec.description,
-          ...['zh-CN', 'en'].flatMap((language) => [
-            localizedAssetField(localized, 'name', language),
-            localizedAssetField(localized, 'description', language)
-          ]),
-          ...(copy.title === '扩展工具' ? [] : [copy.title, copy.description])
+          ...new Set(
+            [
+              spec.description,
+              ...['zh-CN', 'en'].flatMap((language) => [
+                localizedAssetField(localized, 'name', language),
+                localizedAssetField(localized, 'description', language)
+              ]),
+              ...(copy.title === '扩展工具' ? [] : [copy.title, copy.description])
+            ].filter(Boolean)
+          )
         ].join('\n'),
         spec.display
       ),

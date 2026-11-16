@@ -1,0 +1,18 @@
+diff --git a/analyzer/src/dom_elements.mjs b/analyzer/src/dom_elements.mjs
+index 5eb2b29..9e952c5 100644
+--- a/analyzer/src/dom_elements.mjs
++++ b/analyzer/src/dom_elements.mjs
+@@ -37,7 +37,12 @@ export function elementId(kind, origin, identity) {
+ 
+ // Refine a tag into a kind. A bare <a> with no href is not a link.
+ export function kindFor(tag, attrs = {}) {
+-  const lower = String(tag || '').toLowerCase();
++  // Element Plus controls are candidates. Their rendered roles and visibility
++  // must still be checked in the user's live page.
++  const lower = String(tag || '').replace(/^El(?=[A-Z])/, 'el-').toLowerCase();
++  if (lower === 'el-button') return 'button';
++  if (lower === 'el-input') return attrs.type === 'password' ? null : 'input';
++  if (lower === 'el-select') return 'select';
+   if (lower === 'a') return attrs.href !== undefined ? 'link' : null;
+   if (lower === 'input') return INPUT_KINDS[String(attrs.type || 'text').toLowerCase()] || 'input';
+   return TAG_KINDS[lower] || null;

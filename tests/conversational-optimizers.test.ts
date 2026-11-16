@@ -16,6 +16,7 @@ import {
 } from '@keeco/optimization-runtime';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { agentOptimizerContribution } from '@keeco/agent-optimizer';
+import { optimizationTools } from '@keeco/plugins/builtin/authoring';
 import { executeAuthoringTools } from '../packages/execution-plane/src/authoring-execution.js';
 function setup(kind: 'skill' | 'agent' = 'skill') {
   const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
@@ -92,6 +93,21 @@ function setup(kind: 'skill' | 'agent' = 'skill') {
   };
   return { actor, store, registry, dispose, ports, service, prepare, suite, base };
 }
+it('refuses a cached optimizer tool after the Cordis strategy is removed', async () => {
+  const fixture = setup();
+  const catalog = vi.fn(async () => ({}));
+  const tools = optimizationTools({
+    registry: fixture.registry,
+    service: fixture.service,
+    catalog
+  });
+  const list = tools.find((tool) => tool.name === 'skill_optimize_catalog')!;
+  await list.run(fixture.actor, {});
+  fixture.dispose();
+  await expect(list.run(fixture.actor, {})).rejects.toThrow('optimizer_disabled');
+  expect(catalog).toHaveBeenCalledTimes(1);
+});
+
 for (const kind of ['skill', 'agent'] as const)
   it(`${kind}: selects exact best, isolates holdout and only adopts after a human decision`, async () => {
     const f = setup(kind),

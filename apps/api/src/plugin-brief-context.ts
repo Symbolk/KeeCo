@@ -26,7 +26,7 @@ const evidenceSchema = z.object({
 
 const brief = z.object({
   partial: z.literal(false),
-  mediaType: z.undefined().optional(),
+  mediaType: z.literal('text/markdown').optional(),
   artifactId: z.uuidv7(),
   evidenceId: z.uuidv7()
 });

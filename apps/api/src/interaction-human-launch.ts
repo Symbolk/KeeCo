@@ -12,7 +12,8 @@ import type { InteractionIdentityDirectory } from './interaction-compose.js';
 import { computerGrantMessage, type KeeCoComputerGrant } from './interaction-availability.js';
 
 export type HumanLaunchInput = (
-  { kind: 'browser'; url: string } | { kind: 'computer'; appRef: string }
+  | { kind: 'browser'; url: string; replacesResourceId?: string | undefined }
+  | { kind: 'computer'; appRef: string }
 ) & { sessionId?: string | undefined };
 export type HumanInteractionPrincipal =
   | Pick<SessionPrincipal, 'accountId' | 'accountAuthentication'>

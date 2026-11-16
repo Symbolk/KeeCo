@@ -206,6 +206,17 @@ describe('context selection and pressure policies', () => {
     expect((await ctx.contextPolicy.reduction(pressure, signal())).value).toBe('none');
     expect(
       (await ctx.contextPolicy.reduction({ ...pressure, estimatedInputTokens: 65 }, signal())).value
+    ).toBe('prune');
+    expect(
+      (await ctx.contextPolicy.reduction({ ...pressure, estimatedInputTokens: 80 }, signal())).value
+    ).toBe('prune-then-summarize');
+    expect(
+      (
+        await ctx.contextPolicy.reduction({ ...pressure, estimatedInputTokens: 65 }, signal(), {
+          id: 'context.pressure',
+          version: '1'
+        })
+      ).value
     ).toBe('prune-then-summarize');
     expect(
       (await ctx.contextPolicy.reduction({ ...pressure, recovery: true }, signal())).receipt

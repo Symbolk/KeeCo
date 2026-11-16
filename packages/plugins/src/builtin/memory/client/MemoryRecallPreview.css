@@ -23,8 +23,9 @@
 }
 .memory-recall-result {
   margin-top: var(--keeco-space-6);
-  padding-top: var(--keeco-space-4);
-  border-top: 1px solid var(--keeco-color-split);
+  padding: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
 }
 .memory-recall-result h2 {
   margin: 0;

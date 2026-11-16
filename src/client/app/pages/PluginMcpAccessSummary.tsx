@@ -1,3 +1,4 @@
+import { RevokeMcpApproval } from './RevokeMcpApproval';
 import { useQuery } from '@tanstack/react-query';
 import { Button, ContentState } from '@keeco/components/basic';
 import { apiGet } from '@keeco/shared/api/client';
@@ -11,6 +12,7 @@ type Approval = {
   componentId: string;
   packageDigest: string;
   status: string;
+  revision: number;
 };
 
 export function PluginMcpAccessSummary({
@@ -84,6 +86,9 @@ export function PluginMcpAccessSummary({
           <li key={row.key}>
             <strong>{row.name}</strong>
             <span>{row.grants.length ? copy('已授权') : copy('未授权')}</span>
+            {row.grants.map((grant) => (
+              <RevokeMcpApproval key={grant.installationId} grant={grant} name={row.name} />
+            ))}
           </li>
         ))}
       </ul>

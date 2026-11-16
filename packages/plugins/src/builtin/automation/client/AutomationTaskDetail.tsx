@@ -123,9 +123,10 @@ export function AutomationTaskDetail({
         <p className="automation-detail-prompt">{task.prompt}</p>
         <dl className="automation-detail-fields">
           <div>
-            <dt>{interfaceCopy('执行智能体')}</dt>
+            <dt>{interfaceCopy(task.resources?.length ? '插件方案' : '执行智能体')}</dt>
             <dd>
-              {task.agentName ||
+              {task.resourceNames?.join('、') ||
+                task.agentName ||
                 interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
             </dd>
           </div>
@@ -195,7 +196,7 @@ export function AutomationTaskDetail({
             icon={<Play size={15} />}
             loading={changing}
             onClick={() => {
-              if (!task.agentId?.trim()) {
+              if (!task.agentId?.trim() && !task.resources?.length) {
                 onEnablementNotice(interfaceCopy('启用前请选择执行智能体'));
                 onEdit(task);
                 return;

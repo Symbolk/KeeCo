@@ -220,6 +220,16 @@
       "browser": "./src/builtin/office/client/OfficeDocumentEditor.tsx",
       "import": "./src/builtin/office/client/OfficeDocumentEditor.tsx"
     },
+    "./builtin/office/client/TemplateDraftDialog": {
+      "types": "./src/builtin/office/client/TemplateDraftDialog.tsx",
+      "browser": "./src/builtin/office/client/TemplateDraftDialog.tsx",
+      "import": "./src/builtin/office/client/TemplateDraftDialog.tsx"
+    },
+    "./builtin/office/client/materialDraft": {
+      "types": "./src/builtin/office/client/materialDraft.ts",
+      "browser": "./src/builtin/office/client/materialDraft.ts",
+      "import": "./src/builtin/office/client/materialDraft.ts"
+    },
     "./builtin/office/client/officeAgentContext": {
       "types": "./src/builtin/office/client/officeAgentContext.ts",
       "browser": "./src/builtin/office/client/officeAgentContext.ts",

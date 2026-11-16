@@ -12,6 +12,7 @@ import {
 } from '@keeco/components/basic';
 import { ChevronDown, Ellipsis, Plus, Settings2, SlidersHorizontal } from 'lucide-react';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
+import { pluginCategoryLabels } from '@keeco/components/basic/ProductTags';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
@@ -48,7 +49,6 @@ import { FrameworkSkills } from './FrameworkSkills';
 import { ArchivedPackages } from './ArchivedPackages';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import {
-  catalogGroup,
   catalogGroups,
   pluginCatalog,
   suppliesCategory,
@@ -194,11 +194,21 @@ export function PluginLibraryPage({
         { state: context(pkg.packageKey) }
       );
   };
-  const catalog = [
+  const packages = [
     ...pluginCatalog(query.data?.packages ?? [], query.data?.offers ?? []),
     ...(resources.data?.packages ?? [])
   ].filter((pkg) => suppliesCategory(pkg, category));
-  const detail = catalog.find((pkg) => pkg.packageKey === selected);
+  const catalog = packages.filter(
+    (pkg) =>
+      (pkg.hostKey ?? pkg.builtin) !== 'http-request' &&
+      pkg.packageKey !== '@keeco/bundle-http-request'
+  );
+  // A saved link can still manage an existing HTTP installation.
+  const detail =
+    catalog.find((pkg) => pkg.packageKey === selected) ??
+    (query.data?.installations.some(({ revision }) => revision.packageKey === selected)
+      ? packages.find((pkg) => pkg.packageKey === selected)
+      : undefined);
   const resourceInstalls = (pkg: Package) =>
     resources.data?.installations.filter((row) => row.itemId === pkg.resource?.item.id) ?? [];
   const installs = (pkg: Package) =>
@@ -213,9 +223,15 @@ export function PluginLibraryPage({
   const search = params.get('q') ?? params.get('search') ?? '';
   const installedOnly = management || (params.get('view') ?? params.get('section')) === 'installed';
   const isPluginDirectory = category === 'plugins';
-  const discoverPlugins = isPluginDirectory && !installedOnly;
   const requestedGroup = params.get('group');
-  const group = discoverPlugins && requestedGroup === 'other' ? null : requestedGroup;
+  const group =
+    !isPluginDirectory || !requestedGroup
+      ? requestedGroup
+      : requestedGroup === 'lingji'
+        ? 'lingji-zone'
+        : Object.hasOwn(pluginCategoryLabels, requestedGroup)
+          ? requestedGroup
+          : null;
   const catalogReady = Boolean(query.data || resources.data);
   const status = browsing ? (params.get('status') ?? '') : '';
   const external = externalDirectory.records;
@@ -230,13 +246,10 @@ export function PluginLibraryPage({
     : undefined;
   const installedLocal = external?.filter((agent) => agent.installed) ?? [];
   const installedCount = installed.length + installedLocal.length;
-  const candidates = installedOnly
-    ? installed
-    : discoverPlugins && !search.trim()
-      ? catalog.filter((pkg) => catalogGroup(pkg) !== 'other')
-      : catalog;
+  const candidates = installedOnly ? installed : catalog;
   const { filters, sections: groupedSections } = pluginLibrarySections(
     candidates,
+    category,
     language,
     installedOnly,
     group,
@@ -262,15 +275,16 @@ export function PluginLibraryPage({
       ...(localCandidates?.map(externalDirectory.statusOf) ?? [])
     ])
   ];
+  const groupLabels: Record<string, string> = isPluginDirectory
+    ? pluginCategoryLabels
+    : catalogGroups;
   const groupLabel = (value: string) =>
     value === 'local'
       ? '本机外部智能体'
-      : value === 'other' && !isPluginDirectory
+      : value === 'other'
         ? '其他'
-        : (catalogGroups[value as keyof typeof catalogGroups] ?? '分类');
-  const filterKeys = filters
-    .map(([key]) => key)
-    .filter((key) => !discoverPlugins || key !== 'other');
+        : (groupLabels[value] ?? '分类');
+  const filterKeys = filters.map(([key]) => key);
   if (localCandidates?.length) filterKeys.unshift('local');
   if (status && !states.includes(status)) states.push(status);
   const clearFilters = () => change({ group: null, q: null, search: null, status: null });
@@ -343,6 +357,7 @@ export function PluginLibraryPage({
       {selected ? (
         detail?.resource ? (
           <PublishedPluginResourceRecord
+            pkg={detail}
             key={JSON.stringify([resourceScope, selected])}
             detail={detail.resource}
             icon={<PluginMark pkg={detail} />}
@@ -591,9 +606,7 @@ export function PluginLibraryPage({
                 {externalAgents}
                 {sections.map(({ key, rows }) => (
                   <section className="application-catalog-group" key={key}>
-                    <h2>
-                      {copy(discoverPlugins && key === 'other' ? '搜索结果' : groupLabel(key))}
-                    </h2>
+                    <h2>{copy(groupLabel(key))}</h2>
                     <ul className="application-list">
                       {rows.map((row) => {
                         const { name } = row;
@@ -604,7 +617,8 @@ export function PluginLibraryPage({
                             </li>
                           );
                         const pkg = row.pkg;
-                        const keywords = packageKeywords(pkg);
+                        const keywords = isPluginDirectory ? [] : packageKeywords(pkg, category);
+                        const tags = packageProductTags(pkg, category);
                         const installations = installs(pkg);
                         const hasInstall = installations.length > 0;
                         return (
@@ -641,9 +655,9 @@ export function PluginLibraryPage({
                                     pkg.originalVersion ||
                                     pkg.packageKey}
                                 </span>
-                                {(packageProductTags(pkg).length > 0 || keywords.length > 0) && (
+                                {(tags.length > 0 || keywords.length > 0) && (
                                   <span className="plugin-card-tags">
-                                    <ProductTags tags={packageProductTags(pkg)} />
+                                    <ProductTags tags={tags} />
                                     {keywords.length > 0 && (
                                       <GlobalTagList labels={keywords.slice(0, 2)} size="small" />
                                     )}

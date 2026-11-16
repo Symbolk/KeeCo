@@ -3,7 +3,7 @@ import type {
   MemoryScopeRef,
   MemoryRecallPreviewInput
 } from '@keeco/contracts';
-import type { ContextPolicyService } from '@keeco/harness';
+import { LINKEEMEM_RECALL, type ContextPolicyService } from '@keeco/harness';
 import { CoreMemoryError, memoryMaterialDigest } from '@keeco/memory/portable';
 
 /** A read-only preview using the same document authority and active selection policy. */
@@ -30,7 +30,8 @@ export async function previewMemoryRecall<Actor>(
     }));
   const selection = await policy.select(
     { query: input.query, materials, maxBytes: input.maxBytes },
-    signal
+    signal,
+    LINKEEMEM_RECALL
   );
   for (const record of records) {
     if ((await service.document(actor, record.scope)).revision !== record.document.revision)

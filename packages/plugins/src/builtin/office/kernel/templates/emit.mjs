@@ -16,6 +16,7 @@ import {
 
 import { officialDocument, specialReportWord } from './word-templates.mjs';
 import { articleWord, projectWord, PROJECT_TEMPLATE_NAMES } from './project-templates.mjs';
+import { editorialPresentation } from './editorial-presentations.mjs';
 import { specialReportPresentation } from './report-presentation.mjs';
 
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -98,25 +99,31 @@ const only = process.argv[2];
 if (!only || only === 'pptx') {
   writeFileSync(
     join(dir, 'weekly.pptx'),
-    presentation('briefing', [
-      { title: '本周工作' },
-      { title: '目录', layout: 'agenda', bullets: ['本周完成', '下周安排'] },
-      { title: '本周完成', layout: 'bullets', bullets: ['事项'] },
-      { title: '关键数字', layout: 'bullets', bullets: ['说明'] },
-      { title: '下周安排', layout: 'bullets', bullets: ['事项'] },
-      { title: '谢谢', layout: 'end' }
-    ])
+    editorialPresentation(
+      presentation('briefing', [
+        { title: '本周工作' },
+        { title: '目录', layout: 'agenda', bullets: ['本周完成', '下周安排'] },
+        { title: '本周完成', layout: 'bullets', bullets: ['事项'] },
+        { title: '关键数字', layout: 'bullets', bullets: ['说明'] },
+        { title: '下周安排', layout: 'bullets', bullets: ['事项'] },
+        { title: '谢谢', layout: 'end' }
+      ]),
+      'weekly'
+    )
   );
   writeFileSync(
     join(dir, 'pitch.pptx'),
-    presentation('launch', [
-      { title: '路演' },
-      { title: '问题', layout: 'bullets', bullets: ['现状'] },
-      { title: '方案', layout: 'bullets', bullets: ['做法'] },
-      { title: '进展', layout: 'bullets', bullets: ['说明'] },
-      { title: '计划', layout: 'bullets', bullets: ['下一步'] },
-      { title: '谢谢', layout: 'end' }
-    ])
+    editorialPresentation(
+      presentation('launch', [
+        { title: '路演' },
+        { title: '问题', layout: 'bullets', bullets: ['现状'] },
+        { title: '方案', layout: 'bullets', bullets: ['做法'] },
+        { title: '进展', layout: 'bullets', bullets: ['说明'] },
+        { title: '计划', layout: 'bullets', bullets: ['下一步'] },
+        { title: '谢谢', layout: 'end' }
+      ]),
+      'pitch'
+    )
   );
 }
 if (!only || only === 'docx') {
@@ -126,7 +133,10 @@ if (!only || only === 'docx') {
   writeFileSync(join(dir, 'special-report.docx'), specialReportWord());
 }
 if (!only || only === 'special-report' || only === 'pptx') {
-  writeFileSync(join(dir, 'special-report.pptx'), specialReportPresentation());
+  writeFileSync(
+    join(dir, 'special-report.pptx'),
+    editorialPresentation(specialReportPresentation(), 'special-report')
+  );
 }
 if (!only || only === 'xlsx') writeFileSync(join(dir, 'summary.xlsx'), xlsx());
 

@@ -21,17 +21,38 @@
   max-height: 360px;
   overflow-y: auto;
 }
-.repository-browser-list > button {
+.repository-browser-list button {
   justify-content: flex-start;
   height: auto;
   min-height: 48px;
+  gap: var(--keeco-space-3);
   text-align: start;
 }
-.repository-browser-list > button > span {
+.repository-browser-list > button > span,
+.repository-browser-entry {
   flex: 1;
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.repository-browser-list:empty {
+  display: none;
+}
+ul.repository-browser-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-block: 1px solid var(--keeco-color-split);
+}
+.repository-browser-list > li + li {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.repository-browser-list > li {
+  display: grid;
+  min-width: 0;
+}
+.repository-browser-list > li svg {
+  color: var(--keeco-color-text-secondary);
 }
 .repository-browser-list strong,
 .repository-browser-list small {
@@ -54,7 +75,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 0;
+  padding: var(--keeco-space-3) 0;
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 .repository-browser-branches li > span {
   flex: 1;

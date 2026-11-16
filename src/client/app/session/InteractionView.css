@@ -285,6 +285,12 @@
   color: var(--sess-text-muted, #707078);
   font-size: 13px;
 }
+.ix-surface-browser .ix-surface-placeholder {
+  display: grid;
+  justify-items: center;
+  gap: var(--keeco-space-3);
+  color: var(--ant-color-text);
+}
 .ix-surface-error {
   position: absolute;
   bottom: 12px;

@@ -33,8 +33,7 @@ const bundledProducts = new Set([
   'feishu',
   'connector-tencent-meeting',
   'connector-github',
-  'connector-gitee',
-  'connector-http-request'
+  'connector-gitee'
 ]);
 
 export function isUserFacingPlugin(document: PluginDisplayDocument): boolean {

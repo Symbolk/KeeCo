@@ -1,5 +1,10 @@
+import {
+  ConnectionDialogTitle,
+  DisconnectAccountButton
+} from '@keeco/components/basic/ConnectionDialogTitle';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Input, Modal } from '@keeco/components/basic';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import './connection.css';
 
@@ -20,7 +25,7 @@ export function CaldavConnectionDialog({
   assertActive: () => void;
   onSelectCalendar: (connectionId: string, calendarId: string) => Promise<void>;
 }) {
-  const label = '腾讯会议';
+  useInterfaceLanguage();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [connections, setConnections] = useState<Connection[]>();
@@ -56,7 +61,10 @@ export function CaldavConnectionDialog({
       generation.current++;
     };
   }, [open, assertActive]);
-  async function run(action: (valid: () => boolean) => Promise<void>, reloadOnly = false) {
+  async function run(
+    action: (valid: () => boolean) => Promise<void>,
+    mode?: 'reload' | 'disconnect'
+  ) {
     if (pending.current) return;
     const current = generation.current;
     const valid = () => generation.current === current;
@@ -72,9 +80,10 @@ export function CaldavConnectionDialog({
         if (valid()) setConnections(result.connections);
       }
     } catch (cause) {
+      if (mode === 'disconnect') throw cause;
       if (valid()) {
         setError(cause instanceof Error ? cause.message : '操作失败，请重试');
-        setRetryLoad(reloadOnly);
+        setRetryLoad(mode === 'reload');
       }
     } finally {
       pending.current = false;
@@ -93,7 +102,7 @@ export function CaldavConnectionDialog({
   }
   return (
     <Modal
-      title={`${label}日历`}
+      title={<ConnectionDialogTitle>{copy('腾讯会议日历同步')}</ConnectionDialogTitle>}
       open={open}
       overlaySize="compact"
       onCancel={() => {
@@ -107,7 +116,7 @@ export function CaldavConnectionDialog({
         <div role="alert">
           <p>{error}</p>
           {retryLoad && (
-            <Button type="text" disabled={busy} onClick={() => void run(async () => {}, true)}>
+            <Button type="text" disabled={busy} onClick={() => void run(async () => {}, 'reload')}>
               重试
             </Button>
           )}
@@ -137,10 +146,15 @@ export function CaldavConnectionDialog({
               });
             }}
           >
+            <p className="tencent-credential-hint">
+              {copy(
+                '在腾讯会议的「设置 → 同步日历 → 通过账号同步至其他日历」中获取同步账号和专用密码。'
+              )}
+            </p>
             <label>
-              同步账号
+              {copy('同步账号')}
               <Input
-                aria-label="同步账号"
+                aria-label={copy('同步账号')}
                 value={username}
                 autoComplete="off"
                 required
@@ -149,9 +163,9 @@ export function CaldavConnectionDialog({
               />
             </label>
             <label>
-              日历同步密码
+              {copy('日历同步密码')}
               <Input.Password
-                aria-label="日历同步密码"
+                aria-label={copy('日历同步密码')}
                 value={password}
                 autoComplete="new-password"
                 required
@@ -159,12 +173,11 @@ export function CaldavConnectionDialog({
                 onChange={(event) => setPassword(event.target.value)}
               />
             </label>
-            <p>专用凭据：腾讯会议 → 设置 → 同步日历 → 通过账号同步至其他日历</p>
             <Button type="primary" htmlType="submit" loading={busy}>
-              {returnAfterAuthorization ? '连接账号' : '连接并读取日历'}
+              {copy(returnAfterAuthorization ? '连接账号' : '连接并读取日历')}
             </Button>
           </form>
-          {!!connections?.length && (
+          {!returnAfterAuthorization && !!connections?.length && (
             <>
               {connections.map((connection) => (
                 <div key={connection.id} className="tencent-connection-row">
@@ -184,11 +197,11 @@ export function CaldavConnectionDialog({
                           选择日历
                         </Button>
                       )}
-                    <Button
-                      type="text"
+                    <DisconnectAccountButton
+                      name={connection.label}
                       disabled={busy}
-                      onClick={() =>
-                        void run(async (valid) => {
+                      onConfirm={() =>
+                        run(async (valid) => {
                           await apiCommand(path, {
                             action: 'disconnect-calendar',
                             connectionId: connection.id
@@ -198,11 +211,9 @@ export function CaldavConnectionDialog({
                             setCalendars([]);
                             await onConnected();
                           }
-                        })
+                        }, 'disconnect')
                       }
-                    >
-                      断开
-                    </Button>
+                    />
                   </div>
                 </div>
               ))}

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiGet } from '@keeco/shared/api';
 import { apiGet as pluginApiGet, apiCommand as pluginApiCommand } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
+import giteeLogo from '@keeco/shared/assets/logos/communications/gitee.svg';
+import tencentMeetingLogo from '@keeco/shared/assets/logos/communications/tencent-meeting.png';
 const id = (n: number) => '01900000-0000-7000-8000-' + String(n).padStart(12, '0');
 import CapabilitiesPage from './CapabilitiesPage';
 const auth = vi.hoisted(() => ({
@@ -90,7 +92,7 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
-it('shows the shipped Lingji release above built-ins and omits uncategorized packages from discovery', async () => {
+it('groups plugins by origin and keeps service logos and retired entries consistent with installed shortcuts', async () => {
   const pkg = { packageId: id(31), digest: 'digest', originalVersion: '1.0', components: [] };
   const packages = [
     {
@@ -98,12 +100,25 @@ it('shows the shipped Lingji release above built-ins and omits uncategorized pac
       packageKey: 'external-klein',
       name: '灵玑•Klein',
       publisher: 'KeeCo',
-      tags: ['官方', 'Lingji', '工具']
+      tags: ['官方', 'Lingji', '灵玑专区', 'Klein app plugins', '工具']
     },
     { ...pkg, packageKey: '@keeco/bundle-klein', digest: 'other-content', name: '灵玑•Klein' },
     { ...pkg, packageKey: '@keeco/bundle-klein', hostKey: 'klein' },
     { ...pkg, packageKey: '@keeco/bundle-whiteboard', hostKey: 'whiteboard', name: '白板' },
-    { ...pkg, packageKey: '@keeco/bundle-appweave', hostKey: 'appweave' }
+    { ...pkg, packageKey: '@keeco/bundle-appweave', hostKey: 'appweave' },
+    { ...pkg, packageKey: 'plane', generatedBy: 'Klein', name: 'Plane' },
+    ...[
+      ['github', 'GitHub'],
+      ['gitee', 'Gitee'],
+      ['tencent-meeting', '腾讯会议'],
+      ['feishu', '飞书'],
+      ['http-request', 'HTTP 请求']
+    ].map(([hostKey, name]) => ({
+      ...pkg,
+      packageKey: '@keeco/bundle-' + hostKey,
+      hostKey,
+      name
+    }))
   ];
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
     if (path === '/api/v1/plugin-resources/items') return [] as never;
@@ -118,7 +133,11 @@ it('shows the shipped Lingji release above built-ins and omits uncategorized pac
           installation: { id: id(36), observedState: 'releasing' },
           revision: { ...packages[4], digest: 'prior-release' },
           managedRevisionDigest: 'digest'
-        }
+        },
+        ...packages.slice(6).map((revision, index) => ({
+          installation: { id: id(40 + index), observedState: 'active' },
+          revision
+        }))
       ] as never;
     return { import: false, catalog: true } as never;
   });
@@ -128,31 +147,81 @@ it('shows the shipped Lingji release above built-ins and omits uncategorized pac
     within(library)
       .getAllByRole('heading')
       .map((h) => h.textContent)
-  ).toEqual(['灵玑专区', 'KeeCo 内置']);
-  const [showcase, builtins] = library.querySelectorAll('section');
+  ).toEqual(['灵玑专区', 'KeeCo内置', '应用插件', 'Klein应用插件']);
+  const [showcase, builtins, apps, generated] = library.querySelectorAll('section');
   expect([...showcase!.querySelectorAll('strong')].map((item) => item.textContent)).toEqual([
     'LinKeeMem',
     '织语',
     'Klein'
   ]);
+  expect(
+    within(showcase!)
+      .getByRole('link', { name: /LinKeeMem/ })
+      .getAttribute('href')
+  ).toBe('/memory/personal');
   expect(within(builtins!).getAllByRole('link')).toHaveLength(1);
-  expect(within(library).queryByText('灵玑•Klein')).toBeNull();
+  const imported = within(apps!).getByRole('link', { name: /灵玑•Klein/ });
+  expect(within(imported).getByText('应用插件')).toBeTruthy();
+  expect(within(imported).queryByText('灵玑专区')).toBeNull();
+  expect(within(imported).queryByText('Klein app plugins')).toBeNull();
+  expect(within(imported).queryByText('工具')).toBeNull();
+  expect(within(generated!).getByRole('link', { name: /Plane/ })).toBeTruthy();
+  const shortcuts = screen.getByRole('navigation', { name: '已安装插件' });
+  for (const [name, logo] of [
+    ['GitHub', null],
+    ['Gitee', giteeLogo],
+    ['腾讯会议', tencentMeetingLogo]
+  ] as const) {
+    const card = within(apps!).getByRole('link', { name: new RegExp(name) });
+    const shortcut = within(shortcuts).getByRole('link', { name });
+    for (const link of [card, shortcut]) {
+      if (logo) expect(link.querySelector('img')?.getAttribute('src')).toBe(logo);
+      else expect(link.querySelector('svg[data-icon="github"]')).toBeTruthy();
+    }
+  }
+  expect(screen.queryByText('HTTP 请求')).toBeNull();
   expect(within(showcase!).getByText('已停用')).toBeTruthy();
   expect(within(showcase!).getByText('释放中')).toBeTruthy();
   expect(within(library).queryByText('已安装其他版本')).toBeNull();
-  const klein = within(showcase!).getByRole('link', { name: /Klein.*灵玑.*官方/ });
+  const klein = within(showcase!).getByRole('link', { name: /Klein.*灵玑专区/ });
   fireEvent.click(klein);
   const header = (await screen.findByRole('heading', { name: 'Klein' })).closest('header')!;
-  expect(
-    within(header)
-      .getAllByText(/^(灵玑|官方)$/)
-      .map((tag) => tag.textContent)
-  ).toEqual(['灵玑', '官方']);
+  expect(within(header).getByText('灵玑专区')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
-  fireEvent.click(await screen.findByRole('link', { name: /已安装 · 2/ }));
+  fireEvent.click(await screen.findByRole('link', { name: /已安装 · 6/ }));
   expect(screen.queryByText('LinKeeMem')).toBeNull();
+  expect(screen.queryByText('HTTP 请求')).toBeNull();
 });
-it('finds Plane by its generator tag and shows both provenance labels in the library and detail', async () => {
+it.each([false, true])(
+  'resolves a saved HTTP plugin link only for an existing installation (%s)',
+  async (installed) => {
+    const pkg = {
+      packageId: id(60),
+      packageKey: '@keeco/bundle-http-request',
+      digest: 'old',
+      name: 'HTTP 请求',
+      originalVersion: '1.0',
+      components: []
+    };
+    vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+      if (path.endsWith('/packages')) return { packages: [pkg] } as never;
+      if (path === '/api/v1/standard-plugins/installations')
+        return (
+          installed
+            ? [{ revision: pkg, installation: { id: id(61), observedState: 'installed_disabled' } }]
+            : []
+        ) as never;
+      if (path.startsWith('/api/v1/plugin-resources/')) return [] as never;
+      return { import: false, catalog: true } as never;
+    });
+    mount('/market/plugins?plugin=' + encodeURIComponent(pkg.packageKey));
+    if (installed) expect(await screen.findByRole('button', { name: '管理' })).toBeTruthy();
+    else expect(await screen.findByText('找不到此资源')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '安装插件' })).toBeNull();
+  }
+);
+
+it('finds generated plugins by category and shows the same classification in detail', async () => {
   const pkg = {
     packageId: id(32),
     packageKey: 'plane',
@@ -168,14 +237,17 @@ it('finds Plane by its generator tag and shows both provenance labels in the lib
     if (path.endsWith('/installations')) return [] as never;
     return { import: true, catalog: true } as never;
   });
-  mount('/market/plugins?search=Klein');
+  mount('/market/plugins?group=klein-app&search=Klein');
   const row = await screen.findByRole('link', { name: /Plane/ });
-  expect(within(row).getByText('灵玑')).toBeTruthy();
-  expect(within(row).getByText('Klein')).toBeTruthy();
-  expect(within(row).queryByText('官方')).toBeNull();
+  expect(within(row).getByText('Klein应用插件')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: '灵玑专区' })).toBeNull();
   fireEvent.click(row);
   expect(await screen.findByRole('heading', { name: 'Plane' })).toBeTruthy();
-  expect(screen.getByText('灵玑 · Klein')).toBeTruthy();
+  expect(
+    within(screen.getByRole('heading', { name: 'Plane' }).closest('header')!).getByText(
+      'Klein应用插件'
+    )
+  ).toBeTruthy();
 });
 it('shows protocol support without catalog requests or installation controls', () => {
   mount('/market/protocols');
@@ -368,6 +440,12 @@ it('renders supplied resources in order and ends the detail with About', async (
     packageId: id(39),
     packageKey: 'resources',
     digest: 'release',
+    contents: {
+      tools: [],
+      skills: [
+        { key: 's', name: 'Skill S', summary: '核对报表', instruction: '逐项核对本期报表。' }
+      ]
+    },
     components: [
       { id: 'a', kind: 'agent', name: 'Agent A' },
       { id: 's', kind: 'skill', name: 'Skill S' },
@@ -387,6 +465,12 @@ it('renders supplied resources in order and ends the detail with About', async (
     .map((el) => el.textContent);
   expect(headings).toEqual(['连接', '授权', '智能体', '技能', 'MCP 服务', '工作流', '关于']);
   expect(within(detail).queryByText('模板库')).toBeNull();
+  fireEvent.click(within(detail).getByRole('button', { name: /Skill S/ }));
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByText('逐项核对本期报表。');
+  fireEvent.click(within(dialog).getByRole('button', { name: /close|关闭/i }));
+  fireEvent.click(within(detail).getByRole('button', { name: 'Agent A' }));
+  expect(await within(await screen.findByRole('dialog')).findByText('组件标识')).toBeTruthy();
   expect(pluginApiCommand).not.toHaveBeenCalled();
 });
 

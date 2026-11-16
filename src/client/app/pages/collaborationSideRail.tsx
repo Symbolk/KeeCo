@@ -132,14 +132,14 @@ export function CollaborationMemorySection({ items }: { items: CollaborationMemo
     >
       <header className="agent-home-memory-announcement-head">
         <h2>{interfaceCopy('会话记忆')}</h2>
-        <small>
-          {items.length
-            ? interfaceCopy('{{v0}} 条{{v1}}', {
-                v0: items.length,
-                v1: latest ? ` · ${formatMemoryUpdatedAt(latest)}` : ''
-              })
-            : interfaceCopy('尚未写入')}
-        </small>
+        {items.length > 0 && (
+          <small>
+            {interfaceCopy('{{v0}} 条{{v1}}', {
+              v0: items.length,
+              v1: latest ? ` · ${formatMemoryUpdatedAt(latest)}` : ''
+            })}
+          </small>
+        )}
       </header>
       {items.length ? (
         <List
@@ -150,7 +150,7 @@ export function CollaborationMemorySection({ items }: { items: CollaborationMemo
             <List.Item>
               <List.Item.Meta
                 title={item.summary}
-                description={`${memorySourceLabel(item.source)}${item.layer ? ` · ${item.layer}` : ''}`}
+                description={`${interfaceCopy(memorySourceLabel(item.source))}${item.layer ? ` · ${item.layer}` : ''}`}
               />
             </List.Item>
           )}

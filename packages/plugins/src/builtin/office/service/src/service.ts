@@ -1,3 +1,4 @@
+import { templateExcerpt } from './template-excerpt.js';
 import type { ApplicationInvocation } from '@keeco/contracts';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { officeBytes, concatOfficeBytes, equalOfficeBytes } from './platform.js';
@@ -433,6 +434,7 @@ export interface OfficeTemplateSummary extends OfficeTemplateSource {
   revisionNumber: number;
   /** Inspect draft. Page purposes stay empty until a person confirms them. */
   manifest?: unknown;
+  palette?: { ink: string; paper: string; accent: string };
   variants?: { id: string; name: string; legacy?: string }[];
   scenes?: string[];
   layouts?: string[];
@@ -660,6 +662,7 @@ export function draftTemplateManifest(format: string, metadata: unknown): string
         );
         return {
           order: index + 1,
+          ...(typeof title?.['text'] === 'string' ? { title: title['text'] } : {}),
           slideId: page['slideId'],
           ...(typeof page['layout'] === 'string' && page['layout'] !== ''
             ? { layout: page['layout'] }
@@ -819,6 +822,11 @@ export function withThemeVariants(row: OfficeTemplateSummary): OfficeTemplateSum
     ...row,
     ...(builtin
       ? {
+          palette: {
+            ink: OFFICE_THEMES[builtin].ink,
+            paper: OFFICE_THEMES[builtin].paper,
+            accent: OFFICE_THEMES[builtin].accent
+          },
           scenes: [...OFFICE_THEME_SCENES[builtin]],
           variants: OFFICE_THEME_VARIANTS[builtin].map((item) => ({
             id: item.id,
@@ -1544,8 +1552,19 @@ export class OfficeService {
       let bytes = resolved.bytes;
       if (invocation.args.variant !== undefined)
         bytes = paintTemplateVariant(resolved.source, bytes, resolved.key, invocation.args.variant);
-      if (resolved.source.format !== 'pptx')
-        return { revisionNumber: resolved.revisionNumber, pages: [] };
+      if (resolved.source.format !== 'pptx') {
+        const format = resolved.source.format;
+        const document = await this.options.compute({
+          operation: 'inspect',
+          format,
+          content: bytes
+        });
+        return {
+          revisionNumber: resolved.revisionNumber,
+          pages: [],
+          excerpt: templateExcerpt(format, document.metadata)
+        };
+      }
       const inspected = await this.options.compute({
         operation: 'inspect',
         format: 'pptx',

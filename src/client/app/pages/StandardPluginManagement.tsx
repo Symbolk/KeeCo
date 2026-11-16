@@ -1,4 +1,6 @@
-import { App, Button, Input, PrimaryActionButton, Select, Switch } from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { RevokeMcpApproval } from './RevokeMcpApproval';
+import { Button, Input, PrimaryActionButton, Select, Switch } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { defaultMcpProfile, mcpProfiles, type McpProfile } from '@keeco/contracts';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -80,7 +82,6 @@ export function StandardPluginManagement({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { user } = useAuth();
-  const { modal } = App.useApp();
   const clientFailures = useContext(ClientPluginFailuresContext);
   const client = useQueryClient();
   const key = ['standard-plugin-management', authSubjectId(user), user?.tenantId, packageKey];
@@ -147,6 +148,7 @@ export function StandardPluginManagement({
       });
     } catch (cause) {
       setError({ id: row.installation.id, message: standardPluginActionFailure(cause) });
+      if (kind === 'revoke') throw cause;
     } finally {
       try {
         await refresh();
@@ -209,30 +211,22 @@ export function StandardPluginManagement({
               : row.installation.lastError
                 ? standardPluginFailure(row.installation.lastError)
                 : null;
+          const removeLabel = interfaceCopy(
+            connectionOnly ? '移除 MCP 服务' : uninstallSlot ? '卸载' : '移除安装'
+          );
           const remove = !row.revision.components.some((c) => c.kind === 'session-command') && (
-            <Button
-              type={uninstallSlot ? 'default' : 'text'}
-              danger={Boolean(uninstallSlot)}
+            <ConfirmActionButton
               title={active ? interfaceCopy('请先停用插件，再卸载。') : undefined}
               disabled={busy || state.isError || active || transitioning}
-              onClick={() =>
-                modal.confirm({
-                  title: interfaceCopy(
-                    connectionOnly ? '移除 MCP 服务' : uninstallSlot ? '卸载' : '移除安装'
-                  ),
-                  content: interfaceCopy('此插件将不再可用于新任务。已有任务的执行绑定不会替换。'),
-                  okText: interfaceCopy(
-                    connectionOnly ? '移除 MCP 服务' : uninstallSlot ? '卸载' : '移除安装'
-                  ),
-                  cancelText: interfaceCopy('取消'),
-                  onOk: () => action(row, 'revoke')
-                })
-              }
-            >
-              {interfaceCopy(
-                connectionOnly ? '移除 MCP 服务' : uninstallSlot ? '卸载' : '移除安装'
+              confirmTitle={removeLabel}
+              confirmLabel={removeLabel}
+              confirmContent={interfaceCopy(
+                '此插件将不再可用于新任务。已有任务的执行绑定不会替换。'
               )}
-            </Button>
+              onConfirm={() => action(row, 'revoke')}
+            >
+              {removeLabel}
+            </ConfirmActionButton>
           );
           return (
             <article key={row.installation.id}>
@@ -384,7 +378,6 @@ function McpApprovalForm({
   const [credential, setCredential] = useState('');
   const [method, setMethod] = useState('preserve');
   const [headerName, setHeaderName] = useState('X-API-Key');
-  const { modal } = App.useApp();
   const methodLabels = {
     none: interfaceCopy('无凭据'),
     bearer: 'Bearer Token',
@@ -398,7 +391,7 @@ function McpApprovalForm({
       .split(/[,，\n]/)
       .map((part) => part.trim())
       .filter(Boolean);
-  const run = async (kind: 'approve' | 'revoke' | 'resolve') => {
+  const run = async (kind: 'approve' | 'resolve') => {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -417,44 +410,41 @@ function McpApprovalForm({
         packageDigest: snapshot.revision.digest,
         expectedRevision: approval?.revision ?? null
       };
-      if (kind === 'revoke') await apiCommand('/api/v1/mcp/approvals/revoke', identity);
-      else {
-        if (['bearer', 'api-key', 'custom'].includes(method) && !credential.trim())
-          throw new Error('Missing credential');
-        if (method === 'api-key' && !/^[!#$%&'*+.^_`|~0-9a-zA-Z-]+$/.test(headerName))
-          throw new Error('Invalid header name');
-        const values: unknown =
-          method === 'bearer'
-            ? { Authorization: 'Bearer ' + credential.trim() }
-            : method === 'api-key'
-              ? { [headerName]: credential.trim() }
-              : method === 'none' || method === 'preserve'
-                ? {}
-                : credential
-                  ? JSON.parse(credential)
-                  : {};
-        if (
-          !values ||
-          typeof values !== 'object' ||
-          Array.isArray(values) ||
-          Object.values(values).some((v) => typeof v !== 'string')
-        )
-          throw new Error('Invalid credentials');
-        await apiCommand('/api/v1/mcp/approvals', {
-          ...identity,
-          url: endpoint,
-          addresses: stdio ? [] : list(addresses),
-          allowPrivateNetwork: stdio ? false : privateNetwork,
-          profile,
-          headers: stdio ? {} : values,
-          ...(stdio ? { environment: values } : {}),
-          ...(method === 'preserve' && approval?.status === 'approved'
-            ? { preserveCredentials: true }
-            : {})
-        });
-        setCredential('');
-        setMethod('preserve');
-      }
+      if (['bearer', 'api-key', 'custom'].includes(method) && !credential.trim())
+        throw new Error('Missing credential');
+      if (method === 'api-key' && !/^[!#$%&'*+.^_`|~0-9a-zA-Z-]+$/.test(headerName))
+        throw new Error('Invalid header name');
+      const values: unknown =
+        method === 'bearer'
+          ? { Authorization: 'Bearer ' + credential.trim() }
+          : method === 'api-key'
+            ? { [headerName]: credential.trim() }
+            : method === 'none' || method === 'preserve'
+              ? {}
+              : credential
+                ? JSON.parse(credential)
+                : {};
+      if (
+        !values ||
+        typeof values !== 'object' ||
+        Array.isArray(values) ||
+        Object.values(values).some((v) => typeof v !== 'string')
+      )
+        throw new Error('Invalid credentials');
+      await apiCommand('/api/v1/mcp/approvals', {
+        ...identity,
+        url: endpoint,
+        addresses: stdio ? [] : list(addresses),
+        allowPrivateNetwork: stdio ? false : privateNetwork,
+        profile,
+        headers: stdio ? {} : values,
+        ...(stdio ? { environment: values } : {}),
+        ...(method === 'preserve' && approval?.status === 'approved'
+          ? { preserveCredentials: true }
+          : {})
+      });
+      setCredential('');
+      setMethod('preserve');
       await changed();
     } catch {
       setError('连接配置未保存，请核对地址、IP 和凭据格式。');
@@ -643,23 +633,9 @@ function McpApprovalForm({
           >
             {interfaceCopy('保存连接配置')}
           </PrimaryActionButton>
-          <Button
-            type="text"
-            disabled={busy || approval?.status !== 'approved'}
-            onClick={() =>
-              modal.confirm({
-                title: interfaceCopy('撤销连接授权'),
-                content: interfaceCopy(
-                  '插件将无法继续通过此授权访问服务；这不会撤销第三方账号中的凭据。'
-                ),
-                okText: interfaceCopy('撤销授权'),
-                cancelText: interfaceCopy('取消'),
-                onOk: () => run('revoke')
-              })
-            }
-          >
-            {interfaceCopy('撤销连接授权')}
-          </Button>
+          {approval?.status === 'approved' && (
+            <RevokeMcpApproval grant={approval} name={component.name} disabled={busy} />
+          )}
         </div>
       </section>
     </section>

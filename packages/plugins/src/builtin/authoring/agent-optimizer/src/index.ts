@@ -1,6 +1,6 @@
 import { authoringGuidance, loadAuthoringSkill } from '@keeco/authoring-guidance';
-import type { Plugin } from '@keeco/cordis';
 import {
+  createOptimizationContributionPlugin,
   optimizationDigest,
   parseOptimizationProposalJson,
   type OptimizationStrategy
@@ -51,15 +51,6 @@ export function agentOptimizerContribution(): OptimizationStrategy {
 }
 export function createAgentOptimizerPlugin(
   strategy: OptimizationStrategy = agentOptimizerContribution()
-): Plugin.Object {
-  return {
-    name: 'keeco-agent-optimizer',
-    inject: ['optimizationRegistry'],
-    apply(ctx) {
-      ctx.effect(
-        () => ctx.optimizationRegistry.registry.register(strategy),
-        'agent-optimizer-contribution'
-      );
-    }
-  };
+) {
+  return createOptimizationContributionPlugin('agent-optimizer', strategy);
 }

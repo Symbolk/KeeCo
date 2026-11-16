@@ -387,6 +387,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
         part: 'failure',
         callId: record.callId,
         offset: first.nextOffset,
+        maxCharacters: first.totalCharacters,
         expectedDigest: first.contentDigest
       }),
       run

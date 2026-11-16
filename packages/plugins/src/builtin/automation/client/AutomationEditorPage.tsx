@@ -1,3 +1,4 @@
+import type { AutomationResourceChoice, AutomationResourceRef } from '@keeco/automation/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   Alert,
@@ -44,6 +45,9 @@ interface AutomationEditorPageProps {
   mode: 'create' | 'edit';
   task?: AutomationTask;
   initialValues?: Partial<AutomationTask>;
+  resourceChoices?: AutomationResourceChoice[];
+  resourceError?: boolean;
+  reloadResources?: () => void;
   pending?: boolean;
   locked?: boolean;
   submitError?: string;
@@ -64,6 +68,9 @@ export function AutomationEditorPage({
   mode,
   task: initialTask,
   initialValues = {},
+  resourceChoices = [],
+  resourceError,
+  reloadResources,
   pending: externalPending = false,
   locked = false,
   submitError,
@@ -84,6 +91,27 @@ export function AutomationEditorPage({
   const [name, setName] = useState(task?.name ?? initialValues.name ?? '');
   const [prompt, setPrompt] = useState(task?.prompt ?? initialValues.prompt ?? '');
   const [agentId, setAgentId] = useState(task?.agentId ?? initialValues.agentId);
+  const [resources, setResources] = useState<AutomationResourceRef[]>(
+    task?.resources ?? initialValues.resources ?? []
+  );
+  const supportsResources = resourceChoices.length > 0 || resources.length > 0;
+  const targetLabel = interfaceCopy(supportsResources ? '执行对象' : '执行智能体');
+  const resourceOptions = [
+    ...resourceChoices,
+    ...resources
+      .filter(
+        (ref) =>
+          !resourceChoices.some((row) => row.ref.id === ref.id && row.ref.provider === ref.provider)
+      )
+      .map((ref) => ({ ref, name: interfaceCopy('方案名称暂不可用') }))
+  ].map(({ ref, name }) => ({
+    value: ref.provider + '/' + ref.id,
+    label: name,
+    ref,
+    disabled: resources.some(
+      (selected) => selected.provider === ref.provider && selected.id !== ref.id
+    )
+  }));
   const [modelId, setModelId] = useState(task?.modelId ?? initialValues.modelId ?? 'auto');
   const [permission, setPermission] = useState<PermissionMode>(
     task?.permission ?? initialValues.permission ?? '请求批准'
@@ -115,7 +143,7 @@ export function AutomationEditorPage({
     .filter((agent) => (agent.tenantStatus ?? agent.status) === 'enabled')
     .map((agent) => ({ value: agent.id, label: agent.name }));
   const modelOptions = [
-    { value: 'auto', label: interfaceCopy('沿用智能体模型') },
+    { value: 'auto', label: interfaceCopy(resources.length ? '默认模型' : '沿用智能体模型') },
     ...(modelsQuery.data ?? [])
       .filter((model) => model.modelId === modelId && modelId !== 'auto')
       .map((model) => ({
@@ -126,7 +154,7 @@ export function AutomationEditorPage({
 
   const selectedAgentId =
     agentId ||
-    (mode === 'create' && enabled && agentOptions.length === 1
+    (mode === 'create' && enabled && !supportsResources && agentOptions.length === 1
       ? agentOptions[0]!.value
       : undefined);
 
@@ -180,7 +208,8 @@ export function AutomationEditorPage({
     } catch {
       return setError('请选择有效时区');
     }
-    if (enabled && !selectedAgentId?.trim()) return setError('启用前请选择执行智能体');
+    if (enabled && !selectedAgentId?.trim() && !resources.length)
+      return setError(supportsResources ? '请选择智能体或插件方案' : '启用前请选择执行智能体');
     savingRef.current = true;
     setSaving(true);
     try {
@@ -190,7 +219,8 @@ export function AutomationEditorPage({
           ? Object.entries({
               name: name.trim() !== task.name,
               prompt: prompt.trim() !== task.prompt,
-              agentId: selectedAgentId !== task.agentId,
+              agentId: (selectedAgentId ?? '') !== (task.agentId ?? ''),
+              resources: JSON.stringify(resources) !== JSON.stringify(task.resources ?? []),
               modelId: modelId !== task.modelId,
               permission: permission !== task.permission,
               schedule: JSON.stringify(frequency) !== JSON.stringify(task.frequency),
@@ -204,6 +234,7 @@ export function AutomationEditorPage({
         name: name.trim(),
         prompt: prompt.trim(),
         agentId: selectedAgentId,
+        resources: resources.length ? resources : undefined,
         agentName: (agentsQuery.data ?? []).find((agent) => agent.id === selectedAgentId)?.name,
         modelId,
         permission,
@@ -371,6 +402,13 @@ export function AutomationEditorPage({
             )}
           </section>
         </ConfigProvider>
+        {resourceError && (
+          <Alert
+            type="error"
+            title={interfaceCopy('插件方案加载失败')}
+            action={<Button onClick={reloadResources}>{interfaceCopy('重试')}</Button>}
+          />
+        )}
         {agentsQuery.isError && (
           <Alert
             type="error"
@@ -382,30 +420,55 @@ export function AutomationEditorPage({
         )}
         <div className="automation-editor-grid">
           <Form.Item
-            label={interfaceCopy('执行智能体')}
+            label={targetLabel}
             required={enabled}
             extra={
-              !agentsQuery.isLoading && !agentsQuery.isError && !agentOptions.length
+              !supportsResources &&
+              !agentsQuery.isLoading &&
+              !agentsQuery.isError &&
+              !agentOptions.length
                 ? interfaceCopy('可以先保存为暂停任务，添加智能体后再启用。')
                 : undefined
             }
           >
-            <Select
-              aria-label={interfaceCopy('执行智能体')}
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              value={selectedAgentId}
-              loading={agentsQuery.isLoading}
-              placeholder={interfaceCopy(
-                !agentsQuery.isLoading && !agentOptions.length ? '暂无可用智能体' : '选择执行智能体'
-              )}
-              options={agentOptions}
-              onChange={(value) => {
-                setAgentId(value);
-                setError('');
-              }}
-            />
+            {resources.length ? (
+              <Select
+                mode="multiple"
+                aria-label={targetLabel}
+                optionFilterProp="label"
+                value={resources.map((ref) => ref.provider + '/' + ref.id)}
+                options={resourceOptions}
+                onChange={(values: string[]) => {
+                  setResources(
+                    values.map((value) => resourceOptions.find((row) => row.value === value)!.ref)
+                  );
+                  setError('');
+                }}
+              />
+            ) : (
+              <Select
+                aria-label={targetLabel}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                value={selectedAgentId}
+                loading={agentsQuery.isLoading}
+                placeholder={interfaceCopy(
+                  supportsResources
+                    ? '请选择智能体或插件方案'
+                    : !agentsQuery.isLoading && !agentOptions.length
+                      ? '暂无可用智能体'
+                      : '选择执行智能体'
+                )}
+                options={[...resourceOptions, ...agentOptions]}
+                onChange={(value) => {
+                  const resource = resourceOptions.find((row) => row.value === value);
+                  setAgentId(resource ? undefined : value);
+                  setResources(resource ? [resource.ref] : []);
+                  setError('');
+                }}
+              />
+            )}
           </Form.Item>
           <Form.Item label={interfaceCopy('访问权限')}>
             <Select

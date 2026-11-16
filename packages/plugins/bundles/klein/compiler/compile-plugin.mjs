@@ -20,19 +20,40 @@ import { bundleLayout } from './bundle-layout.mjs';
 const run = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
-async function revision(root, required = true) {
-  try {
-    return (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).stdout.trim();
-  } catch (error) {
-    if (required) throw error;
-    return null;
-  }
+async function revision(root) {
+  return (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).stdout.trim();
 }
+export async function analyzeProject({ source, compiler, python, options, output, signal }) {
+  return new Promise((done, fail) => {
+    const child = execFile(
+      python,
+      [join(here, 'engine/extract.py')],
+      {
+        timeout: 180000,
+        signal,
+        maxBuffer: 8 * 1024 * 1024,
+        env: { PATH: process.env.PATH ?? '', PYTHONDONTWRITEBYTECODE: '1' }
+      },
+      (error, stdout) => {
+        if (error) return fail(error);
+        try {
+          done(JSON.parse(stdout));
+        } catch (cause) {
+          fail(cause);
+        }
+      }
+    );
+    child.stdin.end(JSON.stringify({ source, compiler, options, output }) + '\n');
+  });
+}
+
 export async function compilePlugin({
   source,
   compiler,
   python,
   profile,
+  options,
+  runtime,
   output,
   validatePackage,
   signal
@@ -47,13 +68,19 @@ export async function compilePlugin({
     if (error.code !== 'ENOENT') throw error;
   }
   const lock = JSON.parse(await readFile(join(here, 'upstream.lock.json'), 'utf8'));
+  const web = options.mode === 'web';
+  const compilerLock = web ? lock.webCompiler : lock.compiler;
   const commits = {
-    source: await revision(source, false),
+    runtime: lock.runtime.commit,
     compiler: await revision(compiler)
   };
-  if (commits.compiler !== lock.compiler.commit)
+  if (commits.compiler !== compilerLock.commit)
     throw Error('Upstream checkout does not match upstream.lock.json');
-  const expectedPatch = await readFile(join(here, 'patches/compiler-service-classes.patch'));
+  if (sha(runtime) !== (web ? lock.webRuntime.sha256 : lock.runtime.sha256))
+    throw Error('Klein Runtime does not match upstream.lock.json');
+  const expectedPatch = await readFile(
+    join(here, 'patches', compilerLock.patch ?? 'compiler-service-classes.patch')
+  );
   const actualPatch = (
     await run('git', ['-C', compiler, 'diff', '--no-ext-diff', '--binary', 'HEAD'], {
       maxBuffer: 4 * 1024 * 1024
@@ -61,53 +88,30 @@ export async function compilePlugin({
   ).stdout;
   if (actualPatch !== expectedPatch.toString())
     throw Error('Compiler patch differs from the reviewed compatibility patch');
-  if (
-    !Array.isArray(profile.sourceRoots) ||
-    !profile.sourceRoots.length ||
-    profile.sourceRoots.some(
-      (p) => typeof p !== 'string' || p.startsWith('/') || p.split('/').includes('..')
-    )
-  )
-    throw Error('Explicit project-relative sourceRoots required');
-  for (const path of Object.values(profile.moduleBindings ?? {}))
-    if (typeof path !== 'string' || path.startsWith('/') || path.split('/').includes('..'))
-      throw Error('Invalid source module binding');
   await mkdir(dirname(output), { recursive: true });
   const staging = await mkdtemp(join(dirname(output), '.klein-compile-'));
   try {
-    const extraction = await new Promise((done, fail) => {
-      const child = execFile(
-        python,
-        [join(here, 'engine/extract.py')],
-        {
-          timeout: 180000,
-          signal,
-          maxBuffer: 8 * 1024 * 1024,
-          env: { PATH: process.env.PATH ?? '', PYTHONDONTWRITEBYTECODE: '1' }
-        },
-        (error, stdout) => {
-          if (error) return fail(error);
-          try {
-            done(JSON.parse(stdout));
-          } catch (cause) {
-            fail(cause);
-          }
-        }
-      );
-      child.stdin.end(
-        JSON.stringify({ source, compiler, profile, output: join(staging, 'contracts') }) + '\n'
-      );
+    const extraction = await analyzeProject({
+      source,
+      compiler,
+      python,
+      options,
+      output: join(staging, 'contracts'),
+      signal
     });
     await writePluginBundle(staging, {
       profile,
+      web,
       commits,
       extraction,
+      runtime,
       compilerPatchSha256: sha(expectedPatch)
     });
     const parsed = await validatePackage({ files: await packageFiles(staging) });
     await rename(staging, output);
     return {
       directory: output,
+      sourceHashes: extraction.sourceHashes,
       packageKey: parsed.packageKey,
       artifactDigest: parsed.artifactDigest,
       tools: extraction.exports,
@@ -120,27 +124,35 @@ export async function compilePlugin({
 }
 export async function writePluginBundle(
   staging,
-  { profile, commits, extraction, compilerPatchSha256 }
+  { profile, web = false, commits, extraction, runtime, compilerPatchSha256 }
 ) {
-  for (const [path, value] of Object.entries(bundleLayout(profile)))
+  for (const [path, value] of Object.entries(bundleLayout(profile, web)))
     await writeFile(join(staging, path), JSON.stringify(value, null, 2) + '\n');
-  await copyFile(join(here, 'engine/plugin.mjs'), join(staging, 'index.mjs'));
+  await mkdir(join(staging, 'runtime'), { recursive: true });
+  await writeFile(
+    join(staging, web ? 'runtime/ui-graph.mjs' : 'runtime/catalog-executor.mjs'),
+    runtime
+  );
+  await copyFile(
+    join(here, web ? 'engine/web-plugin.mjs' : 'engine/plugin.mjs'),
+    join(staging, 'index.mjs')
+  );
   await mkdir(join(staging, 'skills/use-compiled-plugin'), { recursive: true });
   await copyFile(
-    join(here, 'engine/SKILL.md'),
+    join(here, web ? 'engine/WEB-SKILL.md' : 'engine/SKILL.md'),
     join(staging, 'skills/use-compiled-plugin/SKILL.md')
   );
   const provenance = {
-    schema: 'keeco.klein-plugin/1',
+    schema: web ? 'keeco.klein-web/1' : 'keeco.klein-plugin/2',
     commits,
     compilerPatchSha256,
     catalogSha256: sha(await readFile(join(staging, 'contracts/catalog.json'))),
     profile,
     coverage: extraction.coverage,
-    sourceHashes: extraction.sourceHashes,
     exports: extraction.exports,
     verification: 'compiled_not_live_verified',
-    runtimeMode: 'session-browser-read',
+    runtimeMode: web ? 'klein-web-mcp' : 'klein-catalog-executor',
+    runtimeSha256: sha(runtime),
     nativeWrites: 'not_published'
   };
   await writeFile(join(staging, 'provenance.json'), JSON.stringify(provenance, null, 2) + '\n');

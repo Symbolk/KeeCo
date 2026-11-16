@@ -1,3 +1,4 @@
+import { webOperations, webPageCatalog } from './klein-web-mcp.js';
 import { mkdir, readFile, writeFile, lstat, realpath } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,7 +8,7 @@ import { z } from 'zod';
 import { toBundlePackageSupply } from '@keeco/imports';
 import type { HostBundle } from '@keeco/plugins/composition';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
-import type { PluginBrowserHost } from './plugin-browser-host.js';
+import { browserReadCatalog, type PluginBrowserHost } from './plugin-browser-host.js';
 import { installGeneratedBundle } from './generated-bundle.js';
 import { decodePluginFiles, pluginFilesSchema } from './plugin-upload.js';
 
@@ -15,6 +16,8 @@ const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('h
 const uploadSchema = z.strictObject({ files: pluginFilesSchema });
 export interface KleinToolchain {
   compilerRoot: string;
+  runtimeRoot?: string;
+  webCompilerRoot?: string;
   python?: string;
 }
 
@@ -27,9 +30,15 @@ const templates = {
 export class KleinPluginHost {
   private producerFiles = new Map<string, string>();
   private readonly templateHashes = new Map<string, string>();
-  private readonly profiles = new Map<string, Record<string, unknown>>();
-  private upstream?: { compiler: string; patch: string };
-  private layout?: (profile: Record<string, unknown>) => Record<string, unknown>;
+
+  private webTrust?: {
+    compiler: string;
+    runtime: string;
+    patch: string;
+    templates: Map<string, string>;
+  };
+  private upstream?: { compiler: string; runtime: string; patch: string };
+  private layout?: (profile: Record<string, unknown>, web?: boolean) => Record<string, unknown>;
   readonly toolchain: KleinToolchain;
   constructor(
     private readonly options: {
@@ -57,19 +66,28 @@ export class KleinPluginHost {
     const lock = JSON.parse(await readFile(join(directory, 'compiler/upstream.lock.json'), 'utf8'));
     this.upstream = {
       compiler: lock.compiler.commit,
+      runtime: lock.runtime.commit,
       patch: this.producerFiles.get(
         join(directory, 'compiler/patches/compiler-service-classes.patch')
       )!
     };
+    this.templateHashes.set('runtime/catalog-executor.mjs', lock.runtime.sha256);
+    this.webTrust = {
+      compiler: lock.webCompiler.commit,
+      runtime: lock.runtime.commit,
+      patch: this.producerFiles.get(join(directory, 'compiler/patches', lock.webCompiler.patch))!,
+      templates: new Map([
+        ['runtime/ui-graph.mjs', lock.webRuntime.sha256],
+        ['index.mjs', this.producerFiles.get(join(directory, 'compiler/engine/web-plugin.mjs'))!],
+        [
+          'skills/use-compiled-plugin/SKILL.md',
+          this.producerFiles.get(join(directory, 'compiler/engine/WEB-SKILL.md'))!
+        ]
+      ])
+    };
     this.layout = (
       await import(pathToFileURL(join(directory, 'compiler/bundle-layout.mjs')).href)
     ).bundleLayout;
-    for (const file of files.filter((file) =>
-      /^compiler\/profiles\/[^/]+\.json$/.test(file.path)
-    )) {
-      const profile = JSON.parse(Buffer.from(file.bytes).toString('utf8'));
-      this.profiles.set(profile.key, profile);
-    }
     return { directory, configuration: { ...this.toolchain, path: process.env.PATH ?? '' } };
   }
   private parse(upload: unknown) {
@@ -79,67 +97,146 @@ export class KleinPluginHost {
       if (!file) throw Error('klein_plugin_asset_missing');
       return Buffer.from(file.content).toString('utf8');
     };
-    const profile = this.profiles.get(supply.packageKey);
-    if (!profile || !this.layout || !/^\d+\.\d+\.\d+$/.test(supply.originalVersion))
+    const provenance = JSON.parse(text('provenance.json'));
+    const legacy = provenance.schema === 'keeco.klein-plugin/1';
+    const profile = z
+      .object({
+        key: z
+          .string()
+          .max(128)
+          .regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/),
+        name: z.string().min(1).max(128),
+        version: z.string().regex(/^\d+\.\d+\.\d+$/)
+      })
+      .parse(provenance.profile);
+    if (
+      !this.layout ||
+      profile.key !== supply.packageKey ||
+      profile.version !== supply.originalVersion ||
+      profile.key.startsWith('@keeco/') ||
+      profile.key.startsWith('keeco-command-')
+    )
       throw Error('klein_plugin_profile_invalid');
-    const layout = this.layout({ ...profile, version: supply.originalVersion });
+    // Pending v1 receipts can still install their original, approved templates.
+    const web = provenance.schema === 'keeco.klein-web/1';
+    const trusted =
+      web && this.webTrust
+        ? this.webTrust.templates
+        : legacy
+          ? new Map([
+              ['index.mjs', 'c68297fc7d5cca3eed412435f7f217767408e9b4cb145758b58fe00af423f013'],
+              [
+                'skills/use-compiled-plugin/SKILL.md',
+                '05466c3895e841ff9ce980caabc50c21ab1dd2c40e6752cb9ddf5cb0742eb274'
+              ]
+            ])
+          : this.templateHashes;
+    if (
+      legacy &&
+      hash(Buffer.from(JSON.stringify({ ...provenance.profile, version: '0.1.0' }))) !==
+        '728c4423988356f72625973fc1423cc62bafa48c699b556fc9af488f31f05cb5'
+    )
+      throw Error('klein_plugin_profile_changed');
+    const layout = this.layout({ ...profile, version: supply.originalVersion }, web);
     for (const [path, value] of Object.entries(layout))
       if (!isDeepStrictEqual(JSON.parse(text(path)), value))
         throw Error('klein_plugin_layout_changed');
     const allowed = new Set([
       ...Object.keys(layout),
-      ...this.templateHashes.keys(),
+      ...trusted.keys(),
       'contracts/catalog.json',
-      'contracts/interfaces.json',
-      'contracts/dependencies.json',
+      ...(legacy ? ['contracts/interfaces.json', 'contracts/dependencies.json'] : []),
       'provenance.json'
     ]);
     if (supply.files.some((file) => !allowed.has(file.path)))
       throw Error('klein_plugin_unexpected_asset');
-    for (const [path, digest] of this.templateHashes)
-      if (supply.files.find((file) => file.path === path)?.digest !== 'sha256:' + digest)
+    for (const [path, digest] of trusted) {
+      const actual = supply.files.find((file) => file.path === path)?.digest;
+      // Older v2 receipts required an explicit tab and an input object for every call.
+      const previousEntry =
+        !legacy &&
+        !web &&
+        ((path === 'index.mjs' &&
+          actual === 'sha256:bb3168aec7310c69b3499fc3bba2b1a9f7413cc1feb11a22897be2362f350d23') ||
+          (path === 'skills/use-compiled-plugin/SKILL.md' &&
+            actual === 'sha256:8cb7d0ba171dcb9917a8aa60bead9744866722a244440e84435a14d49ed65f35'));
+      if (!previousEntry && actual !== 'sha256:' + digest)
         throw Error('klein_plugin_runtime_not_trusted');
+    }
     const catalog = text('contracts/catalog.json');
-    const provenance = JSON.parse(text('provenance.json'));
-    const tools = z
-      .array(
-        z.object({
-          name: z.string().min(1),
-          description: z.string(),
-          request: z.object({ method: z.literal('GET'), path: z.string() }),
-          inputSchema: z.object({ type: z.literal('object') }),
-          outputSchema: z.record(z.string(), z.unknown())
-        })
-      )
-      .min(1)
-      .parse(JSON.parse(catalog).tools);
+    const document = JSON.parse(catalog);
+    if (web) {
+      const graph = webPageCatalog.parse(document);
+      if (
+        !this.webTrust ||
+        graph.schema !== 'fcompiler.ui-graph/1' ||
+        provenance.commits.compiler !== this.webTrust.compiler ||
+        provenance.commits.runtime !== this.webTrust.runtime ||
+        provenance.compilerPatchSha256 !== this.webTrust.patch ||
+        provenance.runtimeSha256 !== trusted.get('runtime/ui-graph.mjs') ||
+        provenance.catalogSha256 !== hash(Buffer.from(catalog)) ||
+        !isDeepStrictEqual(provenance.exports, webOperations)
+      ) {
+        throw Error('klein_web_contract_invalid');
+      }
+      return { supply, operations: [...webOperations] };
+    }
+    const { tools } = browserReadCatalog.parse(document);
+    z.array(
+      z.object({
+        description: z.string(),
+        inputSchema: z.object({ type: z.literal('object') }),
+        outputSchema: z.record(z.string(), z.unknown()),
+        ...(legacy
+          ? {}
+          : {
+              response: z.strictObject({
+                mode: z.literal('auto'),
+                fields: z.strictObject({ data: z.literal('') })
+              })
+            })
+      })
+    ).parse(document.tools);
     const operations = tools.map((tool) => tool.name);
-    const exports = z
-      .array(z.object({ method: z.literal('GET'), path: z.string() }))
-      .parse(profile.exports);
     if (
-      tools.length !== exports.length ||
-      exports.some((exp) => tools.filter((tool) => tool.request.path === exp.path).length !== 1) ||
       !this.upstream ||
       provenance.commits.compiler !== this.upstream.compiler ||
-      provenance.compilerPatchSha256 !== this.upstream.patch ||
-      !isDeepStrictEqual(provenance.profile, { ...profile, version: supply.originalVersion })
+      provenance.compilerPatchSha256 !== this.upstream.patch
     )
       throw Error('klein_plugin_profile_changed');
-    const hashes = z
-      .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/))
-      .parse(provenance.sourceHashes);
-    if (
-      !Object.keys(hashes).length ||
-      Object.keys(hashes).some(
-        (path) =>
-          path.startsWith('/') ||
-          path.split(/[\\/]/).some((part) => !part || part === '..' || part === '.')
+    if (legacy) {
+      const paths = z
+        .array(z.object({ path: z.string(), method: z.literal('GET') }))
+        .parse(provenance.profile.exports);
+      if (
+        tools.length !== paths.length ||
+        paths.some(({ path }) => tools.filter((t) => t.request.path === path).length !== 1)
       )
-    )
-      throw Error('klein_plugin_source_invalid');
+        throw Error('klein_plugin_profile_changed');
+    } else if (
+      provenance.schema !== 'keeco.klein-plugin/2' ||
+      document.schema !== 'fcompiler.capabilities/1' ||
+      provenance.commits.runtime !== this.upstream.runtime ||
+      provenance.runtimeSha256 !== trusted.get('runtime/catalog-executor.mjs') ||
+      tools.length > 128
+    ) {
+      throw Error('klein_plugin_runtime_not_trusted');
+    }
+    if (legacy) {
+      const hashes = z
+        .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/))
+        .parse(provenance.sourceHashes);
+      if (
+        !Object.keys(hashes).length ||
+        Object.keys(hashes).some(
+          (path) =>
+            path.startsWith('/') ||
+            path.split(/[\\/]/).some((part) => !part || part === '..' || part === '.')
+        )
+      )
+        throw Error('klein_plugin_source_invalid');
+    }
     if (
-      provenance.schema !== 'keeco.klein-plugin/1' ||
       provenance.catalogSha256 !== hash(Buffer.from(catalog)) ||
       !isDeepStrictEqual(provenance.exports, operations) ||
       new Set(operations).size !== operations.length
@@ -156,7 +253,7 @@ export class KleinPluginHost {
     compiledPluginId: string;
     package: z.infer<typeof uploadSchema>;
     expectedArtifactDigest: string;
-    origin: string;
+    origin: string | null;
     assertCurrent(): Promise<void>;
   }) {
     const { supply, operations } = this.parse(input.package);

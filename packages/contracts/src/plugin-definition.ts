@@ -60,6 +60,7 @@ export const pluginPackagePathSchema = z
 const bundleSchema = z.strictObject({
   /** Sealed GET contracts executed on a browser resource selected in the current Session. */
   browserReads: pluginPackagePathSchema.optional(),
+  browserPages: pluginPackagePathSchema.optional(),
   platforms: z.array(z.string().min(1)).min(1).optional(),
   patch: z.union([
     pluginPackagePathSchema.transform((path) => [path]),

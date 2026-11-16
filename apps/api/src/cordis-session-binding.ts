@@ -67,7 +67,11 @@ export async function resolveSessionPluginComposition(
   catalog: CordisCatalogReader,
   application: Composition,
   standardMcp?: StandardMcpSession | null,
-  bundles?: BundleSession | null
+  bundles?: BundleSession | null,
+  resolveConfig?: (
+    selection: Extract<SessionPluginSelection, { cordis: unknown }>,
+    config: unknown
+  ) => Promise<unknown>
 ): Promise<{ tools: BoundTool[]; composition: BoundSessionPlugin[] }> {
   if (principal.subject.kind !== 'user') throw new Error('Session composition requires a user');
   if (!selections.length) return { tools: [], composition: [] };
@@ -153,7 +157,8 @@ export async function resolveSessionPluginComposition(
     const registration = description && application.sessionRegistration(description.entryId);
     if (!description || !version || !registration)
       throw new Error('Cordis session module unavailable');
-    const config = selection.config ?? registration.config ?? {};
+    const requested = selection.config ?? registration.config ?? {};
+    const config = resolveConfig ? await resolveConfig(selection, requested) : requested;
     assertLiteralCompositionConfig(config);
     if (registration.plugin.Config) {
       const result = await registration.plugin.Config['~standard'].validate(config);

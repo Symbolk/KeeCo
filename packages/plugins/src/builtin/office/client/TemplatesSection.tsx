@@ -1,8 +1,15 @@
+import { TemplateDocumentExcerpt } from './TemplateDocumentExcerpt';
+import { TemplateDetailHeader } from './TemplateDetailHeader';
+import { TemplatePageViewer } from './TemplatePageViewer';
+import { TemplateDraftDialog } from './TemplateDraftDialog';
+import type { FileEntry } from '@keeco/shared/api/types/files';
 import { officeThemeLayoutNames as layoutNames } from './officeThemeLayoutNames';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Input, Modal, FilePicker, Radio } from '@keeco/components/basic';
-import { CatalogItem, CatalogLayout } from '@keeco/components/advanced/CatalogItem';
+import { ArrowLeft, Upload } from 'lucide-react';
+import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
+import { TemplateGalleryCard, type TemplatePalette } from './TemplateGalleryCard';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
@@ -17,6 +24,7 @@ import './TemplatesSection.css';
 
 interface TemplatePage {
   order: number;
+  title?: string;
   purpose: string | null;
   layout: string | null;
 }
@@ -39,6 +47,7 @@ interface TemplateRow {
   revisionNumber?: number;
   pages: TemplatePage[];
   layouts: string[];
+  palette?: TemplatePalette;
   variants: { id: string; name: string }[];
   scenes: string[];
   areas: FillArea[];
@@ -72,7 +81,8 @@ function displayName(row: TemplateRow): string {
   return row.name;
 }
 
-const formats = new Set(['pptx', 'docx', 'xlsx']);
+const templateFormats = ['pptx', 'docx', 'xlsx'] as const;
+const formats = new Set<string>(templateFormats);
 
 function originLabel(origin: TemplateRow['origin']): string {
   return interfaceCopy(
@@ -99,6 +109,7 @@ function readPages(row: { manifest?: unknown }): TemplatePage[] {
     if (!item || typeof item !== 'object') return [];
     const page = item as {
       order?: unknown;
+      title?: unknown;
       purpose?: unknown;
       layout?: unknown;
     };
@@ -106,6 +117,7 @@ function readPages(row: { manifest?: unknown }): TemplatePage[] {
     return [
       {
         order: page.order,
+        title: typeof page.title === 'string' ? page.title : undefined,
         purpose: typeof page.purpose === 'string' && page.purpose !== '' ? page.purpose : null,
         layout: typeof page.layout === 'string' && layoutNames[page.layout] ? page.layout : null
       }
@@ -114,7 +126,9 @@ function readPages(row: { manifest?: unknown }): TemplatePage[] {
 }
 
 function pageCaption(page: TemplatePage): string {
-  return page.purpose || (page.layout ? interfaceCopy(layoutNames[page.layout] ?? '') : '');
+  return (
+    page.purpose || page.title || (page.layout ? interfaceCopy(layoutNames[page.layout] ?? '') : '')
+  );
 }
 
 function readAreas(row: { manifest?: unknown }): FillArea[] {
@@ -182,6 +196,16 @@ function readNumberFormats(row: { manifest?: unknown }): string[] {
     }
   }
   return [...grouped.entries()].map(([format, cells]) => `${format} ${cells.join(' ')}`);
+}
+
+function readPalette(value: unknown): TemplatePalette | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const color = (key: string) => (typeof raw[key] === 'string' ? accentColor(raw[key]) : undefined);
+  const ink = color('ink');
+  const paper = color('paper');
+  const accent = color('accent');
+  return ink && paper && accent ? { ink, paper, accent } : undefined;
 }
 
 function readVariants(row: { variants?: unknown }): { id: string; name: string }[] {
@@ -495,6 +519,7 @@ function readRows(view: OfficeDocument): TemplateRow[] {
         ...(typeof row.revisionNumber === 'number' ? { revisionNumber: row.revisionNumber } : {}),
         pages: readPages(row),
         layouts: readLayouts(row),
+        palette: readPalette(row.palette),
         variants: readVariants(row),
         scenes: readScenes(row),
         areas: readAreas(row),
@@ -583,6 +608,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [purposeDrafts, setPurposeDrafts] = useState<Record<string, Record<number, string>>>({});
+  const [draftOpen, setDraftOpen] = useState(false);
   const [revokeOpen, setRevokeOpen] = useState(false);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [variantChoice, setVariantChoice] = useState<Record<string, string>>({});
@@ -602,6 +628,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     templateId: string;
     variant: string;
     pages: { order: number; svg: string; layout?: string }[];
+    excerpt?: string[][];
     failed?: boolean;
   }>();
   const selectedId = params.get('id');
@@ -609,12 +636,14 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
   const listRef = useRef<HTMLDivElement>(null);
   const lastSelectedId = useRef<string | null>(null);
 
-  function selectTemplate(id: string | null) {
+  function selectTemplate(id: string | null, format?: TemplateRow['format']) {
     setNotice('');
     setRevokeOpen(false);
+    setDraftOpen(false);
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
+        if (format) next.set('templateFormat', format);
         if (id) next.set('id', id);
         else next.delete('id');
         return next;
@@ -630,7 +659,8 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
       const row = Array.from(
         listRef.current?.querySelectorAll<HTMLElement>('[data-template-id]') ?? []
       ).find((entry) => entry.dataset.templateId === lastSelectedId.current);
-      row?.querySelector<HTMLElement>('[role="link"], a, button')?.focus({ preventScroll: true });
+      row?.focus();
+      lastSelectedId.current = null;
     }
   }, [selectedId, rows]);
 
@@ -661,7 +691,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         next,
         ...(current ?? []).filter((row) => row.templateId !== next.templateId)
       ]);
-      selectTemplate(next.templateId);
+      selectTemplate(next.templateId, next.format);
     } catch (reason) {
       setNotice(failureText(reason));
     } finally {
@@ -670,13 +700,17 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     }
   }
 
-  const uploadControl = (
-    <div className="office-template-actions">
+  const catalogActions = (
+    <>
+      {!project && (
+        <Button type="text" disabled={busy} onClick={openBrands}>
+          {interfaceCopy('品牌')}
+        </Button>
+      )}
       {!readOnly && (
         <>
           <FilePicker
             ref={fileRef}
-
             hidden
             accept=".pptx,.docx,.xlsx"
             onChange={(event) => {
@@ -685,7 +719,8 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
             }}
           />
           <Button
-            variant="outlined"
+            type="primary"
+            icon={<Upload size={16} aria-hidden="true" />}
             disabled={busy}
             loading={busy}
             onClick={() => fileRef.current?.click()}
@@ -694,13 +729,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           </Button>
         </>
       )}
-      {!project && (
-        <Button type="text" disabled={busy} onClick={() => void openBrands()}>
-          {interfaceCopy('品牌')}
-        </Button>
-      )}
-      {notice ? <p role="status">{notice}</p> : null}
-    </div>
+    </>
   );
 
   useEffect(() => {
@@ -888,7 +917,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         '');
 
   useEffect(() => {
-    if (!selected || selected.format !== 'pptx') return;
+    if (!selected || (selected.format !== 'pptx' && selected.kind !== 'template')) return;
     const templateId = selected.templateId;
     const revisionId = selected.revisionId;
     const variant =
@@ -911,16 +940,24 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         if (control.signal.aborted) return;
         const bag = view as OfficeDocument & {
           pages?: unknown;
-          result?: { pages?: unknown };
+          excerpt?: unknown;
+          result?: { pages?: unknown; excerpt?: unknown };
         };
         const pages = Array.isArray(bag.result?.pages)
           ? bag.result.pages
           : Array.isArray(bag.pages)
             ? bag.pages
             : [];
+        const excerpt = bag.result?.excerpt ?? bag.excerpt;
         setPreview({
           templateId,
           variant: variant ?? 'default',
+          excerpt: Array.isArray(excerpt)
+            ? excerpt.filter(
+                (row): row is string[] =>
+                  Array.isArray(row) && row.every((item) => typeof item === 'string')
+              )
+            : undefined,
           pages: pages.flatMap((item) => {
             if (!item || typeof item !== 'object') return [];
             const page = item as { order?: unknown; svg?: unknown; layout?: unknown };
@@ -1083,6 +1120,17 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     return (
       <div className="office-template-list">
         <div className="office-template-actions">
+          <Button
+            type="text"
+            icon={<ArrowLeft size={16} aria-hidden="true" />}
+            onClick={() => {
+              const next = new URLSearchParams(params);
+              next.delete('panel');
+              setParams(next, { state: location.state });
+            }}
+          >
+            {interfaceCopy('返回模板')}
+          </Button>
           {!brandFormOpen && (
             <Button
               type="primary"
@@ -1210,42 +1258,79 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         </div>
       );
     }
+    const currentPreview =
+      preview?.templateId === selected.templateId &&
+      preview.variant === (selectedVariant || 'default')
+        ? preview
+        : undefined;
+    const previewByOrder = new Map(currentPreview?.pages.map((page) => [page.order, page]));
+    const readerPages = selected.pages.length
+      ? selected.pages.map((page) => ({
+          order: page.order,
+          caption: pageCaption(page),
+          svg: previewByOrder.get(page.order)?.svg
+        }))
+      : (currentPreview?.pages ?? []).map((page) => ({
+          order: page.order,
+          caption: page.layout ? interfaceCopy(layoutNames[page.layout] ?? page.layout) : '',
+          svg: page.svg
+        }));
     return (
-      <div className="office-template-detail">
-        <h1>{displayName(selected)}</h1>
-        <div className="office-template-actions">
-          <Button type="text" disabled={busy} onClick={() => selectTemplate(null)}>
-            {interfaceCopy('返回')}
-          </Button>
-          {!readOnly && selected.manifestStatus === 'confirmed' ? (
-            <Button
-              type="primary"
-              loading={busy}
-              disabled={busy}
-              onClick={() => void createFrom(selected)}
-            >
-              {interfaceCopy('用此模板新建')}
-            </Button>
-          ) : null}
-          {selected.kind === 'theme' && selectedTheme ? (
-            <Button
-              type="text"
-              disabled={busy}
-              onClick={() => void saveDefault(selected, sameDefault)}
-            >
-              {sameDefault ? interfaceCopy('取消默认') : interfaceCopy('设为默认')}
-            </Button>
-          ) : null}
-          {!readOnly &&
-          (selected.origin === 'personal' || selected.origin === 'project') &&
-          selected.revisionId &&
-          selected.key &&
-          !selected.key.startsWith('builtin.office.') ? (
-            <Button type="text" danger disabled={busy} onClick={() => setRevokeOpen(true)}>
-              {interfaceCopy('撤销')}
-            </Button>
-          ) : null}
-        </div>
+      <div className="office-template-detail template-record">
+        <TemplateDetailHeader
+          name={displayName(selected)}
+          format={selected.format}
+          formatLabel={formatLabel(selected.format)}
+          kindLabel={interfaceCopy(selected.kind === 'theme' ? '主题' : '模板')}
+          sourceLabel={originLabel(selected.origin)}
+          busy={busy}
+          onBack={() => selectTemplate(null)}
+          onCreate={
+            !readOnly && selected.manifestStatus === 'confirmed'
+              ? () => void createFrom(selected)
+              : undefined
+          }
+          onDraft={
+            !project && !readOnly && selected.revisionId && selected.manifestStatus === 'confirmed'
+              ? () => setDraftOpen(true)
+              : undefined
+          }
+          isDefault={Boolean(sameDefault)}
+          onDefault={
+            !readOnly && selected.kind === 'theme' && selectedTheme
+              ? () => void saveDefault(selected, sameDefault)
+              : undefined
+          }
+          onRevoke={
+            !readOnly &&
+            (selected.origin === 'personal' || selected.origin === 'project') &&
+            selected.revisionId &&
+            selected.key &&
+            !selected.key.startsWith('builtin.office.')
+              ? () => setRevokeOpen(true)
+              : undefined
+          }
+        />
+        {draftOpen && !project && !readOnly && selected.revisionId && (
+          <TemplateDraftDialog
+            key={selected.revisionId}
+            template={{
+              templateId: selected.templateId,
+              revisionId: selected.revisionId,
+              name: displayName(selected),
+              format: selected.format,
+              variant:
+                selectedVariant && selectedVariant !== 'default' ? selectedVariant : undefined
+            }}
+            initialOwner={location.state?.draftSourceOwner}
+            initialFiles={
+              Array.isArray(location.state?.draftSources)
+                ? (location.state.draftSources as FileEntry[])
+                : []
+            }
+            onClose={() => setDraftOpen(false)}
+          />
+        )}
         <Modal
           open={revokeOpen}
           overlaySize="compact"
@@ -1262,13 +1347,6 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           <p>{interfaceCopy('撤销后不能再用此模板新建文档，已建文档不受影响。')}</p>
         </Modal>
         {notice ? <p role="status">{notice}</p> : null}
-        <p>
-          {formatLabel(selected.format)}
-          {' · '}
-          {selected.kind === 'theme' ? interfaceCopy('主题') : interfaceCopy('模板')}
-          {' · '}
-          {originLabel(selected.origin)}
-        </p>
         {sameDefault ? <p role="status">{interfaceCopy('当前默认')}</p> : null}
         {selected.manifestStatus === 'pending' ? <p>{interfaceCopy('用途待确认')}</p> : null}
         {selected.variants.length > 1 ? (
@@ -1301,7 +1379,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
             </div>
           </section>
         ) : null}
-        {selected.format === 'pptx' &&
+        {(selected.format === 'pptx' || selected.kind === 'template') &&
         preview?.templateId === selected.templateId &&
         preview.failed ? (
           <div role="alert">
@@ -1311,13 +1389,21 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
             </Button>
           </div>
         ) : null}
-        {selected.format === 'pptx' &&
+        {(selected.format === 'pptx' || selected.kind === 'template') &&
         (!preview ||
           preview.templateId !== selected.templateId ||
           preview.variant !== (selectedVariant || 'default')) ? (
           <p role="status">{interfaceCopy('正在读取预览')}</p>
         ) : null}
         {selected.format === 'pptx' &&
+          selected.manifestStatus !== 'pending' &&
+          currentPreview &&
+          !currentPreview.failed &&
+          readerPages.length > 0 && (
+            <TemplatePageViewer key={selected.templateId} pages={readerPages} />
+          )}
+        {selected.format === 'pptx' &&
+        selected.manifestStatus === 'pending' &&
         (selected.pages.length > 0 ||
           (preview?.templateId === selected.templateId &&
             preview.pages.length > 0 &&
@@ -1392,166 +1478,196 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
             </Button>
           </div>
         ) : null}
-        {selected.scenes.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('适用')}</h2>
-            <ul>
-              {selected.scenes.map((scene) => (
-                <li key={scene}>{scene}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {selected.format !== 'pptx' && selected.kind === 'theme' && selected.layouts.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('版式')}</h2>
-            <ul>
-              {selected.layouts.map((name) => (
-                <li key={name}>{name}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {selected.areas.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('命名区域')}</h2>
-            <ul>
-              {selected.areas.map((area) => (
-                <li key={`${area.name}:${area.refersTo}`}>
-                  {area.name} {area.refersTo}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {selected.tables.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('表格')}</h2>
-            <ul>
-              {selected.tables.map((area) => (
-                <li key={`${area.name}:${area.refersTo}`}>
-                  {area.name} {area.refersTo}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {selected.formulas.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('公式')}</h2>
-            <p>{selected.formulas.join(' ')}</p>
-          </section>
-        ) : null}
-        {selected.numberFormats.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('数字格式')}</h2>
-            <ul>
-              {selected.numberFormats.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {selected.format !== 'pptx' && selected.styles.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('样式')}</h2>
-            <ul>
-              {selected.styles.map((name) => (
-                <li key={name}>{name}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {selected.sections.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('页面')}</h2>
-            <ul>
-              {selected.sections.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {selected.chrome.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('页眉页脚')}</h2>
-            <ul>
-              {selected.chrome.map((item, index) => (
-                <li key={`${index}:${item}`}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {selected.cover.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('封面')}</h2>
-            <ul>
-              {selected.cover.map((item, index) => (
-                <li key={`${index}:${item}`}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {selected.numbering.length > 0 ? (
-          <section>
-            <h2>{interfaceCopy('编号')}</h2>
-            <ul>
-              {selected.numbering.map((item, index) => (
-                <li key={`${index}:${item}`}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
+        {selected.format !== 'pptx' && currentPreview?.excerpt && (
+          <TemplateDocumentExcerpt format={selected.format} rows={currentPreview.excerpt} />
+        )}
+        <div className="template-record-specs">
+          {selected.scenes.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('适用')}</h2>
+              <ul>
+                {selected.scenes.map((scene) => (
+                  <li key={scene}>{scene}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {selected.format !== 'pptx' &&
+          selected.kind === 'theme' &&
+          selected.layouts.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('版式')}</h2>
+              <ul>
+                {selected.layouts.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {selected.areas.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('命名区域')}</h2>
+              <ul>
+                {selected.areas.map((area) => (
+                  <li key={`${area.name}:${area.refersTo}`}>
+                    {area.name} {area.refersTo}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {selected.tables.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('表格')}</h2>
+              <ul>
+                {selected.tables.map((area) => (
+                  <li key={`${area.name}:${area.refersTo}`}>
+                    {area.name} {area.refersTo}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {selected.formulas.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('公式')}</h2>
+              <p>{selected.formulas.join(' ')}</p>
+            </section>
+          ) : null}
+          {selected.numberFormats.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('数字格式')}</h2>
+              <ul>
+                {selected.numberFormats.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {selected.format !== 'pptx' && selected.styles.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('样式')}</h2>
+              <ul>
+                {selected.styles.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {selected.sections.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('页面')}</h2>
+              <ul>
+                {selected.sections.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {selected.chrome.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('页眉页脚')}</h2>
+              <ul>
+                {selected.chrome.map((item, index) => (
+                  <li key={`${index}:${item}`}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {selected.cover.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('封面')}</h2>
+              <ul>
+                {selected.cover.map((item, index) => (
+                  <li key={`${index}:${item}`}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {selected.numbering.length > 0 ? (
+            <section>
+              <h2>{interfaceCopy('编号')}</h2>
+              <ul>
+                {selected.numbering.map((item, index) => (
+                  <li key={`${index}:${item}`}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
       </div>
     );
   }
 
-  if (rows.length === 0) {
-    return (
-      <div className="office-template-list">
-        {uploadControl}
-        <p>{interfaceCopy('没有模板')}</p>
-      </div>
-    );
-  }
-
+  const available = templateFormats.filter((format) => rows.some((row) => row.format === format));
+  const activeFormat =
+    available.find((format) => format === params.get('templateFormat')) ?? available[0];
+  const visible = rows.filter((row) => row.format === activeFormat);
   return (
-    <CatalogLayout layout="list" surface="plain" density="compact" iconTone="transparent">
-      <div className="office-template-list" ref={listRef}>
-        {uploadControl}
-        {(['pptx', 'docx', 'xlsx'] as const).map((format) => {
-          const group = rows
-            .filter((row) => row.format === format)
-            .sort((a, b) => Number(a.kind === 'theme') - Number(b.kind === 'theme'));
-          if (group.length === 0) return null;
-          return (
-            <section key={format} className="office-template-group">
-              <h2>{formatLabel(format)}</h2>
-              {group.map((row) => (
-                <div key={row.templateId} data-template-id={row.templateId}>
-                  <CatalogItem
-                    ariaLabel={interfaceCopy('查看{{v0}}', {
-                      v0: `${displayName(row)} ${formatLabel(row.format)}`
+    <div className="office-template-gallery" ref={listRef}>
+      <ListToolbar actions={catalogActions}>
+        {activeFormat && (
+          <div className="tm-option-pills" role="group" aria-label={interfaceCopy('模板格式')}>
+            {available.map((format) => (
+              <Button
+                key={format}
+                htmlType="button"
+                aria-pressed={activeFormat === format}
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.set('templateFormat', format);
+                  setParams(next, { replace: true, state: location.state });
+                }}
+              >
+                {formatLabel(format)}
+              </Button>
+            ))}
+          </div>
+        )}
+      </ListToolbar>
+      {notice && <p role="status">{notice}</p>}
+      {rows.length === 0 && <p>{interfaceCopy('没有模板')}</p>}
+      {(['template', 'theme'] as const).map((kind) => {
+        const group = visible.filter((row) => row.kind === kind);
+        if (!group.length) return null;
+        return (
+          <section key={kind} className="template-gallery-group">
+            <h2>{kind === 'template' ? interfaceCopy('内容模板') : interfaceCopy('主题')}</h2>
+            <div className="template-gallery-grid">
+              {group.map((row) => {
+                const name = displayName(row);
+                const builtinKey = row.origin === 'builtin' ? row.key : undefined;
+                const detail =
+                  kind === 'theme' && row.variants.length
+                    ? interfaceCopy('{{v0}} 种配色', { v0: row.variants.length })
+                    : row.format === 'pptx' && row.pages.length
+                      ? interfaceCopy('{{v0}} 页', { v0: row.pages.length })
+                      : undefined;
+                return (
+                  <TemplateGalleryCard
+                    key={row.templateId}
+                    id={row.templateId}
+                    name={name}
+                    format={row.format}
+                    builtinKey={builtinKey}
+                    palette={kind === 'theme' ? row.palette : undefined}
+                    label={interfaceCopy('查看{{v0}}', {
+                      v0: `${name} ${formatLabel(row.format)}`
                     })}
-                    item={{
-                      title: displayName(row),
-                      description: '',
-                      icon: <span>{formatLabel(row.format)}</span>,
-                      source: originLabel(row.origin),
-                      tags: [row.kind === 'theme' ? interfaceCopy('主题') : interfaceCopy('模板')],
-                      ...(row.manifestStatus === 'pending'
-                        ? { status: interfaceCopy('用途待确认') }
-                        : {}),
-                      enterpriseProvided: row.origin === 'enterprise'
-                    }}
+                    source={originLabel(row.origin)}
+                    enterprise={row.origin === 'enterprise'}
+                    detail={detail}
+                    status={
+                      row.manifestStatus === 'pending' ? interfaceCopy('用途待确认') : undefined
+                    }
                     onOpen={() => selectTemplate(row.templateId)}
                   />
-                </div>
-              ))}
-            </section>
-          );
-        })}
-      </div>
-    </CatalogLayout>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </div>
   );
 }

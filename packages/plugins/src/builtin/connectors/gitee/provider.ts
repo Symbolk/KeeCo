@@ -9,7 +9,9 @@ import {
 import { createGiteeRepositoryPlugin } from './repository.js';
 
 /** `@keeco/plugins/builtin/connectors/gitee/provider`（§12）。 */
-export function giteeProviderDefinition(): ProviderDefinition {
+export function giteeProviderDefinition(
+  options: Pick<RepositoryHostingOptions, 'resolveAddresses'> = {}
+): ProviderDefinition {
   return {
     id: 'gitee',
     title: 'Gitee',
@@ -17,7 +19,7 @@ export function giteeProviderDefinition(): ProviderDefinition {
     clientTypes: ['public', 'confidential'],
     authMethods: ['oauth-pkce', 'secret-input'],
     redirectPolicy: 'manual',
-    transport: createPublicHttpsTransport(),
+    transport: createPublicHttpsTransport(options),
     scopes: {
       projects: { title: '仓库读写', dataClasses: ['external-write'] },
       user_info: { title: '读取用户资料', dataClasses: ['personal-read'] }
@@ -66,7 +68,7 @@ export function createGiteeProviderPlugin(options: RepositoryHostingOptions = {}
     inject: ['connections'],
     async apply(ctx) {
       ctx.connections.register(adapter);
-      ctx.connections.provider(giteeProviderDefinition());
+      ctx.connections.provider(giteeProviderDefinition(options));
       ctx.connections.connector(adaptLegacyConnector(adapter, { provider: 'gitee' }));
       await ctx.plugin(createGiteeRepositoryPlugin());
     }

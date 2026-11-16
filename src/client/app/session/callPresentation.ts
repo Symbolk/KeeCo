@@ -4,6 +4,7 @@ import { officeActions } from '@keeco/shared/domain/officeActions';
 import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { authoringOperationLabel } from '@keeco/shared/authoringOperationLabel';
 import { migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
 
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
@@ -518,17 +519,7 @@ function toolDisplayLabel(
       'Automation Creator'
     ].includes(display.provider)
   ) {
-    const operations: Record<string, string> = {
-      catalog: interfaceCopy('查看可用资源', {}, language),
-      create: interfaceCopy('保存草稿', {}, language),
-      read: interfaceCopy('读取进度', {}, language),
-      'record requirements': interfaceCopy('记录需求', {}, language),
-      revise: interfaceCopy('修订草稿', {}, language),
-      test: interfaceCopy('测试草稿', {}, language),
-      prepare_publication: interfaceCopy('准备发布确认', {}, language),
-      configure: interfaceCopy('配置优化', {}, language)
-    };
-    return `${provider} · ${operations[display.operation] ?? display.operation}`;
+    return `${provider} · ${authoringOperationLabel(display.operation, language) ?? display.operation}`;
   }
   return provider ? `${provider} · ${display.operation}` : display.operation;
 }

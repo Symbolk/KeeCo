@@ -43,6 +43,7 @@ it('pages exact native failure text without converting it into successful eviden
     part: 'failure',
     callId: first.callId,
     offset: first.nextOffset,
+    maxCharacters: first.totalCharacters,
     expectedDigest: first.contentDigest
   });
   expect(String(first.content) + String(last.content)).toBe(f.failure.result.content);

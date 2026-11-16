@@ -11,6 +11,12 @@ import { z } from 'zod';
 import { ClientPortError } from '@keeco/interaction-view';
 import { AppWeaveHost, type AppWeaveToolchain } from './appweave-host.js';
 import { createKnowledgeSubscriptionPlugin } from '@keeco/plugins/builtin/knowledge-subscription';
+import { isKnowledgeSubscription } from '@keeco/contracts';
+import {
+  KnowledgeSubscriptionPlans,
+  registerKnowledgePlanRoutes,
+  knowledgeAutomationResources
+} from './knowledge-subscription-plans.js';
 import { KnowledgeSubscriptionHost, knowledgeTools } from './knowledge-subscription.js';
 import { kleinTools } from './klein-tools.js';
 import { createKleinPlugin } from '@keeco/plugins/builtin/klein';
@@ -1796,6 +1802,7 @@ export async function startPersonalLocal(
         return pluginPlatform.hostBundles.lifetime(packageKey);
       }
     });
+  let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
   const knowledgePlugin = localHostPlugin('@keeco/bundle-knowledge-subscription');
   const kleinPlugin = localHostPlugin('@keeco/bundle-klein');
   const appweavePlugin = localHostPlugin('@keeco/bundle-appweave');
@@ -2685,9 +2692,11 @@ export async function startPersonalLocal(
           list: (input) => runtime.context.localRepositoryPushes.list(input)
         }
       : undefined;
+    const repositoryDns = repositoryDnsOptions(config.repositoryDnsServers);
     await runtime.composition.mount({
       name: '@keeco/plugins/builtin/connectors/github/provider',
       plugin: createGithubProviderPlugin({
+        ...repositoryDns,
         ...options.repositoryHosting?.github,
         submissions,
         ...(clone && cloneJobs ? { clone, cloneJobs } : {}),
@@ -2697,6 +2706,7 @@ export async function startPersonalLocal(
     await runtime.composition.mount({
       name: '@keeco/plugins/builtin/connectors/gitee/provider',
       plugin: createGiteeProviderPlugin({
+        ...repositoryDns,
         ...options.repositoryHosting?.gitee,
         submissions,
         ...(clone && cloneJobs ? { clone, cloneJobs } : {}),
@@ -3492,8 +3502,7 @@ export async function startPersonalLocal(
                     !kleinPlugins ||
                     !input.bundleGuard ||
                     input.executableId !== 'bundle.klein' ||
-                    !pluginProjectSource ||
-                    !borrowPluginBrowser
+                    !pluginProjectSource
                   )
                     throw new Error('app_host_package_authoring_unavailable');
                   const command = z
@@ -3501,32 +3510,34 @@ export async function startPersonalLocal(
                       package: z.strictObject({ files: pluginFilesSchema }),
                       compiledPluginId: z.uuidv7(),
                       projectId: z.string(),
-                      resourceId: z.string(),
+                      resourceId: z.string().optional(),
                       expectedArtifactDigest: z.string()
                     })
                     .parse(value);
                   if (command.resourceId !== input.arguments.resourceId)
                     throw new Error('app_engine_resource_changed');
-                  await pluginProjectSource(input, {
-                    projectId: command.projectId
-                  });
-                  return borrowPluginBrowser(input, async (page, check) => {
-                    const origin = new URL((page as { url(): string }).url());
-                    if (!['http:', 'https:'].includes(origin.protocol))
-                      throw new Error('app_engine_website_required');
-                    return kleinPlugins!.installGenerated({
+                  await pluginProjectSource(input, { projectId: command.projectId });
+                  const install = (origin: string | null, check: () => Promise<void>) =>
+                    kleinPlugins!.installGenerated({
                       ...command,
+                      origin,
                       actor: {
                         tenantId: owner.tenantId,
                         subjectKind: 'user',
                         subjectId: owner.userId
                       },
-                      origin: origin.origin,
                       assertCurrent: async () => {
                         await check();
                         await pluginProjectSource!(input, { projectId: command.projectId });
                       }
                     });
+                  if (!command.resourceId) return install(null, input.assertCurrent);
+                  if (!borrowPluginBrowser) throw Error('plugin_browser_unavailable');
+                  return borrowPluginBrowser(input, async (page, check) => {
+                    const origin = new URL((page as { url(): string }).url());
+                    if (!['http:', 'https:'].includes(origin.protocol))
+                      throw Error('plugin_browser_origin_invalid');
+                    return install(origin.origin, check);
                   });
                 },
                 guard,
@@ -3563,7 +3574,18 @@ export async function startPersonalLocal(
                     }
                   ]);
                 },
-                deliver: async ({ title, text, artifactId, evidenceId, partial, mediaType }) => {
+                deliver: async ({
+                  title,
+                  text,
+                  artifactId,
+                  evidenceId,
+                  partial,
+                  mediaType,
+                  fileName,
+                  sizeBytes,
+                  posterId,
+                  attachments
+                }) => {
                   const invocation = input.invocation;
                   const run = await runtime.context.personalLocalRuns?.store.getRun(
                     invocation.runId
@@ -3592,7 +3614,11 @@ export async function startPersonalLocal(
                           artifactId,
                           evidenceId,
                           partial,
-                          ...(mediaType ? { mediaType } : {})
+                          mediaType,
+                          fileName,
+                          sizeBytes,
+                          ...(posterId ? { posterId } : {}),
+                          ...(attachments ? { attachments } : {})
                         },
                         status: 'succeeded',
                         conversation: {
@@ -3745,6 +3771,13 @@ export async function startPersonalLocal(
       producerContributions.push(...tools);
     };
     if (config.knowledgeSubscription) {
+      knowledgePlans = new KnowledgeSubscriptionPlans(
+        database,
+        config.knowledgeSubscription,
+        knowledgePlugin
+      );
+      await knowledgePlans.initialize();
+      registerKnowledgePlanRoutes(app, knowledgePlans);
       const host = new KnowledgeSubscriptionHost(
         join(layout.root, 'knowledge-subscription'),
         config.knowledgeSubscription
@@ -4956,6 +4989,8 @@ export async function startPersonalLocal(
   let localPermissionStorage: SqliteCapabilityPermissionStorage | undefined;
   let projectApplicationGuard:
     import('@keeco/plugins/builtin/projects').ProjectApplicationGuard | undefined;
+  let restoreBrowserPage:
+    Awaited<ReturnType<typeof mountLocalBuiltinTools>>['browserPages']['restore'] | undefined;
   let sandboxReadiness: Awaited<ReturnType<typeof mountLocalBuiltinTools>>['sandboxReadiness'];
   const hostBundles = await Promise.all(
     (
@@ -5016,8 +5051,8 @@ export async function startPersonalLocal(
         host: runtime.harness,
         root: join(layout.root, 'plugins'),
         hostPeers: await nativePluginHostPeers(),
-        services: async (context, request, catalog, files) => [
-          ...pluginBrowser.services(context, request, catalog),
+        services: async (context, request, catalog, files, browserKind) => [
+          ...pluginBrowser.services(context, request, catalog, browserKind),
           ...(appweave && files
             ? await appweave.services(context, request.publicationId, files)
             : [])
@@ -5354,7 +5389,7 @@ export async function startPersonalLocal(
               owner: () => owners.current(),
               authority: () => kleinPlugin,
               destination: (id) =>
-                id === 'klein.install' ? '当前会话的项目与网站标签' : '当前会话授权的项目源码',
+                id === 'klein.install' ? '当前项目的编译产物' : '当前会话授权的项目源码',
               capabilities: applicationDomains.klein
             })
           }
@@ -5529,6 +5564,16 @@ export async function startPersonalLocal(
     );
     runtime.harness.registerContextEntries([
       {
+        kind: 'trusted-section',
+        name: 'personal-local-date',
+        order: 300,
+        trust: 'platform-trusted',
+        text: () => {
+          const calendar = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short' });
+          return `Today on the user's device is ${calendar.format(new Date())} (${calendar.resolvedOptions().timeZone}). Use this date for “today” unless the user specifies another time zone. Check each source's publication date against it.`;
+        }
+      },
+      {
         kind: 'references',
         composer: runtime.agentContext,
         requestFor: nativeReferenceRequest(nativeRunFor),
@@ -5551,6 +5596,7 @@ export async function startPersonalLocal(
       config,
       root: layout.root
     });
+    restoreBrowserPage = localBuiltins.browserPages.restore;
     pluginProjectSource = async (input, value) => {
       const command = z.strictObject({ projectId: z.string().optional() }).parse(value);
       const sessionId = input.invocation.sessionId;
@@ -5569,43 +5615,63 @@ export async function startPersonalLocal(
       return { projectId: target.projectId, root: access.path };
     };
     borrowPluginBrowser = async (input, task) => {
-      const resourceId = input.arguments.resourceId;
       const sessionId = input.invocation.sessionId;
-      if (typeof resourceId !== 'string' || !sessionId)
-        throw new Error('app_engine_session_resource_required');
+      if (!sessionId) throw Error('app_engine_session_resource_required');
       const subjectId = await localBuiltins.directory.subjectOfUser(
         input.invocation.principal.subjectId
       );
-      if (!subjectId) throw new Error('app_engine_resource_owner_required');
-      const association = async () => {
-        await input.assertCurrent();
-        const resources = await localBuiltins.interactionStore.listSessionResources({
+      if (!subjectId) throw Error('app_engine_resource_owner_required');
+      const sessionResources = () =>
+        localBuiltins.interactionStore.listSessionResources({
           ownerSubjectId: subjectId,
           sessionId,
           limit: 100
         });
-        if (
-          !resources.some((resource) => resource.id === resourceId && resource.kind === 'browser')
-        )
-          throw new Error('app_engine_resource_not_in_session');
+      let resourceId = input.arguments.resourceId;
+      if (resourceId === undefined && (input.readOnlyBrowser || input.useUniqueBrowser)) {
+        await input.assertCurrent();
+        const resources = await sessionResources();
+        const tabs = resources.filter(
+          (r) => r.kind === 'browser' && (r.status === 'active' || r.status === 'ready')
+        );
+        if (!tabs.length)
+          throw Error('Open the website in a browser tab in this session, then retry.');
+        if (tabs.length !== 1 || resources.length === 100)
+          throw Error('Select one of the browser tabs in this session and supply its resourceId.');
+        resourceId = tabs[0]!.id;
+      }
+      if (typeof resourceId !== 'string') throw Error('app_engine_session_resource_required');
+      const association = async () => {
+        await input.assertCurrent();
+        const resources = await sessionResources();
+        if (!resources.some((r) => r.id === resourceId && r.kind === 'browser'))
+          throw Error('app_engine_resource_not_in_session');
       };
       await association();
-      const admission = await localBuiltins.browser.service.applicationResourceAdmission({
-        subjectId,
-        resourceId,
-        readOnly: input.readOnlyBrowser === true
-      });
-      if (admission.binding.providerId !== 'playwright')
-        throw new Error('app_engine_local_browser_required');
-      const assertCurrent = async () => {
-        await association();
-        await admission.assertCurrent();
+      const access = { subjectId, resourceId, readOnly: input.readOnlyBrowser === true };
+      const borrow = async (expectedLeaseId?: string) => {
+        const admission = await localBuiltins.browser.service.applicationResourceAdmission({
+          ...access,
+          ...(expectedLeaseId ? { expectedLeaseId } : {})
+        });
+        if (admission.binding.providerId !== 'playwright')
+          throw new Error('app_engine_local_browser_required');
+        const assertCurrent = async () => {
+          await association();
+          await admission.assertCurrent();
+        };
+        return localBuiltins.browser.provider.borrowApplicationPage(
+          admission.binding,
+          assertCurrent,
+          (page) => task(page, assertCurrent)
+        );
       };
-      return localBuiltins.browser.provider.borrowApplicationPage(
-        admission.binding,
-        assertCurrent,
-        (page) => task(page, assertCurrent)
-      );
+      return input.useUniqueBrowser
+        ? localBuiltins.browser.service.withApplicationRunLease(
+            { ...access, runId: input.invocation.runId },
+            borrow
+          )
+        : borrow();
     };
     if (localFolders && localBuiltins.localCoding) {
       // The Run service has opened its ledger and the mounted file owner has
@@ -6549,6 +6615,7 @@ export async function startPersonalLocal(
       };
       const connectedAuthoring = connectedAuthoringModels(connectedModels, authoringGovernance);
       localAuthoring = await openLocalAuthoring({
+        composition: runtime.composition,
         creationProofActive: connectionActorActive,
         ...(connectorRuns
           ? {
@@ -7592,7 +7659,17 @@ export async function startPersonalLocal(
       otherSelections,
       readLocalCordisCatalog,
       runtime.composition,
-      localMcp?.session
+      localMcp?.session,
+      undefined,
+      async (selection, requested) => {
+        if (!isKnowledgeSubscription(selection)) return requested;
+        const ownerId = principal.localOwnerAuthentication?.ownerId;
+        if (!ownerId || !knowledgePlans) throw Error('知识订阅插件不可用。');
+        return knowledgePlans.sessionConfig(
+          { ownerId, tenantId: actor.tenantId, userId: actor.subjectId },
+          requested
+        );
+      }
     );
     for (const selection of bundleSelections) {
       const projected = await localBundles!.compose(principal, selection);
@@ -7898,6 +7975,7 @@ export async function startPersonalLocal(
     }
 
     const orchestrator = new AgentRunOrchestrator({
+      ...(restoreBrowserPage ? { restoreBrowserPage } : {}),
       ...(localConnectionPreparation ? { preparation: localConnectionPreparation } : {}),
       maxConcurrentRuns: config.runtime.maxConcurrentAttempts,
       onReleased: () => sessionLoop?.kick(),
@@ -9183,6 +9261,7 @@ export async function startPersonalLocal(
         ledger: runsLedger.store,
         agent: () => runsLedger.agent(),
         resolver: () => localBindingAuthority,
+        principal: localExecutionPrincipal,
         sessions: sessionService,
         store: sessions.store,
         admission: sessions.admission,
@@ -9192,6 +9271,8 @@ export async function startPersonalLocal(
         route: (id) => bridge?.router.route(id) ?? Promise.resolve('legacy'),
         notify: notificationProducer
       });
+    if (localAutomation && knowledgePlans)
+      await runtime.context.plugin(knowledgeAutomationResources(knowledgePlans, resolveActor));
     if (localAutomation && localMemory)
       await runtime.context.plugin(memoryChangeSourcePlugin(() => localMemory!.core));
     sessionLoop = createPersonalLocalSessionLoop({
@@ -10390,4 +10471,4 @@ import { createPeerFilesPlugin } from '@keeco/plugins/builtin/project-files';
 import { registerPeerConnectionRoutes } from './peer-connections.js';
 import { SqlitePeerTrustStore } from '@keeco/identity';
 import { SqliteAccountConnections, newSessionToken } from '@keeco/identity';
-import { loadRepositoryOAuthFile } from './repository-authorization.js';
+import { loadRepositoryOAuthFile, repositoryDnsOptions } from './repository-authorization.js';

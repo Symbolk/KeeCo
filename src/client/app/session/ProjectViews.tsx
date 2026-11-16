@@ -1,3 +1,4 @@
+import { memoryScopeHref } from '@keeco/plugins/builtin/memory/client/sections';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -347,6 +348,7 @@ export function ProjectOverview({
               <ProjectMemory
                 key={project.id}
                 projectId={project.id}
+                onBrowse={() => navigate(memoryScopeHref('project', project.id))}
                 active={project.lifecycle === 'active'}
               />
             ) : null}

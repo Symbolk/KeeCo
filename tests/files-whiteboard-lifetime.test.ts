@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteDocumentStore } from '@keeco/document';
-import { SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import type { ApplicationInvocation } from '@keeco/contracts';
 import { PersonalFilesService, SqliteFileCatalog } from '@keeco/plugins/builtin/files';
@@ -54,8 +54,46 @@ async function world() {
       proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: new Date().toISOString() }
     }
   };
-  return { db, owner, actor, invocation };
+  return { root, db, owner, actor, invocation };
 }
+
+it('lists the owner’s attachment named preview.svg and preserves direct access to generated previews', async () => {
+  const { root, db, actor } = await world();
+  const documents = new SqliteDocumentStore(db);
+  await documents.initialize();
+  const meta = new SqliteArtifactMetaStore(db);
+  await meta.initialize();
+  const artifacts = new ArtifactService(meta, new FsBlobStore(join(root, 'attachments')));
+  const catalog = await SqliteFileCatalog.open(db, documents);
+  const ids = [];
+  for (const publication of [
+    newEntityId(),
+    'document-preview-' + 'a'.repeat(40),
+    'theme-preview-' + 'b'.repeat(40)
+  ]) {
+    const { record } = await artifacts.put({
+      tenantId: actor.tenantId,
+      createdBy: actor.userId,
+      name: 'preview.svg',
+      mediaType: 'image/svg+xml',
+      idempotencyKey: `document-host:${actor.userId}:${publication}`,
+      content: (async function* () {
+        yield Buffer.from('<svg/>');
+      })()
+    });
+    ids.push(record.id);
+  }
+  for (const view of [undefined, 'library'] as const) {
+    const page = await catalog.list(actor, {
+      ...(view ? { view } : {}),
+      query: 'preview.svg',
+      type: 'attachment',
+      offset: 0
+    });
+    expect(page.data.map((file) => file.id)).toEqual([ids[0]]);
+  }
+  expect((await catalog.get(actor, { kind: 'attachment', id: ids[1]! })).name).toBe('preview.svg');
+});
 
 it.each(['read finalizer', 'write admission', 'probe'] as const)(
   'refuses files %s completing after its host closes',

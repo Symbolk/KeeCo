@@ -121,7 +121,8 @@ export function PluginDetailLayout({
             </h1>
             {titleTags}
           </div>
-          <span>{publisher}</span>
+          {publisher && <span className="plugin-publisher">{publisher}</span>}
+          {description && <p className="plugin-detail-description">{description}</p>}
           {status && <div className="plugin-detail-status">{status}</div>}
         </div>
         <div className="plugin-detail-actions">
@@ -140,7 +141,6 @@ export function PluginDetailLayout({
         aria-label={interfaceCopy(bodyTitle)}
       >
         {showcase}
-        {description && <p className="plugin-detail-description">{description}</p>}
         {sections.map((section) => (
           <section
             className="plugin-detail-section"

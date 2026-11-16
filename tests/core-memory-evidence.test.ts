@@ -160,7 +160,11 @@ describe('current Run core memory receipt authorization', () => {
         memory: () => f.memory
       });
       try {
-        const result = await target.invokeTool('agent.result', { callId: 'alias' }, f.run);
+        const result = await target.invokeTool(
+          'agent.result',
+          { callId: 'alias', maxCharacters: f.evidence.result.content.length },
+          f.run
+        );
         expect(result['content']).toBe(f.evidence.result.content);
         expect(result['totalCharacters']).toBeGreaterThan(96000);
         expect(result['encoding']).toBe(encoding);
@@ -291,7 +295,13 @@ describe('current Run core memory receipt authorization', () => {
         );
         const second = await target.invokeTool(
           'agent.result',
-          { callId: 'tool:canonical', part, offset: 1, expectedDigest: first['contentDigest'] },
+          {
+            callId: 'tool:canonical',
+            part,
+            offset: 1,
+            maxCharacters: first['totalCharacters'],
+            expectedDigest: first['contentDigest']
+          },
           f.run
         );
         expect(`${first['content']}${second['content']}`).toBe(f.evidence[part]!.content);

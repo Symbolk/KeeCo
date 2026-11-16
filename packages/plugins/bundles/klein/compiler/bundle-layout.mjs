@@ -1,5 +1,5 @@
 // These two files define the executable entry of every generated Bundle.
-export function bundleLayout(profile) {
+export function bundleLayout(profile, web = false) {
   return {
     'package.json': {
       name: profile.key,
@@ -7,7 +7,9 @@ export function bundleLayout(profile) {
       keywords: ['灵玑', 'Klein'],
       type: 'module',
       exports: './index.mjs',
-      description: `从当前会话已授权的网站标签读取 ${profile.name} 数据。`,
+      description: web
+        ? `在已登录的 ${profile.name} 网页中浏览菜单、筛选并读取表格。`
+        : `从当前会话已授权的网站标签读取 ${profile.name} 数据。`,
       i18n: {
         defaultLocale: 'zh-CN',
         translations: { 'zh-CN': { name: profile.name }, en: { name: profile.name } }
@@ -19,7 +21,9 @@ export function bundleLayout(profile) {
           bundle: {
             platforms: ['desktop'],
             patch: ['cordis.patch.yml'],
-            browserReads: 'contracts/catalog.json'
+            ...(web
+              ? { browserPages: 'contracts/catalog.json' }
+              : { browserReads: 'contracts/catalog.json' })
           }
         }
       }

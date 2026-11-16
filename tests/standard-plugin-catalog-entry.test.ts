@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { parseAgentSkill } from '@keeco/imports';
 import { readHostBundle } from '../apps/api/src/builtin-bundles.js';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
 
@@ -55,13 +56,26 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
 it('shows the Skills shipped in a matching host bundle', async () => {
   const bundle = await readHostBundle('klein');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
+  const file = bundle.supply.files.find((f) => f.path === 'skills/klein-compile/SKILL.md')!;
+  const skill = parseAgentSkill(file.content, 'klein-compile');
   expect(entry.contents?.skills).toContainEqual(
     expect.objectContaining({
       key: 'klein-compile',
-      summary: expect.objectContaining({ 'zh-CN': expect.stringContaining('Plane') })
+      summary: expect.objectContaining({ 'zh-CN': skill.metadata['description'] }),
+      instruction: skill.body
     })
   );
   expect(
     standardPluginCatalogEntry({ ...bundle.supply, digest: 'other' }, [bundle]).contents
   ).toBeUndefined();
+});
+
+it('publishes the individual instructions of the four shipped meeting skills', async () => {
+  const { meetingSkillDefinitions } = await import('@keeco/plugins/builtin/meeting');
+  const bundle = await readHostBundle('meeting');
+  const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
+  expect(entry.contents?.skills.map((s) => [s.key, s.instruction])).toEqual(
+    meetingSkillDefinitions.map((s) => [s.key, s.instruction])
+  );
+  expect(entry.contents?.skills).toHaveLength(4);
 });

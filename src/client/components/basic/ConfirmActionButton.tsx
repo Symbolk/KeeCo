@@ -10,6 +10,7 @@ export interface ConfirmActionButtonProps extends Omit<
 > {
   onConfirm: () => void | Promise<unknown>;
   confirmTitle?: ReactNode;
+  confirmLabel?: string;
   confirmContent?: ReactNode;
   describeError?: (error: unknown) => string;
 }
@@ -18,6 +19,7 @@ export interface ConfirmActionButtonProps extends Omit<
 export function ConfirmActionButton({
   onConfirm,
   confirmTitle,
+  confirmLabel,
   confirmContent = interfaceCopy('请确认后继续。'),
   describeError,
   children,
@@ -59,7 +61,7 @@ export function ConfirmActionButton({
             </>
           )
         }
-        okText={interfaceCopy('确认')}
+        okText={confirmLabel ?? interfaceCopy('确认')}
         cancelText={interfaceCopy('取消')}
         okButtonProps={{ danger }}
         cancelButtonProps={{ type: 'text', disabled: pending }}

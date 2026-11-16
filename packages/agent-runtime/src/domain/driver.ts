@@ -62,6 +62,8 @@ export interface DriverState {
   /** Work since the last plan update. Persists the progress reminder, not an execution permission. */
   planReviewRequired?: boolean;
   completionRetries?: number;
+  /** Index of a public text reply immediately before a host finalization checkpoint. */
+  checkpointReplyIndex?: number;
   completionFailure?: string;
   requireCompletion?: boolean;
   /** New ordinary runs require explicit finalization once a plan is established. */
@@ -344,6 +346,7 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
       // receipt must not be replayed under the continuation's idempotency key.
       iteration: state.iteration + (state.phase === 'tools' ? 2 : 1),
       completionRetries: retries + 1,
+      checkpointReplyIndex: state.transcript.length,
       finalOutput: null,
       transcript: [
         ...state.transcript,
@@ -356,7 +359,7 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
         {
           role: 'user',
           content:
-            'Execution checkpoint: this task has not been finalized. Continue the authorized work with the available tools, and update agent.plan as steps are actually completed. A progress announcement does not finish the task. Do not mark unperformed work completed. If the user explicitly narrowed or deferred earlier work, update the plan to this request and retain deferred items as future work in the final reply; deferred work alone is not a blocker. When agent.finish is available, call it with the verified final answer and status completed, or status blocked with the concrete unresolved blocker. Otherwise finish the recorded plan before answering. This checkpoint concerns only the current request. If your previous response already answers it, put that same reply in agent.finish summary without expanding it into a work report or summarizing earlier conversation. Ordinary chat and a completed simple answer need no new plan. Preserve the requested brevity and format.'
+            'Execution checkpoint: this task has not been finalized. Continue the authorized work with the available tools, and update agent.plan as steps are actually completed. A progress announcement does not finish the task. Do not mark unperformed work completed. If the user explicitly narrowed or deferred earlier work, update the plan to this request and retain deferred items as future work in the final reply; deferred work alone is not a blocker. When agent.finish is available, call it with the verified final answer and status completed, or status blocked with the concrete unresolved blocker. Otherwise finish the recorded plan before answering. This checkpoint concerns only the current request. If the immediately preceding public answer is complete and correct, set reuseCheckpointReply=true on agent.finish and omit summary. Otherwise supply the corrected answer in summary. Ordinary chat and a completed simple answer need no new plan. Preserve the requested brevity and format.'
         }
       ]
     };

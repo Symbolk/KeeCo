@@ -1,11 +1,12 @@
 import { documentAssetLocalization, localizedAssetField } from '@keeco/contracts';
 import { parseAgentSkill } from '@keeco/imports';
-import type { StandardPackageSupply } from '@keeco/plugin-platform';
+import type { StandardPackageSupply, StandardRevision } from '@keeco/plugin-platform';
 import {
   officeManagement,
   officeSkillDefinitions,
   OPERATIONS
 } from '@keeco/plugins/builtin/office';
+import { meetingSkillDefinitions } from '@keeco/plugins/builtin/meeting';
 import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-commands';
 import type { HostBundle } from './builtin-bundles.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
@@ -18,32 +19,47 @@ const commands = sessionCommandDefinitions.map((definition) => ({
   supply: sessionCommandSupply(definition)
 }));
 
+function skillPresentation(
+  skill: (typeof officeSkillDefinitions)[number] | (typeof meetingSkillDefinitions)[number]
+) {
+  const field = (name: string) =>
+    Object.fromEntries(
+      ['zh-CN', 'en'].map((lang) => [lang, localizedAssetField(skill, name, lang)])
+    );
+  return {
+    key: skill.key,
+    name: field('name'),
+    summary: field('description'),
+    instruction: skill.instruction
+  };
+}
 const officeContents = {
   tools: OPERATIONS,
-  skills: officeSkillDefinitions.map((skill) => ({
-    key: skill.key,
-    name: Object.fromEntries(
-      ['zh-CN', 'en'].map((lang) => [lang, localizedAssetField(skill, 'name', lang)])
-    ),
-    summary: Object.fromEntries(
-      ['zh-CN', 'en'].map((lang) => [lang, localizedAssetField(skill, 'description', lang)])
-    )
-  })),
+  skills: officeSkillDefinitions.map(skillPresentation),
   templateLibrary: officeManagement.href
+};
+const meetingContents = {
+  tools: [],
+  skills: meetingSkillDefinitions.map(skillPresentation),
+  templateLibrary: undefined
 };
 
 function bundledContents(host: HostBundle, hostKey: string | undefined) {
   if (hostKey === 'documents') return officeContents;
+  if (hostKey === 'meeting') return meetingContents;
   const skills = host.supply.files.flatMap((file) => {
     const key = /^skills\/([^/]+)\/SKILL\.md$/.exec(file.path)?.[1];
     if (!key) return [];
     try {
-      const skill = documentAssetLocalization(parseAgentSkill(file.content, key).metadata);
+      const parsed = parseAgentSkill(file.content, key);
+      const skill = documentAssetLocalization(parsed.metadata);
       const field = (name: string) =>
         Object.fromEntries(
           ['zh-CN', 'en'].map((lang) => [lang, localizedAssetField(skill, name, lang)])
         );
-      return [{ key, name: field('name'), summary: field('description') }];
+      return [
+        { key, name: field('name'), summary: field('description'), instruction: parsed.body }
+      ];
     } catch {
       // A documentation file with the same name need not be an Agent Skill.
       return [];
@@ -70,7 +86,8 @@ export function standardPluginCatalogEntry(
   revision: Pick<
     StandardPackageSupply,
     'packageKey' | 'digest' | 'originalManifest' | 'components'
-  >,
+  > &
+    Partial<Pick<StandardRevision, 'assets'>>,
   bundles: readonly HostBundle[]
 ) {
   const matches = (supply: StandardPackageSupply) =>
@@ -173,6 +190,26 @@ export function standardPluginCatalogEntry(
             : importedName,
     summary: features[0]?.summary ?? (labelOnly ? '' : field('description')),
     features,
-    components: revision.components.map(({ id, name, kind }) => ({ id, name, kind }))
+    components: revision.components.map(({ id, name, kind, descriptor, assetPaths }) => {
+      if (kind !== 'agent-skill') return { id, name, kind };
+      const metadata = documentAssetLocalization(descriptor.metadata);
+      const display = documentAssetLocalization(descriptor.display);
+      const path = `skills/${name}/SKILL.md`;
+      const asset =
+        assetPaths.includes(path) && revision.assets?.find((file) => file.path === path);
+      return {
+        id,
+        kind,
+        name,
+        summary: Object.fromEntries(
+          ['zh-CN', 'en'].map((language) => [
+            language,
+            localizedAssetField(display, 'description', language) ||
+              localizedAssetField(metadata, 'description', language)
+          ])
+        ),
+        ...(asset ? { documentArtifactId: asset.artifactId } : {})
+      };
+    })
   };
 }

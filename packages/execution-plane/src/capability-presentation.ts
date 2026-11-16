@@ -128,7 +128,7 @@ const copy: Record<string, readonly [string, string]> = {
   'automation.resume': ['恢复定时任务', '恢复定时任务。'],
   'automation.delete': ['删除定时任务', '删除定时任务。'],
   'automation.runs': ['查看运行记录', '查看运行记录。'],
-  'automation.catalog': ['查找可用于自动化的智能体', '查看可用于创建定时任务的智能体。'],
+  'automation.catalog': ['查找自动化执行对象', '查看可用于定时任务的智能体和插件方案。'],
   'automation.create': ['创建定时任务', '按确认的时间与执行内容创建自动化任务。'],
   'automation.list': ['查看定时任务', '查阅当前有权访问的自动化任务。'],
   'skill.read': ['读取技能说明', '查看技能的使用方法和要求，帮助智能体正确执行。'],

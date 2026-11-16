@@ -1,6 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
+  useAutomationResourceChoices,
   useAutomationRuns,
   useAutomationTask,
   useAutomationTasks,
@@ -115,6 +116,11 @@ export default function AutomationPage() {
   const tasksQuery = useAutomationTasks();
   const detailQuery = useAutomationTask(automationId);
   const agentsQuery = useAgentCatalog();
+  const resourcesQuery = useAutomationResourceChoices(
+    Boolean(
+      editorMode || detailQuery.data?.resources || tasksQuery.data?.some((task) => task.resources)
+    )
+  );
   const agentNames = useMemo(
     () => new Map((agentsQuery.data ?? []).map((agent) => [agent.id, agent.name])),
     [agentsQuery.data]
@@ -122,9 +128,9 @@ export default function AutomationPage() {
   const tasks = useMemo(
     () =>
       (tasksQuery.data ?? []).map((wire) =>
-        fromAutomationTaskWire(wire, agentNames.get(wire.agentId ?? ''))
+        fromAutomationTaskWire(wire, agentNames.get(wire.agentId ?? ''), resourcesQuery.data)
       ),
-    [tasksQuery.data, agentNames]
+    [tasksQuery.data, agentNames, resourcesQuery.data]
   );
   const view: AutomationView = searchParams.get('tab') === 'runs' ? 'runs' : 'tasks';
   const runsQuery = useAutomationRuns(
@@ -197,7 +203,11 @@ export default function AutomationPage() {
     return location.pathname + '?' + next.toString();
   };
   const activeTask = detailQuery.data
-    ? fromAutomationTaskWire(detailQuery.data, agentNames.get(detailQuery.data.agentId ?? ''))
+    ? fromAutomationTaskWire(
+        detailQuery.data,
+        agentNames.get(detailQuery.data.agentId ?? ''),
+        resourcesQuery.data
+      )
     : automationId
       ? tasks.find((task) => task.id === automationId)
       : undefined;
@@ -251,7 +261,7 @@ export default function AutomationPage() {
 
   function toggleEnabled(task: AutomationTask, enabled: boolean) {
     if (changingRef.current.has(task.id)) return;
-    if (enabled && !task.agentId?.trim()) {
+    if (enabled && !task.agentId?.trim() && !task.resources?.length) {
       void message.info(interfaceCopy('启用前请选择执行智能体'));
       navigate(taskPath('/automations/edit', task.id));
       return;
@@ -467,6 +477,9 @@ export default function AutomationPage() {
             )
           ) : editorMode === 'create' ? (
             <AutomationEditorPage
+              resourceChoices={resourcesQuery.data}
+              resourceError={resourcesQuery.isError}
+              reloadResources={() => void resourcesQuery.refetch()}
               mode="create"
               submitError={saveError}
               locked={Boolean(retryDraft)}
@@ -483,6 +496,9 @@ export default function AutomationPage() {
           ) : editorMode === 'edit' ? (
             activeTask ? (
               <AutomationEditorPage
+                resourceChoices={resourcesQuery.data}
+                resourceError={resourcesQuery.isError}
+                reloadResources={() => void resourcesQuery.refetch()}
                 key={`${activeTask.id}:${editorRevision}`}
                 mode="edit"
                 submitError={saveError}

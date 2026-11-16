@@ -73,3 +73,63 @@ it('persists a personal plugin under the real host owner and rejects reassignmen
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('upgrades the tenant-keyed plugin schema only after existing rows have a recorded owner', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-owner-upgrade-'));
+  const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
+  const owner = { kind: 'local-owner' as const, id: newEntityId() };
+  const tenant = newEntityId();
+  const domain = 'standard-plugins';
+  const receipts = async () =>
+    (
+      await db.query(
+        'SELECT version,checksum FROM keeco_domain_migrations WHERE domain=? ORDER BY version',
+        [domain]
+      )
+    ).rows;
+  try {
+    await db.migrate(domain, 1, [
+      {
+        sql: 'CREATE TABLE standard_plugin_state(tenant_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL)'
+      }
+    ]);
+    await db.query('INSERT INTO standard_plugin_state VALUES(?,?,?)', [tenant, 7, '{}']);
+    const open = () => SqliteStandardPluginStore.open(db, async () => owner);
+    await expect(open()).rejects.toThrow();
+    const applied = await receipts();
+    expect(applied).toEqual([
+      { version: 1, checksum: 'eef7aa62cfc8132697173854a4c3488f4c3132b941b047dd29de83ff02c71583' },
+      { version: 2, checksum: '3d4b6bb2a587733d43ea3db559f01ae960e52e1dfb8c330fc7ffd225ac8fe1f3' }
+    ]);
+    expect((await db.query('SELECT owner,owner_key FROM standard_plugin_state')).rows).toEqual([
+      { owner: null, owner_key: null }
+    ]);
+    const row = {
+      tenant_id: tenant,
+      revision: 7,
+      state: '{}',
+      owner: JSON.stringify(owner),
+      owner_key: `local-owner:${owner.id}`
+    };
+    // An original v2 host persisted its trusted owner before this upgrade.
+    await db.query('UPDATE standard_plugin_state SET owner=?, owner_key=? WHERE tenant_id=?', [
+      row.owner,
+      row.owner_key,
+      tenant
+    ]);
+    await open();
+    await open();
+    const upgraded = await receipts();
+    expect(upgraded.slice(0, 2)).toEqual(applied);
+    expect(upgraded.map((r) => r.version)).toEqual([1, 2, 3]);
+    expect((await db.query('SELECT * FROM standard_plugin_state')).rows).toEqual([row]);
+    expect(
+      (
+        await db.query('SELECT name FROM pragma_table_info(?)', ['plugin_component_admissions'])
+      ).rows.map((r) => r.name)
+    ).toEqual(expect.arrayContaining(['assets', 'user_scope_id']));
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

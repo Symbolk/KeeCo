@@ -92,6 +92,12 @@ export function registerAutomationRoutes(
     })
   );
   app.get(
+    '/api/v1/automation-tasks/resources',
+    route(async (_request, actor, service) => ({
+      data: await service.listResources(actor)
+    }))
+  );
+  app.get(
     '/api/v1/automation-tasks/write-result',
     route(async (request, actor, service) => {
       const query = z.strictObject({ idempotencyKey: id }).parse(request.query);

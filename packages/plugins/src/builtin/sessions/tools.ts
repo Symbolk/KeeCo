@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { delegationSourceSchema, type RevisionTasks } from './revision-tasks.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
+  DriverState,
   RunHistorySource,
   RunRecord,
   RunToolEvidence,
@@ -175,6 +176,7 @@ export interface CapabilityCatalogPort {
 }
 
 const empty = z.strictObject({});
+const defaultEvidenceCharacters = 4096;
 
 function contextOf(
   resolve: () => SessionRuntimeHost | null,
@@ -403,7 +405,7 @@ export function sessionRuntimeTools(options: {
       id: 'session.evidence.read',
       sideEffect: 'none',
       description:
-        'Read the exact original historical Office or core-memory receipt (default) or invocation arguments (part=arguments). Reference and digest identify the original receipt; contentDigest optionally verifies the selected complete part. Use values from the history projection. Rechecks current Session and source access; memory must still match currently authorized materials and revisions. Optional offset/maxCharacters select a UTF-16 range; omit them to read the complete selected part.',
+        'Read the exact original historical Office or core-memory receipt (default) or invocation arguments (part=arguments). Reference and digest identify the original receipt; contentDigest optionally verifies the selected complete part. Use values from the history projection. Rechecks current Session and source access; memory must still match currently authorized materials and revisions. Read 4096 UTF-16 code units by default. Use nextOffset and contentDigest for the next page, or supply maxCharacters.',
       schema: z.strictObject({
         reference: z.string().min(1),
         part: z.enum(['receipt', 'arguments']).default('receipt'),
@@ -413,7 +415,12 @@ export function sessionRuntimeTools(options: {
           .optional(),
         digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
         offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-        maxCharacters: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
+        maxCharacters: z
+          .number()
+          .int()
+          .positive()
+          .max(Number.MAX_SAFE_INTEGER)
+          .default(defaultEvidenceCharacters)
       }),
       async run(input, run, signal, dispatch) {
         const { owners } = contextOf(resolve, run, dispatch);
@@ -968,10 +975,11 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.finish',
       description:
-        "Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; put that update before agent.finish so it is recorded first. Never batch finalization with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. Ordinary chat and simple answers without a plan may end directly without this tool. If you already gave that reply, reuse it without expansion; preserve the user's requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite original work call IDs from this run for each requirement. Discover actual source call IDs with agent.result part=index; execution record IDs, file IDs and invented IDs are not call IDs. Copy the exact objective without shortening it. Each criterion defaults to purpose=verification and requires successful results. Use purpose=observation only for a recorded historical fact, such as a reproduced failure or canceled command; it does not prove a fix. A fix-and-test goal needs separate verification criteria citing current passing results. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues within its original budget.",
+        'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; put that update before agent.finish so it is recorded first. Never batch finalization with actual work. Write the final answer once, in summary, without an accompanying assistant reply. Ordinary chat and simple answers without a plan may end directly without this tool. Preserve the requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite original work call IDs from this run for each requirement. Discover actual source call IDs with agent.result part=index; execution record IDs, file IDs and invented IDs are not call IDs. Copy the exact objective without shortening it. Each criterion defaults to purpose=verification and requires successful results. Use purpose=observation only for a recorded historical fact, such as a reproduced failure or canceled command; it does not prove a fix. A fix-and-test goal needs separate verification criteria citing current passing results. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues within its original budget.',
       schema: z.strictObject({
         status: z.enum(['completed', 'blocked']),
-        summary: z.string().min(1),
+        summary: z.string().min(1).optional(),
+        reuseCheckpointReply: z.literal(true).optional(),
         completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional(),
         goalCompletion: sessionGoalCompletionReportSchema
           .describe(
@@ -1027,6 +1035,31 @@ export function agentRuntimeTools(options: {
           throw new Error(
             'Complete and verify the remaining plan steps before finalizing. If the user explicitly deferred those steps, update the plan to the current requested scope and preserve the deferred work in your final reply without marking it completed. Otherwise use blocked for concrete unresolved work.'
           );
+        let summary = input['summary'];
+        if (input['reuseCheckpointReply'] === true) {
+          const driver = run.driverState as DriverState | null;
+          const index = driver?.checkpointReplyIndex;
+          // The only admissible suffix is [public answer, host checkpoint, finish call].
+          // New inputs, tool receipts, other calls and reasoning-only replies cannot match.
+          const reply = index === undefined ? undefined : driver?.transcript?.[index];
+          if (
+            summary !== undefined ||
+            input['status'] !== 'completed' ||
+            typeof index !== 'number' ||
+            index !== (driver?.transcript?.length ?? 0) - 3 ||
+            driver?.phase !== 'tools' ||
+            !!driver.pendingSteers?.length ||
+            driver.transcript.at(-1)?.toolCalls?.length !== 1 ||
+            driver.transcript.at(-1)?.toolCalls?.[0]?.name !== 'agent.finish' ||
+            reply?.role !== 'assistant' ||
+            reply.toolCalls?.length ||
+            reply.contentParts?.some((part) => part.type !== 'text')
+          )
+            throw new Error('finish_checkpoint_reply_unavailable');
+          summary = reply.content;
+        }
+        if (typeof summary !== 'string' || !summary.trim())
+          throw new Error('finish_summary_required');
         const report =
           input['goalCompletion'] === undefined
             ? undefined
@@ -1043,7 +1076,7 @@ export function agentRuntimeTools(options: {
           : undefined;
         return {
           status: input['status'],
-          summary: input['summary'],
+          summary,
           ...(report ? { goalCompletion: { report, evidence } } : {}),
           ...(indexes?.length ? { steps } : {})
         };
@@ -1052,7 +1085,7 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.result',
       description:
-        'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges; stored-json denotes serialized ledger JSON, not original provider bytes.',
+        'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges (default 4096, continue using nextOffset); stored-json denotes serialized ledger JSON, not original provider bytes.',
       schema: z
         .strictObject({
           callId: z.string().min(1).optional(),
@@ -1200,7 +1233,11 @@ export function agentRuntimeTools(options: {
                 return call ? legacyToolEvidence(call) : null;
               })();
         if (!evidence && !failure && options.historicalResult) {
-          const historical = await options.historicalResult(run, input, signal);
+          const historical = await options.historicalResult(
+            run,
+            { ...input, maxCharacters: input['maxCharacters'] ?? defaultEvidenceCharacters },
+            signal
+          );
           signal?.throwIfAborted();
           if (historical) return historical;
         }
@@ -1227,8 +1264,8 @@ export function agentRuntimeTools(options: {
         if (input['expectedDigest'] !== undefined && input['expectedDigest'] !== contentDigest)
           throw new Error('tool_evidence_digest_mismatch');
         const offset = input['offset'] as number;
-        const maximum = input['maxCharacters'] as number | undefined;
-        const content = text.slice(offset, maximum === undefined ? undefined : offset + maximum);
+        const maximum = (input['maxCharacters'] as number | undefined) ?? defaultEvidenceCharacters;
+        const content = text.slice(offset, offset + maximum);
         return {
           callId: evidence.callId,
           tool: evidence.tool,

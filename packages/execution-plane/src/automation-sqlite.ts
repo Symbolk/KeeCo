@@ -30,7 +30,7 @@ export class SqliteAutomationExecutionRecords implements AutomationExecutionReco
   async record(
     work: AutomationWork,
     run: RunRecord,
-    agent: NonNullable<ExecutionBinding['agent']>
+    agent: ExecutionBinding['agent']
   ): Promise<string> {
     return this.db.coordinate(`automation-execution:${work.run.id}`, async () => {
       const current = await this.get(run.tenantId, work.run.id);

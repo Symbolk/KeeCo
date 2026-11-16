@@ -67,7 +67,11 @@ function statusError(status: number, headers?: Record<string, unknown>) {
 function repository(provider: RepositoryProvider, value: unknown): RemoteRepositoryView {
   const row = object(value),
     owner = object(row?.owner);
-  const ownerName = repositorySegmentSchema.safeParse(owner?.login),
+  // Gitee's owner is the account managing the repository. Organization repositories
+  // use the namespace path in their API, web and clone URLs.
+  const ownerPath =
+    provider === 'gitee' ? (object(row?.namespace)?.path ?? owner?.login) : owner?.login;
+  const ownerName = repositorySegmentSchema.safeParse(ownerPath),
     name = repositorySegmentSchema.safeParse(row?.path ?? row?.name);
   if (
     !row ||

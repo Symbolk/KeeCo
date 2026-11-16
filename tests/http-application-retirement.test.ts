@@ -118,8 +118,7 @@ for (const engine of ['sqlite', 'postgresql'] as const) {
               legacyVersion
             ]
           ] as const) {
-            const retired =
-              index === 0 && (engine === 'postgresql' || heads !== 'application_heads');
+            const retired = index === 0;
             expect(
               (await query(`SELECT version_id,revision FROM ${heads} WHERE ${idKey}=?`, [id])).rows
             ).toEqual([{ version_id: retired ? null : release, revision: retired ? 2 : 1 }]);

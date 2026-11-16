@@ -8,8 +8,8 @@ afterEach(async () => {
   for (const close of cleanup.splice(0)) await close();
 });
 
-async function world(scopes: Record<string, unknown>, native = true) {
-  const app = Fastify();
+async function world(scopes: Record<string, unknown>, native = true, trustProxy: string[] = []) {
+  const app = Fastify({ trustProxy });
   cleanup.push(() => app.close());
   let calls = 0;
   registerGatewayRoutes(app, {
@@ -41,6 +41,65 @@ async function world(scopes: Record<string, unknown>, native = true) {
 }
 
 describe('application and Coding key scope enforcement', () => {
+  it.each([true, false])('enforces key IP ranges before dispatch (native=%s)', async (native) => {
+    const w = await world({ ipAllowlist: ['10.0.0.0/8', '2001:db8::/32'] }, native, ['127.0.0.1']);
+    const post = (remoteAddress: string, forwarded: string) =>
+      w.app.inject({
+        method: 'POST',
+        url: '/api/gateway/v1/chat/completions',
+        remoteAddress,
+        headers: { authorization: 'Bearer test', 'x-forwarded-for': forwarded },
+        payload: { model: 'allowed', messages: [{ role: 'user', content: 'hello' }] }
+      });
+    expect((await post('192.0.2.77', '10.1.2.3')).statusCode).toBe(403);
+    expect((await post('127.0.0.1', '192.0.2.77')).statusCode).toBe(403);
+    expect(
+      (
+        await w.app.inject({
+          url: '/api/gateway/v1/models',
+          remoteAddress: '192.0.2.77',
+          headers: { authorization: 'Bearer test' }
+        })
+      ).statusCode
+    ).toBe(403);
+    expect(w.calls()).toBe(0);
+    expect((await post('127.0.0.1', '10.1.2.3')).statusCode).toBe(200);
+    expect((await post('2001:db8::5', '192.0.2.77')).statusCode).toBe(200);
+    expect(w.calls()).toBe(2);
+  });
+
+  it('applies a tightened IP list on dispatch revalidation', async () => {
+    const app = Fastify();
+    cleanup.push(() => app.close());
+    let checks = 0;
+    let sends = 0;
+    registerGatewayRoutes(app, {
+      keys: {
+        verify: async () => ({
+          id: 'key',
+          tenantId: 'tenant',
+          serviceAccountId: 'bot',
+          scopes: { ipAllowlist: [++checks < 3 ? '10.0.0.0/8' : '192.0.2.77'] }
+        })
+      } as never,
+      modelCall: null,
+      listAuthorizedModels: async () => [],
+      nativeCall: async ({ request }) => {
+        await request.validateInput?.(request.signal);
+        sends++;
+        return { status: 200, headers: {}, body: new Response('{}').body! };
+      }
+    });
+    const result = await app.inject({
+      method: 'POST',
+      url: '/api/gateway/v1/responses',
+      remoteAddress: '10.1.2.3',
+      headers: { authorization: 'Bearer test' },
+      payload: { model: 'allowed', input: 'test' }
+    });
+    expect(result.statusCode).toBe(403);
+    expect(sends).toBe(0);
+  });
   it.each([true, false])(
     'rejects a model outside key scope before calling upstream (native=%s)',
     async (native) => {

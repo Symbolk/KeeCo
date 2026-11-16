@@ -9,7 +9,7 @@ afterEach(async () => {
 });
 
 it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
-  'enforces persisted notification application denial on the real Web root and both URL families',
+  'enforces the notification installation switch on the real Web root and both URL families',
   async () => {
     const world = await accountWorld(cleanup, 'notification_application');
     const register = async (email: string) => {
@@ -47,7 +47,6 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
           row.revision.packageKey === '@keeco/bundle-notifications'
       );
     expect(native.installation.owner).toEqual({ kind: 'account', id: first.accountId });
-    const executorKey = `application:${native.installation.id}`;
     const store = new PgNotificationStore(world.pool);
     const notification = await store.create({
       tenantId: first.owner.tenant_id,
@@ -58,15 +57,17 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       actionLabel: '',
       actionRoute: ''
     });
-    // Original authoritative policy rows, in this test's private schema. The
-    // test targets consumption by buildApp, not the settings command handler.
-    for (const capability of ['notifications.read', 'notifications.markRead'])
-      await world.pool.query(
-        `INSERT INTO account_capability_settings
-        (account_id,executor_key,capability,enabled,revision,mode)
-        VALUES($1,$2,$3,false,1,'deny')`,
-        [first.accountId, executorKey, capability]
-      );
+    const switchInstallation = async (operation: 'enable' | 'disable', version: number) => {
+      const response = await world.app.inject({
+        method: 'POST',
+        url: `/api/v1/standard-plugins/installations/${native.installation.id}/${operation}`,
+        headers: { cookie: first.cookie },
+        payload: { expectedControlVersion: version }
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json().controlVersion;
+    };
+    const disabledVersion = await switchInstallation('disable', native.installation.controlVersion);
     const get = (url: string, cookie = first.cookie) =>
       world.app.inject({ url, headers: { cookie } });
     const post = (url: string, cookie = first.cookie) =>
@@ -92,7 +93,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const foreign = await get(url, second.cookie);
       expect(foreign.body).not.toContain(notification.id);
       const denied = await get(url);
-      expect.soft(denied.statusCode, denied.body).toBe(403);
+      expect.soft(denied.statusCode, denied.body).toBe(503);
       expect.soft(denied.body).not.toContain('PRIVATE_NOTIFICATION_BODY');
     }
     for (const url of [
@@ -101,16 +102,12 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     ]) {
       expect((await post(url, second.cookie)).statusCode).toBe(404);
       const denied = await post(url);
-      expect.soft(denied.statusCode, denied.body).toBe(403);
+      expect.soft(denied.statusCode, denied.body).toBe(503);
     }
     expect
       .soft((await store.list(first.owner.tenant_id, first.owner.id, 10)).data[0]!.readAt)
       .toBeNull();
-    await world.pool.query(
-      `UPDATE account_capability_settings SET enabled=true,mode='allow',revision=revision+1
-       WHERE account_id=$1 AND executor_key=$2`,
-      [first.accountId, executorKey]
-    );
+    await switchInstallation('enable', disabledVersion);
     expect((await search()).json().items).toContainEqual(
       expect.objectContaining({ id: notification.id })
     );

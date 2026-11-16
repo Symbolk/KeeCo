@@ -154,6 +154,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
             ...run,
             binding: {
               ...run.binding,
+              tools: run.binding?.tools ?? [],
               agent: { agentId: newEntityId(), installationId: newEntityId() }
             } as never
           },

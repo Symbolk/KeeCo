@@ -14,6 +14,7 @@ import type { PluginPackage } from './pluginLibraryPresentation';
 import type { PluginDetailSection } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { ChevronRight, Settings2 } from 'lucide-react';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
+import { CapabilitySourceTag } from './CapabilitySourceTag';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
 import { AppStoreInstallActions } from './AppStoreInstallActions';
 import { AppStoreInstallationSettings } from './AppStoreInstallationSettings';
@@ -104,7 +105,16 @@ export function PublishedPluginResourceRecord({
         resourceKind={detail.item.kind === 'agent' ? 'agent' : 'skill'}
         name={detail.item.name}
         titleTags={<PluginCatalogStatus state={status} />}
-        publisher={detail.item.publisherName}
+        publisher={
+          detail.item.kind === 'skill' ? (
+            <CapabilitySourceTag
+              source={[copy('技能市场'), detail.item.publisherName].filter(Boolean).join(' · ')}
+              to="/market/skills"
+            />
+          ) : (
+            detail.item.publisherName
+          )
+        }
         description={detail.item.summary}
         icon={icon}
         backLabel={copy(management ? labels.settings : labels.back)}

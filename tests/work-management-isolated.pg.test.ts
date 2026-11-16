@@ -172,13 +172,16 @@ suite('project/session management through real permissions and MCP in an isolate
         rows.every((c: { enabled: boolean; registered: boolean }) => !c.enabled && c.registered)
       ).toBe(true);
       await expect(call('project.search')).rejects.toThrow('capability_permission_denied');
+      const accountOperations = rows.filter(
+        (c: { id: string }) => !permissions.usesProviderAvailability(c.id)
+      );
       const enabled = await api.app.inject({
         method: 'POST',
         url: '/api/v1/account/capability-settings/batch',
         headers: { cookie: owner.cookie },
         payload: {
           enabled: true,
-          items: rows.map(
+          items: accountOperations.map(
             (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
               capability: c.id,
               revision: c.settingsRevision,
@@ -189,26 +192,40 @@ suite('project/session management through real permissions and MCP in an isolate
       });
       expect(enabled.statusCode, enabled.body).toBe(200);
       expect(await permissions.offer(run, 'project.create', { name: 'test' })).toMatchObject({
-        accountAuthorized: true,
+        providerEnabled: true,
         canRemember: false,
         scope: { kind: 'resources' }
       });
 
-      // A persistent executor grant alone cannot open an app whose owner chose Ask.
-      // Dispatch and even a past approval remain fenced after a domain-level denial.
-      const policy = async (mode: 'allow' | 'deny' | 'unset') =>
-        pool.query(
-          "UPDATE account_capability_settings SET mode=$2,enabled=($2='allow') WHERE account_id=$1 AND executor_key LIKE 'application:%' AND capability='projects.read'",
-          [owner.account_id, mode]
-        );
+      // Always-ask requires the exact, approved call. Disabling the installation
+      // later must prevent reuse of that approval.
+      const switchProjects = async (action: 'enable' | 'disable') => {
+        const headers = { cookie: owner.cookie };
+        const list = await api!.app.inject({
+          url: '/api/v1/standard-plugins/installations',
+          headers
+        });
+        const { installation } = list
+          .json()
+          .find(
+            (row: { revision: { packageKey: string } }) =>
+              row.revision.packageKey === '@keeco/bundle-projects'
+          );
+        const saved = await api!.app.inject({
+          method: 'POST',
+          url: `/api/v1/standard-plugins/installations/${installation.id}/${action}`,
+          headers,
+          payload: { expectedControlVersion: installation.controlVersion }
+        });
+        expect(saved.statusCode, saved.body).toBe(200);
+      };
       const query = { query: 'scope check', offset: 0, limit: 20, lifecycle: 'active' };
-      await policy('unset');
       const confirmedCall = newEntityId();
       await expect(call('project.search', query, confirmedCall)).rejects.toThrow(
-        'application_call_declaration_required'
+        'capability_permission_denied'
       );
       expect(await permissions.offer(run, 'project.search', query)).toMatchObject({
-        requiresConfirmation: true
+        confirmationRequired: true
       });
       const ledger = new PgRunStore(pool);
       const stored = (await ledger.listCalls(run.id)).find((item) => item.id === confirmedCall)!;
@@ -234,11 +251,13 @@ suite('project/session management through real permissions and MCP in an isolate
       await expect(
         call('project.search', { ...query, query: 'changed' }, confirmedCall)
       ).rejects.toThrow();
-      await policy('deny');
+      await switchProjects('disable');
       await expect(call('project.search', query, confirmedCall)).rejects.toThrow(
         'capability_permission_denied'
       );
-      await policy('allow');
+      await switchProjects('enable');
+      run.input.approvalMode = 'on_demand';
+      await pool.query('UPDATE agent_runs SET input=$2 WHERE id=$1', [run.id, run.input]);
       const createKey = newEntityId();
       const creates = await Promise.all([
         call('project.create', { name: '发布计划', description: '准备演示和文档' }, createKey),

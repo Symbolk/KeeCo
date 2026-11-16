@@ -222,7 +222,11 @@ suite('unified capability authorization, isolated database', () => {
       await permissions.assertCall(run, 'knowledge.search', request);
       const otherAgent = {
         ...run,
-        binding: { agent: { agentId: newEntityId(), installationId: newEntityId() } }
+        binding: {
+          ...run.binding!,
+          tools: [],
+          agent: { ...run.binding?.agent, agentId: newEntityId(), installationId: newEntityId() }
+        }
       } as RunRecord;
       expect(
         await permissions.allows(
@@ -404,7 +408,7 @@ suite('unified capability authorization, isolated database', () => {
         kind: 'resources',
         contextIds: [personal.id]
       });
-      expect((await switchUse('organization.people.search', true)).statusCode).toBe(409);
+      expect((await switchUse('organization.people.search', true)).statusCode).toBe(410);
       await pool.query(
         "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='tenant_admin'",
         [memberId]
@@ -417,7 +421,6 @@ suite('unified capability authorization, isolated database', () => {
         allowPersistent: true,
         revision: 0
       });
-      await allow('organization.people.search');
       await bindWebTools(pool, run, ['organization.people.search']);
       await allowWebApplication(pool, api.app, owner.cookie, owner.account_id, 'directory', [
         'directory.read'
@@ -483,13 +486,20 @@ suite('unified capability authorization, isolated database', () => {
       );
       const taskOnlyOffer = (await permissions.offer(run, 'organization.people.search', {}))!;
       expect(taskOnlyOffer).toMatchObject({ accountAuthorized: false, canRemember: false });
-      expect(await permissions.allows(auth, taskOnlyOffer)).toBe(false);
+      // The installation still permits this task, but cannot create a persistent grant.
+      expect(await permissions.allows(auth, taskOnlyOffer, run)).toBe(true);
+      await pool.query(
+        "UPDATE capability_enterprise_policies SET allow_use=false,revision=revision+1 WHERE tenant_id=$1 AND capability='organization.people.search'",
+        [tenantId]
+      );
+      expect(await permissions.offer(run, 'organization.people.search', {})).toBeNull();
+      expect(await permissions.allows(auth, taskOnlyOffer, run)).toBe(false);
       expect(
         (await readCatalog()).capabilities.find(
           (c: { id: string }) => c.id === 'organization.people.search'
         ).enabled
       ).toBe(false);
-      expect((await switchUse('organization.people.search', true, 1)).statusCode).toBe(409);
+      expect((await switchUse('organization.people.search', true, 1)).statusCode).toBe(410);
       await expect(
         invoke('organization.people.search', { query: 'Directory', limit: 20, offset: 0 })
       ).rejects.toThrow('capability_permission_denied');
@@ -584,11 +594,9 @@ suite('unified capability authorization, isolated database', () => {
           kind: 'plugin'
         });
         expect((await pluginPolicy(pluginInput)).kind).toBe('ask');
-        const granted = await allow(extensionTool.name);
+        expect((await switchUse(extensionTool.name, true)).statusCode).toBe(410);
+        expect((await switchUse(extensionTool.name, false)).statusCode).toBe(410);
         expect((await pluginPolicy(pluginInput)).kind).toBe('ask');
-        expect((await switchUse(extensionTool.name, false, granted)).statusCode).toBe(200);
-        expect((await pluginPolicy(pluginInput)).kind).toBe('deny');
-        await allow(extensionTool.name, granted + 1);
       } finally {
         removeExtension();
       }
@@ -693,7 +701,7 @@ suite('unified capability authorization, isolated database', () => {
         expect(mine[0].instances).toHaveLength(2);
         expect(JSON.stringify(mine)).not.toContain('privateOtherAccount');
         expect((await checkInstance(mineA)).kind).toBe('ask');
-        const revision = await allow(mcpName);
+        expect((await switchUse(mcpName, true)).statusCode).toBe(410);
         expect((await checkInstance(mineA)).kind).toBe('ask');
         expect((await checkInstance(mineB)).kind).toBe('ask');
         // An account-wide operation switch cannot authorize another account's connection.
@@ -715,7 +723,7 @@ suite('unified capability authorization, isolated database', () => {
           (c: { id: string }) => c.id === mcpName
         );
         expect(after.definitionDigest).toBe(before.definitionDigest);
-        expect(after.enabled).toBe(true);
+        expect(after.enabled).toBe(before.enabled);
         expect((await checkInstance(mineB)).kind).toBe('ask');
         // The switch grants the operation, not a specific connection. Another
         // authorized installation with the same contract needs no duplicate grant.
@@ -723,8 +731,7 @@ suite('unified capability authorization, isolated database', () => {
         instances.push(equivalent);
         mcpSync.resync();
         expect((await checkInstance(equivalent)).kind).toBe('ask');
-        // Changing one accessible contract does not silently authorize its new inputs,
-        // and does not invalidate the other installation's already-granted contract.
+        // Reject a schema change under the same pinned revision.
         const changed = {
           ...mineB,
           tools: [
@@ -738,7 +745,11 @@ suite('unified capability authorization, isolated database', () => {
         mcpSync.resync();
         expect((await checkInstance(changed)).kind).toBe('deny');
         expect((await checkInstance(mineA)).kind).toBe('ask');
-        expect((await switchUse(mcpName, false, revision)).statusCode).toBe(200);
+        expect((await switchUse(mcpName, false)).statusCode).toBe(410);
+        instances = instances.filter(
+          (instance) => instance.installationId !== mineA.installationId
+        );
+        mcpSync.resync();
         expect((await checkInstance(mineA)).kind).toBe('deny');
         const onlyOther = [theirs];
         instances = onlyOther;
@@ -746,7 +757,7 @@ suite('unified capability authorization, isolated database', () => {
         expect(
           (await readCatalog()).capabilities.some((c: { id: string }) => c.id === mcpName)
         ).toBe(false);
-        expect((await switchUse(mcpName, true, revision + 1)).statusCode).toBe(409);
+        expect((await switchUse(mcpName, true)).statusCode).toBe(410);
       } finally {
         mcpSync.stop();
       }
@@ -803,7 +814,7 @@ suite('unified capability authorization, isolated database', () => {
           .filter((c: { id: string }) => batchIds.includes(c.id))
           .every((c: { enabled: boolean }) => !c.enabled)
       ).toBe(true);
-      // Enterprise restrictions on a later item roll back earlier writes too.
+      // A provider-managed operation rejects the entire legacy settings batch.
       expect(
         (
           await batchWrite(
@@ -820,7 +831,7 @@ suite('unified capability authorization, isolated database', () => {
             true
           )
         ).statusCode
-      ).toBe(409);
+      ).toBe(410);
       expect(await itemsFor()).toEqual(offItems);
       expect(await auditCount()).toBe(beforeFailure);
       expect(

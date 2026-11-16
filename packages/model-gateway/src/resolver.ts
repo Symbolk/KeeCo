@@ -106,7 +106,8 @@ export async function validateAuthorizedModelBinding(
   store: ModelCatalogStore,
   policy: ModelAccessPolicy,
   principal: ModelPrincipal,
-  binding: AuthorizedModelBinding
+  binding: AuthorizedModelBinding,
+  requiredTags: readonly string[] = []
 ): Promise<void> {
   const [model, route] = await Promise.all([
     store.getModel(binding.model.tenantId, binding.model.id),
@@ -137,6 +138,12 @@ export async function validateAuthorizedModelBinding(
         409,
         'Selected model changed during input counting'
       );
+  if (requiredTags.some((tag) => !route.complianceTags.includes(tag)))
+    throw new CatalogError(
+      'model_revision_drift',
+      409,
+      'Selected route lost a required compliance tag'
+    );
   for (const key of [
     'modelCatalogId',
     'providerId',

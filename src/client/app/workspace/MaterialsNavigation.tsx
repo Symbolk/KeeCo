@@ -13,6 +13,7 @@ import {
   type ReactNode
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 import { Search } from 'lucide-react';
 
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -152,7 +153,8 @@ const mobileCategorySections = [
   { key: 'knowledge', label: '知识库', href: '/knowledge' },
   { key: 'results', label: '工作成果', href: '/files?section=results' },
   { key: 'highlights', label: '收藏夹', href: '/highlights' },
-  { key: 'memory', label: '记忆', href: '/memory/personal' }
+  { key: 'memory', label: '记忆', href: '/memory/personal' },
+  { key: 'sources', label: '已接入资料', href: '/files/sources' }
 ] as const;
 
 export function MaterialCategories({
@@ -179,18 +181,15 @@ export function MaterialCategories({
 }
 
 export function MaterialsMobileHead({ current }: { current: string }) {
-  const strip = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const active = strip.current?.querySelector<HTMLElement>('[aria-current="page"]');
-    active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [current]);
   return (
-    <div className="materials-mobile-head">
-      <h1 className="resources-center-heading">{interfaceCopy('资料')}</h1>
-      <nav ref={strip} className="materials-category-strip" aria-label={interfaceCopy('资料分类')}>
-        <MaterialCategories current={current} />
-      </nav>
-    </div>
+    <CatalogMobileNavigation
+      title={<h1>{interfaceCopy('资料')}</h1>}
+      label={interfaceCopy('资料分类')}
+      current={current}
+      className="materials-mobile-head"
+    >
+      <MaterialCategories current={current} />
+    </CatalogMobileNavigation>
   );
 }
 

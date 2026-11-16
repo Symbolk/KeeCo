@@ -1,9 +1,12 @@
 import './ConnectedDataPage.css';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
-import { ArrowLeft, ChevronRight, Trash2 } from 'lucide-react';
+import { ChevronRight, Trash2 } from 'lucide-react';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { MaterialPreviewLayout } from '@keeco/components/advanced/resourceDocument/MaterialPreviewLayout';
-import { MaterialsHeadingTools } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
+import {
+  MaterialDetailHeader,
+  MaterialsHeadingTools
+} from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -128,23 +131,18 @@ export default function ConnectedDataPage() {
         preview={
           selected && (
             <>
-              <Button
-                type="text"
-                icon={<ArrowLeft size={16} />}
-                onClick={() => setSelected(undefined)}
-              >
-                {interfaceCopy('返回资料列表')}
-              </Button>
-              <div className="materials-detail-header">
-                <SourceArtwork source={selected} size={48} />
-                <div className="materials-detail-heading">
-                  <h2>{selected.name}</h2>
-                  <div className="materials-detail-meta">
+              <MaterialDetailHeader
+                title={selected.name}
+                backLabel={interfaceCopy('返回资料列表')}
+                onBack={() => setSelected(undefined)}
+                icon={<SourceArtwork source={selected} size={48} />}
+                meta={
+                  <>
                     <span>{interfaceCopy(sourceNames[selected.source] ?? '外部资料')}</span>
                     <ProductStatus domain="data" value={selected.status} />
-                  </div>
-                </div>
-              </div>
+                  </>
+                }
+              />
               <div className="materials-detail-body">
                 {selected.reason && (
                   <p className="materials-detail-note">{sourceReason(selected.reason)}</p>

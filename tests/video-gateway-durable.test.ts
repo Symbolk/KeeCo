@@ -25,7 +25,10 @@ const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-async function fixture(protocol: 'omniroute.video-job' | 'runway.video' = 'omniroute.video-job') {
+async function fixture(
+  protocol: 'omniroute.video-job' | 'runway.video' = 'omniroute.video-job',
+  requiredTags?: string[]
+) {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-video-contract-'));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   let db = await SqliteDatabase.open(join(directory, 'state.sqlite'));
@@ -92,6 +95,29 @@ async function fixture(protocol: 'omniroute.video-job' | 'runway.video' = 'omnir
   let artifacts = await artifactsFor();
   const build = () =>
     createGovernedVideoGateway({
+      ...(requiredTags
+        ? {
+            graphs: {
+              get: async () => ({
+                graph: {
+                  modelId: model.id,
+                  protocols: ['video.generations', protocol],
+                  edges: ['video.generations', protocol].flatMap((ingressProtocol) =>
+                    ['video.generations', protocol].map((upstreamProtocol) => ({
+                      ingressProtocol,
+                      upstreamProtocol,
+                      strategy:
+                        ingressProtocol === 'video.generations' && upstreamProtocol === protocol
+                          ? 'pass'
+                          : 'reject'
+                    }))
+                  ),
+                  routing: { version: 1, requiredTags }
+                }
+              })
+            }
+          }
+        : {}),
       store,
       credentials,
       policy,
@@ -340,6 +366,16 @@ describe('native durable video gateway', () => {
     await f.gateway.tick();
     expect((await f.gateway.get(f.actor, job.id)).status).toBe('succeeded');
     expect(f.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+  });
+  it('refuses a queued video after its route loses a required tag', async () => {
+    const f = await fixture('omniroute.video-job', ['eu']);
+    const [route] = await f.service.listRoutes(f.actor, f.model.id);
+    await f.service.updateRoute(f.actor, route!.id, { complianceTags: ['eu'] });
+    const { id } = await f.gateway.create(f.actor, f.input, 'tags');
+    await f.service.updateRoute(f.actor, route!.id, { complianceTags: [] });
+    await f.gateway.tick();
+    expect((await f.jobs.get(id))?.state).toBe('failed');
+    expect(f.requests).toHaveLength(0);
   });
   it('rechecks authorization and gateway-key provenance before queued dispatch', async () => {
     const f = await fixture();

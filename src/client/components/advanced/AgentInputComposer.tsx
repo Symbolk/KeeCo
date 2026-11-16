@@ -1,5 +1,6 @@
 import type { AgentInputComposerModelSource } from '@keeco/shared/pluginUI/composer';
 import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
+import { SessionPluginReference, type SessionPluginReferenceInfo } from './SessionPluginReference';
 import { MobileComposerMenu, type MobileComposerMenuAction } from './MobileComposerMenu';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -348,7 +349,6 @@ export interface AgentInputComposerExecution {
 export interface AgentInputComposerPluginOption {
   id: string;
   name: string;
-  mentionName?: string;
   description: string;
   searchText?: string;
   selected?: boolean;
@@ -365,7 +365,8 @@ export type AgentInputComposerPluginControl = {
   /** Shared session composition surface owned by the application controller. */
   panel?: ReactNode;
   summary?: ReactNode;
-  mentions?: readonly { id: string; name: string; onRemove(): void }[];
+  references?: readonly (SessionPluginReferenceInfo & { id: string; onRemove(): void })[];
+  selectionPrompt?: string;
   palette?: {
     plugins: readonly AgentInputComposerPluginOption[];
     operations: readonly AgentInputComposerPluginOption[];
@@ -1385,13 +1386,10 @@ export function AgentInputComposer({
   const chromeCapabilities = selectedCapabilities.filter(({ group }) => group.id !== 'skill');
   const skillTokens = inlineSkills.map(({ item }) => composerSkillToken(item.name));
   const agentTokens = selectedParticipants.map((item) => composerAgentToken(item.name));
-  const pluginMentions = pluginControl?.mentions ?? [];
-  const pluginTokens = pluginMentions.map((item) => composerAgentToken(item.name));
-  const inlineTokens = [...skillTokens, ...agentTokens, ...pluginTokens];
+  const inlineTokens = [...skillTokens, ...agentTokens];
   const inlineSelectionKey = JSON.stringify([
     inlineSkills.map(({ item }) => [item.id, item.name]),
-    selectedParticipants.map((item) => [item.kind, item.id, item.name]),
-    pluginMentions.map((item) => [item.id, item.name])
+    selectedParticipants.map((item) => [item.kind, item.id, item.name])
   ]);
   const pendingSkillInsertions = useRef(
     new Map<
@@ -1887,9 +1885,6 @@ export function AgentInputComposer({
     );
     if (participants.length !== selectedParticipants.length)
       onSelectedParticipantsChange?.(participants);
-    for (const mention of pluginMentions) {
-      if (removed(composerAgentToken(mention.name))) mention.onRemove();
-    }
   }
 
   function requestFullAccess() {
@@ -1953,7 +1948,7 @@ export function AgentInputComposer({
         (enabled.model && (modelsError || modelUnavailableReason) && !allowSubmitWithModelError) ||
         submitPending ||
         inputDisabled ||
-        !hasComposerContent ||
+        (!hasComposerContent && !pluginControl?.selectionPrompt) ||
         attachments.some((item) => item.state === 'uploading') ||
         (actionLayout === 'single' && attachments.some((item) => item.state === 'error'))
       );
@@ -2235,6 +2230,28 @@ export function AgentInputComposer({
           <span>{selectedCommand.item.name}</span>
           <X size={12} className="agent-home-command-selection-remove" aria-hidden />
         </button>
+      ) : null}
+      {pluginControl?.references?.length ? (
+        <div
+          className="session-plugin-reference-strip"
+          role="group"
+          aria-label={interfaceCopy('本轮插件')}
+        >
+          {pluginControl.references.map((ref) => (
+            <SessionPluginReference
+              key={ref.id}
+              info={ref}
+              onRemove={
+                inputDisabled || pluginControl.disabled
+                  ? undefined
+                  : () => {
+                      ref.onRemove();
+                      composerInputRef.current?.focus();
+                    }
+              }
+            />
+          ))}
+        </div>
       ) : null}
     </>
   );
@@ -3721,20 +3738,8 @@ export function AgentInputComposer({
                                   inputDisabled || pluginControl?.disabled || option.disabled
                                 }
                                 onSelect={() => {
-                                  const token = composerAgentToken(
-                                    option.mentionName ?? option.name
-                                  );
-                                  const inline = Boolean(pluginControl?.mentions);
-                                  const exists = composerTokenIndex(value, token) >= 0;
-                                  if (inline && !exists) {
-                                    pendingSkillInsertions.current.set(token, {
-                                      value,
-                                      caret: caretRef.current || value.length,
-                                      trigger: composerTrigger
-                                    });
-                                  }
                                   option.onSelect();
-                                  if (!inline || exists) dismissComposerTrigger();
+                                  dismissComposerTrigger();
                                 }}
                               />
                             )

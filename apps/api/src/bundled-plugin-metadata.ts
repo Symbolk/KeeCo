@@ -140,6 +140,8 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
     '管理外部服务连接、账号授权与凭据更新，按授权范围调用服务。',
     ['连接', '授权']
   ],
+  ['device-link', 'KeeCo 设备连接', '配对 KeeCo 设备并管理设备间的连接。', ['设备', '连接']],
+  ['enterprise-link', '企业连接', '连接企业服务并管理已授权的企业连接。', ['连接', '授权']],
   ['connector-devices', '设备连接', '在连接目录中查询已配对设备及其连接状态。', ['设备', '连接']],
   [
     'host-network',

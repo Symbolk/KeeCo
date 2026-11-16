@@ -2205,6 +2205,7 @@ describe('unified session composer', () => {
   });
 
   it('restores capability drafts after a reload without inventing state', async () => {
+    localStorage.setItem('keeco.session.draft.user.new', '@Text tools 恢复后继续');
     localStorage.setItem(
       'keeco.session.capabilities.user.new',
       JSON.stringify({
@@ -2240,7 +2241,9 @@ describe('unified session composer', () => {
     await waitFor(() =>
       expect(screen.getByTestId('runtime-mode-name').textContent).toBe('快速模式')
     );
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '恢复后继续' } });
+    await waitFor(() =>
+      expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('恢复后继续')
+    );
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]![0]).toMatchObject({

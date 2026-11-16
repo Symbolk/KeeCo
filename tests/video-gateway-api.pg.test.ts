@@ -108,6 +108,11 @@ describe.skipIf(!configPath)('video and multimodal embedding in native API assem
     });
     expect(embedded.statusCode, embedded.body).toBe(200);
     expect(embedded.json().data).toHaveLength(1);
+    // Apply a key restriction before enqueue. The worker must use the original peer when it revalidates.
+    await pool.query('UPDATE gateway_api_keys SET scopes = scopes || $2::jsonb WHERE id = $1', [
+      key.id,
+      JSON.stringify({ ipAllowlist: ['127.0.0.1'] })
+    ]);
     const created = await api.app.inject({
       method: 'POST',
       url: '/api/gateway/v1/videos',

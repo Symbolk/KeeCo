@@ -14,7 +14,10 @@ import {
   type StandardAuthority,
   type TrustedServicePin
 } from '@keeco/plugin-platform';
-import { registerStandardPluginRoutes } from './standard-plugin-import.js';
+import {
+  registerStandardPluginRoutes,
+  type StandardPluginRoutesOptions
+} from './standard-plugin-import.js';
 import { PluginClientAssets } from './plugin-client-assets.js';
 import { PackageStore, type RuntimeHostPeer } from '@keeco/harness';
 import { join } from 'node:path';
@@ -30,6 +33,8 @@ export async function openLocalPluginHost(options: {
   app: FastifyInstance;
   community?: import('@keeco/config').AppConfig['pluginCommunity'];
   sharedMcpPackages?: readonly string[];
+  connectedMcp?: NonNullable<StandardPluginRoutesOptions['connectedMcp']>;
+  skillOrigins?: NonNullable<StandardPluginRoutesOptions['skillOrigins']>;
   database: SqliteDatabase;
   artifacts(references: ArtifactReferenceRetainer): ArtifactService;
   authority: StandardAuthority;
@@ -148,7 +153,10 @@ export async function openLocalPluginHost(options: {
     (bundle) => bundle.supply.packageKey === '@keeco/bundle-feishu'
   );
   registerStandardPluginRoutes(options.app, {
+    documents: artifacts,
     sharedMcpPackages: options.sharedMcpPackages,
+    ...(options.connectedMcp ? { connectedMcp: options.connectedMcp } : {}),
+    ...(options.skillOrigins ? { skillOrigins: options.skillOrigins } : {}),
     ...(options.customMcpPrograms ? { customMcpPrograms: options.customMcpPrograms } : {}),
     hostBundles: options.hostBundles?.bundles,
     syncShippedRevisions: true,

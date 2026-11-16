@@ -39,12 +39,10 @@
   gap: var(--keeco-space-3);
   flex-wrap: wrap;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .material-preview-layout[data-open='true'] {
     display: block;
   }
-}
-@media (max-width: 767px) {
   .material-preview-layout[data-open='true'] > .material-list {
     display: none;
   }

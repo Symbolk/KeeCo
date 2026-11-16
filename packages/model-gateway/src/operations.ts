@@ -267,7 +267,13 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         : undefined;
       deps.onAttempt?.();
       const validate = async () => {
-        await validateNativeBinding(deps.store, deps.policy, principal, binding);
+        await validateNativeBinding(
+          deps.store,
+          deps.policy,
+          principal,
+          binding,
+          graph?.routing?.requiredTags
+        );
         if (JSON.stringify(await readProtocolRouteGraph(graphs, binding)) !== graphSnapshot)
           throw new CatalogError(
             'model_revision_drift',
@@ -314,9 +320,9 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         },
         beforeSend: async () => {
           await lifecycle?.beforeSend?.();
-          await validate();
           await input.request.validateInput?.(input.request.signal);
           await inspectInput();
+          await validate();
         },
         onResponse: async (upstreamRequestId) => {
           await lifecycle?.onResponse?.(upstreamRequestId);

@@ -12,6 +12,8 @@ import {
   materialSections,
   materialSection
 } from './MaterialsNavigation';
+import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import './CatalogWorkspace.css';
 import { HeadingToolsContext } from './MaterialsCatalog';
 
 export function ResourcesCenter({ children }: { children: ReactNode }) {
@@ -36,10 +38,11 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
           ))}
         <div className="resources-center-main">
           {!compact && !showingDetail && (
-            <header className="resources-heading">
-              <h1>{interfaceCopy(entry?.label ?? (section === 'meetings' ? '会议' : '全部'))}</h1>
-              <div className="resources-heading-tools" ref={setToolsNode} />
-            </header>
+            <PageHeader
+              className="catalog-page-header"
+              title={interfaceCopy(entry?.label ?? (section === 'meetings' ? '会议' : '全部'))}
+              actions={<div className="resources-heading-tools" ref={setToolsNode} />}
+            />
           )}
           <div className="resources-center-content">{children}</div>
         </div>

@@ -38,7 +38,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     ).rows[0]!;
     const actor = { tenantId: row.tenant_id, userId: row.owner_user_id };
     const account = { kind: 'account-session' as const, accountId: row.id, sessionId: row.auth };
-    const mode = async (domain: string, capability: string, mode: 'deny' | 'allow') => {
+    const switchPlugin = async (domain: string, mode: 'deny' | 'allow') => {
       const installations = await get('/api/v1/standard-plugins/installations');
       expect(installations.statusCode, installations.body).toBe(200);
       const installed = installations
@@ -48,19 +48,15 @@ it('rechecks original file, project and memory access across a Web host restart'
             entry.revision.packageKey === `@keeco/bundle-${domain}`
         );
       expect(installed).toBeDefined();
-      const path = `/api/v1/plugins/installations/${installed.installation.id}/permissions`;
-      const snapshot = await get(path);
-      expect(snapshot.statusCode, snapshot.body).toBe(200);
-      const c = snapshot
-        .json()
-        .capabilities.find((entry: { id: string }) => entry.id === capability);
-      expect(c).toBeDefined();
-      const saved = await post(path + '/mode', {
-        capability,
-        mode,
-        revision: c.settingsRevision,
-        definitionDigest: c.definitionDigest
-      });
+      const enabled = mode === 'allow';
+      if ((installed.installation.desiredState === 'enabled') === enabled) return;
+      const op = enabled ? 'enable' : 'disable';
+      const saved = await post(
+        `/api/v1/standard-plugins/installations/${installed.installation.id}/${op}`,
+        {
+          expectedControlVersion: installed.installation.controlVersion
+        }
+      );
       expect(saved.statusCode, saved.body).toBe(200);
     };
     const body = 'Original attachment body';
@@ -170,11 +166,10 @@ it('rechecks original file, project and memory access across a Web host restart'
     };
     const memoryRead = async () =>
       new PgCoreMemoryProvider(w.pool).readMaterials({ ...actor, runId: run.id, sessionId });
-    await mode('files', 'files.read', 'allow');
-    await mode('projects', 'projects.files.read', 'allow');
-    await mode('projects', 'projects.read', 'allow');
-    await mode('sessions', 'sessions.read', 'allow');
-    await mode('documents', 'documents.read', 'allow');
+    await switchPlugin('files', 'allow');
+    await switchPlugin('projects', 'allow');
+    await switchPlugin('sessions', 'allow');
+    await switchPlugin('documents', 'allow');
     await editMemory(true);
     const check = async (
       files: boolean,
@@ -185,12 +180,12 @@ it('rechecks original file, project and memory access across a Web host restart'
       for (const url of [...fileUrls, '/api/v1/projects/' + projectId]) {
         const r = await get(url);
         expect(r.statusCode, url + ' ' + r.body.slice(0, 120)).toBe(
-          (url.startsWith('/api/v1/projects/') ? projects : files) ? 200 : 403
+          (url.startsWith('/api/v1/projects/') ? projects : files) ? 200 : 503
         );
         if (files && url === rawUrl + '/content') expect(r.body).toBe(body);
       }
       const projectBytes = await get(projectUrl + '/files/entry?path=original.txt');
-      expect(projectBytes.statusCode, projectBytes.body).toBe(projectFiles ? 200 : 403);
+      expect(projectBytes.statusCode, projectBytes.body).toBe(projectFiles ? 200 : 503);
       if (projectFiles) expect(projectBytes.body).toContain(body);
       for (const target of [
         w.runtime.context.nativeAgentTools.target,
@@ -275,7 +270,7 @@ it('rechecks original file, project and memory access across a Web host restart'
           throw Error('tool returned before parser barrier');
         })
       ]);
-      await mode('files', 'files.read', 'deny');
+      await switchPlugin('files', 'deny');
       resume();
       await expect(pending).rejects.toThrow();
     } finally {
@@ -283,9 +278,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       intercept.mockRestore();
     }
     await check(false, true, true);
-    await mode('projects', 'projects.files.read', 'deny');
-    await check(false, true, true, false);
-    await mode('projects', 'projects.read', 'deny');
+    await switchPlugin('projects', 'deny');
     await check(false, false, true);
     await editMemory(false);
     await check(false, false, false);
@@ -299,7 +292,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       });
       expect(result.pid).not.toBe(process.pid);
       expect(result.digest).toBe(digest);
-      expect(result.statuses).toEqual(allowed ? [200, 200] : [403, 403]);
+      expect(result.statuses).toEqual(allowed ? [200, 200] : [503, 503]);
       expect(result.reads.map((r) => r.ok)).toEqual([allowed, allowed, true, allowed]);
       expect(result.reads[2]?.text?.includes(memoryText)).toBe(allowed);
       if (allowed) {
@@ -336,9 +329,8 @@ it('rechecks original file, project and memory access across a Web host restart'
     });
     expect(workerTarget).toBeDefined();
     await check(false, false, false);
-    await mode('files', 'files.read', 'allow');
-    await mode('projects', 'projects.files.read', 'allow');
-    await mode('projects', 'projects.read', 'allow');
+    await switchPlugin('files', 'allow');
+    await switchPlugin('projects', 'allow');
     await editMemory(true);
     await check(true, true, true);
     await w.restart(() => probe(true));
@@ -357,9 +349,9 @@ it('rechecks original file, project and memory access across a Web host restart'
           [projectId, writeArgs.path]
         )
       ).rows.map((row) => [Number(row.version), row.content]);
-    await mode('files', 'files.manage', 'deny');
-    expect((await post('/api/v1/files/folders', { name: 'blocked' })).statusCode).toBe(403);
-    expect((await get('/api/v1/files')).statusCode).toBe(200);
+    await switchPlugin('files', 'deny');
+    expect((await post('/api/v1/files/folders', { name: 'blocked' })).statusCode).toBe(503);
+    expect((await get('/api/v1/files')).statusCode).toBe(503);
     // Pause after the native call was admitted and the resource transaction
     // entered, before the resource owner takes its permission locks.
     let entered!: () => void, resumeWrite!: () => void;
@@ -382,7 +374,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       return result;
     });
     try {
-      await mode('projects', 'projects.files.write', 'allow');
+      await switchPlugin('projects', 'allow');
       const inFlight = write();
       await Promise.race([
         entering,
@@ -390,17 +382,17 @@ it('rechecks original file, project and memory access across a Web host restart'
           throw Error('missed resource entry');
         })
       ]);
-      await mode('projects', 'projects.files.write', 'deny');
+      await switchPlugin('projects', 'deny');
       resumeWrite();
       await expect(inFlight).rejects.toThrow();
     } finally {
       resumeWrite();
       enter.mockRestore();
     }
-    expect((await post(projectUrl + '/files/write', writeArgs)).statusCode).toBe(403);
+    expect((await post(projectUrl + '/files/write', writeArgs)).statusCode).toBe(503);
     await expect(write()).rejects.toThrow();
     expect(await fileState()).toEqual([[1, body]]);
-    await mode('projects', 'projects.files.write', 'allow');
+    await switchPlugin('projects', 'allow');
     const provisional = await killResourceWriter({
       config: w.config,
       call: writeCall,
@@ -450,7 +442,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     const [memoryRecord] = await ledger.loadCorrelations(runId, [memoryCall.native.callId]);
     expect(memoryRecord?.receipt?.result).toMatchObject({ value: savedMemory });
 
-    await mode('files', 'files.manage', 'allow');
+    await switchPlugin('files', 'allow');
     const folderCommand = {
       commandId: newEntityId(),
       expectedVersion: (await get('/api/v1/files/version')).json().version,
@@ -458,9 +450,9 @@ it('rechecks original file, project and memory access across a Web host restart'
     };
     const folderPath = '/api/v1/files/commands';
     const request = { headers, method: 'POST', url: folderPath, payload: folderCommand };
-    await mode('files', 'files.manage', 'deny');
-    expect((await post(folderPath, folderCommand)).statusCode).toBe(403);
-    await mode('files', 'files.manage', 'allow');
+    await switchPlugin('files', 'deny');
+    expect((await post(folderPath, folderCommand)).statusCode).toBe(503);
+    await switchPlugin('files', 'allow');
     await killResourceWriter({ config: w.config, request, point: 'before-commit' });
     expect((await get('/api/v1/files/version')).json().version).toBe(folderCommand.expectedVersion);
     expect(
@@ -495,8 +487,8 @@ it('rechecks original file, project and memory access across a Web host restart'
         ])
       ).rows
     ).toEqual([{ id: savedFolder.id }]);
-    await mode('files', 'files.manage', 'deny');
-    expect((await get(receiptUrl)).statusCode).toBe(403);
+    await switchPlugin('files', 'deny');
+    expect((await get(receiptUrl)).statusCode).toBe(503);
     // This unfinished call still has the correct resource version. Only
     // the execution generation and writer fence should invalidate it.
     const lateCall = await dispatch('project.files.write', {
@@ -669,7 +661,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     const provisionalEdit = await crashBeforeTakeover(revokedCall);
     expect(provisionalEdit.result).toMatchObject({ file: { version: 4 } });
     expect(await fileState()).toEqual([[3, retryArgs.content]]);
-    await mode('projects', 'projects.files.write', 'deny');
+    await switchPlugin('projects', 'deny');
     const refusedEdit = await afterTakeover(revokedCall, provisionalEdit.pid);
     expect(refusedEdit).toMatchObject({ outcome: 'failed', result: { isError: true } });
     expect(JSON.stringify(refusedEdit.result)).toMatch(

@@ -33,7 +33,7 @@ export function PluginDetailLayout({
 }: {
   name: string;
   titleTags?: ReactNode;
-  publisher: string;
+  publisher: ReactNode;
   description?: string;
   icon: ReactNode;
   onBack?: () => void;
@@ -45,7 +45,7 @@ export function PluginDetailLayout({
   management?: ReactNode;
   showcase?: ReactNode;
   status?: ReactNode;
-  resourceKind?: 'plugin' | 'skill' | 'agent';
+  resourceKind?: 'plugin' | 'skill' | 'agent' | 'mcp';
   backInlineLabel?: string;
   children?: ReactNode;
 }) {
@@ -53,6 +53,7 @@ export function PluginDetailLayout({
   const labels = {
     plugin: ['插件', '插件详情', '插件详情正文'],
     skill: ['技能', '技能详情', '技能详情正文'],
+    mcp: ['MCP', 'MCP 服务', 'MCP 服务详情'],
     agent: ['智能体', '智能体详情', '智能体详情正文']
   } as const;
   const [kind, detailTitle, bodyTitle] = labels[resourceKind];

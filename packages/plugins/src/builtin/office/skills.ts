@@ -17,6 +17,7 @@ export const OFFICE_SKILL_PLUGIN_KEYS = ['keeco-office'] as const;
 
 export interface OfficeSkillDefinition extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
+  slug?: string;
   name: string;
   description: string;
   version: string;
@@ -114,6 +115,7 @@ export const officeSkillDefinitions: readonly OfficeSkillDefinition[] = definiti
     );
     return {
       key: `builtin.office.${key}`,
+      slug: skill.name,
       ...instructionSkillDisplay({
         name: [name, english[key]![0]],
         description: [description, english[key]![1]],

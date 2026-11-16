@@ -273,7 +273,7 @@ it('executes the selected companion model through native Session/Run, preserves 
         JSON.stringify({ toolNames, toolResults })
       ).toBe(true);
       expect(run!.binding!.tools.some((tool) => tool.capability === 'project.create')).toBe(
-        !!explicit
+        turn === 1
       );
       expect(run!.binding!.tools.some((tool) => tool.capability === 'project.update')).toBe(false);
       expect(seen).toContain(explicit ? 'fixture-1' : 'fixture-0');

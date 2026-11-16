@@ -154,6 +154,14 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
     'Connection management',
     'Manage external service connections, account grants and credential updates, and invoke authorized operations.'
   ],
+  'device-link': [
+    'KeeCo device connections',
+    'Pair KeeCo devices and manage connections between them.'
+  ],
+  'enterprise-link': [
+    'Enterprise connections',
+    'Connect to enterprise services and manage authorized connections.'
+  ],
   'connector-devices': [
     'Device connections',
     'List paired devices and their connection status in the connection catalog.'

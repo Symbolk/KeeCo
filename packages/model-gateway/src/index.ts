@@ -93,8 +93,8 @@ export type {
   ProviderCredentialResealInput,
   ProviderCredentialResealReport
 } from './credential-reseal.js';
-export { ProviderProbe } from './discovery.js';
-export type { DiscoveredModel, ProviderProbeOptions } from './discovery.js';
+export { ProviderProbe, type ProviderProbeOptions } from './discovery-node.js';
+export type { DiscoveredModel } from './discovery.js';
 export {
   TenantScopeModelAccessPolicy,
   PersonalLocalModelAccessPolicy,

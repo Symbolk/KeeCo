@@ -5,11 +5,16 @@ import {
 } from './gateway-native.js';
 import {
   DEFAULT_GATEWAY_MAX_BODY_BYTES,
+  GatewayAuthError,
   securityPolicyRefusal,
   type GatewaySecurityPolicyService
 } from '@keeco/model-gateway';
 import { TLSSocket } from 'node:tls';
-import { assertGatewayKeyScope, gatewayKeyScopeAllows } from './gateway-key-policy.js';
+import {
+  assertGatewayKeyAddress,
+  assertGatewayKeyScope,
+  gatewayKeyScopeAllows
+} from './gateway-key-policy.js';
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { GatewayKeyService } from '@keeco/model-gateway';
@@ -55,6 +60,7 @@ interface GatewayActor {
   userId: string;
   keyScopes: Record<string, unknown>;
   gatewayKeyId: string;
+  remoteAddress: string | null;
   authorizeModel: (model: string, protocol: string) => Promise<void>;
 }
 
@@ -85,6 +91,9 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     }
     try {
       const key = await keys.verify(token);
+      // Fastify resolves the peer through only the host-configured trusted proxies.
+      const remoteAddress = request.ip ?? null;
+      assertGatewayKeyAddress(key.scopes ?? {}, remoteAddress);
       const userId = key.serviceAccountId ?? key.userId ?? '';
       if (userId === '') {
         reply.code(401).send({
@@ -97,6 +106,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         userId,
         keyScopes: key.scopes ?? {},
         gatewayKeyId: key.id,
+        remoteAddress,
         authorizeModel: async (model, protocol) => {
           // Re-read revocation, expiry and scopes immediately before dispatch.
           const current = await keys.verify(token).catch(() => {
@@ -115,10 +125,15 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
               code: 'invalid_api_key'
             });
           }
+          assertGatewayKeyAddress(current.scopes ?? {}, remoteAddress);
           assertGatewayKeyScope(current.scopes ?? {}, protocol, model);
         }
       };
-    } catch {
+    } catch (error) {
+      if (error instanceof GatewayAuthError) {
+        reply.code(error.httpStatus).send({ error: { code: error.code, message: error.message } });
+        return null;
+      }
       reply.code(401).send({
         error: { code: 'invalid_api_key', message: 'A valid gateway API key is required.' }
       });

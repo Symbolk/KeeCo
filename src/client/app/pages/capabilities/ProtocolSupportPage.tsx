@@ -1,3 +1,4 @@
+import { CapabilityCatalogHeader } from '../../workspace/CapabilitiesWorkspace';
 import { Check } from 'lucide-react';
 import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import './CapabilityCatalog.css';
@@ -35,13 +36,11 @@ const supportedProtocols = [
 export function ProtocolSupportPage() {
   useInterfaceLanguage();
   return (
-    <section className="protocol-support" aria-labelledby="protocol-support-title">
-      <header className="application-header">
-        <div className="application-header-copy">
-          <h1 id="protocol-support-title">{copy('协议')}</h1>
-          <p>{copy('KeeCo 支持的工具连接、智能体协作与界面协议。')}</p>
-        </div>
-      </header>
+    <section className="protocol-support" aria-label={copy('协议')}>
+      <CapabilityCatalogHeader title={copy('协议')} />
+      <p className="protocol-support-intro">
+        {copy('KeeCo 支持的工具连接、智能体协作与界面协议。')}
+      </p>
       <ul className="application-list protocol-support-list">
         {supportedProtocols.map(({ name, fullName, description, scope }) => (
           <li className="application-row protocol-support-row" key={name}>

@@ -158,17 +158,14 @@ function KnowledgeHubPage({
         preview={
           signedIn && activeId ? (
             activeBase ? (
-              <>
-                <Button onClick={closeDetail}>{interfaceCopy('返回知识库')}</Button>
-                <KnowledgeBaseDetail
-                  browseOnly={readOnly}
-                  scope={scope}
-                  base={activeBase}
-                  canManage={canManage}
-                  documentId={searchParams.get('documentId')?.trim() || undefined}
-                  onBack={closeDetail}
-                />
-              </>
+              <KnowledgeBaseDetail
+                browseOnly={readOnly}
+                scope={scope}
+                base={activeBase}
+                canManage={canManage}
+                documentId={searchParams.get('documentId')?.trim() || undefined}
+                onBack={closeDetail}
+              />
             ) : (
               <>
                 <Button onClick={closeDetail}>{interfaceCopy('返回知识库')}</Button>

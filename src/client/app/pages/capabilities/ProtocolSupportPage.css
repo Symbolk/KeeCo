@@ -1,17 +1,11 @@
-.protocol-support {
-  width: 100%;
-  max-width: calc(var(--keeco-space-12) * 20);
-  min-width: 0;
-  margin-inline: auto;
-}
-.protocol-support .application-header p {
+.protocol-support-intro {
   margin: 0;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
 }
 .protocol-support-list {
-  margin-block-start: var(--keeco-space-12);
+  margin-block-start: var(--keeco-space-4);
 }
 .protocol-support-row {
   grid-template-columns: minmax(0, 1fr);

@@ -527,6 +527,24 @@ export class StandardPluginService {
       return { installation: row, control, revision: revision(state, row.packageId) };
     });
   }
+  /** Catalog documentation is bound to a declared skill component, not an arbitrary artifact ID. */
+  async skillDocumentAsset(actor: StandardActor, packageId: string, componentId: string) {
+    const target = { packageId, componentId };
+    await this.authorize(actor, 'read', target);
+    const { packageKey, asset } = await this.store.transactStandard(actor.tenantId, (state) => {
+      const release = revision(state, packageId);
+      const skill = release.components.find(
+        (c) => c.kind === 'agent-skill' && c.id === componentId
+      );
+      const path = skill && `skills/${skill.name}/SKILL.md`;
+      const asset =
+        path && skill.assetPaths.includes(path) && release.assets.find((a) => a.path === path);
+      if (!asset) return fail('not_found', 'Skill document not found');
+      return { packageKey: release.packageKey, asset: structuredClone(asset) };
+    });
+    await this.authorize(actor, 'read', { ...target, packageKey });
+    return asset;
+  }
   async listRevisions(actor: StandardActor): Promise<StandardRevision[]> {
     await this.authorize(actor, 'read');
     return this.store.transactStandard(actor.tenantId, (state) =>

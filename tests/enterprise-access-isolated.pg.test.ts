@@ -159,25 +159,6 @@ beforeAll(async () => {
   expect(register.statusCode, register.body).toBe(201);
   cookie = world.cookieOf(register);
   accountId = register.json().accountId;
-  const created = await web('/api/v1/model-providers?scope=own', {
-    providerKey: 'enterprise-loop',
-    name: 'Isolated model service',
-    baseUrl: `http://127.0.0.1:${address.port}/v1`,
-    apiKey: 'isolated-not-a-real-key'
-  });
-  expect(created.statusCode, created.body).toBe(201);
-  for (const name of ['基础模型', '扩展模型']) {
-    const response = await web('/api/v1/models?scope=own', {
-      providerId: created.json().data.id,
-      modelId: `isolated-${modelIds.length}`,
-      upstreamModelId: 'isolated',
-      name: name,
-      protocol: 'openai.chat',
-      pricing: { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' }
-    });
-    expect(response.statusCode, response.body).toBe(201);
-    modelIds.push(response.json().data.id);
-  }
   await world.pool.query(
     "INSERT INTO identity_tenants(id,name,kind,status) VALUES($1,'隔离验收企业','organization','active')",
     [tenantId]
@@ -203,19 +184,6 @@ beforeAll(async () => {
     role: 'tenant_admin',
     state: 'active'
   });
-  // Isolated fixture only. Real management config references existing enterprise models.
-  await world.pool.query('UPDATE model_providers SET tenant_id=$1,owner_user_id=NULL WHERE id=$2', [
-    tenantId,
-    created.json().data.id
-  ]);
-  await world.pool.query(
-    'UPDATE models SET tenant_id=$1,owner_user_id=NULL WHERE id=ANY($2::text[])',
-    [tenantId, modelIds]
-  );
-  await world.pool.query(
-    'UPDATE model_routes SET tenant_id=$1 WHERE model_catalog_id=ANY($2::text[])',
-    [tenantId, modelIds]
-  );
   const issued = await web('/api/v1/auth/management-session', {
     tenantId,
     password: 'isolated-enterprise-password-123'
@@ -223,6 +191,25 @@ beforeAll(async () => {
   expect(issued.statusCode, issued.body).toBe(200);
   management = world.cookieOf(issued, true);
 
+  const created = await admin(`/api/v1/model-providers?scope=platform&enterpriseId=${tenantId}`, {
+    providerKey: 'enterprise-loop',
+    name: 'Isolated model service',
+    baseUrl: `http://127.0.0.1:${address.port}/v1`,
+    apiKey: 'isolated-not-a-real-key'
+  });
+  expect(created.statusCode, created.body).toBe(201);
+  for (const name of ['基础模型', '扩展模型']) {
+    const response = await admin(`/api/v1/models?scope=platform&enterpriseId=${tenantId}`, {
+      providerId: created.json().data.id,
+      modelId: `isolated-${modelIds.length}`,
+      upstreamModelId: 'isolated',
+      name: name,
+      protocol: 'openai.chat',
+      pricing: { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' }
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    modelIds.push(response.json().data.id);
+  }
   directory = await mkdtemp(join(tmpdir(), 'keeco-enterprise-loop-'));
   const key = randomBytes(32);
   const reservation = createServer();

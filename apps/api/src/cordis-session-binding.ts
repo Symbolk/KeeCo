@@ -16,7 +16,7 @@ import {
 } from '@keeco/plugins';
 import { Inject } from '@keeco/cordis';
 import type { Plugin } from '@keeco/plugin-metadata';
-import { sessionPluginSelectionKey } from '@keeco/contracts';
+import { localizedAssetField, sessionPluginSelectionKey } from '@keeco/contracts';
 import type { BoundSessionPlugin } from '@keeco/agent-runtime';
 import type { StandardMcpSession } from './standard-mcp-session.js';
 
@@ -212,7 +212,37 @@ export async function resolveSessionPluginComposition(
     moduleSelections,
     async () => documents
   );
-  return { tools: [...tools, ...mcpTools], composition };
+  // Capture the same public identity as the selector while the owned catalogue and
+  // resolved installation are in hand. Store it only once per selected plugin.
+  const selectedProducts = new Map(
+    documents.flatMap(({ sessionExecution, product }) =>
+      sessionExecution
+        ? [[sessionPluginSelectionKey(sessionExecution.selection), product] as const]
+        : []
+    )
+  );
+  function takeProduct(selection?: SessionPluginSelection) {
+    if (!selection) return {};
+    const key = sessionPluginSelectionKey(selection);
+    const product = selectedProducts.get(key);
+    if (!product) return {};
+    selectedProducts.delete(key);
+    const language = product.i18n?.defaultLocale;
+    return {
+      sessionPluginProduct: {
+        sourceNamespace: product.sourceNamespace,
+        packageKey: product.packageKey,
+        name: localizedAssetField(product, 'name', language),
+        summary: localizedAssetField(product, 'summary', language).slice(0, 2048),
+        publisher: product.publisher,
+        ...(product.icon && product.icon.length <= 48 * 1024 ? { icon: product.icon } : {})
+      }
+    };
+  }
+  return {
+    composition: composition.map((row) => ({ ...row, ...takeProduct(row.selection) })),
+    tools: [...tools, ...mcpTools].map((tool) => ({ ...tool, ...takeProduct(tool.sessionPlugin) }))
+  };
 }
 
 export async function resolveSessionPlugins(

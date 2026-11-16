@@ -343,6 +343,7 @@ export interface BoundTool {
    * a later installation must not silently expand an accepted task. */
   readonly applicationSources?: readonly BoundApplicationSource[];
   /** User's session-level plugin grant, independent of an Agent publication. */
+  readonly sessionPluginProduct?: import('@keeco/contracts').SessionPluginProduct;
   readonly sessionPlugin?: import('@keeco/contracts').SessionPluginSelection;
   /** Actual Cordis plugin supplying a session-local adapter. Protocol identity,
    * not a fabricated installation entity; the capability remains a tool pin. */
@@ -528,6 +529,7 @@ export function requiresBindingCommitGuard(
 }
 
 export interface BoundSessionPlugin {
+  readonly sessionPluginProduct?: import('@keeco/contracts').SessionPluginProduct;
   /** Installed modules retain an exact generation reference; credentials and
    * installation configuration stay with that trusted runtime. */
   readonly native?: {

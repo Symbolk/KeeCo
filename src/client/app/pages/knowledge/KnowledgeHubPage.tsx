@@ -153,19 +153,14 @@ export default function KnowledgeHubPage() {
         onReturn={closeDetail}
         preview={
           active ? (
-            <>
-              <Button type="text" icon={<ArrowLeft size={16} />} onClick={closeDetail}>
-                {interfaceCopy('返回知识库')}
-              </Button>
-              <KnowledgeBaseDetail
-                scope={active.scope}
-                base={active.base}
-                canManage={canManageActive}
-                browseOnly={readOnly}
-                documentId={searchParams.get('documentId')?.trim() || undefined}
-                onBack={closeDetail}
-              />
-            </>
+            <KnowledgeBaseDetail
+              scope={active.scope}
+              base={active.base}
+              canManage={canManageActive}
+              browseOnly={readOnly}
+              documentId={searchParams.get('documentId')?.trim() || undefined}
+              onBack={closeDetail}
+            />
           ) : activeId && !loading && !detailQuery.isLoading ? (
             <>
               <Button type="text" icon={<ArrowLeft size={16} />} onClick={closeDetail}>

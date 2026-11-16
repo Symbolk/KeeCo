@@ -11,11 +11,6 @@
   gap: var(--keeco-space-6);
   padding-bottom: var(--keeco-space-8);
 }
-.memory-catalog .keeco-list-toolbar {
-  margin: 0;
-  padding-bottom: var(--keeco-space-4);
-  border-bottom: 1px solid var(--keeco-color-split);
-}
 .memory-catalog-section {
   gap: var(--keeco-space-4);
 }

@@ -4,7 +4,16 @@ import { newEntityId } from '@keeco/ids';
 import { newSessionToken } from '@keeco/identity';
 import { MemoryBudgetReservations, QuotaGuard, InMemoryRateWindow } from '@keeco/quota';
 import { modelSemanticDigest } from '@keeco/agent-runtime';
-import { createModelProviderFetch, InMemoryModelCatalogStore } from '@keeco/model-gateway';
+import { SecretsBox } from '@keeco/secrets';
+import {
+  createModelProviderFetch,
+  InMemoryModelCatalogStore,
+  PgModelCatalogStore,
+  ModelCatalogService,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy
+} from '@keeco/model-gateway';
 import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -80,35 +89,6 @@ it.each([
       expect(registered.statusCode, registered.body).toBe(201);
       const accountId = registered.json().accountId;
       const cookie = world.cookieOf(registered);
-      const headers = { cookie };
-      const createdProvider = await world.app.inject({
-        method: 'POST',
-        url: '/api/v1/model-providers?scope=own',
-        headers,
-        payload: {
-          providerKey: 'isolated',
-          name: 'Isolated provider',
-          baseUrl: `http://127.0.0.1:${address.port}/v1`,
-          apiKey: 'isolated-no-real-key'
-        }
-      });
-      expect(createdProvider.statusCode, createdProvider.body).toBe(201);
-      const createdModel = await world.app.inject({
-        method: 'POST',
-        url: '/api/v1/models?scope=own',
-        headers,
-        payload: {
-          providerId: createdProvider.json().data.id,
-          modelId: 'isolated-model',
-          upstreamModelId: 'isolated-upstream',
-          name: 'Enterprise model',
-          protocol: 'openai.chat',
-          ...(bounded ? { contextLength: 100000, maxOutputTokens: 64 } : {}),
-          pricing: { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' }
-        }
-      });
-      expect(createdModel.statusCode, createdModel.body).toBe(201);
-      const modelId = createdModel.json().data.id;
       const tenantId = newEntityId(),
         memberId = newEntityId();
       await world.pool.query(
@@ -127,19 +107,38 @@ it.each([
         "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='member'",
         [memberId]
       );
-      // Isolated fixture conversion only: no management API or real provider is involved.
-      await world.pool.query(
-        'UPDATE model_providers SET tenant_id=$1,owner_user_id=NULL WHERE id=$2',
-        [tenantId, createdProvider.json().data.id]
+      // Provision the isolated enterprise catalog in its original encryption scope.
+      const store = new PgModelCatalogStore(world.pool);
+      const credentials = new ProviderCredentialResolver(
+        new SecretsBox({ masterKey: world.config.secrets!.masterKey! })
       );
-      await world.pool.query('UPDATE models SET tenant_id=$1,owner_user_id=NULL WHERE id=$2', [
+      const provisioning = new ModelCatalogService(
+        store,
+        credentials,
+        new ProviderProbe({ store, credentials }),
+        new TenantScopeModelAccessPolicy(store)
+      );
+      const administrator = {
         tenantId,
-        modelId
-      ]);
-      await world.pool.query('UPDATE model_routes SET tenant_id=$1 WHERE model_catalog_id=$2', [
-        tenantId,
-        modelId
-      ]);
+        userId: newEntityId(),
+        admin: true,
+        managementScope: 'platform' as const
+      };
+      const endpoint = await provisioning.createProvider(administrator, {
+        providerKey: 'isolated',
+        name: 'Isolated provider',
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        apiKey: 'isolated-no-real-key'
+      });
+      const { id: modelId } = await provisioning.createModel(administrator, {
+        providerId: endpoint.id,
+        modelId: 'isolated-model',
+        upstreamModelId: 'isolated-upstream',
+        name: 'Enterprise model',
+        protocol: 'openai.chat',
+        ...(bounded ? { contextLength: 100000, maxOutputTokens: 64 } : {}),
+        pricing: { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' }
+      });
       // Enterprise membership alone is not a model grant.
       await world.pool.query(
         "INSERT INTO model_grants(id,tenant_id,model_catalog_id,scope,subject_id,status,created_at) VALUES($1,$2,$3,'user',$4,'active',now())",

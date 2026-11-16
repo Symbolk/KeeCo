@@ -60,6 +60,9 @@ import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool
 import { nativeReferenceRevisionSource } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
 import {
+  canIssueRoutineLookup,
+  SessionLookupPreview,
+  lookupPreviewTurn,
   selectedToolArgumentsSchema,
   modelFacingToolSchema,
   ReferenceMaterialChangedError
@@ -757,7 +760,7 @@ export class AgentRunBridge {
           agentCtx.on('tools/commit', async (exec, result) => {
             if (!result.isError) {
               const pin = agentCtx.tools.dispatchFacts(exec)?.executionPin;
-              visibility.observe(pin?.capability, pin?.operation, result.value);
+              visibility.observe(pin?.capability, pin?.operation, result.value, exec.callId);
             }
           });
         }
@@ -791,33 +794,51 @@ export class AgentRunBridge {
         ): ToolSchema[] => {
           if (!input.sessionContext || !input.executionBinding) return schemas;
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
-          const visible = visibility ? visibility.project(schemas, continued) : schemas;
-          return visible
-            .filter((schema) => {
-              const definition = scopedTools?.get(schema.name, agent);
-              return taskModeAllowsTool(
-                input.sessionContext?.executionOptions?.taskMode,
-                definition
-                  ? {
-                      sideEffect: definition.sideEffect ?? 'external-unknown',
-                      executionPin: definition.executionPin
-                    }
+          const last =
+            visibility &&
+            agent.session
+              .workingEvents()
+              .findLast(
+                (event) =>
+                  event.type === 'turn/start' ||
+                  event.type === 'assistant/message' ||
+                  event.type === 'tool/result' ||
+                  (event.type === 'user/message' && event.data.source.kind === 'user')
+              );
+          const eligible = schemas.filter((schema) => {
+            const definition = scopedTools?.get(schema.name, agent);
+            return taskModeAllowsTool(
+              input.sessionContext?.executionOptions?.taskMode,
+              definition
+                ? {
+                    sideEffect: definition.sideEffect ?? 'external-unknown',
+                    executionPin: definition.executionPin
+                  }
+                : undefined
+            );
+          });
+          const visible = visibility
+            ? visibility.project(
+                eligible,
+                continued,
+                last?.type === 'tool/result' && !last.data.message.isError
+                  ? last.data.message.toolCallId
                   : undefined
-              );
-            })
-            .map((schema) => {
-              const pin = scopedTools?.get(schema.name, agent)?.executionPin;
-              const selected = input.executionBinding?.goalOperation;
-              if (selected?.arguments && pin?.capability === selected.capability)
-                return { ...schema, parameters: selectedToolArgumentsSchema(selected.arguments) };
-              // Fixed-operation tools have no operation argument to constrain.
-              if (!pin || pin.operation !== undefined) return schema;
-              const sealed = input.executionBinding!.tools.find(
-                (tool) => tool.capability === pin.capability
-              );
-              if (!sealed) return schema;
-              return { ...schema, parameters: modelFacingToolSchema(schema.parameters, sealed) };
-            });
+              )
+            : eligible;
+          return visible.map((schema) => {
+            const pin = scopedTools?.get(schema.name, agent)?.executionPin;
+            const selected = input.executionBinding?.goalOperation;
+            if (selected?.arguments && pin?.capability === selected.capability)
+              return { ...schema, parameters: selectedToolArgumentsSchema(selected.arguments) };
+            // Fixed-operation tools have no operation argument to constrain.
+            if (!pin || pin.operation !== undefined) return schema;
+            const sealed = input.executionBinding!.tools.find(
+              (tool) => tool.capability === pin.capability
+            );
+            if (!sealed) return schema;
+            return { ...schema, parameters: modelFacingToolSchema(schema.parameters, sealed) };
+          });
         };
         agentCtx.on('tools/pre-execute', async (exec, next) => {
           const mode = input.sessionContext?.executionOptions?.taskMode;
@@ -3036,6 +3057,13 @@ function attachDurableDispatch(
       let observedChunk = false;
       let modelOutputObserved = false;
       // US06: preview frame ordinal within THIS dispatch (attempt = epoch).
+      // Text before tool selection has no final-answer phase. Let the settled
+      // receipt publish it once its role is known. Explicit finish summaries
+      // and calls without a lookup route retain their live previews.
+      const deferLookupText =
+        !!committedModel && options.tools?.some((tool) => canIssueRoutineLookup(tool.name));
+      const lookupTurn = !!deferLookupText && lookupPreviewTurn(options.messages);
+      let lookupPreview = new SessionLookupPreview(lookupTurn);
       let previewChunkIndex = 0;
       let previewEpoch = attemptId;
       let clearedBlocks = 0;
@@ -3208,6 +3236,7 @@ function attachDurableDispatch(
             continue;
           }
           if (chunk.type === 'stream-reset') {
+            lookupPreview = new SessionLookupPreview(lookupTurn);
             retractToolDrafts();
             if (previewChunkIndex)
               retractPreview(
@@ -3224,7 +3253,12 @@ function attachDurableDispatch(
           ) {
             // A large provider delta is split, never silently truncated.
             // The exact dispatch receipt later corrects this provisional text.
-            for (let offset = 0; offset < chunk.text.length; offset += 8192) {
+            const text = deferLookupText
+              ? chunk.type === 'text-delta'
+                ? lookupPreview.text(chunk.text)
+                : ''
+              : chunk.text;
+            for (let offset = 0; offset < text.length; offset += 8192) {
               try {
                 preview.publish({
                   runId: ownership.runId,
@@ -3234,7 +3268,7 @@ function attachDurableDispatch(
                   streamEpoch: previewEpoch,
                   chunkIndex: previewChunkIndex++,
                   contentKind: chunk.type === 'text-delta' ? 'text' : 'reasoning_summary',
-                  delta: chunk.text.slice(offset, offset + 8192)
+                  delta: text.slice(offset, offset + 8192)
                 });
               } catch {
                 // Preview is droppable by contract — keep the dispatch alive.

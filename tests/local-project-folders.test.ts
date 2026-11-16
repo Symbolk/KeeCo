@@ -1,4 +1,8 @@
-import { hostPluginBinding } from './helpers/host-plugin.js';
+import {
+  hostPluginBinding,
+  setHostPluginEnabled,
+  stopHostPluginDuring
+} from './helpers/host-plugin.js';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
@@ -154,26 +158,15 @@ it('applies the real application policy to direct selection and revocation while
   const folders = runtime.runtime.context.localProjectFolders;
   const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
   const admitted = await hostPluginBinding(runtime, 'projects');
-  const path = `/api/v1/plugins/installations/${admitted!.installationId}/permissions`;
-  const mode = async (value: 'allow' | 'deny') => {
-    const permission = (await get(path))
-      .json()
-      .capabilities.find((entry: { id: string }) => entry.id === 'projects.manage');
-    const saved = await post(`${path}/mode`, {
-      capability: permission.id,
-      mode: value,
-      revision: permission.settingsRevision,
-      definitionDigest: permission.definitionDigest
-    });
-    expect(saved.statusCode, saved.body).toBe(200);
-  };
+  const mode = (value: 'allow' | 'deny') =>
+    setHostPluginEnabled(runtime, admitted.installationId, value === 'allow');
   let release: ((path: string | null) => void) | undefined;
   let result: Promise<unknown> | undefined;
   try {
     await mode('deny');
     const before = chooserCalls;
     await expect(folders.choose(actor)).rejects.toMatchObject({
-      applicationCapability: 'projects.manage'
+      statusCode: 409
     });
     expect(chooserCalls).toBe(before);
     await mode('allow');
@@ -188,9 +181,8 @@ it('applies the real application policy to direct selection and revocation while
       (error: unknown) => error
     );
     await entered;
-    await mode('deny');
-    release!(directory);
-    expect(await result).toMatchObject({ applicationCapability: 'projects.manage' });
+    await stopHostPluginDuring(runtime, admitted.installationId, () => release!(directory));
+    expect(await result).toMatchObject({ statusCode: 409 });
     chooserResponse = undefined;
     chooserOpened = undefined;
     await mode('allow');

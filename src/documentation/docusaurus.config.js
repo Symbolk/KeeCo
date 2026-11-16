@@ -66,12 +66,8 @@ const config = {
         name: 'docs-modern-css-targets',
         configurePostCss(postcssOptions) {
           postcssOptions.plugins = postcssOptions.plugins.map((plugin) =>
-            Array.isArray(plugin) &&
-            String(plugin[0]).includes('postcss-preset-env')
-              ? [
-                  plugin[0],
-                  { browsers: 'chrome >= 90, edge >= 90, firefox >= 88, safari >= 14' }
-                ]
+            Array.isArray(plugin) && String(plugin[0]).includes('postcss-preset-env')
+              ? [plugin[0], { browsers: 'chrome >= 90, edge >= 90, firefox >= 88, safari >= 14' }]
               : plugin
           );
           return postcssOptions;

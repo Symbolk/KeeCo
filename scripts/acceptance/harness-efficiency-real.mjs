@@ -167,7 +167,19 @@ try {
     const [{ seq }] = await query('SELECT COALESCE(MAX(seq),0) AS seq FROM usage_events');
     const wireStart = meter.calls.length;
     const previousRuns = new Set();
-    let sessionId;
+    const { sessionId } = await api('/api/v1/sessions', {
+      commandKey: 'efficiency-' + task.id,
+      title: task.id
+    });
+    const previewItems = new Map();
+    const unsubscribe = host.bridge.previewHub.subscribe(sessionId, (frame) => {
+      if (
+        (frame.contentKind === 'text' || frame.contentKind === 'reasoning_summary') &&
+        frame.delta
+      ) {
+        previewItems.set(frame.itemId, frame.runId);
+      }
+    });
     const startedAt = Date.now();
     const start = performance.now();
     for (const prompt of task.prompts) {
@@ -207,7 +219,7 @@ try {
           taskMode: ['direct', 'history'].includes(task.id) ? 'ask' : 'execute'
         }
       });
-      sessionId = input.sessionId;
+      assert.equal(input.sessionId, sessionId);
       const expires = performance.now() + 180000;
       let turn;
       do {
@@ -228,6 +240,9 @@ try {
             status: p.status,
             final: final?.payload.text ?? '',
             resultItemId: p.resultItemId,
+            intermediatePreviews: [...previewItems].filter(
+              ([itemId, runId]) => runId === p.runId && itemId !== p.resultItemId
+            ).length,
             intermediateReplies: items.filter(
               (x) =>
                 x.kind === 'agent_message' &&
@@ -252,6 +267,7 @@ try {
       result.turns.push(turn ?? { status: 'timeout' });
       if (!turn || turn.status !== 'succeeded') break;
     }
+    unsubscribe();
     result.elapsedMs = Math.round(performance.now() - start);
     const rows = await query('SELECT record FROM usage_events WHERE seq>? ORDER BY seq', [seq]);
     result.usage = rows.map(({ record }) => {
@@ -277,6 +293,7 @@ try {
         const value = rec?.result?.value;
         result.tools.push({
           name: c.name,
+          ...(c.name === 'agent.capabilities' ? { searchArguments: intent.arguments } : {}),
           resultElapsedMs: c.receipt_recorded_at
             ? Date.parse(c.receipt_recorded_at) - startedAt
             : null,
@@ -286,6 +303,7 @@ try {
                 sourceTool: value?.tool,
                 sourceCallId: value?.callId,
                 part: value?.part,
+                offset: value?.offset,
                 idsInReadPage:
                   typeof value?.content === 'string'
                     ? [
@@ -301,6 +319,14 @@ try {
             : {}),
           ...(c.name === 'agent.finish' ? { finishStatus: value?.status } : {}),
           ...(Array.isArray(value?.loadedTools) ? { loadedTools: value.loadedTools } : {}),
+          modelResultCharacters: Math.max(
+            0,
+            ...result.providerCalls.flatMap((call) =>
+              call.toolMessages
+                .filter((message) => 'tool:' + message.callId === c.call_id)
+                .map((message) => message.characters)
+            )
+          ),
           receiptCharacters: typeof value === 'undefined' ? 0 : JSON.stringify(value).length,
           operation: intent.executionPin?.operation ?? intent.arguments?.operation,
           ok: rec?.outcome === 'succeeded' && rec?.result?.isError !== true,

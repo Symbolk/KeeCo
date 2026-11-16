@@ -109,26 +109,6 @@
   font-size: var(--keeco-font-label);
   line-height: var(--keeco-leading-label);
 }
-.materials-preview-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--keeco-space-3);
-  margin-bottom: var(--keeco-space-4);
-}
-.materials-preview-heading h2 {
-  margin: 0;
-  font-size: var(--keeco-font-title);
-  font-weight: var(--keeco-weight-medium);
-  line-height: var(--keeco-leading-title);
-  overflow-wrap: anywhere;
-}
-.materials-preview-heading p {
-  margin: var(--keeco-space-1) 0 0;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
-}
 .materials-panel {
   display: flex;
   flex-direction: column;
@@ -241,22 +221,25 @@
 
 .materials-detail-header {
   display: flex;
-  align-items: flex-start;
-  gap: var(--keeco-space-4);
-  margin-block: var(--keeco-space-5) var(--keeco-space-6);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-2) var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+  margin-bottom: var(--keeco-space-5);
 }
 .materials-detail-header > svg {
   flex: none;
 }
 .materials-detail-heading {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 min(100%, 10rem);
 }
 .materials-detail-heading h2 {
   margin: 0;
   color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-title);
-  font-weight: var(--keeco-weight-medium);
+  font-weight: var(--keeco-weight-strong);
   line-height: var(--keeco-leading-title);
   overflow-wrap: anywhere;
 }

@@ -346,9 +346,12 @@ export function modelSourceContract(
           'openai.responses': { tools: true }
         }
       });
-      await w.service.updateProvider(w.actor, w.provider.id, {
-        baseUrl: 'https://user:secret@private-route.example.test/v1?token=hidden'
-      });
+      const unsafeUrl = 'https://user:secret@private-route.example.test/v1?token=hidden';
+      await expect(
+        w.service.updateProvider(w.actor, w.provider.id, { baseUrl: unsafeUrl })
+      ).rejects.toMatchObject({ code: 'modelhub_invalid_request' });
+      // Imported legacy catalog rows still need the independent publication check.
+      await w.store.updateProvider(w.scope.tenantId, w.provider.id, { baseUrl: unsafeUrl });
       await expect(w.capture()).rejects.toThrow();
       expect(
         JSON.stringify(await w.store.getSourceEvidence(w.scope.tenantId, 'provider', w.provider.id))

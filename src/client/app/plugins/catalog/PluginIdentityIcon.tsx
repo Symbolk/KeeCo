@@ -4,10 +4,11 @@ import { Code2, GitBranch, Mic, type LucideIcon } from 'lucide-react';
 import feishuLogo from '../../../shared/assets/logos/communications/feishu.svg';
 import giteeLogo from '../../../shared/assets/logos/communications/gitee.svg';
 import tencentMeetingLogo from '../../../shared/assets/logos/communications/tencent-meeting.png';
-import type { PluginDisplayDocument } from './display';
+import type { SessionPluginProduct } from '@keeco/contracts';
+import { useState } from 'react';
 import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
-import { isLingjiPlugin } from './pluginCapabilities';
+import { isLingjiDataPlugin } from './pluginProductTags';
 import './PluginIdentityIcon.css';
 
 const bundledLogos: Record<string, string | undefined> = {
@@ -41,8 +42,12 @@ const identities: Record<string, { icon: LucideIcon; tone: string }> = {
 };
 
 /** First-party identity comes from the package, never from an imported display name. */
-export function PluginIdentityIcon({ product }: { product: PluginDisplayDocument['product'] }) {
-  const identity = isLingjiPlugin({ product })
+export function PluginIdentityIcon({
+  product
+}: {
+  product: Pick<SessionPluginProduct, 'sourceNamespace' | 'packageKey' | 'icon'>;
+}) {
+  const identity = isLingjiDataPlugin({ product })
     ? { icon: spectrumIcons.database, tone: 'blue' }
     : product.sourceNamespace === 'bundled'
       ? identities[product.packageKey]
@@ -57,6 +62,7 @@ export function PluginIdentityIcon({ product }: { product: PluginDisplayDocument
     authoring?.mark ||
     product.icon ||
     (product.sourceNamespace === 'bundled' ? bundledLogos[product.packageKey] : undefined);
+  const [failed, setFailed] = useState<string>();
   return (
     <span
       className="plugin-identity-icon"
@@ -64,8 +70,8 @@ export function PluginIdentityIcon({ product }: { product: PluginDisplayDocument
       data-authoring={authoring ? true : undefined}
       aria-hidden="true"
     >
-      {image ? (
-        <img src={image} alt="" />
+      {image && image !== failed ? (
+        <img src={image} alt="" referrerPolicy="no-referrer" onError={() => setFailed(image)} />
       ) : product.sourceNamespace === 'bundled' && product.packageKey === 'connector-github' ? (
         <GithubOutlined style={{ fontSize: '1.5em' }} />
       ) : (

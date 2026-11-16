@@ -36,6 +36,15 @@ export async function observeLocalInference(upstream) {
             ? 'run-summary'
             : 'model';
         record.schemaBytes = Buffer.byteLength(JSON.stringify(body.tools ?? []));
+        record.toolMessages = (body.messages ?? [])
+          .filter((m) => m.role === 'tool')
+          .map((m) => ({
+            callId: m.tool_call_id,
+            characters:
+              typeof m.content === 'string'
+                ? m.content.length
+                : JSON.stringify(m.content ?? []).length
+          }));
         calls.push(record);
       }
       const path = req.url.slice('/v1/'.length);

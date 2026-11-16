@@ -107,7 +107,9 @@ export function AgentConversationEntry({
   const [pluginFailure, setPluginFailure] = useState<string>();
   async function submit() {
     const files = [...pendingFilesRef.current.values()];
-    const prompt = value.trim() || (files.length ? ATTACHMENT_ONLY_MESSAGE : '');
+    const prompt =
+      value.trim() ||
+      (files.length ? ATTACHMENT_ONLY_MESSAGE : sessionPlugins.control.selectionPrompt);
     if (!prompt) return;
     if (!signedIn && entryMode === 'explicit') {
       requestLogin('missing');

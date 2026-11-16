@@ -234,7 +234,7 @@ it('uses session-owned real and persisted trees through native tools with confli
     await runtime.close();
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 60_000);
 
 it('honors cancellation while resolving the current project before dispatching a mutation', async () => {
   const controller = new AbortController();

@@ -121,22 +121,24 @@ describe('unified connections Cordis plugin', () => {
       port: { lease },
       list: async () => []
     };
-    const fiber = await composition.mount({
-      name: '@keeco/plugins/builtin/connections/devices',
-      plugin: createConnectorPlugin(provider)
-    });
+    await composition.mountAll([
+      {
+        name: '@keeco/plugins/builtin/device-link',
+        plugin: createConnectorPlugin(provider)
+      }
+    ]);
+    await composition.setEnabled('keeco-device-link', true);
     const port = ctx.connections.managementPort<typeof provider.port>('devices');
     try {
       expect(ctx.connections.catalog()).toEqual([
         expect.objectContaining({ connectorId: 'devices', kind: 'device', operations: [] })
       ]);
       expect(await port.lease()).toBe(true);
-      await fiber.dispose();
+      await composition.setEnabled('keeco-device-link', false);
       expect(ctx.connections.catalog()).toEqual([]);
       expect(() => port.lease()).toThrow(/removed/);
       expect(lease).toHaveBeenCalledTimes(1);
     } finally {
-      await fiber.dispose();
       await host.dispose();
       await composition.dispose();
     }

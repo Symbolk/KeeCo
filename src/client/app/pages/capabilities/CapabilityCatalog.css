@@ -1,32 +1,10 @@
 .capabilities-content .pro-page-container.application-store {
   width: 100%;
-  max-width: calc(var(--keeco-space-12) * 20);
+  max-width: none;
   min-width: 0;
   margin-inline: auto;
   padding: 0;
   color: var(--keeco-color-text-body);
-}
-.application-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--keeco-space-6);
-  margin-block-end: var(--keeco-space-5);
-}
-.application-header-copy {
-  min-width: 0;
-}
-.application-header h1 {
-  margin: 0 0 var(--keeco-space-2);
-  font-size: var(--keeco-font-title);
-  font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-title);
-}
-.application-header-actions {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: var(--keeco-space-2);
 }
 .application-search {
   width: calc(var(--keeco-space-12) * 5);
@@ -37,29 +15,9 @@
   width: calc(var(--keeco-space-12) * 5);
   gap: var(--keeco-space-3);
 }
-.application-navigation {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-  margin-block-end: var(--keeco-space-8);
-}
-.application-navigation a {
-  padding: var(--keeco-space-2) var(--keeco-space-3);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  text-decoration: none;
-  border-radius: var(--keeco-radius-md);
-}
-.application-navigation a[aria-current='page'] {
-  color: var(--keeco-color-text-body);
-  background: var(--keeco-color-bg-fill);
-  font-weight: var(--keeco-weight-medium);
-}
-.application-navigation a:hover,
 .application-row:hover {
   background: var(--keeco-color-bg-fill);
 }
-.application-navigation a:focus-visible,
 .application-row-main:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
@@ -165,13 +123,6 @@
   overflow-wrap: anywhere;
 }
 @container (max-width: 767px) {
-  .application-header {
-    flex-direction: column;
-    gap: var(--keeco-space-4);
-  }
-  .application-header-actions {
-    width: 100%;
-  }
   .application-search {
     flex: 1;
     width: auto;
@@ -198,9 +149,6 @@
 @media (max-width: 767px) {
   .application-list {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .application-navigation {
-    gap: var(--keeco-space-4);
   }
   .application-row {
     gap: var(--keeco-space-3);

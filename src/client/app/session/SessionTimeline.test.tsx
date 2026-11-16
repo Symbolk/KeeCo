@@ -165,18 +165,49 @@ describe('SessionTimeline', () => {
     expect(screen.getByRole('status').textContent).toContain('Office 文档 v2 → v3');
   });
 
-  it('renders only the bound plugin operations from a saved input', () => {
+  it('renders only the bound plugin operations from a saved input', async () => {
     const snapshot = stateWith([
       item('input:one', 'user_message', {
         inputSeq: 1,
-        excerpt: '查看报告',
+        excerpt: '@REPORT 查看报告',
         plugins: [{ name: 'Report', version: '1.0', operations: ['read'] }]
       })
     ]);
     render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
-    fireEvent.click(screen.getByText('本轮插件 · Report'));
+    const reference = screen.getByRole('button', { name: '插件：Report' });
+    expect(reference.closest('.sess-message-bubble')?.textContent).toBe('@REPORT 查看报告');
+    fireEvent.click(reference);
+    fireEvent.click(await screen.findByRole('button', { name: '查看详情' }));
+    expect(screen.getByRole('dialog', { name: '插件详情' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '移除引用' })).toBeNull();
     expect(screen.getByText('read')).toBeTruthy();
     expect(screen.queryByText('write')).toBeNull();
+  });
+
+  it('adds a sealed plugin logo inside the message when no mention was typed', () => {
+    const snapshot = stateWith([
+      item('input:plugins', 'user_message', {
+        excerpt: '发给 a@Reports.example',
+        plugins: [
+          {
+            name: 'Reports',
+            version: '1',
+            operations: [],
+            product: {
+              sourceNamespace: 'bundle',
+              packageKey: 'reports',
+              icon: '/assets/reports.svg'
+            }
+          }
+        ]
+      })
+    ]);
+    render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
+    const chip = screen.getByRole('button', { name: '插件：Reports' });
+    expect(chip.querySelector('img')?.getAttribute('src')).toBe('/assets/reports.svg');
+    expect(chip.closest('.sess-message-bubble')?.textContent).toBe(
+      '@Reports 发给 a@Reports.example'
+    );
   });
 
   it('does not invent application history for messages without a snapshot and explains unreadable records', () => {

@@ -17,6 +17,7 @@ export interface NativeGatewayOptions {
 
 export interface NativeGatewayActor {
   gatewayKeyId?: string;
+  remoteAddress?: string | null;
   tenantId: string;
   userId: string;
   accountAuthentication?: import('@keeco/identity').ResourceAuthentication;

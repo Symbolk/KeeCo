@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SessionPluginSelection } from '@keeco/contracts';
@@ -33,10 +33,11 @@ function Entry({
 }) {
   const [selected, setSelected] = useState<SessionPluginSelection[]>([]);
   const plugins = useSessionPlugins(selected, setSelected);
+  const [value, setValue] = useState('开始');
   return (
     <AgentInputComposer
-      value="开始"
-      onValueChange={() => {}}
+      value={value}
+      onValueChange={setValue}
       onSubmit={() => onSubmit(plugins.current)}
       actionLayout={home ? 'single' : undefined}
       features={{ voice: false }}
@@ -222,4 +223,40 @@ it('keeps the conversation default out of manual selections while other plugins 
       plugins: [{ cordis: { sourceNamespace: 'test', packageKey: '报告' }, operations: [] }]
     })
   );
+});
+
+it('moves an @ selection to the toolbar and keeps its details and removal independent of the text', async () => {
+  const plugin = row('报告', [], []);
+  api.get.mockResolvedValue({
+    items: [
+      {
+        ...plugin,
+        icon: '/assets/report.svg',
+        selection: { ...plugin.selection, operations: ['report#read'] },
+        abilities: [{ id: 'report#read', pendingTitle: '读取报告' }]
+      }
+    ]
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Entry home onSubmit={vi.fn()} />
+    </QueryClientProvider>
+  );
+  const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '请分析 @报告' } });
+  fireEvent.click(await screen.findByRole('option', { name: /报告.*Cordis/ }));
+  const chip = await screen.findByRole('button', { name: '插件：报告' });
+  expect(chip.closest('.agent-composer__toolbar')).toBeTruthy();
+  expect(chip.querySelector('img')?.getAttribute('src')).toBe('/assets/report.svg');
+  expect(input.value.trim()).toBe('请分析');
+  fireEvent.mouseEnter(chip);
+  fireEvent.click(await screen.findByRole('button', { name: '查看详情' }));
+  const details = await screen.findByRole('dialog', { name: '插件详情' });
+  expect(within(details).getByText('读取报告')).toBeTruthy();
+  expect(within(details).getByText('已选')).toBeTruthy();
+  fireEvent.click(within(details).getByRole('button', { name: /close|关闭/i }));
+  fireEvent.keyDown(chip, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('button', { name: '移除引用' }));
+  expect(screen.queryByRole('button', { name: '插件：报告' })).toBeNull();
+  expect(input.value.trim()).toBe('请分析');
 });

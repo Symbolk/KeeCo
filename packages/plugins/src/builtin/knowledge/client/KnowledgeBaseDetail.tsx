@@ -1,5 +1,6 @@
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import './KnowledgeHubPage.css';
+import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -637,6 +638,7 @@ export function KnowledgeBaseDetail({
   canManage,
   documentId,
   browseOnly = false,
+  backLabel = interfaceCopy('返回知识库'),
   onBack
 }: {
   scope: KnowledgeScope;
@@ -644,6 +646,7 @@ export function KnowledgeBaseDetail({
   canManage: boolean;
   documentId?: string;
   browseOnly?: boolean;
+  backLabel?: string;
   onBack: () => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -693,16 +696,22 @@ export function KnowledgeBaseDetail({
 
   return (
     <div className="knowledge-detail">
-      <header className="knowledge-detail-header">
-        <spectrumIcons.knowledge size={48} />
-        <div className="knowledge-detail-heading">
-          <h1 className="knowledge-detail-title" title={base.name}>
-            {base.name}
-          </h1>
-          {base.description && <p className="knowledge-detail-description">{base.description}</p>}
-          {!base.enabled && <Tag variant="filled">{interfaceCopy('已停用')}</Tag>}
-        </div>
-      </header>
+      <MaterialDetailHeader
+        backLabel={backLabel}
+        onBack={onBack}
+        icon={<spectrumIcons.knowledge size={48} />}
+        title={base.name}
+        meta={
+          (base.description || !base.enabled) && (
+            <>
+              {base.description && (
+                <p className="knowledge-detail-description">{base.description}</p>
+              )}
+              {!base.enabled && <Tag variant="filled">{interfaceCopy('已停用')}</Tag>}
+            </>
+          )
+        }
+      />
 
       {browseOnly ? (
         <DocumentsTab

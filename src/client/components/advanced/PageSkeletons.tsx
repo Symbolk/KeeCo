@@ -27,14 +27,16 @@ export function PageHeader({
 export function ListToolbar({
   children,
   actions,
+  divided = false,
   className = ''
 }: {
   children: ReactNode;
   actions?: ReactNode;
+  divided?: boolean;
   className?: string;
 }) {
   return (
-    <div className={`keeco-list-toolbar ${className}`}>
+    <div className={`keeco-list-toolbar ${className}`} data-divided={divided || undefined}>
       <div className="keeco-list-filters">{children}</div>
       {actions && <div className="keeco-page-actions">{actions}</div>}
     </div>

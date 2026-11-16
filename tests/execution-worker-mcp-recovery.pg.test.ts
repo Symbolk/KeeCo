@@ -174,23 +174,6 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
           [installation.id]
         )
       ).rows[0]!.tenant_id;
-      await pool.query("UPDATE identity_tenants SET kind='organization' WHERE id=$1", [
-        personalTenant
-      ]);
-      expect(
-        (await app.app.inject({ url: '/api/v1/standard-plugins/capabilities', headers })).statusCode
-      ).toBe(403);
-      expect(
-        (
-          await app.app.inject({
-            method: 'POST',
-            url: `/api/v1/standard-plugins/installations/${installation.id}/enable`,
-            headers,
-            payload: { expectedControlVersion: installation.controlVersion }
-          })
-        ).statusCode
-      ).toBe(403);
-      await pool.query("UPDATE identity_tenants SET kind='personal' WHERE id=$1", [personalTenant]);
       const approved = await app.app.inject({
         method: 'POST',
         url: '/api/v1/mcp/approvals',
@@ -377,6 +360,36 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
       expect(JSON.stringify(outcome.output)).toContain('yes');
       expect(peer.calls.filter((call) => call.name === 'confirm')).toHaveLength(2);
       expect((await pool.query('SELECT id FROM mcp_input_decisions')).rows).toHaveLength(0);
+      // An account linked to an organization keeps a private plugin catalog.
+      // Its credential cannot enable the other owner's installation.
+      const otherTenant = other.json().tenantId;
+      await pool.query("UPDATE identity_tenants SET kind='organization' WHERE id=$1", [
+        otherTenant
+      ]);
+      const privateCatalog = await app.app.inject({
+        url: '/api/v1/standard-plugins/capabilities',
+        headers: otherHeaders
+      });
+      expect(privateCatalog.statusCode, privateCatalog.body).toBe(200);
+      const partition = (
+        await pool.query<{ partition_id: string }>(
+          'SELECT partition_id FROM plugin_account_partitions WHERE account_id=$1',
+          [other.json().accountId]
+        )
+      ).rows[0]?.partition_id;
+      expect(partition).toBeTruthy();
+      expect([personalTenant, otherTenant]).not.toContain(partition);
+      expect(
+        (
+          await app.app.inject({
+            method: 'POST',
+            url: `/api/v1/standard-plugins/installations/${installation.id}/enable`,
+            headers: otherHeaders,
+            payload: { expectedControlVersion: installation.controlVersion }
+          })
+        ).statusCode
+      ).toBe(404);
+      await pool.query("UPDATE identity_tenants SET kind='personal' WHERE id=$1", [otherTenant]);
       await app.app.close();
       app = undefined;
 

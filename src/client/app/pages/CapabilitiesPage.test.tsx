@@ -364,7 +364,6 @@ it.each(['/market', '/market/applications', '/settings/capabilities/applications
 );
 it.each([
   ['agents', 'agent-adapter'],
-  ['skills', 'agent-skill'],
   ['mcp', 'mcp-server']
 ])('lists the supplying plugin under %s', async (category, kind) => {
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
@@ -381,11 +380,11 @@ it.each([
     return { import: true, catalog: true } as never;
   });
   mount('/market/' + category);
-  const row = await screen.findByRole('link', { name: new RegExp(kind) });
+  const row = await screen.findByRole('link', { name: new RegExp('^' + kind) });
   expect(row.getAttribute('href')).toContain('plugin=' + kind);
   expect(
     screen.queryByRole('link', {
-      name: new RegExp(kind === 'agent-skill' ? 'mcp-server' : 'agent-skill')
+      name: /agent-skill/
     })
   ).toBeNull();
   expect(screen.queryByText('灵玑专区')).toBeNull();
@@ -398,6 +397,157 @@ it.each([
     expect(document.activeElement?.getAttribute('href')).toBe(row.getAttribute('href'))
   );
   expect(pluginApiCommand).not.toHaveBeenCalled();
+});
+
+const memberBundle = {
+  packageId: id(810),
+  packageKey: 'accounting',
+  name: '财务套件',
+  originalVersion: '1.0',
+  digest: 'old',
+  contents: {
+    tools: [],
+    skills: [
+      {
+        key: 'review',
+        slug: 'report-review',
+        name: '报表核对',
+        summary: '核对金额',
+        instruction: '按行复核金额。'
+      }
+    ]
+  },
+  components: [
+    { id: 'skill:review', kind: 'agent-skill', name: 'review' },
+    { id: 'mcp:ledger', kind: 'mcp-server', name: 'ledger', displayName: '账本查询' },
+    { id: 'mcp:tax', kind: 'mcp-server', name: '税率查询' }
+  ]
+};
+function memberCatalog() {
+  const external = {
+    ...memberBundle,
+    packageId: id(815),
+    packageKey: 'imported',
+    name: 'Wrapper',
+    contents: { tools: [], skills: [] },
+    components: [{ id: 'skill:notes', kind: 'agent-skill', name: '整理笔记' }]
+  };
+  const published = (n: number, name: string) => ({
+    item: { id: id(n), kind: 'skill', name, publisherName: '编辑部', summary: '' },
+    version: { id: id(n + 10), label: '1.0', artifactDigest: 'market' }
+  });
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path.endsWith('/packages'))
+      return {
+        packages: [
+          {
+            ...memberBundle,
+            packageId: id(811),
+            digest: 'new',
+            contents: { tools: [], skills: [{ key: 'future', name: '新版技能', summary: '' }] },
+            components: memberBundle.components.slice(1)
+          },
+          memberBundle,
+          external
+        ]
+      } as never;
+    if (path === '/api/v1/standard-plugins/installations')
+      return [
+        {
+          installation: { id: id(812), observedState: 'partially_active' },
+          revision: memberBundle,
+          connectedComponentIds: options?.query?.inventory === 'mcp' ? ['mcp:ledger'] : []
+        },
+        {
+          installation: { id: id(816), observedState: 'installed_disabled' },
+          revision: external,
+          skillOrigin: 'Codex · my-tools'
+        }
+      ] as never;
+    if (path === '/api/v1/plugin-resources/items')
+      return [published(820, '市场新技能'), published(821, '已装市场技能')] as never;
+    if (path === '/api/v1/plugin-resources/installations')
+      return [
+        {
+          id: id(830),
+          itemId: id(821),
+          realizationState: 'ready',
+          admissionOpen: true,
+          desiredState: 'enabled'
+        }
+      ] as never;
+    if (path.endsWith('/approvals')) return { data: [] } as never;
+    if (path.endsWith('/frameworks'))
+      return [{ key: 'codex', label: 'Codex', projects: false }] as never;
+    if (path.endsWith('/frameworks/origin/' + id(815)))
+      return {
+        origin: { framework: 'codex', scope: 'user', plugin: 'my-tools', path: '/skills/notes' }
+      } as never;
+    return { import: false, catalog: true } as never;
+  });
+}
+
+it('shows only published skills in discovery and each pinned skill with its source under installed', async () => {
+  memberCatalog();
+  mount('/market/skills');
+  const directory = await screen.findByLabelText('技能目录');
+  await within(directory).findByText('市场新技能');
+  expect(within(directory).getByText('已装市场技能')).toBeTruthy();
+  expect(within(directory).queryByText('报表核对')).toBeNull();
+  expect(within(directory).queryByText('整理笔记')).toBeNull();
+  fireEvent.click(await screen.findByRole('link', { name: '已安装 · 3' }));
+  expect(within(directory).queryByText('市场新技能')).toBeNull();
+  expect(within(directory).queryByText('新版技能')).toBeNull();
+  expect(within(directory).getByText('来源 Codex · my-tools')).toBeTruthy();
+  const card = within(directory).getByRole('link', { name: /报表核对/ });
+  expect(within(card).getByText('report-review')).toBeTruthy();
+  expect(within(card).queryByRole('link')).toBeNull();
+  const source = within(card.closest('li')!).getByRole('link', { name: '来源 财务套件' });
+  expect(source.getAttribute('href')).toBe('/market/plugins?plugin=accounting');
+  const marketCard = within(directory).getByText('已装市场技能').closest('li')!;
+  expect(
+    within(marketCard)
+      .getByRole('link', { name: /来源 技能市场/ })
+      .getAttribute('href')
+  ).toBe('/market/skills?plugin=resource%3A' + id(821));
+  fireEvent.click(card);
+  await screen.findByRole('heading', { level: 1, name: '报表核对' });
+  expect(screen.getByText('按行复核金额。')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: '财务套件' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '返回技能目录' }));
+  const installed = within(screen.getByLabelText('技能目录'));
+  expect(await installed.findByText('整理笔记')).toBeTruthy();
+  fireEvent.click(installed.getByRole('link', { name: '来源 Codex · my-tools' }));
+  expect(await screen.findByText('/skills/notes')).toBeTruthy();
+  expect(screen.getByLabelText('location').textContent).toBe(
+    '/market/skills?view=frameworks&origin=' + id(815)
+  );
+});
+
+it('opens the source plugin independently of the skill found by its slug', async () => {
+  memberCatalog();
+  mount('/market/skills?view=installed&q=report-review');
+  const directory = await screen.findByLabelText('技能目录');
+  expect(await within(directory).findByText('报表核对')).toBeTruthy();
+  fireEvent.click(within(directory).getByRole('link', { name: '来源 财务套件' }));
+  expect(await screen.findByRole('heading', { level: 1, name: '财务套件' })).toBeTruthy();
+});
+
+it('lists MCP servers individually and shows only connected components of the installed release', async () => {
+  memberCatalog();
+  mount('/market/mcp?view=installed');
+  const directory = await screen.findByLabelText('MCP 目录');
+  await within(directory).findByText('账本查询');
+  expect(within(directory).getByText('税率查询')).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: '已连接 · 1' }));
+  const card = within(directory).getByRole('link', { name: /账本查询/ });
+  expect(within(card).getByText('已连接')).toBeTruthy();
+  expect(within(card).getByText('ledger')).toBeTruthy();
+  expect(within(directory).queryByText('税率查询')).toBeNull();
+  fireEvent.click(card);
+  await screen.findByRole('heading', { level: 1, name: '账本查询' });
+  expect(screen.queryByText('税率查询')).toBeNull();
+  expect(screen.queryByRole('heading', { name: '财务套件' })).toBeNull();
 });
 
 it('opens the community source and keeps remote keywords separate from verified labels', async () => {

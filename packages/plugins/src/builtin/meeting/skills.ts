@@ -12,6 +12,7 @@ import type { Context } from '@keeco/cordis';
 export const MEETING_SKILL_ACTOR = 'system:meeting-skills';
 export interface MeetingSkillDefinition extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
+  slug?: string;
   name: string;
   description: string;
   version: string;
@@ -67,6 +68,7 @@ export const meetingSkillDefinitions: readonly MeetingSkillDefinition[] = defini
     );
     return {
       key: `builtin.meeting.${key}`,
+      slug: skill.name,
       ...instructionSkillDisplay({
         name: [name, english[key]![0]],
         description: [description, english[key]![1]],

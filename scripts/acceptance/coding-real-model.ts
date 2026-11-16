@@ -1,4 +1,3 @@
-import { hostPluginBinding } from '../../tests/helpers/host-plugin.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -330,22 +329,6 @@ export async function runCodingAcceptance(
       }
     });
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
-    const permissionCall = call;
-    const grant = async (readPath: string, writePath: string, ids: string[]) => {
-      const { capabilities } = await permissionCall<{
-        capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];
-      }>('GET', readPath);
-      const grants = capabilities.filter((item) => ids.includes(item.id));
-      check(`requested permissions available: ${ids.join(', ')}`, grants.length === ids.length);
-      await permissionCall('POST', writePath, {
-        enabled: true,
-        items: grants.map((item) => ({
-          capability: item.id,
-          revision: item.settingsRevision,
-          definitionDigest: item.definitionDigest
-        }))
-      });
-    };
     const internal = await call<{
       capabilities: { id: string; registered: boolean; defaultAllowed: boolean }[];
     }>('GET', '/api/v1/account/capability-authorizations');
@@ -357,9 +340,13 @@ export async function runCodingAcceptance(
         )
       )
     );
-    // Native project and office operations share their application's current policy.
-    // Grant the declared permissions through the same owner-facing HTTP authority.
-    const applicationGrants = [
+    const installed = await call<
+      {
+        installation: { id: string; desiredState: string; observedState: string };
+        revision: { packageKey: string };
+      }[]
+    >('GET', '/api/v1/standard-plugins/installations');
+    const requirements = [
       {
         domain: 'projects',
         ids: ['projects.files.read', 'projects.files.write', 'projects.execute']
@@ -368,12 +355,23 @@ export async function runCodingAcceptance(
         ? [{ domain: 'documents', ids: ['documents.read', 'documents.create', 'documents.edit'] }]
         : [])
     ];
-    for (const { domain, ids } of applicationGrants) {
-      const binding = await hostPluginBinding(host, domain);
-      const path = `/api/v1/plugins/installations/${binding.installationId}/permissions`;
-      await grant(path, `${path}/batch`, ids);
+    for (const { domain, ids } of requirements) {
+      const active = installed.find(
+        ({ installation, revision }) =>
+          revision.packageKey === `@keeco/bundle-${domain}` &&
+          installation.desiredState === 'enabled' &&
+          ['active', 'partially_active'].includes(installation.observedState)
+      );
+      assert.ok(active, `Required plugin is inactive: ${domain}`);
+      const { capabilities } = await call<{ capabilities: { id: string }[] }>(
+        'GET',
+        `/api/v1/plugins/installations/${active.installation.id}/permissions`
+      );
+      check(
+        `requested permissions available: ${ids.join(', ')}`,
+        ids.every((id) => capabilities.some((item) => item.id === id))
+      );
     }
-    check('requested coding capabilities granted', true);
     const chosen = await call<{ selection: { token: string } }>(
       'POST',
       '/api/v1/projects/local-folder/choose',

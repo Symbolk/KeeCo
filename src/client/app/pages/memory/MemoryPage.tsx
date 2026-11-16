@@ -135,7 +135,7 @@ export default function MemoryPage() {
       ) : (
         <div className="memory-catalog">
           {kinds.length > 1 && (
-            <ListToolbar>
+            <ListToolbar divided>
               <div className="tm-option-pills" role="group" aria-label={interfaceCopy('记忆范围')}>
                 <Button aria-pressed={!section} onClick={() => setParams({}, { replace: true })}>
                   {interfaceCopy('全部')}

@@ -9,7 +9,7 @@ import {
 import { createFeishuPlugin } from '@keeco/plugins/builtin/feishu';
 import { PgVideoJobStore, startVideoGatewayPump } from '@keeco/model-gateway';
 import { createGovernedVideoGateway } from '@keeco/execution-plane';
-import { assertGatewayKeyScope } from './gateway-key-policy.js';
+import { assertGatewayKeyAddress, assertGatewayKeyScope } from './gateway-key-policy.js';
 import { BundleHostOwner } from '@keeco/plugin-platform';
 import { PackageStore } from '@keeco/harness';
 import { BundleSession } from './bundle-session.js';
@@ -1679,7 +1679,11 @@ async function buildAppCore(
       ? new ModelCatalogService(
           catalogStore,
           catalogCredentials,
-          new ProviderProbe({ store: catalogStore, credentials: catalogCredentials }),
+          new ProviderProbe({
+            store: catalogStore,
+            credentials: catalogCredentials,
+            ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {})
+          }),
           modelPolicy,
           // B04: provider changes hot-swap the governed route set — new
           // requests take the new routes immediately; in-flight requests
@@ -3868,18 +3872,18 @@ async function buildAppCore(
             const key = await gatewayKeys.inspect(job.principal.tenantId, job.gatewayKeyId);
             if ((key.serviceAccountId ?? key.userId) !== job.principal.userId)
               throw new Error('video_key_identity_changed');
+            assertGatewayKeyAddress(key.scopes, job.remoteAddress ?? null);
             if (key.serviceAccountId) {
               const account = await serviceAccounts?.authority.read({
                 tenantId: job.principal.tenantId,
                 subjectId: key.serviceAccountId
               });
-              if (
-                !account ||
-                account.status !== 'active' ||
-                account.ipAllowlist.length ||
-                account.workspaceScope.length
-              )
+              if (!account || account.status !== 'active' || account.workspaceScope.length)
                 throw new Error('video_key_scope_unverifiable');
+              assertGatewayKeyAddress(
+                { ipAllowlist: account.ipAllowlist },
+                job.remoteAddress ?? null
+              );
               assertGatewayKeyScope(
                 { models: account.modelScope, endpoints: account.endpointScope },
                 'video.generations',
@@ -9705,6 +9709,15 @@ async function buildAppCore(
         resolveActor: pluginActor
       });
       registerStandardPluginRoutes(app, {
+        ...(artifacts ? { documents: artifacts } : {}),
+        connectedMcp: async (actor) =>
+          (await installedMcp?.availableComponents({
+            tenantId: actor.tenantId,
+            workspaceId: config.runtime.workspaceId,
+            subjectKind: actor.subjectKind,
+            subjectId: actor.subjectId,
+            source: 'http-session'
+          })) ?? [],
         hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
         service: standardPlugins,
         builtins: [

@@ -1,5 +1,6 @@
+import { ChevronLeft } from 'lucide-react';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
-import { Button, ContentState } from '@keeco/components/basic';
+import { Button, ContentState, IconButton } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { createContext, useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -24,6 +25,34 @@ export function MaterialsSection({ tools, children }: { tools?: ReactNode; child
       {tools && <div className="materials-section-tools">{tools}</div>}
       {children}
     </div>
+  );
+}
+
+export function MaterialDetailHeader({
+  title,
+  backLabel,
+  onBack,
+  icon,
+  meta,
+  actions
+}: {
+  title: string;
+  backLabel: string;
+  onBack: () => void;
+  icon?: ReactNode;
+  meta?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="materials-detail-header">
+      <IconButton label={backLabel} icon={<ChevronLeft size={20} />} onClick={onBack} />
+      {icon}
+      <div className="materials-detail-heading">
+        <h2>{title}</h2>
+        {meta && <div className="materials-detail-meta">{meta}</div>}
+      </div>
+      {actions}
+    </header>
   );
 }
 

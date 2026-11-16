@@ -30,6 +30,28 @@ export function evidencePage(
  * reconstructed page and digest against the original authorized material. */
 export function recordedEvidenceParameters(parameters: Record<string, unknown>, receipt: unknown) {
   if (
+    typeof receipt === 'object' &&
+    receipt &&
+    'part' in receipt &&
+    receipt.part === 'result' &&
+    'tool' in receipt &&
+    ['office.listtemplates', 'office.listthemes', 'session.office'].includes(
+      String(receipt.tool)
+    ) &&
+    'offset' in receipt &&
+    typeof receipt.offset === 'number' &&
+    'nextOffset' in receipt &&
+    typeof receipt.nextOffset === 'number'
+  ) {
+    const length = receipt.nextOffset - receipt.offset;
+    const requested = parameters.maxCharacters;
+    if (
+      (requested === undefined && length === 768) ||
+      (typeof requested === 'number' && requested > 1536 && length === 1536)
+    )
+      return { ...parameters, maxCharacters: length };
+  }
+  if (
     parameters.maxCharacters === undefined &&
     typeof receipt === 'object' &&
     receipt !== null &&

@@ -141,7 +141,7 @@ it(
       const catalog = receipts.find(
         (message: { toolCallId?: string }) => message.toolCallId === 'creator-catalog'
       );
-      if (catalog) catalogReceipt = JSON.parse(catalog.content);
+      if (catalog && !catalogReceipt) catalogReceipt = JSON.parse(catalog.content);
       const done = receipts.some(
         (message: { toolCallId?: string }) => message.toolCallId === 'creator-' + phase
       );

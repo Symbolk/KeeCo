@@ -15,6 +15,7 @@ import {
 export type Localized = string | Record<string, string>;
 export type PluginMember = {
   key: string;
+  slug?: string;
   name: Localized;
   summary: Localized;
   source?: string;
@@ -52,10 +53,35 @@ export type PluginPackage = {
     id: string;
     name: string;
     kind: string;
+    displayName?: Localized;
     summary?: Localized;
     documentArtifactId?: string;
   }[];
 };
+export function componentMembers(pkg: PluginPackage, kinds: string[]) {
+  return pkg.components
+    .filter((c) => kinds.includes(c.kind))
+    .map((c) => ({
+      key: c.id,
+      slug: c.name,
+      name: c.name,
+      displayName: c.displayName ?? c.name,
+      summary: c.summary ?? '',
+      ...(c.documentArtifactId ? { documentArtifactId: c.documentArtifactId } : {})
+    }));
+}
+export function pluginMembers(pkg: PluginPackage, kind: 'skills' | 'agents'): PluginMember[] {
+  const declared = pkg.contents?.[kind] ?? [];
+  return [
+    ...declared,
+    ...componentMembers(
+      pkg,
+      kind === 'skills' ? ['agent-skill', 'skill'] : ['agent', 'agent-adapter']
+    )
+      .filter((c) => !declared.some((d) => d.key === c.key || d.key === c.name))
+      .map((c) => ({ ...c, name: c.displayName }))
+  ];
+}
 export type BuiltinOffer = Partial<PluginPackage> & {
   key: string;
   packageKey: string;

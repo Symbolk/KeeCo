@@ -305,6 +305,22 @@ export class FrameworkSkills {
       return { installation, packageId: revision.packageId, packageKey: revision.packageKey };
     });
   }
+  async installationOrigins(owner: LocalActor) {
+    const { rows } = await this.db.query(
+      'SELECT installation_id,package_id,framework,plugin FROM framework_plugin_imports WHERE owner=?',
+      [owner.ownerId]
+    );
+    return rows.map((row) => ({
+      installationId: String(row.installation_id),
+      packageId: String(row.package_id),
+      label: [
+        this.frameworks.find((f) => f.key === row.framework)?.label ?? row.framework,
+        row.plugin
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }));
+  }
   async origin(owner: LocalActor, packageId: string) {
     return (
       (

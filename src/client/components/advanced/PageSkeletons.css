@@ -34,6 +34,11 @@
 .keeco-list-toolbar {
   margin-bottom: var(--keeco-space-4);
 }
+.keeco-list-toolbar[data-divided] {
+  margin: 0;
+  padding-bottom: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
 .keeco-list-filters {
   flex: 1;
 }

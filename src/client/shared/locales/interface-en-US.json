@@ -1,4 +1,6 @@
 {
+  "{{name}} MCP 服务": "{{name}} MCP service",
+  "MCP 服务详情": "MCP service details",
   "页面预览": "Page preview",
   "页面目录": "Page navigation",
   "订阅方案": "Subscription plans",
@@ -9322,5 +9324,9 @@
   "可编辑": "Can edit",
   "团队": "Team",
   "记忆范围": "Memory scope",
-  "添加{{v0}}": "Add {{v0}}"
+  "添加{{v0}}": "Add {{v0}}",
+  "本轮所选能力": "Capabilities selected for this turn",
+  "插件：{{v0}}": "Plugin: {{v0}}",
+  "发送时未记录具体能力。": "No individual capabilities were recorded when this message was sent.",
+  "暂无可展示的能力。": "No capabilities to display."
 }

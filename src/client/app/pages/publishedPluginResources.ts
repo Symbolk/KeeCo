@@ -31,6 +31,7 @@ export async function loadPublishedPluginResources(
         publishedResources(kind, signal),
         pluginResourcesApi.installations(signal, kind)
       ]);
+      const listedIds = [...items.keys()];
       const installations = all.filter((row) => row.realizationState !== 'uninstalled');
       // A withdrawn publication still has an owner-scoped installation with its pinned version.
       const missing = [
@@ -46,7 +47,7 @@ export async function loadPublishedPluginResources(
             items.set(row.itemId, { ...resource, installAvailable: false });
         })
       );
-      return { items: [...items.values()], installations };
+      return { items: [...items.values()], installations, listedIds };
     })
   );
   const installations = groups.flatMap((group) => group.installations);
@@ -70,7 +71,11 @@ export async function loadPublishedPluginResources(
         }
       ]
     }));
-  return { packages, installations };
+  return {
+    packages,
+    installations,
+    listedIds: new Set(groups.flatMap((group) => group.listedIds))
+  };
 }
 
 export function resourceStatus(row: AppStoreInstallation) {

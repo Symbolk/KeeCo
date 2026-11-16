@@ -33,6 +33,8 @@ import { StandardPluginManagement } from './StandardPluginManagement';
 import { PluginMark } from './PluginLibraryMark';
 import { productTagLabel } from '@keeco/components/basic/ProductTags';
 import {
+  componentMembers,
+  pluginMembers,
   groups,
   localText,
   packageProductTags,
@@ -129,29 +131,10 @@ export function PluginLibraryRecord({
     ) : (
       <PluginConnection pkg={pkg} provider={provider} enabled={enabled} management={inSettings} />
     );
-  const byKind = (kinds: string[]) =>
-    pkg.components
-      .filter((c) => kinds.includes(c.kind))
-      .map((c) => ({
-        key: c.id,
-        name: c.name,
-        summary: c.summary ?? '',
-        ...(c.documentArtifactId ? { documentArtifactId: c.documentArtifactId } : {})
-      }));
-  const members = (kind: 'skills' | 'agents', kinds: string[]) => {
-    const declared = pkg.contents?.[kind] ?? [];
-    return [
-      ...declared,
-      ...byKind(kinds).filter(
-        (component) =>
-          !declared.some((member) => member.key === component.key || member.key === component.name)
-      )
-    ];
-  };
-  const skills = members('skills', ['agent-skill', 'skill']);
-  const agents = members('agents', ['agent', 'agent-adapter']);
-  const servers = byKind(['mcp-server']);
-  const workflows = byKind(['workflow']);
+  const skills = pluginMembers(pkg, 'skills');
+  const agents = pluginMembers(pkg, 'agents');
+  const servers = componentMembers(pkg, ['mcp-server']);
+  const workflows = componentMembers(pkg, ['workflow']);
   const components = pkg.components.filter(
     (c) =>
       !['agent', 'agent-adapter', 'agent-skill', 'skill', 'mcp-server', 'workflow'].includes(c.kind)

@@ -981,5 +981,6 @@ describePg('authenticated Cordis business acceptance', () => {
       (await call('GET', `/api/v1/standard-plugins/installations/${id}`)).installation.observedState
     ).toBe('installed_disabled');
     await run([], 'NO_PLUGIN_SELECTED');
-  }, 90000);
+    // Includes multiple real application boots, package scans and an upgrade/rollback cycle.
+  }, 180_000);
 });

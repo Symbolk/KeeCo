@@ -1,3 +1,4 @@
+import { isMeetingContextSection } from '@keeco/plugins/builtin/meeting';
 import { hostPluginAuthority, hostPluginBinding, setHostPluginEnabled } from './host-plugin.js';
 import { localMeetingAudio } from '../../apps/api/src/local-meeting-audio.js';
 import { localWhiteboardMaterial } from '../../apps/api/src/local-whiteboard-material.js';
@@ -714,8 +715,10 @@ export async function filesNativeModelFixture(
       ...(meetingMode
         ? {
             meeting: async (run: import('@keeco/agent-runtime').RunRecord) => {
-              if (run.input.sessionContext)
-                await meeting.validateContext(owner, run.input.sessionContext);
+              if (!run.input.sessionContext?.sections.some(isMeetingContextSection)) return;
+              const current = host.runtime.context.meeting;
+              if (!current) throw new Error('meeting_context_source_unavailable');
+              await current.validateContext(owner, run.input.sessionContext);
             }
           }
         : {}),

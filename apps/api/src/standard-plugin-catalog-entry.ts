@@ -29,6 +29,7 @@ function skillPresentation(
     );
   return {
     key: skill.key,
+    slug: skill.slug,
     name: field('name'),
     summary: field('description'),
     instruction: skill.instruction
@@ -215,16 +216,25 @@ export function standardPluginCatalogEntry(
     summary: bundledFeatures[0]?.summary ?? (labelOnly ? '' : field('description')),
     features,
     components: revision.components.map(({ id, name, kind, descriptor, assetPaths }) => {
-      if (kind !== 'agent-skill') return { id, name, kind };
+      if (kind !== 'agent-skill' && kind !== 'mcp-server') return { id, name, kind };
       const metadata = documentAssetLocalization(descriptor.metadata);
       const display = documentAssetLocalization(descriptor.display);
       const path = `skills/${name}/SKILL.md`;
       const asset =
-        assetPaths.includes(path) && revision.assets?.find((file) => file.path === path);
+        kind === 'agent-skill' &&
+        assetPaths.includes(path) &&
+        revision.assets?.find((file) => file.path === path);
       return {
         id,
         kind,
         name,
+        displayName: Object.fromEntries(
+          ['zh-CN', 'en'].map((language) => [
+            language,
+            localizedAssetField(display, 'name', language) ||
+              localizedAssetField(metadata, 'name', language, name)
+          ])
+        ),
         summary: Object.fromEntries(
           ['zh-CN', 'en'].map((language) => [
             language,

@@ -1605,7 +1605,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
   const visible = rows.filter((row) => row.format === activeFormat);
   return (
     <div className="office-template-gallery" ref={listRef}>
-      <ListToolbar actions={catalogActions}>
+      <ListToolbar divided actions={catalogActions}>
         {activeFormat && (
           <div className="tm-option-pills" role="group" aria-label={interfaceCopy('模板格式')}>
             {available.map((format) => (

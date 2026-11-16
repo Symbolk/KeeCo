@@ -9,6 +9,7 @@ import {
   type MeetingServiceOptions
 } from './service.js';
 export * from './service.js';
+export { isMeetingContextSection } from './context-source.js';
 export * from './store.js';
 export { createSqliteMeetingStore } from './sqlite.js';
 export { createPgMeetingStore } from './pg.js';

@@ -23,7 +23,11 @@ import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
 import { externalAgentProviderSchema } from '@keeco/contracts';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { CapabilitySidebarContent } from '../workspace/CapabilitiesWorkspace';
+import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import {
+  CapabilityCatalogHeader,
+  CapabilitySidebarContent
+} from '../workspace/CapabilitiesWorkspace';
 import { StandardPluginImportModal } from './StandardPluginImportModal';
 import { CommunityPluginDirectory } from './CommunityPluginDirectory';
 import { catalogStatus, catalogStatusLabel, PluginCatalogStatus } from './PluginCatalogStatus';
@@ -34,6 +38,18 @@ import {
   resourceStatus,
   type PublishedPluginKind
 } from './publishedPluginResources';
+import {
+  capabilityMembers,
+  inventoryMatches,
+  pluginInventory,
+  type CatalogInstall,
+  type InventoryRow
+} from './capabilityInventory';
+import {
+  CapabilityMemberMark,
+  CapabilityMemberRecord,
+  CapabilityMemberSection
+} from './CapabilityMemberRecord';
 import { PluginLibraryRecord } from './PluginLibraryRecord';
 import { PluginMark } from './PluginLibraryMark';
 import { LingjiPreview } from '../plugins/catalog/LingjiPreview';
@@ -45,7 +61,8 @@ import {
   useExternalAgentDirectory
 } from './capabilities/ExternalAgentsCatalog';
 import { McpRegistrationDialog } from './McpRegistrationDialog';
-import { FrameworkSkills } from './FrameworkSkills';
+import { CapabilitySourceTag } from './CapabilitySourceTag';
+import { FrameworkSkillDisclosure } from './FrameworkSkills';
 import { ArchivedPackages } from './ArchivedPackages';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import {
@@ -65,7 +82,6 @@ import './capabilities/CapabilityCatalog.css';
 import './capabilities/CapabilityDetail.css';
 import './PluginLibraryPage.css';
 
-type Installation = { installation: { id: string; observedState: string }; revision: Package };
 /** Package discovery and installation share the same owner-scoped lifecycle for both formats. */
 export function PluginLibraryPage({
   category,
@@ -86,27 +102,34 @@ export function PluginLibraryPage({
   const selected = params.get('plugin');
   const community = !selected && !management && params.get('view') === 'community';
   const hasFrameworks = category === 'skills' && user?.kind === 'local-owner' && !management;
-  const frameworks = !selected && hasFrameworks && params.get('view') === 'frameworks';
-  const browsing = !community && !frameworks;
+  const inventoryCategory = category === 'skills' || category === 'mcp' ? category : null;
+  const view = params.get('view') ?? params.get('section');
+  const connectedOnly = !management && category === 'mcp' && view === 'connected';
+  const frameworkBookmark = hasFrameworks && view === 'frameworks';
+  const browsing = !community;
   const externalSelected =
     category === 'agents' &&
     !selected &&
     externalAgentProviderSchema.safeParse(params.get('external')).success;
   const externalDirectory = useExternalAgentDirectory(category === 'agents', externalSelected);
+  const frameworkOrigin = frameworkBookmark ? params.get('origin') : null;
   const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [source, setSource] = useState(false);
   const key = ['plugin-installations', authSubjectId(user), user?.tenantId];
   const query = useQuery({
-    queryKey: key,
+    queryKey: [...key, inventoryCategory],
     retry: false,
     queryFn: async ({ signal }) => {
       const [packages, installations, capabilities] = await Promise.all([
         apiGet<{ packages: Package[]; builtins?: Offer[] }>('/api/v1/standard-plugins/packages', {
           signal
         }),
-        apiGet<Installation[]>('/api/v1/standard-plugins/installations', { signal }),
+        apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', {
+          signal,
+          ...(inventoryCategory ? { query: { inventory: inventoryCategory } } : {})
+        }),
         apiGet<{ import: boolean; catalog: boolean }>('/api/v1/standard-plugins/capabilities', {
           signal
         }).catch((cause: unknown) => {
@@ -148,7 +171,14 @@ export function PluginLibraryPage({
   const href = (plugin: string | null, settings = management, tab: string | null = null) =>
     capabilityHref(
       params,
-      { plugin, tab, external: null },
+      {
+        plugin,
+        tab,
+        external: null,
+        ...(plugin && plugin === selected
+          ? {}
+          : { installation: null, member: null, service: null })
+      },
       settings ? `/settings/capabilities/${category}` : `/market/${category}`
     );
   const change = (values: Record<string, string | null>, replace = false) =>
@@ -203,12 +233,63 @@ export function PluginLibraryPage({
       (pkg.hostKey ?? pkg.builtin) !== 'http-request' &&
       pkg.packageKey !== '@keeco/bundle-http-request'
   );
+  const inventory = inventoryCategory
+    ? pluginInventory(
+        inventoryCategory,
+        query.data?.packages ?? [],
+        query.data?.installations ?? [],
+        language
+      )
+    : [];
+  // Outbound sharing grants are configured access, not evidence of a connected server.
+  const connected = inventory.filter((row) => row.state === 'connected');
+  const releaseMembers = (pkg: Package) =>
+    inventoryCategory
+      ? capabilityMembers(inventoryCategory, pkg, language).map(
+          (offer) =>
+            inventory.find(
+              (row) => row.pkg.packageId === pkg.packageId && row.member?.key === offer.member?.key
+            ) ?? offer
+        )
+      : [];
+  const mcpDiscovery = category === 'mcp' ? catalog.flatMap(releaseMembers) : [];
+  const selectedPackage = packages.find((pkg) => pkg.packageKey === selected);
+  const legacyMembers =
+    selectedPackage && !selectedPackage.resource ? releaseMembers(selectedPackage) : [];
+  const inventoryHref = (row: InventoryRow) =>
+    capabilityHref(
+      params,
+      {
+        plugin: row.pkg.packageKey,
+        installation: row.installationId,
+        member: row.member?.key ?? null,
+        service: row.member ? null : 'shared',
+        external: null,
+        tab: null
+      },
+      base
+    );
+  const memberSelected =
+    !!inventoryCategory &&
+    !!selected &&
+    (params.has('installation') || params.has('member') || params.has('service'));
+  const pinned = memberSelected
+    ? (params.has('installation') ? inventory : legacyMembers).find(
+        (row) =>
+          (!params.has('installation') || row.installationId === params.get('installation')) &&
+          row.pkg.packageKey === selected &&
+          (row.member?.key ?? null) === params.get('member')
+      )
+    : legacyMembers.length === 1
+      ? legacyMembers[0]
+      : undefined;
   // A saved link can still manage an existing HTTP installation.
-  const detail =
-    catalog.find((pkg) => pkg.packageKey === selected) ??
-    (query.data?.installations.some(({ revision }) => revision.packageKey === selected)
-      ? packages.find((pkg) => pkg.packageKey === selected)
-      : undefined);
+  const detail = memberSelected
+    ? pinned?.pkg
+    : (catalog.find((pkg) => pkg.packageKey === selected) ??
+      (query.data?.installations.some(({ revision }) => revision.packageKey === selected)
+        ? packages.find((pkg) => pkg.packageKey === selected)
+        : undefined));
   const resourceInstalls = (pkg: Package) =>
     resources.data?.installations.filter((row) => row.itemId === pkg.resource?.item.id) ?? [];
   const installs = (pkg: Package) =>
@@ -219,9 +300,11 @@ export function PluginLibraryPage({
         }))
       : (query.data?.installations.filter((row) => row.revision.packageKey === pkg.packageKey) ??
         []);
-  const installed = catalog.filter((pkg) => installs(pkg).length);
+  const installed = catalog.filter(
+    (pkg) => (!inventoryCategory || pkg.resource) && installs(pkg).length
+  );
   const search = params.get('q') ?? params.get('search') ?? '';
-  const installedOnly = management || (params.get('view') ?? params.get('section')) === 'installed';
+  const installedOnly = management || frameworkBookmark || view === 'installed';
   const isPluginDirectory = category === 'plugins';
   const requestedGroup = params.get('group');
   const group =
@@ -245,8 +328,23 @@ export function PluginLibraryPage({
       )
     : undefined;
   const installedLocal = external?.filter((agent) => agent.installed) ?? [];
-  const installedCount = installed.length + installedLocal.length;
-  const candidates = installedOnly ? installed : catalog;
+  const installedCount = installed.length + installedLocal.length + inventory.length;
+  const inventoryCandidates = connectedOnly ? connected : installedOnly ? inventory : mcpDiscovery;
+  const inventoryRows = inventoryCandidates.filter(
+    (row) =>
+      (!group || group === 'installed-members') &&
+      (!status || status === row.state) &&
+      inventoryMatches(row, search)
+  );
+  const candidates = connectedOnly
+    ? []
+    : installedOnly
+      ? installed
+      : category === 'skills'
+        ? catalog.filter((pkg) => pkg.resource && resources.data?.listedIds.has(pkg.packageId))
+        : category === 'mcp'
+          ? []
+          : catalog;
   const { filters, sections: groupedSections } = pluginLibrarySections(
     candidates,
     category,
@@ -268,9 +366,12 @@ export function PluginLibraryPage({
     : groupedSections;
   const selectionQuery = selected?.startsWith('resource:') ? resources : query;
   const resultCount =
-    sections.reduce((sum, section) => sum + section.rows.length, 0) + (localRows?.length ?? 0);
+    inventoryRows.length +
+    sections.reduce((sum, section) => sum + section.rows.length, 0) +
+    (localRows?.length ?? 0);
   const states = [
     ...new Set([
+      ...inventoryCandidates.map((row) => row.state),
       ...candidates.map((pkg) => catalogStatus(installs(pkg), pkg.digest)),
       ...(localCandidates?.map(externalDirectory.statusOf) ?? [])
     ])
@@ -279,13 +380,20 @@ export function PluginLibraryPage({
     ? pluginCategoryLabels
     : catalogGroups;
   const groupLabel = (value: string) =>
-    value === 'local'
-      ? '本机外部智能体'
-      : value === 'other'
-        ? '其他'
-        : (groupLabels[value] ?? '分类');
+    value === 'installed-members'
+      ? category === 'mcp'
+        ? 'MCP 服务'
+        : '插件提供'
+      : value === 'local'
+        ? '本机外部智能体'
+        : value === 'other'
+          ? category === 'skills'
+            ? '技能市场'
+            : '其他'
+          : (groupLabels[value] ?? '分类');
   const filterKeys = filters.map(([key]) => key);
   if (localCandidates?.length) filterKeys.unshift('local');
+  if (inventoryCandidates.length) filterKeys.unshift('installed-members');
   if (status && !states.includes(status)) states.push(status);
   const clearFilters = () => change({ group: null, q: null, search: null, status: null });
   const state = location.state as { pluginFocus?: string; pluginScroll?: number } | null;
@@ -323,6 +431,7 @@ export function PluginLibraryPage({
         management={management}
       />
     ) : null;
+  const CatalogHeader = management ? PageHeader : CapabilityCatalogHeader;
   const page = externalSelected ? (
     <ProPageContainer title={false} className="application-store plugin-library-page">
       {externalAgents}
@@ -370,6 +479,35 @@ export function PluginLibraryPage({
             scope={resourceScope}
             onBack={() => go(href(null), { state })}
           />
+        ) : pinned && inventoryCategory ? (
+          <CapabilityMemberRecord
+            key={pinned.key}
+            category={inventoryCategory}
+            row={pinned}
+            busy={busy || query.isError}
+            onBack={() => go(href(null), { state })}
+            onManage={() =>
+              go(
+                capabilityHref(
+                  new URLSearchParams(),
+                  { plugin: pinned.pkg.packageKey },
+                  '/settings/capabilities/plugins'
+                )
+              )
+            }
+            onInstall={() => void operate(() => install(pinned.pkg))}
+          />
+        ) : detail && inventoryCategory && legacyMembers.length ? (
+          <>
+            <Button onClick={() => go(href(null), { state })}>{copy(labels.back)}</Button>
+            <CapabilityMemberSection
+              rows={legacyMembers}
+              category={inventoryCategory}
+              href={inventoryHref}
+              context={context}
+              heading={copy(labels.name)}
+            />
+          </>
         ) : detail ? (
           <PluginLibraryRecord
             key={JSON.stringify([selected, management])}
@@ -398,78 +536,80 @@ export function PluginLibraryPage({
         )
       ) : (
         <div ref={list} className={!management ? 'plugin-directory' : undefined}>
-          <header className="application-header">
-            <div className="application-header-copy">
-              <h1>{management ? copy('已安装{{v0}}', { v0: copy(label) }) : copy(labels.title)}</h1>
-            </div>
-            <div className="application-header-actions">
-              {!management && (
-                <IconButton
-                  label={copy(labels.settings)}
-                  icon={<Settings2 size={16} />}
-                  onClick={() => go(href(null, true))}
-                />
-              )}
-              {management ? (
-                <Button onClick={() => go(href(null, false))}>{copy('浏览目录')}</Button>
-              ) : (
-                query.data?.capabilities.import && (
-                  <Popover
-                    trigger="click"
-                    placement="bottomRight"
-                    open={menu === 'add'}
-                    onOpenChange={(open) => setMenu(open ? 'add' : null)}
-                    content={
-                      <div className="plugin-action-menu">
-                        {category === 'mcp' && (
+          <CatalogHeader
+            title={management ? copy('已安装{{v0}}', { v0: copy(label) }) : copy(labels.title)}
+            actions={
+              <>
+                {!management && (
+                  <IconButton
+                    label={copy(labels.settings)}
+                    icon={<Settings2 size={16} />}
+                    onClick={() => go(href(null, true))}
+                  />
+                )}
+                {management ? (
+                  <Button onClick={() => go(href(null, false))}>{copy('浏览目录')}</Button>
+                ) : (
+                  query.data?.capabilities.import && (
+                    <Popover
+                      trigger="click"
+                      placement="bottomRight"
+                      open={menu === 'add'}
+                      onOpenChange={(open) => setMenu(open ? 'add' : null)}
+                      content={
+                        <div className="plugin-action-menu">
+                          {category === 'mcp' && (
+                            <Button
+                              type="text"
+                              onClick={() => {
+                                setMenu(null);
+                                setConnectorOpen(true);
+                              }}
+                            >
+                              {copy('添加 MCP 服务')}
+                            </Button>
+                          )}
                           <Button
                             type="text"
                             onClick={() => {
                               setMenu(null);
-                              setConnectorOpen(true);
+                              setImporting(true);
                             }}
                           >
-                            {copy('添加 MCP 服务')}
+                            {copy('从本地导入')}
                           </Button>
-                        )}
-                        <Button
-                          type="text"
-                          onClick={() => {
-                            setMenu(null);
-                            setImporting(true);
-                          }}
-                        >
-                          {copy('从本地导入')}
-                        </Button>
-                        <Button
-                          type="text"
-                          onClick={() => {
-                            setMenu(null);
-                            setSource(true);
-                          }}
-                        >
-                          {copy('DSH 插件市场')}
-                        </Button>
-                      </div>
-                    }
-                  >
-                    <Button type="primary" disabled={busy}>
-                      {copy('添加')} <ChevronDown size={14} />
-                    </Button>
-                  </Popover>
-                )
-              )}
-            </div>
-          </header>
+                          {category !== 'skills' && (
+                            <Button
+                              type="text"
+                              onClick={() => {
+                                setMenu(null);
+                                setSource(true);
+                              }}
+                            >
+                              {copy('DSH 插件市场')}
+                            </Button>
+                          )}
+                        </div>
+                      }
+                    >
+                      <Button type="primary" disabled={busy}>
+                        {copy('添加')} <ChevronDown size={14} />
+                      </Button>
+                    </Popover>
+                  )
+                )}
+              </>
+            }
+          />
           {!management && (
-            <nav className="application-navigation" aria-label={copy('目录视图')}>
+            <nav className="catalog-view-links" aria-label={copy('目录视图')}>
               <Link
                 to={capabilityHref(
                   params,
                   { view: null, section: null, group: null, status: null },
                   base
                 )}
-                aria-current={!installedOnly && browsing ? 'page' : undefined}
+                aria-current={!installedOnly && !connectedOnly && browsing ? 'page' : undefined}
               >
                 {copy(labels.discover)}
               </Link>
@@ -500,77 +640,87 @@ export function PluginLibraryPage({
               >
                 {copy('灵玑社区')}
               </Link>
-              {hasFrameworks && (
+              {category === 'mcp' && (
                 <Link
                   to={capabilityHref(
                     params,
-                    { view: 'frameworks', section: null, group: null, status: null },
+                    { view: 'connected', section: null, group: null, status: null },
                     base
                   )}
-                  aria-current={frameworks ? 'page' : undefined}
+                  aria-current={connectedOnly ? 'page' : undefined}
                 >
-                  {copy('外部框架')}
+                  {copy('已连接')}
+                  {query.isSuccess && ` · ${connected.length}`}
                 </Link>
               )}
             </nav>
           )}
-          {!frameworks && (
-            <div className="plugin-directory-toolbar">
-              <div className="application-search">
-                <UnifiedSearchInput
-                  aria-label={copy('搜索{{v0}}', { v0: copy(label) })}
-                  value={search}
-                  onChange={(q) => change({ q, search: null }, true)}
-                  placeholder={copy('搜索{{v0}}', { v0: copy(label) })}
-                />
-              </div>
-              {browsing && (
-                <Select
-                  aria-label={copy(isPluginDirectory ? '插件状态' : '安装状态')}
-                  value={status}
-                  options={[
-                    { value: '', label: copy('全部状态') },
-                    ...states.map((value) => ({
-                      value,
-                      label: value.startsWith('local:')
-                        ? localAgentStatusLabel(value)
-                        : catalogStatusLabel(value)
-                    }))
-                  ]}
-                  onChange={(value) => change({ status: value || null })}
-                />
-              )}
-              {browsing && (
-                <Popover
-                  trigger="click"
-                  placement="bottomRight"
-                  content={
-                    <label className="application-filters">
-                      {copy(isPluginDirectory ? '插件分类' : '分类')}
-                      <Select
-                        value={group ?? ''}
-                        aria-label={copy(isPluginDirectory ? '插件分类' : '分类')}
-                        options={[
-                          { value: '', label: copy('全部分类') },
-                          ...filterKeys.map((value) => ({
-                            value,
-                            label: copy(groupLabel(value))
-                          }))
-                        ]}
-                        onChange={(value) => change({ group: value })}
-                      />
-                    </label>
-                  }
-                >
-                  <IconButton
-                    label={copy(isPluginDirectory ? '筛选插件' : '筛选')}
-                    icon={<SlidersHorizontal size={16} />}
-                  />
-                </Popover>
-              )}
+          <ListToolbar divided={!management}>
+            <div className="application-search">
+              <UnifiedSearchInput
+                aria-label={copy('搜索{{v0}}', { v0: copy(label) })}
+                value={search}
+                onChange={(q) => change({ q, search: null }, true)}
+                placeholder={copy('搜索{{v0}}', { v0: copy(label) })}
+              />
             </div>
+            {browsing && (
+              <Select
+                aria-label={copy(isPluginDirectory ? '插件状态' : '安装状态')}
+                value={status}
+                options={[
+                  { value: '', label: copy('全部状态') },
+                  ...states.map((value) => ({
+                    value,
+                    label: value.startsWith('local:')
+                      ? localAgentStatusLabel(value)
+                      : catalogStatusLabel(value)
+                  }))
+                ]}
+                onChange={(value) => change({ status: value || null })}
+              />
+            )}
+            {browsing && (
+              <Popover
+                trigger="click"
+                placement="bottomRight"
+                content={
+                  <label className="application-filters">
+                    {copy(isPluginDirectory ? '插件分类' : '分类')}
+                    <Select
+                      value={group ?? ''}
+                      aria-label={copy(isPluginDirectory ? '插件分类' : '分类')}
+                      options={[
+                        { value: '', label: copy('全部分类') },
+                        ...filterKeys.map((value) => ({
+                          value,
+                          label: copy(groupLabel(value))
+                        }))
+                      ]}
+                      onChange={(value) => change({ group: value })}
+                    />
+                  </label>
+                }
+              >
+                <IconButton
+                  label={copy(isPluginDirectory ? '筛选插件' : '筛选')}
+                  icon={<SlidersHorizontal size={16} />}
+                />
+              </Popover>
+            )}
+          </ListToolbar>
+          {installedOnly && hasFrameworks && (
+            <FrameworkSkillDisclosure
+              key={frameworkOrigin ?? String(frameworkBookmark)}
+              owner={`local-owner:${user.ownerId}`}
+              initiallyOpen={frameworkBookmark}
+              detail={
+                frameworkOrigin
+                  ? inventory.find((row) => row.pkg.packageId === frameworkOrigin)?.pkg
+                  : undefined
+              }
+            />
           )}
-          {frameworks && <FrameworkSkills owner={`local-owner:${user.ownerId}`} />}
           {source && !management && query.data?.capabilities.import && (
             <>
               <Button type="text" onClick={() => setSource(false)}>
@@ -604,6 +754,15 @@ export function PluginLibraryPage({
                 aria-label={copy(isPluginDirectory ? '插件库' : labels.title)}
               >
                 {externalAgents}
+                {inventoryCategory && inventoryRows.length > 0 && (
+                  <CapabilityMemberSection
+                    rows={inventoryRows}
+                    category={inventoryCategory}
+                    href={inventoryHref}
+                    context={context}
+                    heading={copy(connectedOnly ? '已连接' : installedOnly ? '已安装' : 'MCP 服务')}
+                  />
+                )}
                 {sections.map(({ key, rows }) => (
                   <section className="application-catalog-group" key={key}>
                     <h2>{copy(groupLabel(key))}</h2>
@@ -621,8 +780,16 @@ export function PluginLibraryPage({
                         const tags = packageProductTags(pkg, category);
                         const installations = installs(pkg);
                         const hasInstall = installations.length > 0;
+                        const marketSkill = pkg.resource && category === 'skills';
                         return (
-                          <li key={pkg.packageKey} className="application-row">
+                          <li
+                            key={pkg.packageKey}
+                            className={
+                              marketSkill
+                                ? 'application-row capability-source-card'
+                                : 'application-row'
+                            }
+                          >
                             <Link
                               className="application-row-main"
                               data-plugin-key={pkg.packageKey}
@@ -665,6 +832,18 @@ export function PluginLibraryPage({
                                 )}
                               </span>
                             </Link>
+                            {marketSkill && (
+                              <CapabilitySourceTag
+                                source={[copy('技能市场'), pkg.publisher]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                                to={capabilityHref(
+                                  new URLSearchParams(),
+                                  { plugin: pkg.packageKey },
+                                  '/market/skills'
+                                )}
+                              />
+                            )}
                             {hasInstall ? (
                               <Popover
                                 trigger="click"
@@ -779,10 +958,14 @@ export function PluginLibraryPage({
   return (
     <>
       <CapabilitySidebarContent>
-        {installedCount > 0 && (
+        {(category === 'mcp' ? connected.length : installedCount) > 0 && (
           <div className="plugin-shortcuts">
-            <h3>{copy('已安装')}</h3>
-            <nav aria-label={copy('已安装{{v0}}', { v0: copy(label) })}>
+            <h3>{copy(category === 'mcp' ? '已连接' : '已安装')}</h3>
+            <nav
+              aria-label={
+                category === 'mcp' ? copy('已连接') : copy('已安装{{v0}}', { v0: copy(label) })
+              }
+            >
               {installedLocal.map((agent) => (
                 <SidebarLink
                   key={agent.provider}
@@ -803,6 +986,17 @@ export function PluginLibraryPage({
                     alt=""
                   />
                   <span>{agent.name}</span>
+                </SidebarLink>
+              ))}
+              {(category === 'mcp' ? connected : inventory).map((row) => (
+                <SidebarLink
+                  key={row.key}
+                  to={inventoryHref(row)}
+                  title={copy('来源 {{source}}', { source: row.source })}
+                  aria-current={pinned?.key === row.key ? 'page' : undefined}
+                >
+                  <CapabilityMemberMark category={inventoryCategory!} />
+                  <span>{row.name}</span>
                 </SidebarLink>
               ))}
               {installed.map((pkg) => (

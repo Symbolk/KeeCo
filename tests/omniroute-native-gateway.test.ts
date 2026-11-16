@@ -399,6 +399,32 @@ describe('native OmniRoute core integration', () => {
     expect(receipts).toMatchObject([{ dispatched: false, status: 'failed' }]);
   });
 
+  it('checks current required route tags immediately before sending', async () => {
+    const f = await fixture((_path, _body, response) => {
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify(chatResponse));
+    });
+    const [route] = await f.service.listRoutes(actor, f.model.id);
+    await f.service.updateRoute(actor, route!.id, { complianceTags: ['eu', 'extra'] });
+    f.setGraph({ ...f.graph, routing: { ...f.graph.routing!, requiredTags: ['eu'] } });
+    let tags = ['eu'];
+    const call = createNativeModelCall({
+      ...f.deps,
+      onStart: async () => ({
+        beforeSend: async () => {
+          await f.service.updateRoute(actor, route!.id, { complianceTags: tags });
+        },
+        settle: async () => {}
+      })
+    });
+    const success = await call(f.input);
+    await new Response(success.body).text();
+    expect(f.captured).toHaveLength(1);
+    tags = [];
+    await expect(call(f.input)).rejects.toMatchObject({ code: 'model_revision_drift' });
+    expect(f.captured).toHaveLength(1);
+  });
+
   it('refuses a changed graph after reservation and rejects nonportable state before admission', async () => {
     const f = await fixture((_path, _body, response) => {
       response.end('{}');

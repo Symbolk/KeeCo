@@ -1,3 +1,5 @@
+import type { ArtifactService } from '@keeco/artifacts';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { packageArchiveOwner } from './package-archive.js';
 import { skillPluginSupply } from './skill-plugin-supply.js';
 import { decodePluginFiles, pluginFilesSchema } from './plugin-upload.js';
@@ -23,6 +25,22 @@ export interface StandardPluginRoutesOptions {
   hostBundles?: readonly HostBundle[] | undefined;
   syncShippedRevisions?: boolean;
   sharedMcpPackages?: readonly string[] | undefined;
+  documents?: Pick<ArtifactService, 'open'>;
+  connectedMcp?(actor: StandardActor): Promise<
+    readonly {
+      installationId: string;
+      controlVersion: number;
+      packageDigest: string;
+      componentId: string;
+    }[]
+  >;
+  skillOrigins?(request: FastifyRequest): Promise<
+    readonly {
+      installationId: string;
+      packageId: string;
+      label: string;
+    }[]
+  >;
   builtins?: readonly {
     key: string;
     bundle: HostBundle;
@@ -161,6 +179,39 @@ export function registerStandardPluginRoutes(
       };
     })
   );
+  app.get(
+    '/api/v1/standard-plugins/packages/:id/skill-document',
+    handler(async (actor, request, reply) => {
+      const { id } = z.object({ id: z.uuid() }).parse(request.params);
+      const { component } = z
+        .object({ component: z.string().min(1).max(256) })
+        .parse(request.query);
+      const asset = await options.service.skillDocumentAsset(actor, id, component);
+      if (!options.documents)
+        throw new StandardPluginError('owner_unavailable', 'Package documentation unavailable');
+      const { record, stream } = await options.documents.open(actor.tenantId, asset.artifactId);
+      if (
+        record.digest !== asset.digest ||
+        record.sizeBytes !== asset.sizeBytes ||
+        asset.sizeBytes > 2 * 1024 * 1024
+      )
+        throw new StandardPluginError('asset_unavailable', 'Package document changed');
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for await (const chunk of stream) {
+        size += chunk.length;
+        if (size > asset.sizeBytes)
+          throw new StandardPluginError('asset_unavailable', 'Invalid document size');
+        chunks.push(chunk);
+      }
+      const bytes = Buffer.concat(chunks);
+      if (size !== asset.sizeBytes || `sha256:${sha256BytesHex(bytes)}` !== asset.digest)
+        throw new StandardPluginError('asset_unavailable', 'Invalid document digest');
+      return reply
+        .header('cache-control', 'private, no-store')
+        .send({ content: bytes.toString('utf8') });
+    })
+  );
   if (options.builtins?.length) {
     app.post(
       '/api/v1/standard-plugins/builtins/:key/install',
@@ -201,21 +252,48 @@ export function registerStandardPluginRoutes(
   );
   app.get(
     '/api/v1/standard-plugins/installations',
-    handler(async (actor) => {
+    handler(async (actor, request) => {
       const rows = await options.service.listInstallations(actor);
-      if (!options.syncShippedRevisions) return rows;
+      const inventory = (request.query as { inventory?: string }).inventory;
+      const ready =
+        inventory === 'mcp' &&
+        rows.some((row) => row.revision.components.some((c) => c.kind === 'mcp-server'))
+          ? ((await options.connectedMcp?.(actor)) ?? [])
+          : [];
+      const origins = inventory === 'skills' ? ((await options.skillOrigins?.(request)) ?? []) : [];
+
       const shipped = new Map(
         options.hostBundles?.map(({ supply }) => [supply.packageKey, supply.digest])
       );
       return rows.map((row) => {
         const { installation, revision } = row;
         const digest = shipped.get(revision.packageKey);
-        return digest &&
+        const skillOrigin = origins.find(
+          (o) => o.installationId === installation.id && o.packageId === revision.packageId
+        );
+        const inventoryRow = {
+          ...row,
+          ...(skillOrigin ? { skillOrigin: skillOrigin.label } : {}),
+          ...(inventory === 'mcp'
+            ? {
+                connectedComponentIds: ready
+                  .filter(
+                    (c) =>
+                      c.installationId === installation.id &&
+                      c.controlVersion === installation.controlVersion &&
+                      c.packageDigest === revision.digest
+                  )
+                  .map((c) => c.componentId)
+              }
+            : {})
+        };
+        return options.syncShippedRevisions &&
+          digest &&
           installation.scopeKind === 'user' &&
           installation.scopeId === actor.subjectId &&
           installation.idempotencyKey === hostBundleInstallKey(revision.packageKey, 'user')
-          ? { ...row, managedRevisionDigest: digest }
-          : row;
+          ? { ...inventoryRow, managedRevisionDigest: digest }
+          : inventoryRow;
       });
     })
   );

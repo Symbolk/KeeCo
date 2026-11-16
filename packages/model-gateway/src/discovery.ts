@@ -84,6 +84,8 @@ function headersFor(spec: ProbeSpec, credential: string): Record<string, string>
  */
 function classify(status: number | null): { endpointExists: boolean; failureKind: string | null } {
   if (status === null) return { endpointExists: false, failureKind: 'network_error' };
+  if (status >= 300 && status < 400)
+    return { endpointExists: true, failureKind: 'redirect_refused' };
   if (status === 404) return { endpointExists: false, failureKind: 'endpoint_missing' };
   if (status === 401 || status === 403)
     return { endpointExists: true, failureKind: 'auth_rejected' };
@@ -95,7 +97,7 @@ function classify(status: number | null): { endpointExists: boolean; failureKind
 export interface ProviderProbeOptions {
   readonly store: ModelCatalogStore;
   readonly credentials: ProviderCredentialResolver;
-  readonly fetchImpl?: FetchLike;
+  readonly fetchImpl: FetchLike;
   readonly timeoutMs?: number;
 }
 
@@ -114,7 +116,7 @@ export type { DiscoveredModel } from './catalog/types.js';
 export class ProviderProbe implements ProviderProbePort {
   private readonly fetchImpl: FetchLike;
   constructor(private readonly options: ProviderProbeOptions) {
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl = options.fetchImpl;
   }
 
   async discoverModels(
@@ -185,13 +187,14 @@ export class ProviderProbe implements ProviderProbePort {
     try {
       const response = await this.fetchImpl(url, {
         method: spec.method,
+        redirect: 'error',
         headers: headersFor(spec, credential),
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 15_000)
       });
       status = response.status;
-      // Drain without reading into any log: connection reuse only.
-      await response.arrayBuffer().catch(() => undefined);
+      // A handshake needs only the status and headers.
+      await response.body?.cancel();
       const requestId = response.headers.get('x-request-id') ?? response.headers.get('request-id');
       upstreamRequestId = requestId;
     } catch {

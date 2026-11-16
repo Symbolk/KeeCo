@@ -2,6 +2,7 @@ import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionStore } from '@keeco/plugins/builtin/sessions';
 import type { Pool } from 'pg';
 import {
+  isRoutineLookup,
   readNativeFinalization,
   type CallRecord,
   type RunRecord,
@@ -474,6 +475,14 @@ export function readLegacySessionModelMessage(
 ): ReturnType<typeof readSessionModelMessage> {
   if (call.kind !== 'model' || !['succeeded', 'failed', 'canceled'].includes(call.status))
     return null;
+  const calls = call.result?.toolCalls;
+  if (
+    call.status === 'succeeded' &&
+    Array.isArray(calls) &&
+    calls.length &&
+    calls.every(isRoutineLookup)
+  )
+    return null;
   return {
     text: typeof call.result?.content === 'string' ? call.result.content : '',
     status:
@@ -541,7 +550,17 @@ export function readSessionModelMessage(
     call.receipt.outcome === 'external-unknown'
   )
     return null;
-  const result = call.receipt.result as { text?: unknown } | undefined;
+  const result = call.receipt.result as
+    { text?: unknown; toolCalls?: { name: string; arguments?: string }[] } | undefined;
+  const calls =
+    call.receipt.blocks?.filter((block) => block.type === 'tool-call') ?? result?.toolCalls;
+  if (
+    call.receipt.outcome === 'succeeded' &&
+    Array.isArray(calls) &&
+    calls.length &&
+    calls.every(isRoutineLookup)
+  )
+    return null;
   const text = Array.isArray(call.receipt.blocks)
     ? call.receipt.blocks
         .flatMap((block) =>

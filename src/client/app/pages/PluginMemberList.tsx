@@ -5,7 +5,7 @@ import { Bot, BookOpen, ChevronRight } from 'lucide-react';
 import { Button, ContentState, Modal } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { apiErrorFromResponse, apiResponse } from '@keeco/shared/api/client';
+import { apiGet, apiErrorFromResponse, apiResponse } from '@keeco/shared/api/client';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PluginDocumentation } from './PluginDocumentation';
 import {
@@ -81,6 +81,44 @@ function MemberDetail({
   const name = localText(member.name, language);
   const summary = localText(member.summary, language);
   const Icon = kind === 'skill' ? BookOpen : Bot;
+  return (
+    <Modal
+      open
+      onCancel={onClose}
+      footer={null}
+      overlaySize="form"
+      className="plugin-member-dialog"
+      title={
+        <div className="plugin-member-heading" data-kind={kind}>
+          <span className="plugin-member-mark">
+            <Icon size={22} aria-hidden />
+          </span>
+          <div>
+            <span className="plugin-member-context">
+              {pluginName(pkg, language)} · {copy(kind === 'skill' ? '技能详情' : '智能体详情')}
+            </span>
+            <h2>{name}</h2>
+          </div>
+        </div>
+      }
+    >
+      {summary && <p className="plugin-member-summary">{summary}</p>}
+      <PluginMemberContent member={member} pkg={pkg} kind={kind} />
+    </Modal>
+  );
+}
+
+export function PluginMemberContent({
+  member,
+  pkg,
+  kind
+}: {
+  member: PluginMember;
+  pkg: PluginPackage;
+  kind: Kind;
+}) {
+  const language = useInterfaceLanguage();
+  const name = localText(member.name, language);
   const key = member.key.replace(kind === 'skill' ? /^skill:/ : /^agent:/, '');
   const folder = (kind === 'skill' ? 'skills/' : 'agents/') + key + '/';
   const files = (pkg.documentationFiles ?? []).filter((file) =>
@@ -104,78 +142,59 @@ function MemberDetail({
     retry: false,
     gcTime: 0,
     queryFn: async ({ signal }) => {
-      const response = await apiResponse(
-        '/api/v1/artifacts/' + encodeURIComponent(artifact!) + '/content',
-        { signal }
+      if (kind === 'agent') {
+        const response = await apiResponse(
+          '/api/v1/artifacts/' + encodeURIComponent(artifact!) + '/content',
+          { signal }
+        );
+        if (!response.ok) throw await apiErrorFromResponse(response);
+        return response.text();
+      }
+      const result = await apiGet<{ content: string }>(
+        `/api/v1/standard-plugins/packages/${encodeURIComponent(pkg.packageId)}/skill-document`,
+        { signal, query: { component: member.key } }
       );
-      if (!response.ok) throw await apiErrorFromResponse(response);
-      return response.text();
+      return result.content;
     }
   });
   const markdown = member.instruction || document.data;
-  return (
-    <Modal
-      open
-      onCancel={onClose}
-      footer={null}
-      overlaySize="form"
-      className="plugin-member-dialog"
-      title={
-        <div className="plugin-member-heading" data-kind={kind}>
-          <span className="plugin-member-mark">
-            <Icon size={22} aria-hidden />
-          </span>
-          <div>
-            <span className="plugin-member-context">
-              {pluginName(pkg, language)} · {copy(kind === 'skill' ? '技能详情' : '智能体详情')}
-            </span>
-            <h2>{name}</h2>
-          </div>
-        </div>
+  return hasFile || markdown ? (
+    <PluginDocumentation
+      files={hasFile ? files : []}
+      initialPath={path}
+      markdown={markdown}
+      presentation="reading"
+      documentTitle={name}
+    />
+  ) : artifact ? (
+    <ContentState
+      busy={document.isPending}
+      tone={document.isError ? 'error' : undefined}
+      title={copy(document.isError ? '无法读取资源说明' : '正在读取文档')}
+      actions={
+        document.isError && <Button onClick={() => void document.refetch()}>{copy('重试')}</Button>
       }
-    >
-      {summary && <p className="plugin-member-summary">{summary}</p>}
-      {hasFile || markdown ? (
-        <PluginDocumentation
-          files={hasFile ? files : []}
-          initialPath={path}
-          markdown={markdown}
-          presentation="reading"
-          documentTitle={name}
-        />
-      ) : artifact ? (
-        <ContentState
-          busy={document.isPending}
-          tone={document.isError ? 'error' : undefined}
-          title={copy(document.isError ? '无法读取资源说明' : '正在读取文档')}
-          actions={
-            document.isError && (
-              <Button onClick={() => void document.refetch()}>{copy('重试')}</Button>
-            )
-          }
-        />
-      ) : (
-        <dl className="plugin-member-facts">
-          <dt>{copy('组件标识')}</dt>
+    />
+  ) : (
+    <dl className="plugin-member-facts">
+      <dt>{copy('组件标识')}</dt>
+      <dd>
+        <code>{member.key}</code>
+      </dd>
+      {member.source && (
+        <>
+          <dt>{copy('来源')}</dt>
           <dd>
-            <code>{member.key}</code>
+            <code>{member.source}</code>
           </dd>
-          {member.source && (
-            <>
-              <dt>{copy('来源')}</dt>
-              <dd>
-                <code>{member.source}</code>
-              </dd>
-            </>
-          )}
-          {pkg.originalVersion && (
-            <>
-              <dt>{copy('插件版本')}</dt>
-              <dd>{pkg.originalVersion}</dd>
-            </>
-          )}
-        </dl>
+        </>
       )}
-    </Modal>
+      {pkg.originalVersion && (
+        <>
+          <dt>{copy('插件版本')}</dt>
+          <dd>{pkg.originalVersion}</dd>
+        </>
+      )}
+    </dl>
   );
 }

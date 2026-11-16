@@ -66,14 +66,16 @@ function selectedPluginHistory(
     const tool = binding.tools.find(
       (row) => row.sessionPlugin && sessionPluginSelectionKey(row.sessionPlugin) === key
     );
-    const name = entry?.entry.name ?? tool?.plugin?.packageKey ?? tool?.cordis?.packageKey;
+    const product = entry?.sessionPluginProduct ?? tool?.sessionPluginProduct;
+    const name =
+      product?.name || entry?.entry.name || tool?.plugin?.packageKey || tool?.cordis?.packageKey;
     const version = entry?.version ?? tool?.plugin?.packageVersion ?? tool?.cordis?.version;
     if (!name || !version) return [];
     // Component-qualified operation IDs share a human-readable operation suffix.
     const operations = (entry?.selection ?? tool!.sessionPlugin!).operations.map(
       (id) => id.slice(id.lastIndexOf('#') + 1) || id
     );
-    return [{ name, version, operations }];
+    return [{ name, version, operations, ...(product ? { product } : {}) }];
   });
 }
 

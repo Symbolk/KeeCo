@@ -28,6 +28,7 @@ import { VideoJobError, videoJobView, type VideoJob, type VideoJobStore } from '
 type Lifecycle = Awaited<ReturnType<NonNullable<NativeModelCallDeps['onStart']>>>;
 export interface VideoActor extends ModelPrincipal {
   gatewayKeyId?: string;
+  remoteAddress?: string | null;
 }
 export interface VideoArtifacts {
   openReader(
@@ -136,7 +137,9 @@ export class VideoGateway {
           ? { accountAuthentication: actor.accountAuthentication }
           : {})
       },
-      ...(actor.gatewayKeyId ? { gatewayKeyId: actor.gatewayKeyId } : {}),
+      ...(actor.gatewayKeyId
+        ? { gatewayKeyId: actor.gatewayKeyId, remoteAddress: actor.remoteAddress ?? null }
+        : {}),
       idempotencyKey: key,
       inputDigest: digest,
       input,
@@ -243,15 +246,19 @@ export class VideoGateway {
     checkModelContent(policy, body, 'input');
   }
   private async validateSubmission(job: VideoJob) {
-    await validateNativeBinding(this.deps.store, this.deps.policy, job.principal, job.binding);
     if (job.gatewayKeyId && !this.deps.authorizeDeferred)
       fail('video_key_authority_unavailable', 503);
     await this.deps.authorizeDeferred?.(job);
-    if (
-      JSON.stringify(await readProtocolRouteGraph(this.graphs(), job.binding)) !== job.graphSnapshot
-    )
-      fail('model_revision_drift');
     await this.contentAllowed(job.binding.model.tenantId, job.input);
+    const graph = await readProtocolRouteGraph(this.graphs(), job.binding);
+    if (JSON.stringify(graph) !== job.graphSnapshot) fail('model_revision_drift');
+    await validateNativeBinding(
+      this.deps.store,
+      this.deps.policy,
+      job.principal,
+      job.binding,
+      graph?.routing?.requiredTags
+    );
     await this.assertLease(job);
   }
   private async assertLease(job: VideoJob) {

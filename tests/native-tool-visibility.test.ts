@@ -70,3 +70,27 @@ it.each(['agent.result', 'session.evidence.read'])(
     expect(visibility.project([])).toEqual([]);
   }
 );
+
+it('offers the exact hit for one decision, restoring discovery after work, retraction or new input', () => {
+  const v = new NativeToolVisibility();
+  const schemas = ['agent.capabilities', 'office.listthemes', 'agent.result'].map((name) => ({
+    name,
+    description: name,
+    parameters: {}
+  }));
+  const exact = {
+    toolDiscovery: 'search-v1',
+    loadedTools: ['office.listthemes'],
+    nextTool: 'office.listthemes'
+  };
+  v.observe('agent.capabilities', undefined, exact, 'lookup');
+  expect(v.project(schemas, undefined, 'lookup').map((t) => t.name)).toEqual([
+    'office.listthemes',
+    'agent.result'
+  ]);
+  expect(v.project(schemas, undefined, 'work')).toEqual(schemas);
+  expect(v.project(schemas)).toEqual(schemas);
+  expect(v.project(schemas.slice(0, 1), undefined, 'lookup')).toEqual(schemas.slice(0, 1));
+  v.observe('agent.capabilities', undefined, { ...exact, nextTool: undefined }, 'fuzzy');
+  expect(v.project(schemas, undefined, 'fuzzy')).toEqual(schemas);
+});

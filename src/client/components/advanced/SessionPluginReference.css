@@ -1,0 +1,155 @@
+.session-plugin-reference {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  max-width: 12rem;
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  border: 0;
+  border-radius: var(--keeco-radius-sm);
+  background: transparent;
+  color: var(--keeco-color-text-secondary);
+  font: inherit;
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-control);
+  cursor: pointer;
+}
+.session-plugin-reference svg {
+  flex: none;
+}
+.session-plugin-reference > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-plugin-reference:hover,
+.session-plugin-reference[aria-expanded='true'] {
+  color: var(--keeco-color-primary);
+}
+.session-plugin-reference:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.session-plugin-reference__mini {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--keeco-space-4);
+  height: var(--keeco-space-4);
+}
+.session-plugin-reference__mini .plugin-identity-icon {
+  box-sizing: border-box;
+}
+.session-plugin-reference__mini .plugin-identity-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.session-plugin-reference[data-history] {
+  display: inline-flex;
+  vertical-align: baseline;
+  align-items: baseline;
+  max-width: 100%;
+  padding: 0;
+  border-radius: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-weight: var(--keeco-weight-strong);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 0.2em;
+}
+.session-plugin-reference[data-history] .session-plugin-reference__mini {
+  align-self: center;
+}
+.session-plugin-reference[data-history]:is(:hover, :focus-visible, [aria-expanded='true']) {
+  text-decoration-color: currentColor;
+}
+.session-plugin-reference[data-history]:focus-visible {
+  outline-color: currentColor;
+}
+.session-plugin-reference__mini .plugin-identity-icon,
+.session-plugin-reference__mark .plugin-identity-icon {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.session-plugin-reference__preview {
+  padding: var(--keeco-space-3);
+}
+.session-plugin-reference__preview,
+.session-plugin-reference__detail {
+  overflow-wrap: anywhere;
+}
+.session-plugin-reference__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.session-plugin-reference__mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--keeco-space-8);
+  height: var(--keeco-space-8);
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-primary);
+}
+.session-plugin-reference__identity strong,
+.session-plugin-reference__identity small {
+  display: block;
+}
+.session-plugin-reference__identity small,
+.session-plugin-reference__detail small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.session-plugin-reference__preview p,
+.session-plugin-reference__detail p {
+  margin: var(--keeco-space-3) 0;
+  color: var(--keeco-color-text-secondary);
+}
+.session-plugin-reference__preview p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.session-plugin-reference__actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--keeco-space-3);
+  padding-top: var(--keeco-space-2);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.session-plugin-reference__detail h3 {
+  margin: var(--keeco-space-6) 0 var(--keeco-space-2);
+  font-size: var(--keeco-font-section);
+}
+.session-plugin-reference__detail ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.session-plugin-reference__detail li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-2);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.session-plugin-reference__detail li small {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--keeco-space-1);
+}
+.session-plugin-reference-strip {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+}
+.session-plugin-reference-strip > button {
+  flex-shrink: 0;
+  max-width: min(12rem, 26vw);
+}

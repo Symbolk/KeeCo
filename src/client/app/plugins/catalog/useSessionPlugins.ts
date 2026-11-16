@@ -13,6 +13,8 @@ import { authSubjectId } from '../../../shared/auth/subject';
 import { useAssetDisplay } from '../../../shared/assetLocalization';
 import { interfaceCopy as copy } from '../../../shared/interfaceCopy';
 import { useKnowledgePlans } from './KnowledgeSubscriptionPlans';
+import { PluginIdentityIcon } from './PluginIdentityIcon';
+import { executionItemToDisplay } from './display';
 import { SessionPluginComposer } from './SessionPluginComposer';
 
 function availableSelection(
@@ -96,7 +98,6 @@ export function useSessionPlugins(
     ? (plans.data?.plans ?? []).map((plan) => ({
         id: 'knowledge-plan:' + plan.id,
         name: knowledge.name + ' · ' + plan.name,
-        mentionName: knowledge.name,
         description: [plan.sources.join('、'), plan.focus].filter(Boolean).join(' · '),
         disabled: !!disabledReason,
         selected: selected.some(
@@ -108,6 +109,39 @@ export function useSessionPlugins(
         onSelect: () => add(knowledge.selection!, ['knowledge.brief'], plan.id)
       }))
     : [];
+  const references = selected.map((pin) => {
+    const id = sessionPluginSelectionKey(pin);
+    const item = items.find(
+      (row) => row.selection && sessionPluginSelectionKey(row.selection) === id
+    );
+    const operations = [
+      ...new Set([
+        ...(item?.selection?.operations ?? []),
+        ...(item?.abilities ?? []).map((ability) => ability.id),
+        ...pin.operations
+      ])
+    ];
+    return {
+      id,
+      name: item?.name ?? ('cordis' in pin ? pin.cordis.packageKey : copy('不可用插件')),
+      mark: item
+        ? createElement(PluginIdentityIcon, { product: executionItemToDisplay(item).product })
+        : undefined,
+      summary: item?.summary ?? (catalog.isError ? copy('插件目录读取失败，请重试。') : undefined),
+      version: item?.cordisDocument?.release?.version,
+      publisher: item?.providerName,
+      capabilities: operations.map((operation) => ({
+        id: operation,
+        name:
+          item?.abilities?.find((ability) => ability.id === operation)?.pendingTitle ??
+          operation.slice(operation.lastIndexOf('#') + 1),
+        selected: pin.operations.includes(operation)
+      })),
+      onRemove: () => setSelected((pins) => pins.filter((p) => sessionPluginSelectionKey(p) !== id))
+    };
+  });
+  // Preserve mention-only sends without putting generated text back in the editor.
+  const selectionPrompt = references.map((ref) => '@' + ref.name).join(' ');
   return {
     current,
     async validate() {
@@ -130,22 +164,8 @@ export function useSessionPlugins(
       detail: copy('编辑会话插件组合'),
       disabled: !authenticated,
       onOpen: () => setEditing(true),
-      mentions: selected.flatMap((pin) => {
-        const id = sessionPluginSelectionKey(pin);
-        const item = items.find(
-          (row) => row.selection && sessionPluginSelectionKey(row.selection) === id
-        );
-        return item
-          ? [
-              {
-                id,
-                name: item.name,
-                onRemove: () =>
-                  setSelected((pins) => pins.filter((p) => sessionPluginSelectionKey(p) !== id))
-              }
-            ]
-          : [];
-      }),
+      references,
+      selectionPrompt,
       palette: {
         loading: authenticated && catalog.isPending,
         error: catalog.isError ? copy('插件目录读取失败，请重试。') : undefined,
@@ -178,7 +198,6 @@ export function useSessionPlugins(
                 ' · ' +
                 (item.abilities?.find((ability) => ability.id === op)?.pendingTitle ??
                   op.slice(op.lastIndexOf('#') + 1)),
-              mentionName: item.name,
               description: item.summary,
               disabled: !!disabledReason,
               selected: selected.some(

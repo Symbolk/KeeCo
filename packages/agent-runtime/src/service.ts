@@ -89,6 +89,11 @@ import {
   type ExecutionTarget,
   type ToolCapability
 } from './execution/target.js';
+import {
+  canIssueRoutineLookup,
+  lookupPreviewTurn,
+  SessionLookupPreview
+} from './session-lookup.js';
 import type { ModelStreamDelta, ModelToolSpec } from './execution/model.js';
 import { measureModelInputSize } from './model-input-size.js';
 import { sessionToolEvidence } from './context-evidence.js';
@@ -2732,6 +2737,16 @@ export class AgentRunService {
     const sessionId =
       claim.call.kind === 'model' ? claim.run.input.sessionContext?.sessionId : undefined;
     const sessionPublish = sessionId ? this.onSessionModelDelta : undefined;
+    const offered = claim.call.input['tools'];
+    const deferLookupText =
+      sessionPublish &&
+      Array.isArray(offered) &&
+      offered.some((tool) => typeof tool?.id === 'string' && canIssueRoutineLookup(tool.id));
+    const lookupPreview = deferLookupText
+      ? new SessionLookupPreview(
+          lookupPreviewTurn((claim.call.input['transcript'] ?? []) as DriverTranscriptEntry[])
+        )
+      : undefined;
     if ((!publish || !contextId) && !sessionPublish) return { signal, beforeModelDispatch };
     let chunkIndex = 0;
     const round = claim.call.input['round'];
@@ -2779,6 +2794,7 @@ export class AgentRunService {
         }
         try {
           if (sessionPublish && sessionId && channel === 'answer') {
+            text = lookupPreview?.text(text) ?? text;
             const index = chunkIndex;
             chunkIndex += Math.ceil(text.length / 8192);
             for (let offset = 0; offset < text.length; offset += 8192)

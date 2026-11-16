@@ -25,6 +25,7 @@ import { interactionNativeTools } from '@keeco/plugins/builtin/interactions';
 import {
   agentRuntimeTools,
   searchToolCatalog,
+  recordedEvidenceParameters,
   sessionRuntimeTools
 } from '@keeco/plugins/builtin/sessions';
 import {
@@ -670,11 +671,11 @@ describe('builtin session runtime tools', () => {
       binding: { tools: [{ capability: 'office.listthemes' }] }
     } as unknown as RunRecord;
     const invoke = (query: string) => search.run(search.schema.parse({ query }), run);
-    await expect(invoke('listthemes')).resolves.not.toHaveProperty('nextAction');
+    await expect(invoke('listthemes')).resolves.toMatchObject({ nextTool: 'office.listthemes' });
     store.listNativeDiscoveredTools.mockResolvedValue(['office.listthemes']);
     await expect(invoke('listthemes')).resolves.toMatchObject({
       loadedTools: ['office.listthemes'],
-      nextAction: expect.stringContaining('already loaded')
+      nextTool: 'office.listthemes'
     });
     await expect(invoke('missing')).resolves.toMatchObject({
       loadedTools: [],
@@ -703,19 +704,25 @@ describe('builtin session runtime tools', () => {
     ]);
   });
 
-  it('loads a uniquely named operation and still offers related tools on an explicit search', () => {
+  it('loads a uniquely named operation even when the model adds a format and result limit', () => {
     const catalog = [
       { id: 'office.listthemes', description: 'List Office themes' },
-      { id: 'office.setdefaults', description: 'Choose a theme from listthemes' }
+      { id: 'office.setdefaults', description: 'Choose a theme from listthemes' },
+      { id: 'session.office', description: 'Office operations including listthemes' }
     ];
+    expect(
+      searchToolCatalog(catalog, { names: ['listthemes', 'office.listthemes'] }).loadedTools
+    ).toEqual(['office.listthemes']);
+    expect(() =>
+      searchToolCatalog([...catalog, { id: 'other.listthemes' }], { names: ['listthemes'] })
+    ).toThrow('Only tools currently available');
     expect(searchToolCatalog(catalog, { query: 'listthemes' })).toMatchObject({
       loadedTools: ['office.listthemes'],
       hasMore: true
     });
-    expect(searchToolCatalog(catalog, { query: 'listthemes', limit: 2 }).loadedTools).toEqual([
-      'office.listthemes',
-      'office.setdefaults'
-    ]);
+    expect(
+      searchToolCatalog(catalog, { query: 'Office listthemes PPTX', limit: 2 }).loadedTools
+    ).toEqual(['office.listthemes']);
   });
 
   it('reads the exact original result across default pages and rejects a changed digest', async () => {
@@ -753,6 +760,44 @@ describe('builtin session runtime tools', () => {
     await expect(
       read({ offset: 4096, expectedDigest: 'sha256:' + '0'.repeat(64) })
     ).rejects.toThrow('tool_evidence_digest_mismatch');
+  });
+
+  it('pages authorized Office catalog receipts without losing their original content or historical ranges', async () => {
+    const value = { templates: [{ name: 'catalog'.repeat(700) }] };
+    const authorize = vi.fn(async () => {});
+    const tool = agentRuntimeTools({
+      store: {
+        listCalls: async () => [],
+        readToolEvidence: async () => ({
+          callId: 'tool:catalog',
+          tool: 'session.office',
+          arguments: {
+            content: JSON.stringify({ operation: 'listthemes' }),
+            encoding: 'stored-json'
+          },
+          result: { content: JSON.stringify(value), encoding: 'stored-json' }
+        })
+      },
+      catalog: { describeCapability: () => null },
+      officeRunEvidence: () => ({ authorize })
+    }).find((entry) => entry.id === 'agent.result')!;
+    const read = (range: Record<string, unknown>) =>
+      tool.run(tool.schema.parse({ callId: 'tool:catalog', ...range }), runRecord());
+    const first = await read({});
+    const next = await read({
+      offset: first.nextOffset,
+      maxCharacters: 10000,
+      expectedDigest: first.contentDigest
+    });
+    expect(first.nextOffset).toBe(768);
+    expect(next.nextOffset).toBe(2304);
+    expect(String(first.content) + String(next.content)).toBe(JSON.stringify(value).slice(0, 2304));
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(recordedEvidenceParameters({}, first)).toEqual({ maxCharacters: 768 });
+    expect(recordedEvidenceParameters({ maxCharacters: 10000 }, next)).toEqual({
+      maxCharacters: 1536
+    });
+    expect(recordedEvidenceParameters({}, { ...first, nextOffset: 4096 })).toEqual({});
   });
 
   it('refuses an unknown result call and only loads approved tool names', async () => {

@@ -1,4 +1,3 @@
-import { ArrowLeft } from 'lucide-react';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -8,7 +7,7 @@ import type { HighlightView } from '@keeco/contracts';
 import { Button, UnifiedSearchInput } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MaterialPreviewLayout } from '../../../components/advanced/resourceDocument/MaterialPreviewLayout';
-import { MaterialsHeadingTools } from '../../workspace/MaterialsCatalog';
+import { MaterialDetailHeader, MaterialsHeadingTools } from '../../workspace/MaterialsCatalog';
 import { FileSystemExplorer } from '../../workspace/FileSystemExplorer';
 import { formatMaterialTime } from '../../workspace/PersonalFilesBrowser';
 import { dismissHighlight, listPersonalHighlights } from '../../../shared/api/highlights';
@@ -102,23 +101,18 @@ export default function HighlightsPage() {
         preview={
           active && (
             <>
-              <Button
-                type="text"
-                icon={<ArrowLeft size={16} />}
-                onClick={() => setSelectedId(undefined)}
-              >
-                {interfaceCopy('返回收藏夹')}
-              </Button>
-              <div className="materials-detail-header">
-                <spectrumIcons.favorite size={48} />
-                <div className="materials-detail-heading">
-                  <h2>{active.title}</h2>
-                  <div className="materials-detail-meta">
+              <MaterialDetailHeader
+                title={active.title}
+                backLabel={interfaceCopy('返回收藏夹')}
+                onBack={() => setSelectedId(undefined)}
+                icon={<spectrumIcons.favorite size={48} />}
+                meta={
+                  <>
                     <span>{sourceLabel(active)}</span>
                     <span>{formatMaterialTime(active.updatedAt)}</span>
-                  </div>
-                </div>
-              </div>
+                  </>
+                }
+              />
               <div className="materials-detail-body">
                 {active.source.available ? (
                   <>

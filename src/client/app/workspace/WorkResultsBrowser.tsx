@@ -1,4 +1,3 @@
-import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { SessionResourceLink } from '@keeco/contracts';
@@ -15,7 +14,7 @@ import {
   type SessionResourceDescription
 } from '../session/sessionApi';
 import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
-import { MaterialsCatalog, MaterialsHeadingTools } from './MaterialsCatalog';
+import { MaterialDetailHeader, MaterialsCatalog, MaterialsHeadingTools } from './MaterialsCatalog';
 import { compareRevisions, groupMaterialFiles, sessionFileKey } from './materialFiles';
 import { FileSystemExplorer } from './FileSystemExplorer';
 import { fileTypeName, formatMaterialTime } from './PersonalFilesBrowser';
@@ -123,25 +122,24 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
   const failed = !result.isFetching && (result.error || !result.data);
   return (
     <>
-      <header className="materials-preview-heading">
-        <div>
-          <Button type="text" icon={<ArrowLeft size={16} />} onClick={onBack}>
-            {interfaceCopy('返回工作成果')}
-          </Button>
-          <h2>{result.data?.name || row.name}</h2>
-          <p>{row.source}</p>
-        </div>
-        {result.data && (
-          <Button
-            onClick={() => {
-              setAttempt((n) => n + 1);
-              void result.refetch();
-            }}
-          >
-            {interfaceCopy('重新加载预览')}
-          </Button>
-        )}
-      </header>
+      <MaterialDetailHeader
+        title={result.data?.name || row.name}
+        backLabel={interfaceCopy('返回工作成果')}
+        onBack={onBack}
+        meta={row.source}
+        actions={
+          result.data && (
+            <Button
+              onClick={() => {
+                setAttempt((n) => n + 1);
+                void result.refetch();
+              }}
+            >
+              {interfaceCopy('重新加载预览')}
+            </Button>
+          )
+        }
+      />
       {result.isFetching ? (
         <p role="status">{interfaceCopy('正在读取文件…')}</p>
       ) : failed ? (

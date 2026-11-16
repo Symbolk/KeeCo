@@ -232,6 +232,11 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   });
   expect(installedResponse.statusCode, installedResponse.body).toBe(200);
   const id = installedResponse.json().id as string;
+  const connectedComponents = async () =>
+    (await call('GET', '/api/v1/standard-plugins/installations?inventory=mcp')).find(
+      (row: { installation: { id: string } }) => row.installation.id === id
+    ).connectedComponentIds;
+  expect(await connectedComponents()).toEqual([]);
   await call('GET', `/api/v1/standard-plugins/installations/${id}`);
   await call(
     'POST',
@@ -261,6 +266,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   const activated = await activate();
   expect(activated.statusCode, activated.body).toBe(200);
   expect(activated.json().observedState).toBe('active');
+  expect(await connectedComponents()).toEqual(['mcp:remote']);
   let snapshot = await call('GET', `/api/v1/standard-plugins/installations/${id}`);
   expect(snapshot.installation.observedState).toBe('active');
   let catalog = await call('GET', '/api/v1/session-plugins');
@@ -432,6 +438,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     )?.selection
   ).toBeUndefined();
   expect(peer.calls).toHaveLength(3);
+  expect(await connectedComponents()).toEqual([]);
   await call('POST', '/api/v1/session-plugins/compose', { plugins: [selected] }, 422);
   snapshot = await call('GET', `/api/v1/standard-plugins/installations/${id}`);
   await call('POST', `/api/v1/standard-plugins/installations/${id}/disable`, {

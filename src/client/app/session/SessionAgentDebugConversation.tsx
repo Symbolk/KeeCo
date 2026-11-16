@@ -161,7 +161,7 @@ export default function SessionAgentDebugConversation({
   const submissionKey = user ? `${user.id}:${sessionId ? `session:${sessionId}` : scope}` : null;
 
   async function submit() {
-    const text = value.trim();
+    const text = value.trim() || sessionPlugins.control.selectionPrompt;
     if (!agentId || !text || busy || unavailableReason) return;
     if (attachments.some((item) => item.state !== 'ready')) {
       setError('请先处理未就绪的附件。');

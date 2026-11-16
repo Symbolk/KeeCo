@@ -7,7 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
 const ARCHIVE_HEADER = 'keeco-trusted-code/v1\0';
@@ -39,6 +39,21 @@ async function filesUnder(root: string, directory: string): Promise<string[]> {
     else if (entry.isSymbolicLink()) throw new Error('Trusted deployment contains a symlink');
   }
   return files;
+}
+
+// LinkeeMem ships its runtime as root-level JavaScript and has no build step.
+async function packageRuntimeFiles(root: string, packagePath: string, requireBuild: boolean) {
+  if (packagePath === join('packages', 'linkeemem')) {
+    const paths = ['index.js', 'LICENSE', 'PScript-LICENSE', 'NOTICE'].map((file) =>
+      join(packagePath, file)
+    );
+    for (const path of paths)
+      if (!(await lstat(join(root, path))).isFile())
+        throw new Error('Expected a regular package file: ' + path);
+    return paths;
+  }
+  const dist = join(packagePath, 'dist');
+  return requireBuild || existsSync(join(root, dist)) ? filesUnder(root, dist) : [];
 }
 
 /** Assets consumed by first-party Skills must be pinned with their code. */
@@ -218,8 +233,7 @@ export async function firstPartyCodeFor(
     paths.push(...(await filesUnder(root, 'apps/api/dist')));
     for (const packagePath of await packagePaths(root)) {
       paths.push(`${packagePath}/package.json`, ...(await packageAssets(root, packagePath)));
-      if (existsSync(join(root, packagePath, 'dist')))
-        paths.push(...(await filesUnder(root, `${packagePath}/dist`)));
+      paths.push(...(await packageRuntimeFiles(root, packagePath, false)));
     }
     const manifest = JSON.parse(
       await readFile(join(root, 'apps/api/package.json'), 'utf8')
@@ -251,7 +265,7 @@ export async function firstPartyCodeFor(
   const assets = await packageAssets(root, packagePath);
   const bytes = await buildCodeArchive(root, [
     `${packagePath}/package.json`,
-    ...(await filesUnder(root, `${packagePath}/dist`)),
+    ...(await packageRuntimeFiles(root, packagePath, true)),
     ...assets
   ]);
   return { version: manifest.version, digest: digestCodeBytes(bytes), bytes };

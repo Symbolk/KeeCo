@@ -411,7 +411,11 @@
 }
 
 .files-page .files-directory-content {
-  padding: var(--keeco-space-4) var(--keeco-page-padding) 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--keeco-width-page);
+  margin-inline: auto;
+  padding: var(--keeco-space-4) var(--catalog-gutter, var(--keeco-page-padding)) 0;
   overflow: hidden;
 }
 .files-page .files-workbench-content[data-split='true'] {
@@ -544,11 +548,6 @@
   align-self: flex-end;
   margin-inline: var(--keeco-space-4);
 }
-.materials-shell-main:has(.materials-library) .files-main {
-  max-width: var(--keeco-width-page);
-  margin-inline: auto;
-  width: 100%;
-}
 .material-phone-reader {
   display: flex;
   flex-direction: column;
@@ -591,13 +590,4 @@
 
 .files-page .files-templates {
   overflow-y: auto;
-  width: 100%;
-  max-width: 1280px;
-  margin-inline: auto;
-  padding-inline: var(--keeco-space-8);
-}
-@media (max-width: 720px) {
-  .files-page .files-templates {
-    padding-inline: var(--keeco-space-4);
-  }
 }

@@ -18,6 +18,7 @@ export interface BundledPluginDocument {
     name: import('@keeco/contracts').AssetText;
     summary: import('@keeco/contracts').AssetText;
     documentation?: string;
+    icon?: string;
     publisher: 'KeeCo';
     publisherOrigin: 'first-party';
     distributionSource: 'bundled';

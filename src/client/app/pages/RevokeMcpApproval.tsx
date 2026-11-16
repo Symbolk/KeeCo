@@ -38,9 +38,12 @@ export function RevokeMcpApproval({
           expectedRevision: grant.revision
         });
         await Promise.all(
-          ['standard-plugin-management', 'standard-plugin-mcp-access', 'custom-mcp-connectors'].map(
-            (key) => client.invalidateQueries({ queryKey: [key] })
-          )
+          [
+            'standard-plugin-management',
+            'standard-plugin-mcp-access',
+            'custom-mcp-connectors',
+            'plugin-installations'
+          ].map((key) => client.invalidateQueries({ queryKey: [key] }))
         );
       }}
     >

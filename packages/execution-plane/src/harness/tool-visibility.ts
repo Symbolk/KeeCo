@@ -57,11 +57,18 @@ export class NativeToolVisibility {
     'session.question'
   ]);
 
+  private readonly exactLookups = new Map<string, string>();
+
   constructor(initialTools: readonly string[] = []) {
     for (const name of initialTools) this.names.add(name);
   }
 
-  observe(capability: string | undefined, operation: string | undefined, result: unknown) {
+  observe(
+    capability: string | undefined,
+    operation: string | undefined,
+    result: unknown,
+    callId?: string
+  ) {
     if (
       capability !== 'agent.capabilities' ||
       operation !== undefined ||
@@ -69,8 +76,15 @@ export class NativeToolVisibility {
       typeof result !== 'object'
     )
       return;
-    const value = result as { toolDiscovery?: unknown; loadedTools?: unknown };
+    const value = result as { toolDiscovery?: unknown; loadedTools?: unknown; nextTool?: unknown };
     if (value.toolDiscovery !== 'search-v1' || !Array.isArray(value.loadedTools)) return;
+    if (
+      callId &&
+      typeof value.nextTool === 'string' &&
+      value.loadedTools.length === 1 &&
+      value.loadedTools[0] === value.nextTool
+    )
+      this.exactLookups.set(callId, value.nextTool);
     for (const name of value.loadedTools)
       if (typeof name === 'string' && name.length <= 256) this.names.add(name);
   }
@@ -89,12 +103,21 @@ export class NativeToolVisibility {
       this.observe(
         call.intent?.executionPin?.capability,
         call.intent?.executionPin?.operation,
-        result.value
+        result.value,
+        call.callId.replace(/^tool:/, '')
       );
     }
   }
 
-  project(schemas: ToolSchema[], continued?: ReadonlySet<string>) {
-    return schemas.filter((schema) => this.names.has(schema.name) || continued?.has(schema.name));
+  project(schemas: ToolSchema[], continued?: ReadonlySet<string>, previousCall?: string) {
+    const visible = schemas.filter(
+      (schema) => this.names.has(schema.name) || continued?.has(schema.name)
+    );
+    const ready = previousCall && this.exactLookups.get(previousCall);
+    // For the single decision immediately after an exact hit, offer the requested
+    // operation directly. New input, ordinary work and retraction restore search.
+    return ready && visible.some((schema) => schema.name === ready)
+      ? visible.filter((schema) => schema.name !== 'agent.capabilities')
+      : visible;
   }
 }

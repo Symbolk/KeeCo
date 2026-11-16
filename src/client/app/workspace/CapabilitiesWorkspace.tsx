@@ -1,10 +1,27 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { capabilitySection, capabilitySections } from './capabilitySections';
+import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { CatalogMobileNavigation } from './CatalogMobileNavigation';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import './CapabilitiesWorkspace.css';
+
+const HeadingSlot = createContext<HTMLDivElement | null>(null);
+
+export function CapabilityCatalogHeader({
+  title,
+  actions
+}: {
+  title: string;
+  actions?: ReactNode;
+}) {
+  const target = useContext(HeadingSlot);
+  const header = <PageHeader className="catalog-page-header" title={title} actions={actions} />;
+  return target ? createPortal(header, target) : header;
+}
 
 const SidebarSlot = createContext<HTMLDivElement | null>(null);
 export function CapabilitySidebarContent({ children }: { children: ReactNode }) {
@@ -12,30 +29,55 @@ export function CapabilitySidebarContent({ children }: { children: ReactNode }) 
   return slot ? createPortal(children, slot) : null;
 }
 export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
+  const [heading, setHeading] = useState<HTMLDivElement | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   useInterfaceLanguage();
   const location = useLocation();
+  const compact = useCompactViewport();
   const selected = capabilitySection(location.pathname);
   return (
     <div className="capabilities-workspace">
-      <aside className="capabilities-sidebar">
-        <h2>{interfaceCopy('能力')}</h2>
-        <nav aria-label={interfaceCopy('能力分类')}>
-          {capabilitySections.map(({ key, label, icon: Icon }) => (
-            <SidebarLink
+      {compact ? (
+        <CatalogMobileNavigation
+          title={<strong>{interfaceCopy('能力')}</strong>}
+          label={interfaceCopy('能力分类')}
+          current={selected?.key}
+        >
+          {capabilitySections.map(({ key, label }) => (
+            <Link
               key={key}
               to={key === selected?.key ? location : `/market/${key}`}
               aria-current={key === selected?.key ? 'page' : undefined}
             >
-              <Icon size={24} aria-hidden />
-              <span>{interfaceCopy(label)}</span>
-            </SidebarLink>
+              {interfaceCopy(label)}
+            </Link>
           ))}
-        </nav>
-        <div ref={setSlot} />
-      </aside>
-      <div className="capabilities-content">
-        <SidebarSlot.Provider value={slot}>{children}</SidebarSlot.Provider>
+        </CatalogMobileNavigation>
+      ) : (
+        <aside className="capabilities-sidebar">
+          <h2>{interfaceCopy('能力')}</h2>
+          <nav aria-label={interfaceCopy('能力分类')}>
+            {capabilitySections.map(({ key, label, icon: Icon }) => (
+              <SidebarLink
+                key={key}
+                to={key === selected?.key ? location : `/market/${key}`}
+                aria-current={key === selected?.key ? 'page' : undefined}
+              >
+                <Icon size={24} aria-hidden />
+                <span>{interfaceCopy(label)}</span>
+              </SidebarLink>
+            ))}
+          </nav>
+          <div ref={setSlot} />
+        </aside>
+      )}
+      <div className="capabilities-main">
+        <div ref={setHeading} />
+        <div className="capabilities-content">
+          <HeadingSlot.Provider value={heading}>
+            <SidebarSlot.Provider value={slot}>{children}</SidebarSlot.Provider>
+          </HeadingSlot.Provider>
+        </div>
       </div>
     </div>
   );

@@ -36,8 +36,11 @@ export function scoreHarnessTask({ id, turns, tools }) {
   const searches = tools.filter((tool) => tool.name === 'agent.capabilities');
   if (
     ['office', 'readback'].includes(id) &&
-    (searches.length !== 1 ||
+    (turns[0].intermediateReplies !== 0 ||
+      turns[0].intermediatePreviews !== 0 ||
+      searches.length !== 1 ||
       catalog.length !== 1 ||
+      !(catalog[0].modelResultCharacters > 0 && catalog[0].modelResultCharacters <= 4096) ||
       tools.indexOf(searches[0]) > tools.indexOf(catalog[0]) ||
       tools.some(
         (tool) =>
@@ -59,8 +62,14 @@ export function scoreHarnessTask({ id, turns, tools }) {
       answer.length === 2 && new Set(answer).size === 2 && answer.every((value) => ids.has(value))
     );
   }
-  if (id === 'readback')
-    return tools.some(
+  if (id === 'readback') {
+    const pages = tools.filter((tool) => tool.name === 'agent.result');
+    if (
+      pages.length !== 1 ||
+      !(pages[0].modelResultCharacters > 0 && pages[0].modelResultCharacters <= 4096)
+    )
+      return false;
+    return pages.some(
       (tool) =>
         tool.ok &&
         tool.name === 'agent.result' &&
@@ -73,6 +82,7 @@ export function scoreHarnessTask({ id, turns, tools }) {
             source.themeIds.some((id) => tool.idsInReadPage?.includes(id) && final.includes(id))
         )
     );
+  }
   throw new Error('Unknown harness benchmark task');
 }
 

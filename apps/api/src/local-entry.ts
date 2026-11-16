@@ -359,6 +359,7 @@ import {
 } from '@keeco/plugins/builtin/meeting-agenda';
 import {
   meetingProjection,
+  isMeetingContextSection,
   createMeetingPlugin,
   createSqliteMeetingStore
 } from '@keeco/plugins/builtin/meeting';
@@ -2076,18 +2077,16 @@ export async function startPersonalLocal(
   });
   const commandPlugins = new SessionCommandPlugins(runtime.context);
   const database = runtime.context.sqliteDatabase;
-  configureLocalModelTransport(
-    database,
-    createModelProviderFetch({
-      allowPrivate: true,
-      ...(options.hostKey?.resolveSystemProxy
-        ? {
-            systemProxy: async (url: string) =>
-              (await options.hostKey!.resolveSystemProxy!(url)).proxyUrl
-          }
-        : {})
-    })
-  );
+  const localProviderFetch = createModelProviderFetch({
+    allowPrivate: true,
+    ...(options.hostKey?.resolveSystemProxy
+      ? {
+          systemProxy: async (url: string) =>
+            (await options.hostKey!.resolveSystemProxy!(url)).proxyUrl
+        }
+      : {})
+  });
+  configureLocalModelTransport(database, localProviderFetch);
   const ownerSettings = await SqliteCapabilityPermissionStorage.openOwnerSettings(database);
   const businessPermissions: Pick<CapabilityPermissions, 'withApplicationPolicy'> = {
     async withApplicationPolicy(source, capability, task) {
@@ -4123,7 +4122,7 @@ export async function startPersonalLocal(
       meetingAudio.read(actor, id, () => personalArtifactRead(actor, id, action))
     );
   const validateMeetingModelContext = async (run: import('@keeco/agent-runtime').RunRecord) => {
-    if (!run.input.sessionContext) return;
+    if (!run.input.sessionContext?.sections.some(isMeetingContextSection)) return;
     const actor = await actorResolution.resolve();
     if (
       !actor?.ownerId ||
@@ -4131,10 +4130,9 @@ export async function startPersonalLocal(
       actor.tenantId !== run.tenantId
     )
       throw new Error('meeting_model_owner_changed');
-    await runtime.context.meeting.validateContext(
-      { ...actor, ownerId: actor.ownerId },
-      run.input.sessionContext
-    );
+    const meeting = runtime.context.meeting;
+    if (!meeting) throw new Error('meeting_context_source_unavailable');
+    await meeting.validateContext({ ...actor, ownerId: actor.ownerId }, run.input.sessionContext);
   };
   const guardSessionModelInputs = async <T>(
     run: import('@keeco/agent-runtime').RunRecord,
@@ -4886,7 +4884,7 @@ export async function startPersonalLocal(
                 const models = new ModelCatalogService(
                   catalog,
                   credentials,
-                  new ProviderProbe({ store: catalog, credentials }),
+                  new ProviderProbe({ store: catalog, credentials, fetchImpl: localProviderFetch }),
                   policy
                 );
                 const selected = await connectedModels.defaultView(
@@ -5031,6 +5029,18 @@ export async function startPersonalLocal(
       community: config.pluginCommunity,
       app,
       sharedMcpPackages: sharedPlugins.map((p) => p.key),
+      skillOrigins: async (request) =>
+        request.localActor && frameworkSkills
+          ? frameworkSkills.installationOrigins(request.localActor)
+          : [],
+      connectedMcp: async (actor) =>
+        (await localMcp?.owner.availableComponents({
+          tenantId: actor.tenantId,
+          workspaceId: config.runtime.workspaceId,
+          subjectKind: actor.subjectKind,
+          subjectId: actor.subjectId,
+          source: 'http-session'
+        })) ?? [],
       feishuCalendarSource: async (actor) => {
         const owner = await owners.current();
         if (!owner || owner.userId !== actor.subjectId || owner.tenantId !== actor.tenantId)
@@ -9467,7 +9477,7 @@ export async function startPersonalLocal(
     const modelService = new ModelCatalogService(
       catalog,
       credentials,
-      new ProviderProbe({ store: catalog, credentials }),
+      new ProviderProbe({ store: catalog, credentials, fetchImpl: localProviderFetch }),
       new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]),
       // B04 parity: a provider change hot-swaps the governed route set for
       // subsequent dispatches (in-flight requests keep the registration

@@ -11,6 +11,7 @@ import type {
   ToolCapability
 } from '@keeco/agent-runtime';
 import {
+  isOfficeCatalog,
   remoteRunContinuationTaskPrompt,
   historyContentDigest,
   legacyToolEvidence,
@@ -936,7 +937,7 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.plan',
       description:
-        "Record progress for the current request. If the user continues earlier work, reuse its verified progress from history; an unrelated request needs its own plan. If the user explicitly narrows this turn or defers earlier work, keep only the currently requested work in this run's plan and preserve deferred work in the final reply as future work, never as completed steps. Do not treat user-deferred work as a blocker to the current request. Batch plan updates with independent work calls in the same response instead of using a separate planning round. Mark a step in_progress when starting it and completed only after observing its successful result, never alongside the work being claimed complete. Keep at most one step in_progress. Update when a step changes, is verified complete, or new evidence changes the plan. Continue authorized work within the active step without repeating an unchanged plan before every tool call. Advance steps as work progresses rather than closing the whole plan only at the end; failed or refused operations are not completed work. Omit steps to read this run's latest plan only when it is absent from context. Plans survive process restarts in this run.",
+        "Record an explicitly requested plan or track work with independently verifiable milestones. A lookup and verification of its receipt form one action; perform it directly. If the user continues earlier work, reuse its verified progress from history; an unrelated request needs its own plan. If the user explicitly narrows this turn or defers earlier work, keep only the currently requested work in this run's plan and preserve deferred work in the final reply as future work, never as completed steps. Do not treat user-deferred work as a blocker to the current request. Batch plan updates with independent work calls in the same response instead of using a separate planning round. Mark a step in_progress when starting it and completed only after observing its successful result, never alongside the work being claimed complete. Keep at most one step in_progress. Update when a step changes, is verified complete, or new evidence changes the plan. Continue authorized work within the active step without repeating an unchanged plan before every tool call. Advance steps as work progresses rather than closing the whole plan only at the end; failed or refused operations are not completed work. Omit steps to read this run's latest plan only when it is absent from context. Plans survive process restarts in this run.",
       schema: z.strictObject({
         steps: z
           .array(
@@ -1081,7 +1082,7 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.result',
       description:
-        'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges (default 4096, continue using nextOffset); stored-json denotes serialized ledger JSON, not original provider bytes.',
+        'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges (Office catalog results in this run default to 768 and return at most 1536 per page; other results default to 4096; continue using nextOffset); stored-json denotes serialized ledger JSON, not original provider bytes.',
       schema: z
         .strictObject({
           callId: z.string().min(1).optional(),
@@ -1259,6 +1260,11 @@ export function agentRuntimeTools(options: {
         const contentDigest = historyContentDigest(text);
         if (input['expectedDigest'] !== undefined && input['expectedDigest'] !== contentDigest)
           throw new Error('tool_evidence_digest_mismatch');
+        // maxCharacters is an upper bound; nextOffset always addresses the original receipt.
+        const page =
+          part === 'result' && isOfficeCatalog(evidence.tool, evidence.arguments?.content)
+            ? { ...input, maxCharacters: Math.min(Number(input.maxCharacters ?? 768), 1536) }
+            : input;
         return {
           callId: evidence.callId,
           tool: evidence.tool,
@@ -1267,7 +1273,7 @@ export function agentRuntimeTools(options: {
           contentDigest,
           encoding: material.encoding,
           rangeUnit: 'utf16-code-units',
-          ...evidencePage(text, input)
+          ...evidencePage(text, page)
         };
       }
     }

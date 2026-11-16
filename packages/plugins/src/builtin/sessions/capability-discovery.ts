@@ -19,7 +19,7 @@ export function capabilityDiscoveryTool(
     sideEffect: 'none',
     streamingRead: true,
     description:
-      'Search currently available tools by Chinese or English purpose keywords in names, descriptions and parameters using query, or discover exact tool names using names. When names is supplied, load only those exact names; query may provide context but does not expand that selection. Matching full definitions become available on the next model turn; no separate load call is needed. Search for the capabilities needed for the task together. No arguments lists the available names and versions without loading all definitions. Ordinary conversation needs no tools. Discovery covers KeeCo built-in capabilities and installed plugins through the same tool registry. Choose operations by the task, not by whether they are built-in or supplied by a plugin. If a plugin is enabled, updated or withdrawn during a task, discover its current operations again before retrying an unavailable tool. Do not ask users to remove and reselect a plugin to refresh its version. When multiple installations expose the same operation, KeeCo selects the instance and parameters from the current task binding and user authority. Do not supply an installation ID in business arguments or switch instances to bypass a denial; started tasks retain their binding. Discovery does not execute work or grant permission. An allowed operation still obeys resource access and plugin installation restrictions; do not try another tool to bypass a denial.',
+      'Find authorized tools once per missing operation. Use query for a purpose or short operation name (e.g. listthemes); use names for known IDs or unique short operation names. Send one lookup, then call the returned operation directly on the next turn. Do not batch alternative searches for the same purpose. Names takes precedence over query. With no arguments, lists names and versions. If a required operation was withdrawn or updated, search again. Each operation retains its task binding, instance and resource permissions. Never supply an installation ID to switch instances or bypass a denial.',
     schema: z.strictObject({
       query: z.string().trim().min(1).max(500).optional(),
       names: z.array(z.string().min(1)).min(1).max(20).optional(),
@@ -67,6 +67,16 @@ export function capabilityDiscoveryTool(
             nextAction:
               'No matching authorized tool. Use a different purpose or exact name only when a specific capability is missing.'
           };
+        const single = found.loadedTools.length === 1 ? found.loadedTools[0] : undefined;
+        const query =
+          typeof input['query'] === 'string' ? input['query'].trim().toLowerCase() : undefined;
+        if (
+          single &&
+          (Array.isArray(input['names']) ||
+            single.toLowerCase() === query ||
+            query?.match(/[\p{L}\p{N}]+/gu)?.includes(single.toLowerCase().split('.').at(-1)!))
+        )
+          return { ...found, nextTool: single, nextAction: 'Use this loaded operation directly.' };
         const driver = run.driverState;
         const known =
           run.executionKind === 'harness'

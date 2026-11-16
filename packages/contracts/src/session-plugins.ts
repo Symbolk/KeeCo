@@ -33,6 +33,20 @@ export function sessionPluginSelectionKey(selection: SessionPluginSelection): st
     : selection.installationId;
 }
 
+/** Public catalog identity only; never an installation handle or execution grant. */
+export const sessionPluginProductSchema = z.strictObject({
+  sourceNamespace: z.string().min(1),
+  packageKey: z.string().min(1),
+  name: z.string().optional(),
+  summary: z.string().optional(),
+  publisher: z.string().optional(),
+  icon: z
+    .string()
+    .max(48 * 1024)
+    .optional()
+});
+export type SessionPluginProduct = z.infer<typeof sessionPluginProductSchema>;
+
 /** Presentation of an explicitly selected plugin. Runtime configuration and
  * executable references never enter the conversation timeline. */
 export const sessionPluginHistorySchema = z
@@ -40,6 +54,7 @@ export const sessionPluginHistorySchema = z
     z.strictObject({
       name: z.string().min(1),
       version: z.string().min(1),
+      product: sessionPluginProductSchema.optional(),
       operations: z.array(z.string().min(1)).max(128)
     })
   )

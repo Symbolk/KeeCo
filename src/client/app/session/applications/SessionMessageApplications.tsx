@@ -1,6 +1,10 @@
 import { appSessionSnapshotsSchema, sessionPluginHistorySchema } from '@keeco/contracts';
+import { SessionPluginReference } from '@keeco/components/advanced/SessionPluginReference';
 import { ConversationDisclosure } from '@keeco/components/advanced/ConversationContent';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { PluginIdentityIcon } from '../../plugins/catalog/PluginIdentityIcon';
+import { Fragment, type ReactNode } from 'react';
+import { pluginMentionRanges } from './pluginMentionRanges';
 import './sessionMessageApplications.css';
 
 /** Historical presentation only: no catalogue requests and no executable grants. */
@@ -32,31 +36,65 @@ export function SessionMessageApplications({ value }: { value: unknown }) {
   );
 }
 
-export function SessionMessagePlugins({ value }: { value: unknown }) {
+export function SessionMessagePluginText({ value, text }: { value: unknown; text: string }) {
   useInterfaceLanguage();
-  if (value === undefined) return null;
+  if (value === undefined) return text;
   const result = sessionPluginHistorySchema.safeParse(value);
-  if (!result.success) return <p role="status">{copy('插件记录无法读取，请刷新会话重试。')}</p>;
-  if (!result.data.length) return null;
+  if (!result.success)
+    return (
+      <>
+        {text}
+        <span role="status">{copy('插件记录无法读取，请刷新会话重试。')}</span>
+      </>
+    );
+  if (!result.data.length) return text;
+  const plugins = result.data;
+  const ranges = pluginMentionRanges(
+    text,
+    plugins.map((row) => row.name)
+  );
+  function mention(index: number, label: string) {
+    const row = plugins[index]!;
+    return (
+      <SessionPluginReference
+        key={index}
+        history
+        label={label}
+        info={{
+          name: row.name,
+          mark: row.product ? <PluginIdentityIcon product={row.product} /> : undefined,
+          version: row.version,
+          summary: row.product?.summary,
+          publisher: row.product?.publisher,
+          capabilities: row.operations.map((operation, index) => ({
+            id: String(index),
+            name: operation
+          }))
+        }}
+      />
+    );
+  }
+  const content: ReactNode[] = [];
+  plugins.forEach((row, index) => {
+    if (!ranges.some((range) => range.index === index))
+      content.push(
+        <Fragment key={'prefix' + index}>
+          {mention(index, row.name.startsWith('@') ? row.name : '@' + row.name)}{' '}
+        </Fragment>
+      );
+  });
+  let offset = 0;
+  for (const range of ranges) {
+    content.push(
+      text.slice(offset, range.start),
+      mention(range.index, text.slice(range.start, range.end))
+    );
+    offset = range.end;
+  }
   return (
-    <ConversationDisclosure className="session-message-applications">
-      <ConversationDisclosure.Summary>
-        {copy('本轮插件')} · {result.data.map((row) => row.name).join('、')}
-      </ConversationDisclosure.Summary>
-      <ul>
-        {result.data.map((row, index) => (
-          <li key={index}>
-            <strong>{row.name}</strong> · {copy('版本')} {row.version}
-            {row.operations.length > 0 && (
-              <ul>
-                {row.operations.map((operation, i) => (
-                  <li key={i}>{operation}</li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
-    </ConversationDisclosure>
+    <>
+      {content}
+      {text.slice(offset)}
+    </>
   );
 }

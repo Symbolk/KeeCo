@@ -16,6 +16,7 @@ export interface VideoJob {
   id: string;
   principal: ModelPrincipal;
   gatewayKeyId?: string;
+  remoteAddress?: string | null;
   idempotencyKey: string;
   inputDigest: string;
   input: VideoInput;

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import {
   projectSessionModelMessage,
+  readLegacySessionModelMessage,
   readSessionModelMessage,
   readSessionAssistantMessage
 } from '@keeco/execution-plane';
@@ -135,6 +136,25 @@ describe('one reply per actual model dispatch', () => {
     expect(
       JSON.stringify(await h.store.listEvents(scope, sessionId, { afterSeq: -1 }))
     ).not.toMatch(/先核对|private/);
+  });
+  it('keeps successful catalogue preambles in the receipt and out of the public conversation', async () => {
+    const h = await fixture();
+    const call: CallCorrelationRecord = {
+      ...reply('lookup', '', '2026-10-01T00:00:01Z'),
+      receipt: {
+        outcome: 'succeeded',
+        blocks: [
+          { type: 'text', text: '我先查询目录。' },
+          { type: 'tool-call', id: 'd', name: 'agent.capabilities', arguments: '{}' }
+        ]
+      }
+    };
+    await projectSessionModelMessage(h.store, scope, sessionId, run, call);
+    await h.projection.advance(scope, sessionId);
+    expect(await h.store.listItems(scope, sessionId)).toEqual([]);
+    expect(
+      readSessionModelMessage({ ...call, receipt: { ...call.receipt!, outcome: 'failed' } })?.text
+    ).toBe('我先查询目录。');
   });
   it('keeps reasoning-only receipts out of public session messages', async () => {
     const h = await fixture();
@@ -338,4 +358,14 @@ describe('one reply per actual model dispatch', () => {
       'call:read'
     ]);
   });
+});
+
+it('omits legacy lookup narration while preserving an interrupted message', () => {
+  const call = {
+    kind: 'model' as const,
+    result: { content: '正在查询', toolCalls: [{ name: 'agent.capabilities' }] },
+    error: null
+  };
+  expect(readLegacySessionModelMessage({ ...call, status: 'succeeded' })).toBeNull();
+  expect(readLegacySessionModelMessage({ ...call, status: 'failed' })?.text).toBe('正在查询');
 });

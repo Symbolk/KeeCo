@@ -10,8 +10,8 @@ import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { BookOpen, Brain, ChevronLeft, Star } from 'lucide-react';
-import { Button, IconButton, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
+import { BookOpen, Brain, Star } from 'lucide-react';
+import { Button, UnifiedSearchInput } from '@keeco/components/basic';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -32,7 +32,7 @@ import { resultListing, resultPage, ResultPreview, type Result } from './WorkRes
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { FILE_CATALOG_CHANGED } from './fileCatalogOperations';
 import { groupMaterialFiles, sessionFileKey, type MaterialFileListing } from './materialFiles';
-import { MaterialsHeadingTools } from './MaterialsCatalog';
+import { MaterialDetailHeader, MaterialsHeadingTools } from './MaterialsCatalog';
 
 type Row = FileSystemItem & MaterialFileListing & { open: () => void };
 const views = [
@@ -80,7 +80,7 @@ function SourceReader({
   const MemoryIcon = scopedMemorySections.find((item) => item.value === memoryKind)?.icon;
   return (
     <>
-      {(!memoryKind || !query.data || query.isFetching || query.isError) && (
+      {(!query.data || query.isFetching || query.isError) && (
         <Button onClick={onBack}>{interfaceCopy('返回列表')}</Button>
       )}
       {query.isFetching ? (
@@ -92,6 +92,7 @@ function SourceReader({
         </p>
       ) : query.data?.kind === 'knowledge' ? (
         <KnowledgeBaseDetail
+          backLabel={interfaceCopy('返回列表')}
           base={query.data.base}
           scope={query.data.scope}
           canManage={false}
@@ -100,24 +101,23 @@ function SourceReader({
         />
       ) : query.data?.kind === 'memory' ? (
         <>
-          <header className="material-memory-heading">
-            <IconButton
-              label={interfaceCopy('返回列表')}
-              icon={<ChevronLeft size={20} />}
-              onClick={onBack}
-            />
-            <div>
-              <h2>{query.data.title}</h2>
-              <small>
-                {MemoryIcon && <MemoryIcon size={16} aria-hidden />}{' '}
+          <MaterialDetailHeader
+            title={query.data.title}
+            backLabel={interfaceCopy('返回列表')}
+            onBack={onBack}
+            meta={
+              <>
+                {MemoryIcon && <MemoryIcon size={16} aria-hidden />}
                 {memoryKindLabel(query.data.scope.kind)} ·{' '}
                 {interfaceCopy(query.data.document.enabled ? '用于会话' : '已停用')}
-              </small>
-            </div>
-            <Link to={memoryScopeHref(query.data.scope.kind, query.data.scope.id)}>
-              {interfaceCopy('查看记忆')}
-            </Link>
-          </header>
+              </>
+            }
+            actions={
+              <Link to={memoryScopeHref(query.data.scope.kind, query.data.scope.id)}>
+                {interfaceCopy('查看记忆')}
+              </Link>
+            }
+          />
           {query.data.document.memory.text ? (
             <FileTextPreview
               kind="markdown"
@@ -336,8 +336,11 @@ export function MaterialsLibrary() {
             </>
           ) : star ? (
             <>
-              <Button onClick={closePreview}>{interfaceCopy('返回列表')}</Button>
-              <h2>{star.title}</h2>
+              <MaterialDetailHeader
+                title={star.title}
+                backLabel={interfaceCopy('返回列表')}
+                onBack={closePreview}
+              />
               {star.source.available ? (
                 <>
                   <p>{star.excerpt || star.note || star.reason}</p>
@@ -357,16 +360,25 @@ export function MaterialsLibrary() {
         <FileSystemExplorer
           browse
           leading={
-            <Tabs
+            <div
+              className="tm-option-pills"
+              role="group"
               aria-label={interfaceCopy('全部资料筛选')}
-              activeKey={view}
-              items={views.map((v) => ({ ...v, label: interfaceCopy(v.label) }))}
-              onChange={(v) => {
-                browser?.showDirectory();
-                closePreview();
-                setOption('view', v);
-              }}
-            />
+            >
+              {views.map(({ key, label }) => (
+                <Button
+                  key={key}
+                  aria-pressed={view === key}
+                  onClick={() => {
+                    browser?.showDirectory();
+                    closePreview();
+                    setOption('view', key);
+                  }}
+                >
+                  {interfaceCopy(label)}
+                </Button>
+              ))}
+            </div>
           }
           label={interfaceCopy('全部资料')}
           items={entries}

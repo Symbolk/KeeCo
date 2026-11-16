@@ -7,6 +7,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { z } from 'zod';
+import { PluginUnavailableError } from './plugin-errors.js';
 import { listedPublication } from './file-publications.js';
 import { pgExecutor } from '@keeco/storage';
 
@@ -478,11 +479,10 @@ export function registerWorkspaceSearchRoutes(
                     pgExecutor(pool).query<SearchRow>(source.sql, params)
                   );
                 } catch (error) {
-                  if (!(
-                    error instanceof Error &&
-                    'statusCode' in error &&
-                    error.statusCode === 403
-                  ))
+                  if (
+                    !(error instanceof PluginUnavailableError) &&
+                    !(error instanceof Error && 'statusCode' in error && error.statusCode === 403)
+                  )
                     throw error;
                 }
               }

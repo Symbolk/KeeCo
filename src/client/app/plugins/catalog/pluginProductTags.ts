@@ -27,7 +27,11 @@ export function pluginProductTags(official: boolean, lingji: boolean): ProductTa
   return tags;
 }
 
-export function isLingjiDataPlugin({ product }: Pick<PluginDisplayDocument, 'product'>) {
+export function isLingjiDataPlugin({
+  product
+}: {
+  product: Pick<PluginDisplayDocument['product'], 'sourceNamespace' | 'packageKey'>;
+}) {
   return product.sourceNamespace === 'keeco-data' && product.packageKey === 'keeco-data';
 }
 

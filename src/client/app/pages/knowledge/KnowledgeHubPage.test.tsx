@@ -246,7 +246,7 @@ describe('KnowledgeHubPage', () => {
 
   it('opens the detail view for a listed base', () => {
     renderKnowledgeHub('/knowledge?id=kb-1');
-    expect(screen.getByText('返回知识库')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '产品手册' })).toBeTruthy();
     expect(screen.getByText('manual.md')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '返回知识库' }));
     expect(screen.queryByRole('heading', { name: '可访问的知识库' })).toBeNull();

@@ -1,4 +1,3 @@
-import { ArrowLeft } from 'lucide-react';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useAuth } from '@keeco/shared/auth';
@@ -129,18 +128,14 @@ function SharedKnowledgeBrowser({
       onReturn={() => setId(undefined)}
       preview={
         active && (
-          <>
-            <Button type="text" icon={<ArrowLeft size={16} />} onClick={() => setId(undefined)}>
-              {interfaceCopy('返回资料列表')}
-            </Button>
-            <KnowledgeBaseDetail
-              scope={scope}
-              base={active}
-              canManage={false}
-              onBack={() => setId(undefined)}
-              browseOnly
-            />
-          </>
+          <KnowledgeBaseDetail
+            backLabel={interfaceCopy('返回资料列表')}
+            scope={scope}
+            base={active}
+            canManage={false}
+            onBack={() => setId(undefined)}
+            browseOnly
+          />
         )
       }
     >

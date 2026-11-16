@@ -277,6 +277,55 @@ export function defineNativeToolDefinitions(
           ...ownedToolMediaBlocks(value)
         ]
       },
+      ...(['office.listthemes', 'office.listtemplates', 'session.office'].includes(spec.id)
+        ? ({
+            projectContent(exec, result) {
+              const operation =
+                spec.id === 'session.office'
+                  ? (exec.arguments as Record<string, unknown>)?.operation
+                  : spec.id.slice('office.'.length);
+              if (result.isError || !['listthemes', 'listtemplates'].includes(String(operation)))
+                return;
+              const value = result.value;
+              if (
+                !value ||
+                typeof value !== 'object' ||
+                !('templates' in value) ||
+                !Array.isArray(value.templates)
+              )
+                return;
+              const rows = value.templates;
+              // The canonical ledger retains every row and its versioned manifest.
+              // Only the model view is bounded. Details are read from the same
+              // authorized receipt using the provider call ID (also after replay).
+              const templates = [];
+              let rowCharacters = 0;
+              for (const row of rows.slice(0, 20)) {
+                if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+                const { templateId, revisionId, key, name, format, kind, origin } = row;
+                const entry = { templateId, revisionId, key, name, format, kind, origin };
+                rowCharacters += JSON.stringify(entry).length + 1;
+                if (rowCharacters > 3200) break;
+                templates.push(entry);
+              }
+              return [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    templates,
+                    totalTemplates: rows.length,
+                    readback: {
+                      tool: 'agent.result',
+                      arguments: { callId: exec.callId, part: 'result', maxCharacters: 768 }
+                    },
+                    detail:
+                      'Full authorized rows, manifests and remaining entries are available from this receipt. Use nextOffset to continue.'
+                  })
+                }
+              ];
+            }
+          } satisfies Pick<ToolDefinition, 'projectContent'>)
+        : {}),
       // Conservative concurrency: only the registry's explicit classifier
       // may admit overlap; undeclared stays exclusive (C07.11).
       async execute(args: unknown, exec) {

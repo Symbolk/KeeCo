@@ -46,6 +46,9 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
   expect(
     entry.contents?.skills.every((skill) => skill.name['zh-CN'] && skill.summary['zh-CN'])
   ).toBe(true);
+  expect(entry.contents?.skills).toContainEqual(
+    expect.objectContaining({ key: 'builtin.office.report-pptx', slug: 'report-pptx' })
+  );
   expect(entry.contents?.templateLibrary).toBe(officeManagement.href);
   expect(
     standardPluginCatalogEntry({ ...bundle.supply, digest: 'sha256:' + 'b'.repeat(64) }, [bundle])
@@ -78,6 +81,9 @@ it('publishes the individual instructions of the four shipped meeting skills', a
     meetingSkillDefinitions.map((s) => [s.key, s.instruction])
   );
   expect(entry.contents?.skills).toHaveLength(4);
+  expect(entry.contents?.skills).toContainEqual(
+    expect.objectContaining({ key: 'builtin.meeting.meeting-review', slug: 'meeting-review' })
+  );
 });
 
 async function compiledEntry(web: boolean, catalog?: unknown) {

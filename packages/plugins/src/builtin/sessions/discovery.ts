@@ -8,9 +8,15 @@ export function searchToolCatalog(
   const limit = input.limit ?? 5;
   if (input.names) {
     const allowed = new Set(tools.map((tool) => tool.id));
-    if (input.names.some((name) => !allowed.has(name)))
+    const names = input.names.map((name) => {
+      if (allowed.has(name)) return name;
+      if (!name.includes('.')) {
+        const matches = tools.filter((tool) => tool.id.endsWith(`.${name}`));
+        if (matches.length === 1) return matches[0]!.id;
+      }
       throw new Error('Only tools currently available for this run can be discovered.');
-    return { toolDiscovery: 'search-v1', loadedTools: [...new Set(input.names)], hasMore: false };
+    });
+    return { toolDiscovery: 'search-v1', loadedTools: [...new Set(names)], hasMore: false };
   }
   const terms = [...new Set((input.query ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
   // Natural Chinese requests have no spaces; match purpose bigrams as well as exact words.
@@ -43,17 +49,23 @@ export function searchToolCatalog(
   const ranked = matches
     .filter((tool) => !usePurpose || tool.purposeMatch)
     .sort((a, b) => b.score - a.score || a.index - b.index);
-  // A fully named operation needs only its own schema. Broad keywords and
-  // explicit result counts keep the normal ranked search and its fallback.
+  // Providers commonly add format or product keywords and a default limit
+  // around an operation name. A unique, whole operation token still identifies
+  // its schema. Ambiguous names and purpose-only queries retain ranked results.
   const query = input.query?.trim().toLowerCase();
-  const exact =
-    input.limit === undefined && query
-      ? ranked.filter(
-          ({ id }) => id.toLowerCase() === query || id.toLowerCase().split('.').at(-1) === query
-        )
-      : [];
-  if (exact.length === 1)
-    return { toolDiscovery: 'search-v1', loadedTools: [exact[0]!.id], hasMore: matches.length > 1 };
+  const exact = ranked.filter(({ id }) => id.toLowerCase() === query);
+  const namespaces = new Set(tools.flatMap(({ id }) => id.toLowerCase().split('.').slice(0, -1)));
+  const named = exact.length
+    ? exact
+    : ranked.filter(({ id }) => {
+        const suffix = id.toLowerCase().split('.').at(-1)!;
+        return (
+          suffix === query ||
+          (suffix.length >= 5 && !namespaces.has(suffix) && terms.includes(suffix))
+        );
+      });
+  if (named.length === 1)
+    return { toolDiscovery: 'search-v1', loadedTools: [named[0]!.id], hasMore: matches.length > 1 };
   return {
     toolDiscovery: 'search-v1',
     loadedTools: ranked.slice(0, limit).map((tool) => tool.id),

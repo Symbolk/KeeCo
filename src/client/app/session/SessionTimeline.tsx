@@ -90,7 +90,7 @@ import { goalStatusLabels, goalAttentionText } from './goalPresentation';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachment } from './SessionAttachment';
 import {
-  SessionMessagePlugins,
+  SessionMessagePluginText,
   SessionMessageApplications
 } from './applications/SessionMessageApplications';
 import { ArtifactCard } from './ArtifactCard';
@@ -421,9 +421,14 @@ function UserMessageItem({
   return (
     <SessionUserMessage itemId={item?.itemId} actions={actions}>
       <SessionUserBubble>
-        {text ??
-          (item ? messageTextOf(item) : undefined) ??
-          interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
+        <SessionMessagePluginText
+          value={payload.plugins}
+          text={
+            text ??
+            (item ? messageTextOf(item) : undefined) ??
+            interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })
+          }
+        />
       </SessionUserBubble>
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
         <div className="sess-attachments" aria-label={interfaceCopy('消息附件')}>
@@ -462,7 +467,6 @@ function UserMessageItem({
           {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
         </span>
       ) : null}
-      <SessionMessagePlugins value={payload.plugins} />
       <SessionMessageApplications value={payload.applications} />
     </SessionUserMessage>
   );

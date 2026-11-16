@@ -127,6 +127,19 @@ it('keeps standard plugin fields intact through installed component display', as
     createdAt: '2026-10-24T00:00:00Z'
   };
   const release = standardPluginDisplay(revision);
+  const withIcon = (path: string) =>
+    standardPluginDisplay({
+      ...revision,
+      originalManifest: { ...manifest, icon: path },
+      assets: [
+        { path: 'logo.png', artifactId: 'packaged-logo', digest: revision.digest, sizeBytes: 100 }
+      ]
+    });
+  expect(withIcon('./logo.png').display.product).toMatchObject({
+    icon: '/api/v1/artifacts/packaged-logo/content'
+  });
+  expect(withIcon('https://example.org/track.png').display.product).not.toHaveProperty('icon');
+  expect(withIcon('./logo.png').releaseDigest).toBe(release.releaseDigest);
   const product = release.display.product as typeof asset;
   expect(product.name).toBe('file-tools');
   expect(localizedAssetField(product, 'summary', 'en')).toBe('中文说明');

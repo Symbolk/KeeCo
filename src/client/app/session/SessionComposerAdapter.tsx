@@ -1429,7 +1429,8 @@ export default function SessionComposerAdapter({
         // targets are the exception: an annotation-only steer is a real input.
         (sendMode !== 'steer' && selectedSkills.length && submitRefs.length
           ? '请根据所选技能处理这些材料。'
-          : '');
+          : '') ||
+        (sendMode === 'advance' ? sessionPlugins.control.selectionPrompt : '');
       const annotationsAttached = sendMode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
       if (
         (!text && !annotationsAttached) ||
@@ -1807,6 +1808,7 @@ export default function SessionComposerAdapter({
       persist,
       selectedPlugins,
       sessionPlugins.validate,
+      sessionPlugins.control.selectionPrompt,
       skillsCatalog.data,
       selectedSkillSourceUnavailable,
       selectedSkills,

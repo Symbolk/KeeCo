@@ -224,21 +224,16 @@ it.each([true])(
           'SELECT run_id,call_id,executor_key,basis FROM capability_authorization_records WHERE run_id=?',
           [runId]
         );
-      expect((await basis()).rows).toEqual([
-        {
-          run_id: runId,
-          call_id: 'agenda-bridge',
-          executor_key: 'builtin:assistant',
-          basis: 'task-full-access'
-        }
-      ]);
+      // The installed provider already permits this operation; its exact
+      // application declaration is recorded without a second full-access grant.
+      expect((await basis()).rows).toEqual([]);
       await permissions.recordDelegation(run, offer, 'agenda-bridge', args);
       await permissions.recordDelegation(run, offer, 'undeclared', args);
       await permissions.recordDelegation(run, offer, 'agenda-bridge', {
         ...args,
         cursor: newEntityId()
       });
-      expect((await basis()).rows).toHaveLength(1);
+      expect((await basis()).rows).toEqual([]);
       const display = applicationDeclarationOf(bridgeReference);
       expect(display).toMatchObject({ capability, destination: '本机白板' });
       const saved = await declarations.declare(reference, run, definition, args, offer);

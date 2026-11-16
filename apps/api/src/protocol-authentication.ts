@@ -1,4 +1,4 @@
-import { isIP } from 'node:net';
+import { ipAllowed } from './ip-allowlist.js';
 import type { ServiceAccountAuthority, ServiceAccountPrincipal } from '@keeco/identity';
 import type {
   GatewayApiKeyView,
@@ -160,81 +160,6 @@ export type CredentialReplacementDecision =
       readonly reason: string;
       readonly recorded: boolean;
     };
-
-function ipToBigInt(ip: string): bigint | null {
-  const family = isIP(ip);
-  if (family === 4) {
-    let value = 0n;
-    for (const part of ip.split('.')) {
-      const octet = Number(part);
-      if (!Number.isInteger(octet) || octet < 0 || octet > 255) return null;
-      value = (value << 8n) | BigInt(octet);
-    }
-    return value;
-  }
-  if (family === 6) {
-    const halves = ip.split('::');
-    if (halves.length > 2) return null;
-    const headRaw = halves[0] ?? '';
-    const tailRaw = halves.length === 2 ? halves[1] : undefined;
-    const head = headRaw === '' ? [] : headRaw.split(':');
-    const tail = tailRaw !== undefined && tailRaw !== '' ? tailRaw.split(':') : [];
-    const groups: bigint[] = [];
-    for (const group of [...head, ...tail]) {
-      if (group.includes('.')) {
-        // IPv4-mapped tail: fold the v4 address into two hex groups.
-        const v4 = ipToBigInt(group);
-        if (v4 === null) return null;
-        groups.push((v4 >> 16n) & 0xffffn, v4 & 0xffffn);
-      } else {
-        const value = Number.parseInt(group, 16);
-        if (!Number.isInteger(value) || value < 0 || value > 0xffff) return null;
-        groups.push(BigInt(value));
-      }
-    }
-    if (halves.length === 2) {
-      const zeros = 8 - head.length - tail.length;
-      for (let i = 0; i < zeros; i += 1) groups.splice(head.length, 0, 0n);
-    }
-    if (groups.length !== 8) return null;
-    return groups.reduce((acc, group) => (acc << 16n) | group, 0n);
-  }
-  return null;
-}
-
-function cidrBits(address: bigint, prefix: number, family: 4 | 6): bigint {
-  const total = family === 4 ? 32 : 128;
-  const shift = BigInt(total - prefix);
-  return (address >> shift) << shift;
-}
-
-/** Legacy allowsIP: empty list = unrestricted; exact or same-family CIDR. */
-function ipAllowed(allowlist: readonly string[], remoteAddress: string | null): boolean {
-  if (allowlist.length === 0) return true;
-  if (!remoteAddress) return false; // an allowlist without an address fails closed
-  const peer = remoteAddress.replace(/^\[|\]$/g, ''); // [::1]:port form
-  const peerValue = ipToBigInt(peer);
-  if (peerValue === null) return false;
-  const peerFamily = isIP(peer);
-  if (peerFamily !== 4 && peerFamily !== 6) return false;
-  return allowlist.some((entry) => {
-    const trimmed = entry.trim();
-    if (trimmed === '') return false;
-    if (trimmed === peer) return true;
-    const slash = trimmed.indexOf('/');
-    if (slash === -1) return false;
-    const network = trimmed.slice(0, slash);
-    const prefix = Number(trimmed.slice(slash + 1));
-    if (!Number.isInteger(prefix) || prefix < 0) return false;
-    const networkValue = ipToBigInt(network);
-    if (networkValue === null) return false;
-    const networkFamily = isIP(network);
-    if (networkFamily !== peerFamily) return false;
-    const total = peerFamily === 4 ? 32 : 128;
-    if (prefix > total) return false;
-    return cidrBits(peerValue, prefix, peerFamily) === cidrBits(networkValue, prefix, peerFamily);
-  });
-}
 
 /** Legacy scope.Allows: empty = unrestricted; exact or prefix wildcard, case-insensitive. */
 function scopeAllows(values: readonly string[], want: string): boolean {

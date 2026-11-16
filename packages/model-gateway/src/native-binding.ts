@@ -131,10 +131,11 @@ export async function validateNativeBinding(
   store: ModelCatalogStore,
   policy: ModelAccessPolicy,
   principal: ModelPrincipal,
-  binding: AuthorizedNativeBinding
+  binding: AuthorizedNativeBinding,
+  requiredTags?: readonly string[]
 ): Promise<void> {
   if (!('kind' in binding))
-    return validateAuthorizedModelBinding(store, policy, principal, binding);
+    return validateAuthorizedModelBinding(store, policy, principal, binding, requiredTags);
   const current = await currentProviderOrFail(
     (id) => store.getProvider(binding.provider.tenantId, id),
     binding

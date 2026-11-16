@@ -5,12 +5,6 @@
   min-width: 0;
   padding-bottom: var(--keeco-space-8);
 }
-.office-template-gallery .keeco-list-toolbar {
-  align-items: center;
-  margin: 0;
-  padding-bottom: var(--keeco-space-4);
-  border-bottom: 1px solid var(--keeco-color-split);
-}
 .template-gallery-group {
   display: grid;
   gap: var(--keeco-space-4);

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, ContentState, Select } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -43,7 +44,35 @@ const stateLabel = (state: string) =>
     )[state] ?? state
   );
 
-export function FrameworkSkills({ owner, detail }: { owner: string; detail?: SkillPackage }) {
+export function FrameworkSkillDisclosure({
+  owner,
+  initiallyOpen,
+  detail
+}: {
+  owner: string;
+  initiallyOpen: boolean;
+  detail?: SkillPackage | undefined;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const summary = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (initiallyOpen) summary.current?.focus();
+  }, [initiallyOpen]);
+  return (
+    <Disclosure open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <Disclosure.Summary ref={summary}>{copy('外部框架')}</Disclosure.Summary>
+      {open && <FrameworkSkills owner={owner} detail={detail} />}
+    </Disclosure>
+  );
+}
+
+export function FrameworkSkills({
+  owner,
+  detail
+}: {
+  owner: string;
+  detail?: SkillPackage | undefined;
+}) {
   const targets = useQuery({
     queryKey: ['skill-frameworks', owner],
     queryFn: ({ signal }) => apiGet<Target[]>(root, { signal }),

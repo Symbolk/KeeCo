@@ -56,6 +56,22 @@ export function standardPluginDisplay(revision: StandardRevision): {
     releaseDigest,
     revision.createdAt
   );
+  // Resolve only the logo declared by this immutable package. Do not turn an
+  // arbitrary manifest URL into a network request when a conversation opens.
+  const declaredIcon = manifest['icon'];
+  if (typeof declaredIcon === 'string') {
+    const path = declaredIcon.replace(/^\.\//, '');
+    const asset = /\.(?:png|jpe?g|webp|gif|svg)$/i.test(path)
+      ? revision.assets.find((file) => file.path === path)
+      : undefined;
+    const icon = asset
+      ? '/api/v1/artifacts/' + encodeURIComponent(asset.artifactId) + '/content'
+      : declaredIcon.length <= 48 * 1024 &&
+          /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/u.test(declaredIcon)
+        ? declaredIcon
+        : undefined;
+    if (icon) display['product'] = { ...(display['product'] as object), icon };
+  }
   if (command) {
     display['product'] = {
       ...(display['product'] as object),

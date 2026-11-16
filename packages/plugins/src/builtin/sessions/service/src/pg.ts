@@ -5,7 +5,8 @@ import {
   assertProcessReplay,
   staleProcessCheckpoint
 } from './process-event-integrity.js';
-import { commitSessionTransaction } from './commit-policy-pg.js';
+import { pgExecutor, pgTransaction } from '@keeco/storage';
+import { checkSessionCommitPolicy, commitSessionTransaction } from './commit-policy-pg.js';
 import { attentionSql, attentionSessionsSql } from './attention.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
 import { RECOVERY_ITEM_SQL } from './recovery/model.js';
@@ -582,9 +583,7 @@ export class PgSessionStore
     if (imported && (imported.sourceSessionId === input.sessionId || input.ownerType !== 'human'))
       throw new Error('session_import_identity_conflict');
     for (const alias of input.aliases ?? []) assertCurrentAliasKind(alias.sourceKind);
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return pgTransaction(this.pool, async (client) => {
       if (imported) {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [
           'session-import',
@@ -604,7 +603,7 @@ export class PgSessionStore
               JSON.stringify(imported)
           )
             throw new Error('session_import_identity_conflict');
-          await commitSessionTransaction(this.pool, client);
+          await checkSessionCommitPolicy(this.pool, client);
           return mapSession(existing);
         }
       }
@@ -645,7 +644,7 @@ export class PgSessionStore
             [prior.rows[0].session_id, input.tenantId, input.ownerId]
           );
           if (!existing.rows[0]) throw new Error('session_not_accessible');
-          await commitSessionTransaction(this.pool, client);
+          await checkSessionCommitPolicy(this.pool, client);
           return mapSession(existing.rows[0]);
         }
       }
@@ -741,21 +740,16 @@ export class PgSessionStore
             input.now
           ]
         );
-        await commitSessionTransaction(this.pool, client);
+        await checkSessionCommitPolicy(this.pool, client);
         return mapSession(requiredRow(inserted.rows[0]));
       }
-      await commitSessionTransaction(this.pool, client);
+      await checkSessionCommitPolicy(this.pool, client);
       const existing = await this.getSession({ tenantId: input.tenantId }, input.sessionId);
       if (!existing) {
         throw new SessionError('session_not_found', 'session disappeared after insert');
       }
       return existing;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async ensureSessionByAlias(
@@ -831,7 +825,7 @@ export class PgSessionStore
   }
 
   async getSession(scope: SessionTenantScope, sessionId: string): Promise<SessionRecord | null> {
-    const result = await this.pool.query<SessionRow>(
+    const result = await pgExecutor(this.pool).query<SessionRow>(
       `SELECT sessions.*, (SELECT e.payload->'recovery' FROM session_events e
          WHERE e.session_id=sessions.id AND e.type='session.conversation_restored'
          ORDER BY e.seq DESC LIMIT 1) AS conversation_recovery
@@ -1317,7 +1311,7 @@ export class PgSessionStore
     scope: SessionTenantScope,
     sessionId: string
   ): Promise<SessionMembershipRecord[]> {
-    const result = await this.pool.query<MembershipRow>(
+    const result = await pgExecutor(this.pool).query<MembershipRow>(
       `SELECT * FROM session_memberships WHERE session_id = $1 AND tenant_id = $2
        ORDER BY created_at ASC`,
       [sessionId, scope.tenantId]

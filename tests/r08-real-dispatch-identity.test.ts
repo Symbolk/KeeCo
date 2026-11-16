@@ -289,9 +289,11 @@ describe('R08 — MCP served-tool projection reconciles from observed catalogs',
     const { revision, row } = await activate(h, peer);
     const before = h.owner.readyComponents()[0]!;
     expect(before.tools.map((entry) => entry.name).sort()).toEqual([
+      'confirm',
       'echo',
       'error',
       'hang',
+      'unapproved',
       'whoami'
     ]);
 
@@ -312,26 +314,42 @@ describe('R08 — MCP served-tool projection reconciles from observed catalogs',
     expect(outcome.record.state).toBe('succeeded');
 
     // The projection (live AND durable) now tracks the observed catalog —
-    // schema change recorded, withdrawals gone, unapproved tools still absent.
+    // schema change recorded, withdrawals gone. Execution checks the sealed operation grant.
     const after = h.owner.readyComponents()[0]!;
-    expect(after.tools.map((entry) => entry.name).sort()).toEqual(['echo', 'whoami']);
+    expect(after.tools.map((entry) => entry.name).sort()).toEqual([
+      'confirm',
+      'echo',
+      'unapproved',
+      'whoami'
+    ]);
     expect(after.tools.find((entry) => entry.name === 'echo')?.description).toBe(
       'Echo the value (revised)'
     );
     const durable = snapshotOf(h).bindings.find(
       (binding) => binding.context.component.id === before.componentId
     );
-    expect(durable?.tools.map((entry) => entry.name).sort()).toEqual(['echo', 'whoami']);
+    expect(durable?.tools.map((entry) => entry.name).sort()).toEqual([
+      'confirm',
+      'echo',
+      'unapproved',
+      'whoami'
+    ]);
 
-    // A withdrawn tool refuses per-call BEFORE any send. The refusal is a
-    // first-class record (the service's boundary catch settles admitted
-    // calls durably — 'refused' proves the send never happened, since a
-    // failure after the wire send settles 'unknown'), and the server saw
-    // only the echo call.
+    // A known withdrawal is rejected before admission. A withdrawal learned
+    // during an admitted call produces a durable refusal without a wire send.
+    await expect(
+      h.owner.call(
+        invocationFor(row, revision, { callId: 'call-reconcile-2' }),
+        before.componentId,
+        'hang',
+        {}
+      )
+    ).rejects.toMatchObject({ code: 'tool_not_approved' });
+    peer.catalog = [tool('echo'), tool('confirm'), tool('unapproved')];
     const refused = await h.owner.call(
-      invocationFor(row, revision, { callId: 'call-reconcile-2' }),
+      invocationFor(row, revision, { callId: 'call-reconcile-3', attemptId: 'att_reconcile0003' }),
       before.componentId,
-      'hang',
+      'whoami',
       {}
     );
     expect(refused.replay).toBe(false);

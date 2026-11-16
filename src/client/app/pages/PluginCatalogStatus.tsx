@@ -25,6 +25,8 @@ export function catalogStatus(rows: CatalogInstallation[], digest: string) {
 }
 
 export function catalogStatusLabel(state: string) {
+  if (state === 'connected') return copy('已连接');
+  if (state === 'not-connected') return copy('未连接');
   if (state === 'installed_disabled') return copy('已停用');
   if (state === 'other-version') return copy('已安装其他版本');
   if (state === 'mixed') return copy('多个安装状态');

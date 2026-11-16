@@ -118,10 +118,10 @@ export function dataApplicationAccess(
 
 /** Availability for declaration/discovery is separate from permission to execute. */
 export function dataSessionOperations(
-  capabilities: ReadonlyMap<string, { contexts: readonly unknown[] }>
+  capabilities: ReadonlyMap<string, { mode?: string; contexts: readonly unknown[] }>
 ): DataApplicationPermission[] {
   return DATA_APPLICATION_PERMISSIONS.filter((id) => {
     const permission = capabilities.get(id);
-    return !!permission && permission.contexts.length > 0;
+    return !!permission && permission.mode !== 'deny' && permission.contexts.length > 0;
   });
 }

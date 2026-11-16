@@ -147,10 +147,16 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           );
       } else if (goalBudget) {
         expect(body.max_tokens).toBe(1024);
-        call = {
-          name: 'agent_capabilities',
-          arguments: JSON.stringify({ names: ['project.files.read'] })
-        };
+        call =
+          step === 0
+            ? {
+                name: 'agent_capabilities',
+                arguments: JSON.stringify({ names: ['project.files.read'] })
+              }
+            : {
+                name: 'project_files_read',
+                arguments: JSON.stringify({ path: 'hello.ts' })
+              };
       } else if (compact) {
         if (step === 0) {
           call = {

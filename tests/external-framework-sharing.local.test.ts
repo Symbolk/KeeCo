@@ -119,6 +119,14 @@ it.skipIf(!codex)(
       const add = () => post('/import', { framework: 'codex', key: candidate.key });
       const first = await add();
       expect(first.installation.observedState).toBe('active');
+      const inventory = (
+        await f.get('/api/v1/standard-plugins/installations?inventory=skills')
+      ).json();
+      expect(
+        inventory.find(
+          (row: { installation: { id: string } }) => row.installation.id === first.installation.id
+        )?.skillOrigin
+      ).toBe('Codex');
       expect((await add()).installation.id).toBe(first.installation.id);
       expect((await scan()).find((r: { key: string }) => r.key === candidate.key).state).toBe(
         'installed'
@@ -198,6 +206,11 @@ it('imports a standalone skill through the plugin ledger and unlinks only an own
     expect(first.components).toEqual([
       expect.objectContaining({ kind: 'agent-skill', id: 'skill:plain-notes' })
     ]);
+    const docPath = `/api/v1/standard-plugins/packages/${first.packageId}/skill-document`;
+    const doc = await f.get(docPath + '?component=skill:plain-notes');
+    expect(doc.statusCode, doc.body).toBe(200);
+    expect(doc.json().content).toContain('Read notes');
+    expect((await f.get(docPath + '?component=plugin.json')).statusCode).toBe(404);
     const request = { format: 'skill', idempotencyKey: newEntityId(), files: files('two') };
     const conflict = await f.post(path, request);
     expect(conflict.statusCode).toBe(409);

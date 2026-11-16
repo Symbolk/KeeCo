@@ -18,6 +18,10 @@ const filler = Array.from({ length: 680 }, (_, n) => `Archived row ${n} ${'-'.re
 );
 const tasks = [
   {
+    id: 'attachment',
+    prompts: ['请从附件中提取批号与件数，用中文逗号隔开，只返回这两个值。']
+  },
+  {
     id: 'direct',
     prompts: [
       '这是心算题，不需要计划或工具，直接作答。原价 135 元。先打八折再减 12 元，和先减 12 元再打八折，各多少钱，相差多少？只返回三个数。'
@@ -60,7 +64,7 @@ assert(
 const selected = process.argv[3];
 assert(
   tasks.some((task) => task.id === selected),
-  'Pass one task ID: direct, planned, office, readback, history. Restart inference between cases for a cold cache.'
+  'Pass one task ID: direct, planned, office, readback, history, attachment. Restart inference between cases for a cold cache.'
 );
 const file = await open(process.env.HARNESS_REAL_LOCAL_CONFIG, 'r');
 let upstream;
@@ -71,14 +75,16 @@ try {
   await file.close();
 }
 assert.equal(new URL(upstream.baseUrl).hostname, '127.0.0.1');
-assert(upstream.apiKey && upstream.modelId && upstream.contextLength && upstream.maxOutputTokens);
+assert(upstream.apiKey && upstream.modelId && upstream.maxOutputTokens);
+if (upstream.contextLength != null)
+  assert(Number.isSafeInteger(upstream.contextLength) && upstream.contextLength > 0);
 const root = await mkdtemp(join(tmpdir(), 'keeco-harness-efficiency-'));
 const port = await allocateLoopbackPort();
 const origin = 'http://127.0.0.1:' + port;
 const key = randomBytes(32);
 const report = {
   model: upstream.modelId,
-  contextLength: upstream.contextLength,
+  contextLength: upstream.contextLength ?? null,
   maxOutputTokens: upstream.maxOutputTokens,
   taskDigest: createHash('sha256')
     .update(JSON.stringify(tasks.map(({ id, prompts }) => [id, prompts])))
@@ -149,7 +155,7 @@ try {
     })
   ).data;
   await api('/api/v1/models/update?scope=own&id=' + model.id, {
-    contextLength: upstream.contextLength,
+    ...(upstream.contextLength != null ? { contextLength: upstream.contextLength } : {}),
     maxOutputTokens: upstream.maxOutputTokens
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.id });
@@ -162,8 +168,32 @@ try {
     const wireStart = meter.calls.length;
     const previousRuns = new Set();
     let sessionId;
+    const startedAt = Date.now();
     const start = performance.now();
     for (const prompt of task.prompts) {
+      let attachmentId;
+      if (task.id === 'attachment') {
+        const form = new globalThis.FormData();
+        form.append(
+          'file',
+          new globalThis.Blob(['批号 MICA-742，共 37 件。'], { type: 'text/plain' }),
+          '入库记录.txt'
+        );
+        const upload = new globalThis.Request(origin, { method: 'POST', body: form });
+        const res = await host.app.inject({
+          method: 'POST',
+          url: '/api/v1/agent-attachments',
+          headers: {
+            host: '127.0.0.1:' + port,
+            origin,
+            cookie,
+            'content-type': upload.headers.get('content-type')
+          },
+          payload: Buffer.from(await upload.arrayBuffer())
+        });
+        assert.equal(res.statusCode, 201, res.body);
+        attachmentId = res.json().id;
+      }
       const draft = await api('/api/v1/session-drafts', {});
       const input = await api('/api/v1/session-inputs', {
         submissionToken: draft.submissionToken,
@@ -171,6 +201,7 @@ try {
         kind: 'advance',
         modelId: model.id,
         text: prompt,
+        ...(attachmentId ? { attachmentVersionIds: [attachmentId] } : {}),
         executionOptions: {
           approvalMode: 'full_access',
           taskMode: ['direct', 'history'].includes(task.id) ? 'ask' : 'execute'
@@ -197,6 +228,13 @@ try {
             status: p.status,
             final: final?.payload.text ?? '',
             resultItemId: p.resultItemId,
+            intermediateReplies: items.filter(
+              (x) =>
+                x.kind === 'agent_message' &&
+                x.itemId !== p.resultItemId &&
+                x.payload.runId === p.runId &&
+                x.payload.text?.trim()
+            ).length,
             publicAnswerCopies: final?.payload.text
               ? items.filter(
                   (x) => x.payload.runId === p.runId && x.payload.text === final.payload.text
@@ -230,7 +268,7 @@ try {
     result.tools = [];
     for (const runId of previousRuns) {
       const calls = await query(
-        "SELECT call_id,provider_or_tool AS name,intent,receipt FROM agent_call_correlations WHERE run_id=? AND kind='tool' ORDER BY intent_recorded_at",
+        "SELECT call_id,provider_or_tool AS name,intent,receipt,receipt_recorded_at FROM agent_call_correlations WHERE run_id=? AND kind='tool' ORDER BY intent_recorded_at",
         [runId]
       );
       for (const c of calls) {
@@ -239,6 +277,9 @@ try {
         const value = rec?.result?.value;
         result.tools.push({
           name: c.name,
+          resultElapsedMs: c.receipt_recorded_at
+            ? Date.parse(c.receipt_recorded_at) - startedAt
+            : null,
           callId: c.call_id,
           ...(c.name === 'agent.result'
             ? {
@@ -276,6 +317,17 @@ try {
         });
       }
     }
+    const work = result.tools.findIndex(
+      (tool) =>
+        tool.ok &&
+        (tool.name === 'office.listthemes' ||
+          (tool.name === 'session.office' && tool.operation === 'listthemes'))
+    );
+    if (work >= 0)
+      result.firstCatalogResult = {
+        precedingCalls: work,
+        elapsedMs: result.tools[work].resultElapsedMs
+      };
     result.passed = scoreHarnessTask(result);
     await persist();
     console.log(
@@ -286,6 +338,7 @@ try {
         requests: result.usage.length
       })
     );
+    if (!result.passed) process.exitCode = 1;
     if (result.turns.at(-1)?.status === 'timeout')
       throw Error('Timed-out run still active; do not attribute later calls to the next task');
   }

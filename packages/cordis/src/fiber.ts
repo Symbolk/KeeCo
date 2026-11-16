@@ -429,11 +429,16 @@ export class Fiber {
           // force async stack trace
           await Promise.resolve();
           info.error = new Error();
-          while (true) {
-            if (runner.epoch !== oldEpoch) return;
-            const result = await iter.next();
-            safeCollect(result.value);
-            if (result.done) return;
+          let done = false;
+          try {
+            while (runner.epoch === oldEpoch) {
+              const result = await iter.next();
+              done = !!result.done;
+              safeCollect(result.value);
+              if (done) return;
+            }
+          } finally {
+            if (!done) await iter.return?.();
           }
         })();
       } else {
@@ -699,7 +704,7 @@ export class Fiber {
     // only notify changes between ACTIVE and NON-ACTIVE states
     if (oldState !== FiberState.ACTIVE && this.state !== FiberState.ACTIVE) return;
     for (const impl of [...this._provided]) {
-      this.ctx.reflect.notify([impl.name]);
+      impl.ctx.reflect.notify([impl.name]);
     }
   }
 

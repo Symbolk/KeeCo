@@ -1,4 +1,5 @@
 import { documentAssetLocalization, localizedAssetField } from '@keeco/contracts';
+import { z } from 'zod';
 import { parseAgentSkill } from '@keeco/imports';
 import type { StandardPackageSupply, StandardRevision } from '@keeco/plugin-platform';
 import {
@@ -68,6 +69,20 @@ function bundledContents(host: HostBundle, hostKey: string | undefined) {
   return skills.length ? { skills, tools: [], templateLibrary: undefined } : undefined;
 }
 
+const localizedFeatureText = z.object({
+  'zh-CN': z.string().min(1).max(4096),
+  en: z.string().min(1).max(4096)
+});
+const featureDeclaration = z
+  .array(
+    z.object({
+      key: z.string().min(1).max(2048),
+      name: localizedFeatureText,
+      summary: localizedFeatureText
+    })
+  )
+  .max(256);
+
 // npm Bundles and Agent Plugins both carry their author-supplied tags in keywords.
 export function pluginPackageTags(manifest: Record<string, unknown>): string[] {
   const keywords = manifest['keywords'];
@@ -119,7 +134,7 @@ export function standardPluginCatalogEntry(
             typeof author.name === 'string'
           ? author.name
           : undefined;
-  const features = (host?.entries ?? []).flatMap((entry) => {
+  const bundledFeatures = (host?.entries ?? []).flatMap((entry) => {
     const key = String(entry.id).replace(/^keeco-/, '');
     const meta = bundledPluginMetadata.get(key);
     if (!meta) return [];
@@ -132,6 +147,15 @@ export function standardPluginCatalogEntry(
       }
     ];
   });
+  const declaredFeatures =
+    !host &&
+    generatedBy === 'Klein' &&
+    metadata &&
+    typeof metadata === 'object' &&
+    'features' in metadata
+      ? featureDeclaration.safeParse(metadata.features)
+      : undefined;
+  const features = declaredFeatures?.success ? declaredFeatures.data : bundledFeatures;
   const field = (name: string, fallback = '') =>
     Object.fromEntries(
       ['zh-CN', 'en'].map((lang) => [
@@ -188,7 +212,7 @@ export function standardPluginCatalogEntry(
           : labelOnly
             ? declared
             : importedName,
-    summary: features[0]?.summary ?? (labelOnly ? '' : field('description')),
+    summary: bundledFeatures[0]?.summary ?? (labelOnly ? '' : field('description')),
     features,
     components: revision.components.map(({ id, name, kind, descriptor, assetPaths }) => {
       if (kind !== 'agent-skill') return { id, name, kind };

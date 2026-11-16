@@ -25,7 +25,7 @@ it('observes real nested file operations without following directory symlinks an
       expect(who).toEqual(actor);
       expect(id).toBe(projectId);
       await validate();
-      return { path: directory, validate };
+      return { path: directory, revision: 1, validate };
     }
   });
   const observe = () => changes.observe(actor, projectId);
@@ -79,6 +79,7 @@ it('does not publish observations if directory authority changes while the read 
   const changes = new LocalProjectChanges({
     access: async () => ({
       path: root,
+      revision: 1,
       validate: async () => {
         throw new Error('directory replaced');
       }

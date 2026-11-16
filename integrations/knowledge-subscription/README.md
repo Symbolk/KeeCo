@@ -1,0 +1,83 @@
+# 知识订阅：宿主能力与 MCP 集成
+
+复用团队的科技爬虫与 VideoAgent 内核。应用不配置模型 API Key，不自行选择模型提供方。`knowledge.brief` 抓取、分析并交付图文简报；同一对话中说“把这份简报做成视频”，`knowledge.video` 复用简报配图生成带配音、字幕的视频，并由宿主交付播放器。
+
+- [应用入口](app/app.yaml)：外部应用 `community.knowledge-subscription`，使用共享 `parseAppPackage` 安装。`keeco.*` 是系统保留命名空间。
+- [来源锁](upstream.lock.json)：固定团队两个源码提交。爬虫源码不修改，不复制进 KeeCo。
+- [MCP 服务](engine/server.mjs)：使用项目已有的官方 MCP SDK，支持宿主使用的现代与旧版协议。
+- [宿主执行器](engine/host-adapter.mjs)：启动 Python，固定源码与适配器摘要，转发逐次能力请求，处理取消和临时目录清理。
+- [Python 适配](python/knowledge_subscription/adapter.py)与[进程入口](python/knowledge_subscription/worker.py)：保留上游 `run_agent`、`Web.request`、robots、检索、正文提取、引用验证、`save_images` 和 `render`。
+- [视频补丁](patches/video-host-media.patch)：保留原 Demo 默认路径，增加使用宿主媒体的可选入口；仅应用在临时渲染副本，不修改原 checkout。
+
+## 宿主提供什么
+
+宿主通过已有 `ApplicationEngineBridge` 发放一次性 Unix socket 调用凭证。MCP 服务拿不到模型凭据、浏览器 cookies 或通用文件权限。真实参数、身份、安装引用和模型绑定来自原始 Run/Call，不能由工具参数替换。
+
+每次模型、网络和附件操作重新检查原应用调用，并重新进入其数据库提交保护。模型复用本机受治理网关或已连接的模型服务，保留父任务预算、独立推理审计身份和撤权检查。上游 `max_tokens` 作为已验证提示接受，实际输出上限使用宿主配置；不拿它虚构输入 token 预算。
+
+网络复用 `SafeWebTransport`、宿主代理及 DNS 配置。操作员配置精确域名范围；只支持公开 HTTPS，不把 cookies 或任意请求头交给爬虫。跳转与 robots 决策仍由上游执行。图片 CDN 需单独配置域名；403、robots 拒绝或图片缺失会保留警告，不自动绕过。
+
+附件经当前用户的文件应用策略与现有 Artifact 存储发布，使用宿主 UUID v7，通过鉴权附件地址访问。宿主只允许交付本次调用已发布的 Markdown 或 MP4，沿用共享 Session 事件与结果展示，保留正文、图片、播放器和下载链接。外层模型的收尾总结不会覆盖应用结果。
+
+Python 运行的是经操作员批准、提交固定的可信代码。独立环境、私有工作目录及禁止 Python socket 是减小误调用的措施，**不宣称构成任意恶意代码的操作系统沙箱**。
+
+## 准备运行环境
+
+Node.js 24、npm 11；在 KeeCo checkout 执行 `npm ci`、`npm run build:server`。创建独立 Python 3.12 环境，将上游 checkout 固定到 `upstream.lock.json` 中的提交；从该 checkout 安装依赖，不能用同名未知包替代。
+
+```sh
+python3.12 -m venv /absolute/path/knowledge-venv
+/absolute/path/knowledge-venv/bin/python -m pip install /absolute/path/tech-news-crawler
+```
+
+调用 `engine/registration.mjs` 的 `knowledgeRegistration` 生成操作员配置。参数为绝对 `python`、`crawlerRoot`，可选 `sourcesPath`、`defaultSources`，以及显式 `networkHosts` 数组。输出是一个 `mcp.executables` 条目，包含服务启动命令、适配器摘要和能力范围。应用默认最近 3 天，内部限制 4 轮、3 次正文抓取、4 分钟执行时间；MCP 外层预留 5 分钟用于交付或失败收尾。单次模型请求上限 60 秒，同一轮失败不自动重新抓取。配置应写入忽略的本机配置目录，不能写入 `app.yaml` 或提交凭据。
+
+保留虚拟环境的 Python 入口路径，不将其符号链接展开为系统解释器。源码、适配器或自定义订阅文件有变化时需重新生成摘要。默认保留上游订阅；[TechCrunch AI 示例](examples/sources-techcrunch.json)展示原 `load_sources` 支持的可选订阅格式，并不修改上游默认源。
+
+在应用商店导入 `app/app.yaml`，为 `engine` 配置 MCP stdio 引擎 `knowledge-subscription`，批准 `knowledge.brief`、`knowledge.video` 并连接 `knowledge-engine`。在会话中选择该应用及宿主模型后调用。应用安装、MCP 连接、执行授权仍使用 KeeCo 原有流程。
+
+## 视频运行环境
+
+向 `knowledgeRegistration` 传入可选 `video: { root, ffmpeg, ffprobe, voice }`，分别为固定提交的视频源码 checkout、宿主可执行 FFmpeg/FFprobe 绝对路径和已安装的中文语音（默认 `Tingting`）。Python 环境还需 Pillow、opencv-python-headless 和 tqdm；FFmpeg 需要 libx264、libmp3lame、libass，原项目已有 CPU 编码回退。
+
+当前接入 macOS 宿主原生语音，不要求 Demo 的语音服务或密钥。口播使用当前任务绑定的宿主模型，配音使用显式配置的宿主语音，字幕时间码按每句实际音频长度生成，并对无空格中文确定性换行以避免超出画面。启用视频后单次模型请求上限为两分钟。画面复用简报来源配图，调用上游 `make_toutiao_video` 剪辑合成；这不是文生视频模型生成新画面。其他宿主没有该语音后端时明确报告不可用。
+
+视频工具参数为空对象。宿主从当前对话选择最近一份完整的知识订阅简报，授权读取简报与证据列出的配图；不接收模型提供的任意附件 ID 或文件路径。原代码的可选 `prepared_media` 入口跳过 Demo 的模型请求，其余合成路径保留。临时目录随调用结束清理，取消会终止渲染进程组。视频上限 64 MB、语音上限 4 分钟、调用上限 10 分钟。
+
+## 验证
+
+协议与适配测试不冒充真实模型验收：
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 \
+PYTHONPATH=integrations/knowledge-subscription/python:/absolute/path/tech-news-crawler \
+VIDEO_AGENT_CHECKOUT=/absolute/path/video-agent-content \
+/absolute/path/knowledge-venv/bin/python -m unittest discover \
+  -s integrations/knowledge-subscription/tests -v
+
+npx vitest run tests/application-engine-host.test.ts \
+  tests/application-host-capabilities.test.ts tests/application-engine-bridge.test.ts \
+  tests/application-mcp.test.ts tests/application-mcp.local.test.ts \
+  tests/local-connected-models.test.ts tests/model-governance-request-id.test.ts
+```
+
+真实验收脚本只读已配置桌面宿主的模型连接，在独立 SQLite、附件、cookie 与冻结代码副本中，走正式安装、MCP 发现、Session 提交、真实模型和真实公网抓取，再检查最终回复与附件可读性。桌面宿主凭据服务需在线。网络有代理时显式传入 `--proxy`；不关闭 SSRF 校验。
+
+用户输入默认仅为“帮我看看最近的 AI 新闻，做一份图文简报。”，不提供工具名、调用顺序、JSON 参数或结果格式指令。可选 `--source` 只追加自然语言的来源偏好。模型必须自行使用已选择的应用；仅有工具调用成功不算通过，还须验证宿主交付结果持续显示、正文包含配图和简报链接、鉴权附件可下载。该单次验证不能替代持续可用性的验收。
+
+```sh
+node --import tsx scripts/acceptance/knowledge-subscription-real.mjs \
+  --connected-data-root /absolute/path/configured-desktop-host \
+  --python /absolute/path/knowledge-venv/bin/python \
+  --crawler /absolute/path/tech-news-crawler \
+  --sources-config integrations/knowledge-subscription/examples/sources-techcrunch.json \
+  --evidence .local/knowledge-subscription/real
+```
+
+可选参数 `--video-root /absolute/path/video-agent-content --ffmpeg /absolute/path/ffmpeg --ffprobe /absolute/path/ffprobe` 启用同一对话的视频验收：脚本只发送“把这份简报做成视频”，检查宿主结果事件、鉴权成片下载、H.264/AAC 与真实时长。
+
+报告和样本仅写入 `.local`，验收结束后销毁隔离宿主。完整提交检查仍按 `CONTRIBUTING.md` 在隔离 checkout 和专用测试数据库中运行 `npm run check`。
+
+## 保留边界
+
+视频使用已有 `prepared_media` 适配方案，不能退回 Demo 自带凭据。当前实现支持来源配图新闻短片；云端文生视频、周期订阅、重启恢复以及 Web/PostgreSQL 多用户视频部署尚未验收。来源可访问性和事实准确率需要持续评估；保留来源引用不等于所有生成陈述已经逐条验证。

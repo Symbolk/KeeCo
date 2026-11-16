@@ -21,6 +21,7 @@ import {
   type SessionSummarySource
 } from '@keeco/agent-runtime/portable';
 import {
+  evidencePage,
   contentSourceInputSeq,
   derivationSourceAllowed,
   readingPositionOf,
@@ -107,20 +108,6 @@ function formatHistoricalCallResult(
   const contentDigest = historyContentDigest(material.content);
   if (input.expectedDigest !== undefined && input.expectedDigest !== contentDigest)
     throw new Error('tool_evidence_digest_mismatch');
-  const offset = input.offset ?? 0;
-  const maximum = input.maxCharacters;
-  if (
-    typeof offset !== 'number' ||
-    !Number.isSafeInteger(offset) ||
-    offset < 0 ||
-    (maximum !== undefined &&
-      (typeof maximum !== 'number' || !Number.isSafeInteger(maximum) || maximum < 1))
-  )
-    throw new Error('tool_result_range_invalid');
-  const content = material.content.slice(
-    offset,
-    maximum === undefined ? undefined : offset + (maximum as number)
-  );
   return {
     callId: source.evidence.callId,
     tool: source.evidence.tool,
@@ -130,10 +117,7 @@ function formatHistoricalCallResult(
     contentDigest,
     encoding: material.encoding,
     rangeUnit: 'utf16-code-units',
-    offset,
-    content,
-    totalCharacters: material.content.length,
-    nextOffset: offset + content.length < material.content.length ? offset + content.length : null
+    ...evidencePage(material.content, input)
   };
 }
 

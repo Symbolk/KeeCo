@@ -14,7 +14,7 @@ const operations = [
   ['web_menu', '按当前网页上可见的精确菜单名称展开菜单或进入页面。', { menu: text }],
   [
     'web_search',
-    '在当前页面填写可见查询框，点击搜索，读取实际显示的结果。field 为框的占位文字，button 为搜索按钮文字。',
+    '在当前页面填写可见查询框，点击搜索，读取实际显示的结果。field 为 web_inspect 返回的字段名，button 为搜索按钮文字。',
     { field: text, value: { type: 'string', maxLength: 512 }, button: text }
   ]
 ];
@@ -57,7 +57,7 @@ export default {
               return {
                 status: 'needs_input',
                 message:
-                  '未执行搜索。请先调用 web_inspect，逐字使用 fields 中的占位文字和 buttons 中的搜索按钮。'
+                  '未执行搜索。请先调用 web_inspect，逐字使用 fields 中的字段名和 buttons 中的搜索按钮。'
               };
           }
           return browser.callPageMcp();

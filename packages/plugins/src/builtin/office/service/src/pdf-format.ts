@@ -373,6 +373,7 @@ export class PdfFormatEngine {
           const region = target?.page === number ? target.region : undefined;
           let positioned = 0;
           let uncertain = 0;
+          let hasText = false;
           for (const item of extracted.items) {
             if (!('str' in item) || typeof item.str !== 'string' || item.str === '') continue;
             if (region) {
@@ -388,7 +389,9 @@ export class PdfFormatEngine {
             }
             if (text.length > 0) text.push(' ');
             text.push(item.str);
+            if (item.str.trim()) hasText = true;
           }
+          if (target === null) pageMetadata['hasExtractableText'] = hasText;
           if (region) {
             regionPositionStatus =
               positioned === 0 && uncertain > 0

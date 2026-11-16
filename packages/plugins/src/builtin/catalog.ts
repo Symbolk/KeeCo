@@ -184,7 +184,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'project-files',
     entrypoint: '@keeco/plugins/builtin/project-files',
-    operationCount: 31,
+    operationCount: 34,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/project-files',
     capabilities: [
@@ -199,6 +199,9 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'project.files.move',
       'project.files.copy',
       'project.files.remove_node',
+      'project.shell.run',
+      'project.shell.wait',
+      'project.shell.stop',
       'project.process.run',
       'project.process.review',
       'project.environment.review',
@@ -390,7 +393,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 200;
+export const BUILTIN_OPERATION_BASELINE = 203;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

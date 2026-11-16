@@ -16,55 +16,90 @@ export const webPageCatalog = z.object({
 const short = z.string().min(1).max(128);
 const searchButton = /^(搜索|查询|检索|筛选|查找|search|filter|find|apply filters)$/iu;
 
+// This function runs in the page for both inspection and action selection.
+function formControls() {
+  const dom = {
+    visible(el: HTMLElement) {
+      return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    }
+  };
+  const fields = Array.from(document.querySelectorAll<HTMLInputElement>('form input'))
+    .filter((el) => ['text', 'email', 'url', 'tel', 'search'].includes(el.type) && dom.visible(el))
+    .map((el) => {
+      const previous = el.previousSibling;
+      const adjacent =
+        previous?.nodeType === Node.TEXT_NODE
+          ? previous.textContent
+              ?.trim()
+              .match(/^([^：:\n]{1,128})[：:]$/u)?.[1]
+              ?.trim()
+          : undefined;
+      return { el, name: el.placeholder || adjacent };
+    })
+    .filter((item) => item.name);
+  const buttons = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      'form button, form [role="button"]:not(a), form a.btn[onclick]:not([href])'
+    )
+  )
+    .filter(dom.visible)
+    .map((el) => ({ el, name: el.innerText.trim() }));
+  return { fields, buttons };
+}
+
 async function inspectPage(page: Page) {
-  return page.evaluate(() => {
-    const dom = {
-      visible(e: Element) {
-        return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
-      },
-      text(e: Element) {
-        return (e as HTMLElement).innerText?.trim().slice(0, 240) ?? '';
-      },
-      items(selector: string) {
-        return Array.from(document.querySelectorAll(selector)).filter(dom.visible);
-      }
-    };
-    return {
-      title: document.title,
-      path: location.pathname + location.hash,
-      menus: [
-        ...new Set(
-          dom
-            .items('[role="menuitem"]')
-            .map((el) => {
-              const trigger = el.querySelector(
-                ':scope > [aria-haspopup], :scope > .el-sub-menu__title'
-              );
-              return dom.text(trigger ?? el);
-            })
-            .filter(Boolean)
-        )
-      ].slice(0, 80),
-      fields: dom
-        .items('form input[placeholder]:not([type="password"]):not([type="hidden"])')
-        .map((e) => e.getAttribute('placeholder'))
-        .slice(0, 40),
-      buttons: [...new Set(dom.items('form button').map(dom.text).filter(Boolean))].slice(0, 40),
-      headers: [
-        ...new Set(dom.items('table thead th, [role="columnheader"]').map(dom.text).filter(Boolean))
-      ].slice(0, 40),
-      rows: dom
-        .items('table tbody tr, [role="rowgroup"] [role="row"]')
-        .slice(0, 100)
-        .map((row) =>
-          Array.from(row.querySelectorAll('td, [role="cell"], [role="gridcell"]'))
-            .filter(dom.visible)
-            .slice(0, 35)
-            .map(dom.text)
-        )
-        .filter((cells) => cells.some(Boolean))
-    };
-  });
+  const controls = await page.evaluateHandle(formControls);
+  try {
+    return await page.evaluate(({ fields, buttons }) => {
+      const dom = {
+        visible(e: Element) {
+          return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+        },
+        text(e: Element) {
+          return (e as HTMLElement).innerText?.trim().slice(0, 240) ?? '';
+        },
+        items(selector: string) {
+          return Array.from(document.querySelectorAll(selector)).filter(dom.visible);
+        }
+      };
+      return {
+        title: document.title,
+        path: location.pathname + location.hash,
+        menus: [
+          ...new Set(
+            dom
+              .items('[role="menuitem"]')
+              .map((el) => {
+                const trigger = el.querySelector(
+                  ':scope > [aria-haspopup], :scope > .el-sub-menu__title'
+                );
+                return dom.text(trigger ?? el);
+              })
+              .filter(Boolean)
+          )
+        ].slice(0, 80),
+        fields: fields.map(({ name }) => name).slice(0, 40),
+        buttons: [...new Set(buttons.map(({ name }) => name).filter(Boolean))].slice(0, 40),
+        headers: [
+          ...new Set(
+            dom.items('table thead th, [role="columnheader"]').map(dom.text).filter(Boolean)
+          )
+        ].slice(0, 40),
+        rows: dom
+          .items('table tbody tr, [role="rowgroup"] [role="row"]')
+          .slice(0, 100)
+          .map((row) =>
+            Array.from(row.querySelectorAll('td, [role="cell"], [role="gridcell"]'))
+              .filter(dom.visible)
+              .slice(0, 35)
+              .map(dom.text)
+          )
+          .filter((cells) => cells.some(Boolean))
+      };
+    }, controls);
+  } finally {
+    await controls.dispose();
+  }
 }
 
 /** Each MCP connection belongs to one admitted operation, one owner, and one existing tab. */
@@ -156,23 +191,44 @@ export async function callWebMcp(
       )
         return render('未找到已编译的查询控件。');
       await verify();
-      const box = page
-        .getByRole('textbox')
-        .and(page.getByPlaceholder(field, { exact: true }))
-        .filter({ visible: true });
-      if ((await box.count()) !== 1 || (await box.getAttribute('type')) === 'password')
-        return render('查询框不可见或不唯一。');
-      const form = box.locator('xpath=ancestor::form[1]');
-      const submit = form
-        .getByRole('button', { name: button, exact: true })
-        .filter({ visible: true });
-      if ((await submit.count()) !== 1) return render('当前查询表单内没有唯一的搜索按钮。');
-      await box.fill(value, { timeout: 5000 });
-      await verify();
-      await submit.click({ timeout: 5000 });
+      const controls = await page.evaluateHandle(formControls);
+      try {
+        const target = await controls.evaluateHandle(
+          ({ fields, buttons }, names) => {
+            const boxes = fields.filter((item) => item.name === names.field);
+            const box = boxes.length === 1 ? boxes[0]!.el : null;
+            const actions = buttons.filter(
+              (item) =>
+                box && item.el.closest('form') === box.closest('form') && item.name === names.button
+            );
+            return { box, submit: actions.length === 1 ? actions[0]!.el : null };
+          },
+          { field, button }
+        );
+        const boxHandle = await target.getProperty('box');
+        const submitHandle = await target.getProperty('submit');
+        try {
+          const box = boxHandle.asElement();
+          const submit = submitHandle.asElement();
+          if (!box) return render('查询框不可见或不唯一。');
+          if (!submit) return render('当前查询表单内没有唯一的搜索按钮。');
+          await verify();
+          await box.fill(value, { timeout: 5000 });
+          await verify();
+          await submit.click({ timeout: 5000 });
+        } finally {
+          await Promise.all([target.dispose(), boxHandle.dispose(), submitHandle.dispose()]);
+        }
+      } finally {
+        await controls.dispose();
+      }
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+      // Bootstrap Table marks its sibling overlay open while refreshing the server-side rows.
+      // An already-idle page can satisfy networkidle before that response updates the DOM.
       await page
-        .locator('table [aria-busy="true"]:visible, .el-loading-mask:visible')
+        .locator(
+          'table[aria-busy="true"]:visible, table [aria-busy="true"]:visible, .el-loading-mask:visible, .fixed-table-loading.open:visible'
+        )
         .first()
         .waitFor({ state: 'hidden', timeout: 10000 });
       return render();

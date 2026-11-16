@@ -23,7 +23,7 @@ const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 async function revision(root) {
   return (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).stdout.trim();
 }
-export async function analyzeProject({ source, compiler, python, options, output, signal }) {
+export async function analyzeProject({ source, compiler, python, path, options, output, signal }) {
   return new Promise((done, fail) => {
     const child = execFile(
       python,
@@ -32,7 +32,7 @@ export async function analyzeProject({ source, compiler, python, options, output
         timeout: 180000,
         signal,
         maxBuffer: 8 * 1024 * 1024,
-        env: { PATH: process.env.PATH ?? '', PYTHONDONTWRITEBYTECODE: '1' }
+        env: { PATH: path ?? process.env.PATH ?? '', PYTHONDONTWRITEBYTECODE: '1' }
       },
       (error, stdout) => {
         if (error) return fail(error);
@@ -51,6 +51,7 @@ export async function compilePlugin({
   source,
   compiler,
   python,
+  path,
   profile,
   options,
   runtime,
@@ -95,11 +96,12 @@ export async function compilePlugin({
       source,
       compiler,
       python,
+      path,
       options,
       output: join(staging, 'contracts'),
       signal
     });
-    await writePluginBundle(staging, {
+    const features = await writePluginBundle(staging, {
       profile,
       web,
       commits,
@@ -115,6 +117,7 @@ export async function compilePlugin({
       packageKey: parsed.packageKey,
       artifactDigest: parsed.artifactDigest,
       tools: extraction.exports,
+      features,
       coverage: extraction.coverage
     };
   } catch (error) {
@@ -126,7 +129,9 @@ export async function writePluginBundle(
   staging,
   { profile, web = false, commits, extraction, runtime, compilerPatchSha256 }
 ) {
-  for (const [path, value] of Object.entries(bundleLayout(profile, web)))
+  const catalogBytes = await readFile(join(staging, 'contracts/catalog.json'));
+  const layout = bundleLayout(profile, web, JSON.parse(catalogBytes.toString('utf8')));
+  for (const [path, value] of Object.entries(layout))
     await writeFile(join(staging, path), JSON.stringify(value, null, 2) + '\n');
   await mkdir(join(staging, 'runtime'), { recursive: true });
   await writeFile(
@@ -146,7 +151,7 @@ export async function writePluginBundle(
     schema: web ? 'keeco.klein-web/1' : 'keeco.klein-plugin/2',
     commits,
     compilerPatchSha256,
-    catalogSha256: sha(await readFile(join(staging, 'contracts/catalog.json'))),
+    catalogSha256: sha(catalogBytes),
     profile,
     coverage: extraction.coverage,
     exports: extraction.exports,
@@ -156,6 +161,7 @@ export async function writePluginBundle(
     nativeWrites: 'not_published'
   };
   await writeFile(join(staging, 'provenance.json'), JSON.stringify(provenance, null, 2) + '\n');
+  return layout['package.json'].keeco.features;
 }
 
 export async function packageFiles(root) {

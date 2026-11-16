@@ -19,6 +19,7 @@ import {
   type ProjectFileStore
 } from '@keeco/plugins/builtin/sessions';
 import {
+  projectShellTools,
   projectFileNativeTools,
   projectProcessNativeTools,
   projectEnvironmentNativeTools,
@@ -39,6 +40,8 @@ import {
 import {
   createProjectFileToolsAccess,
   createLocalCodeSandbox,
+  createProjectShellPlugin,
+  hasProjectShellSandbox,
   createNpmDependencyRuntime,
   createProjectToolsAccess,
   SqliteCapabilityPermissionStorage,
@@ -106,6 +109,77 @@ export async function mountLocalBuiltinTools(input: {
     : undefined;
   if (codingFiber) await codingFiber;
   const localCoding = context.localCoding;
+  const shellFiber =
+    localFolders && hasProjectShellSandbox()
+      ? context.plugin(
+          createProjectShellPlugin(
+            db,
+            {
+              proxyMode: config.websearch.proxyMode,
+              proxyUrl: config.websearch.proxyUrl,
+              noProxy: config.websearch.noProxy,
+              dnsServers: config.websearch.dnsServers,
+              ...(input.resolveSystemProxy
+                ? {
+                    systemProxy: async (url: string) =>
+                      (await input.resolveSystemProxy!(url)).proxyUrl
+                  }
+                : {})
+            },
+            async (capability, native) => {
+              const run = await runs.getRun(native.runId);
+              const intent = await runs.readNativeToolDispatch(native);
+              const principal = run?.input.principal;
+              const sessionId = run?.input.sessionContext?.sessionId;
+              if (
+                !run ||
+                principal?.subject.kind !== 'user' ||
+                !sessionId ||
+                !intent ||
+                intent.capabilityId !== capability ||
+                intent.capabilityVersion !== '1.0.0' ||
+                !native.callId.startsWith('tool:')
+              )
+                throw Error('project_shell_dispatch_invalid');
+              const args = intent.arguments;
+              const callId = native.callId.slice(5);
+              const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
+              const target = await files.target(actor, sessionId);
+              const access = await localFolders.access(actor, target.projectId, 'projects.execute');
+              const validate = async () => {
+                if (!(await runs.revalidateSessionRun?.(run.id))?.ok)
+                  throw Error('session_authorization_revoked');
+                await permissions.assertCall(run, capability, args, callId);
+                const current = await files.target(actor, sessionId);
+                if (current.projectId !== target.projectId || current.lifecycle !== 'active')
+                  throw Error('project_shell_target_changed');
+                for (const permission of [
+                  'projects.files.read',
+                  'projects.files.write',
+                  'projects.git'
+                ] as const)
+                  await localFolders.assertApplicationPermission(actor, permission);
+                await access.validate();
+              };
+              return {
+                args,
+                scope: {
+                  actor,
+                  sessionId,
+                  projectId: target.projectId,
+                  runId: run.id,
+                  callId,
+                  root: access.path,
+                  folderRevision: access.revision,
+                  validate
+                }
+              };
+            }
+          )
+        )
+      : undefined;
+  if (shellFiber) await shellFiber;
+  const shellTools = shellFiber ? projectShellTools(context.shell) : [];
   const environmentTools = localCoding?.environments
     ? projectEnvironmentNativeTools(() => ({
         async review(input) {
@@ -614,6 +688,7 @@ export async function mountLocalBuiltinTools(input: {
       ...projectContextTools(() => ({ projects })),
       ...localGitTools,
       ...codeProcessTools,
+      ...shellTools,
       ...environmentTools,
       ...browserTools
     ],
@@ -621,6 +696,7 @@ export async function mountLocalBuiltinTools(input: {
       codeSandbox?.readiness.close();
       await browser.close();
       await browserFiber.dispose();
+      await shellFiber?.dispose();
       await codingFiber?.dispose();
       await documentFiber.dispose();
     }

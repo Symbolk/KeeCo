@@ -2071,6 +2071,7 @@ export class CapabilityPermissions {
     if (definition.tenantId && definition.tenantId !== run.tenantId)
       return {
         code: 'CAPABILITY_RESOURCE_SCOPE_DENIED',
+        boundary: permissionDigest(['tenant', run.tenantId, definition.tenantId]),
         message: '当前任务无权使用此资源范围内的能力。'
       };
     return {
@@ -2309,6 +2310,9 @@ export class CapabilityPermissions {
       confirmationRequired:
         requiresConfirmation ||
         effectiveApprovalMode(run) === 'always_ask' ||
+        (capability === 'project.shell.run' &&
+          (effectiveApprovalMode(run) !== 'full_access' ||
+            (Array.isArray(args.httpsHosts) && args.httpsHosts.length > 0))) ||
         (!providerEnabled && 'sideEffect' in definition && definition.sideEffect !== 'none'),
       accountAuthorized:
         (enabled &&

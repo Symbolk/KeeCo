@@ -4,8 +4,9 @@
 独立附件目录及 cookie。不得向日常共享库写入测试实体，或覆盖日常品牌、登录与模型配置。
 脚本是否满足这些条件以代码为准；先检查参数、默认值和清理逻辑，再执行。
 
-- 本机浏览器授权：构建当前服务端、桌面端及 Web 客户端后运行 `node scripts/acceptance/local-browser-access.mjs`。使用临时宿主、SQLite 与独立 Chromium 配置，自动确认原生菜单并将打开浏览器的操作定向到该配置；覆盖首次授权、持久化与撤销。
+- 本地 Web 与桌面一致性：构建当前服务端、桌面端及 Web 客户端后运行 `node scripts/acceptance/local-browser-access.mjs`。使用临时宿主、SQLite、附件与独立浏览器配置，覆盖直接访问深链接、禁用 Service Worker 的全新预览、相同所有者、普通 WebSocket、共享文件编辑及重启持久化；不需要桌面授权浏览器。
 - 桌面安装：`desktop-package.mjs`，通用参数见 `apps/desktop/README.md`。
+- Conversation 真实恢复：`node --import tsx scripts/acceptance/conversation-events-real-model.mjs --connected-data-root <已授权宿主目录> --model <已配置模型ID> --delivery-failures 6`。构建服务端和客户端后执行；模型与工具走真实授权链路，在文档保存后注入模型 HTTP 失败，重启后再注入六次提交前投递故障，并在退避期间再次重启。核对同一输入 ID、持久事件、问答续行、审批、原文档恢复与实际下载内容，保存实际页面截图，结束时清理隔离存储。
 - 设备跨网：`peer-connectivity-network.mjs --help`，仅操作显式授权的隔离测试设备。
 - Harness 真实恢复验收使用 `harness-real-model.ts`。选用独立运行的本机推理服务时，
   将 `HARNESS_REAL_LOCAL_CONFIG` 指向仅所有者可读的 JSON 文件，其中包含回环端点

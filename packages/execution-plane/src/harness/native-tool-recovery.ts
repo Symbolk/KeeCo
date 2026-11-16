@@ -1,3 +1,4 @@
+import { toolResultContext } from '@keeco/harness/runtime/tools';
 import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
 import { finishRecoveredTurn } from './native-turn-recovery.js';
 import {
@@ -513,7 +514,7 @@ export async function consumeNativeToolReceipts(
         step: event.data.step,
         message: createToolResultMessage({
           callId: event.data.callId,
-          content: result.content,
+          content: toolResultContext(result),
           isError: result.isError
         }),
         continuation: {

@@ -342,6 +342,30 @@ function describeApprovalDetails(
     typeof approval.mode === 'string' && approval.mode in approvalModeLabels
       ? (approval.mode as ApprovalMode)
       : undefined;
+  if (view.identity === 'project.shell.run' && typeof file?.script === 'string') {
+    const cwd = typeof file.cwd === 'string' ? file.cwd : interfaceCopy('项目根目录');
+    const hosts = Array.isArray(file.httpsHosts)
+      ? file.httpsHosts.join(', ')
+      : interfaceCopy('离线');
+    return {
+      itemId: item.itemId,
+      runId: payload.runId,
+      callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
+      requestDigest: approval.requestDigest,
+      action: view.label,
+      target: cwd,
+      category: 'command',
+      ...(mode ? { mode } : {}),
+      reason: interfaceCopy('项目文件操作会读写此文件夹。'),
+      changes: [
+        interfaceCopy('项目') + ' · ' + String(file.projectId),
+        interfaceCopy('网络') + ' · ' + hosts
+      ],
+      more: 0,
+      fileContent: file.script,
+      contentLabel: interfaceCopy('脚本')
+    };
+  }
   const memory = /^external\.(codex|claude-code)\.memory\.(read|write)$/.exec(String(payload.tool));
   if (
     memory &&

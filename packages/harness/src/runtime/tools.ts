@@ -1692,6 +1692,8 @@ export const TOOL_ABORTED_BEFORE_DISPATCH = 'ABORTED_BEFORE_DISPATCH';
 
 /** Structured error metadata for a failed tool call (alongside the model-facing text). */
 export interface ToolErrorInfo {
+  /** Optional opaque identity of the host policy boundary that refused this call. */
+  denialBoundary?: string;
   name: string;
   code: string;
   /** Optional raw user-facing detail; durable projections preserve it but model-facing content does not include it. */
@@ -1938,6 +1940,26 @@ function materializePresentation(candidate: unknown): JsonValue {
   if (detached === undefined)
     throw new TypeError('tool result must be losslessly JSON-serializable');
   return deepFreeze(detached) as JsonValue;
+}
+
+/**
+ * Project corrective instructions into model history. The original receipt,
+ * public failure reason and dispatch outcome remain available independently.
+ */
+export function toolResultContext(result: ToolExecutionResult): ContentBlock[] {
+  if (!result.isError) return result.content;
+  const info = result.error.info;
+  let next: string;
+  if (info?.code === 'EXTERNAL_UNKNOWN')
+    next =
+      'Check the original operation status or receipt before attempting another write. If its effect cannot be confirmed, report the uncertainty.';
+  else if (info?.code === 'INVALID_ARGS')
+    next = 'Use the declared schema and the reported field violations to correct this call.';
+  else if (info?.name === 'CapabilityPolicyError' || info?.code === 'TOOL_APPROVAL_REJECTED')
+    next =
+      'This route is unavailable under the current policy. Explain the blocker once if required for the task. A different tool under the same permission cannot resolve it.';
+  else return result.content;
+  return [...result.content, { type: 'text', text: next }];
 }
 
 /** Structured `{ name, code }` for a thrown HarnessError, else undefined. */

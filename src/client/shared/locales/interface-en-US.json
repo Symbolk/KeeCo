@@ -9318,5 +9318,9 @@
   "基于已读内容继续": "Continue with the saved content",
   "请基于之前读取的网页内容继续回答。可用 agent.result 读取本会话的回执 {{callId}}。": "Please continue using the webpage content already read. Use agent.result to read receipt {{callId}} in this session.",
   "无法读取网页地址，请稍后重试。": "Could not read the page address. Try again shortly.",
-  "发送失败，请重试。": "Could not send. Try again."
+  "发送失败，请重试。": "Could not send. Try again.",
+  "可编辑": "Can edit",
+  "团队": "Team",
+  "记忆范围": "Memory scope",
+  "添加{{v0}}": "Add {{v0}}"
 }

@@ -1,15 +1,14 @@
-import { useState, useEffect, useId } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import type { MemoryScope } from '@keeco/contracts';
-import { Select } from '@keeco/components/basic';
+import { Button, Select } from '@keeco/components/basic';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useMemoryTransport } from './transport';
-import { memoryScopeHref, scopedMemorySections } from './sections';
+import { memoryKindLabel, memoryScopeHref, scopedMemorySections } from './sections';
 import type { MemoryUIHost } from './host';
 export function CompactMemoryPanel({
   Frame: ResourceExplorer,
@@ -22,7 +21,6 @@ export function CompactMemoryPanel({
   const { scopedMemoryApi } = useMemoryTransport();
   const signedIn = useAuth().status === 'authenticated';
   const [section, setSection] = useState<MemoryScope>('personal');
-  const id = useId();
   function selectKind(value: MemoryScope) {
     setSection(value);
     setSelectedId('');
@@ -59,22 +57,19 @@ export function CompactMemoryPanel({
       footer={<Link to={href}>{interfaceCopy('管理记忆')}</Link>}
     >
       {sections.length > 1 && (
-        <ViewTabs
-          appearance="segmented"
-          id={id}
-          value={kind}
-          panelId={id + '-panel'}
-          label={interfaceCopy('记忆范围')}
-          items={sections.map((s) => ({ key: s.value, label: s.label }))}
-          onChange={selectKind}
-        />
+        <div className="tm-option-pills" role="group" aria-label={interfaceCopy('记忆范围')}>
+          {sections.map((item) => (
+            <Button
+              key={item.value}
+              aria-pressed={kind === item.value}
+              onClick={() => selectKind(item.value)}
+            >
+              {memoryKindLabel(item.value)}
+            </Button>
+          ))}
+        </div>
       )}
-      <div
-        className="compact-memory-content"
-        id={id + '-panel'}
-        role={sections.length > 1 ? 'tabpanel' : undefined}
-        aria-labelledby={sections.length > 1 ? id + '-' + kind + '-tab' : undefined}
-      >
+      <div className="compact-memory-content">
         {(choices.length > 1 || (!scope && choices.length > 0)) && (
           <Select
             aria-label={interfaceCopy(kind === 'project' ? '所属项目' : '所属范围')}

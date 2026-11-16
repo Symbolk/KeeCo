@@ -113,7 +113,7 @@ it('does not show a late document from a previous project', async () => {
     expect(api.read).toHaveBeenCalledWith('project-a', { signal: expect.any(AbortSignal) })
   );
   view.rerender(<ProjectMemory key="b" projectId="project-b" active />);
-  await screen.findByText(/还没有项目记忆/);
+  await screen.findByRole('button', { name: '添加记忆' });
   finish(document);
   await waitFor(() =>
     expect(api.read).toHaveBeenCalledWith('project-b', { signal: expect.any(AbortSignal) })

@@ -143,6 +143,7 @@ try {
   await skip.waitFor();
   await skip.click();
   await skip.waitFor({ state: 'hidden' });
+  await page.getByRole('link', { name: '个人记忆', exact: true }).click();
   await page.getByRole('button', { name: '整理记忆', exact: true }).click();
   await page.getByRole('heading', { name: '整理后', exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, 'memory-proposal.png') });
@@ -511,6 +512,7 @@ try {
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(origin + '/memory/personal');
+    await page.getByRole('link', { name: '个人记忆', exact: true }).click();
     await page.getByRole('button', { name: '编辑记忆', exact: true }).waitFor();
     const editButton = page.getByRole('button', { name: '编辑记忆', exact: true });
     const bounds = await editButton.boundingBox();

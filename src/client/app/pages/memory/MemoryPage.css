@@ -1,61 +1,72 @@
 .memory-workspace {
   overflow: auto;
-  scrollbar-gutter: stable;
   container-type: inline-size;
 }
-.memory-page-frame {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: var(--keeco-width-page);
-  margin-inline: auto;
-  padding: clamp(16px, 3cqw, 48px) clamp(0px, 2cqw, 32px) var(--keeco-space-12);
-}
-.memory-workspace-content {
-  width: 100%;
+.memory-catalog,
+.memory-catalog-section {
+  display: grid;
   min-width: 0;
-  box-sizing: border-box;
 }
-.memory-workspace .keeco-view-tabs + .memory-workspace-content {
-  margin-top: clamp(24px, 3cqw, 48px);
+.memory-catalog {
+  gap: var(--keeco-space-6);
+  padding-bottom: var(--keeco-space-8);
 }
-.memory-page-frame:has(.memory-document-body) {
-  max-width: calc(var(--keeco-width-reading) + 4rem);
+.memory-catalog .keeco-list-toolbar {
+  margin: 0;
+  padding-bottom: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
-.memory-owner {
+.memory-catalog-section {
+  gap: var(--keeco-space-4);
+}
+.memory-catalog-section h2 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.memory-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--keeco-space-4);
+}
+.memory-catalog-card {
   display: flex;
-  gap: var(--keeco-space-2);
+  min-width: 0;
+  min-height: 80px;
+  box-sizing: border-box;
   align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: var(--keeco-space-4);
-  font-size: var(--keeco-font-caption);
+  gap: var(--keeco-space-4);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
+  text-decoration: none;
+}
+.memory-catalog-card:is(:hover, :focus-visible) {
+  border-color: var(--keeco-color-primary);
+}
+.memory-card-copy {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-1);
+  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-label);
   color: var(--keeco-color-text-secondary);
 }
-.memory-owner-select {
-  max-width: 100%;
+.memory-card-copy strong {
+  font-size: var(--keeco-font-content);
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-text-heading);
 }
-.memory-owner strong {
-  overflow-wrap: anywhere;
-  color: var(--keeco-color-text-body);
-}
-@container (max-width: 640px) {
-  .memory-page-frame {
-    padding: var(--keeco-space-2) 0 var(--keeco-space-8);
-  }
-  .memory-workspace .keeco-view-tabs + .memory-workspace-content {
-    margin-top: var(--keeco-space-4);
+@container (max-width: 760px) {
+  .memory-catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-
-/* Let the illustration sit on the page itself, with the scope switch and copy on one axis. */
-.memory-workspace:has(.memory-empty) {
-  background:
-    radial-gradient(
-      ellipse at 78% 27%,
-      color-mix(in srgb, var(--keeco-color-model-soft) 66%, transparent),
-      transparent 54%
-    ),
-    var(--keeco-color-bg-container);
-}
-.memory-page-frame:has(.memory-empty) {
-  max-width: calc(var(--keeco-width-reading) + 16rem);
+@container (max-width: 480px) {
+  .memory-catalog-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

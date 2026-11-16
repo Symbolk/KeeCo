@@ -1,4 +1,3 @@
-import { Bot, FolderClosed, Globe2, UserRound, UsersRound } from 'lucide-react';
 import type { MemoryScope } from '@keeco/contracts';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -6,7 +5,6 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 export const scopedMemorySections = [
   {
     value: 'personal' as const,
-    glyph: UserRound,
     get label() {
       return interfaceCopy('个人记忆');
     },
@@ -14,7 +12,6 @@ export const scopedMemorySections = [
   },
   {
     value: 'project' as const,
-    glyph: FolderClosed,
     get label() {
       return interfaceCopy('项目记忆');
     },
@@ -22,7 +19,6 @@ export const scopedMemorySections = [
   },
   {
     value: 'team' as const,
-    glyph: UsersRound,
     get label() {
       return interfaceCopy('团队记忆');
     },
@@ -30,7 +26,6 @@ export const scopedMemorySections = [
   },
   {
     value: 'agent' as const,
-    glyph: Bot,
     get label() {
       return interfaceCopy('智能体记忆');
     },
@@ -38,13 +33,18 @@ export const scopedMemorySections = [
   },
   {
     value: 'global' as const,
-    glyph: Globe2,
     get label() {
       return interfaceCopy('全局记忆');
     },
     icon: spectrumIcons.cloud
   }
 ];
+
+export function memoryKindLabel(kind: MemoryScope) {
+  return interfaceCopy(
+    { personal: '个人', project: '项目', team: '团队', agent: '智能体', global: '全局' }[kind]
+  );
+}
 
 export function memoryWritingHint(kind: (typeof scopedMemorySections)[number]['value']) {
   return interfaceCopy(

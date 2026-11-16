@@ -1,4 +1,8 @@
-import { memoryScopeHref } from '@keeco/plugins/builtin/memory/client/sections';
+import {
+  memoryKindLabel,
+  memoryScopeHref,
+  scopedMemorySections
+} from '@keeco/plugins/builtin/memory/client/sections';
 import type { MemoryScopeView } from '@keeco/contracts';
 import { KnowledgeBaseDetail } from '@keeco/plugins/builtin/knowledge/client/KnowledgeBaseDetail';
 import { FileTextPreview } from '../../components/advanced/resourceDocument/FileVisualPreview';
@@ -6,8 +10,8 @@ import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { BookOpen, Brain, NotebookText, Star } from 'lucide-react';
-import { Button, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
+import { BookOpen, Brain, ChevronLeft, Star } from 'lucide-react';
+import { Button, IconButton, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -72,9 +76,13 @@ function SourceReader({
             scope: target.scope
           }
   });
+  const memoryKind = target.kind === 'memory' ? target.scope.kind : undefined;
+  const MemoryIcon = scopedMemorySections.find((item) => item.value === memoryKind)?.icon;
   return (
     <>
-      <Button onClick={onBack}>{interfaceCopy('返回列表')}</Button>
+      {(!memoryKind || !query.data || query.isFetching || query.isError) && (
+        <Button onClick={onBack}>{interfaceCopy('返回列表')}</Button>
+      )}
       {query.isFetching ? (
         <p role="status">{interfaceCopy('正在读取资料…')}</p>
       ) : query.isError ? (
@@ -93,10 +101,18 @@ function SourceReader({
       ) : query.data?.kind === 'memory' ? (
         <>
           <header className="material-memory-heading">
-            <NotebookText size={22} aria-hidden />
+            <IconButton
+              label={interfaceCopy('返回列表')}
+              icon={<ChevronLeft size={20} />}
+              onClick={onBack}
+            />
             <div>
               <h2>{query.data.title}</h2>
-              <small>{interfaceCopy(query.data.document.enabled ? '用于会话' : '已停用')}</small>
+              <small>
+                {MemoryIcon && <MemoryIcon size={16} aria-hidden />}{' '}
+                {memoryKindLabel(query.data.scope.kind)} ·{' '}
+                {interfaceCopy(query.data.document.enabled ? '用于会话' : '已停用')}
+              </small>
             </div>
             <Link to={memoryScopeHref(query.data.scope.kind, query.data.scope.id)}>
               {interfaceCopy('查看记忆')}

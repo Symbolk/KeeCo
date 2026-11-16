@@ -179,10 +179,15 @@ export function MaterialCategories({
 }
 
 export function MaterialsMobileHead({ current }: { current: string }) {
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const active = strip.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [current]);
   return (
     <div className="materials-mobile-head">
       <h1 className="resources-center-heading">{interfaceCopy('资料')}</h1>
-      <nav className="materials-category-strip" aria-label={interfaceCopy('资料分类')}>
+      <nav ref={strip} className="materials-category-strip" aria-label={interfaceCopy('资料分类')}>
         <MaterialCategories current={current} />
       </nav>
     </div>

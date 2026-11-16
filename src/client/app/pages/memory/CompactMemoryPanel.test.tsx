@@ -36,8 +36,8 @@ it('shows accessible scopes and opens the concrete project selected in the previ
       </QueryClientProvider>
     </MemoryRouter>
   );
-  fireEvent.click(await screen.findByRole('tab', { name: '项目记忆' }));
-  expect(screen.queryByRole('tab', { name: '团队记忆' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: '项目' }));
+  expect(screen.queryByRole('button', { name: '团队' })).toBeNull();
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '所属项目' }));
   fireEvent.click(await screen.findByText('项目乙'));
   await screen.findByText('正文 b');

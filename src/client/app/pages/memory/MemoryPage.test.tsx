@@ -18,7 +18,7 @@ const kindLabels = {
   project: '项目记忆'
 } as const;
 
-function page(section = 'personal', scope = '') {
+function page(section = 'personal', scope = section + '-scope') {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -57,8 +57,11 @@ it.each(kinds)(
       { kind, id: kind + '-scope' },
       { signal: expect.any(AbortSignal) }
     );
-    expect(screen.getByRole('heading', { name: kindLabels[kind] })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: kindLabels[kind], selected: true })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', {
+        name: ['personal', 'global'].includes(kind) ? kindLabels[kind] : kind
+      })
+    ).toBeTruthy();
     expect(screen.getAllByText('先写结论').length).toBeGreaterThan(0);
     expect(screen.getByText(/用于会话/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '添加记忆' })).toBeNull();
@@ -118,8 +121,9 @@ it('never substitutes a different project for an unavailable concrete link', asy
   page('project', 'unavailable');
   expect(await screen.findByText('当前记忆范围不可用')).toBeTruthy();
   expect(api.read).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '返回个人记忆' }));
-  await screen.findByRole('heading', { name: '个人记忆' });
+  fireEvent.click(screen.getByRole('button', { name: '返回列表' }));
+  expect(await screen.findByRole('link', { name: 'project' })).toBeTruthy();
+  expect(api.read).not.toHaveBeenCalled();
 });
 it('retains a draft on failure and sends the revision that the user edited', async () => {
   api.save.mockRejectedValue(new Error('保存失败'));
@@ -136,7 +140,7 @@ it('explains an absent team without requiring organization membership', async ()
   api.scopes.mockResolvedValue([
     { kind: 'personal', id: 'own', label: '个人记忆', writable: true }
   ]);
-  page('team');
+  page('team', '');
   expect(await screen.findByText('尚未加入团队')).toBeTruthy();
 });
 it('lets the user compare the latest revision and merge without losing a conflicting draft', async () => {
@@ -173,16 +177,18 @@ it('restores the selected resource from the URL after remounting the page', asyn
     { kind: 'project', id: 'first', label: '项目甲', writable: true },
     { kind: 'project', id: 'second', label: '项目乙', writable: true }
   ]);
-  const view = page('project');
-  await screen.findByRole('heading', { name: '正文' });
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '所属项目' }));
-  fireEvent.click(await screen.findByText('项目乙'));
+  const view = page('project', '');
+  const card = await screen.findByRole('link', { name: '项目乙' });
+  expect(api.read).not.toHaveBeenCalled();
+  fireEvent.click(card);
   await waitFor(() =>
     expect(api.read).toHaveBeenLastCalledWith(
       { kind: 'project', id: 'second' },
       { signal: expect.any(AbortSignal) }
     )
   );
+  fireEvent.click(await screen.findByRole('button', { name: '返回列表' }));
+  expect(await screen.findByRole('link', { name: '项目乙' })).toBe(document.activeElement);
   view.unmount();
   api.read.mockClear();
   page('project', 'second');

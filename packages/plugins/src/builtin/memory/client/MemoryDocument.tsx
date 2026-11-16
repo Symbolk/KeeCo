@@ -1,15 +1,13 @@
-import memoryIllustration from './memory-index.webp';
 import './MemoryDocument.css';
-import { MaterialsHeadingTools } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { Button as ControlButton, UnifiedSearchInput } from '@keeco/components/basic';
+import { Button as ControlButton, IconButton, UnifiedSearchInput } from '@keeco/components/basic';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Modal, Switch } from '@keeco/components/basic';
-import { NotebookText, Pencil, Plus } from 'lucide-react';
-import { memoryWritingHint, scopedMemorySections } from './sections';
+import { ChevronLeft, NotebookText, Pencil, Plus } from 'lucide-react';
+import { memoryKindLabel, memoryWritingHint, scopedMemorySections } from './sections';
 import { toString } from 'mdast-util-to-string';
 import type { Root, Heading } from 'mdast';
 import ReactMarkdown from 'react-markdown';
@@ -57,7 +55,7 @@ export function MemoryDocument({
   label,
   active,
   onBrowse,
-  standalone = false,
+  onBack,
   ownerLabel,
   actions,
   scope,
@@ -67,7 +65,7 @@ export function MemoryDocument({
   label: string;
   active: boolean;
   onBrowse?: () => void;
-  standalone?: boolean;
+  onBack?: () => void;
   ownerLabel?: string;
   actions?: ReactNode;
   scope?: MemoryScopeRef;
@@ -90,7 +88,13 @@ export function MemoryDocument({
   const command = useRef('');
   const hasContent = Boolean(document?.memory.text.trim());
   const ScopeGlyph =
-    scopedMemorySections.find((item) => item.value === scope?.kind)?.glyph ?? NotebookText;
+    scopedMemorySections.find((item) => item.value === scope?.kind)?.icon ?? NotebookText;
+  const Title = onBack ? 'h1' : 'h2';
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const standalone = Boolean(onBack);
+  useEffect(() => {
+    if (standalone) titleRef.current?.focus({ preventScroll: true });
+  }, [standalone]);
   useEffect(() => {
     let current = true;
     setError('');
@@ -157,19 +161,44 @@ export function MemoryDocument({
       className={`memory-section memory-document${standalone ? ' is-standalone' : ''}`}
       aria-label={label}
     >
-      {standalone && hasContent && (
-        <MaterialsHeadingTools>
-          <UnifiedSearchInput
-            type="search"
-            aria-label={interfaceCopy('搜索记忆')}
-            placeholder={interfaceCopy('搜索记忆')}
-            allowClear
-            inputRef={searchInput}
-            value={search}
-            onChange={setSearch}
+      <header className="memory-heading">
+        {onBack && (
+          <IconButton
+            label={interfaceCopy('返回列表')}
+            icon={<ChevronLeft size={20} />}
+            onClick={onBack}
           />
-        </MaterialsHeadingTools>
-      )}
+        )}
+        <div className="memory-heading-copy">
+          <Title ref={titleRef} tabIndex={onBack ? -1 : undefined}>
+            {ownerLabel ?? label}
+          </Title>
+          <p className="memory-muted">
+            <ScopeGlyph size={16} aria-hidden />
+            {[
+              scope && memoryKindLabel(scope.kind),
+              !active && interfaceCopy('只读'),
+              document && hasContent && interfaceCopy(document.enabled ? '用于会话' : '已停用'),
+              document?.updatedAt &&
+                interfaceCopy('更新于 ') +
+                  new Date(document.updatedAt).toLocaleDateString(interfaceLocale(), {
+                    dateStyle: 'medium'
+                  })
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </div>
+        {active && document && !error && (
+          <ControlButton
+            type="primary"
+            icon={hasContent ? <Pencil size={16} /> : <Plus size={16} />}
+            onClick={edit}
+          >
+            {interfaceCopy(hasContent ? '编辑记忆' : '添加记忆')}
+          </ControlButton>
+        )}
+      </header>
       {error ? (
         <ContentState
           tone="error"
@@ -184,71 +213,28 @@ export function MemoryDocument({
         <ContentState busy title={interfaceCopy('读取记忆…')} />
       ) : (
         <>
-          {hasContent ? (
-            <header className="memory-heading">
-              <span className="memory-icon">
-                <ScopeGlyph size={22} aria-hidden />
-              </span>
-              <div className="memory-heading-copy">
-                <h2>{label}</h2>
-                <p className="memory-muted">
-                  {[
-                    !active && interfaceCopy('只读'),
-                    interfaceCopy(document.enabled ? '用于会话' : '已停用'),
-                    document.updatedAt &&
-                      interfaceCopy('更新于 ') +
-                        new Date(document.updatedAt).toLocaleDateString(interfaceLocale(), {
-                          dateStyle: 'medium'
-                        })
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              </div>
-              {active && (
-                <ControlButton type="primary" icon={<Pencil size={16} />} onClick={edit}>
-                  {interfaceCopy('编辑记忆')}
-                </ControlButton>
-              )}
-            </header>
-          ) : (
-            <div className="memory-empty">
-              <div className="memory-empty-copy">
-                <h2>{interfaceCopy('还没有{{v0}}', { v0: label })}</h2>
-                <p>{active && scope ? memoryWritingHint(scope.kind) : interfaceCopy('只读')}</p>
-                {active && (
-                  <ControlButton type="primary" icon={<Plus size={16} />} onClick={edit}>
-                    {interfaceCopy('添加记忆')}
-                  </ControlButton>
-                )}
-              </div>
-              <img
-                className="memory-index-art"
-                src={memoryIllustration}
-                alt=""
-                width={1040}
-                height={832}
-              />
-            </div>
-          )}
-          {!onBrowse && (hasContent || document.revision > 0) && (
-            <div className="memory-actions">
-              {hasContent && actions}
-              {scope && (
-                <MemoryReview
-                  scope={scope}
-                  label={ownerLabel ?? label}
-                  document={document}
-                  active={active}
-                  review={(base, text) => {
-                    command.current = createClientIdempotencyKey('memory');
-                    setSaveError('');
-                    setLatest(undefined);
-                    setEditor({ ...base, memory: { text } });
-                  }}
+          {standalone && (
+            <div className="memory-content-head">
+              <h2>{interfaceCopy('记忆正文')}</h2>
+              {hasContent && (
+                <UnifiedSearchInput
+                  type="search"
+                  aria-label={interfaceCopy('搜索记忆')}
+                  placeholder={interfaceCopy('搜索记忆')}
+                  allowClear
+                  inputRef={searchInput}
+                  value={search}
+                  onChange={setSearch}
                 />
               )}
             </div>
+          )}
+          {!hasContent && (
+            <p className="memory-empty">
+              {active && scope
+                ? memoryWritingHint(scope.kind)
+                : interfaceCopy('还没有{{v0}}', { v0: label })}
+            </p>
           )}
           {hasContent && (
             <div className={'memory-document-body' + (onBrowse ? ' is-preview' : '')}>
@@ -274,6 +260,25 @@ export function MemoryDocument({
               </ReactMarkdown>
             </div>
           )}
+          {!onBrowse && (hasContent || document.revision > 0) && (
+            <div className="memory-actions">
+              {hasContent && actions}
+              {scope && (
+                <MemoryReview
+                  scope={scope}
+                  label={ownerLabel ?? label}
+                  document={document}
+                  active={active}
+                  review={(base, text) => {
+                    command.current = createClientIdempotencyKey('memory');
+                    setSaveError('');
+                    setLatest(undefined);
+                    setEditor({ ...base, memory: { text } });
+                  }}
+                />
+              )}
+            </div>
+          )}
           {onBrowse && (
             <ControlButton type="link" onClick={onBrowse}>
               {interfaceCopy('查看记忆')}
@@ -283,7 +288,7 @@ export function MemoryDocument({
       )}
       <Modal
         open={Boolean(editor)}
-        title={interfaceCopy('编辑{{v0}}', { v0: label })}
+        title={interfaceCopy(hasContent ? '编辑{{v0}}' : '添加{{v0}}', { v0: label })}
         okText={interfaceCopy('保存')}
         cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
@@ -309,7 +314,11 @@ export function MemoryDocument({
                 value={editor.memory.text}
                 disabled={busy || !active}
                 onChange={(e) => change({ memory: { text: e.target.value } })}
-                placeholder={interfaceCopy('写下需要记住的偏好、事实或约定')}
+                placeholder={
+                  scope
+                    ? memoryWritingHint(scope.kind)
+                    : interfaceCopy('写下需要记住的偏好、事实或约定')
+                }
               />
             </label>
             <div className="memory-document-enabled">
@@ -323,12 +332,7 @@ export function MemoryDocument({
             </div>
             {saveError ? <p role="alert">{saveError}</p> : null}
             {saveError ? (
-              <ControlButton
-                type="text"
-
-                disabled={busy}
-                onClick={() => void compareLatest()}
-              >
+              <ControlButton type="text" disabled={busy} onClick={() => void compareLatest()}>
                 {interfaceCopy('对照最新版本')}
               </ControlButton>
             ) : null}
@@ -343,7 +347,6 @@ export function MemoryDocument({
                 <p>{interfaceCopy('草稿正文保留。请合并最新内容后保存。')}</p>
                 <ControlButton
                   type="text"
-
                   disabled={busy}
                   onClick={() => {
                     command.current = createClientIdempotencyKey('memory');

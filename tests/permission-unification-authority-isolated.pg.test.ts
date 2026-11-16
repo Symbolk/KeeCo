@@ -18,10 +18,12 @@ import {
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { buildApp } from '../apps/api/src/app.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'commits approval and delegation together, preserves retries, isolates executors and enforces enterprise mandatory confirmation',
   async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!loaded.database) throw new Error('Independent test database required');
     const daily = await loadConfig('config/local.yaml');
     const endpoint = (value: string) => {
@@ -287,12 +289,18 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       };
       // An enterprise grant does not admit an unbound call. Exercise the real
       // preparation fence before the host requests the mandatory confirmation.
+      const cookieHeader = registered.headers['set-cookie'];
+      const cookie = (Array.isArray(cookieHeader) ? cookieHeader[0]! : String(cookieHeader)).split(
+        ';'
+      )[0]!;
+      await allowWebApplication(pool, api.app, cookie, owner.account_id, 'directory', [
+        'directory.read'
+      ]);
       expect(await policy(args)).toMatchObject({
         kind: 'deny',
         reason: 'application_call_declaration_required'
       });
       await bindWebTools(pool, run, ['organization.people.search']);
-      await allowWebApplication(pool, api!, owner.account_id, 'directory', ['directory.read']);
       const runtimeSessionId = newEntityId(),
         writerFence = newEntityId();
       await pool.query("UPDATE agent_runs SET execution_kind='harness' WHERE id=$1", [run.id]);

@@ -1,4 +1,4 @@
-import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
@@ -24,6 +24,7 @@ const fileCapabilities = ['project.files.read', 'project.files.edit'];
 type WireCall = { name: string; arguments: string };
 type ObservedResult = {
   revision: string;
+  executionId: string;
   author: { name: string; email: string };
   kind: string | null;
   conflicts: string[];
@@ -59,11 +60,13 @@ it('routes native Git tools through session ownership, task modes and revision c
   let step = 0;
   const approvals = expectedToolApprovals([
     ...capabilities.filter((id) => id !== 'project.git.review'),
-    'project.files.edit'
+    'project.files.edit',
+    'project.shell.run'
   ]);
   let failure: unknown;
   let committed = '';
   let flow: WireStep[] | undefined;
+  let flowTools = [...capabilities, ...fileCapabilities];
   const wire = createServer(async (req, res) => {
     try {
       const chunks: Buffer[] = [];
@@ -102,7 +105,7 @@ it('routes native Git tools through session ownership, task modes and revision c
       };
       if (step === 0)
         invoke('agent_capabilities', {
-          names: flow ? [...capabilities, ...fileCapabilities] : capabilities
+          names: flow ? flowTools : capabilities
         });
       else if (flow) {
         expect(step).toBeLessThanOrEqual(flow.length);
@@ -282,10 +285,11 @@ it('routes native Git tools through session ownership, task modes and revision c
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'projects', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'projects', [
       'projects.git',
       'projects.files.read',
-      'projects.files.write'
+      'projects.files.write',
+      'projects.execute'
     ]);
     const chosen = await call('POST', '/api/v1/projects/local-folder/choose', {});
     const { project } = await call('POST', '/api/v1/projects/local-folder/create', {
@@ -531,6 +535,32 @@ it('routes native Git tools through session ownership, task modes and revision c
           }
         ]
       );
+    }
+    if (process.platform === 'darwin') {
+      flowTools = ['project.shell.run', 'project.shell.wait', 'project.files.read'];
+      await runFlow('在当前目录执行脚本写入 shell-result.txt，等待完成，再读取文件。', [
+        () =>
+          toolCall('project_shell_run', {
+            projectId: project.id,
+            folderRevision: project.folderRevision,
+            script: 'sleep 0.8; printf shell-verified > shell-result.txt',
+            waitMs: 0
+          }),
+        (result) => {
+          expect(result.executionId, JSON.stringify(result)).toBeTruthy();
+          return toolCall('project_shell_wait', { executionId: result.executionId, waitMs: 5000 });
+        },
+        (result) => {
+          expect(result, JSON.stringify(result)).toMatchObject({
+            status: 'completed',
+            exitCode: 0
+          });
+          return toolCall('project_files_read', { path: 'shell-result.txt' });
+        },
+        (result) => {
+          expect(JSON.stringify(result)).toContain('shell-verified');
+        }
+      ]);
     }
   } finally {
     await host?.close();

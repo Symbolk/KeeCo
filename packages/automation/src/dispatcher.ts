@@ -7,6 +7,19 @@ export class AutomationAdmissionRefused extends Error {
     super(code);
   }
 }
+/**
+ * 2026-11 automation design: what a composition-level notify sink receives
+ * once a run settles. `input` is the frozen occurrence definition, so the
+ * owner-facing copy never reads a definition that was edited mid-run.
+ */
+export interface AutomationRunSettled {
+  input: AutomationWork['input'];
+  run: Pick<AutomationRun, 'id' | 'taskId' | 'tenantId' | 'ownerUserId' | 'scheduledAt'> & {
+    taskName?: AutomationRun['taskName'];
+  };
+  status: 'succeeded' | 'failed';
+  reason: string | null;
+}
 export interface AutomationExecutionPort {
   /** Resolve the owner and published closure. This must not admit execution. */
   prepare(work: AutomationWork): Promise<Record<string, unknown>>;
@@ -36,7 +49,12 @@ export class AutomationDispatcher {
   constructor(
     private readonly store: AutomationStore,
     private readonly execution: AutomationExecutionPort,
-    private readonly options: { batchSize?: number; retryMs?: number; pollMs?: number } = {}
+    private readonly options: {
+      batchSize?: number;
+      retryMs?: number;
+      pollMs?: number;
+      onRunSettled?: (settled: AutomationRunSettled) => void | Promise<void>;
+    } = {}
   ) {
     for (const [value, max] of [
       [options.batchSize ?? 25, 200],
@@ -88,6 +106,7 @@ export class AutomationDispatcher {
         await this.store.release(work, this.options.pollMs ?? 2000);
       } else {
         await this.store.finish(work, outcome.status, outcome.reason ?? null);
+        await this.notifySettled(work, outcome.status, outcome.reason ?? null);
       }
       return;
     }
@@ -107,6 +126,32 @@ export class AutomationDispatcher {
     } catch (error) {
       if (!(error instanceof AutomationAdmissionRefused)) throw error;
       await this.store.finish(work, 'failed', error.code);
+      await this.notifySettled(work, 'failed', error.code);
+    }
+  }
+  /** Best-effort after the durable outcome: a notify failure never fails the run. */
+  private async notifySettled(
+    work: AutomationWork,
+    status: 'succeeded' | 'failed',
+    reason: string | null
+  ): Promise<void> {
+    if (!work.input.notifyOnCompletion || !this.options.onRunSettled) return;
+    try {
+      await this.options.onRunSettled({
+        input: work.input,
+        run: {
+          id: work.run.id,
+          taskId: work.run.taskId,
+          tenantId: work.run.tenantId,
+          ownerUserId: work.run.ownerUserId,
+          scheduledAt: work.run.scheduledAt,
+          ...(work.run.taskName ? { taskName: work.run.taskName } : {})
+        },
+        status,
+        reason
+      });
+    } catch {
+      /* Same discipline as the outcome write: the settlement stands. */
     }
   }
 }

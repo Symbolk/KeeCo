@@ -8,7 +8,7 @@ it('bundles the original declaration authority for a host without Node or implic
     entryPoints: [
       'packages/execution-plane/src/application-permission-declarations-core.ts',
       'packages/app-store/src/portable.ts',
-      'apps/mobile/host/trusted-device-application.ts'
+      'apps/mobile/host/trusted-device-plugin.ts'
     ],
     outdir: '.local/unused-portable-test',
     bundle: true,

@@ -36,6 +36,7 @@ export const deviceModelConversationSchema = resourceInput.extend({
     .max(128),
   instructions: z.array(z.string().max(DEVICE_MODEL_INSTRUCTION_CHARACTERS)).max(32).default([]),
   responseFormat: z.literal('json_object').optional(),
+  displayReasoningSummary: z.literal(true).optional(),
   outputContinuationProtocol: z.literal('durable-output-v1').optional(),
   inferenceBudget: z
     .strictObject({

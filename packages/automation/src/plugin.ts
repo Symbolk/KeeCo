@@ -1,5 +1,11 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
-import { AutomationDispatcher, type AutomationExecutionPort } from './dispatcher.js';
+import {
+  AutomationDispatcher,
+  type AutomationExecutionPort,
+  type AutomationRunSettled
+} from './dispatcher.js';
+import { sessionPluginSelectionKey, type SessionPluginSelection } from '@keeco/contracts';
+import type { AutomationResourceChoice, AutomationResourceRef } from './contracts/index.js';
 import type { AutomationStore } from './store-port.js';
 import {
   applyCommand,
@@ -9,6 +15,12 @@ import {
   type TaskDefinition
 } from './types.js';
 
+export interface AutomationResourceProvider {
+  key: string;
+  list(
+    actor: AutomationActor
+  ): Promise<Array<{ id: string; name: string; selection: SessionPluginSelection }>>;
+}
 export interface AutomationChangeSource {
   /** Versioned protocol key, never a data entity ID. */
   key: string;
@@ -25,6 +37,12 @@ export interface AutomationPluginOptions {
   autoPoll?: boolean;
   now?: () => Date;
   onError?: (error: unknown) => void;
+  /**
+   * 2026-11 automation design「完成后通知」: invoked best-effort after a run
+   * settles when the occurrence opted in via `notifyOnCompletion`. The sink
+   * owns delivery (in-app notifications); errors never fail the run.
+   */
+  onRunSettled?: (settled: AutomationRunSettled) => void | Promise<void>;
 }
 declare module '@keeco/cordis' {
   interface Context {
@@ -66,11 +84,10 @@ export class AutomationHost extends Service {
     if (!options.store) throw new Error('Automation requires a storage authority');
     this.store = options.store;
     this.execution = options.execution;
-    this.dispatcher = new AutomationDispatcher(
-      this.store,
-      options.execution,
-      options.batchSize === undefined ? {} : { batchSize: options.batchSize }
-    );
+    this.dispatcher = new AutomationDispatcher(this.store, options.execution, {
+      ...(options.batchSize === undefined ? {} : { batchSize: options.batchSize }),
+      ...(options.onRunSettled ? { onRunSettled: options.onRunSettled } : {})
+    });
   }
   private enter<T>(call: () => Promise<T>): Promise<T> {
     if (this.closing) return Promise.reject(new Error('Automation service is closed'));
@@ -123,6 +140,56 @@ export class AutomationHost extends Service {
       }))
     );
   }
+  private readonly resourceProviders = new Map<string, AutomationResourceProvider>();
+
+  registerResourceProvider(provider: AutomationResourceProvider) {
+    if (this.resourceProviders.has(provider.key))
+      throw new Error('automation_resource_provider_registered');
+    return this.ctx.effect(() => {
+      this.resourceProviders.set(provider.key, provider);
+      return () => {
+        this.resourceProviders.delete(provider.key);
+      };
+    });
+  }
+
+  async listResources(actor: AutomationActor): Promise<AutomationResourceChoice[]> {
+    const groups = await Promise.all(
+      [...this.resourceProviders.values()].map(async (provider) => {
+        const rows = await provider.list(actor);
+        return this.resourceProviders.get(provider.key) === provider
+          ? rows.map(({ id, name }) => ({ ref: { provider: provider.key, id }, name }))
+          : [];
+      })
+    );
+    return groups.flat();
+  }
+
+  async selectResources(actor: AutomationActor, refs: AutomationResourceRef[]) {
+    const selections: SessionPluginSelection[] = [];
+    const keys = new Set<string>();
+    for (const ref of refs) {
+      const provider = this.resourceProviders.get(ref.provider);
+      const row = (await provider?.list(actor))?.find((item) => item.id === ref.id);
+      if (!row || this.resourceProviders.get(ref.provider) !== provider)
+        throw new AutomationError(
+          'automation_resource_unavailable',
+          409,
+          '插件方案不可用，请检查插件和方案。'
+        );
+      const key = sessionPluginSelectionKey(row.selection);
+      if (keys.has(key))
+        throw new AutomationError(
+          'automation_resource_conflict',
+          422,
+          '同一插件每次只能使用一个方案。'
+        );
+      keys.add(key);
+      selections.push(row.selection);
+    }
+    return selections;
+  }
+
   registerChangeSource(source: AutomationChangeSource) {
     if (this.sources.has(source.key)) throw new Error('automation_source_registered');
     const entry = { source, lifetime: new AbortController() };
@@ -231,8 +298,8 @@ export class AutomationHost extends Service {
       return this.cancelInFlight(actor, taskId, 'task_deleted');
     });
   }
-  listRuns(actor: AutomationActor, taskId?: string, limit?: number) {
-    return this.enter(() => this.store.listRuns(actor, taskId, limit));
+  listRuns(actor: AutomationActor, taskId?: string, limit?: number, runId?: string) {
+    return this.enter(() => this.store.listRuns(actor, taskId, limit, runId));
   }
   runOnce() {
     return this.enter(async () => {

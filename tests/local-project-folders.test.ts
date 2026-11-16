@@ -1,3 +1,4 @@
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
@@ -80,9 +81,7 @@ async function boot() {
     cookie: `isolated_folder_projects=${bootstrap.token}`
   };
   await vi.waitFor(async () => {
-    expect(
-      (await runtime.runtime.context.appStore.projectsHost?.admitted())?.installation.admissionOpen
-    ).toBe(true);
+    expect(!!(await hostPluginBinding(runtime, 'projects'))).toBe(true);
   });
 }
 beforeAll(async () => {
@@ -154,8 +153,8 @@ it('reports a recoverable chooser timeout without allocating a project and permi
 it('applies the real application policy to direct selection and revocation while the chooser waits', async () => {
   const folders = runtime.runtime.context.localProjectFolders;
   const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
-  const admitted = await runtime.runtime.context.appStore.projectsHost!.admitted();
-  const path = `/api/v1/applications/${admitted!.plan.itemId}/permissions`;
+  const admitted = await hostPluginBinding(runtime, 'projects');
+  const path = `/api/v1/plugins/installations/${admitted!.installationId}/permissions`;
   const mode = async (value: 'allow' | 'deny') => {
     const permission = (await get(path))
       .json()

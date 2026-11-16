@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { deferred } from './helpers/resource-deferred.js';
 import { loadConfig } from '@keeco/config';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
@@ -224,7 +225,7 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
   );
 
   it(
-    'retains the original owner read and send denials across data-only and executable restart',
+    'retains the disabled Session installation across data-only and executable restart',
     { timeout: 240_000 },
     async () => {
       const hostKey = memoryVault();
@@ -232,28 +233,9 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       const { auth, directory } = first;
       let runtime = first.runtime;
       const get = (url: string) => runtime.app.inject({ url, headers: auth });
-      const items = await get('/api/v1/app-store/items?category=builtin-app');
-      expect(items.statusCode, items.body).toBe(200);
-      const { item } = items
-        .json()
-        .find((row: { item: { name: string } }) => row.item.name === '会话与消息');
-      const settings = `/api/v1/applications/${item.id}/permissions`;
-      const setMode = async (id: string, mode: 'deny' | 'allow') => {
-        const { capabilities } = (await get(settings)).json();
-        const row = capabilities.find((c: { id: string }) => c.id === id);
-        const result = await runtime.app.inject({
-          method: 'POST',
-          url: settings + '/mode',
-          headers: auth,
-          payload: {
-            capability: id,
-            mode,
-            revision: row.settingsRevision,
-            definitionDigest: row.definitionDigest
-          }
-        });
-        expect(result.statusCode, result.body).toBe(200);
-      };
+      const sessions = await hostPluginBinding(runtime, 'sessions');
+      const setSessionsEnabled = (enabled: boolean) =>
+        setHostPluginEnabled(runtime, sessions.installationId, enabled);
       const restart = async (admissionRuns: boolean) => {
         await runtime.close();
         runtime = await startPersonalLocal(await loadConfig(join(directory, 'local.yaml')), {
@@ -263,20 +245,17 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
         runtimes.push(runtime);
       };
       const submissionToken = await draftToken(runtime, auth);
-      await setMode('sessions.read', 'deny');
-      await setMode('sessions.send', 'deny');
+      await setSessionsEnabled(false);
       for (const executable of [false, true]) {
         await restart(executable);
         const listing = await get('/api/v1/sessions');
-        expect(listing.statusCode, listing.body).toBe(403);
-        expect(listing.json().error.code).toBe('session_application_denied');
+        expect(listing.statusCode, listing.body).toBe(503);
+        expect(listing.json().error.code).toBe('session_application_unavailable');
         const input = await submitInput(runtime, auth, submissionToken, 'Retained deny');
-        expect(input.statusCode, input.body).toBe(403);
-        expect(input.json().error.code).toBe('session_application_denied');
+        expect(input.statusCode, input.body).toBe(503);
+        expect(input.json().error.code).toBe('session_application_unavailable');
       }
-      await setMode('sessions.read', 'allow');
-      await setMode('sessions.send', 'allow');
-      await setMode('sessions.create', 'allow');
+      await setSessionsEnabled(true);
       expect((await get('/api/v1/sessions')).statusCode).toBe(200);
       const allowed = await submitInput(
         runtime,
@@ -296,17 +275,15 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       expect(dataOnly.statusCode, dataOnly.body).toBe(422);
       expect(dataOnly.json().error.message).toBe('capability_unavailable:execution');
 
-      // Let the preflight and actual write guard read the original allow, then
-      // revoke its exact row before the Session store reaches its transaction.
+      // Stop the plugin after preflight, while the session's write still holds its original binding.
       const db = runtime.runtime.context.sqliteDatabase;
-      const owner = (await runtime.owners.current())!;
       const enlisting = deferred<void>(),
         release = deferred<void>();
       const originalGuard = db.withCommitGuard.bind(db);
       let checks = 0;
       const guard = vi.spyOn(db, 'withCommitGuard').mockImplementation((guards, task) =>
         originalGuard(guards, async () => {
-          if (guards.some((g) => g.params?.includes('sessions.create')) && ++checks === 2) {
+          if (guards.some((g) => g.params?.includes(sessions.installationId)) && ++checks === 2) {
             enlisting.resolve();
             await release.promise;
           }
@@ -328,15 +305,11 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
             throw new Error('write guard missing: ' + r.statusCode);
           })
         ]);
-        const changed = await db.query(
-          "UPDATE account_capability_settings SET mode='deny',enabled=0,revision=revision+1 WHERE owner_id=? AND executor_key=? AND capability='sessions.create' AND mode='allow'",
-          [owner.ownerId, `application:${item.id}`]
-        );
-        expect(changed.changes).toBe(1);
+        await setSessionsEnabled(false);
         release.resolve();
         const result = await pending;
-        expect(result.statusCode, result.body).toBe(403);
-        expect(result.json().error.code).toBe('session_application_denied');
+        expect(result.statusCode, result.body).toBe(503);
+        expect(result.json().error.code).toBe('session_application_unavailable');
         expect(
           (await db.query('SELECT id FROM sessions WHERE title=?', ['Refused after revoke'])).rows
         ).toEqual([]);
@@ -345,14 +318,19 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
         guard.mockRestore();
       }
 
-      // Missing settings after a completed migration is a storage outage, never fresh defaults.
-      await db.query('ALTER TABLE account_capability_settings RENAME TO retained_policy_fixture');
+      await setSessionsEnabled(true);
+      // If the installation admission table is missing, reads fail closed.
+      await db.query(
+        'ALTER TABLE plugin_component_admissions RENAME TO retained_admissions_fixture'
+      );
       try {
         const damaged = await get('/api/v1/sessions');
         expect(damaged.statusCode, damaged.body).toBe(503);
         expect(damaged.json().error.code).toBe('session_application_unavailable');
       } finally {
-        await db.query('ALTER TABLE retained_policy_fixture RENAME TO account_capability_settings');
+        await db.query(
+          'ALTER TABLE retained_admissions_fixture RENAME TO plugin_component_admissions'
+        );
       }
     }
   );
@@ -539,14 +517,16 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       runtimes.push(restarted);
       await expect
         .poll(
-          async () =>
-            (
-              await restarted.runtime.context.personalLocalSessions.admission.getInput(
-                scope,
-                sessionId,
-                interrupted.inputId
-              )
-            )?.status,
+          async () => {
+            const input = await restarted.runtime.context.personalLocalSessions.admission.getInput(
+              scope,
+              sessionId,
+              interrupted.inputId
+            );
+            if (input?.status === 'rejected')
+              throw new Error(`Session input rejected: ${input.blockedReason}`);
+            return input?.status;
+          },
           { timeout: 60_000 }
         )
         .toBe('processed');

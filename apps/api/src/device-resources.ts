@@ -150,6 +150,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           maxOutputTokens: model.maxOutputTokens,
           inferenceBudgetProtocol: 'single-inference-v1',
           reasoningReplayProtocol: 'assistant-reasoning-v1',
+          displayReasoningSummary: true,
           outputContinuationProtocol: 'durable-output-v1',
           modelTypes: model.modelTypes,
           modelFeatures: model.modelFeatures,
@@ -194,7 +195,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
       await deps.pool.query(
         `SELECT request_id AS "requestId",funding_kind AS "fundingKind",funding_owner_id AS "fundingOwnerId",
        billing_mode AS "billingMode",cost_decimal::text AS "costDecimal",currency,total_tokens AS "totalTokens"
-     FROM usage_events WHERE account_id=$1 AND request_id=$2`,
+     FROM usage_events WHERE account_id=$1 AND logical_request_id=$2 ORDER BY attempt_index`,
         [accountId, requestId]
       )
     ).rows;
@@ -372,7 +373,13 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
             ...(streaming
               ? {
                   onDelta: (delta: ModelStreamDelta) => {
+                    if (delta.reasoningSummary && !body.displayReasoningSummary) {
+                      delta = { ...delta };
+                      delete delta.reasoningSummary;
+                      if (Object.keys(delta).length === 0) return;
+                    }
                     if (
+                      delta.reasoningSummary ||
                       delta.text ||
                       delta.reasoning ||
                       delta.toolCall?.arguments ||
@@ -418,6 +425,9 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           requestId,
           response: {
             content: response.content ?? null,
+            ...(body.displayReasoningSummary && response.reasoningSummary
+              ? { reasoningSummary: response.reasoningSummary }
+              : {}),
             ...(response.reasoning !== undefined ? { reasoning: response.reasoning } : {}),
             ...(response.termination ? { termination: response.termination } : {}),
             toolCalls: response.toolCalls ?? [],
@@ -564,7 +574,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           u.billing_mode AS "billingMode",u.cost_decimal::text AS "costDecimal",u.currency,u.total_tokens AS "totalTokens"
          FROM usage_events u WHERE u.account_id=$1 AND EXISTS (
           SELECT 1 FROM agent_attempts a JOIN agent_calls c ON c.id=a.call_id
-          WHERE c.run_id=$2 AND (u.request_id='attempt:'||a.id OR u.request_id LIKE 'attempt:'||a.id||':recovery:%'))`,
+          WHERE c.run_id=$2 AND (coalesce(u.logical_request_id,u.request_id)='attempt:'||a.id OR coalesce(u.logical_request_id,u.request_id) LIKE 'attempt:'||a.id||':recovery:%'))`,
           [auth.proof.accountId, run.id]
         )
       ).rows;

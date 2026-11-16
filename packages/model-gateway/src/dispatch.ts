@@ -9,17 +9,19 @@ import {
   validateModelDispatch,
   ModelCallBudgetError,
   modelSemanticDigest,
+  modelDispatchDigest,
   type ModelClient,
   type ModelGenerateRequest
 } from '@keeco/agent-protocol';
 import {
-  generateWithEmptyCompletionRetry,
+  ProviderHttpError,
   parameterProfileOf,
   parameterProfileDigest,
   resolveModelParameters
 } from '@keeco/model-adapters';
 import {
   createBoundModelClient,
+  validateLogicalModelBinding,
   resolveAuthorizedModelById,
   type ModelAccessPolicy,
   type ModelPrincipal
@@ -27,6 +29,9 @@ import {
 import type { ModelCatalogStore } from './catalog/port.js';
 import type { ProviderCredentialResolver } from './credentials.js';
 import type { ContextBudgetPolicy } from './context-budget.js';
+import { createNativeModelCall, type NativeModelCallDeps } from './operations.js';
+import { NativeRouteScheduler } from './protocol-routing.js';
+import type { NativeModelCall } from '@keeco/agent-protocol';
 
 export type ModelMediaReader = (
   principal: ModelPrincipal,
@@ -41,26 +46,31 @@ export type ModelOutputWriter = (
 ) => Promise<import('@keeco/agent-protocol').ModelResponse>;
 
 /**
- * E01 round-5: the production model client for DISPATCHED runs lives in the
- * model-gateway package (moved out of the API assembly) so an independent
- * worker applies the SAME execution rule by importing the core package — the
- * API only assembles dependencies.
- *
- * Per generate():
- * - the principal is the RUN principal from the trusted invocation context,
- *   never the worker identity;
- * - ONE exact catalog resolution covers authorization, quota, adapter and
- *   metering — the bound client never re-resolves;
- * - the sealed model semantics are verified HERE, at the final resolution
- *   before the wire: any route/provider/grant change between dispatch
- *   revalidation and this call refuses with ZERO upstream requests. This
- *   closes the revalidator↔client window without trusting either side alone.
- *
- * Definitive transient HTTP refusals may retry twice inside the same Run.
- * Every attempt repeats resolution, authorization, quota and metering above;
- * unknown outcomes (including timeouts) are never blindly replayed.
+ * Structured Agent facade for the shared native gateway. The trusted Run
+ * principal and sealed logical model/profile determine authority. Protocol
+ * adapters only encode/decode; the gateway selects, revalidates and meters
+ * every actual attempt. There is no outer retry or independent provider send.
  */
 export interface DispatchModelClientDeps {
+  readonly timeoutMs?: number;
+  readonly graphs?: NonNullable<NativeModelCallDeps['graphs']>;
+  readonly fetchImpl?: typeof fetch;
+  /** Host governance wraps the one shared native gateway, never a second provider client. */
+  readonly nativeCall?: (
+    request: ModelGenerateRequest,
+    principal: ModelPrincipal,
+    facade: Pick<
+      NativeModelCallDeps,
+      'deferSuccess' | 'acceptsRoute' | 'wireOptions' | 'onAttempt' | 'reuseOutputLimits'
+    >
+  ) => NativeModelCall;
+  /** Records an admission refusal only when no inference lifecycle was started. */
+  readonly onRefused?: (
+    binding: AuthorizedNativeBinding,
+    principal: ModelPrincipal,
+    request: ModelGenerateRequest,
+    error: unknown
+  ) => Promise<void>;
   /** Execution targets require sealed invocation; authorized ad-hoc callers use their separate port. */
   readonly requireInvocation?: boolean;
   /** Trusted execution adapter validates original resource inputs, including extracted text, before every dispatch. */
@@ -151,7 +161,93 @@ export function withModelInputValidation(
   };
 }
 
+function facadeOptions(
+  request: ModelGenerateRequest,
+  selected: AuthorizedNativeBinding,
+  settlement: ReturnType<typeof structuredSettlement>,
+  wire: NonNullable<NativeModelCallDeps['wireOptions']>,
+  counting: boolean
+): Pick<
+  NativeModelCallDeps,
+  'deferSuccess' | 'acceptsRoute' | 'wireOptions' | 'onAttempt' | 'reuseOutputLimits'
+> {
+  const scopedMedia = request.transcript.some((entry) =>
+    entry.contentParts?.some(
+      (part) =>
+        part.type === 'native' || ('source' in part && part.source?.kind === 'provider-file')
+    )
+  );
+  const count = request.contextBudget?.count;
+  const counted = counting || (count && count.precision !== 'estimate');
+  return {
+    onAttempt: () => {
+      if (!counting) settlement.markAttempt();
+    },
+    reuseOutputLimits: !counting,
+    wireOptions: wire,
+    deferSuccess: settlement.deferSuccess,
+    acceptsRoute: (candidate) =>
+      (!scopedMedia || candidate.provider.id === selected.provider.id) &&
+      (!counted ||
+        (candidate.route.id === selected.route.id &&
+          candidate.route.protocol === selected.route.protocol))
+  };
+}
+
+/** One collector per generation; never shared between concurrent Agent calls. */
+function structuredSettlement() {
+  let attemptStarted = false;
+  const held: Array<{
+    receipt: Parameters<NonNullable<NativeModelCallDeps['deferSuccess']>>[0];
+    commit: Parameters<NonNullable<NativeModelCallDeps['deferSuccess']>>[1];
+  }> = [];
+  const deferSuccess: NonNullable<NativeModelCallDeps['deferSuccess']> = (receipt, commit) => {
+    held.push({ receipt, commit });
+  };
+  return {
+    deferSuccess,
+    markAttempt: () => {
+      attemptStarted = true;
+    },
+    async run<T>(
+      generate: () => Promise<T>,
+      onRefused?: (error: unknown) => Promise<void>
+    ): Promise<T> {
+      let result: T;
+      try {
+        result = await generate();
+      } catch (error) {
+        if (!attemptStarted) await onRefused?.(error);
+        for (const { receipt, commit } of held)
+          await commit({
+            ...receipt,
+            status:
+              error instanceof ProviderHttpError &&
+              ['provider_cancelled', 'provider_timeout'].includes(error.code)
+                ? 'cancelled'
+                : error instanceof ProviderHttpError && error.code === 'provider_truncated'
+                  ? 'truncated'
+                  : 'failed',
+            errorCode: error instanceof ProviderHttpError ? error.code : 'model_output_failed'
+          });
+        throw error;
+      }
+      for (const { receipt, commit } of held)
+        await commit(
+          result &&
+            typeof result === 'object' &&
+            'termination' in result &&
+            result.termination === 'max-tokens'
+            ? { ...receipt, status: 'truncated', errorCode: 'provider_truncated' }
+            : receipt
+        );
+      return result;
+    }
+  };
+}
+
 export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelClient {
+  const scheduler = new NativeRouteScheduler();
   const attempt = async (request: ModelGenerateRequest) => {
     const invocation = request.invocation ?? null;
     if (deps.requireInvocation && !invocation) throw new Error('model_invocation_required');
@@ -181,19 +277,23 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
           deps.store,
           deps.policy,
           principal,
-          invocation.modelCatalogId!
+          invocation.modelCatalogId!,
+          invocation.modelRouting?.protocol,
+          true
         )
       : await resolveNativeBinding(deps.store, deps.policy, principal, identifier);
+    const ingressProtocol = invocation?.modelRouting?.protocol ?? binding.route.protocol;
     if (invocation) {
       if (
         parameterProfileDigest(
-          parameterProfileOf(binding.route.protocol, binding.model.protocolCapabilities)
+          parameterProfileOf(ingressProtocol, binding.model.protocolCapabilities)
         ) !== invocation.modelParameterProfileDigest
       )
         throw new Error(
           'model_parameter_profile_drift: catalog profile differs from the sealed binding'
         );
       const fresh = modelSemanticDigest({
+        ...(invocation.modelRouting ? { routing: invocation.modelRouting } : {}),
         identifier,
         modelCatalogId: binding.model.id,
         routeId: binding.route.id,
@@ -208,10 +308,9 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
         );
     }
     resolveModelParameters(
-      parameterProfileOf(binding.route.protocol, binding.model.protocolCapabilities),
+      parameterProfileOf(ingressProtocol, binding.model.protocolCapabilities),
       invocation?.modelParameters
     );
-    await deps.onQuota?.(binding);
     const inner: ModelClient = {
       id: `bound:${binding.model.modelId}`,
       generate: async (request) => {
@@ -234,7 +333,59 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
           if (outer.previous) request.beforeDispatch = outer.previous;
           else delete request.beforeDispatch;
         }
+        const settlement = structuredSettlement();
         const bound = createBoundModelClient({
+          ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+          ingressProtocol,
+          dispatch: async (native, current, wire) => {
+            const call =
+              deps.nativeCall?.(
+                current,
+                principal,
+                facadeOptions(
+                  current,
+                  binding,
+                  settlement,
+                  wire,
+                  native.operation === 'count_tokens'
+                )
+              ) ??
+              createNativeModelCall({
+                store: deps.store,
+                credentials: deps.credentials,
+                policy: deps.policy,
+                scheduler,
+                ...facadeOptions(
+                  current,
+                  binding,
+                  settlement,
+                  wire,
+                  native.operation === 'count_tokens'
+                ),
+                ...(deps.graphs ? { graphs: deps.graphs } : {}),
+                ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+                onStart: async (actual) => ({
+                  beforeDispatch: async () => {
+                    await deps.onQuota?.(actual);
+                    if (native.operation !== 'count_tokens')
+                      await current.beforeInferenceDispatch?.(current, native.signal);
+                  },
+                  settle: async () => {}
+                })
+              });
+            return call({
+              tenantId: principal.tenantId,
+              userId: principal.userId,
+              ...(principal.accountAuthentication
+                ? { accountAuthentication: principal.accountAuthentication }
+                : {}),
+              modelIdentifier: binding.model.id ?? identifier,
+              request: {
+                ...native,
+                validateInput: (signal) => validateModelDispatch(current, signal)
+              }
+            });
+          },
           securityPolicies: deps.store,
           ...(deps.validateInput
             ? {
@@ -261,14 +412,19 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
           binding,
           credentials: deps.credentials,
           validateCurrentBinding: () =>
-            validateNativeBinding(deps.store, deps.policy, principal, binding),
+            binding.model.id
+              ? validateLogicalModelBinding(deps.store, deps.policy, principal, binding)
+              : validateNativeBinding(deps.store, deps.policy, principal, binding),
           // Fail-closed credential authority (E01 round-3): rotation absorbed;
           // lookup failure, deletion, disablement, cleared credential or
           // tenant/baseUrl drift refuses with zero requests.
           currentProvider: (providerId: string) =>
             deps.store.getProvider(binding.provider.tenantId, providerId)
         });
-        return bound.generate(request);
+        return settlement.run(
+          () => bound.generate(request),
+          (error) => deps.onRefused?.(binding, principal, request, error) ?? Promise.resolve()
+        );
       }
     };
     const client = deps.wrap ? deps.wrap(inner, binding, principal, request) : inner;
@@ -276,8 +432,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
   };
   return {
     id: 'db:catalog-dispatch',
-    generate: (request) =>
-      generateWithEmptyCompletionRetry(attempt, request, undefined, { transientHttpRetries: 2 })
+    generate: attempt
   };
 }
 
@@ -291,6 +446,10 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
  * (authorize → route → provider → credential), no fabricated trust context.
  */
 export function createAdHocModelCall(deps: {
+  readonly graphs?: NonNullable<NativeModelCallDeps['graphs']>;
+  readonly fetchImpl?: typeof fetch;
+  readonly nativeCall?: DispatchModelClientDeps['nativeCall'];
+  readonly onRefused?: DispatchModelClientDeps['onRefused'];
   readonly readMedia?: ModelMediaReader;
   readonly writeOutput?: ModelOutputWriter;
   readonly contextBudget?: ContextBudgetPolicy;
@@ -309,8 +468,11 @@ export function createAdHocModelCall(deps: {
   readonly userId: string;
   readonly modelIdentifier: string;
   /** Trusted transport proof and exact catalog target; no client-selected payer. */
+  readonly ingressProtocol?: string;
   readonly accountAuthentication?: ModelPrincipal['accountAuthentication'];
   readonly modelCatalogId?: string;
+  /** Generation allowance for short host-owned tasks such as a connection check. */
+  readonly requestedOutputTokens?: number;
   /** Optional host-sealed route identity for background work. */
   readonly expectedModelFingerprint?: string;
   readonly generate: {
@@ -328,12 +490,14 @@ export function createAdHocModelCall(deps: {
   };
 }) => Promise<{
   termination?: 'max-tokens';
+  reasoningSummary?: string;
   reasoning?: string;
   toolCalls?: import('@keeco/agent-protocol').ModelToolCall[];
   content?: string | null;
   usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
   modelFingerprint: string;
 }> {
+  const scheduler = new NativeRouteScheduler();
   return async (input) => {
     const request = { ...input.generate } as ModelGenerateRequest;
     const budget = input.generate.callBudget
@@ -355,9 +519,31 @@ export function createAdHocModelCall(deps: {
       ...(input.accountAuthentication ? { accountAuthentication: input.accountAuthentication } : {})
     };
     const binding = input.modelCatalogId
-      ? await resolveAuthorizedModelById(deps.store, deps.policy, principal, input.modelCatalogId)
-      : await resolveNativeBinding(deps.store, deps.policy, principal, input.modelIdentifier);
-    const modelFingerprint = modelSemanticDigest({
+      ? await resolveAuthorizedModelById(
+          deps.store,
+          deps.policy,
+          principal,
+          input.modelCatalogId,
+          input.ingressProtocol,
+          true
+        )
+      : await resolveNativeBinding(
+          deps.store,
+          deps.policy,
+          principal,
+          input.modelIdentifier,
+          input.ingressProtocol,
+          true
+        );
+    const modelFingerprint = modelDispatchDigest({
+      ...(binding.model.id
+        ? {
+            routing: {
+              version: 1 as const,
+              protocol: input.ingressProtocol ?? binding.route.protocol
+            }
+          }
+        : {}),
       identifier: input.modelIdentifier,
       modelCatalogId: binding.model.id,
       routeId: binding.route.id,
@@ -371,8 +557,52 @@ export function createAdHocModelCall(deps: {
       input.expectedModelFingerprint !== modelFingerprint
     )
       throw new Error('model_ad_hoc_binding_changed');
-    await deps.onQuota?.(binding, principal);
+    const settlement = structuredSettlement();
     const client = createBoundModelClient({
+      ...(input.requestedOutputTokens === undefined
+        ? {}
+        : { requestedOutputTokens: input.requestedOutputTokens }),
+      ingressProtocol: input.ingressProtocol ?? binding.route.protocol,
+      dispatch: async (native, current, wire) => {
+        const call =
+          deps.nativeCall?.(
+            current,
+            principal,
+            facadeOptions(current, binding, settlement, wire, native.operation === 'count_tokens')
+          ) ??
+          createNativeModelCall({
+            store: deps.store,
+            credentials: deps.credentials,
+            policy: deps.policy,
+            scheduler,
+            ...facadeOptions(
+              current,
+              binding,
+              settlement,
+              wire,
+              native.operation === 'count_tokens'
+            ),
+            ...(deps.graphs ? { graphs: deps.graphs } : {}),
+            ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+            onStart: async (actual) => ({
+              beforeDispatch: async () => {
+                await deps.onQuota?.(actual, principal);
+                if (native.operation !== 'count_tokens')
+                  await current.beforeInferenceDispatch?.(current, native.signal);
+              },
+              settle: async () => {}
+            })
+          });
+        return call({
+          tenantId: principal.tenantId,
+          userId: principal.userId,
+          ...(principal.accountAuthentication
+            ? { accountAuthentication: principal.accountAuthentication }
+            : {}),
+          modelIdentifier: binding.model.id ?? input.modelIdentifier,
+          request: { ...native, validateInput: (signal) => validateModelDispatch(current, signal) }
+        });
+      },
       securityPolicies: deps.store,
       ...(deps.writeOutput
         ? { persistOutput: (response, signal) => deps.writeOutput!(principal, response, signal) }
@@ -384,14 +614,19 @@ export function createAdHocModelCall(deps: {
       binding,
       credentials: deps.credentials,
       validateCurrentBinding: () =>
-        validateNativeBinding(deps.store, deps.policy, principal, binding),
+        binding.model.id
+          ? validateLogicalModelBinding(deps.store, deps.policy, principal, binding)
+          : validateNativeBinding(deps.store, deps.policy, principal, binding),
       currentProvider: (providerId) => deps.store.getProvider(binding.provider.tenantId, providerId)
     });
     request.contextPack = createContextPackManifest(request, {
       strategyVersion: 'ad-hoc-full-v1'
     });
     const effective = deps.wrap?.(client, binding, principal, request) ?? client;
-    const response = await effective.generate(request);
+    const response = await settlement.run(
+      () => effective.generate(request),
+      (error) => deps.onRefused?.(binding, principal, request, error) ?? Promise.resolve()
+    );
     return {
       ...response,
       modelFingerprint

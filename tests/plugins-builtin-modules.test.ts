@@ -406,7 +406,7 @@ describe('builtin session runtime tools', () => {
       'agent.result'
     ]);
     expect(agents.map((entry) => entry.sideEffect)).toEqual([
-      undefined,
+      'none',
       undefined,
       undefined,
       undefined
@@ -508,6 +508,40 @@ describe('builtin session runtime tools', () => {
         callId: 'call-title'
       })
     ).rejects.toThrow('session_title_unavailable');
+  });
+
+  it('accepts a role alongside tracked sources without mixing caller-supplied data into the snapshot', async () => {
+    const submit = vi.fn(async () => ({
+      delegationId: 'step',
+      state: 'pending',
+      childRunId: null
+    }));
+    const delegate = sessionRuntimeTools({
+      resolve: () => ({ revisionTasks: { submit } }) as never,
+      interactions: []
+    }).find((tool) => tool.id === 'session.delegate')!;
+    const source = { kind: 'project-file', path: 'results.csv' };
+    const run = sessionRunRecord();
+    await delegate.run(
+      { task: '计算正确率', sources: [source], context: { role: '数据提取' }, resourceKeys: [] },
+      run,
+      undefined,
+      { callId: 'extract' }
+    );
+    expect(submit).toHaveBeenCalledWith(run, 'extract', {
+      task: '数据提取\n计算正确率',
+      sources: [source],
+      dependsOn: []
+    });
+    await expect(
+      delegate.run(
+        { task: '分析', sources: [source], context: { cachedText: '旧数据' } },
+        run,
+        undefined,
+        { callId: 'stale' }
+      )
+    ).rejects.toThrow();
+    expect(submit).toHaveBeenCalledTimes(1);
   });
 
   it('reads the last recorded plan without inventing one', async () => {
@@ -620,6 +654,105 @@ describe('builtin session runtime tools', () => {
       tool.run(tool.schema.parse({ part: 'index' }), runRecord(), stopped.signal)
     ).rejects.toThrow();
     expect(store.listNativeToolResults.mock.calls).toHaveLength(before);
+  });
+
+  it('guides the next action after an empty search or rediscovery in an authorized run', async () => {
+    const store = {
+      listCalls: async () => [],
+      listNativeDiscoveredTools: vi.fn(async (_runId: string): Promise<string[]> => [])
+    };
+    const search = agentRuntimeTools({ store, catalog: { describeCapability: () => null } }).find(
+      (tool) => tool.id === 'agent.capabilities'
+    )!;
+    const run = {
+      ...runRecord(),
+      executionKind: 'harness',
+      binding: { tools: [{ capability: 'office.listthemes' }] }
+    } as unknown as RunRecord;
+    const invoke = (query: string) => search.run(search.schema.parse({ query }), run);
+    await expect(invoke('listthemes')).resolves.not.toHaveProperty('nextAction');
+    store.listNativeDiscoveredTools.mockResolvedValue(['office.listthemes']);
+    await expect(invoke('listthemes')).resolves.toMatchObject({
+      loadedTools: ['office.listthemes'],
+      nextAction: expect.stringContaining('already loaded')
+    });
+    await expect(invoke('missing')).resolves.toMatchObject({
+      loadedTools: [],
+      nextAction: expect.stringContaining('No matching authorized tool')
+    });
+  });
+
+  it('keeps incidental schema matches out of default purpose discovery, with explicit broader search available', () => {
+    const catalog = [
+      { id: 'session.attachment.read', description: 'Read attachment pages' },
+      {
+        id: 'example.create',
+        description: 'Create an example',
+        inputSchema: { properties: { attachment: {} } }
+      }
+    ];
+    expect(searchToolCatalog(catalog, { query: 'attachment' })).toMatchObject({
+      loadedTools: ['session.attachment.read'],
+      hasMore: true
+    });
+    expect(searchToolCatalog(catalog, { query: 'attachment', limit: 5 }).loadedTools).toHaveLength(
+      2
+    );
+    expect(searchToolCatalog(catalog.slice(1), { query: 'attachment' }).loadedTools).toEqual([
+      'example.create'
+    ]);
+  });
+
+  it('loads a uniquely named operation and still offers related tools on an explicit search', () => {
+    const catalog = [
+      { id: 'office.listthemes', description: 'List Office themes' },
+      { id: 'office.setdefaults', description: 'Choose a theme from listthemes' }
+    ];
+    expect(searchToolCatalog(catalog, { query: 'listthemes' })).toMatchObject({
+      loadedTools: ['office.listthemes'],
+      hasMore: true
+    });
+    expect(searchToolCatalog(catalog, { query: 'listthemes', limit: 2 }).loadedTools).toEqual([
+      'office.listthemes',
+      'office.setdefaults'
+    ]);
+  });
+
+  it('reads the exact original result across default pages and rejects a changed digest', async () => {
+    const original = { text: '汉🙂'.repeat(3200) };
+    const tool = agentRuntimeTools({
+      store: {
+        listCalls: async () => [],
+        listNativeToolResults: async () => [
+          {
+            callId: 'tool:large',
+            tool: 'project.process.run',
+            arguments: {},
+            value: original,
+            recordedAt: new Date(0)
+          }
+        ]
+      },
+      catalog: { describeCapability: () => null }
+    }).find((entry) => entry.id === 'agent.result')!;
+    const read = (range: Record<string, unknown>) =>
+      tool.run(tool.schema.parse({ callId: 'tool:large', ...range }), runRecord());
+    const first = await read({});
+    expect(first).toMatchObject({
+      offset: 0,
+      nextOffset: 4096,
+      totalCharacters: JSON.stringify(original).length
+    });
+    const second = await read({
+      offset: first.nextOffset,
+      expectedDigest: first.contentDigest,
+      maxCharacters: 20000
+    });
+    expect(second).toMatchObject({ nextOffset: null, contentDigest: first.contentDigest });
+    expect(String(first.content) + String(second.content)).toBe(JSON.stringify(original));
+    await expect(
+      read({ offset: 4096, expectedDigest: 'sha256:' + '0'.repeat(64) })
+    ).rejects.toThrow('tool_evidence_digest_mismatch');
   });
 
   it('refuses an unknown result call and only loads approved tool names', async () => {

@@ -1,9 +1,20 @@
-# KeeCo CoreMemory
+# Embedded LinKeeMem and KeeCoMem
 
-`CoreMemory` is the shared long-lived memory engine. It owns one record and command
-model across global, personal, team, project and agent scopes. Each concrete scope
+KeeCo runs the long-term LinKeeMem service in-process. Its MemoryStore adapter uses
+KeeCoMem (`CoreMemory` on PostgreSQL and `SqliteCoreMemoryOwner` on SQLite) for
+transactional records and commands across global, personal, team, project and agent scopes. Each concrete scope
 has one Markdown document. Preferences, experience and background information are
 document content, not separate subsystems.
+
+LinKeeMem saves whole Markdown documents as summaries. The global document maps
+to its global scope. Each other document maps to a profile keyed by the pair of
+KeeCo scope kind and resource ID. The host authorizes each request and builds a
+snapshot of enabled, visible sources for LinKeeMem's lexical recall. The context
+budget is applied to the top eight ranked sources. Direct document reads and the full
+`memory.read` tool provide the current authorized text for review and editing.
+The existing Loader entry ID, resource IDs, command digests and history stay
+valid. Both engines use the same storage, so reverting the binding needs no
+data conversion.
 
 The engine implements scoped reading, save/correct, enable/disable and forgetting.
 Current identity/resource authority is injected through `MemoryScopeAuthority`.
@@ -35,8 +46,7 @@ discards old memory data and removes the old tables/columns. It does not import
 or map that data. Applied historical SQL files remain schema history only.
 
 Session task notes stay with Session and its membership/event model. Original
-files and knowledge remain owned by their applications. Neither is another
-long-lived memory engine. No `tl-memory` or OpenViking bridge is used.
+files and knowledge remain owned by their applications.
 
 Task-specific semantic ranking, authorized personal reuse in shared work,
 cross-Session derivation tracking and backup erasure are not implemented by this

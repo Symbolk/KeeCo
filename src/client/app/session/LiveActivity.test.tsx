@@ -160,6 +160,22 @@ describe('live status', () => {
       )
     ).toMatchObject({ inputTokens: 120, outputTokens: 0 });
   });
+  it('recovers usage from saved receipts and legacy detail without a model name', () => {
+    const detail = JSON.stringify({
+      kind: 'model',
+      usage: { promptTokens: 64, completionTokens: 0 }
+    });
+    expect(turnRuntimeInfo([call({ runId: 'r', receipt: detail })], ['r'])).toMatchObject({
+      inputTokens: 64,
+      outputTokens: 0
+    });
+    expect(
+      turnRuntimeInfo([call({ runId: 'r', receipt: 'unavailable', detail })], ['r'])
+    ).toMatchObject({
+      inputTokens: 64,
+      outputTokens: 0
+    });
+  });
   it('counts up from when the user asked', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-04T00:00:10Z'));

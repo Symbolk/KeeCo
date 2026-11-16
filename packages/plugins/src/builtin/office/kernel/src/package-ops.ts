@@ -1,11 +1,25 @@
-import { chartLayout } from './chart-layout.js';
+import { placePicture } from './picture.js';
+import { canvasBox } from './drawing.js';
+import { chartLayout, compactBarLabels } from './chart-layout.js';
 import { utf8Encode, utf8Decode } from './bytes.js';
 import { MAX_PART_BYTES, MAX_XML_NODES, type KernelHost } from './host.js';
 import { blankSlideXml } from './create.js';
 import { themedSlideXml } from './templates.js';
 import { isOfficeThemeId, OFFICE_THEME_TABLE_STYLE, officeChartStyle } from './theme-ids.js';
-import { layoutGeometry, placeholderSlideXml, slideLayoutMedia } from './theme-slide.js';
-import { findElement, type DocumentModel, type SlideModel, type ElementModel } from './model.js';
+import {
+  dataMediaSlot,
+  layoutGeometry,
+  placeholderSlideXml,
+  tableSizeAttributes,
+  slideLayoutMedia
+} from './theme-slide.js';
+import {
+  findElement,
+  textOccupancy,
+  type DocumentModel,
+  type SlideModel,
+  type ElementModel
+} from './model.js';
 import { parseChart, type DisplayChart } from './render-chart.js';
 import {
   OfficeError,
@@ -258,10 +272,19 @@ export function applyInsertSlide(
   parts.set(
     part,
     named
-      ? placeholderSlideXml(named, {
-          title: command.title ?? 'Untitled',
-          bodies: command.bullets ?? []
-        })
+      ? placeholderSlideXml(
+          command.headline
+            ? {
+                ...named,
+                title: canvasBox(command.headline, model.pageWidthEmu, model.pageHeightEmu),
+                titlePt: command.headline.size
+              }
+            : named,
+          {
+            title: command.title ?? 'Untitled',
+            bodies: command.bullets ?? []
+          }
+        )
       : command.theme || command.layout || command.bullets
         ? themedSlideXml(
             command.title ?? 'Untitled',
@@ -269,7 +292,8 @@ export function applyInsertSlide(
             legacyTheme,
             command.layout ?? 'bullets',
             model.pageWidthEmu,
-            model.pageHeightEmu
+            model.pageHeightEmu,
+            command.headline
           )
         : blankSlideXml(command.title ?? 'Untitled')
   );
@@ -439,14 +463,19 @@ export function notesBody(parts: PartMap, name: string): XmlElement {
   if (!body) throw new OfficeError('unsupportedFeature', 'Notes has no editable body placeholder.');
   return body;
 }
-function replaceParagraphs(parts: PartMap, name: string, body: XmlElement, text: string): void {
+function replaceParagraphs(
+  parts: PartMap,
+  name: string,
+  body: XmlElement,
+  text: string,
+  fontSizeHundredths?: number
+): void {
   const paragraphs = directChildren(body, NS.drawing, 'p');
   const data = requirePart(parts, name);
   const prefix = 'a';
-  const paragraph = serializeParagraph(prefix, [{ text }]).replace(
-    '<a:p>',
-    '<a:p xmlns:a="' + NS.drawing + '">'
-  );
+  const paragraph = serializeParagraph(prefix, [
+    { text, ...(fontSizeHundredths ? { fontSizeHundredths } : {}) }
+  ]).replace('<a:p>', '<a:p xmlns:a="' + NS.drawing + '">');
   if (!paragraphs.length) append(parts, name, body, paragraph);
   else
     parts.set(
@@ -602,44 +631,58 @@ export function applyInsertImage(
     command.xEmu === undefined ? slideLayoutMedia(parts, target.partName, 'pic') : undefined;
   if (command.xEmu === undefined && command.requirePlaceholder && !slot)
     throw new OfficeError('operationInvalid', '这页没有图片占位符，需要给出位置和大小。');
-  const x = command.xEmu ?? slot?.x ?? Math.round(model.pageWidthEmu * 0.125);
-  const y = command.yEmu ?? slot?.y ?? Math.round(model.pageHeightEmu * 0.24);
-  const cx = command.cxEmu ?? slot?.cx ?? Math.round(model.pageWidthEmu * 0.5);
-  const cy = command.cyEmu ?? slot?.cy ?? Math.round(model.pageHeightEmu * 0.5);
+  const frame = {
+    x: command.xEmu ?? slot?.x ?? Math.round(model.pageWidthEmu * 0.125),
+    y: command.yEmu ?? slot?.y ?? Math.round(model.pageHeightEmu * 0.24),
+    cx: command.cxEmu ?? slot?.cx ?? Math.round(model.pageWidthEmu * 0.5),
+    cy: command.cyEmu ?? slot?.cy ?? Math.round(model.pageHeightEmu * 0.5)
+  };
+  const { x, y, cx, cy, crop } = command.picture
+    ? placePicture(bytes, frame, command.picture)
+    : { ...frame, crop: slot?.crop };
   const geom = slot && /^[A-Za-z0-9]+$/.test(slot.geom) ? slot.geom : 'rect';
   const mark = slot && /^\d+$/.test(slot.idx) ? `<p:ph type="pic" idx="${slot.idx}"/>` : '';
-  append(
-    parts,
-    target.partName,
-    tree,
+  const fragment =
     '<p:pic xmlns:p="' +
-      NS.presentation +
-      '" xmlns:a="' +
-      NS.drawing +
-      '" xmlns:r="' +
-      NS.relationships +
-      '"><p:nvPicPr><p:cNvPr id="' +
-      id +
-      '" name="' +
-      esc(command.name ?? 'Picture ' + id) +
-      '"/><p:cNvPicPr/><p:nvPr>' +
-      mark +
-      '</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="' +
-      rid +
-      '">' +
-      srcRectXml(slot?.crop) +
-      '</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="' +
-      x +
-      '" y="' +
-      y +
-      '"/><a:ext cx="' +
-      cx +
-      '" cy="' +
-      cy +
-      '"/></a:xfrm><a:prstGeom prst="' +
-      geom +
-      '"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
-  );
+    NS.presentation +
+    '" xmlns:a="' +
+    NS.drawing +
+    '" xmlns:r="' +
+    NS.relationships +
+    '"><p:nvPicPr><p:cNvPr id="' +
+    id +
+    '" name="' +
+    esc(command.name ?? 'Picture ' + id) +
+    '"/><p:cNvPicPr/><p:nvPr>' +
+    mark +
+    '</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="' +
+    rid +
+    '"/>' +
+    srcRectXml(crop) +
+    '<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="' +
+    x +
+    '" y="' +
+    y +
+    '"/><a:ext cx="' +
+    cx +
+    '" cy="' +
+    cy +
+    '"/></a:xfrm><a:prstGeom prst="' +
+    geom +
+    '"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+  const firstShape = command.picture?.behindText
+    ? directChildren(tree, NS.presentation, 'sp')[0]
+    : undefined;
+  if (firstShape) {
+    parts.set(
+      target.partName,
+      applyBytePatches(requirePart(parts, target.partName), [
+        { start: firstShape.start, end: firstShape.start, bytes: utf8Encode(fragment) }
+      ])
+    );
+  } else {
+    append(parts, target.partName, tree, fragment);
+  }
   contentType(parts, media, png ? 'image/png' : 'image/jpeg');
   return parts;
 }
@@ -654,21 +697,25 @@ const chartNumberCache = (values: number[]) =>
 function chartSeriesXml(
   categories: string[],
   series: OfficeChartSeries[],
-  kind: OfficeChartKind
+  kind: OfficeChartKind,
+  highlightCategory?: string
 ): string {
   const slots = ['accent1', 'accent3', 'accent4', 'accent5', 'accent6', 'accent2'];
   return series
     .map((item, index) => {
+      const pointFill = (point: number, slot: string) =>
+        `<c:dPt><c:idx val="${point}"/><c:spPr><a:solidFill><a:schemeClr val="${slot}"/></a:solidFill></c:spPr></c:dPt>`;
       const points =
-        kind === 'pie' || kind === 'doughnut'
-          ? categories
-              .map(
-                (_, point) =>
-                  `<c:dPt><c:idx val="${point}"/><c:spPr><a:solidFill><a:schemeClr val="${slots[point % slots.length]}"/></a:solidFill></c:spPr></c:dPt>`
-              )
-              .join('')
-          : '';
-      return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx><c:strRef><c:f>Sheet1!$${String.fromCharCode(66 + index)}$1</c:f>${chartStringCache([item.name])}</c:strRef></c:tx><c:spPr><a:solidFill><a:schemeClr val="${slots[index % slots.length]}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>${points}<c:cat><c:strRef><c:f>${chartFormula(0, 2, categories.length + 1)}</c:f>${chartStringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${chartFormula(index + 1, 2, categories.length + 1)}</c:f>${chartNumberCache(item.values)}</c:numRef></c:val></c:ser>`;
+        highlightCategory !== undefined
+          ? pointFill(categories.indexOf(highlightCategory), 'accent1')
+          : kind === 'pie' || kind === 'doughnut'
+            ? categories.map((_, point) => pointFill(point, slots[point % slots.length]!)).join('')
+            : '';
+      const seriesFill = highlightCategory !== undefined ? 'accent4' : slots[index % slots.length];
+      // Make signed bars explicit. Impress can paint cached negative points as positive
+      // when a series with a theme fill omits invertIfNegative.
+      const signedBars = kind === 'bar' || kind === 'column' ? '<c:invertIfNegative val="0"/>' : '';
+      return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx><c:strRef><c:f>Sheet1!$${String.fromCharCode(66 + index)}$1</c:f>${chartStringCache([item.name])}</c:strRef></c:tx><c:spPr><a:solidFill><a:schemeClr val="${seriesFill}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>${signedBars}${points}<c:cat><c:strRef><c:f>${chartFormula(0, 2, categories.length + 1)}</c:f>${chartStringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${chartFormula(index + 1, 2, categories.length + 1)}</c:f>${chartNumberCache(item.values)}</c:numRef></c:val></c:ser>`;
     })
     .join('');
 }
@@ -687,16 +734,20 @@ function chartXml(
   title: string | undefined,
   categories: string[],
   series: OfficeChartSeries[],
-  style = 10
+  style = 10,
+  highlightCategory?: string
 ): Uint8Array {
-  const body = chartSeriesXml(categories, series, kind);
+  const body = chartSeriesXml(categories, series, kind, highlightCategory);
   const axis =
     kind === 'pie' || kind === 'doughnut'
       ? ''
       : '<c:axId val="184422312"/><c:axId val="184424376"/>';
+  const valueLabels = compactBarLabels(kind, series)
+    ? '<c:dLbls><c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/></c:dLbls>'
+    : '';
   const plot =
     kind === 'column' || kind === 'bar'
-      ? `<c:barChart><c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}<c:gapWidth val="90"/>${axis}</c:barChart>`
+      ? `<c:barChart><c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}${valueLabels}<c:gapWidth val="90"/>${axis}</c:barChart>`
       : kind === 'line'
         ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${body}<c:marker val="1"/>${axis}</c:lineChart>`
         : kind === 'area'
@@ -761,7 +812,9 @@ export function applyInsertChart(
 ): PartMap {
   const target = slide(model, command.slideId);
   const slot =
-    command.xEmu === undefined ? slideLayoutMedia(parts, target.partName, 'chart') : undefined;
+    command.xEmu === undefined
+      ? dataMediaSlot(parts, target.partName, 'chart', command.sharePlaceholder)
+      : undefined;
   if (command.xEmu === undefined && !slot)
     throw new OfficeError('operationInvalid', '这页没有图表占位符，需要给出位置和大小。');
   const x = command.xEmu ?? slot!.x;
@@ -784,7 +837,8 @@ export function applyInsertChart(
       command.title,
       command.categories,
       command.series,
-      packagedChartStyle(parts)
+      packagedChartStyle(parts),
+      command.highlightCategory
     )
   );
   contentType(parts, part, 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml');
@@ -828,6 +882,14 @@ export function applySetChartData(
     command.series
   );
   const part = chartPartForElement(parts, element);
+  const previous = parseChart(parseXml(requirePart(parts, part)))?.highlightCategory;
+  const retained =
+    previous &&
+    command.series.length === 1 &&
+    ['bar', 'column'].includes(command.chartType) &&
+    command.categories.filter((value) => value === previous).length === 1
+      ? previous
+      : undefined;
   parts.set(
     part,
     chartXml(
@@ -835,7 +897,8 @@ export function applySetChartData(
       command.title,
       command.categories,
       command.series,
-      packagedChartStyle(parts)
+      packagedChartStyle(parts),
+      command.highlightCategory ?? retained
     )
   );
   return parts;
@@ -877,42 +940,7 @@ export function applySetTransform(
     [ext, 'cy', command.cyEmu]
   ];
   const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
-  if (table) {
-    // Table row heights and grid widths are native dimensions, not children
-    // scaled by the graphic frame. Update both so preview and PowerPoint agree.
-    const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
-    if (!grid) throw new OfficeError('unsupportedFeature', 'Table has no explicit column grid.');
-    for (const [nodes, name, target] of [
-      [directChildren(table, NS.drawing, 'tr'), 'h', command.cyEmu],
-      [directChildren(grid, NS.drawing, 'gridCol'), 'w', command.cxEmu]
-    ] as const) {
-      const sizes = nodes.map((node) => Number(attr(node, name)));
-      const total = sizes.reduce((sum, value) => sum + value, 0);
-      if (
-        !nodes.length ||
-        !Number.isSafeInteger(total) ||
-        sizes.some((value) => !Number.isSafeInteger(value) || value <= 0)
-      ) {
-        throw new OfficeError('unsupportedFeature', 'Table has incomplete native dimensions.');
-      }
-      let cumulative = 0,
-        previous = 0;
-      for (let index = 0; index < nodes.length; index += 1) {
-        cumulative += sizes[index]!;
-        // Rounded cumulative boundaries avoid drift on non-divisible sizes.
-        const boundary =
-          index === nodes.length - 1 ? target : Math.round(target * (cumulative / total));
-        const size = boundary - previous;
-        if (size < 1)
-          throw new OfficeError(
-            'operationInvalid',
-            'Table is too small to retain all rows and columns.'
-          );
-        pairs.push([nodes[index]!, name, size]);
-        previous = boundary;
-      }
-    }
-  }
+  if (table) pairs.push(...tableSizeAttributes(table, command.cxEmu, command.cyEmu));
   parts.set(
     element.partName,
     applyBytePatches(
@@ -979,7 +1007,9 @@ export function applySetTableCell(
   const cell = tableCell(parts, element, command.row, command.column);
   const body = directChildren(cell, NS.drawing, 'txBody')[0];
   if (!body) throw new OfficeError('unsupportedFeature', 'Table cell has no text body.');
-  replaceParagraphs(parts, element.partName, body, command.text);
+  const run = elementsByNs(body, NS.drawing, 'rPr')[0];
+  const size = run ? Number(attr(run, 'sz')) : undefined;
+  replaceParagraphs(parts, element.partName, body, command.text, size);
   return parts;
 }
 
@@ -1002,7 +1032,9 @@ export function applyInsertTable(
 ): PartMap {
   const target = slide(model, command.slideId);
   const slot =
-    command.xEmu === undefined ? slideLayoutMedia(parts, target.partName, 'tbl') : undefined;
+    command.xEmu === undefined
+      ? dataMediaSlot(parts, target.partName, 'tbl', command.sharePlaceholder)
+      : undefined;
   if (command.xEmu === undefined && !slot)
     throw new OfficeError('operationInvalid', '这页没有表格占位符，需要给出位置和大小。');
   const x = command.xEmu ?? slot!.x;
@@ -1042,11 +1074,30 @@ export function applyInsertTable(
     { length: command.columns },
     () => `<a:gridCol w="${columnWidth}"/>`
   ).join('');
-  const cell = `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>`;
-  const rows = Array.from(
-    { length: command.rows },
-    () => `<a:tr h="${rowHeight}">${cell.repeat(command.columns)}</a:tr>`
-  ).join('');
+  // Explicit type sizes and cell insets keep Office from silently growing the rows
+  // past the table placeholder and covering the slide caption.
+  const box = { cxEmu: columnWidth, cyEmu: rowHeight } as ElementModel;
+  let fontSize = 16;
+  const fits = () =>
+    (command.cells ?? []).every((row) =>
+      row.every((text) => !text || textOccupancy(box, [{ text, fontSizePt: fontSize }]).ratio <= 1)
+    );
+  while (fontSize > 12 && !fits()) fontSize--;
+  if (!fits())
+    throw new OfficeError('operationInvalid', '表格文字超过单元格容量。请调整行列或拆分到另一页。');
+  const emptyCell = '<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>';
+  const rows = Array.from({ length: command.rows }, (_, index) => {
+    const cells = command.cells?.[index];
+    const row = cells
+      ? cells
+          .map((text) => {
+            const body = serializeParagraph('a', [{ text, fontSizeHundredths: 100 * fontSize }]);
+            return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${body}</a:txBody><a:tcPr marL="76200" marR="76200" marT="50800" marB="50800" anchor="ctr"/></a:tc>`;
+          })
+          .join('')
+      : emptyCell.repeat(command.columns);
+    return `<a:tr h="${rowHeight}">${row}</a:tr>`;
+  }).join('');
   const tableMark = slot && /^\d+$/.test(slot.idx) ? `<p:ph type="tbl" idx="${slot.idx}"/>` : '';
   const fragment = `<p:graphicFrame xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/><p:cNvGraphicFramePr/><p:nvPr>${tableMark}</p:nvPr></p:nvGraphicFramePr><p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>${tableStyleId(parts)}</a:tableStyleId></a:tblPr><a:tblGrid>${grid}</a:tblGrid>${rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
   parts.set(

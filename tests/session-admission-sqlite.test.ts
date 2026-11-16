@@ -171,6 +171,63 @@ describe('token identity', () => {
     });
   });
 
+  it('replays an old empty-selection receipt without granting its digest to another submission', async () => {
+    const actor = { type: 'human' as const, id: 'user-1' };
+    const scope = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
+    const service = new SessionService({
+      store: sessions,
+      admission,
+      now: () => T0,
+      execution: {
+        preflight: async () => ({ ok: true }),
+        submitRun: async () => ({ outcome: 'created' as const, runId: newEntityId() }),
+        cancelRun: async () => true
+      }
+    });
+    const credential = await draft();
+    const body = {
+      kind: 'context' as const,
+      submissionToken: credential.submissionToken,
+      text: 'original'
+    };
+    const accepted = await service.submit(scope, actor, body);
+    expect(accepted.ok).toBe(true);
+    const { createHash } = await import('node:crypto');
+    const legacy = createHash('sha256')
+      .update(
+        JSON.stringify({
+          token: body.submissionToken,
+          sessionId: null,
+          kind: 'context',
+          targetRunId: null,
+          expectedControlRevision: null,
+          content: 'original',
+          attachmentVersionIds: [],
+          applications: [],
+          plugins: [],
+          connectors: [],
+          skills: [],
+          modelId: null,
+          agentId: null,
+          agents: null,
+          knowledgeBaseIds: [],
+          resourceReferences: [],
+          runtimeMode: null,
+          executionOptions: null
+        })
+      )
+      .digest('hex');
+    await database.query(
+      'UPDATE session_submissions SET payload_digest=? WHERE submission_token=?',
+      [legacy, body.submissionToken]
+    );
+    expect(await service.submit(scope, actor, body)).toMatchObject({ ok: true, replayed: true });
+    expect(await service.submit(scope, actor, { ...body, text: 'changed' })).toMatchObject({
+      ok: false,
+      code: 'submission_conflict'
+    });
+  });
+
   it('replays the exact receipt for the same digest and conflicts on a different one', async () => {
     const input = await submit();
     const first = await admission.accept(input);

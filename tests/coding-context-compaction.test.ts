@@ -171,6 +171,110 @@ describe('automatic recoverable Coding context', () => {
     }
   );
 
+  it.each(['project.files.read', 'catalog.search'])(
+    'budgets the first oversized %s result on the next model request, even with ample context',
+    async (tool) => {
+      const f = await fixture('auto', 1_000_000);
+      const source = f.entries.get('read-0')!;
+      const content = JSON.stringify({ path: 'unicode.txt', text: '😀'.repeat(9000) });
+      const evidence = { ...source, tool, result: { ...source.result, content } };
+      f.entries.set('read-0', evidence);
+      f.entries.set(evidence.callId, evidence);
+      f.transcript[1]!.toolCalls![0]!.name = tool;
+      f.transcript[2]!.content = content;
+      f.request.transcript = f.transcript.slice(0, 3);
+      const result = await f.composer.projectHistory(f.request);
+      expect(result.compactedEntryCount).toBe(1);
+      expect(result.transcript.slice(0, 2)).toEqual(f.request.transcript.slice(0, 2));
+      const compact = JSON.parse(result.transcript[2]!.content);
+      expect(compact.preview.head).toContain('😀');
+      expect(compact.preview.tail).toContain('😀');
+      expect(compact.historicalEvidence.read).toMatchObject({
+        tool: 'agent.result',
+        callId: evidence.callId,
+        part: 'result',
+        expectedDigest: historyContentDigest(content)
+      });
+      expect(Buffer.byteLength(result.transcript[2]!.content)).toBeLessThan(4096);
+      await f.composer.validateHistory(f.request, result.historyAdoption!);
+      expect(f.entries.get('read-0')!.result.content).toBe(content);
+      f.request.tools = [];
+      expect((await f.composer.projectHistory(f.request)).transcript).toEqual(f.request.transcript);
+    }
+  );
+
+  it.each([6, 30])(
+    'retains selectable names and IDs from %i catalog rows within the inline budget',
+    async (count) => {
+      const f = await fixture('auto', 1_000_000);
+      const source = f.entries.get('read-0')!;
+      const templates = Array.from({ length: count }, (_, i) => ({
+        id: `item-${i}`,
+        revisionId: `revision-${i}`,
+        name: `Name ${i}`,
+        manifest: '样式'.repeat(3000)
+      }));
+      const content = JSON.stringify({ templates });
+      const evidence = { ...source, tool: 'catalog.search', result: { ...source.result, content } };
+      f.entries.set('read-0', evidence);
+      f.entries.set(evidence.callId, evidence);
+      f.transcript[1]!.toolCalls![0]!.name = evidence.tool;
+      f.transcript[2]!.content = content;
+      f.request.transcript = f.transcript.slice(0, 3);
+      const out = await f.composer.projectHistory(f.request);
+      const result = out.transcript[2]!.content;
+      expect(Buffer.byteLength(result)).toBeLessThanOrEqual(4096);
+      const list = JSON.parse(result).lists.templates;
+      expect(list.total).toBe(count);
+      expect(list.items).toEqual(
+        templates
+          .slice(0, Math.min(count, 12))
+          .map(({ id, revisionId, name }) => ({ id, revisionId, name }))
+      );
+      await f.composer.validateHistory(f.request, out.historyAdoption!);
+    }
+  );
+
+  it.each(['failure', 'derived', 'protected', 'media'])(
+    'retains the entire oversized %s result',
+    async (kind) => {
+      const f = await fixture('auto', 1_000_000);
+      const source = f.entries.get('read-0')!;
+      const tool =
+        kind === 'failure'
+          ? 'project.process.run'
+          : kind === 'derived'
+            ? 'agent.result'
+            : kind === 'protected'
+              ? 'memory.read'
+              : 'catalog.read';
+      const content = JSON.stringify({
+        exitCode: kind === 'failure' ? 1 : 0,
+        stdout: { text: 'x'.repeat(40_000) }
+      });
+      const evidence = { ...source, tool, result: { ...source.result, content } };
+      f.entries.set('read-0', evidence);
+      f.entries.set(evidence.callId, evidence);
+      f.transcript[1]!.toolCalls![0]!.name = tool;
+      f.transcript[2]!.content = content;
+      if (kind === 'media')
+        f.transcript[2]!.contentParts = [
+          {
+            type: 'file',
+            source: {
+              kind: 'attachment',
+              attachmentId: 'attachment',
+              mediaType: 'application/octet-stream'
+            }
+          }
+        ];
+      f.request.transcript = f.transcript.slice(0, 3);
+      const result = await f.composer.projectHistory(f.request);
+      expect(result.historyAdoption).toBeUndefined();
+      expect(result.transcript).toEqual(f.request.transcript);
+    }
+  );
+
   it('shrinks only older output, preserving exact user instructions, calls and recent exchanges', async () => {
     const f = await fixture();
     const before = structuredClone(f.transcript);

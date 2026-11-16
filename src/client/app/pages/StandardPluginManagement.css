@@ -52,10 +52,6 @@
   gap: 8px;
 }
 
-.mcp-connection-actions .mcp-revoke-button.ant-btn.ant-btn-variant-solid {
-  --ant-btn-text-color: #ffffff;
-}
-
 .plugin-connection-facts {
   margin: 0;
 }

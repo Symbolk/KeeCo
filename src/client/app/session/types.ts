@@ -222,7 +222,7 @@ export interface SessionEventsPageView {
 export interface SessionPreviewFrameView {
   processRole?: 'progress' | 'control';
   /** `tool`: raw JSON arguments of a tool call the model is still writing. */
-  contentKind?: 'text' | 'reasoning' | 'tool';
+  contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
   toolName?: string;
   sessionId: string;
   runId: string;
@@ -339,7 +339,7 @@ export interface SessionTargetAnnotationMark {
   targetName?: string;
 }
 
-export type { AppSessionSelection } from '@keeco/contracts';
+export type { SessionPluginSelection } from '@keeco/contracts';
 
 // ---- Members (US11 target write path) -----------------------------------------------
 

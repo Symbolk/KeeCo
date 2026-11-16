@@ -241,7 +241,7 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
     page.on('pageerror', (error) => pageErrors.push(error.message));
     expect(await call('GET', '/api/v1/standard-plugins/capabilities')).toEqual({
       import: true,
-      catalog: false
+      catalog: true
     });
     const initial = await call('POST', '/api/v1/standard-plugins/imports', {
       idempotencyKey: 'mixed-import',
@@ -312,19 +312,14 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
       )
     ).data;
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
-    const grants = (
-      await call('GET', '/api/v1/account/capability-authorizations')
-    ).capabilities.filter((item: { id: string }) => item.id.startsWith('mcp.'));
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: grants.map(
-        (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: item.id,
-          revision: item.settingsRevision,
-          definitionDigest: item.definitionDigest
-        })
-      )
-    });
+    const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
+      .capabilities;
+    expect(capabilities).toContainEqual(
+      expect.objectContaining({
+        id: 'mcp.portable-mixed.mcp:local.echo',
+        registered: true
+      })
+    );
     const run = async (plugins = selection, chosenSkill = skill) => {
       const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
       const accepted = await call(

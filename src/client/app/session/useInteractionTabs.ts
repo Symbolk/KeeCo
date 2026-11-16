@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useEffect } from 'react';
 import { interactionsApi, type InteractionResourceSummary } from '@keeco/shared/api/interactions';
 import type { SessionTab } from '../workspace/useWorkspaceTabs';
 
@@ -18,16 +18,14 @@ export function useInteractionTabs(input: {
   sessionId?: string;
   enabled: boolean;
   isCurrent: () => boolean;
-  open: (tab: SessionTab) => void;
-  attach: (tab: SessionTab, options: { background: true }) => void;
+  showBrowser: boolean;
+  attach: (
+    tab: SessionTab,
+    presentation: 'foreground' | 'background',
+    replacesKey?: string
+  ) => void;
 }) {
-  const { sessionId, enabled, isCurrent, open, attach } = input;
-  const openResource = useCallback(
-    (resource: InteractionResourceSummary) => {
-      if (isCurrent()) open(interactionResourceTab(resource));
-    },
-    [isCurrent, open]
-  );
+  const { sessionId, enabled, isCurrent, showBrowser, attach } = input;
   useEffect(() => {
     if (!enabled || !sessionId) return;
     let cancelled = false;
@@ -40,7 +38,11 @@ export function useInteractionTabs(input: {
         const fresh = page.resources.filter((row) => !seen?.has(row.resourceId));
         seen = new Set([...(seen ?? []), ...page.resources.map((row) => row.resourceId)]);
         for (const resource of fresh.reverse())
-          attach(interactionResourceTab(resource), { background: true });
+          attach(
+            interactionResourceTab(resource),
+            showBrowser && resource.kind === 'browser' ? 'foreground' : 'background',
+            resource.replacesResourceId ? `interaction:${resource.replacesResourceId}` : undefined
+          );
       } catch {
         /* The resource chooser exposes retry and errors; background discovery stays quiet. */
       }
@@ -51,6 +53,5 @@ export function useInteractionTabs(input: {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, sessionId, isCurrent, attach]);
-  return openResource;
+  }, [enabled, sessionId, isCurrent, showBrowser, attach]);
 }

@@ -18,7 +18,7 @@ import {
 
 describe('versioned Cordis bundles', () => {
   it('prepares only byte-verified exact trusted modules and keeps old fibers alive', async () => {
-    const profile = resolveProfile(
+    const resolved = resolveProfile(
       [
         {
           id: 'published-example',
@@ -29,6 +29,10 @@ describe('versioned Cordis bundles', () => {
       ],
       cordisHost
     );
+    const profile = {
+      ...resolved,
+      deployment: { apiEntryIds: ['example'], workerEntryIds: ['example'] }
+    };
     const firstBytes = Buffer.from('compiled first-party package v1');
     const secondBytes = Buffer.from('compiled first-party package v2');
     const digest = (bytes: Uint8Array) =>
@@ -306,7 +310,7 @@ describe('versioned Cordis bundles', () => {
     ).rejects.toThrow('inactive or unexpected Fibers');
   });
 
-  it('refuses to publish a legacy Worker-only profile even with claimed owners', async () => {
+  it('refuses undeclared process ownership during preparation and publication', async () => {
     const base = resolveProfile(
       [
         {
@@ -327,9 +331,10 @@ describe('versioned Cordis bundles', () => {
         artifactId: 'legacy-artifact'
       }
     ]);
-    await expect(
-      preparePublishedComposition(new Context(), legacy, [], async () => undefined, 'api')
-    ).rejects.toThrow('no api entries');
+    for (const role of ['api', 'worker'] as const)
+      await expect(
+        preparePublishedComposition(new Context(), legacy, [], async () => undefined, role)
+      ).rejects.toThrow('requires explicit API and Worker deployment entries');
     const store = new InMemoryCompositionPublicationStore();
     await store.save(legacy);
     const worker = await store.claim('scope', legacy.publicationId, 'worker', new Date(), 60_000);
@@ -548,7 +553,7 @@ describe('versioned Cordis bundles', () => {
         ],
         cordisHost
       )
-    ).toThrow('Duplicate composition id');
+    ).toThrow(/duplicate (?:composition|entry) id/i);
   });
 
   it('uses a canonical digest for equivalent configuration objects', () => {

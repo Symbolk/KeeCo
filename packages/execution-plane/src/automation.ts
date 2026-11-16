@@ -19,6 +19,8 @@ import {
 } from '@keeco/agent-runtime';
 import {
   AutomationAdmissionRefused,
+  AutomationError,
+  type ResolveAutomationResources,
   digest,
   type AutomationExecutionPort,
   type AutomationRun,
@@ -82,21 +84,14 @@ export interface AutomationExecutionRecord {
   workspaceId: string;
 }
 export interface AutomationExecutionRecords {
-  record(
-    work: AutomationWork,
-    run: RunRecord,
-    agent: NonNullable<ExecutionBinding['agent']>
-  ): Promise<string>;
+  record(work: AutomationWork, run: RunRecord, agent: ExecutionBinding['agent']): Promise<string>;
   get(tenantId: string, occurrenceId: string): Promise<AutomationExecutionRecord | null>;
 }
 /** PostgreSQL projection of the same native execution identity. */
 export class PgAutomationExecutionRecords implements AutomationExecutionRecords {
   constructor(private readonly pool: Pool) {}
-  async record(
-    work: AutomationWork,
-    run: RunRecord,
-    agent: NonNullable<ExecutionBinding['agent']>
-  ) {
+  async record(work: AutomationWork, run: RunRecord, agent: ExecutionBinding['agent']) {
+    if (!agent) throw new Error('Published agent required for PostgreSQL execution projection');
     const id = newEntityId();
     await this.pool.query(
       `INSERT INTO agent_executions
@@ -181,6 +176,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       runs: AgentRunService;
       graphRuns?: AgentRunService | null;
       resolver: SubmissionResolver;
+      resolveResources?: ResolveAutomationResources;
       lifecycle: AgentLifecycleService;
       workspaceId: string;
       onAdmitted?: () => void;
@@ -211,7 +207,47 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     this.records = options.records ?? new PgAutomationExecutionRecords(options.pool!);
   }
 
+  private submission(work: AutomationWork, prompt: string) {
+    const parsed = runSubmitSchema.safeParse({
+      idempotencyKey: keyOf(work),
+      prompt,
+      approvalMode: automationApprovalMode(work.input.permission),
+      ...(work.input.resources && work.input.modelId
+        ? { modelPreference: work.input.modelId }
+        : {}),
+      ...(work.input.budget ? { budget: work.input.budget } : {})
+    });
+    if (!parsed.success) throw new AutomationAdmissionRefused('automation_submission_invalid');
+    return parsed.data;
+  }
+
   async prepare(work: AutomationWork): Promise<Record<string, unknown>> {
+    if (work.input.resources) {
+      if (
+        !this.options.resolveResources ||
+        work.input.agentId ||
+        work.input.permission === 'scoped_research'
+      )
+        throw new AutomationAdmissionRefused('automation_resource_unavailable');
+      const submission = this.submission(work, work.input.prompt);
+      try {
+        const binding = await this.options.resolveResources(
+          { tenantId: work.run.tenantId, userId: work.run.ownerUserId },
+          work.input.resources,
+          submission
+        );
+        return {
+          schema: 'automation-native/v1',
+          occurrenceDigest: occurrenceDigest(work),
+          submission,
+          binding
+        };
+      } catch (error) {
+        if (error instanceof AutomationError && error.status < 500)
+          throw new AutomationAdmissionRefused(error.code);
+        throw error;
+      }
+    }
     const principal: ExecutionPrincipal = {
       tenantId: work.run.tenantId,
       workspaceId: this.options.workspaceId,
@@ -231,20 +267,12 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       throw error;
     }
     const system = installed.canonicalSpec.instructions.system.trim();
-    const parsed = runSubmitSchema.safeParse({
-      idempotencyKey: keyOf(work),
-      // Graph nodes already receive their published system instructions.
-      prompt:
-        system && !isGraphAgentSpec(installed.canonicalSpec)
-          ? `${system}\n\n${work.input.prompt}`
-          : work.input.prompt,
-      approvalMode: automationApprovalMode(work.input.permission),
-      // B08: a task-declared budget rides the submission itself — the ledger
-      // merges it over its default and the idempotency digest freezes it.
-      ...(work.input.budget ? { budget: work.input.budget } : {})
-    });
-    if (!parsed.success) throw new AutomationAdmissionRefused('automation_submission_invalid');
-    const submission = parsed.data;
+    const submission = this.submission(
+      work,
+      system && !isGraphAgentSpec(installed.canonicalSpec)
+        ? `${system}\n\n${work.input.prompt}`
+        : work.input.prompt
+    );
     const result = await this.options.resolver.resolveForSubmission({
       submission,
       principal,
@@ -308,7 +336,9 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       principal.subject.kind !== 'user' ||
       principal.subject.id !== work.run.ownerUserId ||
       principal.source !== 'automation' ||
-      !prepared.binding.agent
+      (work.input.resources
+        ? Boolean(prepared.binding.agent) || !prepared.binding.pluginComposition?.length
+        : !prepared.binding.agent)
     )
       throw new Error('Automation handoff integrity mismatch');
     return prepared;
@@ -336,7 +366,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
 
   private async record(work: AutomationWork, run: RunRecord): Promise<string> {
     const prepared = this.verifyRun(work, run);
-    return this.records.record(work, run, prepared.binding.agent!);
+    return this.records.record(work, run, prepared.binding.agent);
   }
 
   async find(work: AutomationWork): Promise<string | null> {
@@ -371,7 +401,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       : await executor.submit(prepared.submission, {
           principal: prepared.binding.principal,
           approvalMode: prepared.submission.approvalMode!,
-          agent: prepared.binding.agent!,
+          ...(prepared.binding.agent ? { agent: prepared.binding.agent } : {}),
           existingBinding: prepared.binding
         });
     if (result.outcome === 'refused') {

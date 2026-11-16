@@ -39,7 +39,7 @@
   "harness.core.loader",
   "harness.host-adapter",
   "text-tools",
-  "feishu-channel",
+  "feishu",
   "wecom-channel",
   "wechat-channel",
   "dingtalk-channel",

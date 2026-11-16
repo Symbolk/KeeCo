@@ -36,11 +36,12 @@ import {
 import type {
   SessionForkOriginView,
   SessionAttachmentRef,
-  AppSessionSelection,
+  SessionPluginSelection,
   SessionStreamEnvelope,
   SessionTargetAnnotationMark
 } from './types';
 import { seedSessionPreferences } from './sessionDraft';
+import { sessionReturnPath } from './sessionReturnPath';
 import { adoptSessionWorkspace } from '../workspace/workspaceScopeTransfer';
 import { observeProductTasks } from './productTaskObservations';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
@@ -54,7 +55,7 @@ export interface SessionSubmitInput {
   attachments: SessionAttachmentRef[];
   /** 交互面板标记的目标（§12.3）：仅随 steer 发送；steer 可只带标注。 */
   annotations?: SessionTargetAnnotationMark[];
-  applications?: AppSessionSelection[];
+  plugins?: SessionPluginSelection[];
   modelId?: string;
   externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
   externalProjectGrantId?: string;
@@ -98,6 +99,7 @@ export interface UseSessionViewResult {
   /** User gesture only: one durable send through the admission draft. */
   submit: (input: SessionSubmitInput) => Promise<SessionSubmitResult>;
   submitting: boolean;
+  pendingFirstMessage?: string | undefined;
   controlError?: string;
   stop: () => Promise<void>;
   pause: () => Promise<void>;
@@ -152,7 +154,11 @@ export function useSessionView(
   }, [currentEntryActor]);
   const navigate = useNavigate();
   const location = useLocation();
-  const [submitting, setSubmitting] = useState(false);
+  const [pendingSend, setPendingSend] = useState<{
+    identity: string;
+    sessionId: string | null;
+    text: string;
+  }>();
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   const [streamScope, setStreamScope] = useState<string>();
   const [controlError, setControlError] = useState<string>();
@@ -166,6 +172,9 @@ export function useSessionView(
   activeSession.current = sessionId;
   const userId = user?.id;
   const identity = `${user?.tenantId}:${userId ?? 'guest'}${remoteSession ? ':' + remoteSessionKey(remoteSession) : ''}`;
+  const submitting =
+    !!pendingSend && pendingSend.identity === identity && pendingSend.sessionId === sessionId;
+  const pendingFirstMessage = submitting && !sessionId ? pendingSend.text : undefined;
   const activeIdentity = useRef(identity);
   activeIdentity.current = identity;
 
@@ -287,8 +296,7 @@ export function useSessionView(
       const factsAtStart = sessionFactEvents.current;
       const detail = await getSessionDetail(sessionId, controller.signal);
       if (!current()) return;
-      // Subscribe as soon as access is confirmed. Item hydration may involve
-      // many reads; its latency must not discard the beginning of a live reply.
+      // An explicit refresh may restore access after a previous refusal closed the stream.
       setStreamScope(`${identity}:${sessionId}`);
       while (detail.hasMoreInputs) {
         const last = detail.inputs.at(-1)?.inputSeq;
@@ -440,7 +448,9 @@ export function useSessionView(
     loadedPolicy.current = undefined;
     initialSnapshotReady.current = false;
     initialEnvelopes.current = [];
-    setStreamScope(undefined);
+    // Subscribe alongside the initial read. Authorized frames stay buffered until
+    // the snapshot is ready, including the first (non-replayable) text fragment.
+    setStreamScope(sessionId ? `${identity}:${sessionId}` : undefined);
     olderLoad.current?.abort();
     olderLoad.current = null;
     itemsLoad.current?.abort();
@@ -460,7 +470,7 @@ export function useSessionView(
       loadingRef.current?.controller.abort();
       loadingRef.current = null;
     };
-  }, [sessionId, loadDetail]);
+  }, [identity, sessionId, loadDetail]);
 
   // Item changes during a run are frequent. They only need the item delta
   // past the loaded watermark, not the session detail and input pages.
@@ -792,7 +802,7 @@ export function useSessionView(
         return { ok: false, error: '请输入内容后再发送。' };
       if (inflight.current) return { ok: false, error: '上一次发送仍在进行，请稍候。' };
       inflight.current = true;
-      setSubmitting(true);
+      setPendingSend({ identity, sessionId, text });
       const projectId =
         !sessionId && !embeddedRef.current
           ? new URLSearchParams(location.search).get('project')
@@ -836,7 +846,7 @@ export function useSessionView(
               }
             : {}),
           attachmentVersionIds: input.attachments.map((file) => file.fileId),
-          ...(!remoteSession ? { applications: input.applications ?? [] } : {}),
+          ...(!remoteSession ? { plugins: input.plugins ?? [] } : {}),
           kind,
           ...(targetSessionId ? { sessionId: targetSessionId } : {}),
           ...(projectId ? { projectId } : {}),
@@ -879,7 +889,7 @@ export function useSessionView(
               {
                 modelId: input.modelId ?? 'auto',
                 knowledgeBaseIds: input.knowledgeBaseIds ?? [],
-                applications: input.applications ?? [],
+                plugins: input.plugins ?? [],
                 executionOptions: input.executionOptions ?? {},
                 runtimeMode: input.runtimeMode ?? null
               },
@@ -892,10 +902,19 @@ export function useSessionView(
             result.sessionId
           );
           query.delete('project');
-          navigate(`/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`, {
-            replace: true,
-            state: { workspaceContinuation }
-          });
+          const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
+          await navigate(
+            `/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`,
+            {
+              replace: true,
+              state: {
+                workspaceContinuation,
+                ...(returnTo && location.state?.purpose === 'automation'
+                  ? { sessionReturnTo: returnTo, purpose: 'automation' }
+                  : {})
+              }
+            }
+          );
           return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
         }
         // Same session: the tail delivers the facts; refresh the page so
@@ -913,7 +932,7 @@ export function useSessionView(
         };
       } finally {
         inflight.current = false;
-        setSubmitting(false);
+        setPendingSend(undefined);
       }
     },
     [
@@ -922,6 +941,7 @@ export function useSessionView(
       identity,
       navigate,
       location.search,
+      location.state,
       loadDetail,
       state.liveRun,
       state.session
@@ -1084,6 +1104,7 @@ export function useSessionView(
       state,
       submit,
       submitting,
+      pendingFirstMessage,
       controlError,
       stop,
       pause,
@@ -1108,6 +1129,7 @@ export function useSessionView(
       state,
       submit,
       submitting,
+      pendingFirstMessage,
       controlError,
       stop,
       pause,

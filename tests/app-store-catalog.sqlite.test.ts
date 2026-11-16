@@ -179,7 +179,7 @@ describe('App Store catalog authority / isolated SQLite', () => {
   it('rolls back the head if publication fails after its compare-and-set', async () => {
     const item = await catalog.createItem(owner, { ...input, visibility: 'public' });
     const version = await catalog.appendVersion(owner, item.id, release);
-    await db.query(`CREATE TRIGGER reject_test_publication BEFORE UPDATE OF published_at ON store_versions
+    await db.query(`CREATE TRIGGER reject_test_publication BEFORE UPDATE OF published_at ON plugin_resource_versions
       BEGIN SELECT RAISE(ABORT,'test_publication_failure'); END`);
     await expect(catalog.publish(owner, item.id, version.id, 0)).rejects.toThrow(
       'test_publication_failure'
@@ -194,11 +194,11 @@ describe('App Store catalog authority / isolated SQLite', () => {
     const item = await catalog.createItem(owner, input);
     const version = await catalog.appendVersion(owner, item.id, release);
     await expect(
-      db.query('UPDATE store_versions SET manifest_json=? WHERE id=?', ['{}', version.id])
+      db.query('UPDATE plugin_resource_versions SET manifest_json=? WHERE id=?', ['{}', version.id])
     ).rejects.toThrow('app_store_version_immutable');
     await catalog.revokeVersion(owner, item.id, version.id, 0);
     await expect(
-      db.query('UPDATE store_versions SET revoked_at=NULL WHERE id=?', [version.id])
+      db.query('UPDATE plugin_resource_versions SET revoked_at=NULL WHERE id=?', [version.id])
     ).rejects.toThrow('app_store_version_revoked');
     const replay = await catalog.appendVersion(owner, item.id, release);
     expect(replay.id).toBe(version.id);

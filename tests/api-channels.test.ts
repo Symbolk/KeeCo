@@ -78,7 +78,9 @@ async function appWith(options: BuildOptions = {}, channels = false): Promise<Fa
  * so the subject must be mirrored into the directory the app reads — the
  * same pattern as the other admin-surface wiring tests.
  */
-const databaseConfigPath = resolve('.local/test-database.yaml');
+const databaseConfigPath = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfigPath) ? describe : describe.skip;
 
 async function appWithPgIdentity(options: BuildOptions = {}, roles: string[] = ['member']) {

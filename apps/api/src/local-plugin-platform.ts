@@ -1,0 +1,229 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { KeyObject } from 'node:crypto';
+import type { SqliteDatabase } from '@keeco/storage';
+import type { ArtifactService, ArtifactReferenceRetainer } from '@keeco/artifacts';
+import {
+  SqliteStandardPluginStore,
+  StandardPluginService,
+  TrustedServiceOwner,
+  BundleHostOwner,
+  type BundleHost,
+  trustedServiceArtifactRetainer,
+  sqlitePluginArtifactRetainer,
+  type StandardActor,
+  type StandardAuthority,
+  type TrustedServicePin
+} from '@keeco/plugin-platform';
+import { registerStandardPluginRoutes } from './standard-plugin-import.js';
+import { PluginClientAssets } from './plugin-client-assets.js';
+import { PackageStore, type RuntimeHostPeer } from '@keeco/harness';
+import { join } from 'node:path';
+import { localPluginOwner } from './local-plugin-owner.js';
+import { registerPluginMarketRoutes } from './plugin-market.js';
+import { nativeHostServices } from './cordis-native-services.js';
+import { HostBundleOwner, selectBundleOwner, type HostBundle } from './builtin-bundles.js';
+import type { Composition } from '@keeco/plugins/composition';
+
+/** Explicit composition root. First-party keys and verified accounts come from the host, never package inputs.
+ * Can be mounted in an isolated personal-local host without changing Harness or daily user data. */
+export async function openLocalPluginHost(options: {
+  app: FastifyInstance;
+  community?: import('@keeco/config').AppConfig['pluginCommunity'];
+  sharedMcpPackages?: readonly string[];
+  database: SqliteDatabase;
+  artifacts(references: ArtifactReferenceRetainer): ArtifactService;
+  authority: StandardAuthority;
+  resolveActor(request: FastifyRequest): Promise<StandardActor | null>;
+  publisher(key: string): KeyObject | null;
+  authorizeRun(actor: StandardActor, runId: string): Promise<boolean>;
+  sealedContext?: ConstructorParameters<typeof TrustedServiceOwner>[1]['sealedContext'];
+  ports(pin: TrustedServicePin): Record<string, unknown>;
+  owners?: ConstructorParameters<typeof StandardPluginService>[1]['owners'];
+  customMcpPrograms?(): readonly string[];
+  onService?(service: StandardPluginService): void;
+  feishuCalendarSource?(actor: StandardActor): Promise<string | undefined>;
+  hostBundles?: { bundles: readonly HostBundle[]; composition: Composition; platform: string };
+  native?: {
+    services?: NonNullable<ConstructorParameters<typeof BundleHostOwner>[0]['services']>;
+    host: BundleHost;
+    root: string;
+    hostPeers: readonly RuntimeHostPeer[];
+    modelClient?(): import('@keeco/agent-runtime').ModelClient | null;
+    registerCapability?(
+      request: import('@keeco/execution-plane').HarnessMountRequest,
+      tenantId: string
+    ): () => void;
+  };
+}) {
+  const store = await SqliteStandardPluginStore.open(options.database, (tenantId) =>
+    localPluginOwner(options.database, tenantId)
+  );
+  const owner = await TrustedServiceOwner.open(options.database, {
+    publisher: options.publisher,
+    authorizeRun: options.authorizeRun,
+    ...(options.sealedContext ? { sealedContext: options.sealedContext } : {}),
+    ports: options.ports,
+    service: () => service,
+    read: async (context, id) => {
+      const { stream } = await artifacts.open(context.actor.tenantId, id);
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of stream) {
+        total += chunk.byteLength;
+        if (total > 2 * 1024 * 1024) throw new Error('trusted_service_code_limit');
+        chunks.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks);
+    }
+  });
+  const trustedReferences = trustedServiceArtifactRetainer(options.database);
+  const pluginReferences = sqlitePluginArtifactRetainer(options.database);
+  const artifacts = options.artifacts({
+    retained: async (fact) =>
+      (await pluginReferences.retained(fact)) || (await trustedReferences.retained(fact))
+  });
+  const clientAssets: PluginClientAssets = new PluginClientAssets({
+    artifacts,
+    service: (): StandardPluginService => service,
+    approved: (context) => service.codeApproved(context)
+  });
+  const bundleHost: BundleHostOwner | undefined = options.native
+    ? new BundleHostOwner({
+        host: options.native.host,
+        store: new PackageStore(join(options.native.root, 'packages')),
+        runtimeRoot: join(options.native.root, 'runtime'),
+        hostPeers: options.native.hostPeers,
+        ...(options.hostBundles ? { hostRole: options.hostBundles.platform } : {}),
+        services: async (context, request, browserReads, files, browserKind) => [
+          ...nativeHostServices(
+            request,
+            context.actor.tenantId,
+            () => options.native?.modelClient?.() ?? null,
+            options.native?.registerCapability
+              ? () => options.native!.registerCapability!(request, context.actor.tenantId)
+              : undefined
+          ),
+          ...((await options.native?.services?.(
+            context,
+            request,
+            browserReads,
+            files,
+            browserKind
+          )) ?? [])
+        ],
+        service: (): StandardPluginService => service,
+        read: async (context, id) => {
+          const { stream } = await artifacts.open(context.actor.tenantId, id);
+          const chunks: Buffer[] = [];
+          let size = 0;
+          for await (const chunk of stream) {
+            size += chunk.byteLength;
+            if (size > 8 * 1024 * 1024) throw new Error('Native package asset exceeds limit');
+            chunks.push(Buffer.from(chunk));
+          }
+          return Buffer.concat(chunks);
+        }
+      })
+    : undefined;
+  const hostBundles = options.hostBundles
+    ? new HostBundleOwner({ ...options.hostBundles, service: () => service })
+    : undefined;
+  const service: StandardPluginService = new StandardPluginService(store, {
+    artifacts,
+    authority: options.authority,
+    owners: {
+      ...options.owners,
+      'trusted-service': owner,
+      'client-module': clientAssets,
+      ...(bundleHost
+        ? { 'bundle-host': hostBundles ? selectBundleOwner(hostBundles, bundleHost) : bundleHost }
+        : hostBundles
+          ? { 'bundle-host': hostBundles }
+          : {})
+    }
+  });
+  options.onService?.(service);
+  clientAssets.register(options.app, options.resolveActor);
+  const feishu = options.hostBundles?.bundles.find(
+    (bundle) => bundle.supply.packageKey === '@keeco/bundle-feishu'
+  );
+  registerStandardPluginRoutes(options.app, {
+    sharedMcpPackages: options.sharedMcpPackages,
+    ...(options.customMcpPrograms ? { customMcpPrograms: options.customMcpPrograms } : {}),
+    hostBundles: options.hostBundles?.bundles,
+    syncShippedRevisions: true,
+    ...(feishu
+      ? {
+          builtins: [
+            ...(options.hostBundles?.bundles ?? [])
+              .filter((bundle) =>
+                [
+                  'github',
+                  'gitee',
+                  'http-request',
+                  'tencent-meeting',
+                  'enterprise-link',
+                  'device-link'
+                ].some((key) => bundle.supply.packageKey === '@keeco/bundle-' + key)
+              )
+              .map((bundle) => ({
+                key: bundle.supply.packageKey.slice('@keeco/bundle-'.length),
+                bundle,
+                scope: async () => 'user' as const
+              })),
+            {
+              key: 'feishu',
+              bundle: feishu,
+              scope: async () => 'user' as const,
+              presentation: async (actor: StandardActor) => {
+                const calendarSource = await options.feishuCalendarSource?.(actor);
+                return { localAccounts: true, ...(calendarSource ? { calendarSource } : {}) };
+              }
+            }
+          ]
+        }
+      : {}),
+    service,
+    resolveActor: options.resolveActor
+  });
+  registerPluginMarketRoutes(options.app, {
+    community: options.community,
+    service,
+    resolveActor: options.resolveActor,
+    hostPeers: options.native?.hostPeers ?? []
+  });
+  const sweep = async () => {
+    const tables = await options.database.query(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='agent_runs'"
+    );
+    if (tables.rows.length) {
+      const rows = (
+        await options.database.query(
+          "SELECT s.run_id,s.pin FROM trusted_service_runs s LEFT JOIN agent_runs r ON r.id=s.run_id WHERE s.closed=0 AND (r.id IS NULL OR r.status IN ('succeeded','failed','canceled')) LIMIT 100"
+        )
+      ).rows;
+      for (const row of rows) {
+        const pin = JSON.parse(String(row.pin)) as TrustedServicePin;
+        await owner.finish(pin.actor, String(row.run_id));
+      }
+    }
+    await service.reconcileTransitions();
+  };
+  await sweep();
+  let sweeping: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    sweeping ??= sweep()
+      .catch((error) => options.app.log.warn(error, 'plugin recovery failed'))
+      .finally(() => {
+        sweeping = undefined;
+      });
+  }, 3000);
+  timer.unref();
+  options.app.addHook('onClose', async () => {
+    clearInterval(timer);
+    await sweeping;
+    await owner.close();
+  });
+  if (bundleHost) options.app.addHook('onClose', () => bundleHost.close());
+  return { store, service, owner, clientAssets, bundleHost, hostBundles };
+}

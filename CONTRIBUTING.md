@@ -2,6 +2,23 @@
 
 Read [AGENTS.md](AGENTS.md) before changing architecture or product behavior. Use Node.js 24, npm 11 and the npm lockfile. Keep changes focused, preserve unrelated workspace edits, and explain the user-visible result and verification in the pull request.
 
+## Branches and pull requests
+
+In the upstream repository, `dev` is the integration branch, `release` is reserved for release preparation, and `master` holds published code. All changes to these branches, including version bumps and urgent fixes, must go through a pull request (PR). Direct pushes, force pushes and branch deletion are prohibited for all three.
+
+When submitting a PR, name its source branch `<type>/<short-description>`. Choose the type that describes the main change. Write the description in lowercase letters and digits, with hyphens between words.
+
+| Change                                     | Prefix      | Example                     |
+| ------------------------------------------ | ----------- | --------------------------- |
+| New feature or enhancement                 | `feature/`  | `feature/session-search`    |
+| Bug fix, including urgent production fixes | `hotfix/`   | `hotfix/sidebar-focus-loss` |
+| Documentation only                         | `docs/`     | `docs/contributor-branches` |
+| Refactoring without a behavior change      | `refactor/` | `refactor/model-routing`    |
+| Tests only                                 | `test/`     | `test/session-recovery`     |
+| Tooling, dependencies or other maintenance | `chore/`    | `chore/update-test-runner`  |
+
+Target `dev` for normal PRs. If you need a new source branch for the PR, create it from the latest `dev` in the repository that will receive it. Push the source branch to your fork if you have read-only access upstream. For a fix targeting `release` or `master`, branch from that target, open the fix PR against it, and bring the fix back to `dev` through a PR if it is still needed there.
+
 ## Reporting and review
 
 Open an issue in the repository that distributes your copy. Include the version, platform, steps, expected result and actual result. Send suspected vulnerabilities through [SECURITY.md](SECURITY.md).
@@ -36,7 +53,7 @@ Use the default SQLite desktop host when developing shared product behavior. The
 
 Run `npm run dev web` to open the local SQLite application in the default browser. Desktop and browser development use the same trusted host, local owner and data root. The host opens the browser at its configured origin. Vite and the backend use the same service configuration. To test a PostgreSQL deployment, explicitly pass `npm run dev web -- --config config/web.local.yaml`. A separately launched Vite instance reads `config/web.local.yaml` when present, falling back to `config/local.yaml` and then `config/example.yaml`.
 
-Use `npm run dev both` to open the desktop window and authorize the browser together. Local use does not require a cloud account. Opening the Vite port directly redirects to the host's browser origin, preserving the page path; if that browser has not been authorized, use the desktop KeeCo menu's browser authorization action. Keep using the host-opened address so local sessions, attachments and WebSockets share the same origin.
+Use `npm run dev both` to open the desktop window and browser together. Local Web and desktop establish the same owner session without a cloud account or desktop approval. Opening the Vite port directly redirects to the application's configured origin, preserving the page path. Any local browser or development preview can use that address; sessions, attachments and WebSockets share the same origin. The desktop menu's Open in Browser action only opens this address.
 
 For a fresh PostgreSQL development database, build the CLI with `npm run build:server` and apply migrations with `npm run db:migrate -- --config config/web.local.yaml`. Start the browser development stack with `npm run dev web -- --config config/web.local.yaml`. To run just the compiled backend, use `npm start -- --config config/web.local.yaml`. Restart Vite after changing the selected YAML configuration.
 

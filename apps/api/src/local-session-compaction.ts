@@ -1,3 +1,4 @@
+import { localUsageMeter } from './local-usage.js';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import {
   createAssemblyModelCapacity,
@@ -113,7 +114,7 @@ export function createLocalRunCompaction(options: {
         policy,
         credentials: await options.credentials(),
         ...(await localModelGovernance(options.db)),
-        usageMeter: null,
+        usageMeter: await localUsageMeter(options.db),
         goalBudget: options.goalBudget,
         ...(options.wrap ? { wrap: options.wrap } : {})
       })(request);
@@ -153,7 +154,7 @@ export function createLocalSessionAutoCompaction(options: {
           policy,
           credentials: await options.credentials(),
           ...(await localModelGovernance(options.db)),
-          usageMeter: null,
+          usageMeter: await localUsageMeter(options.db),
           ...(options.wrap ? { wrap: options.wrap } : {})
         });
         return createSessionAutoCompaction(

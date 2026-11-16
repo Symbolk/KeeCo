@@ -10,6 +10,7 @@ export const agentContextSettingsSchema = z
       .default('auto'),
     maxCharacters: z.number().int().min(256).max(2_000_000).default(65_536),
     summaryCharacters: z.number().int().min(64).max(32_768).default(4_096),
+    maxInlineToolResultBytes: z.number().int().min(4096).max(2_000_000).optional(),
     maxInputTokens: z.number().int().min(256).max(2_000_000).optional(),
     reservedOutputTokens: z.number().int().nonnegative().default(0),
     contributorTimeoutMs: z.number().int().min(1).max(60_000).default(10_000)

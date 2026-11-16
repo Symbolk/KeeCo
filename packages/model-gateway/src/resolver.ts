@@ -33,7 +33,7 @@ import { DEFAULT_GATEWAY_MAX_BODY_BYTES } from './security-policy.js';
 // every existing import path keeps working unchanged. The local imports below
 // are NOT redundant with the re-export: `export *` does not bind names into
 // this module's scope, and the Node client half uses them directly.
-import { resolveAuthorizedModel } from './resolver-core.js';
+import { createDispatchModelClient } from './dispatch.js';
 import type { AuthorizedModelBinding, ModelAccessPolicy, ModelPrincipal } from './resolver-core.js';
 export * from './resolver-core.js';
 
@@ -48,40 +48,23 @@ export interface DatabaseModelClientDeps {
   readonly maxTokens?: number;
 }
 
-/**
- * ModelClient bound to database model assets. Every generate() call re-resolves
- * catalog → authorization → route → provider, then decrypts the credential
- * exactly at the adapter boundary — the plaintext never appears in the binding,
- * the transcript, events, or error messages. Adapters are constructed fresh per
- * call, so route/provider/credential edits take effect without restarts.
- */
+/** Compatibility facade; database callers enter the same routed gateway as Agents. */
 export function createDatabaseModelClient(deps: DatabaseModelClientDeps): ModelClient {
-  return {
-    id: `db:${deps.identifier}`,
-    async generate(request: ModelGenerateRequest): Promise<ModelResponse> {
-      const binding = await resolveAuthorizedModel(
-        deps.store,
-        deps.policy,
-        deps.principal,
-        deps.identifier
-      );
-      return createBoundModelClient({
-        securityPolicies: deps.store,
-        ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
-        binding,
-        credentials: deps.credentials,
-        validateCurrentBinding: () =>
-          validateAuthorizedModelBinding(deps.store, deps.policy, deps.principal, binding),
-        currentProvider: (providerId) =>
-          deps.store.getProvider(binding.provider.tenantId, providerId),
-        ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
-        ...(deps.maxTokens !== undefined ? { maxTokens: deps.maxTokens } : {})
-      }).generate(request);
-    }
-  };
+  return createDispatchModelClient({
+    store: deps.store,
+    policy: deps.policy,
+    credentials: deps.credentials,
+    fallbackPrincipal: deps.principal,
+    resolveDefaultIdentifier: async () => deps.identifier,
+    ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
+    ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {})
+  });
 }
 
 export interface BoundModelClientDeps {
+  /** Protocol-only facade; all routing, credentials and sends belong to the shared gateway. */
+  readonly dispatch?: import('@keeco/model-adapters/providers/types').ProviderProtocolDispatch;
+  readonly ingressProtocol?: string;
   readonly securityPolicies?: ModelSecurityPolicies;
   readonly resolveMedia?: ModelGenerateRequest['resolveMedia'];
   /** Trusted resource owner validates all original inputs, including extracted
@@ -115,6 +98,7 @@ export interface BoundModelClientDeps {
   readonly currentProvider?: (providerId: string) => Promise<ProviderRecord | null>;
   readonly timeoutMs?: number;
   readonly maxTokens?: number;
+  readonly requestedOutputTokens?: number;
 }
 
 /** Revalidate the exact selected records; never pick a replacement route after preflight. */
@@ -168,6 +152,40 @@ export async function validateAuthorizedModelBinding(
       );
 }
 
+/** Logical calls pin catalog capabilities while the gateway chooses each physical attempt. */
+export async function validateLogicalModelBinding(
+  store: ModelCatalogStore,
+  policy: ModelAccessPolicy,
+  principal: ModelPrincipal,
+  binding: AuthorizedNativeBinding
+): Promise<void> {
+  if (!binding.model.id) return;
+  const current = await store.getModel(binding.model.tenantId, binding.model.id);
+  if (!current || current.status !== 'enabled' || !(await policy.canUse(principal, current)))
+    throw new CatalogError(
+      'model_not_authorized',
+      403,
+      'Model authorization is no longer available'
+    );
+  for (const key of [
+    'ownerUserId',
+    'contextLength',
+    'maxOutputTokens',
+    'protocolCapabilities'
+  ] as const)
+    if (
+      !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(
+        current[key],
+        binding.model[key as keyof typeof binding.model]
+      )
+    )
+      throw new CatalogError(
+        'model_revision_drift',
+        409,
+        'Model capabilities changed before dispatch'
+      );
+}
+
 /**
  * E01 fail-closed credential read of the current provider row. Rotation is
  * absorbed; authority loss and drift refuse. Failure text is generic — no key
@@ -217,16 +235,13 @@ export async function currentProviderOrFail(
 }
 
 /**
- * E01 single-resolution client: the adapter is built from a PRE-RESOLVED
- * AuthorizedModelBinding — no second route selection. Provider counting adds
- * a recheck of these exact catalog records and grants before each transmission;
- * drift refuses instead of switching routes. Route/upstream/baseUrl semantics
- * stay pinned. The credential is (re)read at each call boundary, so rotation keeps
- * working without ever touching the binding semantics — and losing the
- * credential authority refuses instead of replaying the old key.
+ * Structured protocol codec with context, attachment and content-policy guards.
+ * Agent hosts supply dispatch to reach the shared gateway; direct construction
+ * remains a low-level, preauthorized adapter utility, outside Agent assembly.
  */
 export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient {
   const { binding } = deps;
+  const ingressProtocol = deps.ingressProtocol ?? binding.route.protocol;
   return {
     id: `bound:${binding.model.modelId}`,
     async generate(request: ModelGenerateRequest): Promise<ModelResponse> {
@@ -237,19 +252,42 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
       let contentPolicy = await readPolicy();
       const deltas: ModelStreamDelta[] = [];
       let deltaBytes = 0;
-      const profile = parameterProfileOf(
-        binding.route.protocol,
-        binding.model.protocolCapabilities
-      );
+      const profile = parameterProfileOf(ingressProtocol, binding.model.protocolCapabilities);
       const selections = resolveModelParameters(profile, request.invocation?.modelParameters);
       if (request.responseFormat && request.invocation)
         throw new Error('model_ad_hoc_format_requires_unclaimed_call');
       const providerOptions = async (): Promise<ResolvedModelBinding> => {
+        const output =
+          deps.requestedOutputTokens === undefined
+            ? {}
+            : { requestedOutputTokens: deps.requestedOutputTokens };
+        if (deps.dispatch)
+          return {
+            ...output,
+            protocol: ingressProtocol,
+            baseUrl: binding.provider.baseUrl,
+            model: binding.model.modelId,
+            apiKey: '',
+            dispatch: deps.dispatch,
+            ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+            ...(binding.model.maxOutputTokens
+              ? { modelOutputCapacity: binding.model.maxOutputTokens }
+              : {}),
+            ...(profile ? { parameters: { protocol: ingressProtocol, profile, selections } } : {}),
+            ...(request.responseFormat || request.invocation?.modelGenerationParameters
+              ? {
+                  generationParameters: request.responseFormat
+                    ? { responseFormat: request.responseFormat }
+                    : request.invocation!.modelGenerationParameters!
+                }
+              : {})
+          };
         const provider = deps.currentProvider
           ? await currentProviderOrFail(deps.currentProvider, binding)
           : binding.provider;
         const apiKey = deps.credentials.resolve(provider);
         return {
+          ...output,
           ...(request.responseFormat || request.invocation?.modelGenerationParameters
             ? {
                 generationParameters: request.responseFormat
@@ -353,6 +391,13 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           {
             ...request,
             onDelta: (delta) => {
+              // A policy-buffered declaration cannot authorize an early read,
+              // even if the buffered previews are released after inspection.
+              if (
+                delta.toolCallComplete &&
+                (contentPolicy?.dlpEnabled || request.callBudget || request.signal?.aborted)
+              )
+                return;
               if (!contentPolicy?.dlpEnabled) {
                 request.onDelta?.(delta);
                 return;
@@ -389,6 +434,8 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         for (const text of [
           response.content,
           response.reasoning,
+          response.reasoningSummary,
+          deltas.map((delta) => delta.reasoningSummary ?? '').join(''),
           deltas.map((delta) => delta.text ?? '').join(''),
           deltas.map((delta) => delta.reasoning ?? '').join(''),
           ...response.toolCalls.map((call) => call.arguments)

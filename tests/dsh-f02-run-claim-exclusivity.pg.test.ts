@@ -32,6 +32,7 @@ import {
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { sealModelDispatchInput, nativeModelBoundary } from '@keeco/harness';
 import { fixtureUserEvent } from './fixtures/dsh-run-path/helpers.js';
+import { checkStreamedReadTakeover } from './helpers/streamed-read-takeover.js';
 import { withNativeReferences } from './fixtures/native-reference-revision.js';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -628,6 +629,12 @@ describe.skipIf(!existsSync(configPath))('F02 run-claim exclusivity (PostgreSQL)
     const run = await store.getRun(ownership.runId);
     expect(run?.usage.callsCreated).toBe(success || phase === 'unknown-tool' ? 2 : 1);
     expect(run?.usage.attemptsCreated).toBe(success || phase === 'unknown-tool' ? 2 : 1);
+    if (phase === 'entered') {
+      await checkStreamedReadTakeover(ledger, ownership, {
+        modelCallId: oldCallId,
+        requestDigest: previous.requestDigest
+      });
+    }
     if (!success) return;
     const successor = calls.find((call) => call.callId === nextCallId)!;
     expect(successor.modelInput!.entry!.continuedFrom).toEqual(nextBegin.continuedFrom);

@@ -1,6 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { PluginServiceAccounts } from './PluginServiceAccounts';
 const request = vi.hoisted(() => vi.fn());
 const owner = '019a15af-3605-7401-91ec-ffc8191cc668';
@@ -46,18 +48,22 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-function setup() {
+function setup(readOnly = false) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <PluginServiceAccounts provider="gitee" />
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter>
+          <PluginServiceAccounts provider="gitee" readOnly={readOnly} />
+        </MemoryRouter>
+      </ConfigProvider>
     </QueryClientProvider>
   );
 }
 it('keeps expired accounts recoverable through the fixed provider without claiming legacy OAuth', async () => {
   setup();
-  await screen.findByText('Gitee · owner');
+  await screen.findByText('owner');
   expect(screen.getByText('未记录')).toBeTruthy();
   expect(screen.getByText('读取仓库')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重新授权' }));
@@ -65,6 +71,53 @@ it('keeps expired accounts recoverable through the fixed provider without claimi
   expect(await within(dialog).findByRole('button', { name: '重新授权 Gitee' })).toBeTruthy();
   expect(within(dialog).queryByRole('combobox')).toBeNull();
   expect(within(dialog).queryByLabelText('访问令牌')).toBeNull();
+});
+it('reauthorizes an indexed grant with its original supported method and disables unknown methods', async () => {
+  const indexed = {
+    connectionId: connection.connectionId,
+    providerId: 'gitee',
+    appId: 'original-app',
+    displayLabel: 'Known grant',
+    externalAccountId: null,
+    authMethod: 'oauth-pkce',
+    status: 'reauth_required',
+    credentialRevision: 1,
+    grantedScopes: ['read'],
+    enabledOperations: [],
+    expiresAt: null
+  };
+  rows = [
+    indexed,
+    {
+      ...indexed,
+      connectionId: 'other-grant',
+      displayLabel: 'Unknown grant',
+      authMethod: 'future-method'
+    }
+  ];
+  const other = request.getMockImplementation()!;
+  request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/connections/providers')
+      return { providers: [{ providerId: 'gitee', title: 'Gitee', manifest: {}, connectors: [] }] };
+    return other(path);
+  });
+  setup();
+  const buttonFor = (name: string) =>
+    within(screen.getByText(name).closest('li')!).getByRole('button', { name: '重新授权' });
+  await screen.findByText('Known grant');
+  await waitFor(() => expect(buttonFor('Known grant').hasAttribute('disabled')).toBe(false));
+  expect(buttonFor('Unknown grant').hasAttribute('disabled')).toBe(true);
+  fireEvent.click(buttonFor('Known grant'));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      '/api/v1/connections/attempts',
+      expect.objectContaining({
+        authMethod: 'oauth-pkce',
+        appId: indexed.appId,
+        connectionId: indexed.connectionId
+      })
+    )
+  );
 });
 it('isolates providers and leaves shared accounts read-only', async () => {
   rows = [
@@ -77,12 +130,46 @@ it('isolates providers and leaves shared accounts read-only', async () => {
     { ...connection, connectorId: 'github', accountLabel: 'Other provider' }
   ];
   setup();
-  await screen.findByText('Gitee · owner');
+  await screen.findByText('owner');
   expect(screen.getByText('企业共享')).toBeTruthy();
   expect(screen.queryByText('Other provider')).toBeNull();
   expect(screen.queryByRole('button', { name: '重新授权' })).toBeNull();
   expect(screen.queryByRole('button', { name: '断开连接' })).toBeNull();
 });
+it('opens repositories for the chosen account when two accounts are connected', async () => {
+  const second = {
+    ...connection,
+    status: 'active',
+    connectionId: '019a15af-3605-7403-91ec-ffc8191cc668',
+    accountLabel: 'Gitee · second'
+  };
+  rows = [{ ...connection, status: 'active' }, second];
+  const handle = request.getMockImplementation()!;
+  request.mockImplementation(async (path: string) =>
+    path === '/api/v1/repositories' ? { repositories: [], hasMore: false } : handle(path)
+  );
+  setup();
+  const account = (await screen.findByText('second')).closest('li')!;
+  fireEvent.click(within(account).getByRole('button', { name: '代码仓库' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      '/api/v1/repositories',
+      expect.objectContaining({
+        query: expect.objectContaining({ connectionId: second.connectionId })
+      })
+    )
+  );
+});
+
+it('shows a connected account and its operations in the read-only plugin view', async () => {
+  rows = [{ ...connection, status: 'active' }];
+  setup(true);
+  await screen.findByText('owner');
+  expect(screen.getByText('读取仓库')).toBeTruthy();
+  for (const name of ['连接账号', '代码仓库', '重新授权', '断开连接'])
+    expect(screen.queryByRole('button', { name })).toBeNull();
+});
+
 it('shows a recoverable read error rather than an empty account list', async () => {
   request.mockRejectedValue(Error('offline'));
   setup();
@@ -113,9 +200,60 @@ it('opens Tencent account management without offering or triggering meeting sync
       <PluginServiceAccounts provider="tencent-meeting" />
     </QueryClientProvider>
   );
-  await screen.findByText('尚未连接账号');
-  fireEvent.click(screen.getByRole('button', { name: '连接账号' }));
-  await screen.findByText('Tencent account · 已授权');
+  fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByText('Tencent account');
+  expect(within(dialog).getByText('已授权')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '同步会议' })).toBeNull();
   expect(request.mock.calls.every(([path]) => !String(path).includes('/sync'))).toBe(true);
+});
+
+it('opens calendar sync directly from settings and keeps unavailable web authorization disabled', async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/connectors')
+      return {
+        connectors: [{ connectorId: 'tencent-meeting-calendar', kind: 'service', operations: [] }]
+      };
+    if (path === '/api/v1/connections' || path === '/api/v1/connectors/tencent-meeting/calendar')
+      return { connections: [] };
+    throw Error('unexpected request');
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PluginServiceAccounts provider="tencent-meeting" />
+    </QueryClientProvider>
+  );
+  const calendar = await screen.findByRole('button', { name: '使用日历同步' });
+  expect(screen.getByRole('button', { name: '连接账号' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(calendar);
+  const dialog = await screen.findByRole('dialog', { name: '腾讯会议日历同步' });
+  expect(await within(dialog).findByLabelText('日历同步密码')).toBeTruthy();
+  expect(within(dialog).queryByRole('button', { name: '授权腾讯会议' })).toBeNull();
+  expect(request.mock.calls.every(([path]) => path !== '/api/v1/connectors/tencent-meeting')).toBe(
+    true
+  );
+});
+
+it('confirms a specific owner account and refreshes the list only after disconnect', async () => {
+  rows = [{ ...connection, accountLabel: ':', status: 'active' }];
+  const handle = request.getMockImplementation()!;
+  const endpoint = '/api/v1/connections/' + connection.connectionId + '/disconnect';
+  request.mockImplementation(async (path: string) => {
+    if (path === endpoint) {
+      rows = [];
+      return {};
+    }
+    return handle(path);
+  });
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: '断开连接' }));
+  let confirm = await screen.findByRole('dialog', { name: '断开「Gitee」的连接？' });
+  fireEvent.click(within(confirm).getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(request.mock.calls.some(([path]) => path === endpoint)).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '断开连接' }));
+  confirm = await screen.findByRole('dialog');
+  fireEvent.click(within(confirm).getByRole('button', { name: '断开连接' }));
+  await screen.findByText('尚未连接账号');
+  expect(request.mock.calls.filter(([path]) => path === endpoint)).toHaveLength(1);
 });

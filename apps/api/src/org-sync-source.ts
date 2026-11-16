@@ -5,7 +5,11 @@ import { OrgSyncError, type OrgSnapshot } from '@keeco/identity';
 import { captureOrgSyncSource } from './org-sync-source-authority.js';
 
 /** Read-only provider adapters. No configurable URL can receive provider credentials. */
-export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
+export function orgSnapshotLoader(
+  pool: Pool,
+  secrets: SecretsBox,
+  captureInstallation?: (tenantId: string) => Promise<(() => Promise<void>) & { key: string }>
+) {
   return async (
     tenantId: string,
     provider: 'feishu' | 'dingtalk',
@@ -19,6 +23,7 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
       );
     // Capture once before requesting the provider token. A later configuration
     // read must never bless a response produced with older credentials.
+    const check = await captureInstallation?.(tenantId);
     const captured = await captureOrgSyncSource(pool, {
       tenantId,
       provider,
@@ -47,6 +52,7 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
           'Organization snapshot exceeded request budget',
           503
         );
+      await check?.();
       const response = await fetch(url, {
         signal,
         redirect: 'error',
@@ -230,7 +236,13 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
     snapshot.departments.sort((a, b) => a.id.localeCompare(b.id));
     snapshot.users = [...users.values()].sort((a, b) => a.id.localeCompare(b.id));
     for (const user of snapshot.users) user.departmentIds.sort();
-    if (verifiedExternalOrgId) snapshot.sourceProof = captured.complete(verifiedExternalOrgId);
+    if (verifiedExternalOrgId) {
+      const proof = captured.complete(verifiedExternalOrgId);
+      snapshot.sourceProof = check
+        ? { ...proof, reference: check.key + '/' + proof.reference }
+        : proof;
+    }
+    await check?.();
     return snapshot;
   };
 }

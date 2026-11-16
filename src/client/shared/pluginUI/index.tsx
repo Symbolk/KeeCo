@@ -36,7 +36,7 @@ declare module '@keeco/cordis' {
   }
 }
 
-/** Trusted bundled browser UI. Executable modules never come from API/market metadata. */
+/** Browser contributions owned by their local Cordis scope. */
 export class UISurfaceRegistry extends Service {
   private generation = 0;
   private entries: readonly Binding[] = [];
@@ -78,7 +78,11 @@ export class UISurfaceRegistry extends Service {
       })
     };
     return ctx.effect(() => {
-      this.publish([...this.entries, binding]);
+      this.publish(
+        [...this.entries, binding].sort(
+          (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id)
+        )
+      );
       return () => {
         lifetime.abort();
         this.publish(this.entries.filter((value) => value !== binding));

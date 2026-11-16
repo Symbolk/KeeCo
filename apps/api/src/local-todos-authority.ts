@@ -1,5 +1,5 @@
-import { applicationInvocationSource } from './application-invocation-source.js';
-import { ApplicationError, type ApplicationService } from '@keeco/app-store';
+import { StandardPluginError } from '@keeco/plugin-platform';
+import type { LocalPluginAuthority } from './local-plugin-authority.js';
 import type { TodoAdmission } from '@keeco/plugins/builtin/personal-todos';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
@@ -10,7 +10,7 @@ const failure = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode, todoPublicMessage: message });
 /** Same device authorization and installation/policy commit authorities as other builtins. */
 export function localTodosAuthority(options: {
-  applications: ApplicationService;
+  plugin(): LocalPluginAuthority;
   authorization: Pick<AuthorizationPortService, 'authorize'>;
   owner: () => Promise<{
     ownerId: string;
@@ -84,6 +84,19 @@ export function localTodosAuthority(options: {
             : principal.kind !== 'local-owner'
         )
           throw failure(403, '待办调用缺少受信主体。');
+        const actor = {
+          tenantId: owner.tenantId,
+          subjectId: owner.userId,
+          subjectKind: 'user' as const
+        };
+        if (expected.context?.application)
+          throw failure(409, '应用调用方式已移除，请重新发起任务。');
+        const admitted =
+          expected.kind === 'agent'
+            ? expected.context?.pluginComponent
+            : await checked(() => options.plugin().resolve(actor));
+        if (admitted) await checked(() => options.plugin().assert(actor, admitted));
+        if (!admitted) throw failure(409, '待办暂不可用，请在插件中心查看状态或重试。');
         const decision = await checked(() =>
           options.authorization.authorize({
             principal,
@@ -93,33 +106,25 @@ export function localTodosAuthority(options: {
           })
         );
         if (decision.effect !== 'allow') throw failure(403, '待办访问未获授权。');
-        const admitted = await checked(() =>
-          applicationInvocationSource(
-            options.applications,
-            { kind: 'local-owner', id: ownerId },
-            'keeco.todos',
-            capability,
-            expected.context?.application
-          )
-        );
-        if (!admitted) throw failure(409, '待办暂不可用，请在应用商店查看状态或重试。');
         return (await checked(() =>
-          options.applications.withUseCommitGuard(admitted, () =>
-            checked(() =>
-              options.policy(ownerId, capability, () =>
-                checked(() =>
-                  commit ? commit.call(invocation, () => checked(action)) : checked(action)
+          options
+            .plugin()
+            .withCommit(actor, admitted, () =>
+              checked(() =>
+                options.policy(ownerId, capability, () =>
+                  checked(() =>
+                    commit ? commit.call(invocation, () => checked(action)) : checked(action)
+                  )
                 )
               )
             )
-          )
         )) as Awaited<ReturnType<typeof action>>;
       } catch (error) {
         if (
-          error instanceof ApplicationError &&
-          ['app_conflict', 'app_unavailable', 'app_revoked'].includes(error.code)
+          error instanceof StandardPluginError &&
+          ['conflict', 'owner_unavailable', 'unauthorized'].includes(error.code)
         )
-          throw failure(409, '待办状态已变更，请在应用商店查看状态后重试。');
+          throw failure(409, '待办状态已变更，请在插件中心查看状态后重试。');
         if (error instanceof SqliteOwnerError && error.code === 'sqlite_compare_and_swap_failed')
           throw failure(409, '待办状态或权限已变更，请重新打开后重试。');
         throw error;

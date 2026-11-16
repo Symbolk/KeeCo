@@ -5,6 +5,15 @@ import { createHash } from 'node:crypto';
 export const TEXT_PACKAGE_NAME = '@keeco/text-tools';
 export const TEXT_PACKAGE_VERSION = '1.0.0';
 export const TEXT_TOOL_NAME = 'text.normalize';
+const entries = [{ id: 'keeco-text-tools', name: TEXT_PACKAGE_NAME }];
+const manifest = {
+  name: TEXT_PACKAGE_NAME,
+  version: TEXT_PACKAGE_VERSION,
+  type: 'module',
+  main: 'index.js',
+  keeco: { runtime: { schemaVersion: 1, bundle: { patch: ['cordis.patch.yml'] } } },
+  entries
+};
 const source = `export default {
   name: 'keeco-text-tools',
   inject: ['tools'],
@@ -15,6 +24,7 @@ const source = `export default {
       throw new Error('invalid text normalization configuration');
     ctx.tools.register({
       name: 'text.normalize',
+      sideEffect: 'none',
       description: 'Normalize Unicode and whitespace in text using this installation configuration.',
       parameters: { type: 'object', properties: { text: { type: 'string', maxLength: 100000 } }, required: ['text'], additionalProperties: false },
       output: { schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false }, render: (_args, value) => [{ type: 'text', text: value.text }] },
@@ -30,21 +40,15 @@ const source = `export default {
 `;
 export const textPackageFiles = [
   { path: 'index.js', bytes: Buffer.from(source) },
+  { path: 'cordis.patch.yml', bytes: Buffer.from(JSON.stringify([{ insert: entries }])) },
   {
     path: 'package.json',
-    bytes: Buffer.from(
-      JSON.stringify({
-        name: TEXT_PACKAGE_NAME,
-        version: TEXT_PACKAGE_VERSION,
-        type: 'module',
-        main: 'index.js'
-      })
-    )
+    bytes: Buffer.from(JSON.stringify(manifest))
   }
 ] as const;
 export const TEXT_CONTENT_DIGEST = (() => {
   const hash = createHash('sha256');
-  for (const file of textPackageFiles) {
+  for (const file of [...textPackageFiles].sort((a, b) => (a.path < b.path ? -1 : 1))) {
     const name = Buffer.from(file.path, 'utf8');
     const frame = Buffer.alloc(16);
     frame.writeBigUInt64BE(BigInt(name.byteLength), 0);
@@ -62,5 +66,5 @@ export const textPackageRegistration = {
   kind: 'tool',
   trust: 'trusted',
   dependencies: [],
-  manifest: { entries: [{ id: 'keeco-text-tools', name: TEXT_PACKAGE_NAME }] }
+  manifest
 } as const;

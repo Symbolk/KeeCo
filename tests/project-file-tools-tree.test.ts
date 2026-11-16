@@ -1,5 +1,5 @@
 import { checkProjectFileStore } from './helpers/project-file-store-contract.js';
-import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -100,7 +100,7 @@ it('uses session-owned real and persisted trees through native tools with confli
     const context = runtime.runtime.context;
     const files = await SqliteProjectFiles.open(context.sqliteDatabase);
     const projects = new SqliteProjects(context.sqliteDatabase);
-    await grantLocalApplicationPermissions(runtime, headers, bootstrap.owner.ownerId, 'projects', [
+    await setLocalPluginAvailability(runtime, headers, bootstrap.owner.ownerId, 'projects', [
       'projects.files.read',
       'projects.files.write'
     ]);

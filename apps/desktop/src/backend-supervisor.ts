@@ -15,6 +15,8 @@ import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-acces
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { finished } from 'node:stream/promises';
 import { RotatingLog } from './rotating-log.js';
 import { request } from 'node:http';
@@ -382,6 +384,30 @@ export interface BackendEnvironmentOptions {
   /** Windows only; needed for DLL resolution in a scrubbed environment. */
   systemRoot?: string;
   extra?: Record<string, string>;
+}
+
+/** Resolve only browser binaries in the desktop host's environment, before
+ * isolating HOME. Use the backend's pinned Playwright registry so custom
+ * cache locations and platform-specific revisions follow its installer. */
+export function installedBrowserEnvironment(backendEntry: string): Record<string, string> {
+  try {
+    const driver = createRequire(backendEntry).resolve(
+      '@keeco/browser-use-playwright/package.json'
+    );
+    const playwright = createRequire(driver).resolve('playwright');
+    const { registry } = createRequire(playwright)('playwright-core/lib/coreBundle') as {
+      registry: {
+        registryDirectory: string;
+        registry: { findExecutable(name: string): { executablePath(): string } };
+      };
+    };
+    if (existsSync(registry.registry.findExecutable('chromium').executablePath()))
+      return { PLAYWRIGHT_BROWSERS_PATH: registry.registryDirectory };
+  } catch {
+    // Browser Use is optional. The isolated backend can still use an install
+    // in its own HOME or report that the runtime needs to be installed.
+  }
+  return {};
 }
 
 /**

@@ -14,5 +14,8 @@ export * from '@keeco/session';
 export * from './goal-completion-evidence.js';
 export * from './result-index.js';
 export * from './failure-readback.js';
+export * from './evidence-page.js';
 
 export { capabilityDiscoveryTool } from './capability-discovery.js';
+
+export * from './revision-tasks.js';

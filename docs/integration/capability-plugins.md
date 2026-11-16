@@ -1,5 +1,7 @@
 # KeeCo 能力插件接入
 
+应用包与各类组件的统一接入规则见[组件接入标准与实现核验](./component-admission.md)。本文描述已有执行宿主的工具注册接口，不是独立应用 authoring/intake 规范；其中 StandardPluginService / InstalledMcpOwner 路径仍需按统一 app.yaml 契约收敛。
+
 适用于当前 TypeScript 执行宿主。内置业务服务、插件操作桥和已安装 MCP 共用 ToolRuntime、能力目录及 `ctx.approval`。不要为一种业务再建立一套 MCP、授权表或工具执行器。
 
 ## 选择接入点

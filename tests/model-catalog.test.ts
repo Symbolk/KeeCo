@@ -175,6 +175,25 @@ function catalogContract(
         apiKey: 'sk-second-key-0002'
       });
       expect(rotated.apiKeyPreview).toBe('sk***02');
+      const stored = (await h.store.getProvider(TENANT_A, provider.id))!;
+      for (const change of [
+        { id: 'other' },
+        { tenantId: 'other' },
+        { baseUrl: 'https://other.invalid' }
+      ]) {
+        expect(() => h.credentials.resolve({ ...stored, ...change })).toThrow();
+      }
+      await expect(
+        h.service.updateProvider(ADMIN_T1, provider.id, { baseUrl: 'https://other.invalid' })
+      ).rejects.toMatchObject({ httpStatus: 400 });
+      expect(
+        (
+          await h.service.updateProvider(ADMIN_T1, provider.id, {
+            baseUrl: 'https://other.invalid',
+            apiKey: 'new-destination-03'
+          })
+        ).apiKeyPreview
+      ).toBe('ne***03');
     });
 
     it('rejects duplicate provider keys per scope but allows them across scopes', async () => {
@@ -629,6 +648,32 @@ function catalogContract(
       expect(String(failure.message)).not.toContain(CANARY);
     });
 
+    it('discovers Gemini generation models with the same base and authentication as inference', async () => {
+      const seeded = await seedPlatformModel(h.service, { apiKey: CANARY });
+      h.fakeFetch.impl = async (input, init) => {
+        expect(String(input)).toBe('https://provider.example.com/v1beta/models');
+        const headers = new Headers(init?.headers);
+        expect(headers.get('x-goog-api-key')).toBe(CANARY);
+        expect(headers.has('authorization')).toBe(false);
+        return json(200, {
+          models: [
+            {
+              name: 'models/gemini',
+              supportedGenerationMethods: ['generateContent'],
+              inputTokenLimit: 100,
+              outputTokenLimit: 20
+            },
+            { name: 'models/embedding', supportedGenerationMethods: ['embedContent'] }
+          ]
+        });
+      };
+      expect(
+        await h.service.discoverModels(ADMIN_T1, seeded.providerId, 'gemini.generate_content')
+      ).toEqual([
+        { upstreamModelId: 'gemini', ownedBy: null, contextLength: 100, maxOutputTokens: 20 }
+      ]);
+    });
+
     it('opens legacy Go-sealed credentials and fails tampered ones without leaking plaintext', async () => {
       const provider = await h.service.createProvider(ADMIN_T1, {
         providerKey: 'legacy',
@@ -682,17 +727,20 @@ function catalogContract(
         masterKey: generateMasterKey(),
         previousMasterKeys: [oldKey]
       });
-      expect(rotated.sealedByActiveKey(record!.credentialRef)).toBe(false);
+
       const rotatedCredentials = new ProviderCredentialResolver(rotated);
       expect(rotatedCredentials.describe(record!)).toMatchObject({
         hasCredential: true,
         credentialStatus: 'ok'
       });
-      const reencrypted = rotatedCredentials.reencrypt(record!.credentialRef);
+      expect(rotatedCredentials.needsReencryption(record!)).toBe(true);
+      const reencrypted = rotatedCredentials.reencrypt(record!);
       expect(reencrypted).not.toBe(record!.credentialRef);
-      expect(rotated.sealedByActiveKey(reencrypted)).toBe(true);
+      expect(rotatedCredentials.needsReencryption({ ...record!, credentialRef: reencrypted })).toBe(
+        false
+      );
       // The re-encrypted value decrypts to the same plaintext under the new box.
-      expect(rotated.decrypt(reencrypted)).toBe(CANARY);
+      expect(rotatedCredentials.resolve({ ...record!, credentialRef: reencrypted })).toBe(CANARY);
     });
 
     it('binds DatabaseModelClient to authorized bindings with per-call credential resolution', async () => {

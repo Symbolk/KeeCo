@@ -94,13 +94,13 @@ export async function resealProviderCredentials(
         withoutCredential += 1;
         continue;
       }
-      if (!input.credentials.needsReencryption(provider.credentialRef)) {
+      if (!input.credentials.needsReencryption(provider)) {
         current += 1;
         continue;
       }
       let next: string;
       try {
-        next = input.credentials.reencrypt(provider.credentialRef);
+        next = input.credentials.reencrypt(provider);
       } catch {
         failures.push({ providerId: provider.id, reason: 'credential_unreadable' });
         continue;
@@ -109,7 +109,8 @@ export async function resealProviderCredentials(
         // System scope: no owner filter, so an operator rotation is not
         // blocked by which account owns the row.
         const updated = await input.store.updateProvider(input.tenantId, provider.id, {
-          credentialRef: next
+          credentialRef: next,
+          expectedConnection: { baseUrl: provider.baseUrl, credentialRef: provider.credentialRef }
         });
         if (updated === null) {
           failures.push({ providerId: provider.id, reason: 'provider_gone' });

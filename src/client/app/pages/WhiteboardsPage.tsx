@@ -60,7 +60,7 @@ function WhiteboardsPage() {
   const returnTo =
     typeof candidate === 'string' && /^\/market(?:[/?]|$)/.test(candidate)
       ? candidate
-      : '/market?category=builtin-app';
+      : '/market/plugins';
   const leave = async (path: string) => {
     if (await (guard.current?.() ?? true)) void navigate(path);
   };
@@ -69,7 +69,7 @@ function WhiteboardsPage() {
       {dataRouter && <NavigationGuard canReplace={canReplace} guard={guard} handoff={handoff} />}
       <nav aria-label="白板导航">
         <Button type="text" onClick={() => void leave(returnTo)}>
-          返回应用商店
+          返回插件目录
         </Button>
         {boardId && (
           <Button

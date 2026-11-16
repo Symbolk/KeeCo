@@ -14,7 +14,8 @@ export function modelPublicationResolver(
     async resolveModelRevision(actor, dependency) {
       try {
         const revision = await service.resolve(actor, dependency.revisionDigest);
-        return { ...revision, dependencyId: dependency.id };
+        const { routing, ...snapshot } = revision;
+        return { ...snapshot, ...(routing ? { routing } : {}), dependencyId: dependency.id };
       } catch (error) {
         if (error instanceof CatalogError) {
           throw new AgentPlatformError(

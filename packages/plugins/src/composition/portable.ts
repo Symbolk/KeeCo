@@ -2,3 +2,6 @@
 export { openComposition, type Composition, type PluginRegistration } from './mount.js';
 export { mobileProfile } from './profiles/index.js';
 export { createUIPluginStateReader } from './ui-state.js';
+
+export { HostBundleOwner, initializeHostBundle } from './host-bundle-owner.js';
+export { readHostBundle, type HostBundle } from './host-bundle.js';

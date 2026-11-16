@@ -7,6 +7,7 @@ import {
   asArray,
   asRecord,
   classifyFinishReason,
+  hasObjectArguments,
   mergeUsage,
   settleTurn,
   usageFromUnknown
@@ -34,6 +35,14 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
     .filter((block) => block?.['type'] === 'text' && typeof block['text'] === 'string')
     .map((block) => block!['text'] as string)
     .join('');
+  const reasoningSummary = content
+    .flatMap((raw) => {
+      const block = asRecord(raw);
+      return block?.['type'] === 'thinking' && typeof block['thinking'] === 'string'
+        ? [block['thinking']]
+        : [];
+    })
+    .join('');
   const toolCalls = content.flatMap((raw) => {
     const block = asRecord(raw);
     if (
@@ -56,6 +65,7 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
   const usage = usageFromUnknown(body['usage'], 'anthropic');
   return settleTurn({
     content: text || null,
+    ...(reasoningSummary ? { reasoningSummary } : {}),
     toolCalls,
     finishReason: classifyFinishReason(stop, toolCalls.length > 0),
     ...(usage ? { usage } : {})
@@ -67,10 +77,26 @@ async function consumeAnthropicSse(
   onDelta?: AdapterGenerateRequest['onDelta']
 ): Promise<ProviderTurn> {
   let text = '';
+  let reasoningSummary = '';
+  const appendThinking = (value: unknown) => {
+    if (typeof value !== 'string' || !value) return;
+    reasoningSummary += value;
+    onDelta?.({ reasoningSummary: value });
+  };
   const blocks = new Map<
     number,
-    { type: string; id: string; name: string; arguments: string; text: string }
+    {
+      type: string;
+      id: string;
+      name: string;
+      arguments: string;
+      text: string;
+      hasInput: boolean;
+      receivedFragment: boolean;
+      closed: boolean;
+    }
   >();
+  let ordered = true;
   let stop: string | undefined;
   let stopped = false;
   let usage = usageFromUnknown(undefined, 'anthropic');
@@ -91,9 +117,19 @@ async function consumeAnthropicSse(
   };
   for await (const frame of frames) {
     const payload = parseJsonData(frame.data);
-    if (!payload) continue;
-    const type =
-      frame.event || (typeof payload['type'] === 'string' ? (payload['type'] as string) : '');
+    if (!payload) {
+      // A dropped frame may contain arguments or an earlier tool item.
+      ordered = false;
+      continue;
+    }
+    const type = frame.event && frame.event !== 'message' ? frame.event : payload['type'];
+    if (type === 'error')
+      throw new ProviderHttpError(
+        'provider_stream_interrupted',
+        200,
+        'model provider did not complete the message',
+        usage
+      );
     if (type === 'message_start') {
       const message = asRecord(payload['message']);
       mergeAnthropicUsage(message?.['usage']);
@@ -102,35 +138,62 @@ async function consumeAnthropicSse(
     if (type === 'content_block_start') {
       const index = typeof payload['index'] === 'number' ? (payload['index'] as number) : 0;
       const block = asRecord(payload['content_block']);
-      blocks.set(index, {
+      // An unseen earlier item may have been a mutating tool. Keep ambiguous
+      // streams on the final-response path, where all call identities are known.
+      ordered &&=
+        payload.index === blocks.size && !blocks.has(index) && typeof block?.type === 'string';
+      const started = {
         type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
         id: typeof block?.['id'] === 'string' ? (block['id'] as string) : '',
         name: typeof block?.['name'] === 'string' ? (block['name'] as string) : '',
         arguments: JSON.stringify(block?.['input'] ?? {}),
+        hasInput: !!asRecord(block?.['input']),
+        receivedFragment: false,
+        closed: false,
         text: typeof block?.['text'] === 'string' ? (block['text'] as string) : ''
-      });
+      };
+      blocks.set(index, started);
+      if (started.type === 'thinking') appendThinking(block?.['thinking']);
+      if (started.type === 'tool_use') {
+        if (started.id && started.name)
+          onDelta?.({ toolCall: { index, id: started.id, name: started.name } });
+        else ordered = false;
+      }
+      if (started.type === 'text' && started.text) {
+        text += started.text;
+        onDelta?.({ text: started.text });
+      }
       continue;
     }
     if (type === 'content_block_delta') {
       const index = typeof payload['index'] === 'number' ? (payload['index'] as number) : 0;
+      ordered &&= payload.index === index && blocks.has(index);
       const delta = asRecord(payload['delta']);
       const current = blocks.get(index) ?? {
         type: 'text',
         id: '',
         name: '',
         arguments: '',
-        text: ''
+        text: '',
+        hasInput: false,
+        receivedFragment: false,
+        closed: false
       };
-      if (delta?.['type'] === 'text_delta' && typeof delta['text'] === 'string') {
+      if (current.type === 'thinking' && delta?.['type'] === 'thinking_delta')
+        appendThinking(delta['thinking']);
+      if (
+        current.type === 'text' &&
+        delta?.['type'] === 'text_delta' &&
+        typeof delta['text'] === 'string'
+      ) {
         current.text += delta['text'];
         text += delta['text'];
         onDelta?.({ text: delta['text'] as string });
       }
       if (delta?.['type'] === 'input_json_delta' && typeof delta['partial_json'] === 'string') {
-        current.arguments =
-          current.arguments === '{}'
-            ? (delta['partial_json'] as string)
-            : current.arguments + (delta['partial_json'] as string);
+        if (!current.receivedFragment && current.arguments === '{}') current.arguments = '';
+        current.receivedFragment = true;
+        current.arguments += delta['partial_json'];
         onDelta?.({
           toolCall: {
             index,
@@ -140,6 +203,27 @@ async function consumeAnthropicSse(
         });
       }
       blocks.set(index, current);
+      continue;
+    }
+    if (type === 'content_block_stop') {
+      const index = payload['index'];
+      const block = typeof index === 'number' ? blocks.get(index) : undefined;
+      ordered &&= !!block && !block.closed;
+      if (
+        typeof index === 'number' &&
+        ordered &&
+        block?.type === 'tool_use' &&
+        !block.closed &&
+        block.id &&
+        block.name &&
+        (block.hasInput || block.receivedFragment) &&
+        hasObjectArguments(block.arguments)
+      ) {
+        onDelta?.({
+          toolCallComplete: { index, id: block.id, name: block.name, arguments: block.arguments }
+        });
+      }
+      if (block) block.closed = true;
       continue;
     }
     if (type === 'message_delta') {
@@ -156,10 +240,10 @@ async function consumeAnthropicSse(
       name: block.name,
       arguments: block.arguments || '{}'
     }));
-  const joinedText = text || [...blocks.values()].map((block) => block.text).join('');
   return settleTurn(
     {
-      content: joinedText || null,
+      content: text || null,
+      ...(reasoningSummary ? { reasoningSummary } : {}),
       toolCalls,
       finishReason: classifyFinishReason(stop, toolCalls.length > 0),
       ...(usage ? { usage } : {})

@@ -601,6 +601,10 @@ export const appStoreSessionSelectionInputSchema = z.strictObject({
 });
 
 /** Detail actions are projected for the caller's capacity; this grants no use authority. */
+export const pluginResourceInstallationListQuerySchema = z.strictObject({
+  kind: z.enum(['skill', 'agent']).optional()
+});
+
 export const appStoreInstallationQuerySchema = z.strictObject({
   maxSkills: z.coerce
     .number()
@@ -829,6 +833,7 @@ export const appStoreFeishuPlatformSchema = z.discriminatedUnion('status', [
 ]);
 
 export const appStoreInstallationDetailSchema = appStoreInstallationResultSchema.extend({
+  resource: z.strictObject({ item: appStoreItemSchema, version: appStoreVersionSchema }).optional(),
   /** Advisory current host fact; the open command revalidates before returning its path. */
   actions: z
     .strictObject({

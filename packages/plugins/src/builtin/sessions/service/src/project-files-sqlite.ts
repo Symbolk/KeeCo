@@ -132,22 +132,39 @@ export class SqliteProjectFiles implements ProjectFileStore {
   removeNode(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
     return this.tree.removeNode(actor, id, input);
   }
-  async read(
-    actor: ProjectActor,
-    id: string,
-    path: string,
-    offset = 0,
-    expectedVersion?: number
-  ): Promise<import('@keeco/contracts').ProjectFileRead> {
-    await this.guard(actor, id, false);
-    const r = await this.row(actor, id, path);
-    if (!r || r.deleted_at !== null)
-      throw new ProjectError('project_file_not_found', '文件不存在。');
-    if (expectedVersion !== undefined && expectedVersion !== Number(r.version))
+  async sourcePath(actor: ProjectActor, projectId: string, fileId: string) {
+    const guard = await this.guard(actor, projectId, false);
+    const [, files] = await this.db.transaction([
+      guard,
+      {
+        sql: 'SELECT path FROM project_files WHERE tenant_id=? AND project_id=? AND id=? AND deleted_at IS NULL',
+        params: [actor.tenantId, projectId, fileId]
+      }
+    ]);
+    if (!files?.rows[0])
+      throw new ProjectError('project_file_not_found', '项目来源文件不存在或不可访问。');
+    return String(files.rows[0].path);
+  }
+  async readBytes(actor: ProjectActor, id: string, path: string, expectedVersion?: number) {
+    requirePath(path);
+    const guard = await this.guard(actor, id, false);
+    const [, files] = await this.db.transaction([
+      guard,
+      {
+        sql: 'SELECT * FROM project_files WHERE tenant_id=? AND project_id=? AND path=? AND deleted_at IS NULL',
+        params: [actor.tenantId, id, path]
+      }
+    ]);
+    const row = files?.rows[0];
+    if (!row) throw new ProjectError('project_file_not_found', '文件不存在。');
+    const file = view(row);
+    if (expectedVersion !== undefined && expectedVersion !== file.version)
       throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
-    const content = Buffer.from(r.content as Uint8Array);
-    const file = view(r);
-    return readProjectFileContent(file, content, offset);
+    return { file, fileId: String(row.id), bytes: Buffer.from(row.content as Uint8Array) };
+  }
+  async read(actor: ProjectActor, id: string, path: string, offset = 0, expectedVersion?: number) {
+    const { file, fileId, bytes } = await this.readBytes(actor, id, path, expectedVersion);
+    return { ...readProjectFileContent(file, bytes, offset), fileId, projectId: id };
   }
   async search(actor: ProjectActor, id: string, input: FileSearch) {
     await this.guard(actor, id, false);

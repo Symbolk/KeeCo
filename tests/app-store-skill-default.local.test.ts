@@ -1,4 +1,4 @@
-import { installationPredicates } from './helpers/local-application-permissions.js';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,12 +8,6 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import {
-  CapabilityPermissions,
-  SqliteCapabilityPermissionStorage,
-  SqliteApplicationPermissionDeclarations
-} from '@keeco/execution-plane';
 import { appStoreSessionSelectionSchema } from '@keeco/contracts';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
@@ -60,18 +54,18 @@ it('publishes, installs and selects an actual native skill through the isolated 
     expect(created.statusCode, created.body).toBe(201);
     const skill = created.json();
     const published = await post(
-      `/api/v1/skill/revisions/${skill.latestRevisionId}/store-publications`,
+      `/api/v1/skill/revisions/${skill.latestRevisionId}/plugin-publications`,
       { idempotencyKey: 'publish-native', visibility: 'owner' }
     );
     expect(published.statusCode, published.body).toBe(200);
     const publication = published.json();
     const item = await host.app.inject({
-      url: `/api/v1/app-store/items/${publication.item.id}`,
+      url: `/api/v1/plugin-resources/items/${publication.item.id}`,
       headers
     });
     expect(item.statusCode, item.body).toBe(200);
     expect(item.json().installationHosts).toEqual(['desktop']);
-    const planned = await post('/api/v1/app-store/plans', {
+    const planned = await post('/api/v1/plugin-resources/plans', {
       itemId: publication.item.id,
       versionId: publication.version.id,
       host: 'desktop',
@@ -79,12 +73,12 @@ it('publishes, installs and selects an actual native skill through the isolated 
       configuration: []
     });
     expect(planned.statusCode, planned.body).toBe(200);
-    const committed = await post(`/api/v1/app-store/plans/${planned.json().id}/commit`, {
+    const committed = await post(`/api/v1/plugin-resources/plans/${planned.json().id}/commit`, {
       idempotencyKey: 'install-native'
     });
     expect(committed.statusCode, committed.body).toBe(200);
     const installationId = committed.json().installation.id;
-    const path = `/api/v1/app-store/installations/${installationId}`;
+    const path = `/api/v1/plugin-resources/installations/${installationId}`;
     const selection = () => post(`${path}/session-selection`, {});
     await expect.poll(async () => (await selection()).statusCode).toBe(200);
     expect(appStoreSessionSelectionSchema.parse((await selection()).json())).toEqual({
@@ -131,7 +125,7 @@ it('publishes, installs and selects an actual native skill through the isolated 
       delegatedBy: null,
       localOwnerAuthentication: proof.facts.localOwnerAuthentication
     };
-    const pin = await host.runtime.context.appStore.skillHost!.resolveInstallation(
+    const pin = await host.runtime.context.pluginResources.skillHost!.resolveInstallation(
       principal,
       installationId
     );
@@ -205,163 +199,12 @@ it('publishes, installs and selects an actual native skill through the isolated 
     expect(first.body + second.body).not.toContain('private prompt');
     const currentImpact = await host.app.inject({ url: `${path}/uninstall-impact`, headers });
     expect(currentImpact.json().activeRunIds.sort()).toEqual([...runIds].sort());
-    const data = await host.runtime.context.appStore.sessionsHost!.admitted();
-    if (!data) throw new Error('Actual sessions host was not prepared');
-    const capability = 'session.current';
-    const definition = host.runtime.harness.capabilityCatalog
-      .list()
-      .find((entry) => entry.id === capability)!;
-    const dataRunId = newEntityId();
-    const dataBinding = buildExecutionBinding({
-      principal,
-      agent: null,
-      model: null,
-      skills: [],
-      budget,
-      tools: [{ capability, capabilityVersion: '1.0.0', plugin: null, operations: [] }],
-      targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
-      compilerVersion: 'execution-binding-compiler/v1'
+    const sessions = await hostPluginBinding(host, 'sessions');
+    const retiredUsage = await host.app.inject({
+      url: `/api/v1/plugin-resources/installations/${sessions.installationId}/usage`,
+      headers
     });
-    await store.submitRun({
-      runId: dataRunId,
-      taskId: newEntityId(),
-      tenantId: owner.tenantId,
-      workspaceId: 'personal',
-      authority: 'isolated-ledger-only',
-      idempotencyKey: dataRunId,
-      idempotencyDigest: dataRunId,
-      prompt: '',
-      tools: [capability],
-      budget,
-      binding: dataBinding,
-      principal,
-      history: null,
-      executionKind: 'harness',
-      approvalMode: 'on_demand',
-      now: new Date()
-    });
-    const ledger = new SqliteRunLedgerPort(db),
-      runtimeSessionId = newEntityId();
-    expect(
-      (
-        await ledger.claimQueuedRun({
-          runId: dataRunId,
-          runtimeSessionId,
-          tenantId: owner.tenantId,
-          workspaceId: 'personal',
-          conversationId: newEntityId(),
-          publicationId: 'isolated',
-          generationId: 'isolated',
-          createdAt: new Date().toISOString()
-        })
-      ).claimed
-    ).toBe(true);
-    const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!;
-    const dataRun = (await store.getRun(dataRunId))!;
-    const declarations = await SqliteApplicationPermissionDeclarations.open(
-      db,
-      store,
-      async () => ({
-        ownerId: owner.ownerId,
-        installationId: data.installation.id,
-        revisionId: data.revision.id,
-        versionId: data.plan.versionId,
-        controlRevision: data.installation.controlRevision,
-        destination: '本机会话'
-      }),
-      { ownerId: owner.ownerId, itemId: data.plan.itemId, domain: 'sessions' }
-    );
-    declarations.bindInstallationPredicates(
-      installationPredicates(host.runtime.context.appStore.installations)
-    );
-    const permissions = new CapabilityPermissions(
-      await SqliteCapabilityPermissionStorage.open(db, store),
-      () => host!.runtime.harness.capabilityCatalog.list()
-    );
-    permissions.attachApplications(declarations);
-    const reference = {
-      kind: 'native-tool-preparation' as const,
-      runId: dataRunId,
-      runtimeSessionId,
-      writerFence: ownership.writerFence,
-      callId: 'tool:usage-proof',
-      generation: dataRun.leaseGeneration,
-      bindingDigest: dataBinding.closureDigest
-    };
-    await declarations.declare(
-      reference,
-      dataRun,
-      definition,
-      {},
-      (await permissions.offer(dataRun, capability, {}))!
-    );
-    const dataUsagePath = `/api/v1/app-store/installations/${data.installation.id}/usage`;
-    const declared = await host.app.inject({ url: dataUsagePath, headers });
-    expect(declared.statusCode, declared.body).toBe(200);
-    expect(declared.json().records).toHaveLength(1);
-    expect(declared.json().records[0]).toMatchObject({
-      evidence: 'application-declaration',
-      status: 'declared',
-      runId: dataRunId,
-      capability,
-      investigation: {
-        initiator: { kind: 'local-owner', ownerId: owner.ownerId },
-        agentId: null,
-        versionLabel: data.plan.graph.find((node) => node.itemId === data.plan.itemId)
-          ? (await host.runtime.context.appStore.catalog.getVersion(
-              data.installation.owner,
-              data.plan.itemId,
-              data.plan.versionId
-            ))!.label
-          : null,
-        destination: '本机会话',
-        navigation: null
-      }
-    });
-    expect(
-      await ledger.beginDispatch({
-        ownership,
-        callId: reference.callId,
-        attemptId: newEntityId(),
-        providerOrTool: capability,
-        kind: 'tool'
-      })
-    ).toMatchObject({ state: 'new' });
-    const dispatched = await host.app.inject({ url: dataUsagePath, headers });
-    expect(dispatched.statusCode, dispatched.body).toBe(200);
-    expect(dispatched.json().records[0]).toMatchObject({
-      evidence: 'call-ledger',
-      status: 'in-flight'
-    });
-    for (const mismatch of [
-      { suffix: 'other-tool', kind: 'tool' as const, providerOrTool: 'files.read' },
-      { suffix: 'model', kind: 'model' as const, providerOrTool: capability }
-    ]) {
-      const otherReference = { ...reference, callId: `tool:usage-${mismatch.suffix}` };
-      await declarations.declare(
-        otherReference,
-        dataRun,
-        definition,
-        {},
-        (await permissions.offer(dataRun, capability, {}))!
-      );
-      expect(
-        await ledger.beginDispatch({
-          ownership,
-          callId: otherReference.callId,
-          attemptId: newEntityId(),
-          providerOrTool: mismatch.providerOrTool,
-          kind: mismatch.kind
-        })
-      ).toMatchObject({ state: 'new' });
-      const unrelated = await host.app.inject({ url: dataUsagePath, headers });
-      expect(unrelated.statusCode, unrelated.body).toBe(200);
-      expect(
-        unrelated
-          .json()
-          .records.find((record: { callId: string }) => record.callId === otherReference.callId)
-      ).toMatchObject({ evidence: 'application-declaration', status: 'declared' });
-    }
+    expect(retiredUsage.statusCode).toBe(404);
     await host.close();
     host = await startPersonalLocal(config, options);
     await expect.poll(async () => (await selection()).statusCode).toBe(200);
@@ -393,7 +236,7 @@ it('publishes, installs and selects an actual native skill through the isolated 
     expect(removed.json().installation.admissionOpen).toBe(false);
     await expect
       .poll(async () => {
-        await host!.runtime.context.appStore.skillHost!.tick();
+        await host!.runtime.context.pluginResources.skillHost!.tick();
         return (await host!.app.inject({ url: path, headers })).json().installation
           .realizationState;
       })

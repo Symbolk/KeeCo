@@ -24,7 +24,28 @@ import acp from './acp.svg';
 import a2a from './a2a.svg';
 import a2ui from './a2ui.svg';
 import agent from './agent.svg';
+// https://www.figma.com/design/1vTa87nzT7a1nUJPffhqSR?node-id=270-433
+import linkeemem from './linkeemem.svg';
+import appweave from './appweave.svg';
+import klein from './klein.svg';
+import knowledgeSubscription from './knowledge-subscription.svg';
+import commandAsk from './command-ask.svg';
+import commandCompact from './command-compact.svg';
+import commandExecute from './command-execute.svg';
+import commandGoal from './command-goal.svg';
+import commandPermission from './command-permission.svg';
+import commandPlan from './command-plan.svg';
 export const capabilityMarks: Record<string, string> = {
+  memory: linkeemem,
+  appweave,
+  klein,
+  'knowledge-subscription': knowledgeSubscription,
+  '/ask': commandAsk,
+  '/compact': commandCompact,
+  '/execute': commandExecute,
+  '/goal': commandGoal,
+  '/permission': commandPermission,
+  '/plan': commandPlan,
   calendar: calendar,
   agenda: agenda,
   files: files,

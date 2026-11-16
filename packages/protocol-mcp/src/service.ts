@@ -1,4 +1,3 @@
-import { appInvocationReferenceSchema } from '@keeco/contracts';
 import { randomUUID } from 'node:crypto';
 import { defaultMcpProfile, mcpProfiles } from '@keeco/contracts';
 import {
@@ -257,12 +256,7 @@ export class McpClientRuntime {
     )
       throw new McpBoundaryError('invalid_invocation');
     if (signal.aborted) throw new McpBoundaryError('canceled');
-    const application = invocation.tool?.application;
-    if (
-      application &&
-      (invocation.tool?.plugin || !appInvocationReferenceSchema.safeParse(application).success)
-    )
-      throw new McpBoundaryError('invalid_application_reference');
+    if (invocation.tool?.application) throw new McpBoundaryError('invalid_application_reference');
     let approved: ApprovedMcpConnection | null;
     try {
       approved = await abortable(
@@ -279,9 +273,7 @@ export class McpClientRuntime {
       if (error instanceof McpBoundaryError) throw error;
       throw new McpBoundaryError('authority_unavailable');
     }
-    const installationId = application
-      ? application.installationId
-      : invocation.tool?.plugin?.installationId;
+    const installationId = invocation.tool?.plugin?.installationId;
     if (
       !approved ||
       approved.id !== connectionId ||

@@ -5,7 +5,24 @@ import type { ProjectView } from '@keeco/contracts';
 import { ProjectMark } from './ProjectAppearance';
 import { getProject, projectHref } from '@keeco/plugins/builtin/projects/client/projectApi';
 
-export function SessionProjectTitle({ projectId }: { projectId: string }) {
+export function SessionConversationTitle({
+  projectId,
+  title
+}: {
+  projectId: string | null | undefined;
+  title: string | undefined;
+}) {
+  if (!projectId && !title) return null;
+  return (
+    <div className="sess-conversation-title">
+      {projectId && <SessionProjectTitle key={projectId} projectId={projectId} />}
+      {projectId && title && <span aria-hidden="true">/</span>}
+      {title && <h1 title={title}>{title}</h1>}
+    </div>
+  );
+}
+
+function SessionProjectTitle({ projectId }: { projectId: string }) {
   useInterfaceLanguage();
   const [project, setProject] = useState<ProjectView>();
   const [revision, setRevision] = useState(0);

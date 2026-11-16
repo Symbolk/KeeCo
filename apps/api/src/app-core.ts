@@ -1,5 +1,7 @@
+import { PluginUnavailableError } from './plugin-errors.js';
 import { downloadPublisherPath, type DownloadPublisher } from '@keeco/contracts/download-publisher';
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
+import { registerHtmlRenderer } from './html-renderer.js';
 import { isServicePath } from './ui.js';
 import { hasLocalWebsocketRoute } from './local-websocket.js';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
@@ -201,6 +203,10 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     return payload;
   });
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof PluginUnavailableError)
+      return reply.code(error.statusCode).send({
+        error: { code: error.code, message: error.pluginPublicMessage, requestId: request.id }
+      });
     // The owner authority rejects suspended backing identities both during
     // cookie resolution and bootstrap. Preserve that denial without replacing
     // the owner or suggesting that a fresh access session would authorize it.
@@ -268,6 +274,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
       .code(404)
       .send({ error: { code: 'NOT_FOUND', message: 'Route not found', requestId: request.id } });
   });
+  registerHtmlRenderer(app);
   app.get('/api/v1/system/local-runtime', async () => options.status());
   // Health probes (A05 desktop startup protocol; same shape as the cloud
   // entrypoint's): live is process liveness, ready consults the capability

@@ -64,14 +64,10 @@
   font-size: var(--keeco-font-body);
 }
 .keeco-editor-tab-select > .keeco-editor-tab-label {
-  --keeco-tab-decoration: none;
   position: relative;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-html button.keeco-editor-tab-select[role='tab'] {
-  text-decoration-line: none;
 }
 .keeco-editor-tab-action.ant-btn {
   flex: 0 0 32px;
@@ -160,7 +156,6 @@ html button.keeco-editor-tab-select[role='tab'] {
 
 /* Card chrome owns its geometry; no page-level tab sizing or underline reset. */
 .keeco-editor-tab-header[data-variant='card'] {
-  --keeco-tab-active-color: var(--keeco-color-text-body);
   position: relative;
   align-items: center;
   padding: var(--keeco-space-1) var(--keeco-space-2) 0;

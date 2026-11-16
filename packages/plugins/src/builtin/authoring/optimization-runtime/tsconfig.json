@@ -21,6 +21,9 @@
     },
     {
       "path": "../../../../../agent-protocol"
+    },
+    {
+      "path": "../../../../../plugin-metadata"
     }
   ]
 }

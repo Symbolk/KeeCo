@@ -24,6 +24,16 @@ import {
   type SessionApplicationGuard
 } from './session-application-policy.js';
 import { z } from 'zod';
+import type { Principal } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
+import {
+  DOCUMENT_APPLICATION_OPERATIONS,
+  OFFICE_DEPLOYMENT_INSTALLATION,
+  OfficeServiceError,
+  officeHttpEnvelope,
+  type OfficeInvocationPort
+} from '@keeco/plugins/builtin/office';
+import { OFFICE_HTTP_ERROR_STATUS } from './office-invoker.js';
 import {
   projectCreateSchema,
   projectDirectoryCreateSchema,
@@ -66,6 +76,7 @@ export function registerProjectRoutes(
   app: FastifyInstance,
   storage: {
     projects: ProjectRepository;
+    office?: () => OfficeInvocationPort | undefined;
     sessionApplication?: SessionApplicationGuard;
     projectApplication?: ProjectApplicationGuard;
     localFolders?: LocalProjectFolders;
@@ -84,6 +95,14 @@ export function registerProjectRoutes(
   workspace?: ProjectWorkspaceManager,
   documents?: ProjectDocumentSource,
   applications?: {
+    withOfficeAccess?: <T>(
+      request: FastifyRequest,
+      actor: ProjectActor,
+      domain: 'files' | 'documents',
+      permissions: readonly string[],
+      work: () => Promise<T>,
+      writes: boolean
+    ) => Promise<T>;
     withProjectAccess?: <T>(
       request: FastifyRequest,
       actor: ProjectActor,
@@ -171,6 +190,10 @@ export function registerProjectRoutes(
             )
           : await authorized();
       } catch (error) {
+        if (error instanceof OfficeServiceError)
+          return reply
+            .code(OFFICE_HTTP_ERROR_STATUS[error.code])
+            .send({ error: { code: error.code, message: error.message } });
         const application =
           projectApplicationFailureOf(error) ?? sessionApplicationFailureOf(error);
         if (application)
@@ -205,6 +228,79 @@ export function registerProjectRoutes(
     };
   const idOf = (request: FastifyRequest) =>
     projectIdSchema.parse((request.params as { projectId: string }).projectId);
+  // The project route alone can supply a project-scoped template catalog to Office.
+  const operations = [
+    'listtemplates',
+    'previewtemplate',
+    'savetemplate',
+    'confirmtemplate',
+    'revoketemplate',
+    'create'
+  ] as const;
+  app.post('/api/v1/projects/:projectId/templates/:operation', async (request, reply) => {
+    const operation = operations.find(
+      (name) => name === (request.params as { operation: string }).operation
+    );
+    if (!operation) return reply.code(404).send({ error: { code: 'not_found' } });
+    const writes = operation !== 'listtemplates' && operation !== 'previewtemplate';
+    return use(
+      writes ? ['projects.read', 'projects.files.write'] : ['projects.read'],
+      async (actor) => {
+        const id = idOf(request);
+        const assertAccess = async () => {
+          const project = await projects.get(actor, id);
+          if (writes && project.lifecycle !== 'active')
+            throw new ProjectError('project_archived', '归档项目的模板库仅供查看。');
+        };
+        await assertAccess();
+        const { input } = z
+          .object({ input: z.record(z.string(), z.unknown()) })
+          .parse(request.body);
+        if (operation === 'create' && !input['template'])
+          throw new OfficeServiceError('invalid_request', '请选择项目中的模板。');
+        const office = storage.office?.();
+        if (!office) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
+        const principal = (request as { keecoPrincipal?: Principal }).keecoPrincipal;
+        const callId = newEntityId();
+        const key = request.headers['idempotency-key'];
+        const invoke = async () =>
+          officeHttpEnvelope(
+            await office.invokeWithContext(
+              {
+                actor,
+                installationId: OFFICE_DEPLOYMENT_INSTALLATION,
+                callId,
+                turnId: callId,
+                source: 'human',
+                projectTemplates: { id, assertAccess },
+                ...(principal && principal.kind !== 'agent-run'
+                  ? { application: { kind: 'human', principal } as const }
+                  : {})
+              },
+              operation,
+              JSON.stringify(input),
+              typeof key === 'string' ? key : ''
+            )
+          );
+        const policy = applications?.withOfficeAccess;
+        const authorized = () =>
+          writes ? projects.withActiveProject(actor, id, invoke) : invoke();
+        if (!policy) return authorized();
+        const execute = () =>
+          policy(
+            request,
+            actor,
+            'documents',
+            [...new Set(['documents.read', DOCUMENT_APPLICATION_OPERATIONS[operation]])],
+            authorized,
+            writes
+          );
+        return typeof input['attachmentId'] === 'string'
+          ? policy(request, actor, 'files', ['files.read'], execute, writes)
+          : execute();
+      }
+    )(request, reply);
+  });
   const environments = async (actor: ProjectActor, id: string) => {
     await projects.get(actor, id);
     if (!localCoding?.environments || !localFolders || !(await localFolders.has(actor, id)))

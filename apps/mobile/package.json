@@ -29,7 +29,6 @@
     "@keeco/storage": "0.1.0",
     "core-js": "3.50.0",
     "fflate": "0.8.3",
-    "@keeco/app-store": "0.1.0",
     "@keeco/interaction-view": "0.1.0"
   },
   "devDependencies": {

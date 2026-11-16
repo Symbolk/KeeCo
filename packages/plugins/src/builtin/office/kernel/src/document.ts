@@ -74,7 +74,7 @@ import {
 } from './zip.js';
 import {
   applyDeleteElement,
-  applyInsertTextBox,
+  applyInsertShapes,
   applyMasterBackground,
   applySetElementStyle,
   applySetParagraphProps,
@@ -436,7 +436,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const cells = inspectCells(opened.parts, element);
         const chart = chartData(opened.parts, element);
         const occupancyParagraphs = element.paragraphs.length
-          ? element.paragraphs.map((paragraph) => ({ text: paragraph.text }))
+          ? element.paragraphs
           : element.text.trim()
             ? [{ text: element.text }]
             : [];
@@ -1001,9 +1001,7 @@ function assertTextFits(
   element: ElementModel,
   command: SetTextBodyCommand | ReplaceTextRangeCommand
 ): void {
-  const current = element.paragraphs.map((paragraph) => ({
-    text: paragraph.text
-  }));
+  const current = element.paragraphs;
   let proposed: Array<{ text: string; fontSizePt?: number | undefined }>;
   if (command.type === 'setTextBody') {
     proposed = command.paragraphs.map((paragraph) => ({
@@ -1015,15 +1013,14 @@ function assertTextFits(
       }, undefined)
     }));
   } else {
-    proposed = element.paragraphs.map((paragraph) => ({
-      text: paragraph.text
-    }));
+    proposed = element.paragraphs.map(({ text, fontSizePt }) => ({ text, fontSizePt }));
     const index = command.paragraphId
       ? element.paragraphs.findIndex((paragraph) => paragraph.paragraphId === command.paragraphId)
       : 0;
     const original = element.paragraphs[index]?.text ?? '';
     if (index >= 0)
       proposed[index] = {
+        fontSizePt: element.paragraphs[index]?.fontSizePt,
         text:
           scalarSlice(original, 0, command.range.startScalar) +
           command.text +
@@ -1163,8 +1160,8 @@ export function applyCommands(
       const converted = convertLegacyParts(parts);
       if (converted.mapped.length > 0) allocatedIds['mapped'] = converted.mapped.join('\n');
       if (converted.kept.length > 0) allocatedIds['kept'] = converted.kept.join('\n');
-    } else if (command.type === 'insertTextBox') {
-      applyInsertTextBox(parts, model, command);
+    } else if (command.type === 'insertTextBox' || command.type === 'insertDrawing') {
+      applyInsertShapes(parts, model, command);
     } else if (command.type === 'deleteElement') {
       applyDeleteElement(parts, model, command);
     }
@@ -1227,7 +1224,11 @@ export function applyCommands(
     }
     if (assertF2(model, [command], allocatedIds, parts, beforeModel) !== 'pass')
       throw new OfficeError('fidelityViolation', 'Native command postcondition failed.');
-    inverse.push(inverseFor(command, allocatedIds));
+    if (command.type === 'insertDrawing') {
+      const slide = model.slides.find((item) => item.slideId === command.slideId)!;
+      for (const layer of slide.elements.slice(-command.layers.length))
+        inverse.push({ type: 'deleteElement', elementId: layer.elementId });
+    } else inverse.push(inverseFor(command, allocatedIds));
     const touched = emptySet();
     const objectId =
       'elementId' in command && typeof command.elementId === 'string'
@@ -1580,7 +1581,14 @@ function assertF2(
       );
       if (!created || created.kind !== 'graphicFrame') return 'fail';
       const cells = inspectCells(parts, created);
-      if (cells?.length !== command.rows * command.columns || cells?.some((cell) => !cell.editable))
+      if (
+        cells?.length !== command.rows * command.columns ||
+        cells?.some(
+          (cell) =>
+            !cell.editable ||
+            (command.cells && command.cells[cell.row]?.[cell.column] !== cell.text)
+        )
+      )
         return 'fail';
     }
     if (command.type === 'insertChart') {
@@ -1613,6 +1621,22 @@ function assertF2(
           (series, index) =>
             series.name !== command.series[index]?.name ||
             series.values.some((value, point) => value !== command.series[index]?.values[point])
+        )
+      )
+        return 'fail';
+    }
+    if (command.type === 'insertDrawing') {
+      const prior = before.slides.find((item) => item.slideId === command.slideId);
+      const slide = model.slides.find((item) => item.slideId === command.slideId);
+      const added = slide?.elements.slice(prior?.elements.length);
+      if (
+        !prior ||
+        !added ||
+        added.length !== command.layers.length ||
+        added.some(
+          (element, i) =>
+            element.name !== command.layers[i]!.name ||
+            element.text !== (command.layers[i]!.text ?? '')
         )
       )
         return 'fail';

@@ -32,9 +32,6 @@
       "path": "../../packages/interaction-runtime"
     },
     {
-      "path": "../../packages/app-store"
-    },
-    {
       "path": "../../packages/interaction-view"
     },
     {

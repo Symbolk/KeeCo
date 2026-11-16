@@ -9,8 +9,9 @@ import {
   theme
 } from '@keeco/components/basic';
 import { serviceConnectionCard, type ConnectionCode } from '@keeco/contracts';
-import { UserRound, Building2, Cpu, Monitor, ArrowLeft, ScanLine, Check } from 'lucide-react';
+import { ArrowLeft, ScanLine, Check, type LucideIcon } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { SystemScanDialog } from '@keeco/plugins/builtin/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
 import { resolveScanContent } from '../../shared/scan/scanContent';
@@ -138,7 +139,7 @@ export function PersonalWelcomeFlow({
   const choice = (
     label: string,
     next: Step,
-    Icon: typeof UserRound,
+    Icon: LucideIcon,
     description: string,
     action: string,
     detail?: string
@@ -156,7 +157,7 @@ export function PersonalWelcomeFlow({
           )}
         </>
       }
-      icon={<Icon size={28} strokeWidth={1.6} />}
+      icon={<Icon size={28} />}
       action={interfaceCopy(action)}
       emphasis={next === 'personal' || next === 'model'}
       onClick={() => go(next)}
@@ -229,14 +230,14 @@ export function PersonalWelcomeFlow({
               {choice(
                 '个人使用',
                 'personal',
-                UserRound,
+                spectrumIcons.profile,
                 '使用自己的模型，或连接已有设备',
                 '开始设置'
               )}
               {choice(
                 '连接企业资源',
                 'enterprise',
-                Building2,
+                spectrumIcons.workspace,
                 '使用组织提供的模型与设备',
                 '连接企业'
               )}
@@ -247,15 +248,15 @@ export function PersonalWelcomeFlow({
               {choice(
                 '配置模型',
                 'model',
-                Cpu,
-                '填写 API 地址和 Key',
+                spectrumIcons.model,
+                '选择供应商并填写 API Key',
                 '配置模型',
                 '使用自己的模型服务'
               )}
               {choice(
                 '连接设备',
                 'device',
-                Monitor,
+                spectrumIcons.desktop,
                 '连接已运行 KeeCo 的设备',
                 '连接设备',
                 '按授权使用设备上的资源'

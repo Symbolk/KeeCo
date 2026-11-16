@@ -24,7 +24,7 @@ To use the same local owner, files and SQLite database in your default browser, 
 npm run dev web
 ```
 
-Use `npm run dev both` to open the desktop window and browser together with one backend and one Vite server. All three commands read `config/local.yaml`. When a browser is requested, the trusted host opens and authorizes a tab at its configured origin (by default `http://127.0.0.1:9900`). If the browser session has expired, restart the same command to open a fresh authorized tab. Browser-enabled launches keep external agent execution disabled in the shared backend. Use the desktop-only command to develop that capability.
+Use `npm run dev both` to open the desktop window and browser together with one backend and one Vite server. All three commands read `config/local.yaml`. Web and desktop are equal UI entrypoints to the same local owner and backend capabilities. Open the configured origin (by default `http://127.0.0.1:9900`) in any local browser or development preview; local sessions are established and renewed automatically, without desktop approval. External integrations retain their own authorization requirements.
 
 For a PostgreSQL deployment, `npm run setup -- --postgres` prepares `config/web.local.yaml`. Configure its independent database, attachments and controlled credentials, apply the database migrations, then run `npm run dev web -- --config config/web.local.yaml`. This explicitly selected backend serves the browser client through Vite at `http://127.0.0.1:5173`.
 

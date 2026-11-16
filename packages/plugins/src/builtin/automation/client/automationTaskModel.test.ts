@@ -1,10 +1,15 @@
+import {
+  currentTimezone,
+  defaultScheduleTimezone,
+  timezoneLabel,
+  timezoneOptions
+} from './automationTimezones';
 import { describe, expect, it } from 'vitest';
 import {
   formatFrequency,
   formatScheduleCondition,
   fromAutomationTaskWire,
   normalizeClockTime,
-  timezoneLabel,
   toAutomationTaskRequest,
   type AutomationTask
 } from '@keeco/plugins/builtin/automation/client/automationTaskModel';
@@ -19,6 +24,7 @@ function taskFixture(overrides?: Partial<AutomationTask>): AutomationTask {
     permission: '帮我批准',
     frequency: { kind: 'daily', time: '09:00', weekdays: [1, 2, 3, 4, 5] },
     enabled: true,
+    notifyOnCompletion: true,
     source: 'manual',
     createdAt: '2026-08-29T00:00:00Z',
     updatedAt: '2026-08-29T00:00:00Z',
@@ -109,10 +115,29 @@ describe('task detail presentation', () => {
     expect(formatScheduleCondition({ kind: 'change', time: '' })).toBe('记忆变化时');
   });
 
-  it('labels the timezone with its UTC offset', () => {
-    expect(timezoneLabel('Asia/Shanghai')).toMatch(/^Asia\/Shanghai \(UTC[+-]\d{2}:\d{2}\)$/);
-    expect(timezoneLabel('UTC')).toBe('UTC (UTC+00:00)');
+  it('shows one-shot schedules in their saved zone and keeps an unreadable legacy value visible', () => {
+    const once = { kind: 'once', time: '', runAt: '2030-07-15T12:00:00Z' } as const;
+    expect(formatScheduleCondition({ ...once, timezone: 'America/New_York' })).toBe(
+      '2030-07-15 08:00'
+    );
+    expect(formatScheduleCondition({ ...once, timezone: 'Not/AZone' })).toBe(once.runAt);
+  });
+
+  it('defaults Chinese-language systems to UTC+8 and otherwise follows the device', () => {
+    expect(defaultScheduleTimezone('zh-Hant-TW')).toBe('Asia/Shanghai');
+    expect(defaultScheduleTimezone('en-US')).toBe(currentTimezone());
+  });
+
+  it('localizes names without changing IANA values and calculates offsets for the scheduled date', () => {
+    const forDate = (language: string, date: string) =>
+      timezoneOptions('Pacific/Chatham', language, new Date(date));
+    const winter = forDate('zh-CN', '2030-01-15T12:00:00Z');
+    const summer = forDate('en-US', '2030-07-15T12:00:00Z');
+    expect(winter.find((z) => z.value === 'Asia/Shanghai')?.label).toBe('北京时间 · UTC+08:00');
+    expect(winter.find((z) => z.value === 'America/New_York')?.label).toBe('纽约 · UTC-05:00');
+    expect(summer.find((z) => z.value === 'America/New_York')?.label).toBe('New York · UTC-04:00');
+    expect(summer.find((z) => z.value === 'Pacific/Chatham')?.offset).toBe('UTC+12:45');
+    expect(summer.find((z) => z.value === 'UTC')?.offset).toBe('UTC+00:00');
     expect(timezoneLabel('Not/AZone')).toBe('Not/AZone');
-    expect(timezoneLabel(undefined)).toBeTruthy();
   });
 });

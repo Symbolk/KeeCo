@@ -1,3 +1,5 @@
+import { THEME_COLOR_ROLES } from './theme-ids.js';
+import { drawingXml } from './drawing.js';
 import { utf8Decode, utf8Encode } from './bytes.js';
 import { findElement, type DocumentModel } from './model.js';
 import { nativeElement } from './package-ops.js';
@@ -6,6 +8,7 @@ import {
   type ApplyThemeCommand,
   type DeleteElementCommand,
   type InsertTextBoxCommand,
+  type InsertDrawingCommand,
   type SetElementStyleCommand,
   type SetMasterBackgroundCommand,
   type SetParagraphPropsCommand,
@@ -501,16 +504,7 @@ function rethemeParts(
       soft: source.soft,
       muted: source.muted
     })) {
-      const target =
-        legacyTarget[
-          {
-            ink: 'dk1',
-            accent: 'accent1',
-            paper: 'lt2',
-            soft: 'accent2',
-            muted: 'dk2'
-          }[slot as keyof typeof legacyTarget & string] ?? slot
-        ]!;
+      const target = legacyTarget[THEME_COLOR_ROLES[slot] ?? slot]!;
       if (target.toUpperCase() !== hex.toUpperCase()) palette.set(hex.toUpperCase(), target);
     }
   }
@@ -747,10 +741,10 @@ function sourceThemeOfParts(parts: Parts): DeckThemeDefinition | undefined {
   return undefined;
 }
 
-export function applyInsertTextBox(
+export function applyInsertShapes(
   parts: Parts,
   model: DocumentModel,
-  command: InsertTextBoxCommand
+  command: InsertTextBoxCommand | InsertDrawingCommand
 ): void {
   const slide = model.slides.find((item) => item.slideId === command.slideId);
   if (!slide) throw new OfficeError('targetMissing', 'Slide not found.');
@@ -763,13 +757,16 @@ export function applyInsertTextBox(
       1,
       ...elementsByNs(root, NS.presentation, 'cNvPr').map((node) => Number(attr(node, 'id')))
     ) + 1;
-  const fragment = `<p:sp xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:nvSpPr><p:cNvPr id="${id}" name="Text ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${command.xEmu}" y="${command.yEmu}"/><a:ext cx="${command.cxEmu}" cy="${command.cyEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0"/><a:lstStyle/>${command.text
-    .split('\n')
-    .map(
-      (text) =>
-        `<a:p><a:r><a:rPr sz="2000"><a:solidFill><a:srgbClr val="19344B"/></a:solidFill></a:rPr><a:t xml:space="preserve">${escape(text)}</a:t></a:r></a:p>`
-    )
-    .join('')}</p:txBody></p:sp>`;
+  const fragment =
+    command.type === 'insertDrawing'
+      ? drawingXml(command.layers, id, model.pageWidthEmu, model.pageHeightEmu)
+      : `<p:sp xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:nvSpPr><p:cNvPr id="${id}" name="Text ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${command.xEmu}" y="${command.yEmu}"/><a:ext cx="${command.cxEmu}" cy="${command.cyEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0"/><a:lstStyle/>${command.text
+          .split('\n')
+          .map(
+            (text) =>
+              `<a:p><a:r><a:rPr sz="2000"><a:solidFill><a:srgbClr val="19344B"/></a:solidFill></a:rPr><a:t xml:space="preserve">${escape(text)}</a:t></a:r></a:p>`
+          )
+          .join('')}</p:txBody></p:sp>`;
   parts.set(
     slide.partName,
     applyBytePatches(bytes, [

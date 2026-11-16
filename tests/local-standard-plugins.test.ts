@@ -187,35 +187,6 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     expect(result.statusCode, result.body).toBe(expected);
     return result.json();
   };
-  const approveOperation = async (sessionId: string, operation: 'echo' | 'confirm') => {
-    const callsBefore = peer.calls.length;
-    let runId: string | undefined;
-    let approval:
-      { callId: string; requestDigest: string; arguments: unknown; status: string } | undefined;
-    await expect
-      .poll(
-        async () => {
-          runId = (await call('GET', `/api/v1/sessions/${sessionId}`)).session.mainRunId;
-          if (!runId) return undefined;
-          const result = await call('GET', `/api/v1/runs/${runId}/approvals`);
-          approval = result.approvals.find(
-            (item: { capabilityId: string; actionable: boolean }) =>
-              item.actionable && item.capabilityId === `mcp.local-echo.mcp:remote.${operation}`
-          );
-          return approval?.status;
-        },
-        { timeout: 20_000 }
-      )
-      .toBe('pending');
-    expect(peer.calls).toHaveLength(callsBefore);
-    expect(approval!.arguments).toEqual(
-      operation === 'echo' ? { value: 'isolated echo result' } : {}
-    );
-    await call('POST', `/api/v1/runs/${runId}/approvals/${approval!.callId}`, {
-      requestDigest: approval!.requestDigest,
-      decision: 'approved'
-    });
-  };
   expect(
     (
       await host.app.inject({
@@ -226,7 +197,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   ).toBe(401);
   expect(await call('GET', '/api/v1/standard-plugins/capabilities')).toEqual({
     import: true,
-    catalog: false
+    catalog: true
   });
   const files = [
     {
@@ -319,7 +290,9 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   const selected = catalog.items.find(
     (item: { selection?: { installationId?: string } }) => item.selection?.installationId === id
   ).selection;
-  expect(selected.operations).toEqual(['mcp:remote#echo', 'mcp:remote#confirm']);
+  expect(selected.operations).toEqual(
+    ['echo', 'whoami', 'hang', 'error', 'confirm', 'unapproved'].map((name) => 'mcp:remote#' + name)
+  );
   await call('POST', '/api/v1/session-plugins/compose', { plugins: [selected] });
   const endpoint = modelWire.address();
   if (!endpoint || typeof endpoint === 'string') throw new Error('model port missing');
@@ -351,17 +324,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   const capabilities = permissions.capabilities.filter((c: { id: string }) =>
     c.id.startsWith('mcp.')
   );
-  expect(capabilities).toHaveLength(2);
-  await call('POST', '/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: capabilities.map(
-      (capability: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-        capability: capability.id,
-        revision: capability.settingsRevision,
-        definitionDigest: capability.definitionDigest
-      })
-    )
-  });
+  expect(capabilities).toHaveLength(selected.operations.length);
   const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
   const submitted = await call(
     'POST',
@@ -374,7 +337,6 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     },
     202
   );
-  await approveOperation(submitted.sessionId, 'echo');
   await expect
     .poll(
       async () => {
@@ -409,7 +371,6 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     },
     202
   );
-  await approveOperation(confirming.sessionId, 'confirm');
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
   cleanup.push(() => browser.close());
@@ -554,7 +515,13 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     expectedControlVersion: snapshot.installation.controlVersion
   });
   expect(snapshot.observedState).toBe('active');
-  await call('POST', '/api/v1/session-plugins/compose', { plugins: [selected] }, 422);
+  await call('POST', '/api/v1/session-plugins/compose', { plugins: [selected] });
+  await call(
+    'POST',
+    '/api/v1/session-plugins/compose',
+    { plugins: [{ ...selected, versionPolicy: 'pinned' }] },
+    422
+  );
 }, 120_000);
 
 it('uses the SQLite host allowlist and sealed environment for a real stdio MCP child and disposes the catalog probe before revocation', async () => {
@@ -632,7 +599,7 @@ it('uses the SQLite host allowlist and sealed environment for a real stdio MCP c
         JSON.stringify({
           $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
           mcpServers: {
-            stdio: { type: 'stdio', executableId: 'isolated-stdio', isolationProfile: 'default' }
+            stdio: { type: 'stdio', command: 'isolated-stdio' }
           }
         })
       ).toString('base64')
@@ -676,7 +643,9 @@ it('uses the SQLite host allowlist and sealed environment for a real stdio MCP c
     catalog.items.find(
       (item: { selection?: { installationId?: string } }) => item.selection?.installationId === id
     )?.selection.operations
-  ).toEqual(['mcp:stdio#echo/a:b.c']);
+  ).toEqual(
+    ['echo/a:b.c', 'confirm', 'progress', 'hang', 'error'].map((name) => 'mcp:stdio#' + name)
+  );
   await call('POST', '/api/v1/mcp/approvals/revoke', {
     installationId: id,
     componentId: 'mcp:stdio',

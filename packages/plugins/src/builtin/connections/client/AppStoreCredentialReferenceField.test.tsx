@@ -1,15 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { beginConnectionAttempt } from '@keeco/plugins/builtin/connections/client/connectionAttempt';
 vi.mock('@keeco/plugins/builtin/connections/client/connectionAttempt', async (original) => ({
   ...(await original<object>()),
   beginConnectionAttempt: vi.fn()
 }));
 import { AppStoreCredentialReferenceField } from './AppStoreCredentialReferenceField';
-vi.mock('@keeco/shared/api/appStore', () => ({
-  appStoreApi: {
+vi.mock('@keeco/shared/api/pluginResources', () => ({
+  pluginResourcesApi: {
     credentialOptions: vi.fn(),
     issueCredentialReference: vi.fn(),
     revokeCredentialReference: vi.fn()
@@ -23,7 +23,7 @@ const options = {
   selected: null
 };
 beforeEach(() => {
-  vi.mocked(appStoreApi.credentialOptions).mockResolvedValue(options);
+  vi.mocked(pluginResourcesApi.credentialOptions).mockResolvedValue(options);
 });
 afterEach(() => {
   cleanup();
@@ -64,11 +64,13 @@ async function select() {
   fireEvent.click(await screen.findByText('已有服务授权'));
 }
 it('selects an authorized option and returns only the server reference, never a manually entered key', async () => {
-  vi.mocked(appStoreApi.issueCredentialReference).mockResolvedValue({ secretRef: reference });
+  vi.mocked(pluginResourcesApi.issueCredentialReference).mockResolvedValue({
+    secretRef: reference
+  });
   const view = mount();
   await select();
   await waitFor(() => expect(view.onChange).toHaveBeenCalledWith(reference));
-  expect(appStoreApi.issueCredentialReference).toHaveBeenCalledWith(
+  expect(pluginResourcesApi.issueCredentialReference).toHaveBeenCalledWith(
     'item',
     'credential',
     authorization
@@ -81,7 +83,7 @@ it.each(['disabled', 'item'] as const)(
   'does not adopt a late issued reference after %s changes',
   async (change) => {
     let resolve!: (value: { secretRef: string }) => void;
-    vi.mocked(appStoreApi.issueCredentialReference).mockImplementation(
+    vi.mocked(pluginResourcesApi.issueCredentialReference).mockImplementation(
       () =>
         new Promise((r) => {
           resolve = r;
@@ -89,21 +91,23 @@ it.each(['disabled', 'item'] as const)(
     );
     const view = mount();
     await select();
-    await waitFor(() => expect(appStoreApi.issueCredentialReference).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(pluginResourcesApi.issueCredentialReference).toHaveBeenCalledTimes(1)
+    );
     view.update(change === 'disabled', change === 'item' ? 'other' : 'item');
     await act(async () => resolve({ secretRef: reference }));
     expect(view.onChange).not.toHaveBeenCalled();
   }
 );
 it('does not turn a metadata failure into an empty authorization list', async () => {
-  vi.mocked(appStoreApi.credentialOptions).mockRejectedValue(new Error('授权读取失败'));
+  vi.mocked(pluginResourcesApi.credentialOptions).mockRejectedValue(new Error('授权读取失败'));
   mount();
   await screen.findByText('授权读取失败');
-  expect(appStoreApi.issueCredentialReference).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.issueCredentialReference).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: '重新读取授权' })).toBeTruthy();
 });
 it('requires explicit confirmation before revoking the selected reference and keeps it after a failed request', async () => {
-  vi.mocked(appStoreApi.credentialOptions).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.credentialOptions).mockResolvedValue({
     ...options,
     selected: {
       secretRef: reference,
@@ -112,22 +116,24 @@ it('requires explicit confirmation before revoking the selected reference and ke
       available: true
     }
   });
-  vi.mocked(appStoreApi.revokeCredentialReference).mockRejectedValue(new Error('暂未确认撤销结果'));
+  vi.mocked(pluginResourcesApi.revokeCredentialReference).mockRejectedValue(
+    new Error('暂未确认撤销结果')
+  );
   const view = mount(reference);
   fireEvent.click(await screen.findByRole('button', { name: '撤销凭据引用' }));
-  expect(appStoreApi.revokeCredentialReference).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.revokeCredentialReference).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole('button', { name: '确认撤销' }));
   await screen.findByText('暂未确认撤销结果');
   expect(view.onChange).not.toHaveBeenCalled();
-  vi.mocked(appStoreApi.revokeCredentialReference).mockResolvedValue({ revoked: true });
+  vi.mocked(pluginResourcesApi.revokeCredentialReference).mockResolvedValue({ revoked: true });
   fireEvent.click(screen.getByRole('button', { name: '确认撤销' }));
   await waitFor(() => expect(view.onChange).toHaveBeenCalledWith(null));
-  expect(appStoreApi.revokeCredentialReference).toHaveBeenLastCalledWith(reference);
+  expect(pluginResourcesApi.revokeCredentialReference).toHaveBeenLastCalledWith(reference);
 });
 
 it('does not adopt an issued reference when the option becomes unavailable before the response', async () => {
   let resolve!: (value: { secretRef: string }) => void;
-  vi.mocked(appStoreApi.issueCredentialReference).mockImplementation(
+  vi.mocked(pluginResourcesApi.issueCredentialReference).mockImplementation(
     () =>
       new Promise((r) => {
         resolve = r;
@@ -135,7 +141,7 @@ it('does not adopt an issued reference when the option becomes unavailable befor
   );
   const view = mount();
   await select();
-  await waitFor(() => expect(appStoreApi.issueCredentialReference).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(pluginResourcesApi.issueCredentialReference).toHaveBeenCalledTimes(1));
   await act(async () => {
     view.client.setQueryData(
       ['app-store', 'owner', 'credential-options', 'item', 'credential', null],
@@ -147,7 +153,7 @@ it('does not adopt an issued reference when the option becomes unavailable befor
 });
 
 it('reissues a revoked reference when the user selects the same still-active external authorization', async () => {
-  vi.mocked(appStoreApi.credentialOptions).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.credentialOptions).mockResolvedValue({
     ...options,
     selected: {
       secretRef: reference,
@@ -157,23 +163,25 @@ it('reissues a revoked reference when the user selects the same still-active ext
     }
   });
   const replacement = '019f0000-0000-7000-8000-000000000003';
-  vi.mocked(appStoreApi.issueCredentialReference).mockResolvedValue({ secretRef: replacement });
+  vi.mocked(pluginResourcesApi.issueCredentialReference).mockResolvedValue({
+    secretRef: replacement
+  });
   const view = mount(reference);
   await screen.findByText('已选授权不可用，请重新选择。');
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '服务凭据' }));
   const labels = await screen.findAllByText('已有服务授权');
   fireEvent.click(labels[labels.length - 1]!);
   await waitFor(() => expect(view.onChange).toHaveBeenCalledWith(replacement));
-  expect(appStoreApi.issueCredentialReference).toHaveBeenCalledWith(
+  expect(pluginResourcesApi.issueCredentialReference).toHaveBeenCalledWith(
     'item',
     'credential',
     authorization
   );
-  expect(appStoreApi.revokeCredentialReference).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.revokeCredentialReference).not.toHaveBeenCalled();
 });
 
 it('opens original Feishu authorization in place and keeps the selected reference after an authorization failure', async () => {
-  vi.mocked(appStoreApi.credentialOptions).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.credentialOptions).mockResolvedValue({
     ...options,
     authorizationProvider: 'feishu',
     selected: {
@@ -191,5 +199,5 @@ it('opens original Feishu authorization in place and keeps the selected referenc
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await waitFor(() => expect(beginConnectionAttempt).toHaveBeenCalledTimes(2));
   expect(view.onChange).not.toHaveBeenCalled();
-  expect(appStoreApi.issueCredentialReference).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.issueCredentialReference).not.toHaveBeenCalled();
 });

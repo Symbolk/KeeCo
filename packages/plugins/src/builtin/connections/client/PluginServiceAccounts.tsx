@@ -1,5 +1,8 @@
 import { Alert, Button, Empty, Modal, Skeleton } from '@keeco/components/basic';
-import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import {
+  ConnectionDialogTitle,
+  DisconnectAccountButton
+} from '@keeco/components/basic/ConnectionDialogTitle';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
@@ -9,7 +12,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { FeishuConnectionDialog } from '../feishu/client/dialog';
 import { TencentConnectionDialog } from '../tencent-meeting/client/dialog';
-import { useConnections } from './host/connectionsStatus';
+import { managedConnectionSchema, type ManagedConnection } from '@keeco/contracts';
+import { BookMarked, Plus } from 'lucide-react';
+import { ServiceAccountRow, serviceAccountName } from './ServiceAccountRow';
+import { CaldavConnectionDialog } from '../tencent-meeting/client/caldav-connection';
+import { TencentConnectionMethods } from '../tencent-meeting/client/methods';
+import { isIndexedConnection } from './connectionRows';
+import { listConnections } from './connectionAttempt';
+import { PluginAccountGrant } from './PluginAccountGrant';
 import type { ServiceProvider } from './ConnectServiceForm';
 export type PluginAccountProvider = ServiceProvider | 'feishu' | 'tencent-meeting';
 import { ConnectServiceForm, type ServiceCredentialTarget } from './ConnectServiceForm';
@@ -34,11 +44,24 @@ const methodLabels = {
   'provider-authorization': '服务网页授权'
 };
 
-export function PluginServiceAccounts({ provider }: { provider: PluginAccountProvider }) {
+export function PluginServiceAccounts({
+  provider,
+  embedded = false,
+  readOnly = false
+}: {
+  provider: PluginAccountProvider;
+  /** Omit the section title when a parent already names 连接与授权. */
+  embedded?: boolean;
+  readOnly?: boolean;
+}) {
   useInterfaceLanguage();
   const { user } = useAuth();
   const client = useQueryClient();
-  const accounts = useConnections(true);
+  const accounts = useQuery({
+    queryKey: ['connections-view', 'plugin', authSubjectId(user), user?.tenantId, provider],
+    queryFn: listConnections,
+    retry: false
+  });
   const catalog = useQuery({
     queryKey: ['connections-catalog'],
     queryFn: () => apiGet<ServiceCatalog>('/api/v1/connectors'),
@@ -50,18 +73,29 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
       : provider === 'tencent-meeting'
         ? ['tencent-meeting-cli', 'tencent-meeting-calendar']
         : [provider];
-  const service = catalog.data?.connectors.find(
+  const services = (catalog.data?.connectors ?? []).filter(
     (item) => item.kind === 'service' && connectorIds.includes(item.connectorId)
   );
-  const connections =
-    accounts.data?.connections.filter(
-      (item) => item.kind === 'service' && connectorIds.includes(item.connectorId)
-    ) ?? [];
+  const service = services[0];
+  const connections = (accounts.data?.connections ?? [])
+    .filter(
+      (row) =>
+        !isIndexedConnection(row) &&
+        row.kind === 'service' &&
+        connectorIds.includes(String(row.connectorId))
+    )
+    .map((row) => managedConnectionSchema.parse(row));
+  const indexed = (accounts.data?.connections ?? [])
+    .filter(isIndexedConnection)
+    .filter((row) => row.providerId === provider);
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<ServiceCredentialTarget>();
   const [busy, setBusy] = useState(false);
-  const [repositories, setRepositories] = useState(false);
+  const [repositoryAccount, setRepositoryAccount] = useState<string>();
   const repository = provider === 'github' || provider === 'gitee';
+  const tencent = provider === 'tencent-meeting';
+  const accountPanel = repository || tencent;
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const subjectId = authSubjectId(user);
   const currentSubject = useRef(subjectId);
   currentSubject.current = subjectId;
@@ -77,6 +111,7 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
     );
   }, [client]);
   async function disconnect(connectionId: string) {
+    assertActive();
     const connection = connections.find((item) => item.connectionId === connectionId);
     if (provider === 'feishu' || provider === 'tencent-meeting') {
       await apiCommand(`/api/v1/connectors/${provider}`, {
@@ -90,36 +125,57 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
       await apiCommand(`/api/v1/connections/${encodeURIComponent(connectionId)}/disconnect`, {});
     await refreshAccounts();
   }
+  function browseRepositories(connectionId: string) {
+    return (
+      <Button
+        type="primary"
+        icon={<BookMarked size={16} aria-hidden />}
+        onClick={() => setRepositoryAccount(connectionId)}
+      >
+        {interfaceCopy('代码仓库')}
+      </Button>
+    );
+  }
+  function isOwner(connection: ManagedConnection) {
+    return user?.kind === 'local-owner'
+      ? !!user.ownerId && connection.ownerId === user.ownerId
+      : !!user?.accountId && connection.ownerAccountId === user.accountId;
+  }
+  const hasAccounts = connections.length > 0 || indexed.length > 0;
   return (
-    <section className="plugin-service-accounts" aria-label={interfaceCopy('账号与授权')}>
-      <header>
-        <h2>{interfaceCopy('账号与授权')}</h2>
-        <Button
-          type="text"
-          disabled={!service || accounts.isPending || accounts.isError}
-          onClick={() => {
-            setTarget(undefined);
-            setOpen(true);
-          }}
-        >
-          {interfaceCopy('连接账号')}
-        </Button>
-        {repository && connections.some((item) => item.status === 'active') && (
-          <Button type="text" onClick={() => setRepositories(true)}>
-            {interfaceCopy('代码仓库')}
-          </Button>
-        )}
-      </header>
-      <dl className="plugin-service-facts">
-        <dt>{interfaceCopy('连接方式')}</dt>
-        <dd>
-          {repository || provider === 'feishu'
-            ? 'OAuth'
-            : provider === 'tencent-meeting'
-              ? interfaceCopy('网页授权 / 日历同步账号')
-              : 'Bearer Token'}
-        </dd>
-      </dl>
+    <section
+      className={
+        accountPanel ? 'plugin-service-accounts service-accounts-panel' : 'plugin-service-accounts'
+      }
+      aria-label={interfaceCopy('账号与授权')}
+    >
+      {(!embedded || (!readOnly && !tencent)) && (
+        <header>
+          {!embedded && <h2>{interfaceCopy('账号与授权')}</h2>}
+          {tencent && !readOnly && service && accounts.isSuccess && !hasAccounts && (
+            <span className="tencent-connection-empty">{interfaceCopy('尚未连接账号')}</span>
+          )}
+          {!readOnly && !tencent && (
+            <Button
+              type={repository && !hasAccounts ? 'primary' : 'text'}
+              icon={repository && <Plus size={16} aria-hidden />}
+              disabled={!service || accounts.isPending || accounts.isError}
+              onClick={() => {
+                setTarget(undefined);
+                setOpen(true);
+              }}
+            >
+              {interfaceCopy('连接账号')}
+            </Button>
+          )}
+        </header>
+      )}
+      {!accountPanel && (
+        <dl className="plugin-service-facts">
+          <dt>{interfaceCopy('连接方式')}</dt>
+          <dd>{provider === 'feishu' ? 'OAuth' : 'Bearer Token'}</dd>
+        </dl>
+      )}
       {catalog.isError && (
         <Alert
           type="error"
@@ -146,86 +202,149 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
             </Button>
           }
         />
-      ) : connections.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={interfaceCopy('尚未连接账号')} />
+      ) : !hasAccounts ? (
+        tencent && !readOnly && service ? null : (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={interfaceCopy('尚未连接账号')} />
+        )
       ) : (
         <ul className="plugin-service-list">
-          {connections.map((connection) => {
-            const owner =
-              user?.kind === 'local-owner'
-                ? !!user.ownerId && connection.ownerId === user.ownerId
-                : !!user?.accountId && connection.ownerAccountId === user.accountId;
-            return (
-              <li key={connection.connectionId}>
-                <div className="plugin-service-account-heading">
-                  <strong>{connection.accountLabel}</strong>
-                  <span>{interfaceCopy(statusLabels[connection.status])}</span>
-                </div>
-                <dl className="plugin-service-facts">
-                  <dt>{interfaceCopy('归属')}</dt>
-                  <dd>
-                    {interfaceCopy(
-                      connection.visibility === 'organization'
-                        ? '企业共享'
-                        : owner
-                          ? '我的账号'
-                          : '共享账号'
+          {indexed.map((row) => (
+            <PluginAccountGrant
+              key={row.connectionId}
+              row={row}
+              readOnly={
+                readOnly ||
+                connections.some((item) => item.connectionId === row.connectionId && !isOwner(item))
+              }
+              refresh={refreshAccounts}
+              repositoryAction={
+                repository &&
+                !readOnly &&
+                connections.some(
+                  (item) => item.connectionId === row.connectionId && item.status === 'active'
+                ) &&
+                browseRepositories(row.connectionId)
+              }
+            />
+          ))}
+          {connections
+            .filter(
+              (connection) => !indexed.some((row) => row.connectionId === connection.connectionId)
+            )
+            .map((connection) => {
+              const owner = isOwner(connection);
+              const ownership = interfaceCopy(
+                connection.visibility === 'organization'
+                  ? '企业共享'
+                  : owner
+                    ? '我的账号'
+                    : '共享账号'
+              );
+              const method = interfaceCopy(
+                connection.authorizationMethod
+                  ? methodLabels[connection.authorizationMethod]
+                  : '未记录'
+              );
+              const operations = connection.grantedOperations.map((id) => ({
+                id,
+                title:
+                  catalog.data?.connectors
+                    .find((entry) => entry.connectorId === connection.connectorId)
+                    ?.operations.find((item) => item.id === id)?.title ?? id
+              }));
+              const canManage = !readOnly && owner && connection.status !== 'revoked';
+              const remove = canManage && (
+                <DisconnectAccountButton
+                  name={serviceAccountName(connection.accountLabel, connection.connectorId)}
+                  detail={interfaceCopy(
+                    'KeeCo 将停止使用这个账号。第三方平台的授权可前往该平台管理。'
+                  )}
+                  onConfirm={() => disconnect(connection.connectionId)}
+                />
+              );
+              if (accountPanel) {
+                return (
+                  <ServiceAccountRow
+                    key={connection.connectionId}
+                    connection={connection}
+                    statusLabel={interfaceCopy(statusLabels[connection.status])}
+                    ownership={ownership}
+                    method={method}
+                    operations={operations}
+                  >
+                    {!readOnly && (canManage || (repository && connection.status === 'active')) && (
+                      <>
+                        {repository &&
+                          connection.status === 'active' &&
+                          browseRepositories(connection.connectionId)}
+                        {repository && canManage && (
+                          <Button
+                            type={connection.status === 'active' ? 'text' : 'primary'}
+                            disabled={!service}
+                            onClick={() => {
+                              setTarget({
+                                connectionId: connection.connectionId,
+                                provider,
+                                accountLabel: connection.accountLabel
+                              });
+                              setOpen(true);
+                            }}
+                          >
+                            {interfaceCopy('重新授权')}
+                          </Button>
+                        )}
+                        {remove}
+                      </>
                     )}
-                  </dd>
-                  <dt>{interfaceCopy('使用的认证方式')}</dt>
-                  <dd>
-                    {connection.authorizationMethod
-                      ? interfaceCopy(methodLabels[connection.authorizationMethod])
-                      : interfaceCopy('未记录')}
-                  </dd>
-                  <dt>{interfaceCopy('已授权操作')}</dt>
-                  <dd>
-                    {connection.grantedOperations
-                      .map(
-                        (operation) =>
-                          catalog.data?.connectors
-                            .find((entry) => entry.connectorId === connection.connectorId)
-                            ?.operations.find((item) => item.id === operation)?.title ?? operation
-                      )
-                      .join('、') || interfaceCopy('未授权')}
-                  </dd>
-                </dl>
-                {owner && connection.status !== 'revoked' && (
-                  <div className="plugin-service-account-actions">
-                    {repository && (
-                      <Button
-                        type="text"
-                        disabled={!service}
-                        onClick={() => {
-                          setTarget({
-                            connectionId: connection.connectionId,
-                            provider,
-                            accountLabel: connection.accountLabel
-                          });
-                          setOpen(true);
-                        }}
-                      >
-                        {interfaceCopy('重新授权')}
-                      </Button>
-                    )}
-                    <ConfirmActionButton
-                      type="text"
-                      confirmTitle={`断开「${connection.accountLabel}」？`}
-                      confirmContent="后续任务将无法使用这个账号连接；插件和其他账号保留。第三方平台的授权需在该平台管理。"
-                      onConfirm={() => disconnect(connection.connectionId)}
-                    >
-                      {interfaceCopy('断开连接')}
-                    </ConfirmActionButton>
+                  </ServiceAccountRow>
+                );
+              }
+              return (
+                <li key={connection.connectionId}>
+                  <div className="plugin-service-account-heading">
+                    <strong>{connection.accountLabel}</strong>
+                    <span>{interfaceCopy(statusLabels[connection.status])}</span>
                   </div>
-                )}
-              </li>
-            );
-          })}
+                  <dl className="plugin-service-facts">
+                    <dt>{interfaceCopy('归属')}</dt>
+                    <dd>{ownership}</dd>
+                    <dt>{interfaceCopy('使用的认证方式')}</dt>
+                    <dd>{method}</dd>
+                    <dt>{interfaceCopy('已授权操作')}</dt>
+                    <dd>
+                      {operations.map((op) => op.title).join('、') || interfaceCopy('未授权')}
+                    </dd>
+                  </dl>
+                  {canManage && <div className="plugin-service-account-actions">{remove}</div>}
+                </li>
+              );
+            })}
         </ul>
+      )}
+      {tencent && !readOnly && service && !accounts.isError && !accounts.isPending && (
+        <TencentConnectionMethods
+          webAvailable={services.some((entry) => entry.connectorId === 'tencent-meeting-cli')}
+          calendarAvailable={services.some(
+            (entry) => entry.connectorId === 'tencent-meeting-calendar'
+          )}
+          hasWebAccount={connections.some(
+            (item) =>
+              item.connectorId === 'tencent-meeting-cli' &&
+              item.status !== 'revoked' &&
+              isOwner(item)
+          )}
+          onWeb={() => setOpen(true)}
+          onCalendar={() => setCalendarOpen(true)}
+        />
       )}
       {(provider === 'github' || provider === 'gitee' || provider === 'http-request') && (
         <Modal
-          title={interfaceCopy(target ? '重新授权' : '连接账号')}
+          title={
+            <ConnectionDialogTitle>
+              {interfaceCopy(target ? '重新授权' : '连接账号')} ·{' '}
+              {provider === 'github' ? 'GitHub' : provider === 'gitee' ? 'Gitee' : 'HTTP'}
+            </ConnectionDialogTitle>
+          }
           open={open}
           onCancel={() => {
             if (!busy) setOpen(false);
@@ -241,7 +360,10 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
             fixedProvider={provider}
             connection={target}
             onBusyChange={setBusy}
-            onConnected={() => setOpen(false)}
+            onConnected={async () => {
+              setOpen(false);
+              await refreshAccounts();
+            }}
           />
         </Modal>
       )}
@@ -265,7 +387,21 @@ export function PluginServiceAccounts({ provider }: { provider: PluginAccountPro
           onSelectCalendar={async () => {}}
         />
       )}
-      <RepositoryBrowserDialog open={repositories} onClose={() => setRepositories(false)} />
+      {tencent && calendarOpen && (
+        <CaldavConnectionDialog
+          open
+          returnAfterAuthorization
+          onClose={() => setCalendarOpen(false)}
+          onConnected={refreshAccounts}
+          assertActive={assertActive}
+          onSelectCalendar={async () => {}}
+        />
+      )}
+      <RepositoryBrowserDialog
+        open={Boolean(repositoryAccount)}
+        onClose={() => setRepositoryAccount(undefined)}
+        initialConnectionId={repositoryAccount}
+      />
     </section>
   );
 }

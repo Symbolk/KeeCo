@@ -7,7 +7,9 @@ import {
 } from './types.js';
 import type { AutomationHost } from './plugin.js';
 import { automationSkill } from './skills.js';
-import { runSubmitSchema } from '@keeco/contracts';
+import { runSubmitSchema, type RunSubmit } from '@keeco/contracts';
+import type { ExecutionBinding } from '@keeco/agent-runtime';
+import type { AutomationResourceRef, TaskDefinition } from './contracts/index.js';
 import { isGraphAgentSpec } from '@keeco/agent-platform';
 import type { AgentLifecycleService } from '@keeco/agent-platform';
 import type { SubmissionResolver } from '@keeco/agent-runtime';
@@ -23,7 +25,14 @@ import {
 // cannot supply ownership, write keys, notification channels or elevated access.
 export { conversationAutomationSchema } from './creator.js';
 
+export type ResolveAutomationResources = (
+  actor: AutomationActor,
+  resources: AutomationResourceRef[],
+  submission: RunSubmit
+) => Promise<ExecutionBinding>;
+
 interface AutomationAccessOptions {
+  resolveResources?: ResolveAutomationResources;
   lifecycle: Pick<AgentLifecycleService, 'listInstallations' | 'resolveInstalledConfig'> | null;
   resolver: SubmissionResolver | null;
   workspaceId: string;
@@ -77,8 +86,30 @@ export function createAutomationAccess(options: AutomationAccessOptions) {
   };
   async function checkExecution(
     actor: AutomationActor,
-    task: { agentId: string; prompt: string; permission: string; researchConsent?: unknown }
+    task: Pick<
+      TaskDefinition,
+      'agentId' | 'resources' | 'prompt' | 'permission' | 'researchConsent' | 'modelId'
+    >
   ) {
+    if (task.resources) {
+      if (!options.resolveResources)
+        throw new AutomationError(
+          'automation_resource_unavailable',
+          409,
+          '插件方案不可用，请检查插件和方案。'
+        );
+      await options.resolveResources(
+        actor,
+        task.resources,
+        runSubmitSchema.parse({
+          idempotencyKey: 'automation-admission-preview',
+          prompt: task.prompt,
+          approvalMode: 'always_ask',
+          ...(task.modelId ? { modelPreference: task.modelId } : {})
+        })
+      );
+      return;
+    }
     const agent = await authorizeAgent(actor, task.agentId, task.prompt);
     if (
       task.permission === 'scoped_research' &&
@@ -94,15 +125,14 @@ export function createAutomationAccess(options: AutomationAccessOptions) {
   return { authorizeAgent, checkExecution };
 }
 
-export function createSessionAutomationTools(options: {
-  service(): Pick<
-    AutomationHost,
-    'list' | 'write' | 'get' | 'setEnabled' | 'delete' | 'listRuns'
-  > | null;
-  lifecycle: Pick<AgentLifecycleService, 'listInstallations' | 'resolveInstalledConfig'> | null;
-  resolver: SubmissionResolver | null;
-  workspaceId: string;
-}) {
+export function createSessionAutomationTools(
+  options: AutomationAccessOptions & {
+    service():
+      | (Pick<AutomationHost, 'list' | 'write' | 'get' | 'setEnabled' | 'delete' | 'listRuns'> &
+          Partial<Pick<AutomationHost, 'listResources'>>)
+      | null;
+  }
+) {
   const service = () => {
     const value = options.service();
     if (!value) throw new Error('automation_unavailable');
@@ -195,9 +225,9 @@ export function createSessionAutomationTools(options: {
     },
     async catalog(actor: AutomationActor) {
       service();
-      if (!options.lifecycle) throw new Error('automation_unavailable');
       const agents = [];
-      for (const installation of await options.lifecycle.listInstallations(actor.tenantId)) {
+      for (const installation of (await options.lifecycle?.listInstallations(actor.tenantId)) ??
+        []) {
         if (installation.status !== 'installed') continue;
         try {
           agents.push(await authorizeAgent(actor, installation.agentId, '定时任务能力检查'));
@@ -207,10 +237,11 @@ export function createSessionAutomationTools(options: {
       }
       return {
         agents,
+        resources: (await service().listResources?.(actor)) ?? [],
         resultLocation: '/automations',
         externalNotifications: false,
         guidance:
-          '用户已明确任务内容、智能体、时间和时区时直接提交创建，由工具审批确认具体参数；只在关键内容缺失或有歧义时提问。用户拒绝后停止，不再要求重新确认，除非用户主动提出重试。只报告任务名称、时间和实际状态，不展示内部 ID 或工具调用过程。结果保存在任务运行记录，不自动发送外部通知。每次运行重新解析当前安装的 Agent/Skill 版本，开始后的执行绑定保持固定。'
+          '用户已明确任务内容、执行方案或智能体、时间和时区时直接提交创建，由工具审批确认具体参数；只在关键内容缺失或有歧义时提问。用户拒绝后停止，不再要求重新确认，除非用户主动提出重试。只报告任务名称、时间和实际状态，不展示内部 ID 或工具调用过程。结果保存在任务运行记录，不自动发送外部通知。每次运行重新解析当前安装的 Agent/Skill 版本，开始后的执行绑定保持固定。'
       };
     },
     async list(actor: AutomationActor) {
@@ -221,10 +252,21 @@ export function createSessionAutomationTools(options: {
         task: { unattendedResearch, researchConsent, ...task }
       } = conversationAutomationSchema.parse(input);
       const host = service();
-      const agent = await authorizeAgent(actor, task.agentId, task.prompt);
+      if (unattendedResearch && task.resources)
+        throw new Error('automation_scoped_research_required');
+      if (task.resources)
+        await checkExecution(actor, {
+          ...task,
+          agentId: '',
+          modelId: '',
+          permission: 'request_approval'
+        });
+      const agent = task.agentId
+        ? await authorizeAgent(actor, task.agentId, task.prompt)
+        : undefined;
       if (
         unattendedResearch &&
-        (!agent.research || !researchConsent || digest(researchConsent) !== digest(agent.research))
+        (!agent?.research || !researchConsent || digest(researchConsent) !== digest(agent.research))
       )
         throw new Error('automation_scoped_research_required');
       const saved = await host.write(actor, {

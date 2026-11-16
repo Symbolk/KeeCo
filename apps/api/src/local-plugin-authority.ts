@@ -1,0 +1,168 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  StandardPluginError,
+  type StandardActor,
+  type StandardPluginService,
+  type SqliteStandardPluginStore
+} from '@keeco/plugin-platform';
+import type { SqliteDatabase } from '@keeco/storage';
+import { pluginComponentBindingSchema, type PluginComponentBinding } from '@keeco/contracts';
+import type { HostBundleOwner } from './builtin-bundles.js';
+
+type LocalOwner = { ownerId: string; deviceId: string; userId: string; tenantId: string };
+export interface PluginLifetime {
+  readonly active: boolean;
+  onDispose(callback: () => void): () => void;
+}
+type Use = {
+  active: boolean;
+  key: string;
+  owner: LocalOwner;
+  parent: Use | undefined;
+  lifetime: PluginLifetime;
+};
+
+/** Plugin content stays in its original store. Admission comes from an exact Bundle installation. */
+export class LocalPluginAuthority {
+  private readonly uses = new AsyncLocalStorage<Use>();
+  constructor(
+    protected readonly options: {
+      packageKey: string;
+      service(): StandardPluginService;
+      store(): SqliteStandardPluginStore;
+      host(): HostBundleOwner;
+      database: SqliteDatabase;
+      currentOwner(): Promise<LocalOwner | null>;
+      lifetime(): PluginLifetime;
+    }
+  ) {}
+  protected parse(binding: unknown): PluginComponentBinding {
+    const parsed = pluginComponentBindingSchema.parse(binding);
+    if (parsed.packageKey !== this.options.packageKey || parsed.componentId !== 'host')
+      throw new StandardPluginError('conflict', 'Plugin contribution belongs to another package');
+    return parsed;
+  }
+  private key(actor: StandardActor, binding: PluginComponentBinding) {
+    return JSON.stringify([actor, binding]);
+  }
+  private use() {
+    const lifetime = this.options.lifetime();
+    if (!lifetime.active)
+      throw new StandardPluginError('owner_unavailable', 'Plugin host is unavailable');
+    const scope = this.uses.getStore();
+    for (let current = scope; current; current = current.parent)
+      if (!current.active || current.lifetime !== lifetime)
+        throw new StandardPluginError('owner_unavailable', 'Plugin use has expired');
+    return scope;
+  }
+  private async current(actor: StandardActor, id?: string) {
+    const owner = await this.options.currentOwner();
+    if (
+      !owner ||
+      actor.subjectKind !== 'user' ||
+      actor.subjectId !== owner.userId ||
+      actor.tenantId !== owner.tenantId
+    )
+      throw new StandardPluginError('unauthorized', 'Plugin owner changed');
+    const store = this.options.store();
+    const partition = await store.ownerOf(actor.tenantId);
+    if (partition.kind !== 'local-owner' || partition.id !== owner.ownerId)
+      throw new StandardPluginError('unauthorized', 'Plugin installation owner changed');
+    const current = await store.resolveUserComponent(
+      actor.tenantId,
+      actor.subjectId,
+      this.options.packageKey,
+      'host',
+      id
+    );
+    if (!current) return null;
+    const binding = this.parse(current.binding);
+    await this.options.service().checkAssets(actor, current.assets);
+    this.use();
+    if (!this.options.host().ready(binding.installationId, binding.resourceId)) return null;
+    return { owner, binding };
+  }
+  async resolve(actor: StandardActor, id?: string) {
+    return (await this.current(actor, id))?.binding ?? null;
+  }
+  async resolveHistorical(actor: StandardActor, binding: PluginComponentBinding) {
+    const sealed = this.parse(binding);
+    const current = await this.current(actor, sealed.installationId);
+    if (!current) throw new StandardPluginError('owner_unavailable', 'Plugin plugin is disabled');
+    if (
+      current.binding.packageId !== sealed.packageId ||
+      current.binding.packageDigest !== sealed.packageDigest
+    )
+      throw new StandardPluginError('conflict', 'Plugin package changed');
+    const exists = await this.options
+      .store()
+      .transactStandard(actor.tenantId, (state) =>
+        state.audits.some(
+          (audit) =>
+            ['component_acquired', 'component_restored'].includes(audit.action) &&
+            audit.installationId === sealed.installationId &&
+            audit.packageId === sealed.packageId &&
+            audit.detail.componentId === sealed.componentId &&
+            audit.detail.controlVersion === sealed.controlVersion &&
+            audit.detail.resourceId === sealed.resourceId &&
+            audit.detail.packageDigest === sealed.packageDigest
+        )
+      );
+    if (!exists)
+      throw new StandardPluginError('conflict', 'Plugin contribution receipt is missing');
+    await this.assert(actor, current.binding);
+    return current.binding;
+  }
+  private async validated(actor: StandardActor, binding: PluginComponentBinding) {
+    const current = await this.current(actor, binding.installationId);
+    if (!current || !isDeepStrictEqual(current.binding, this.parse(binding)))
+      throw new StandardPluginError('conflict', 'Plugin contribution changed');
+    return current;
+  }
+  async assert(actor: StandardActor, binding: PluginComponentBinding) {
+    const scope = this.use();
+    if (scope?.key === this.key(actor, binding)) {
+      if (!isDeepStrictEqual(scope.owner, await this.options.currentOwner()))
+        throw new StandardPluginError('unauthorized', 'Plugin owner changed');
+      await this.options.database.query('SELECT 1');
+      this.use();
+    } else await this.validated(actor, binding);
+  }
+  async guards(actor: StandardActor, binding: PluginComponentBinding) {
+    await this.validated(actor, binding);
+    return [await this.options.store().componentUseGuard(actor.tenantId, binding)];
+  }
+  async withCommit<T>(
+    actor: StandardActor,
+    binding: PluginComponentBinding,
+    task: () => Promise<T>
+  ): Promise<T> {
+    const parent = this.use();
+    const key = this.key(actor, binding);
+    const current = parent?.key === key ? null : await this.validated(actor, binding);
+    const owner = current?.owner ?? parent!.owner;
+    const consume = () =>
+      this.options.database.withReadConsumerGuard(async () => {
+        const lifetime = this.options.lifetime();
+        const scope: Use = { active: true, key, owner: structuredClone(owner), parent, lifetime };
+        try {
+          return await this.options.database.withLifecycleCommitGuard(lifetime, () =>
+            this.uses.run(scope, async () => {
+              await this.assert(actor, binding);
+              const result = await task();
+              await this.assert(actor, binding);
+              return result;
+            })
+          );
+        } finally {
+          scope.active = false;
+        }
+      });
+    return current
+      ? this.options.database.withCommitGuard(await this.guards(actor, binding), consume)
+      : consume();
+  }
+}
+
+export type LocalPluginAdmission = Pick<LocalPluginAuthority, 'resolve' | 'assert' | 'withCommit'>;

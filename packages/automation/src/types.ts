@@ -49,15 +49,18 @@ export function normalizeDefinition(input: unknown): TaskDefinition {
       422,
       '请先确认具体研究来源与站内报告权限。'
     );
-  if (value.enabled && !value.agentId)
+  if (value.resources && (value.agentId || value.permission === 'scoped_research'))
     throw new AutomationError(
-      'automation_agent_required',
+      'automation_target_conflict',
       422,
-      'Choose an execution Agent before enabling.'
+      '请选择插件方案或已发布的智能体。'
     );
-  const { budget, researchConsent, ...required } = value;
+  if (value.enabled && !value.agentId && !value.resources)
+    throw new AutomationError('automation_agent_required', 422, '启用前请选择智能体或插件方案。');
+  const { budget, researchConsent, resources, ...required } = value;
   return {
     ...required,
+    ...(resources ? { resources } : {}),
     ...(budget === undefined ? {} : { budget }),
     ...(researchConsent === undefined ? {} : { researchConsent }),
     modelId: value.modelId === 'auto' ? '' : value.modelId,
@@ -73,6 +76,8 @@ export function applyCommand(command: TaskCommand, current?: AutomationTask): Ta
   const body = Object.fromEntries(fields.map((field) => [field, parsed[field]]));
   if (current && patchFields) {
     const patch = Object.fromEntries(patchFields.map((field) => [field, body[field]]));
+    if (patch.resources && !patchFields.includes('agentId')) patch.agentId = '';
+    if (patch.agentId && !patchFields.includes('resources')) patch.resources = undefined;
     return normalizeDefinition({ ...definitionOf(current), ...patch });
   }
   return normalizeDefinition(body);

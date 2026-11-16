@@ -74,7 +74,7 @@ export const sessionPreviewFrameSchema = z.strictObject({
   streamEpoch: z.string().min(1),
   chunkIndex: z.number().int().nonnegative(),
   /** `tool`: raw JSON arguments of a tool call the model is still writing. */
-  contentKind: z.enum(['text', 'reasoning', 'tool']).optional(),
+  contentKind: z.enum(['text', 'reasoning', 'reasoning_summary', 'tool']).optional(),
   /** Tool name for `tool` frames, as requested by the model. */
   toolName: z.string().min(1).max(200).optional(),
   /** Producer-owned placement; runtime controls do not become chat drafts. */

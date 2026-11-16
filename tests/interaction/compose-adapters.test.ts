@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
+import { searchToolCatalog } from '@keeco/plugins/builtin/sessions';
 import type { RunRecord, RunStore, ExecutionBinding } from '@keeco/agent-runtime';
 import {
   BROWSER_TOOL_WHITELIST,
@@ -372,6 +373,22 @@ describe('ActiveBrowserResources', () => {
 });
 
 describe('browserNativeToolSpecs', () => {
+  it('discovers a public news source alongside tools that search local data', () => {
+    const catalog = [
+      ...['session.search', 'project.search', 'data.search'].map((id) => ({
+        id,
+        description: 'Search local records',
+        inputSchema: {}
+      })),
+      ...browserNativeToolSpecs().map((tool) => ({
+        id: tool.id,
+        description: tool.description,
+        inputSchema: tool.schema
+      }))
+    ];
+    for (const query of ['帮我拿一下今天的新闻', '新闻 网络搜索 实时资讯 web search news'])
+      expect(searchToolCatalog(catalog, { query, limit: 1 }).loadedTools).toEqual(['browser.open']);
+  });
   it('keeps trusted invocation identity out of the model-facing arguments', () => {
     const action = browserNativeToolSpecs().find((spec) => spec.id === 'browser.act')!;
     expect(action.schema.properties).not.toHaveProperty('invocationId');
@@ -389,6 +406,25 @@ describe('browserNativeToolSpecs', () => {
 });
 
 describe('createBrowserToolInvoker', () => {
+  it('rejects a refused open with the original reason and recovery', async () => {
+    const error = {
+      code: 'capability_unavailable',
+      message: 'Chromium unavailable',
+      recovery: 'reconfigure'
+    };
+    const active = new ActiveBrowserResources();
+    const run = runRecord({ principal: principalOf('user-9') });
+    const invoke = createBrowserToolInvoker({
+      invoke: async () => ({ opened: false, dispatchRefused: true, error }),
+      activeResources: active,
+      directory: directoryOf(['user-9'])
+    });
+    await expect(invoke('browser.open', {}, run)).rejects.toMatchObject({
+      code: 'DISPATCH_REFUSED',
+      message: JSON.stringify(error)
+    });
+    expect(active.resourceIdFor(run.id)).toBeUndefined();
+  });
   it('derives scope/run context from the ledger run and maintains the pointer', async () => {
     const active = new ActiveBrowserResources();
     const seen: Array<{ id: string; context: BrowserToolContext }> = [];

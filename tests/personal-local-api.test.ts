@@ -86,11 +86,17 @@ describe('personal-local HTTP base', () => {
     const commandRoot = new Context();
     const commandPlugins = new SessionCommandPlugins(commandRoot);
     commandPlugins.setService(
-      new StandardPluginService(await SqliteStandardPluginStore.open(database), {
-        artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
-        authority: { authorize: async () => true },
-        owners: { 'session-command': commandPlugins }
-      })
+      new StandardPluginService(
+        await SqliteStandardPluginStore.open(database, async (tenantId) => ({
+          kind: 'enterprise',
+          id: tenantId
+        })),
+        {
+          artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+          authority: { authorize: async () => true },
+          owners: { 'session-command': commandPlugins }
+        }
+      )
     );
     app.addHook('onClose', () => commandRoot.fiber.dispose());
     mountLocalSessionRoutes(app, {
@@ -112,6 +118,16 @@ describe('personal-local HTTP base', () => {
     await app?.close().catch(() => undefined);
     await database?.close().catch(() => undefined);
     if (directory) await rm(directory, { recursive: true, force: true });
+  });
+
+  it('serves the sandboxed HTML preview to the signed-in desktop session', async () => {
+    const url = '/api/self/v1/files/render-html';
+    const frame = await app.inject({ url, headers: { host: HOST, cookie: `${COOKIE}=${TOKEN}` } });
+    expect(frame.statusCode).toBe(200);
+    expect(frame.headers['content-type']).toContain('text/html');
+    expect(frame.headers['content-security-policy']).toContain('sandbox allow-scripts');
+    expect(frame.body).toContain('keeco-html-ready');
+    expect((await app.inject({ url, headers: { host: HOST } })).statusCode).toBe(401);
   });
 
   it('opens local Web directly with the same owner and session contract as desktop', async () => {

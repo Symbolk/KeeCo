@@ -1,3 +1,4 @@
+import { migratePluginResources } from './plugin-resource-migrations.js';
 import type { Pool } from 'pg';
 import type { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
@@ -9,10 +10,6 @@ import {
   type AppStoreCredentialReferenceInput,
   type AppStoreCredentialReferenceStore
 } from './credential-references.js';
-import {
-  sqliteCredentialReferenceSchema,
-  sqliteCredentialReferenceIdentitySchema
-} from './credential-reference-schema.js';
 
 type Query = (
   sql: string,
@@ -54,7 +51,7 @@ class ReferenceStore implements AppStoreCredentialReferenceStore {
   async get(owner: AppStoreOwner, id: string) {
     const row = (
       await this.query(
-        `SELECT * FROM store_credential_references WHERE owner_kind=? AND owner_id=? AND id=?`,
+        `SELECT * FROM plugin_resource_credential_references WHERE owner_kind=? AND owner_id=? AND id=?`,
         [owner.kind, owner.id, id]
       )
     ).rows[0];
@@ -76,7 +73,7 @@ class ReferenceStore implements AppStoreCredentialReferenceStore {
     const identity = data.externalIdentity ? JSON.stringify(data.externalIdentity) : null;
     const inserted = (
       await this.query(
-        `INSERT INTO store_credential_references
+        `INSERT INTO plugin_resource_credential_references
       (id,owner_kind,owner_id,tenant_id,scope,record_id,authority_kind,authority_id,item_id,configuration_key,created_at,external_identity_json)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING *`,
         [newEntityId(), ...values, new Date().toISOString(), identity]
@@ -86,7 +83,7 @@ class ReferenceStore implements AppStoreCredentialReferenceStore {
       inserted ??
       (
         await this.query(
-          `SELECT * FROM store_credential_references
+          `SELECT * FROM plugin_resource_credential_references
       WHERE owner_kind=? AND owner_id=? AND tenant_id=? AND scope=? AND record_id=?
       AND authority_kind=? AND authority_id=? AND item_id=? AND configuration_key=? AND revoked_at IS NULL`,
           values
@@ -98,7 +95,7 @@ class ReferenceStore implements AppStoreCredentialReferenceStore {
   }
   async revoke(owner: AppStoreOwner, id: string) {
     await this.query(
-      `UPDATE store_credential_references SET revoked_at=?
+      `UPDATE plugin_resource_credential_references SET revoked_at=?
       WHERE owner_kind=? AND owner_id=? AND id=? AND revoked_at IS NULL`,
       [new Date().toISOString(), owner.kind, owner.id, id]
     );
@@ -107,26 +104,7 @@ class ReferenceStore implements AppStoreCredentialReferenceStore {
 }
 export class SqliteAppStoreCredentialReferences extends ReferenceStore {
   static async open(db: SqliteDatabase) {
-    const version = Number(
-      (
-        await db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
-          'app-store-credential-references'
-        ])
-      ).rows[0]?.['version'] ?? 0
-    );
-    if (version === 2) {
-      // Earlier workspace builds applied this exact extension as v2. Verify
-      // its recorded checksum without replaying v1 or adding the column twice.
-      // Keep that applied history intact; unknown newer versions still fail.
-      await db.migrate(
-        'app-store-credential-references',
-        2,
-        sqliteCredentialReferenceIdentitySchema
-      );
-    } else {
-      await db.migrate('app-store-credential-references', 1, sqliteCredentialReferenceSchema);
-      await db.migrate('app-store-credential-identity', 1, sqliteCredentialReferenceIdentitySchema);
-    }
+    await migratePluginResources(db);
     return new SqliteAppStoreCredentialReferences((sql, params) => db.query(sql, params));
   }
 }

@@ -56,11 +56,47 @@ export class Entry {
   public options = {} as EntryOptions;
   public subgroup?: EntryGroup;
   public subtree?: EntryTree;
+  readonly dispose: () => Promise<void>;
 
   _initTask?: Promise<void>;
+  _task?: Promise<void>;
+  _operationError?: unknown;
+  private revision = 0;
+  private removing = false;
+  private appliedOptions = {} as EntryOptions;
+
+  private enqueue(operation: () => Promise<void>) {
+    const task = (this._task ?? Promise.resolve()).catch(() => {}).then(operation);
+    this._task = task;
+    void task.then(
+      () => {
+        this._operationError = undefined;
+        if (this._task === task) this._task = undefined;
+      },
+      (error) => {
+        this._operationError = error;
+        if (this._task === task) this._task = undefined;
+      }
+    );
+    return task;
+  }
+
+  get isRemoving() {
+    return this.removing;
+  }
+
+  /** Invalidate pending imports immediately; retain ownership until cleanup confirms. */
+  stop() {
+    this.removing = true;
+    ++this.revision;
+    return this.enqueue(async () => {
+      await this.fiber?.dispose();
+    });
+  }
 
   constructor(public loader: Loader) {
     this.ctx = loader.ctx.extend({ [Entry.key]: this });
+    this.dispose = loader.ctx.effect(() => () => this.stop(), 'loader entry');
     this.context.emit('loader/entry-init', this);
   }
 
@@ -103,24 +139,25 @@ export class Entry {
   }
 
   private _patchContext(diff: string[]) {
-    this.context.waterfall('loader/patch-context', this, () => {
+    return this.context.waterfall('loader/patch-context', this, () => {
       Object.setPrototypeOf(this.ctx, this.parent.ctx);
 
       if (this.fiber?.uid && (diff.includes('config') || this.options.group)) {
-        this.fiber.update(this.options.config, true);
+        return this.fiber.update(this.options.config, true);
       }
     });
   }
 
   async refresh() {
-    if (this.fiber) return;
+    if (this.fiber?.uid) return;
     if (this.disabled) return;
     await this.init();
   }
 
   /** Merge new options, restart as needed, and persist through the parent tree. */
   async update(options: Partial<EntryOptions>, create = false, force = false) {
-    const legacy = { ...this.options };
+    if (this.removing) throw new Error(`Entry ${this.id} is being removed`);
+    const revision = ++this.revision;
 
     // step 1: update options
     if (create) {
@@ -136,9 +173,18 @@ export class Entry {
     }
     sortKeys(this.options);
 
+    return this.enqueue(async () => {
+      if (revision !== this.revision || this.removing) return;
+      const legacy = this.appliedOptions;
+      await this.applyUpdate(legacy, force, revision);
+      if (revision === this.revision) this.appliedOptions = { ...this.options };
+    });
+  }
+
+  private async applyUpdate(legacy: EntryOptions, force: boolean, revision: number) {
     // step 2: execute
     if (this.disabled) {
-      this.fiber?.dispose();
+      await this.fiber?.dispose();
       return;
     }
 
@@ -158,9 +204,13 @@ export class Entry {
       const pending = volatileOnly && this._commitVolatile() ? [] : changes;
       if (!pending.length && !force) return;
       this.context.emit('loader/partial-dispose', this, legacy, true);
-      this._patchContext(pending);
+      await this._patchContext(pending);
     } else {
-      await this.init();
+      // A failed dispose leaves a dead Fiber holding retryable resources.
+      // Never replace its handle before that cleanup succeeds.
+      await this.fiber?.dispose();
+      if (revision !== this.revision || this.removing) return;
+      await this.initialize(revision);
     }
   }
 
@@ -225,8 +275,18 @@ export class Entry {
 
   /** Import and start the configured plugin if it is not already running. */
   async init() {
+    if (this.removing || this.disabled) return;
+    const revision = this.revision;
+    return this.enqueue(async () => {
+      if (this.removing || this.disabled || revision !== this.revision || this.fiber?.uid) return;
+      await this.fiber?.dispose();
+      await this.initialize(revision);
+    });
+  }
+
+  private async initialize(revision: number) {
     try {
-      await (this._initTask ??= this._init());
+      await (this._initTask ??= this._init(revision));
     } finally {
       this._initTask = undefined;
     }
@@ -237,18 +297,19 @@ export class Entry {
     this.fiber?.await().then(notify, notify);
   }
 
-  private async _init() {
+  private async _init(revision: number) {
     let exports: any;
     try {
       exports = await this.parent.tree.import(this.options.name, this.getOuterStack);
     } catch (error) {
       this.ctx.logger.error(error);
-      return;
-    } finally {
-      this._initTask = undefined;
+      throw error;
     }
+    if (revision !== this.revision || this.removing || this.disabled) return;
+    this.parent.ctx.fiber.assertActive();
     const plugin = this.loader.unwrapExports(exports);
-    this._patchContext([]);
+    await this._patchContext([]);
+    if (revision !== this.revision || this.removing || this.disabled) return;
     this.loader.showLog(this, 'apply');
     this.fiber = this.ctx.registry.plugin(
       plugin,

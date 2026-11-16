@@ -24,10 +24,7 @@ import {
   type DataDirectoryCompletion,
   type DataInvocation
 } from '@keeco/plugins/builtin/data';
-import {
-  validateDataApplicationBinding,
-  type DataApplicationPort
-} from './local-data-application-binding.js';
+import { validateDataPluginBinding, type DataPluginPort } from './local-data-plugin-binding.js';
 import type { DataProjectFilesPort } from './local-data-project-files.js';
 import {
   hasRecordedDataSourceSelection,
@@ -92,7 +89,7 @@ export interface AppStoreDataDependencyOptions {
   db: SqliteDatabase;
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   owners: Pick<SqliteLocalOwnerStore, 'current'>;
-  application: DataApplicationPort;
+  application: DataPluginPort;
   directoryAccess?: {
     permissions: Pick<CapabilityPermissions, 'offer' | 'allows' | 'withApplicationPolicy'> &
       Partial<Pick<CapabilityPermissions, 'assertApplicationMaintenanceSourcePermission'>>;
@@ -165,13 +162,13 @@ export function appStoreDataDependencies(
     const entry = run.binding.pluginComposition?.find((item) => isDataSelection(item.selection));
     if (!entry || !entry.selection.operations.includes(capability))
       throw new Error('application_dependency_source_unavailable');
-    const binding = await validateDataApplicationBinding(options.application, actor, entry);
+    const binding = await validateDataPluginBinding(options.application, actor, entry);
     const inv: DataInvocation = {
       subjectId: owner.ownerId,
       sessionId,
       operationId: run.id,
       installationId: binding.installationId,
-      releaseDigest: binding.artifactDigest,
+      releaseDigest: binding.packageDigest,
       signal: new AbortController().signal
     };
     const publicationInvocation = collectionId

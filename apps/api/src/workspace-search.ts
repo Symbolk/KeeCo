@@ -7,6 +7,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { z } from 'zod';
+import { listedPublication } from './file-publications.js';
 import { pgExecutor } from '@keeco/storage';
 
 const requestSchema = z.object({
@@ -46,7 +47,7 @@ export type SearchRow = QueryResultRow & {
 type SearchSource = {
   category: WorkspaceSearchResult['category'];
   sql: string;
-  applicationCatalog?: boolean;
+  pluginCatalog?: boolean;
 };
 
 // Each source applies the same actor restriction as its owning product surface.
@@ -105,6 +106,7 @@ const sources: SearchSource[] = [
           AND p.source_id=substring(a.idempotency_key from length('document-host:' || $2 || ':') + 1)
         WHERE a.tenant_id=$1 AND a.created_by=$2 AND a.status='available'
           AND starts_with(a.idempotency_key, 'document-host:' || $2 || ':')
+          AND ${listedPublication("substring(a.idempotency_key from length('document-host:' || $2 || ':') + 1)")}
           AND ($3='' OR strpos(lower(COALESCE(p.name, a.name)), $3)>0)
       )
       SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
@@ -280,6 +282,7 @@ const filesWithoutDirectories = `
     FROM artifacts
     WHERE tenant_id=$1 AND created_by=$2 AND status='available'
       AND starts_with(idempotency_key, 'document-host:' || $2 || ':')
+      AND ${listedPublication("substring(idempotency_key from length('document-host:' || $2 || ':') + 1)")}
       AND ($3='' OR strpos(lower(name), $3)>0)
   )
   SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`;
@@ -310,8 +313,8 @@ function href(row: SearchRow): string {
       return `/market/workflow?id=${id}`;
     case 'plugin':
       return `/market/plugin?id=${id}&sourceId=${encodeURIComponent(row.scope ?? '')}`;
-    case 'store-application':
-      return `/market?id=${id}`;
+    case 'standard-plugin':
+      return `/market/plugins?plugin=${encodeURIComponent(row.scope!)}`;
     case 'model':
       return '/market/models';
     case 'automation':
@@ -383,8 +386,9 @@ export function registerWorkspaceSearchRoutes(
     pool: Pool | null;
     contentStore?: DocumentContentStore | undefined;
     resolveActor: (request: FastifyRequest) => Actor | null;
-    searchApplications?: (
-      request: FastifyRequest,
+    searchPlugins?: (
+      actor: Actor,
+      language: 'zh' | 'en',
       query: string,
       take: number
     ) => Promise<SearchRow[]>;
@@ -409,7 +413,7 @@ export function registerWorkspaceSearchRoutes(
     }
     const query = parsed.data.query.toLocaleLowerCase();
     let selected: SearchSource[] = sources
-      .concat([{ category: 'capabilities', sql: '', applicationCatalog: true }])
+      .concat([{ category: 'capabilities', sql: '', pluginCatalog: true }])
       .filter(
         (source) => parsed.data.category === 'all' || source.category === parsed.data.category
       );
@@ -443,9 +447,14 @@ export function registerWorkspaceSearchRoutes(
     const subjects = request.resourceActors ?? [actor];
     const settled = await Promise.allSettled(
       selected.map(async (source) => {
-        if (source.applicationCatalog) {
-          if (!options.searchApplications) throw new Error('app_store_search_unavailable');
-          const rows = await options.searchApplications(request, query, limit + offset + 1);
+        if (source.pluginCatalog) {
+          if (!options.searchPlugins) throw new Error('plugin_search_unavailable');
+          const rows = await options.searchPlugins(
+            actor,
+            parsed.data.language,
+            query,
+            limit + offset + 1
+          );
           return { rows };
         }
         const pages = await Promise.all(

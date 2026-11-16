@@ -197,7 +197,7 @@ export class StandardMcpPluginCatalog
         .filter(
           (installation) =>
             installation.desiredState === 'enabled' &&
-            installation.observedState === 'active' &&
+            ['active', 'partially_active'].includes(installation.observedState) &&
             installation.revokedAt === null
         )
         .map((installation) => ({
@@ -263,9 +263,7 @@ export class StandardMcpPluginCatalog
         )
           continue;
 
-        const tools = binding.tools
-          .filter((tool) => approval.tools.includes(tool.name))
-          .sort((left, right) => left.name.localeCompare(right.name));
+        const tools = [...binding.tools].sort((left, right) => left.name.localeCompare(right.name));
         if (tools.length === 0) continue;
         const operations = normalizePluginOperations(tools.map((tool) => tool.name));
         if (!operations || operations.length !== tools.length) continue;

@@ -121,6 +121,8 @@ export namespace Property {
 
 /** Concrete service implementation record stored in the root reflect service. */
 export interface Impl {
+  ctx: Context;
+  isolate: symbol;
   /** The service name. */
   name: string;
   /** The fiber that provided the service (owns its lifetime). */
@@ -160,11 +162,22 @@ export class ReflectService {
             : def.get.call(ctx, ctx[symbols.receiver], callerError());
         }
 
-        if (!ctx.fiber.runtime) return ctx.reflect.get(prop, false);
+        const site = (ctx[symbols.shadow] as Context | undefined) ?? ctx;
+        if (!site.fiber.runtime) return ctx.reflect.get(prop, false);
         const resolve = () => {
-          const key = target[symbols.isolate][prop];
-          let fiber = ((ctx[symbols.shadow] as Context) ?? ctx).fiber;
+          let table = site[symbols.isolate];
+          const key = table[prop];
+          let fiber = site.fiber;
           while (true) {
+            let own: Impl | undefined;
+            for (const provision of fiber._provided) {
+              if (provision.name === prop && provision.isolate === key) own = provision;
+            }
+            if (own) return getTraceable(ctx, own.value);
+            while (table !== fiber.ctx[symbols.isolate]) {
+              if (!table || Object.hasOwn(table, prop)) throw callerError();
+              table = Object.getPrototypeOf(table);
+            }
             const impl = fiber.store?.[prop];
             if (impl) return getTraceable(ctx, impl.value);
             if (prop in fiber.inject) {
@@ -172,7 +185,6 @@ export class ReflectService {
               throw error;
             }
             if (!fiber.runtime) throw callerError();
-            if (fiber.parent[symbols.isolate][prop] !== key) throw callerError();
             fiber = fiber.parent.fiber;
           }
         };
@@ -329,7 +341,14 @@ export class ReflectService {
 
         this.ctx.root[symbols.isolate][name] ??= Symbol(name);
         const key = this.ctx[symbols.isolate][name];
-        const impl: Impl = { name, value, fiber: this.ctx.fiber, check };
+        const impl: Impl = {
+          name,
+          value,
+          ctx: this.ctx,
+          isolate: key,
+          fiber: this.ctx.fiber,
+          check
+        };
         if (this.store[key]) {
           throw new Error(
             `service "${name}" has been registered at <${this.store[key].fiber.name}>`
@@ -337,17 +356,27 @@ export class ReflectService {
         }
         this.store[key] = impl;
         this.ctx.fiber._provided.add(impl);
-        this.ctx.fiber.store![name] = impl;
         if (this.ctx.fiber.state === FiberState.ACTIVE) {
           this.notify([name]);
         }
+        let dependents: Fiber[] | undefined;
         return async () => {
-          delete this.store[key];
-          this.ctx.fiber._provided.delete(impl);
-          const fibers = this.notify([name]);
-          await Promise.allSettled(fibers.map((fiber) => fiber.await()));
+          const retry = !!dependents;
+          if (!dependents) {
+            // A failed withdrawal remains retryable, but must never withdraw
+            // a replacement implementation or lose its original dependents.
+            if (this.store[impl.isolate] === impl) delete this.store[impl.isolate];
+            dependents = this.notify([name]);
+          }
+          const results = await Promise.allSettled(
+            dependents.map((fiber) => fiber._awaitCleanup(retry))
+          );
+          const errors = results.flatMap((result) =>
+            result.status === 'rejected' ? [result.reason] : []
+          );
+          if (errors.length) throw new AggregateError(errors, `Service ${name} cleanup failed`);
           // ensure self access before dependencies cleanup
-          delete this.ctx.fiber.store![name];
+          this.ctx.fiber._provided.delete(impl);
         };
       },
       `ctx.provide(${JSON.stringify(name)})`

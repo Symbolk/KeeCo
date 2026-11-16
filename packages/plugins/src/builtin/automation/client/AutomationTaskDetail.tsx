@@ -1,31 +1,23 @@
+import { timezoneLabel } from './automationTimezones';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button, Modal, Tag, Typography } from '@keeco/components/basic';
+import { Button, Modal, Typography } from '@keeco/components/basic';
 import { QueryState } from '@keeco/components/basic';
 import type { ApiError } from '@keeco/shared/api/errors';
-import dayjs from 'dayjs';
-import { CirclePause, CirclePlay, Pencil, Trash2 } from 'lucide-react';
+import { Pause, Play, History, ChevronRight, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   formatScheduleCondition,
-  timezoneLabel,
   type AutomationRunRecord,
   type AutomationTask
 } from './automationTaskModel';
-import { AutomationResult } from './AutomationResult';
+import { TaskStatus, RunStatus, nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
 
 const { Text, Title } = Typography;
 
-const runStatusLabel = {
-  pending: '等待执行',
-  running: '执行中',
-  succeeded: '已完成',
-  failed: '失败',
-  skipped: '已跳过'
-} as const;
-
 export interface AutomationTaskDetailProps {
-  task?: AutomationTask;
+  task: AutomationTask;
+  runPath(id: string): string;
   runs: AutomationRunRecord[];
   runsLoading: boolean;
   runsError: ApiError | null;
@@ -45,13 +37,9 @@ type Confirmation =
   | { kind: 'restore'; task: AutomationTask }
   | { kind: 'delete'; task: AutomationTask };
 
-/**
- * The automation task detail view from the 2026-11 design: page header with
- * the task name, enablement state and actions, a 任务内容 card with the
- * trigger condition, and a 最近运行 card linking to the full run records.
- */
 export function AutomationTaskDetail({
   task,
+  runPath,
   runs,
   runsLoading,
   runsError,
@@ -63,22 +51,27 @@ export function AutomationTaskDetail({
   onAllRuns,
   onEnablementNotice
 }: AutomationTaskDetailProps) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const navigate = useNavigate();
-  const location = useLocation();
+  useInterfaceLanguage();
   const [confirmation, setConfirmation] = useState<Confirmation>();
-  const [selectedRun, setSelectedRun] = useState<AutomationRunRecord>();
-
-  if (!task) return null;
   const recentRuns = runs.slice(0, 5);
   const condition = formatScheduleCondition(task.frequency);
-  const zone = timezoneLabel(task.frequency.timezone);
+  const zone = timezoneLabel(
+    task.frequency.timezone,
+    task.frequency.runAt ? new Date(task.frequency.runAt) : undefined
+  );
   const changeTriggered = task.frequency.kind === 'change';
 
-  const restoreBody = changeTriggered
-    ? '将恢复对记忆变化的监听，检测到变化后按任务内容执行。已有运行记录会保留。'
-    : `将恢复至「${condition}」的触发，时区为 ${zone}。恢复后将于下次执行时间开始执行。`;
+  const reviewed = confirmation?.task ?? task;
+  const restoreBody =
+    reviewed.frequency.kind === 'change'
+      ? interfaceCopy('将恢复对记忆变化的监听，检测到变化后按任务内容执行。已有运行记录会保留。')
+      : interfaceCopy('将恢复至「{{v0}}」的触发，时区为 {{v1}}。恢复后将于下次执行时间开始执行。', {
+          v0: formatScheduleCondition(reviewed.frequency),
+          v1: timezoneLabel(
+            reviewed.frequency.timezone,
+            reviewed.frequency.runAt ? new Date(reviewed.frequency.runAt) : undefined
+          )
+        });
 
   const confirmCopy =
     confirmation?.kind === 'pause'
@@ -90,7 +83,7 @@ export function AutomationTaskDetail({
       : confirmation?.kind === 'restore'
         ? {
             title: interfaceCopy('恢复「{{v0}}」？', { v0: confirmation.task.name }),
-            body: interfaceCopy(restoreBody),
+            body: restoreBody,
             okText: interfaceCopy('恢复任务')
           }
         : confirmation
@@ -117,184 +110,111 @@ export function AutomationTaskDetail({
   return (
     <article className="automation-detail" aria-label={interfaceCopy('自动化任务详情')}>
       <header className="automation-detail-header">
-        <div className="automation-detail-heading">
-          <Title level={2}>{task.name}</Title>
-          <Tag
-            variant="filled"
-            color={task.enabled ? 'blue' : 'default'}
-            aria-label={task.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
-          >
-            {task.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
-          </Tag>
-        </div>
-        <div className="automation-detail-actions">
-          <Button icon={<Pencil size={15} />} onClick={() => onEdit(task)}>
-            {interfaceCopy('编辑')}
-          </Button>
-          {task.enabled ? (
-            <Button
-              icon={<CirclePause size={15} />}
-              loading={changing}
-              onClick={() => setConfirmation({ kind: 'pause', task })}
-            >
-              {interfaceCopy('暂停')}
-            </Button>
-          ) : (
-            <Button
-              icon={<CirclePlay size={15} />}
-              loading={changing}
-              onClick={() => {
-                if (!task.agentId?.trim()) {
-                  onEnablementNotice(interfaceCopy('启用前请选择执行智能体'));
-                  onEdit(task);
-                  return;
-                }
-                setConfirmation({ kind: 'restore', task });
-              }}
-            >
-              {interfaceCopy('恢复')}
-            </Button>
-          )}
-          <Button
-            type="text"
-            danger
-            icon={<Trash2 size={15} />}
-            onClick={() => setConfirmation({ kind: 'delete', task })}
-          >
-            {interfaceCopy('删除')}
-          </Button>
+        <Title level={2}>{task.name}</Title>
+        <div className="automation-detail-meta">
+          <TaskStatus enabled={task.enabled} />
+          <span aria-hidden>·</span>
+          {condition}
         </div>
       </header>
 
-      <section className="automation-detail-card" aria-label={interfaceCopy('任务内容')}>
+      <section className="automation-detail-section" aria-label={interfaceCopy('任务内容')}>
         <Title level={3}>{interfaceCopy('任务内容')}</Title>
         <p className="automation-detail-prompt">{task.prompt}</p>
         <dl className="automation-detail-fields">
           <div>
-            <dt>{interfaceCopy('触发条件')}</dt>
-            <dd>{condition}</dd>
+            <dt>{interfaceCopy(task.resources?.length ? '插件方案' : '执行智能体')}</dt>
+            <dd>
+              {task.resourceNames?.join('、') ||
+                task.agentName ||
+                interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
+            </dd>
           </div>
-          {changeTriggered ? null : (
+          <div>
+            <dt>{interfaceCopy('下次执行')}</dt>
+            <dd>{nextOccurrenceText(task)}</dd>
+          </div>
+          {!changeTriggered && (
             <div>
               <dt>{interfaceCopy('时区')}</dt>
               <dd>{zone}</dd>
             </div>
           )}
           <div>
-            <dt>{interfaceCopy('下次执行')}</dt>
-            <dd>
-              {task.enabled && task.nextDueAt
-                ? dayjs(task.nextDueAt).format('YYYY-MM-DD HH:mm')
-                : task.enabled
-                  ? interfaceCopy('待计算')
-                  : interfaceCopy('已暂停')}
-            </dd>
-          </div>
-          <div>
-            <dt>{interfaceCopy('执行智能体')}</dt>
-            <dd>
-              {task.agentName ||
-                interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
-              <span className="automation-detail-model">
-                {task.modelId === 'auto' ? interfaceCopy('沿用智能体模型') : task.modelId}
-              </span>
-            </dd>
-          </div>
-          <div>
             <dt>{interfaceCopy('访问权限')}</dt>
-            <dd>{task.permission}</dd>
+            <dd>{interfaceCopy(task.permission)}</dd>
           </div>
+          {task.modelId !== 'auto' && (
+            <div>
+              <dt>{interfaceCopy('模型')}</dt>
+              <dd>{task.modelId}</dd>
+            </div>
+          )}
           <div>
-            <dt>{interfaceCopy('创建时间')}</dt>
-            <dd>{dayjs(task.createdAt).format('YYYY-MM-DD HH:mm')}</dd>
+            <dt>{interfaceCopy('完成后通知')}</dt>
+            <dd>{interfaceCopy(task.notifyOnCompletion ? '已开启' : '已关闭')}</dd>
           </div>
         </dl>
       </section>
-
-      <section className="automation-detail-card" aria-label={interfaceCopy('最近运行')}>
-        <div className="automation-detail-card-heading">
+      <section className="automation-detail-section" aria-label={interfaceCopy('最近运行')}>
+        <div className="automation-section-heading">
           <Title level={3}>{interfaceCopy('最近运行')}</Title>
-          <Button type="link" onClick={() => onAllRuns(task)}>
-            {interfaceCopy('全部运行记录')}
+          <Button icon={<History size={15} />} onClick={() => onAllRuns(task)}>
+            {interfaceCopy('运行记录')}
           </Button>
         </div>
         <QueryState
           isLoading={runsLoading}
           error={runsError}
           data={recentRuns}
-          isEmpty={(data) => data.length === 0}
+          isEmpty={(data) => !data.length}
           onRetry={runsRetry}
-          emptyDescription={interfaceCopy('暂无运行记录')}
-          empty={
-            <div className="automation-detail-runs-empty">
-              <p>{interfaceCopy('暂无运行记录')}</p>
-              <Text type="secondary">
-                {interfaceCopy(
-                  task.enabled
-                    ? '任务将在满足触发条件时开始执行，结果会显示在这里。'
-                    : '恢复任务后，将按触发条件执行。'
-                )}
-              </Text>
-            </div>
-          }
+          empty={<p className="automation-muted">{interfaceCopy('暂无运行记录')}</p>}
         >
           {(data) =>
-            data.length ? (
-              <div className="automation-detail-runs">
-                {data.map((run) => (
-                  <div key={run.id} className="automation-detail-run-row">
-                    <div className="automation-detail-run-copy">
-                      <strong>{run.automationName}</strong>
-                      <Text type="secondary">
-                        {interfaceCopy('计划于 {{v0}}', {
-                          v0: dayjs(run.scheduledAt).format('M月D日 HH:mm')
-                        })}
-                      </Text>
-                    </div>
-                    <Tag
-                      variant="filled"
-                      color={
-                        run.status === 'succeeded'
-                          ? 'green'
-                          : run.status === 'failed'
-                            ? 'red'
-                            : 'blue'
-                      }
-                    >
-                      {run.pendingInteraction
-                        ? interfaceCopy('待你处理')
-                        : interfaceCopy(runStatusLabel[run.status])}
-                    </Tag>
-                    {run.sessionId ? (
-                      <Button
-                        type="link"
-                        onClick={() =>
-                          navigate('/session/' + encodeURIComponent(run.sessionId!), {
-                            state: { sessionReturnTo: location.pathname + location.search }
-                          })
-                        }
-                      >
-                        {run.pendingInteraction
-                          ? interfaceCopy('前往处理')
-                          : interfaceCopy('打开会话')}
-                      </Button>
-                    ) : run.executionId && run.status === 'succeeded' ? (
-                      <Button type="link" onClick={() => setSelectedRun(run)}>
-                        {interfaceCopy('查看结果')}
-                      </Button>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="automation-detail-runs-empty">
-                {interfaceCopy('还没有运行记录，启用后将按触发条件执行。')}
-              </p>
-            )
+            data.map((run) => (
+              <Link key={run.id} className="automation-recent-run" to={runPath(run.id)}>
+                <time dateTime={run.scheduledAt}>{occurrenceTime(run.scheduledAt)}</time>
+                <RunStatus run={run} />
+                <ChevronRight size={16} aria-hidden />
+              </Link>
+            ))
           }
         </QueryState>
       </section>
-
+      <div className="automation-detail-actions">
+        {task.enabled ? (
+          <Button
+            icon={<Pause size={15} />}
+            loading={changing}
+            onClick={() => setConfirmation({ kind: 'pause', task })}
+          >
+            {interfaceCopy('暂停任务')}
+          </Button>
+        ) : (
+          <Button
+            icon={<Play size={15} />}
+            loading={changing}
+            onClick={() => {
+              if (!task.agentId?.trim() && !task.resources?.length) {
+                onEnablementNotice(interfaceCopy('启用前请选择执行智能体'));
+                onEdit(task);
+                return;
+              }
+              setConfirmation({ kind: 'restore', task });
+            }}
+          >
+            {interfaceCopy('恢复任务')}
+          </Button>
+        )}
+        <Button
+          type="text"
+          icon={<Trash2 size={15} />}
+          onClick={() => setConfirmation({ kind: 'delete', task })}
+        >
+          {interfaceCopy('删除任务')}
+        </Button>
+      </div>
       {confirmation && confirmCopy ? (
         <Modal
           open
@@ -307,9 +227,6 @@ export function AutomationTaskDetail({
         >
           <Text type="secondary">{confirmCopy.body}</Text>
         </Modal>
-      ) : null}
-      {selectedRun?.executionId ? (
-        <AutomationResult run={selectedRun} onClose={() => setSelectedRun(undefined)} />
       ) : null}
     </article>
   );

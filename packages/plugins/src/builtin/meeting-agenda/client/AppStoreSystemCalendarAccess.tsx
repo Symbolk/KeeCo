@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Modal } from '@keeco/components/basic';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
@@ -28,13 +28,13 @@ export function AppStoreSystemCalendarAccess({
   const status = useQuery({
     queryKey,
     queryFn: ({ signal }) =>
-      appStoreApi.systemCalendar(installationId, { action: 'status' }, signal),
+      pluginResourcesApi.systemCalendar(installationId, { action: 'status' }, signal),
     enabled: open && !disabled,
     retry: false,
     staleTime: 0
   });
   const authorize = useMutation({
-    mutationFn: () => appStoreApi.systemCalendar(installationId, { action: 'authorize' }),
+    mutationFn: () => pluginResourcesApi.systemCalendar(installationId, { action: 'authorize' }),
     onSuccess: () => client.invalidateQueries({ queryKey, exact: true })
   });
   const error = authorize.error ?? status.error;

@@ -178,7 +178,7 @@ export function ExternalWorkflowImportForm({ tenantId }: { tenantId: string }) {
           label="来源平台"
           extra="上传从对应平台导出的工作流 JSON；本平台不会连接或修改来源平台。"
         >
-          <Radio.Group className="tm-option-switch" buttonStyle="solid">
+          <Radio.Group buttonStyle="solid">
             <Radio.Button value="coze">Coze</Radio.Button>
             <Radio.Button value="bisheng">BISHENG</Radio.Button>
           </Radio.Group>

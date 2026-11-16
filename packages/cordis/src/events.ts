@@ -150,6 +150,7 @@ export interface EventOptions {
 
 /** Registered listener record stored by the event service. */
 export interface Hook extends EventOptions {
+  removed?: boolean;
   ctx: Context;
   callback: (...args: any[]) => any;
 }
@@ -178,7 +179,16 @@ export class EventsService {
       if (name === 'internal/update' && !options.global) {
         const hooks = (this.fiber._hooks['internal/update'] ??= new DisposableList());
         const method = options.prepend ? 'unshift' : 'push';
-        return this.fiber.effect(() => hooks[method](listener), 'ctx.on(internal/update)');
+        return this.fiber.effect(() => {
+          let removed = false;
+          const dispose = hooks[method](function (this: Fiber, config, noSave, next) {
+            return removed ? next() : listener.call(this, config, noSave, next);
+          });
+          return () => {
+            removed = true;
+            return dispose();
+          };
+        }, 'ctx.on(internal/update)');
       }
     });
 
@@ -211,7 +221,10 @@ export class EventsService {
    */
   dispatch(type: string, args: any[]) {
     const { hooks, thisArg } = this.select(type, args);
-    return hooks.map((hook) => hook.callback.bind(thisArg));
+    return hooks.map((hook) => (...values: any[]) => {
+      if (hook.removed) return type === 'waterfall' ? values.at(-1)() : undefined;
+      return hook.callback.apply(thisArg, values);
+    });
   }
 
   private select(type: string, args: any[], observeOnly = false) {
@@ -236,9 +249,11 @@ export class EventsService {
    * @returns a promise resolving once every listener has settled.
    */
   async parallel(...args: any[]) {
-    const { hooks, thisArg } = this.select('emit', args);
+    const { hooks, thisArg } = this.select('parallel', args);
     const results = await Promise.allSettled(
-      hooks.map(async (hook) => hook.callback.apply(thisArg, args))
+      hooks.map(async (hook) => {
+        if (!hook.removed) return hook.callback.apply(thisArg, args);
+      })
     );
     const errors = results.filter(
       (result): result is PromiseRejectedResult => result.status === 'rejected'
@@ -253,14 +268,15 @@ export class EventsService {
    */
   emit(...args: any[]) {
     const { hooks, thisArg } = this.select('emit', args);
-    for (const hook of hooks) hook.callback.apply(thisArg, args);
+    for (const hook of hooks) if (!hook.removed) hook.callback.apply(thisArg, args);
   }
 
   /** Observe-only notification. Use emit/waterfall for fallible assembly or vetoes. */
   emitSafe(...args: any[]) {
     try {
       const { hooks, thisArg } = this.select('emit', args, true);
-      for (const hook of hooks) this.invokeObserver(hook.callback, thisArg, args, 'event listener');
+      for (const hook of hooks)
+        if (!hook.removed) this.invokeObserver(hook.callback, thisArg, args, 'event listener');
     } catch (error) {
       this.ctx.logger.error(error);
     }
@@ -310,6 +326,7 @@ export class EventsService {
   async serial(...args: any[]) {
     const { hooks, thisArg } = this.select('serial', args);
     for (const hook of hooks) {
+      if (hook.removed) continue;
       const result = await hook.callback.apply(thisArg, args);
       if (isBailed(result)) return result;
     }
@@ -324,6 +341,7 @@ export class EventsService {
   bail(...args: any[]) {
     const { hooks, thisArg } = this.select('bail', args);
     for (const hook of hooks) {
+      if (hook.removed) continue;
       const result = hook.callback.apply(thisArg, args);
       if (isBailed(result)) return result;
     }
@@ -343,6 +361,7 @@ export class EventsService {
     const { hooks, thisArg } = this.select('waterfall', args);
     const inner = args.pop();
     const dispatch = (index: number): any => {
+      while (hooks[index]?.removed) index++;
       const cb = hooks[index]?.callback;
       if (!cb) return inner(...args);
       let called = false;
@@ -372,8 +391,15 @@ export class EventsService {
   ): () => void {
     const method = options.prepend ? 'unshift' : 'push';
     return this.ctx.fiber.effect(() => {
-      const remove = hooks[method]({ ctx: this.ctx, callback, ...options });
-      this.removals.set(callback, { hooks, remove });
+      const hook: Hook = { ctx: this.ctx, callback, ...options };
+      const remove = hooks[method](hook);
+      this.removals.set(callback, {
+        hooks,
+        remove: () => {
+          hook.removed = true;
+          return remove();
+        }
+      });
       return () => this.unregister(hooks, callback);
     }, label);
   }

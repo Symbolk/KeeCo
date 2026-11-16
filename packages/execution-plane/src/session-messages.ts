@@ -134,7 +134,8 @@ export class PgSessionMessageEvidenceSource implements SessionMessageEvidenceSou
          AND ((c.kind='model' AND (COALESCE(c.receipt->'result'->>'text','')<>'' OR EXISTS (
            SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.receipt->'blocks')='array'
              THEN c.receipt->'blocks' ELSE '[]'::jsonb END) b
-           WHERE b->>'type'='text' AND COALESCE(b->>'text','')<>'')))
+           WHERE (b->>'type'='text' OR (b->>'type'='reasoning' AND b->'publicSummary'='true'::jsonb))
+             AND COALESCE(b->>'text','')<>'')))
            OR (c.kind='tool' AND c.intent->'executionPin'->>'capability'='agent.finish'
              AND c.receipt->>'outcome'='succeeded'
              AND c.receipt->'result'->'isError'='false'::jsonb
@@ -529,6 +530,7 @@ export function readSessionModelMessage(
   call: Pick<CallCorrelationRecord, 'kind' | 'dispatchState' | 'receipt'>
 ): {
   text: string;
+  reasoningSummary?: string;
   status: 'succeeded' | 'failed' | 'cancelled';
   failure: { message: string } | null;
 } | null {
@@ -549,8 +551,16 @@ export function readSessionModelMessage(
     : typeof result?.text === 'string'
       ? result.text
       : '';
+  const reasoningSummary = call.receipt.blocks
+    ?.flatMap((block) =>
+      block.type === 'reasoning' && block.publicSummary === true && typeof block.text === 'string'
+        ? [block.text]
+        : []
+    )
+    .join('');
   return {
     text,
+    ...(reasoningSummary ? { reasoningSummary } : {}),
     status: call.receipt.outcome,
     failure: call.receipt.reason ? { message: call.receipt.reason } : null
   };
@@ -578,7 +588,12 @@ export async function projectSessionModelMessage(
   call: CallCorrelationRecord
 ): Promise<void> {
   const message = readSessionAssistantMessage(call);
-  if (!message?.text || !call.receiptRecordedAt || run.runRole === 'child') return;
+  if (
+    (!message?.text && !message?.reasoningSummary) ||
+    !call.receiptRecordedAt ||
+    run.runRole === 'child'
+  )
+    return;
   const itemId = sessionModelMessageItemId(run.runId, call.callId);
   const eventId = `${itemId}:receipt`;
   await store.appendEvents(scope, sessionId, [
@@ -597,6 +612,9 @@ export async function projectSessionModelMessage(
         sourceInputSeq: run.sourceInputSeq ?? null,
         answeringInputSeq: run.answeringInputSeq ?? null,
         timelineAt: call.intentRecordedAt ?? call.receiptRecordedAt,
+        ...(message.reasoningSummary
+          ? { reasoningSummaryLength: message.reasoningSummary.length }
+          : {}),
         ...(call.kind === 'tool' ? { phase: 'final_answer' } : {}),
         status: message.status,
         interrupted: message.status !== 'succeeded',

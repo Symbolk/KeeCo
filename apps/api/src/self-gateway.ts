@@ -139,6 +139,7 @@ export function registerSelfGatewayRoutes(
     const body = (request.body ?? {}) as {
       name?: string;
       purpose?: string;
+      scopes?: unknown;
       expiresAt?: string | null;
     };
     const name = String(body['name'] ?? '').trim();
@@ -147,6 +148,25 @@ export function registerSelfGatewayRoutes(
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'name is required.' } });
     }
+    const scopes = body.scopes ?? {};
+    if (
+      !scopes ||
+      typeof scopes !== 'object' ||
+      Array.isArray(scopes) ||
+      Object.entries(scopes).some(
+        ([dimension, values]) =>
+          !['models', 'endpoints'].includes(dimension) ||
+          !Array.isArray(values) ||
+          values.length > 128 ||
+          values.some((value) => typeof value !== 'string' || !value.trim() || value.length > 512)
+      )
+    )
+      return reply.code(400).send({
+        error: {
+          code: 'invalid_key_scopes',
+          message: 'Key scopes must contain bounded model and endpoint lists.'
+        }
+      });
     const purpose = body.purpose === 'coding_agent' ? 'coding_agent' : 'general';
     const created = await keys.create({
       tenantId: actor.tenantId,
@@ -154,7 +174,7 @@ export function registerSelfGatewayRoutes(
       userId: actor.userId,
       purpose,
       expiresAt: body.expiresAt ?? null,
-      scopes: {}
+      scopes: scopes as Record<string, unknown>
     });
     return reply.code(201).send({
       id: created.key.id,

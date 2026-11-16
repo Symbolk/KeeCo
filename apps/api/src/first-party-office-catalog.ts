@@ -185,7 +185,7 @@ export class FirstPartyOfficeCatalog
       packageKey: pkg.packageKey,
       packageVersion: pkg.version,
       pluginKey: OFFICE_PACKAGE_KEY,
-      displayName: 'KeeCo Office',
+      displayName: 'KeeCo-Office',
       description: '在 Document 中创建、检查、修改、导出 Office 文档。',
       projectionDigest,
       policyReceiptDigest,

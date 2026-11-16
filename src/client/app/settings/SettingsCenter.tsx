@@ -96,7 +96,7 @@ export function SettingsProfileLayout() {
         path
       )
     )
-      return <Navigate to="/profile/connections" state={location.state} replace />;
+      return <Navigate to="/profile/devices" state={location.state} replace />;
   }
   if (user?.passwordChangeRequired) return <Navigate to={LOGIN_CONTINUE_PATH} replace />;
   return <Outlet />;

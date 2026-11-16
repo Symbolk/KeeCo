@@ -7,6 +7,7 @@ import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import { newEntityId } from '@keeco/ids';
+import type { TrustedPeerFacility } from '../apps/mobile/src/trusted-peer.js';
 
 import {
   TRUSTED_HOST_ABI,
@@ -306,6 +307,16 @@ async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Pr
   return host.invoke(entry, payload);
 }
 
+async function findLinkPlugin(host: TrustedEngineHost, domain: 'device-link' | 'enterprise-link') {
+  const listing = await host.invoke('plugin.installations.list', null);
+  if (!listing.ok) throw new Error('Plugin list unavailable');
+  const rows = listing.result as {
+    installation: { id: string; controlVersion: number };
+    revision: { packageKey: string };
+  }[];
+  return rows.find((row) => row.revision.packageKey === '@keeco/bundle-' + domain)!.installation;
+}
+
 interface EngineHost {
   host: TrustedEngineHost;
   http: RoutedHttp;
@@ -315,7 +326,11 @@ interface EngineHost {
 async function freshHost(
   path: string,
   clockMs: number,
-  options: { aad: boolean; route: (request: TrustedHttpOpenRequest) => RemoteAnswer }
+  options: {
+    aad: boolean;
+    peer?: TrustedPeerFacility;
+    route: (request: TrustedHttpOpenRequest) => RemoteAnswer;
+  }
 ): Promise<EngineHost> {
   const source = await readFile(BUNDLE_FILE, 'utf8');
   const context = createContext(Object.create(null));
@@ -352,6 +367,7 @@ async function freshHost(
         clock: { now: () => clockMs },
         secrets,
         http,
+        ...(options.peer ? { peer: options.peer } : {}),
         timers,
         async: events
       },
@@ -432,6 +448,104 @@ const settledPayloads = (poll: PollResult): Record<string, unknown>[] =>
 // -- the scenarios --------------------------------------------------------------
 
 describe('trusted enterprise model vertical (phase 5d, full bundle + routed remote)', () => {
+  it('closes the mobile listener across suspension and restart while the device plugin is disabled', async () => {
+    await withFile(async (path) => {
+      let certificate: { deviceId: string; certificate: string; fingerprint: string } | undefined;
+      let opened = 0;
+      let listening = false;
+      const peer: TrustedPeerFacility = {
+        call(operation, raw) {
+          const input = JSON.parse(raw);
+          switch (operation) {
+            case 'addresses':
+              return JSON.stringify({
+                value: [
+                  {
+                    interfaceName: 'test',
+                    address: '192.0.2.1',
+                    family: 'IPv4',
+                    cidr: '192.0.2.0/24',
+                    internal: false,
+                    discoveryAvailable: false
+                  }
+                ]
+              });
+            case 'certificate-create':
+              certificate = {
+                deviceId: input.deviceId,
+                certificate: 'isolated-certificate',
+                fingerprint: 'a'.repeat(64)
+              };
+              return JSON.stringify({ value: { ...certificate, privateKey: 'isolated-key' } });
+            case 'certificate-read':
+              if (!certificate || input.certificate !== certificate.certificate)
+                throw new Error('Unknown certificate');
+              return JSON.stringify({ value: certificate });
+            case 'listen':
+              listening = true;
+              return JSON.stringify({ value: { id: ++opened, port: 42000 } });
+            case 'stop':
+            case 'close':
+              listening = false;
+              return '{"value":true}';
+            case 'poll':
+              return '{"value":[]}';
+            default:
+              throw new Error('Unexpected peer facility call: ' + operation);
+          }
+        }
+      };
+      const boot = () =>
+        freshHost(path, Date.now(), { aad: true, peer, route: () => ({ status: 404 }) });
+      let engine = await boot();
+      const command = (action: string, input: object = {}) =>
+        ok(engine.host, 'peer.command', { action, input });
+      try {
+        const owner = await ok(engine.host, 'owner.bootstrap', null);
+        await command('configure', {
+          label: 'mobile',
+          interfaceName: 'test',
+          address: '192.0.2.1',
+          port: 0,
+          enabled: true
+        });
+        expect(listening).toBe(true);
+        const device = await findLinkPlugin(engine.host, 'device-link');
+        const stopped = await ok(engine.host, 'plugin.installations.control', {
+          id: device.id,
+          action: 'disable',
+          expectedControlVersion: device.controlVersion
+        });
+        expect(listening).toBe(false);
+        const before = opened;
+        await engine.host.engine.suspend();
+        await engine.host.engine.resume();
+        expect(opened).toBe(before);
+        await engine.close();
+        engine = await boot();
+        await ok(engine.host, 'owner.bootstrap', null);
+        const refused = await raw(engine.host, 'peer.command', { action: 'invite', input: {} });
+        expect(refused).toMatchObject({
+          ok: true,
+          result: { ok: false, status: 503, code: 'plugin_unavailable' }
+        });
+        expect(opened).toBe(before);
+        await ok(engine.host, 'plugin.installations.control', {
+          id: device.id,
+          action: 'enable',
+          expectedControlVersion: stopped.controlVersion
+        });
+        expect(await command('status')).toMatchObject({
+          listener: 'listening',
+          device: { deviceId: owner.deviceId }
+        });
+        expect(opened).toBe(before + 1);
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 60000);
+
   it('connects, lists, defaults, dispatches and revokes the enterprise model through the real owners', async () => {
     await withFile(async (path) => {
       // The remote state flips to approved BEFORE the status poll below.
@@ -605,6 +719,25 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         // REVOKE: the durable truth updates everywhere on the next read.
         const list = await ok(engine.host, 'account.connection.list', null);
         const connectionId = String((list['connections'] as Record<string, unknown>[])[0]!['id']);
+        const enterprise = await findLinkPlugin(engine.host, 'enterprise-link');
+        const stopped = await ok(engine.host, 'plugin.installations.control', {
+          id: enterprise.id,
+          action: 'disable',
+          expectedControlVersion: enterprise.controlVersion
+        });
+        const remoteCalls = engine.http.calls.length;
+        expect(
+          await raw(engine.host, 'account.connection.authorization.start', { origin: ORIGIN })
+        ).toMatchObject({ ok: true, result: { status: 503, code: 'plugin_unavailable' } });
+        expect(engine.http.calls).toHaveLength(remoteCalls);
+        await ok(engine.host, 'plugin.installations.control', {
+          id: enterprise.id,
+          action: 'enable',
+          expectedControlVersion: stopped.controlVersion
+        });
+        expect(await ok(engine.host, 'account.connection.list', null)).toMatchObject({
+          connections: [{ id: connectionId, state: 'connected', deviceId: DEVICE_ID }]
+        });
         const revoked = await ok(engine.host, 'account.connection.revoke', { connectionId });
         expect(revoked).toMatchObject({ state: 'revoked' });
 

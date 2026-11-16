@@ -5,6 +5,12 @@ export type ChartKind = 'bar' | 'column' | 'line' | 'pie' | 'area' | 'doughnut';
 export interface DisplayChart {
   kind: ChartKind;
   title?: string | undefined;
+  highlightCategory?: string | undefined;
+  showValues?: boolean | undefined;
+  background?: string | undefined;
+  ink?: string | undefined;
+  pointColors?: Record<number, string>;
+  showLegend?: boolean;
   categories: string[];
   series: Array<{ name: string; values: number[]; color: string }>;
 }
@@ -32,7 +38,9 @@ function cacheValues(host: XmlElement | undefined, tag: 'v'): string[] {
   );
 }
 
-function seriesOf(plot: XmlElement, _kind: ChartKind): DisplayChart['series'] {
+type ResolveColor = (fill: XmlElement | undefined) => string | undefined;
+
+function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
   return elementsByNs(plot, NS.chart, 'ser')
     .map((series, index) => {
       const tx = elementsByNs(series, NS.chart, 'tx')[0];
@@ -47,18 +55,24 @@ function seriesOf(plot: XmlElement, _kind: ChartKind): DisplayChart['series'] {
       )
         .map((item) => Number(item))
         .map((item) => (Number.isFinite(item) ? item : 0));
-      const color = attr(elementsByNs(series, NS.drawing, 'srgbClr')[0] ?? series, 'val');
+      const properties = directChildren(series, NS.chart, 'spPr')[0];
+      const fill = properties && directChildren(properties, NS.drawing, 'solidFill')[0];
+      const color = fill && attr(elementsByNs(fill, NS.drawing, 'srgbClr')[0] ?? fill, 'val');
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
         color:
-          color && /^[0-9A-Fa-f]{6}$/.test(color) ? `#${color}` : PALETTE[index % PALETTE.length]!
+          resolveColor?.(fill) ??
+          (color && /^[0-9A-Fa-f]{6}$/.test(color) ? `#${color}` : PALETTE[index % PALETTE.length]!)
       };
     })
     .filter((series) => series.values.length);
 }
 
-export function parseChart(chartRoot: XmlElement): DisplayChart | undefined {
+export function parseChart(
+  chartRoot: XmlElement,
+  resolveColor?: ResolveColor
+): DisplayChart | undefined {
   const plot = elementsByNs(chartRoot, NS.chart, 'plotArea')[0];
   if (!plot) return undefined;
   const kinds: Array<[string, ChartKind]> = [
@@ -93,7 +107,7 @@ export function parseChart(chartRoot: XmlElement): DisplayChart | undefined {
     const dir = attr(directChildren(host, NS.chart, 'barDir')[0] ?? host, 'val');
     if (dir === 'col') kind = 'column';
   }
-  const series = seriesOf(host, kind);
+  const series = seriesOf(host, resolveColor);
   if (!series.length) return undefined;
   const firstSeries = elementsByNs(host, NS.chart, 'ser')[0];
   const categoryHost = firstSeries && elementsByNs(firstSeries, NS.chart, 'cat')[0];
@@ -103,9 +117,36 @@ export function parseChart(chartRoot: XmlElement): DisplayChart | undefined {
   );
   const width = Math.max(...series.map((item) => item.values.length), categories.length);
   const title = xmlText(elementsByNs(chartRoot, NS.chart, 'title')[0]).trim() || undefined;
+  const labels = directChildren(host, NS.chart, 'dLbls')[0];
+  const valueFlag = labels && directChildren(labels, NS.chart, 'showVal')[0];
+  const seriesPaint = firstSeries && directChildren(firstSeries, NS.chart, 'spPr')[0];
+  const scheme = (node: XmlElement | undefined) =>
+    node && attr(elementsByNs(node, NS.drawing, 'schemeClr')[0] ?? node, 'val');
+  const overrides = firstSeries ? directChildren(firstSeries, NS.chart, 'dPt') : [];
+  const emphasis =
+    overrides.length === 1 &&
+    scheme(seriesPaint) === 'accent4' &&
+    scheme(overrides[0]) === 'accent1'
+      ? directChildren(overrides[0]!, NS.chart, 'idx')[0]
+      : undefined;
+  const pointColors: Record<number, string> = {};
+  for (const point of overrides) {
+    const index = directChildren(point, NS.chart, 'idx')[0];
+    const fill = elementsByNs(point, NS.drawing, 'solidFill')[0];
+    const color = resolveColor?.(fill);
+    if (index && color) pointColors[Number(attr(index, 'val'))] = color;
+  }
+  const props = directChildren(chartRoot, NS.chart, 'spPr')[0];
+  const textProps = directChildren(chartRoot, NS.chart, 'txPr')[0];
   return {
     kind,
     title,
+    pointColors,
+    highlightCategory: emphasis ? categories[Number(attr(emphasis, 'val'))] : undefined,
+    showLegend: elementsByNs(chartRoot, NS.chart, 'legend').length > 0,
+    background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
+    ink: textProps && resolveColor?.(elementsByNs(textProps, NS.drawing, 'solidFill')[0]),
+    showValues: !!valueFlag && ['1', 'true'].includes(attr(valueFlag, 'val') ?? '1'),
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
     series: series.map((item) => ({
       ...item,

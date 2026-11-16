@@ -4,7 +4,7 @@ import { newEntityId } from '@keeco/ids';
 import { newSessionToken } from '@keeco/identity';
 import { MemoryBudgetReservations, QuotaGuard, InMemoryRateWindow } from '@keeco/quota';
 import { modelSemanticDigest } from '@keeco/agent-runtime';
-import { InMemoryModelCatalogStore } from '@keeco/model-gateway';
+import { createModelProviderFetch, InMemoryModelCatalogStore } from '@keeco/model-gateway';
 import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -18,7 +18,9 @@ it.each([
 ] as const)(
   'charges only the enterprise and refuses revoked authority (managed quota: %s)',
   async (managed, action, streaming = false, bounded = false) => {
-    const world = await cloudCredentialWorld();
+    const world = await cloudCredentialWorld({
+      modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+    });
     let calls = 0;
     let providerInput:
       | {

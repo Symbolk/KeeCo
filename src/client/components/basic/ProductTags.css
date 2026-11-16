@@ -1,0 +1,29 @@
+.product-tags {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+  vertical-align: middle;
+}
+
+.product-tag {
+  padding-inline: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-weight: var(--keeco-weight-medium);
+  white-space: nowrap;
+}
+
+.product-tag[data-kind='lingji'],
+.product-tag[data-kind='lingji-zone'] {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+
+.product-tag[data-kind='experimental'] {
+  background: var(--keeco-color-warning-soft);
+  color: var(--keeco-color-warning-on-soft);
+}

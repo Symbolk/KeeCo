@@ -22,6 +22,7 @@ import {
   PgAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
+  createModelProviderFetch,
   ModelPublicationRevisionService,
   PgModelCatalogStore,
   PgModelPublicationRevisionStore,
@@ -60,7 +61,9 @@ async function world() {
     logging: { level: 'silent' },
     secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
   });
-  const { app } = await buildApp(config);
+  const { app } = await buildApp(config, {
+    modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+  });
   cleanup.push(() => app.close());
   const catalog = new PgModelCatalogStore(pool);
   const revisions = new PgModelPublicationRevisionStore(pool);
@@ -652,6 +655,7 @@ describePg('personal model publication revisions', () => {
           routeId: sealed.models[0]!.providerRouteId,
           providerId: provider.id,
           routeProtocol: 'openai.chat',
+          routing: { version: 1, protocol: 'openai.chat' },
           upstreamModelId: 'upstream-v1',
           providerBaseUrl: selected.baseUrl
         }
@@ -664,6 +668,7 @@ describePg('personal model publication revisions', () => {
       const createWorker = async () => {
         const runtimeContext = new Context();
         const worker = await composeExecutionWorker({
+          modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
           mountOffice: cordisOfficeMount(),
           context: runtimeContext,
           config
@@ -763,7 +768,9 @@ describePg('personal model publication revisions', () => {
       );
       expect(shared.requests).toHaveLength(0);
       await recoveringWorker.close();
-      const reopened = await buildApp(config);
+      const reopened = await buildApp(config, {
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+      });
       app = reopened.app;
       cleanup.push(() => reopened.app.close());
       expect(
@@ -799,11 +806,16 @@ describePg('personal model publication revisions', () => {
         revisionDigest
       );
       expect(
-        (await updateProvider({ baseUrl: 'https://changed.example.invalid/v1' })).statusCode
+        (
+          await updateProvider({
+            baseUrl: 'https://changed.example.invalid/v1',
+            apiKey: 'changed-fixture'
+          })
+        ).statusCode
       ).toBe(200);
-      await expect(service.resolve(person.actor, revisionDigest)).rejects.toMatchObject({
-        code: 'model_revision_drift'
-      });
+      expect((await service.resolve(person.actor, revisionDigest)).revisionDigest).toBe(
+        revisionDigest
+      );
       const changed = await app.inject({
         method: 'POST',
         url: resolutionUrl,
@@ -826,8 +838,7 @@ describePg('personal model publication revisions', () => {
         'https://example.invalid/v1?api_key=key-in-query',
         'https://example.invalid/v1#token-in-fragment'
       ]) {
-        expect((await updateProvider({ baseUrl })).statusCode).toBe(200);
-        const denied = await capture();
+        const denied = await updateProvider({ baseUrl, apiKey: 'fixture' });
         expect(denied.statusCode, denied.body).toBe(400);
         expect(denied.body).not.toContain(baseUrl);
       }

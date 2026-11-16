@@ -1,3 +1,4 @@
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { newSessionToken } from '@keeco/identity';
@@ -7,7 +8,9 @@ import { createServer } from 'node:http';
 import { revalidateSessionRun } from '../packages/agent-runtime/src/store/session-authorization.js';
 
 it('uses one cloud node and separate account/session grants, original drafts and revocation fences', async () => {
-  const world = await cloudCredentialWorld();
+  const world = await cloudCredentialWorld({
+    modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+  });
   let modelCalls = 0;
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = [];

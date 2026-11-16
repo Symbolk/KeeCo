@@ -1,3 +1,4 @@
+import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { MeetingActor, MeetingService } from '@keeco/plugins/builtin/meeting';
 import { DocumentError } from '@keeco/document';
@@ -22,7 +23,7 @@ export function mountSessionMeetings(
 ) {
   const service = () => {
     const current = resolve();
-    if (!current) throw Object.assign(new Error('会议服务暂不可用。'), { statusCode: 503 });
+    if (!current) throw new PluginUnavailableError('会议插件');
     return current;
   };
   app.get<{ Querystring: MeetingCatalogQuery }>('/api/v1/meetings', async (request, reply) => {

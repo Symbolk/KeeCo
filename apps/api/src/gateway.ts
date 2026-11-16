@@ -54,6 +54,7 @@ interface GatewayActor {
   tenantId: string;
   userId: string;
   keyScopes: Record<string, unknown>;
+  gatewayKeyId: string;
   authorizeModel: (model: string, protocol: string) => Promise<void>;
 }
 
@@ -95,6 +96,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         tenantId: key.tenantId,
         userId,
         keyScopes: key.scopes ?? {},
+        gatewayKeyId: key.id,
         authorizeModel: async (model, protocol) => {
           // Re-read revocation, expiry and scopes immediately before dispatch.
           const current = await keys.verify(token).catch(() => {

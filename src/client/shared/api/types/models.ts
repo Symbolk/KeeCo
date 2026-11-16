@@ -208,6 +208,7 @@ export interface ModelPriceTier {
 }
 
 export interface CatalogView extends AssetDisplayMetadata {
+  nativeProtocols?: ModelProtocol[];
   pricing?: Record<string, unknown> | null;
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
   webSearchEnabled?: boolean;
@@ -272,6 +273,13 @@ export type ModelSource = 'open' | 'closed' | 'unknown';
 export type ModelProtocol =
   | 'openai.chat'
   | 'openai.embeddings'
+  | 'multimodal.embeddings'
+  | 'jina.embeddings'
+  | 'gemini.embeddings'
+  | 'llamacpp.embeddings'
+  | 'video.generations'
+  | 'omniroute.video-job'
+  | 'runway.video'
   | 'openai.responses'
   | 'anthropic.messages'
   | 'gemini.generate_content'
@@ -287,7 +295,14 @@ export type ModelProtocol =
 
 export interface InferencePrice {
   reserveTokens?: number;
-  unit: 'request' | 'image' | 'input_character' | 'audio_second' | 'search_unit' | 'token';
+  unit:
+    | 'request'
+    | 'image'
+    | 'input_character'
+    | 'audio_second'
+    | 'video_second'
+    | 'search_unit'
+    | 'token';
   pricePerUnit?: string | number;
   reserveQuantity?: string | number;
 }
@@ -378,6 +393,14 @@ export interface ProtocolRouteGraph {
   modelId: string;
   protocols: string[];
   edges: ProtocolRouteEdge[];
+  routing?: {
+    version: 1;
+    strategy: 'priority' | 'weighted';
+    maxAttempts: number;
+    retryStatuses: (429 | 503)[];
+    requiredTags: string[];
+    cooldownMs: number;
+  };
 }
 
 export type ProtocolRouteEdgeVerifyStatus = 'ok' | 'failed' | 'skipped';
@@ -532,6 +555,7 @@ export interface AuthorizedModelAuthoringView extends AssetDisplayMetadata {
 }
 
 export interface AuthorizedModel extends AssetDisplayMetadata {
+  catalogProviderId?: string;
   modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
   /** Catalog entity ID returned by the local model projection. */

@@ -1,22 +1,41 @@
+import { fetchSpeechModels } from '@keeco/plugins/builtin/speech/client/api/asrStream';
+import { saveSpeechModel } from '@keeco/shared/api/speechModelPreference';
+import { useSpeechModelPreferenceKey } from '@keeco/shared/hooks/useSpeechModelPreferenceKey';
+import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
+import {
+  ProviderKeyField,
+  ProviderMark
+} from '@keeco/components/advanced/ProviderConnectionFields';
+import {
+  canSelectForChat,
+  catalogCapabilityLabels,
+  modelTypeLabel
+} from '@keeco/shared/modelConfiguration';
+import { ModelUsageLine } from './ModelUsageLine';
+import { TranscriptionCheck } from './TranscriptionCheck';
+import type { UsageBreakdown } from '@keeco/shared/api';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Server } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import {
   Alert,
   App,
   Button,
   Form,
   Input,
+  ListItemButton,
   Modal,
   Select,
   Spin,
   UnifiedSearchInput
 } from '@keeco/components/basic';
 import {
-  useSelfExecutionModels,
+  useSelfModels,
   useSelfMaasProviders,
   useSelfMaasModels,
+  useSelfUsage,
   useUpdateSelfMaasProvider,
   useDeleteSelfMaasProvider,
   useDeleteSelfMaasModel
@@ -44,29 +63,56 @@ const addressLabel = (value: string) => {
     return '地址无效';
   }
 };
-export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'default' | 'services' }) {
+export function PersonalModelSettings({
+  view = 'all',
+  sharedSearch
+}: {
+  view?: 'all' | 'default' | 'services';
+  sharedSearch?: string;
+}) {
   const { user } = useAuth();
-  const available = useSelfExecutionModels({
+  const available = useSelfModels({
+    allOperations: true,
     scopeKey: authSubjectId(user),
     enabled: !!authSubjectId(user)
   });
   const providers = useSelfMaasProviders();
   const models = useSelfMaasModels();
+  const usage = useSelfUsage(
+    { days: 30, sections: 'by_model,by_provider' },
+    { enabled: view !== 'default' && !!authSubjectId(user), staleTime: 60_000 }
+  );
+  const [transcription, setTranscription] = useState<{ id: string; name: string }>();
+  const speechPreferenceKey = useSpeechModelPreferenceKey();
+  const [selectingSpeech, setSelectingSpeech] = useState(false);
   const defaults = useUserDefaultModel();
   const remove = useDeleteSelfMaasProvider();
   const removeModel = useDeleteSelfMaasModel();
   const { modal, message } = App.useApp();
   const [selectedId, setSelectedId] = useState<string>();
+  useEffect(() => {
+    setSelectedId(undefined);
+  }, [sharedSearch]);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState<{ provider?: SelfMaasProviderView }>();
   const [choosing, setChoosing] = useState<{ modelId?: string }>();
   const [error, setError] = useState('');
-  const [search, setSearch] = useState('');
+  const [localSearch, setLocalSearch] = useState('');
+  const search = sharedSearch ?? localSearch;
   const services = providers.data ?? [];
   const filteredServices = services.filter((service) =>
-    [service.name, addressLabel(service.baseUrl)].some((value) =>
-      value.toLowerCase().includes(search.trim().toLowerCase())
-    )
+    [
+      service.name,
+      addressLabel(service.baseUrl),
+      ...(models.data ?? [])
+        .filter((model) => model.providerId === service.id)
+        .flatMap((model) => [
+          model.displayName,
+          model.upstreamModelName,
+          model.upstreamModelId,
+          ...catalogCapabilityLabels({ ...model, baseUrl: service.baseUrl })
+        ])
+    ].some((value) => value?.toLowerCase().includes(search.trim().toLowerCase()))
   );
   const selected = services.find((service) => service.id === selectedId);
   const refresh = () => {
@@ -76,6 +122,23 @@ export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'defaul
     void available.refetch();
   };
   const openDefault = () => setChoosing({});
+  async function useForSpeech(id: string) {
+    if (!speechPreferenceKey || selectingSpeech) return;
+    setSelectingSpeech(true);
+    try {
+      if (!(await fetchSpeechModels()).some((model) => model.modelId === id)) {
+        void message.error(interfaceCopy('转写模型不可用或授权已失效，请重新选择。'));
+        return;
+      }
+      saveSpeechModel(speechPreferenceKey, id);
+      void message.success(interfaceCopy('已设为转写模型'));
+    } catch {
+      void message.error(interfaceCopy('转写模型保存失败，请重试。'));
+    } finally {
+      setSelectingSpeech(false);
+    }
+  }
+
   const deleteService = (service: SelfMaasProviderView) => {
     const count = (models.data ?? []).filter((model) => model.providerId === service.id).length;
     modal.confirm({
@@ -109,6 +172,17 @@ export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'defaul
           }
         />
       )}
+      {usage.isError && view !== 'default' && (
+        <Alert
+          type="warning"
+          title={interfaceCopy('用量统计暂不可用')}
+          action={
+            <Button type="text" onClick={() => void usage.refetch()}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
+      )}
       {error && <Alert type="error" title={error} />}
       {selected ? (
         <>
@@ -128,12 +202,18 @@ export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'defaul
             </Button>
           </div>
           <div className="personal-model-service-heading">
-            <Server size={24} aria-hidden />
+            <ProviderMark name={selected.name} address={selected.baseUrl} />
             <div>
               <h2>{selected.name}</h2>
               <span>
-                {addressLabel(selected.baseUrl)} · {interfaceCopy(serviceState(selected))}
+                {selected.baseUrl} · {interfaceCopy(serviceState(selected))}
+                {selected.apiKeyPreview && ' · ' + selected.apiKeyPreview}
               </span>
+              {usage.isSuccess && (
+                <ModelUsageLine
+                  row={usage.data.byProvider?.find((row) => row.id === selected.id)}
+                />
+              )}
             </div>
           </div>
           <div className="personal-model-toolbar">
@@ -169,6 +249,20 @@ export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'defaul
                       <strong>
                         {model.displayName || model.upstreamModelName || model.upstreamModelId}
                       </strong>
+                      <small>{(model.modelTypes ?? []).map(modelTypeLabel).join(' / ')}</small>
+                      <span className="personal-model-feature-list">
+                        {catalogCapabilityLabels(
+                          { ...model, baseUrl: selected.baseUrl },
+                          false
+                        ).map((label) => (
+                          <span key={label}>{label}</span>
+                        ))}
+                      </span>
+                      {usage.isSuccess && (
+                        <ModelUsageLine
+                          row={usage.data.byModel?.find((row) => row.id === model.id)}
+                        />
+                      )}
                       <span>
                         {model.id === defaults.data?.defaultModelId
                           ? interfaceCopy(defaults.data.available ? '默认模型' : '默认模型暂不可用')
@@ -177,9 +271,44 @@ export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'defaul
                             : ''}
                       </span>
                     </div>
-                    <Button type="text" onClick={() => setChoosing({ modelId: model.id })}>
-                      {interfaceCopy('选择使用')}
-                    </Button>
+                    {!hasMobileNativeCarrier() &&
+                      model.nativeProtocols?.includes('openai.audio.transcriptions') && (
+                        <Button
+                          type="text"
+                          disabled={model.status === 'disabled' || selected.status !== 'active'}
+                          onClick={() =>
+                            setTranscription({
+                              id: model.id,
+                              name: model.displayName || model.upstreamModelId
+                            })
+                          }
+                        >
+                          {interfaceCopy('语音转写')}
+                        </Button>
+                      )}
+                    {model.nativeProtocols?.includes('dashscope.asr.realtime') &&
+                      speechPreferenceKey && (
+                        <Button
+                          type="text"
+                          disabled={
+                            selectingSpeech ||
+                            model.status === 'disabled' ||
+                            selected.status !== 'active'
+                          }
+                          onClick={() => void useForSpeech(model.id)}
+                        >
+                          {interfaceCopy('设为转写模型')}
+                        </Button>
+                      )}
+                    {canSelectForChat(model) && (
+                      <Button
+                        type="text"
+                        disabled={model.status === 'disabled'}
+                        onClick={() => setChoosing({ modelId: model.id })}
+                      >
+                        {interfaceCopy('选择使用')}
+                      </Button>
+                    )}
                     <Button
                       type="text"
                       disabled={removeModel.isPending}
@@ -250,21 +379,23 @@ export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'defaul
           )}
           {view !== 'default' && (
             <>
-              <div className="personal-model-toolbar personal-model-source-actions">
-                {(services.length > 0 || (available.data?.length ?? 0) > 0) && (
-                  <UnifiedSearchInput
-                    type="search"
-                    aria-label={interfaceCopy('搜索模型或服务')}
-                    placeholder={interfaceCopy('搜索模型或服务')}
-                    value={search}
-                    onChange={(event) => setSearch(event)}
-                    allowClear
-                  />
-                )}
-                <Button type="primary" icon={<Plus size={16} />} onClick={() => setAdding({})}>
-                  {interfaceCopy('连接服务')}
-                </Button>
-              </div>
+              {sharedSearch === undefined && (
+                <div className="personal-model-toolbar personal-model-source-actions">
+                  {(services.length > 0 || (available.data?.length ?? 0) > 0) && (
+                    <UnifiedSearchInput
+                      type="search"
+                      aria-label={interfaceCopy('搜索模型或服务')}
+                      placeholder={interfaceCopy('搜索模型或服务')}
+                      value={search}
+                      onChange={setLocalSearch}
+                      allowClear
+                    />
+                  )}
+                  <Button type="primary" icon={<Plus size={16} />} onClick={() => setAdding({})}>
+                    {interfaceCopy('连接服务')}
+                  </Button>
+                </div>
+              )}
               <AuthorizedModelSources
                 compact={view === 'services'}
                 models={available.data ?? []}
@@ -272,6 +403,8 @@ export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'defaul
                 failed={available.isError}
                 search={search}
                 retry={() => void available.refetch()}
+                usage={usage.isSuccess ? usage.data.byModel : undefined}
+                transcribe={setTranscription}
                 choose={(model) =>
                   setChoosing({
                     modelId: model.modelId.startsWith('connected/')
@@ -280,54 +413,83 @@ export function PersonalModelSettings({ view = 'all' }: { view?: 'all' | 'defaul
                   })
                 }
               />
-              <div className="personal-model-toolbar">
-                <h2>{interfaceCopy('自行连接')}</h2>
-              </div>
-              {providers.isError ? (
-                <Alert
-                  type="error"
-                  title={interfaceCopy('模型服务读取失败')}
-                  action={
-                    <Button type="text" onClick={() => void providers.refetch()}>
-                      {interfaceCopy('重试')}
-                    </Button>
-                  }
-                />
-              ) : providers.isPending ? (
-                <Spin />
-              ) : (
-                <ul className="personal-model-list">
-                  {filteredServices.map((service) => (
-                    <li key={service.id}>
-                      <Button
-                        className="personal-model-service-row"
-                        onClick={() => setSelectedId(service.id)}
-                      >
-                        <Server size={21} aria-hidden />
-                        <span className="personal-model-row-copy">
-                          <strong>{service.name}</strong>
-                          <span>{addressLabel(service.baseUrl)}</span>
-                        </span>
-                        <span className="personal-model-status">
-                          {interfaceCopy(serviceState(service))}
-                        </span>
-                        <ChevronRight size={16} aria-hidden />
-                      </Button>
-                    </li>
-                  ))}
-                  {!filteredServices.length && (
-                    <li className="personal-model-no-models">
-                      {interfaceCopy(services.length ? '没有匹配的服务' : '尚未连接服务')}
-                    </li>
+              {(sharedSearch === undefined ||
+                services.length > 0 ||
+                providers.isPending ||
+                providers.isError) && (
+                <>
+                  <div className="personal-model-toolbar">
+                    <h2>{interfaceCopy('自行连接')}</h2>
+                  </div>
+                  {providers.isError ? (
+                    <Alert
+                      type="error"
+                      title={interfaceCopy('模型服务读取失败')}
+                      action={
+                        <Button type="text" onClick={() => void providers.refetch()}>
+                          {interfaceCopy('重试')}
+                        </Button>
+                      }
+                    />
+                  ) : providers.isPending ? (
+                    <Spin />
+                  ) : (
+                    <ul className="personal-model-list personal-provider-cards">
+                      {filteredServices.map((service) => (
+                        <li key={service.id}>
+                          <ListItemButton
+                            variant={view === 'services' ? 'card' : undefined}
+                            className="personal-model-service-row"
+                            onClick={() => setSelectedId(service.id)}
+                          >
+                            <ProviderMark name={service.name} address={service.baseUrl} />
+                            <span className="personal-model-row-copy">
+                              <strong>{service.name}</strong>
+                              <span>
+                                {addressLabel(service.baseUrl)}
+                                {models.isSuccess &&
+                                  ' · ' +
+                                    interfaceCopy('{{count}} 个模型', {
+                                      count: models.data.filter(
+                                        (model) => model.providerId === service.id
+                                      ).length
+                                    })}
+                              </span>
+                              {usage.isSuccess && (
+                                <ModelUsageLine
+                                  row={usage.data.byProvider?.find((row) => row.id === service.id)}
+                                />
+                              )}
+                            </span>
+                            <span
+                              className="personal-model-status"
+                              data-ready={serviceState(service) === '已配置'}
+                            >
+                              {interfaceCopy(serviceState(service))}
+                            </span>
+                            <ChevronRight size={16} aria-hidden />
+                          </ListItemButton>
+                        </li>
+                      ))}
+                      {!filteredServices.length && (
+                        <li className="personal-model-no-models">
+                          {interfaceCopy(services.length ? '没有匹配的服务' : '尚未连接服务')}
+                        </li>
+                      )}
+                    </ul>
                   )}
-                </ul>
+                </>
               )}
             </>
           )}
         </>
       )}
+      {transcription && (
+        <TranscriptionCheck {...transcription} close={() => setTranscription(undefined)} />
+      )}
       {adding && (
         <ModelSetupWizard
+          manage
           initialProvider={adding.provider}
           storageKey="model-service-settings"
           onClose={() => setAdding(undefined)}
@@ -375,6 +537,8 @@ function AuthorizedModelSources({
   pending,
   failed,
   search,
+  usage,
+  transcribe,
   retry,
   choose
 }: {
@@ -383,6 +547,8 @@ function AuthorizedModelSources({
   pending: boolean;
   failed: boolean;
   search: string;
+  usage?: UsageBreakdown[];
+  transcribe(value: { id: string; name: string }): void;
   retry(): void;
   choose(model: AuthorizedModel): void;
 }) {
@@ -423,17 +589,44 @@ function AuthorizedModelSources({
               <Spin />
             ) : (
               <ul className="personal-model-list">
-                {rows.map((model) => (
-                  <li key={model.modelId}>
-                    <Button className="personal-model-service-row" onClick={() => choose(model)}>
-                      <span className="personal-model-row-copy">
-                        <strong>{model.displayName || model.modelId}</strong>
-                        {model.providerName && <span>{model.providerName}</span>}
-                      </span>
-                      <ChevronRight size={16} aria-hidden />
-                    </Button>
-                  </li>
-                ))}
+                {rows.map((model) => {
+                  const name = model.displayName || model.modelId;
+                  const id = model.modelId.startsWith('connected/')
+                    ? model.modelId
+                    : model.modelCatalogId || model.id || model.modelId;
+                  const info = (
+                    <span className="personal-model-row-copy">
+                      <strong>{name}</strong>
+                      {model.providerName && <span>{model.providerName}</span>}
+                      <small>{catalogCapabilityLabels(model).join(' · ')}</small>
+                      {usage && <ModelUsageLine row={usage.find((row) => row.id === id)} />}
+                    </span>
+                  );
+                  return (
+                    <li key={id}>
+                      {canSelectForChat(model) ? (
+                        <Button
+                          type="text"
+                          className="personal-model-service-row"
+                          onClick={() => choose(model)}
+                        >
+                          {info}
+                          <ChevronRight size={16} aria-hidden />
+                        </Button>
+                      ) : (
+                        <div className="personal-model-row">
+                          {info}
+                          {!hasMobileNativeCarrier() &&
+                            model.nativeProtocols?.includes('openai.audio.transcriptions') && (
+                              <Button onClick={() => transcribe({ id, name })}>
+                                {interfaceCopy('语音转写')}
+                              </Button>
+                            )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
                 {!rows.length && (
                   <li className="personal-model-no-models">
                     {interfaceCopy(failed ? '未能读取' : search ? '没有匹配的模型' : '暂无模型')}
@@ -518,6 +711,7 @@ function EditService({
           } catch {
             setError(interfaceCopy('保存失败，请检查连接信息后重试'));
           } finally {
+            update.reset();
             working.current = false;
           }
         }}
@@ -535,18 +729,17 @@ function EditService({
           label={interfaceCopy('服务地址')}
           rules={[
             { required: true },
-            { type: 'url', message: interfaceCopy('请输入完整的服务地址') }
+            {
+              validator: async (_, value) => {
+                if (value && !isProviderEndpoint(value))
+                  throw new Error(interfaceCopy('请填写有效服务地址，不含密钥、查询参数或片段'));
+              }
+            }
           ]}
         >
           <Input spellCheck={false} />
         </Form.Item>
-        <Form.Item
-          name="apiKey"
-          label={interfaceCopy('访问密钥')}
-          extra={interfaceCopy('留空保留已保存的密钥')}
-        >
-          <Input.Password autoComplete="new-password" />
-        </Form.Item>
+        <ProviderKeyField saved={service} required={false} label={interfaceCopy('访问密钥')} />
         <Form.Item name="status" label={interfaceCopy('状态')}>
           <Select
             options={[

@@ -1,0 +1,151 @@
+{
+  "tools": [
+    {
+      "name": "klein.inspect",
+      "description": "Inspect the authorized project. Set discover to return compiled page coverage in web mode or GET paths in api mode.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "Authorized local project ID. Omit to use the current session project."
+          },
+          "sourceRoots": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "Project-relative frontend source directories. Defaults to the project root. Narrow large workspaces to the services and their local dependencies."
+          },
+          "defines": {
+            "type": "object",
+            "additionalProperties": {
+              "type": ["string", "number", "boolean", "null"]
+            },
+            "description": "Explicit public frontend build constants, e.g. an empty API base for a same-origin build."
+          },
+          "moduleBindings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Map source import names to project-relative source files when a workspace exports built files."
+          },
+          "packageKey": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Optional generated package name. Defaults to the source package name or directory name."
+          },
+          "discover": {
+            "type": "boolean",
+            "description": "Analyze sources and report controls in web mode or eligible GET paths in api mode."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["web", "api"],
+            "description": "Choose web to operate the actual website menus, filters and tables through MCP and Skill. The default api mode exports supported GET requests."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "klein.compile",
+      "description": "Compile the selected frontend into a portable KeeCo plugin with its Klein Runtime. Use web mode for website navigation, forms and tables. Returns pluginDirectory, compiledPluginId and the exported tools.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "Authorized local project ID. Omit to use the current session project."
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+          },
+          "sourceRoots": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "Project-relative frontend source directories. Defaults to the project root. Narrow large workspaces to the services and their local dependencies."
+          },
+          "defines": {
+            "type": "object",
+            "additionalProperties": {
+              "type": ["string", "number", "boolean", "null"]
+            },
+            "description": "Explicit public frontend build constants, e.g. an empty API base for a same-origin build."
+          },
+          "moduleBindings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Map source import names to project-relative source files when a workspace exports built files."
+          },
+          "packageKey": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Optional generated package name. Defaults to the source package name or directory name."
+          },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional subset of exact GET route templates returned by inspect. Omit to export all supported reads (up to 128)."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["web", "api"],
+            "description": "Choose web to operate the actual website menus, filters and tables through MCP and Skill. The default api mode exports supported GET requests."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "klein.install",
+      "description": "Install the compiled plugin in the KeeCo plugin library for subsequent sessions. Optionally restrict it to a specific website using an existing browser tab.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "compiledPluginId": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string",
+            "description": "Optional. Supply a tab to bind this installation to its website origin."
+          }
+        },
+        "required": ["compiledPluginId"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ]
+}

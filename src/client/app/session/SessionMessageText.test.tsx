@@ -23,6 +23,17 @@ describe('session answer formatting', () => {
     expect(container.querySelectorAll('br')).toHaveLength(2);
   });
 
+  it('recovers escaped list boundaries in a final summary without rewriting literal escapes in items', () => {
+    const text = String.raw`大纲：\n\n1. 封面\n2. 文件 C:\notes\n\n完成。`;
+    const view = render(<SessionMessageText text={text} finalAnswer />);
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '封面',
+      String.raw`文件 C:\notes`
+    ]);
+    view.rerender(<SessionMessageText text={text} />);
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
   it('copies exact fenced code and displays a scrollable table', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });

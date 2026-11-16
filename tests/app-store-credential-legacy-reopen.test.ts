@@ -41,21 +41,33 @@ it('reopens historical credential v2 without changing references or migration hi
       ]
     );
     const rows = (await db.query('SELECT * FROM store_credential_references')).rows;
-    const migrations = (await db.query('SELECT * FROM keeco_domain_migrations')).rows;
+    const migrations = (
+      await db.query(
+        "SELECT * FROM keeco_domain_migrations WHERE domain='app-store-credential-references'"
+      )
+    ).rows;
     await db.close();
     db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
     const store = await SqliteAppStoreCredentialReferences.open(db);
     expect((await store.get(owner, id))?.externalIdentity?.providerId).toBe('feishu');
-    expect((await db.query('SELECT * FROM store_credential_references')).rows).toEqual(rows);
-    expect((await db.query('SELECT * FROM keeco_domain_migrations')).rows).toEqual(migrations);
+    expect((await db.query('SELECT * FROM plugin_resource_credential_references')).rows).toEqual(
+      rows
+    );
+    expect(
+      (
+        await db.query(
+          "SELECT * FROM keeco_domain_migrations WHERE domain='app-store-credential-references'"
+        )
+      ).rows
+    ).toEqual(migrations);
     await expect(
-      db.query('UPDATE store_credential_references SET external_identity_json=? WHERE id=?', [
-        '{}',
-        id
-      ])
+      db.query(
+        'UPDATE plugin_resource_credential_references SET external_identity_json=? WHERE id=?',
+        ['{}', id]
+      )
     ).rejects.toThrow();
     await expect(
-      db.query('DELETE FROM store_credential_references WHERE id=?', [id])
+      db.query('DELETE FROM plugin_resource_credential_references WHERE id=?', [id])
     ).rejects.toThrow();
     await store.revoke(owner, id);
     expect(

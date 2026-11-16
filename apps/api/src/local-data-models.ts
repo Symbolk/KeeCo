@@ -1,4 +1,5 @@
 import { localUsageMeter, configureLocalUsageLookup } from './local-usage.js';
+import { SqliteModelGraphStore } from './storage/model-graph-store-sqlite.js';
 import { newEntityId } from '@keeco/ids';
 import {
   compileModelParameters,
@@ -40,6 +41,12 @@ export function dataGenerationBody(input: {
   if (Object.keys(compiled.headers).length || compiled.url !== url)
     throw Error('data_model_parameter_transport_unsupported');
   return compiled.body;
+}
+
+const localTransports = new WeakMap<SqliteDatabase, typeof fetch>();
+/** Only the trusted personal host supplies this capability; request data cannot change it. */
+export function configureLocalModelTransport(db: SqliteDatabase, transport: typeof fetch): void {
+  localTransports.set(db, transport);
 }
 
 /** Local durable quota windows and usage traces for plugin-internal model calls.
@@ -102,16 +109,24 @@ export async function localModelGovernance(db: SqliteDatabase) {
       );
     }
   };
-  return { quotaGuard, traceSink, usageMeter: await localUsageMeter(db) };
+  return {
+    quotaGuard,
+    traceSink,
+    usageMeter: await localUsageMeter(db),
+    ...(localTransports.has(db) ? { fetchImpl: localTransports.get(db)! } : {})
+  };
 }
 
 export async function localDataGateway(
   db: SqliteDatabase,
   store: ModelCatalogStore,
-  credentials: ProviderCredentialResolver
+  credentials: ProviderCredentialResolver,
+  timeoutMs?: number
 ) {
   configureLocalUsageLookup(db, createProviderUsageLookup(store, credentials));
   return createGovernedNativeModelCall({
+    graphs: await SqliteModelGraphStore.open(db),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     store,
     credentials,
     policy: new PersonalLocalModelAccessPolicy(store, async (principal) => [principal]),

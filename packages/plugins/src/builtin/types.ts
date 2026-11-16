@@ -18,6 +18,8 @@ export interface BuiltinToolContribution {
   readonly description: string;
   readonly schema: z.ZodObject;
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
+  /** Allows this owner’s non-interactive read to overlap the streaming model response. */
+  readonly streamingRead?: true;
   readonly executionTimeoutMs?: number;
   readonly display?: {
     readonly provider: import('@keeco/contracts').AssetText;

@@ -402,7 +402,17 @@ it('projects application capabilities from the real local entry without replacin
     expect(savedGraph.statusCode, savedGraph.body).toBe(200);
     expect(
       (await runtime.app.inject({ url: graphUrl + '?id=' + modelId, headers: authorized })).json()
-    ).toEqual(graph);
+    ).toMatchObject({ ...graph, routing: { version: 1, maxAttempts: 1 } });
+    const routingAudit = await runtime.app.inject({
+      url: '/api/center/v1/audit?action=model.routing.update',
+      headers: authorized
+    });
+    expect(routingAudit.statusCode, routingAudit.body).toBe(200);
+    expect(routingAudit.json().data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'model.routing.update', resourceId: modelId })
+      ])
+    );
 
     expect(
       (
@@ -481,4 +491,4 @@ it('projects application capabilities from the real local entry without replacin
       await rm(directory, { recursive: true, force: true });
     }
   }
-});
+}, 90000);

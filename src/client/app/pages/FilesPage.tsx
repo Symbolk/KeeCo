@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { useSearchParams } from 'react-router-dom';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
@@ -25,6 +26,10 @@ export default function FilesPage() {
     <main className="files-page workspace-app-page" aria-label={interfaceCopy('资料')}>
       {!signedIn ? (
         <GuestAccessEmpty description={interfaceCopy('登录后查看你的文件与资料')} />
+      ) : params.get('section') === 'templates' ? (
+        <section className="files-main files-directory-content files-templates">
+          <PluginSurface slot="market.section" id="templates" />
+        </section>
       ) : section !== 'self' ? (
         <section className="files-main files-directory-content">
           <FilesScopeResources key={section} section={section} expanded />

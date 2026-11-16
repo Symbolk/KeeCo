@@ -1,4 +1,4 @@
-import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -218,6 +218,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             arguments: JSON.stringify({
               callId: read.callId,
               part: 'result',
+              maxCharacters: 32_768,
               expectedDigest: read.expectedDigest
             })
           };
@@ -381,7 +382,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'projects', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'projects', [
       'projects.files.read',
       'projects.files.write'
     ]);

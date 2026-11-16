@@ -5,14 +5,9 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
-// Task8 §4: the four Sessions application permissions must gate the real
-// HTTP surface of the original Session authority — no ready-only shell.
-// Every deny below is asserted against the live saved policy through the
-// original routes; allowed paths prove the original behavior is untouched.
-const DENIED = { status: 403, code: 'session_application_denied', message: '此会话权限已关闭。' };
-
-it('enforces the four sessions application permissions on the original HTTP routes', async () => {
+it('applies the installed sessions switch to existing sessions, aliases and project views', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-sessions-policy-')),
     key = randomBytes(32);
   const config = configSchema.parse({
@@ -53,40 +48,15 @@ it('enforces the four sessions application permissions on the original HTTP rout
       host!.app.inject({ method: 'PATCH', url, headers, payload });
 
     // ---- application policy handle -------------------------------------------------
-    const rows = (await get('/api/v1/app-store/items?category=builtin-app')).json();
-    const sessions = rows.find((r: { item: { name: string } }) => r.item.name === '会话与消息');
-    expect(sessions, 'builtin sessions item is listed').toBeTruthy();
-    const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
-    const settings = async () =>
-      (
-        (await get(permissionPath)).json() as {
-          capabilities: {
-            id: string;
-            mode: string;
-            settingsRevision: number;
-            definitionDigest: string;
-          }[];
-        }
-      ).capabilities;
-    const setMode = async (capability: string, mode: string) => {
-      const row = (await settings()).find((c) => c.id === capability)!;
-      const result = await post(`${permissionPath}/mode`, {
-        capability,
-        mode,
-        revision: row.settingsRevision,
-        definitionDigest: row.definitionDigest
-      });
-      expect(result.statusCode, result.body).toBe(200);
+    const sessions = await hostPluginBinding(host, 'sessions');
+    const setEnabled = (enabled: boolean) =>
+      setHostPluginEnabled(host!, sessions.installationId, enabled);
+    const expectDisabled = async (response: { statusCode: number; body: string }) => {
+      expect(response.statusCode, response.body).toBe(503);
+      expect(['session_application_unavailable', 'project_application_unavailable']).toContain(
+        JSON.parse(response.body).error.code
+      );
     };
-    const bodyOf = (response: { body: unknown }) =>
-      typeof response.body === 'string' ? JSON.parse(response.body) : response.body;
-    const expectDenied = async (response: { statusCode: number; body: unknown }) => {
-      expect(response.statusCode).toBe(DENIED.status);
-      expect(bodyOf(response)).toMatchObject({
-        error: { code: DENIED.code, message: DENIED.message }
-      });
-    };
-
     // ---- baseline: one real session through the management create path -------------
     // (The isolated host has no model configured, so first-input submission is
     // honestly refused by model admission — the permission matrix below asserts
@@ -121,17 +91,17 @@ it('enforces the four sessions application permissions on the original HTTP rout
       ((await database().query(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0] as { n: number }).n;
 
     // ---- sessions.read gates every content-bearing read surface --------------------
-    await setMode('sessions.read', 'deny');
-    await expectDenied(await get('/api/v1/sessions'));
-    await expectDenied(await get(`/api/v1/sessions/${sessionId}`));
-    await expectDenied(await get(`/api/v1/sessions/${sessionId}/events`));
-    await expectDenied(await get(`/api/v1/sessions/${sessionId}/events?stream=1`));
-    await expectDenied(await get(`/api/v1/sessions/${sessionId}/items`));
-    await expectDenied(await get('/api/v1/session-attention'));
-    await expectDenied(await get(`/api/v1/sessions/${sessionId}/plan-review`));
-    await expectDenied(await get(`/api/v1/sessions/${sessionId}/fork-origin`));
-    await expectDenied(await get('/api/v1/session-aliases/collaboration/not-an-id'));
-    await expectDenied(
+    await setEnabled(false);
+    await expectDisabled(await get('/api/v1/sessions'));
+    await expectDisabled(await get(`/api/v1/sessions/${sessionId}`));
+    await expectDisabled(await get(`/api/v1/sessions/${sessionId}/events`));
+    await expectDisabled(await get(`/api/v1/sessions/${sessionId}/events?stream=1`));
+    await expectDisabled(await get(`/api/v1/sessions/${sessionId}/items`));
+    await expectDisabled(await get('/api/v1/session-attention'));
+    await expectDisabled(await get(`/api/v1/sessions/${sessionId}/plan-review`));
+    await expectDisabled(await get(`/api/v1/sessions/${sessionId}/fork-origin`));
+    await expectDisabled(await get('/api/v1/session-aliases/collaboration/not-an-id'));
+    await expectDisabled(
       await post(`/api/v1/sessions/${sessionId}/recovery`, {
         inputSeq: 1,
         expectedRevision: 0,
@@ -140,7 +110,7 @@ it('enforces the four sessions application permissions on the original HTTP rout
         expectedEventHead: 0
       })
     );
-    await setMode('sessions.read', 'allow');
+    await setEnabled(true);
     expect((await get('/api/v1/sessions')).statusCode).toBe(200);
     expect((await get(`/api/v1/sessions/${sessionId}`)).statusCode).toBe(200);
 
@@ -178,12 +148,12 @@ it('enforces the four sessions application permissions on the original HTTP rout
     expect(foreign.statusCode).toBe(404);
     expect(foreign.json().error?.code).toBe('session_not_found');
     // Deny still fences the alias disclosure, and allow restores it.
-    await setMode('sessions.read', 'deny');
-    await expectDenied(await get(`/api/v1/projects/${projectId}/sessions`));
-    await expectDenied(await post('/api/v1/projects/session-pages', projectQuery));
+    await setEnabled(false);
+    await expectDisabled(await get(`/api/v1/projects/${projectId}/sessions`));
+    await expectDisabled(await post('/api/v1/projects/session-pages', projectQuery));
     expect((await get(`/api/v1/projects/${projectId}`)).statusCode).toBe(200);
-    await expectDenied(await get('/api/v1/session-aliases/collaboration/legacy-owned-1'));
-    await setMode('sessions.read', 'allow');
+    await expectDisabled(await get('/api/v1/session-aliases/collaboration/legacy-owned-1'));
+    await setEnabled(true);
     expect((await get('/api/v1/session-aliases/collaboration/legacy-owned-1')).statusCode).toBe(
       200
     );
@@ -193,154 +163,27 @@ it('enforces the four sessions application permissions on the original HTTP rout
       restoredProjectPages.json().pages[0].sessions.map((entry: { id: string }) => entry.id)
     ).toEqual([sessionId]);
 
-    // ---- sessions.create: management create and first-input create ------------------
-    await setMode('sessions.create', 'deny');
-    await expectDenied(
-      await post('/api/v1/sessions', { commandKey: 'policy-deny-create', title: '不应创建' })
-    );
-    // Draft allocation is the owner-scoped recovery primitive (D5): still works.
-    const draft2 = await post('/api/v1/session-drafts', {});
-    expect(draft2.statusCode, draft2.body).toBe(201);
-    await expectDenied(
-      await post('/api/v1/session-inputs', {
-        submissionToken: draft2.json().submissionToken,
-        kind: 'advance',
-        text: '不应在拒绝建会时通过首条输入建会。'
-      })
-    );
-    expect(await count('sessions')).toBe(1);
-    // An input into the EXISTING session is send, not create: under
-    // create-deny (send still allowed) the honest original result is the
-    // missing-model admission refusal — exactly that, and no execution.
-    const runsBefore = await count('agent_runs');
-    expect(runsBefore).toBe(0);
-    const draft3 = await post('/api/v1/session-drafts', {});
-    const existing = await post('/api/v1/session-inputs', {
-      submissionToken: draft3.json().submissionToken,
-      sessionId,
-      kind: 'advance',
-      text: '既有会话内的输入只需要发送权限。'
-    });
-    expect(existing.statusCode, existing.body).toBe(422);
-    expect(bodyOf(existing)).toMatchObject({
-      error: { code: 'model_admission_refused', message: 'model_unavailable' }
-    });
-    expect(await count('agent_runs')).toBe(0);
-    await setMode('sessions.create', 'allow');
-    expect(await count('sessions')).toBe(1);
-
-    // ---- sessions.send: submits and continue; stop keeps its own authority (D3) -----
     const detail = (await get(`/api/v1/sessions/${sessionId}`)).json();
-    const controlRevision = detail.session.controlRevision as number;
-    await setMode('sessions.send', 'deny');
-    const draft4 = await post('/api/v1/session-drafts', {});
-    await expectDenied(
-      await post('/api/v1/session-inputs', {
-        submissionToken: draft4.json().submissionToken,
-        sessionId,
-        kind: 'advance',
-        text: '拒绝发送时不得提交。'
+    await setEnabled(false);
+    await expectDisabled(
+      await post('/api/v1/sessions', {
+        commandKey: 'disabled-create',
+        projectId,
+        title: '停用期间'
       })
     );
-    // Own submission token stays a read-only result surface (D5): this draft
-    // was allocated but never consumed, so the honest answer is pending.
-    const status = await get(`/api/v1/session-submissions/${draft2.json().submissionToken}`);
-    expect(status.statusCode, status.body).toBe(200);
-    expect(status.json().status).toBe('pending');
-    // stop is NOT gated by send: revoking send must not trap the conversation.
-    const stop = await post(`/api/v1/sessions/${sessionId}/controls`, {
-      action: 'stop',
-      controlToken: `stop-owner-policy-${sessionId}-${controlRevision}`,
-      expectedControlRevision: controlRevision
-    });
-    expect(stop.statusCode, stop.body).toBe(202);
-    expect(stop.json().ok).toBe(true);
-    expect(['stopped', 'stopping', 'target_settled']).toContain(stop.json().outcome);
-    const stoppedRevision = stop.json().controlRevision as number;
-    // Nor by read+send together: the emergency exit keeps its own authority
-    // even when every content permission is off. The current control
-    // revision comes from the previous ORIGINAL stop receipt, so no
-    // protected read is needed — this is an actual successful stop, not a
-    // not-denied proxy.
-    await setMode('sessions.read', 'deny');
-    const stopAllDenied = await post(`/api/v1/sessions/${sessionId}/controls`, {
-      action: 'stop',
-      controlToken: `stop-owner-policy2-${sessionId}-${stoppedRevision}`,
-      expectedControlRevision: stoppedRevision
-    });
-    expect(stopAllDenied.statusCode, stopAllDenied.body).toBe(202);
-    expect(stopAllDenied.json().ok).toBe(true);
-    expect(['stopped', 'stopping', 'target_settled']).toContain(stopAllDenied.json().outcome);
-    const fullyDeniedRevision = stopAllDenied.json().controlRevision as number;
-    // continue stays new visible work: denied even after a successful stop.
-    await expectDenied(
-      await post(`/api/v1/sessions/${sessionId}/controls`, {
-        action: 'continue',
-        controlToken: `continue-owner-policy-${sessionId}-${fullyDeniedRevision}`,
-        expectedControlRevision: fullyDeniedRevision
-      })
-    );
-    // Separate CAS fact: a STALE revision still gets the ORIGINAL
-    // concurrency fence (409, not the application denial) — the request
-    // reached the original control authority, not the application guard.
-    const staleStop = await post(`/api/v1/sessions/${sessionId}/controls`, {
-      action: 'stop',
-      controlToken: `stop-owner-policy3-${sessionId}-${stoppedRevision}`,
-      expectedControlRevision: stoppedRevision
-    });
-    expect(staleStop.statusCode).toBe(409);
-    expect(staleStop.json().error?.code).toBe('control_revision_conflict');
-    expect(staleStop.json().error?.code).not.toBe(DENIED.code);
-    expect(staleStop.json().error?.controlRevision).toBe(fullyDeniedRevision);
-    expect(Object.keys(staleStop.json().error).sort()).toEqual([
-      'code',
-      'controlRevision',
-      'message',
-      'requestId'
-    ]);
-    // Retry is a new explicit cancellation, retaining the original target scope.
-    const recoveredStop = await post(`/api/v1/sessions/${sessionId}/controls`, {
-      action: 'stop',
-      scope: 'run',
-      controlToken: `stop-recovered-${sessionId}-${fullyDeniedRevision}`,
-      expectedControlRevision: staleStop.json().error.controlRevision
-    });
-    expect(recoveredStop.statusCode, recoveredStop.body).toBe(202);
-    await expectDenied(await get(`/api/v1/sessions/${sessionId}`));
-    await setMode('sessions.read', 'allow');
-    // continue is new visible work: gated by send once read is restored.
-    await setMode('sessions.send', 'deny');
-    await expectDenied(
-      await post(`/api/v1/sessions/${sessionId}/controls`, {
-        action: 'continue',
-        controlToken: `continue-owner-policy2-${sessionId}-${fullyDeniedRevision}`,
-        expectedControlRevision: fullyDeniedRevision
-      })
-    );
-    await setMode('sessions.send', 'allow');
-
-    // ---- sessions.manage: rename and archive ----------------------------------------
-    await setMode('sessions.manage', 'deny');
-    await expectDenied(
+    await expectDisabled(
       await patch(`/api/v1/sessions/${sessionId}`, {
-        title: '不应重命名',
+        title: '停用期间',
         expectedRevision: detail.session.revision
       })
     );
-    await expectDenied(
-      await patch(`/api/v1/sessions/${sessionId}`, {
-        archive: true,
-        expectedRevision: detail.session.revision
-      })
-    );
-    await setMode('sessions.manage', 'allow');
+    await setEnabled(true);
     const renamed = await patch(`/api/v1/sessions/${sessionId}`, {
-      title: '权限验收会话',
+      title: '恢复后的会话',
       expectedRevision: detail.session.revision
     });
     expect(renamed.statusCode, renamed.body).toBe(200);
-    expect(renamed.json().title).toBe('权限验收会话');
-
     // Deny never manufactured sessions: exactly the one created while allowed.
     expect(await count('sessions')).toBe(1);
   } finally {

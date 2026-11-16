@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
 import { Modal, Select, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
-import { ArrowLeft, GitBranch, LockKeyhole, Plus } from 'lucide-react';
+import { ArrowLeft, BookMarked, ChevronRight, GitBranch, LockKeyhole, Plus } from 'lucide-react';
 import {
   connectionsListSchema,
   repositoryRefSchema,
@@ -32,10 +32,12 @@ type PushProject = { id: string; branch?: string; local?: boolean };
 export function RepositoryBrowserDialog({
   open,
   onClose,
+  initialConnectionId,
   project
 }: {
   open: boolean;
   onClose(): void;
+  initialConnectionId?: string | undefined;
   project?: PushProject;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -58,6 +60,7 @@ export function RepositoryBrowserDialog({
         <>
           <ProjectRepositoryBrowser
             onOpenReview={onClose}
+            initialConnectionId={initialConnectionId}
             project={project}
             onAuthorizationBusy={setAuthorizationBusy}
           />
@@ -70,10 +73,12 @@ export function RepositoryBrowserDialog({
 function ProjectRepositoryBrowser({
   onOpenReview,
   onAuthorizationBusy,
+  initialConnectionId,
   project
 }: {
   onOpenReview(): void;
   onAuthorizationBusy: (busy: boolean) => void;
+  initialConnectionId?: string | undefined;
   project?: PushProject;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -94,6 +99,7 @@ function ProjectRepositoryBrowser({
       onOpenReview={onOpenReview}
       onAuthorizationBusy={onAuthorizationBusy}
       project={project}
+      initialConnectionId={initialConnectionId}
       initialTarget={current.data?.project.repository}
     />
   );
@@ -101,17 +107,21 @@ function ProjectRepositoryBrowser({
 function RepositoryBrowser({
   onOpenReview,
   onAuthorizationBusy,
+  initialConnectionId,
   project,
   initialTarget
 }: {
   onOpenReview(): void;
   onAuthorizationBusy: (busy: boolean) => void;
+  initialConnectionId?: string | undefined;
   project?: PushProject;
   initialTarget?: ProjectRepositoryLink;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const [connectionId, setConnectionId] = useState(initialTarget?.connectionId ?? '');
+  const [connectionId, setConnectionId] = useState(
+    initialTarget?.connectionId ?? initialConnectionId ?? ''
+  );
   const [formBusy, setFormBusy] = useState(false);
   const [form, setForm] = useState<'connect' | 'update' | null>(null);
   const [query, setQuery] = useState('');
@@ -389,19 +399,22 @@ function RepositoryBrowser({
           )}
         </>
       )}
-      <div className="repository-browser-list" aria-label={interfaceCopy('可访问的仓库')}>
+      <ul className="repository-browser-list" aria-label={interfaceCopy('可访问的仓库')}>
         {filtered.map((repo) => (
-          <Button key={repo.externalId} onClick={() => chooseRepository(repo)}>
-            <GitBranch size={16} />
-            <span>
-              <strong>{repo.fullName}</strong>
-              {repo.description && <small>{repo.description}</small>}
-            </span>
-            {repo.private && <LockKeyhole aria-label={interfaceCopy('私有仓库')} size={14} />}
-            {repo.archived && <small>{interfaceCopy('已归档')}</small>}
-          </Button>
+          <li key={repo.externalId}>
+            <Button onClick={() => chooseRepository(repo)}>
+              <BookMarked size={16} aria-hidden />
+              <span className="repository-browser-entry">
+                <strong>{repo.fullName}</strong>
+                {repo.description && <small>{repo.description}</small>}
+              </span>
+              {repo.private && <LockKeyhole aria-label={interfaceCopy('私有仓库')} size={14} />}
+              {repo.archived && <small>{interfaceCopy('已归档')}</small>}
+              <ChevronRight size={15} aria-hidden />
+            </Button>
+          </li>
         ))}
-      </div>
+      </ul>
       {loading && <p role="status">{interfaceCopy('正在读取仓库…')}</p>}
       {!loading && !error && !accounts.isPending && !accounts.isError && !accounts.data?.length && (
         <p>{interfaceCopy('暂无已连接账号')}</p>
@@ -480,7 +493,7 @@ function RepositoryDetail({
         {interfaceCopy('返回仓库')}
       </Button>
       <h3>{repository.fullName}</h3>
-      <p>{repository.description}</p>
+      {repository.description && <p>{repository.description}</p>}
       <p>
         {repository.private ? interfaceCopy('私有仓库') : interfaceCopy('公开仓库')}
         {repository.archived ? interfaceCopy(' · 已归档') : ''}
@@ -517,10 +530,10 @@ function RepositoryDetail({
                 <ul className="repository-browser-branches">
                   {branches.data?.branches.map((branch) => (
                     <li key={branch.name}>
-                      <GitBranch size={14} />
+                      <GitBranch size={14} aria-hidden />
                       <span>{branch.name}</span>
                       <small>
-                        {branch.commit.slice(0, 8)}
+                        <code>{branch.commit.slice(0, 8)}</code>
                         {branch.protected ? interfaceCopy(' · 受保护') : ''}
                       </small>
                     </li>

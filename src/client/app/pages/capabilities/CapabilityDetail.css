@@ -1,0 +1,30 @@
+.capability-detail-section {
+  margin-block: var(--keeco-space-8);
+}
+.capability-detail-section h2 {
+  margin: 0 0 var(--keeco-space-4);
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-medium);
+}
+.pro-page-container.application-store.capability-settings {
+  width: 100%;
+  max-width: calc(var(--keeco-space-12) * 16);
+  margin-inline: auto;
+  padding: 0;
+  container-type: inline-size;
+}
+.capability-settings .application-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.capability-settings .application-row {
+  border-block-end: 1px solid var(--keeco-color-split);
+  border-radius: 0;
+}
+.capability-settings .application-section {
+  max-width: none;
+}
+.application-action-status {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}

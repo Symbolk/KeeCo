@@ -1,3 +1,4 @@
+import { templateExcerpt } from './template-excerpt.js';
 import type { ApplicationInvocation } from '@keeco/contracts';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { officeBytes, concatOfficeBytes, equalOfficeBytes } from './platform.js';
@@ -234,9 +235,9 @@ function decodeRawObject(value: unknown): Record<string, unknown> {
 }
 
 function collectAssetIds(args: OfficeArguments): string[] {
-  const ids: string[] = [];
+  const ids = new Set<string>();
   const push = (value: unknown): void => {
-    if (typeof value === 'string' && value !== '') ids.push(value);
+    if (typeof value === 'string' && value !== '') ids.add(value);
   };
   for (const command of commandsArray(args)) {
     if (command && typeof command === 'object') {
@@ -271,7 +272,7 @@ function collectAssetIds(args: OfficeArguments): string[] {
       }
     }
   }
-  return ids;
+  return [...ids];
 }
 
 function proposalDigestOf(metadata: Record<string, unknown>, document: Uint8Array): string {
@@ -364,6 +365,8 @@ function nodeHost(): KernelHost {
  * the legacy approval differences (models cannot self-approve proposals).
  */
 export interface OfficeInvocationContext {
+  /** Project library authorized by the host for this invocation only. */
+  projectTemplates?: { id: string; assertAccess(): Promise<void> };
   /** Original authenticated host/native dispatch evidence; never decoded from arguments. */
   application?: ApplicationInvocation;
   /** Exact native dispatch arguments, retained separately from scope-normalized Office arguments. */
@@ -425,12 +428,13 @@ export interface OfficeTemplateSource {
 export interface OfficeTemplateSummary extends OfficeTemplateSource {
   key: string;
   name: string;
-  origin: 'personal' | 'enterprise' | 'builtin';
+  origin: 'personal' | 'enterprise' | 'builtin' | 'project';
   manifestStatus: 'pending' | 'confirmed';
   tenantId: string;
   revisionNumber: number;
   /** Inspect draft. Page purposes stay empty until a person confirms them. */
   manifest?: unknown;
+  palette?: { ink: string; paper: string; accent: string };
   variants?: { id: string; name: string; legacy?: string }[];
   scenes?: string[];
   layouts?: string[];
@@ -475,6 +479,7 @@ export interface OfficeTemplateMutation {
 }
 
 export interface OfficeTemplatePort {
+  forProject(projectId: string): OfficeTemplatePort;
   mutate(
     request: OfficeTemplateMutation,
     action: (catalog: OfficeTemplatePort) => Promise<unknown>
@@ -547,6 +552,7 @@ export interface OfficeServiceOptions {
       format: string;
       metadata: unknown;
       templateFields?: { blockId: string; labels: string[] }[];
+      resumeReview?: boolean;
     },
     signal: AbortSignal
   ): Promise<void | { reviewId: string; sourceDigest: string; documentDigest: string }>;
@@ -609,6 +615,7 @@ const MAX_CONTROL_BYTES = 1_000_000;
 const MAX_PART_BYTES = 64 * 1024 * 1024;
 const MAX_MERGE_PART_BYTES = 128 * 1024 * 1024;
 const SERVICE_WINDOW_MS = 75_000;
+export const OFFICE_PUBLICATION_WINDOW_MS = 300_000;
 const MAX_REVIEW_SCOPES = 16;
 
 const RESPONSE_PREFIX = 'sha256:';
@@ -655,6 +662,7 @@ export function draftTemplateManifest(format: string, metadata: unknown): string
         );
         return {
           order: index + 1,
+          ...(typeof title?.['text'] === 'string' ? { title: title['text'] } : {}),
           slideId: page['slideId'],
           ...(typeof page['layout'] === 'string' && page['layout'] !== ''
             ? { layout: page['layout'] }
@@ -814,6 +822,11 @@ export function withThemeVariants(row: OfficeTemplateSummary): OfficeTemplateSum
     ...row,
     ...(builtin
       ? {
+          palette: {
+            ink: OFFICE_THEMES[builtin].ink,
+            paper: OFFICE_THEMES[builtin].paper,
+            accent: OFFICE_THEMES[builtin].accent
+          },
           scenes: [...OFFICE_THEME_SCENES[builtin]],
           variants: OFFICE_THEME_VARIANTS[builtin].map((item) => ({
             id: item.id,
@@ -914,11 +927,91 @@ const THEME_PREVIEW_TITLES: Record<string, string> = {
   picture: '图片',
   data: '数据',
   quote: '引用',
-  end: '结束'
+  end: '结束',
+  steps: '处理流程',
+  exhibit: '图文证据',
+  architecture: '分层架构',
+  pipeline: '输入到交付',
+  cycle: '反馈循环',
+  swimlane: '跨角色泳道',
+  canvas: '自由画布',
+  figure: '单个数字',
+  branch: '条件分支',
+  'case-study': '案例对照',
+  decision: '决策与下一步'
 };
 
 function themePreviewTitle(layout: string): string {
   return THEME_PREVIEW_TITLES[layout] ?? (layout.length <= 8 ? layout : '版式');
+}
+
+function themePreviewContent(layout: string, key: string): { bodies?: string[] } {
+  if (!key.startsWith('builtin.office.theme.')) return {};
+  switch (layout) {
+    case 'architecture':
+      return {
+        bodies: [
+          '交互层\n接收请求，展示交付物。',
+          '编排层\n组织步骤并处理反馈。',
+          '执行层\n调用已授权的工具。'
+        ]
+      };
+    case 'swimlane':
+      return {
+        bodies: [
+          '客户\n提交工单',
+          '助手\n核对凭证',
+          '客服\n请求补件',
+          '客户\n补交照片',
+          '客服\n确认退款'
+        ]
+      };
+    case 'pipeline':
+      return {
+        bodies: ['输入\n提取订单与凭证。', '处理\n核对材料并草拟回复。', '交付\n经办人审核后发送。']
+      };
+    case 'cycle':
+      return {
+        bodies: [
+          '记录结果\n保留经办人修改。',
+          '识别差异\n比较草稿和最终回复。',
+          '调整规则\n用下一批工单验证。'
+        ]
+      };
+    case 'branch':
+      return {
+        bodies: [
+          '凭证是否齐全\n核对工单材料。',
+          '凭证不全\n起草补件通知。',
+          '凭证齐全\n交人工审核。'
+        ]
+      };
+    case 'steps':
+      return {
+        bodies: [
+          '收到工单\n提取订单与问题。',
+          '核对凭证\n列出已有和待补材料。',
+          '人工确认\n核对草稿后回复。'
+        ]
+      };
+    case 'case-study':
+      return {
+        bodies: [
+          '工单输入\n客户反馈商品破损，已提供订单号。',
+          '回复草稿\n请补充破损照片，便于经办人审核。'
+        ]
+      };
+    case 'decision':
+      return {
+        bodies: [
+          '试点范围\n先从破损类工单开始。',
+          '判断依据\n记录草稿的人工修改。',
+          '下一步\n复核试点记录。'
+        ]
+      };
+    default:
+      return {};
+  }
 }
 
 const DOCX_VARIANT_CHROME = [
@@ -1316,12 +1409,16 @@ export class OfficeService {
     if (this.closed) throw new OfficeServiceError('unavailable', 'office: service is closed');
   }
 
-  /** Entry from a plain actor (test / CLI path). Creates a default context. */
+  private templateCatalog(context: OfficeInvocationContext) {
+    const catalog = this.options.templates;
+    return context.projectTemplates ? catalog?.forProject(context.projectTemplates.id) : catalog;
+  }
+
   private async templateOperation(
     context: OfficeInvocationContext,
     operation: Operation,
     invocation: ParsedInvocation,
-    catalog: OfficeTemplatePort | undefined = this.options.templates
+    catalog: OfficeTemplatePort | undefined = this.templateCatalog(context)
   ): Promise<unknown> {
     const { actor } = context;
     if (operation === 'confirmtemplate' && context.source !== 'human')
@@ -1387,6 +1484,7 @@ export class OfficeService {
       return { templates: [] };
     }
     if (operation === 'savetemplate') {
+      if (invocation.args.key?.startsWith('builtin.office.')) throw invalidRequest();
       const format = String(invocation.args.format ?? '');
       let kind = String(invocation.args.kind ?? 'template');
       const attachmentId = String(invocation.args.attachmentId ?? '');
@@ -1454,8 +1552,19 @@ export class OfficeService {
       let bytes = resolved.bytes;
       if (invocation.args.variant !== undefined)
         bytes = paintTemplateVariant(resolved.source, bytes, resolved.key, invocation.args.variant);
-      if (resolved.source.format !== 'pptx')
-        return { revisionNumber: resolved.revisionNumber, pages: [] };
+      if (resolved.source.format !== 'pptx') {
+        const format = resolved.source.format;
+        const document = await this.options.compute({
+          operation: 'inspect',
+          format,
+          content: bytes
+        });
+        return {
+          revisionNumber: resolved.revisionNumber,
+          pages: [],
+          excerpt: templateExcerpt(format, document.metadata)
+        };
+      }
       const inspected = await this.options.compute({
         operation: 'inspect',
         format: 'pptx',
@@ -1468,11 +1577,15 @@ export class OfficeService {
         layouts = listThemeLayouts(bytes)
           .map((item) => item.name)
           .filter((name) => name !== '')
-          .slice(0, 12);
+          .slice(0, Math.max(12, THEME_LAYOUTS.length));
         if (layouts.length > 0) {
           content = themeOverviewDeck(
             bytes,
-            layouts.map((layout) => ({ layout, title: themePreviewTitle(layout) }))
+            layouts.map((layout) => ({
+              layout,
+              title: themePreviewTitle(layout),
+              ...themePreviewContent(layout, resolved.key)
+            }))
           );
           const filled = await this.options.compute({
             operation: 'inspect',
@@ -1483,7 +1596,7 @@ export class OfficeService {
         }
       }
       const pages: { order: number; svg: string; layout?: string }[] = [];
-      for (const [index, slideId] of slides.slice(0, 12).entries()) {
+      for (const [index, slideId] of slides.slice(0, layouts.length || 12).entries()) {
         const rendered = await this.options.compute({
           operation: 'render',
           format: 'pptx',
@@ -1619,7 +1732,9 @@ export class OfficeService {
     }) as ParsedInvocation;
     const execute = async () => {
       this.assertActive();
+      await context.projectTemplates?.assertAccess();
       const result = await this.invokeAuthorized(context, invocation, key);
+      await context.projectTemplates?.assertAccess();
       this.assertActive();
       return result;
     };
@@ -1662,7 +1777,7 @@ export class OfficeService {
     const deadlineMs =
       context.deadlineMs ??
       (operation === 'export' && context.source === 'model' && this.options.reviewPublication
-        ? 300_000
+        ? OFFICE_PUBLICATION_WINDOW_MS
         : SERVICE_WINDOW_MS);
     const controller = new AbortController();
     this.invocations.add(controller);
@@ -1678,6 +1793,7 @@ export class OfficeService {
     }
     const signal = controller.signal;
     const assertCurrent = async (): Promise<void> => {
+      await context.projectTemplates?.assertAccess();
       signal.throwIfAborted();
       if (
         !(await this.options.installationAuthorizer.authorize({
@@ -1715,7 +1831,7 @@ export class OfficeService {
         if (!mutation) return await this.templateOperation(context, operation, invocation);
         if (operation === 'confirmtemplate' && context.source !== 'human')
           throw new OfficeServiceError('permission_denied', '模板用途须由本人确认。');
-        const catalog = this.options.templates;
+        const catalog = this.templateCatalog(context);
         if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
         return await catalog.mutate(
           {
@@ -1725,6 +1841,7 @@ export class OfficeService {
               officeBytes(
                 JSON.stringify({
                   source: context.source,
+                  projectId: context.projectTemplates?.id,
                   request: requestDigest(operation, invocation.args)
                 })
               )
@@ -1747,6 +1864,10 @@ export class OfficeService {
         return capabilitiesView();
       }
       let requestDigestValue = requestDigest(operation, invocation.args);
+      if (context.projectTemplates)
+        requestDigestValue = documentDigest(
+          officeBytes(JSON.stringify([requestDigestValue, context.projectTemplates.id]))
+        );
       if (reviews.length > 0) {
         // The sealed review policy is part of the request identity: the same
         // key under a different scope set never replays another scope's receipt.
@@ -1849,6 +1970,7 @@ export class OfficeService {
               digest: candidate.digest,
               format: candidate.format,
               metadata: inspected.metadata,
+              ...(invocation.args.resumeReview ? { resumeReview: true } : {}),
               ...(templateFields ? { templateFields } : {})
             },
             signal
@@ -2019,7 +2141,7 @@ export class OfficeService {
           const templateId = String(template['templateId'] ?? '');
           const revisionId = template['revisionId'];
           if (templateId === '') throw invalidRequest();
-          const catalog = this.options.templates;
+          const catalog = this.templateCatalog(context);
           if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
           const resolved = await catalog.resolve(context.actor, {
             templateId,
@@ -3412,10 +3534,16 @@ export class OfficeService {
     const index = pageIndex - 1;
     const replacing = index < state.completedPages;
     const page = state.pages[index]!;
-    const pageRequestDigest = requestDigest('generatepage', args);
+    const input = decodeRawObject(args['plan']);
+    const plan: Record<string, unknown> = Object.hasOwn(input, 'slides')
+      ? input
+      : { slides: [input] };
+    const pageRequestDigest = requestDigest(
+      'generatepage',
+      plan === input ? args : { ...args, plan: JSON.stringify(plan) }
+    );
     if (replacing && args['pageIndex'] !== undefined && page.requestDigest === pageRequestDigest)
       return response(document, format, { generation: state, generatedPage: index + 1 }, {});
-    const plan = decodeRawObject(args['plan']);
     const designMode = state.designMode ?? 'preserveTemplate';
     if (
       (plan['designMode'] !== undefined && plan['designMode'] !== designMode) ||
@@ -3432,6 +3560,13 @@ export class OfficeService {
       throw new GenerationError('commandInvalid', 'generatepage 每次只接受一张幻灯片。');
     const slide = slides[0]!;
     if (slide['layout'] === undefined && page.layout !== undefined) slide['layout'] = page.layout;
+    if (
+      designMode === 'newTheme' &&
+      slide['layout'] === 'canvas' &&
+      slide['drawing'] &&
+      slide['autoPlaceLabels'] === undefined
+    )
+      slide['autoPlaceLabels'] = true;
     if (slide['templateSlideId'] === undefined && page.templateSlideId !== undefined)
       slide['templateSlideId'] = page.templateSlideId;
     slide['title'] = page.title;

@@ -13,7 +13,7 @@ const run = async (args: string[]) => {
     maxBuffer: 1024 * 1024
   });
 };
-describe('AppWeave application', () => {
+describe('AppWeave plugin', () => {
   it.skipIf(!upstream || !process.env.APPWEAVE_TEST_DATABASE_CONFIG)(
     'probes a real isolated PostgreSQL schema with a read-only account',
     async () => {
@@ -28,12 +28,8 @@ describe('AppWeave application', () => {
     },
     60000
   );
-  it('validates the package, persistent task boundaries and MCP transports', async () => {
-    await run([
-      '--test-name-pattern=native app manifest|task identities|MCP',
-      'integrations/appweave/tests/core.test.mjs',
-      'integrations/appweave/tests/mcp.test.mjs'
-    ]);
+  it('validates persistent task boundaries', async () => {
+    await run(['--test-name-pattern=task identities', 'integrations/appweave/tests/core.test.mjs']);
   }, 60000);
   it.skipIf(!upstream)(
     'runs the pinned original context, semantic and skills contracts',

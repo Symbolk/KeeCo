@@ -1,3 +1,4 @@
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,12 +10,11 @@ import { SqliteProjects } from '@keeco/plugins/builtin/sessions';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 describe('personal-local project and authorization owners', () => {
-  let runtime: PersonalLocalRuntime, directory: string, permissions: string;
-  type Capability = { id: string; settingsRevision: number; definitionDigest: string };
-  const capabilities = async (): Promise<Capability[]> => {
-    const response = await get(permissions);
+  let runtime: PersonalLocalRuntime, directory: string, controlPath: string;
+  const installation = async () => {
+    const response = await get(controlPath);
     expect(response.statusCode, response.body).toBe(200);
-    return response.json().capabilities;
+    return response.json().installation;
   };
   let headers: Record<string, string>, actor: { tenantId: string; userId: string };
   const get = async (url: string) => runtime.app.inject({ url, headers });
@@ -57,13 +57,13 @@ describe('personal-local project and authorization owners', () => {
     };
     const owner = (await runtime.owners.current())!;
     actor = { tenantId: owner.tenantId, userId: owner.userId };
-    const ready = await runtime.runtime.context.appStore.projectsHost!.admitted();
+    const ready = await hostPluginBinding(runtime, 'projects');
     expect(ready).not.toBeNull();
-    permissions = `/api/v1/applications/${ready!.plan.itemId}/permissions`;
+    controlPath = `/api/v1/standard-plugins/installations/${ready.installationId}`;
     expect(
       (await runtime.runtime.context.sqliteDatabase.query('SELECT id FROM identity_accounts')).rows
     ).toEqual([]);
-  });
+  }, 60_000);
   afterAll(async () => {
     await runtime?.close();
     if (directory) await rm(directory, { recursive: true, force: true });
@@ -108,47 +108,40 @@ describe('personal-local project and authorization owners', () => {
     expect(pair[0]!.json().project.revision).toBe(1);
     expect((await post('/api/v1/projects', { ...payload, name: 'changed' })).statusCode).toBe(409);
   });
-  it('keeps a batch grant atomic when one expected revision is stale', async () => {
-    const ids = ['projects.create', 'projects.read'];
-    const selected = (await capabilities()).filter((c) => ids.includes(c.id));
-    expect(selected.map((c) => c.id).sort()).toEqual([...ids].sort());
-    const items = (rows: Capability[]) =>
-      rows.map((c) => ({
-        capability: c.id,
-        revision: c.settingsRevision,
-        definitionDigest: c.definitionDigest
-      }));
-    const denied = await post(`${permissions}/batch`, { enabled: false, items: items(selected) });
-    expect(denied.statusCode, denied.body).toBe(200);
+  it('refuses stale project plugin controls and preserves projects across reactivation', async () => {
+    const original = await installation();
+    const disabled = await post(controlPath + '/disable', {
+      expectedControlVersion: original.controlVersion
+    });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    const stopped = await installation();
     try {
-      const before = await capabilities();
-      const current = before.filter((c) => ids.includes(c.id));
-      const stale = items(current).map((item, index) => ({
-        ...item,
-        revision: item.revision + (index === 1 ? 1 : 0)
-      }));
-      const response = await post(`${permissions}/batch`, { enabled: true, items: stale });
-      expect(response.statusCode, response.body).toBe(409);
-      expect(await capabilities()).toEqual(before);
+      const stale = await post(controlPath + '/enable', {
+        expectedControlVersion: original.controlVersion
+      });
+      expect(stale.statusCode, stale.body).toBe(409);
+      expect(await installation()).toMatchObject({
+        controlVersion: stopped.controlVersion,
+        desiredState: 'disabled'
+      });
       const created = await post('/api/v1/projects', {
-        name: 'Denied batch',
-        commandKey: 'denied-batch'
+        name: 'Denied project',
+        commandKey: 'denied-project'
       });
-      expect(created.statusCode, created.body).toBe(403);
-      expect((await get('/api/v1/projects')).statusCode).toBe(403);
+      expect(created.statusCode, created.body).toBe(409);
+      expect((await get('/api/v1/projects')).statusCode).toBe(409);
     } finally {
-      const restore = await post(`${permissions}/batch`, {
-        enabled: true,
-        items: items((await capabilities()).filter((c) => ids.includes(c.id)))
+      const restored = await post(controlPath + '/enable', {
+        expectedControlVersion: stopped.controlVersion
       });
-      expect(restore.statusCode, restore.body).toBe(200);
+      expect(restored.statusCode, restored.body).toBe(200);
     }
     const restored = await post('/api/v1/projects', {
-      name: 'Authorized batch',
-      commandKey: 'restored-batch'
+      name: 'Authorized project',
+      commandKey: 'restored-project'
     });
     expect(restored.statusCode, restored.body).toBe(200);
-    expect((await get('/api/v1/projects')).body).not.toContain('Denied batch');
+    expect((await get('/api/v1/projects')).body).not.toContain('Denied project');
   });
   it('deduplicates managed session creation and binds the project in the same commit', async () => {
     const project = (
@@ -212,21 +205,16 @@ describe('personal-local project and authorization owners', () => {
       code: 'project_busy'
     });
   });
-  it('refuses inactive local-owner authority for both projects and application grants', async () => {
-    const before = await capabilities();
-    const c = before.find((row) => row.id === 'projects.create')!;
-    expect(c).toBeDefined();
+  it('refuses inactive local-owner authority for both projects and plugin controls', async () => {
+    const before = await installation();
     const db = runtime.runtime.context.sqliteDatabase;
     const projectsBefore = (await db.query('SELECT id,name FROM projects ORDER BY id')).rows;
     await db.query("UPDATE identity_users SET status='suspended' WHERE id=?", [actor.userId]);
     try {
       const creation = await post('/api/v1/projects', { name: '不可创建', commandKey: 'inactive' });
       expect.soft([401, 403], creation.body).toContain(creation.statusCode);
-      const grant = await post(`${permissions}/mode`, {
-        capability: c.id,
-        revision: c.settingsRevision,
-        definitionDigest: c.definitionDigest,
-        mode: 'deny'
+      const grant = await post(controlPath + '/disable', {
+        expectedControlVersion: before.controlVersion
       });
       expect.soft([401, 403], grant.body).toContain(grant.statusCode);
       expect((await db.query('SELECT id,name FROM projects ORDER BY id')).rows).toEqual(
@@ -235,7 +223,10 @@ describe('personal-local project and authorization owners', () => {
     } finally {
       await db.query("UPDATE identity_users SET status='active' WHERE id=?", [actor.userId]);
     }
-    expect(await capabilities()).toEqual(before);
+    expect(await installation()).toMatchObject({
+      controlVersion: before.controlVersion,
+      desiredState: before.desiredState
+    });
     expect((await get('/api/v1/projects')).statusCode).toBe(200);
     expect((await db.query('SELECT id FROM identity_accounts')).rows).toEqual([]);
   });

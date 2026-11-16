@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 
 it('prepares the original whiteboard library without creating a board and persists its current policy', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-whiteboard-app-'));
@@ -43,10 +44,8 @@ it('prepares the original whiteboard library without creating a board and persis
     const get = (url: string) => host.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host.app.inject({ method: 'POST', url, headers, payload });
-    const item = (await get('/api/v1/app-store/items?category=builtin-app'))
-      .json()
-      .find((row: { item: { name: string } }) => row.item.name === '白板');
-    const path = `/api/v1/applications/${item.item.id}/permissions`;
+    const item = await hostPluginBinding(host, 'whiteboard');
+    const path = `/api/v1/plugins/installations/${item.installationId}/permissions`;
     const permissions = await get(path);
     expect(permissions.statusCode, permissions.body).toBe(200);
     expect(
@@ -100,34 +99,21 @@ it('prepares the original whiteboard library without creating a board and persis
     expect(
       (await get(`/api/self/v1/agent-attachments/download?attachmentId=${attachmentId}`)).statusCode
     ).toBe(200);
-    const mode = async (capability: string, value: string) => {
-      const row = (await get(path))
-        .json()
-        .capabilities.find((entry: { id: string }) => entry.id === capability);
-      const result = await post(`${path}/mode`, {
-        capability,
-        mode: value,
-        revision: row.settingsRevision,
-        definitionDigest: row.definitionDigest
-      });
-      expect(result.statusCode, result.body).toBe(200);
-    };
-    await mode('whiteboard.create', 'deny');
-    expect((await post('/api/v1/whiteboards', { title: 'Denied' })).statusCode).toBe(403);
-    await mode('whiteboard.read', 'deny');
-    expect((await get('/api/v1/whiteboards')).statusCode).toBe(403);
-    expect((await get(`/api/v1/whiteboards/${board.id}`)).statusCode).toBe(403);
+    await setHostPluginEnabled(host, item.installationId, false);
+    expect((await post('/api/v1/whiteboards', { title: 'Denied' })).statusCode).toBe(503);
+    expect((await get('/api/v1/whiteboards')).statusCode).toBe(503);
+    expect((await get(`/api/v1/whiteboards/${board.id}`)).statusCode).toBe(503);
     expect(
       (await get(`/api/self/v1/agent-attachments/detail?attachmentId=${attachmentId}`)).statusCode
-    ).toBe(403);
+    ).toBe(503);
     await host.close();
     host = await startPersonalLocal(config, options);
     const deniedAfterRestart = await get('/api/v1/whiteboards');
     // Preparation of the new host incarnation is a recoverable unavailable
     // state, never a generic internal failure.
     expect([403, 409, 503], deniedAfterRestart.body).toContain(deniedAfterRestart.statusCode);
-    await expect.poll(async () => (await get('/api/v1/whiteboards')).statusCode).toBe(403);
-    await mode('whiteboard.read', 'allow');
+    await expect.poll(async () => (await get('/api/v1/whiteboards')).statusCode).toBe(503);
+    await setHostPluginEnabled(host, item.installationId, true);
     await expect
       .poll(async () => (await get(`/api/v1/whiteboards/${board.id}`)).statusCode)
       .toBe(200);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Context, Service, type Plugin } from '@keeco/cordis';
 import { openComposition } from '@keeco/plugins';
 import { buildExecutionBinding, BINDING_COMPILER_VERSION } from '@keeco/agent-runtime';
@@ -13,6 +13,33 @@ import { z } from 'zod';
 import { ToolRuntime } from '@keeco/harness/runtime/tools';
 
 describe('Cordis session composition (no tool projection)', () => {
+  it('resolves an empty selection without enumerating the plugin catalog', async () => {
+    const root = new Context();
+    const application = openComposition(root, []);
+    const catalog = vi.fn().mockRejectedValue(new Error('catalog unavailable'));
+    try {
+      const result = await resolveSessionPluginComposition(
+        null,
+        [],
+        {
+          subject: { kind: 'user', id: 'user' },
+          tenantId: 'tenant',
+          workspaceId: 'workspace',
+          delegatedBy: null,
+          source: 'http-session'
+        },
+        [],
+        catalog,
+        application
+      );
+      expect(result).toEqual({ tools: [], composition: [] });
+      expect(catalog).not.toHaveBeenCalled();
+    } finally {
+      await application.dispose();
+      await root.fiber.dispose();
+    }
+  });
+
   it('keeps graph Agent plugin services and prompt hooks alive between rounds and releases the exact scope', async () => {
     let mounted = 0;
     let released = 0;

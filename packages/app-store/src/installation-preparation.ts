@@ -62,20 +62,20 @@ export class InstallationPreparation {
         guarded.withCommitGuard(
           [
             {
-              sql: 'SELECT id FROM store_installations WHERE id=? AND record_json=?',
+              sql: 'SELECT id FROM plugin_resource_installations WHERE id=? AND record_json=?',
               params: [installation.id, JSON.stringify(installation)],
               expectRows: 1,
               repeatableRead: true
             },
             {
-              sql: `SELECT id FROM store_install_operations WHERE id=? AND phase='preparing' AND attempt=?
+              sql: `SELECT id FROM plugin_resource_install_operations WHERE id=? AND phase='preparing' AND attempt=?
           AND json_remove(record_json,'$.leaseUntil','$.updatedAt')=json_remove(?,'$.leaseUntil','$.updatedAt')`,
               params: [operation.id, operation.attempt, JSON.stringify(operation)],
               expectRows: 1,
               repeatableRead: true
             },
             {
-              sql: `SELECT id FROM store_install_operations WHERE id=? AND phase='preparing' AND attempt=?
+              sql: `SELECT id FROM plugin_resource_install_operations WHERE id=? AND phase='preparing' AND attempt=?
                   AND julianday(lease_until) > julianday('now') + (? / 86400000.0)`,
               params: [operation.id, operation.attempt, clockOffset],
               expectRows: 1,
@@ -105,7 +105,7 @@ export class InstallationPreparation {
       const timestamp = this.now().toISOString();
       const rows = (
         await this.records.db.query(
-          `SELECT o.id FROM store_install_operations o JOIN store_installations i ON i.id=o.installation_id
+          `SELECT o.id FROM plugin_resource_install_operations o JOIN plugin_resource_installations i ON i.id=o.installation_id
         WHERE i.operation_id=o.id AND i.control_revision=o.control_revision
         AND o.owner_kind=? AND o.owner_id=?
         AND json_extract(o.record_json,'$.target.kind')=?
@@ -276,7 +276,7 @@ export class InstallationPreparation {
         ...(revision
           ? [
               {
-                sql: 'INSERT INTO store_install_revisions(id,installation_id,plan_id,record_json) VALUES(?,?,?,?)',
+                sql: 'INSERT INTO plugin_resource_install_revisions(id,installation_id,plan_id,record_json) VALUES(?,?,?,?)',
                 params: [
                   revision.id,
                   revision.installationId,
@@ -292,7 +292,7 @@ export class InstallationPreparation {
         ...manageLegacyStatements(next, timestamp),
         // Receipts for cleanup also remain durable without manufacturing an active revision.
         {
-          sql: 'INSERT INTO store_install_receipts(operation_id,attempt,evidence_json,created_at) VALUES(?,?,?,?)',
+          sql: 'INSERT INTO plugin_resource_install_receipts(operation_id,attempt,evidence_json,created_at) VALUES(?,?,?,?)',
           params: [operation.id, attempt, JSON.stringify(receipt), timestamp],
           expectRows: 1
         }

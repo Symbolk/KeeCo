@@ -1,4 +1,5 @@
-import { accountWorld } from './helpers/account-world.js';
+import { newEntityId } from '@keeco/ids';
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { createCipheriv, createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -82,10 +83,20 @@ describePg(
   'feishu channel adapter — legacy fidelity over the credentials plane (PostgreSQL)',
   () => {
     it('fails closed unconfigured; verifies signature+token; decrypts; admits bounded', async () => {
-      const { built, pool, identity } = await accountWorld(cleanup, 'channel_feishu');
+      const tenantId = newEntityId();
+      const { built, pool, identity, accounts, config } = await accountWorld(
+        cleanup,
+        'channel_feishu',
+        { runtime: { tenantId } }
+      );
+      await pool.query(
+        "INSERT INTO identity_tenants(id,name,kind,status) VALUES($1,'Channel','organization','active') ON CONFLICT (id) DO NOTHING",
+        [tenantId]
+      );
       await identity.createUser({
         email: 'member@example.com',
-        displayName: 'Member',
+        displayName: 'Channel administrator',
+        roles: ['tenant_admin'],
         password: 'member-password-1'
       });
 
@@ -117,24 +128,63 @@ describePg(
       await pool.query(
         `INSERT INTO channel_credentials
          (tenant_id, provider, app_id, bot_open_id, encrypt_key, verification_token, group_mentions)
-       VALUES ('local', 'feishu', $1, 'ou_bot_p19_batch35', $2, $3, true)
+       VALUES ($4, 'feishu', $1, 'ou_bot_p19_batch35', $2, $3, true)
        ON CONFLICT (tenant_id, provider) DO UPDATE SET
          encrypt_key = EXCLUDED.encrypt_key,
          verification_token = EXCLUDED.verification_token,
          group_mentions = EXCLUDED.group_mentions`,
-        [APP_ID, ENCRYPT_KEY, VERIFICATION_TOKEN]
+        [APP_ID, ENCRYPT_KEY, VERIFICATION_TOKEN, tenantId]
       );
 
       const encryptedChallenge = JSON.stringify({
         encrypt: encryptForTest(CHALLENGE_BODY, ENCRYPT_KEY)
       });
+      const inactive = await built.app.inject({
+        method: 'POST',
+        url: '/integrations/feishu/events',
+        headers: headers(sign(encryptedChallenge)),
+        payload: encryptedChallenge
+      });
+      expect(inactive.statusCode, inactive.body).toBe(503);
+      const login = await accounts.login({
+        email: 'member@example.com',
+        password: 'member-password-1',
+        ip: null,
+        userAgent: null,
+        rememberMe: false
+      });
+      if (!login) throw new Error('Expected isolated administrator login');
+      const adminHeaders = {
+        cookie: await managementCookie(
+          built.app,
+          `${config.identity.cookieName}=${login.token}`,
+          'member-password-1',
+          tenantId
+        ),
+        origin: 'http://localhost',
+        'x-keeco-credential-audience': 'management'
+      };
+      const installed = await built.app.inject({
+        method: 'POST',
+        url: '/api/v1/standard-plugins/builtins/feishu/install',
+        headers: adminHeaders,
+        payload: {}
+      });
+      expect(installed.statusCode, installed.body).toBe(200);
+      const enabled = await built.app.inject({
+        method: 'POST',
+        url: `/api/v1/standard-plugins/installations/${installed.json().id}/enable`,
+        headers: adminHeaders,
+        payload: { expectedControlVersion: installed.json().controlVersion }
+      });
+      expect(enabled.statusCode, enabled.body).toBe(200);
       const challenge = await built.app.inject({
         method: 'POST',
         url: '/integrations/feishu/events',
         headers: headers(sign(encryptedChallenge)),
         payload: encryptedChallenge
       });
-      expect(challenge.statusCode).toBe(200);
+      expect(challenge.statusCode, challenge.body).toBe(200);
       expect(challenge.json()).toEqual({ challenge: 'ch_batch35' });
 
       const badSignature = await built.app.inject({

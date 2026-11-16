@@ -28,6 +28,7 @@ describe('personal-local composition', () => {
   it('declares the local applications, identity authorities and service profile', () => {
     expect(personalLocalProfile.map((entry) => entry.id)).toEqual([
       'keeco-tags',
+      'keeco-system-calendar',
       'keeco-data-chat',
       'keeco-personal-contacts',
       'keeco-automation',
@@ -42,20 +43,21 @@ describe('personal-local composition', () => {
       'keeco-personal-todos',
       'keeco-notifications',
       'keeco-personal-files',
-      'keeco-connector-feishu',
       'keeco-connector-tencent-meeting',
       'keeco-credentials',
       'keeco-connections',
-      'keeco-connector-devices',
+      'keeco-device-link',
       'keeco-host-network',
       'keeco-device-discovery',
-      'keeco-peer-connections',
+      'keeco-enterprise-link',
       'keeco-connector-http-request',
       'keeco-connector-github',
       'keeco-connector-gitee',
       'personal-local-storage',
       'keeco-app-store',
       'keeco-app-store-external-containers',
+      'keeco-sessions',
+      'keeco-projects',
       'personal-local-sessions',
       'personal-local-model-catalog',
       'keeco-identity-local-owner-principal',
@@ -66,15 +68,22 @@ describe('personal-local composition', () => {
       'keeco-connections-tools',
       'keeco-connections-auth-device-code',
       'keeco-connections-auth-oauth-pkce',
-      'keeco-connections-auth-client-credentials',
       'keeco-connections-auth-secret-input',
       'keeco-connections-auth-mcp',
       'keeco-connections-auth-cli',
       'keeco-connectors-http-request',
       'keeco-connectors-github',
       'keeco-connectors-gitee',
-      'keeco-connectors-feishu'
+      'keeco-knowledge-subscription',
+      'keeco-appweave',
+      'keeco-klein',
+      'keeco-feishu'
     ]);
+    for (const id of ['keeco-device-link', 'keeco-enterprise-link']) {
+      expect(personalLocalProfile.find((entry) => entry.id === id)).toMatchObject({
+        disabled: true
+      });
+    }
     expect(personalLocalBundle.id).toBe('@keeco/personal-local');
     expect(personalLocalBundle.version).toBe('0.1.0');
     expect(personalLocalBundle.peers).toEqual(cordisHost);

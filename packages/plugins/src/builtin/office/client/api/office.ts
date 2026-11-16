@@ -114,12 +114,15 @@ export async function invokeOffice(
   operation: OfficeOperation,
   input: Record<string, unknown>,
   requestKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  projectId?: string
 ): Promise<OfficeDocument> {
   const installation = encodeURIComponent(OFFICE_PLUGIN_INSTALLATION);
   const tool = encodeURIComponent(operation);
   const view = await apiRequest<OfficeDocument>(
-    `/api/self/v1/plugins/${installation}/tools/${tool}`,
+    projectId
+      ? `/api/v1/projects/${encodeURIComponent(projectId)}/templates/${tool}`
+      : `/api/self/v1/plugins/${installation}/tools/${tool}`,
     {
       method: 'POST',
       body: { input },

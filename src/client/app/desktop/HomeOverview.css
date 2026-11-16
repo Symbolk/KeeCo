@@ -18,6 +18,23 @@
   padding: var(--keeco-space-6) var(--keeco-space-6) var(--keeco-space-4);
   gap: var(--keeco-space-6);
 }
+/* The conversation footer has its own row even when the welcome or pending
+ * message is short. Its horizontal axis matches the session it opens. */
+.workspace-home-content[data-session-home] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+  padding: 0;
+}
+.workspace-home-content[data-session-home] > .workspace-home-composer {
+  justify-self: center;
+  width: min(
+    calc(100% - 2 * max(4px, var(--keeco-conversation-gutter) - var(--keeco-composer-inset))),
+    calc(var(--keeco-conversation-width) + 2 * var(--keeco-composer-inset))
+  );
+  max-width: none;
+  padding: 12px 0 max(16px, env(safe-area-inset-bottom, 0px));
+}
 .home-dashboard-grid {
   display: grid;
   flex: 1;

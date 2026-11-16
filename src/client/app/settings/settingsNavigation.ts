@@ -28,12 +28,6 @@ export const settingsGroups = [
     items: [
       { id: 'account', label: '账号', href: '/profile', Icon: spectrumIcons.profile },
       { id: 'devices', label: '我的设备', href: '/profile/devices', Icon: spectrumIcons.desktop },
-      {
-        id: 'connections',
-        label: '服务连接',
-        href: '/profile/connections',
-        Icon: spectrumIcons.connection
-      },
       { id: 'api-keys', label: 'API Keys', href: '/profile/api-keys', Icon: spectrumIcons.key },
       { id: 'token', label: 'Token 用量', href: '/profile/token', Icon: spectrumIcons.chart },
       { id: 'billing', label: '费用账单', href: '/profile/billing', Icon: spectrumIcons.billing }
@@ -65,12 +59,6 @@ export const settingsGroups = [
         label: 'MCP',
         href: '/settings/capabilities/mcp',
         Icon: spectrumIcons.mcp
-      },
-      {
-        id: 'capability-applications',
-        label: '应用',
-        href: '/settings/capabilities/applications',
-        Icon: spectrumIcons.application
       }
     ]
   },
@@ -113,7 +101,7 @@ export function translatedSettingsGroups(options?: {
   const local = options?.local || options?.native;
   return settingsGroups
     .map((group) => ({
-      label: interfaceCopy(local && group.label === '账号与设备' ? '设备与连接' : group.label),
+      label: interfaceCopy(local && group.label === '账号与设备' ? '设备' : group.label),
       items: [
         ...group.items,
         ...(group.label === '账号与设备' && options?.management && !local
@@ -124,7 +112,7 @@ export function translatedSettingsGroups(options?: {
         .filter(
           (item) =>
             !options?.native ||
-            ['general', 'models', 'devices', 'connections', 'about'].includes(item.id) ||
+            ['general', 'models', 'devices', 'about'].includes(item.id) ||
             item.id.startsWith('capability-')
         )
         .map((item) => ({ ...item, label: interfaceCopy(item.label) }))

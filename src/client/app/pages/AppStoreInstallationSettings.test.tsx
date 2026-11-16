@@ -2,11 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider } from '@keeco/components/basic';
 import type { AppStorePlan } from '@keeco/contracts';
-import { appStoreApi, type AppStoreInstallationDetail } from '@keeco/shared/api/appStore';
+import {
+  pluginResourcesApi,
+  type PluginResourceInstallationDetail
+} from '@keeco/shared/api/pluginResources';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppStoreInstallationSettings } from './AppStoreInstallationSettings';
-vi.mock('@keeco/shared/api/appStore', () => ({
-  appStoreApi: {
+vi.mock('@keeco/shared/api/pluginResources', () => ({
+  pluginResourcesApi: {
     installation: vi.fn(),
     plan: vi.fn(),
     commit: vi.fn(),
@@ -67,12 +70,12 @@ const base = {
       ]
     }
   }
-} as unknown as AppStoreInstallationDetail;
+} as unknown as PluginResourceInstallationDetail;
 function mount(value = base) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   });
-  const tree = (installation: AppStoreInstallationDetail, unavailable = false) => (
+  const tree = (installation: PluginResourceInstallationDetail, unavailable = false) => (
     <ConfigProvider theme={{ token: { motion: false } }}>
       <QueryClientProvider client={client}>
         <AppStoreInstallationSettings
@@ -86,12 +89,12 @@ function mount(value = base) {
   const view = render(tree(value));
   return {
     ...view,
-    update: (next: AppStoreInstallationDetail, unavailable = false) =>
+    update: (next: PluginResourceInstallationDetail, unavailable = false) =>
       view.rerender(tree(next, unavailable))
   };
 }
 beforeEach(() => {
-  vi.mocked(appStoreApi.credentialOptions).mockImplementation(
+  vi.mocked(pluginResourcesApi.credentialOptions).mockImplementation(
     async (_item, configurationKey, value) => ({
       configurationKey,
       options: [
@@ -107,8 +110,8 @@ beforeEach(() => {
         : null
     })
   );
-  vi.mocked(appStoreApi.installation).mockResolvedValue(base);
-  vi.mocked(appStoreApi.plan).mockImplementation(
+  vi.mocked(pluginResourcesApi.installation).mockResolvedValue(base);
+  vi.mocked(pluginResourcesApi.plan).mockImplementation(
     async (_item, _version, input) =>
       ({
         ...base.effective!.plan,
@@ -124,7 +127,7 @@ beforeEach(() => {
         }))
       }) as AppStorePlan
   );
-  vi.mocked(appStoreApi.commit).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.commit).mockResolvedValue({
     installation: { ...base.installation, realizationState: 'pending', controlRevision: 4 }
   });
 });
@@ -139,8 +142,9 @@ it('previews typed settings and preserves dependency values, host and current po
   fireEvent.click(screen.getByRole('switch', { name: 'enabled' }));
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
   await screen.findByRole('button', { name: '确认提交' });
-  expect(appStoreApi.commit).not.toHaveBeenCalled();
-  expect(appStoreApi.plan).toHaveBeenCalledWith('main', 'version-one', {
+  expect(pluginResourcesApi.commit).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.plan).toHaveBeenCalledWith('main', 'version-one', {
+    installationId: base.installation.id,
     host: 'web',
     versionPolicy: 'fixed',
     configuration: [
@@ -156,21 +160,21 @@ it('previews typed settings and preserves dependency values, host and current po
   expect(screen.queryByText('保存成功')).toBeNull();
 });
 it('retains the same plan and replay key after an ambiguous commit failure', async () => {
-  vi.mocked(appStoreApi.commit).mockRejectedValueOnce(new Error('网络中断'));
+  vi.mocked(pluginResourcesApi.commit).mockRejectedValueOnce(new Error('网络中断'));
   mount();
   fireEvent.change(screen.getByLabelText('language'), { target: { value: 'en' } });
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
   fireEvent.click(await screen.findByRole('button', { name: '确认提交' }));
   await screen.findByText('网络中断');
   fireEvent.click(screen.getByRole('button', { name: '重试提交' }));
-  await waitFor(() => expect(appStoreApi.commit).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(appStoreApi.commit).mock.calls[0]).toEqual(
-    vi.mocked(appStoreApi.commit).mock.calls[1]
+  await waitFor(() => expect(pluginResourcesApi.commit).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(pluginResourcesApi.commit).mock.calls[0]).toEqual(
+    vi.mocked(pluginResourcesApi.commit).mock.calls[1]
   );
-  expect(appStoreApi.plan).toHaveBeenCalledTimes(1);
+  expect(pluginResourcesApi.plan).toHaveBeenCalledTimes(1);
 });
 it('rejects a plan for another installation without losing the edited settings', async () => {
-  vi.mocked(appStoreApi.plan).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.plan).mockResolvedValue({
     ...base.effective!.plan,
     id: 'wrong-plan',
     installationId: 'other',
@@ -181,18 +185,18 @@ it('rejects a plan for another installation without losing the edited settings',
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
   await screen.findByText('安装状态已变化，请刷新后重新检查。');
   expect((screen.getByLabelText('language') as HTMLInputElement).value).toBe('en');
-  expect(appStoreApi.commit).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.commit).not.toHaveBeenCalled();
 });
 it('does not accept plaintext in a secret reference field', async () => {
   mount();
   await screen.findByText('已有服务授权');
   fireEvent.change(screen.getByLabelText('外部授权'), { target: { value: 'actual-api-secret' } });
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
-  await waitFor(() => expect(appStoreApi.plan).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(pluginResourcesApi.plan).toHaveBeenCalledTimes(1));
   expect(
-    vi.mocked(appStoreApi.plan).mock.calls[0]![2]?.configuration?.[0]?.values.credential
+    vi.mocked(pluginResourcesApi.plan).mock.calls[0]![2]?.configuration?.[0]?.values.credential
   ).toEqual({ secretRef });
-  expect(appStoreApi.issueCredentialReference).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.issueCredentialReference).not.toHaveBeenCalled();
 });
 it('does not silently overwrite a draft when the effective revision changes', async () => {
   const view = mount();
@@ -201,7 +205,7 @@ it('does not silently overwrite a draft when the effective revision changes', as
   expect((screen.getByLabelText('language') as HTMLInputElement).value).toBe('en');
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
   await screen.findByText('安装状态已变化，请刷新后重新检查。');
-  expect(appStoreApi.plan).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.plan).not.toHaveBeenCalled();
 });
 it('previews an explicitly chosen version policy and allows editing before any commit', async () => {
   mount();
@@ -211,13 +215,15 @@ it('previews an explicitly chosen version policy and allows editing before any c
   );
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
   await screen.findByRole('button', { name: '确认提交' });
-  expect(vi.mocked(appStoreApi.plan).mock.calls[0]![2]?.versionPolicy).toBe('follow-installed');
+  expect(vi.mocked(pluginResourcesApi.plan).mock.calls[0]![2]?.versionPolicy).toBe(
+    'follow-installed'
+  );
   fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
   expect(screen.getByRole('button', { name: '检查变更' })).toBeTruthy();
-  expect(appStoreApi.commit).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.commit).not.toHaveBeenCalled();
 });
 it('does not report a failed realization as currently applying', async () => {
-  vi.mocked(appStoreApi.commit).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.commit).mockResolvedValue({
     installation: { ...base.installation, realizationState: 'failed', controlRevision: 4 }
   });
   mount();
@@ -244,13 +250,13 @@ it('does not roll back the effective plan when preparation finishes without adva
       plan: { ...base.effective!.plan, id: 'plan-two' }
     }
   };
-  vi.mocked(appStoreApi.installation).mockResolvedValue(ready);
+  vi.mocked(pluginResourcesApi.installation).mockResolvedValue(ready);
   view.update(ready);
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
   await waitFor(() =>
     expect(screen.getByRole('alert').textContent).toBe('安装状态已变化，请刷新后重新检查。')
   );
-  expect(appStoreApi.plan).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.plan).not.toHaveBeenCalled();
 });
 
 it.each(['revision', 'plan'] as const)(
@@ -258,7 +264,7 @@ it.each(['revision', 'plan'] as const)(
   async (changed) => {
     mount();
     fireEvent.change(screen.getByLabelText('language'), { target: { value: 'en' } });
-    vi.mocked(appStoreApi.installation).mockResolvedValue({
+    vi.mocked(pluginResourcesApi.installation).mockResolvedValue({
       ...base,
       installation: {
         ...base.installation,
@@ -275,7 +281,7 @@ it.each(['revision', 'plan'] as const)(
     });
     fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
     await screen.findByRole('alert');
-    expect(appStoreApi.plan).not.toHaveBeenCalled();
+    expect(pluginResourcesApi.plan).not.toHaveBeenCalled();
     expect((screen.getByLabelText('language') as HTMLInputElement).value).toBe('en');
   }
 );
@@ -287,8 +293,8 @@ it.each(['empty', 'failure'] as const)(
     fireEvent.change(screen.getByLabelText('language'), { target: { value: 'en' } });
     view.update({ ...base, installation: { ...base.installation, controlRevision: 4 } });
     if (result === 'empty')
-      vi.mocked(appStoreApi.installation).mockResolvedValue({ ...base, effective: null });
-    else vi.mocked(appStoreApi.installation).mockRejectedValue(new Error('配置读取失败'));
+      vi.mocked(pluginResourcesApi.installation).mockResolvedValue({ ...base, effective: null });
+    else vi.mocked(pluginResourcesApi.installation).mockRejectedValue(new Error('配置读取失败'));
     fireEvent.click(screen.getByRole('button', { name: '放弃修改并重新载入' }));
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe(
@@ -296,7 +302,7 @@ it.each(['empty', 'failure'] as const)(
       )
     );
     expect((screen.getByLabelText('language') as HTMLInputElement).value).toBe('en');
-    expect(appStoreApi.plan).not.toHaveBeenCalled();
+    expect(pluginResourcesApi.plan).not.toHaveBeenCalled();
   }
 );
 
@@ -308,11 +314,11 @@ it('preserves a draft while installation reads fail and blocks a new plan', asyn
   const check = screen.getByRole('button', { name: '检查变更' }) as HTMLButtonElement;
   expect(check.disabled).toBe(true);
   fireEvent.click(check);
-  expect(appStoreApi.plan).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.plan).not.toHaveBeenCalled();
 });
 
 it('allows replaying an uncertain commit even when installation reads later fail', async () => {
-  vi.mocked(appStoreApi.commit).mockRejectedValueOnce(new Error('网络中断'));
+  vi.mocked(pluginResourcesApi.commit).mockRejectedValueOnce(new Error('网络中断'));
   const view = mount();
   fireEvent.change(screen.getByLabelText('language'), { target: { value: 'en' } });
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
@@ -320,9 +326,9 @@ it('allows replaying an uncertain commit even when installation reads later fail
   await screen.findByText('网络中断');
   view.update(base, true);
   fireEvent.click(screen.getByRole('button', { name: '重试提交' }));
-  await waitFor(() => expect(appStoreApi.commit).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(appStoreApi.commit).mock.calls[1]).toEqual(
-    vi.mocked(appStoreApi.commit).mock.calls[0]
+  await waitFor(() => expect(pluginResourcesApi.commit).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(pluginResourcesApi.commit).mock.calls[1]).toEqual(
+    vi.mocked(pluginResourcesApi.commit).mock.calls[0]
   );
 });
 
@@ -335,12 +341,12 @@ it('blocks the first commit when installation reads fail after previewing', asyn
   const confirm = screen.getByRole('button', { name: '确认提交' }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
   fireEvent.click(confirm);
-  expect(appStoreApi.commit).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.commit).not.toHaveBeenCalled();
 });
 
 it('blocks checking an installation while its credential revocation is unresolved', async () => {
   let resolve!: (value: { revoked: true }) => void;
-  vi.mocked(appStoreApi.revokeCredentialReference).mockImplementation(
+  vi.mocked(pluginResourcesApi.revokeCredentialReference).mockImplementation(
     () =>
       new Promise((r) => {
         resolve = r;
@@ -349,16 +355,18 @@ it('blocks checking an installation while its credential revocation is unresolve
   mount();
   fireEvent.click(await screen.findByRole('button', { name: '撤销凭据引用' }));
   fireEvent.click(await screen.findByRole('button', { name: '确认撤销' }));
-  await waitFor(() => expect(appStoreApi.revokeCredentialReference).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(pluginResourcesApi.revokeCredentialReference).toHaveBeenCalledTimes(1)
+  );
   expect((screen.getByRole('button', { name: '检查变更' }) as HTMLButtonElement).disabled).toBe(
     true
   );
-  expect(appStoreApi.plan).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.plan).not.toHaveBeenCalled();
   await act(async () => resolve({ revoked: true }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
   await screen.findByText('外部授权：必填项。');
-  expect(appStoreApi.plan).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.plan).not.toHaveBeenCalled();
 });
 
 it('restores calendar selections as editable lines and retries a failed plan without losing them', async () => {
@@ -366,8 +374,8 @@ it('restores calendar selections as editable lines and retries a failed plan wit
   const node = current.effective!.plan.graph[0]!;
   node.manifest.configuration!.push({ key: 'calendarIds', kind: 'string-list', required: false });
   node.settings.calendarIds = ['calendar-one', 'calendar-two'];
-  vi.mocked(appStoreApi.installation).mockResolvedValue(current);
-  vi.mocked(appStoreApi.plan).mockRejectedValueOnce(new Error('暂时无法检查'));
+  vi.mocked(pluginResourcesApi.installation).mockResolvedValue(current);
+  vi.mocked(pluginResourcesApi.plan).mockRejectedValueOnce(new Error('暂时无法检查'));
   mount(current);
   const field = screen.getByRole('textbox', { name: '日历 ID' }) as HTMLTextAreaElement;
   expect(field.value).toBe('calendar-one\ncalendar-two');
@@ -377,7 +385,7 @@ it('restores calendar selections as editable lines and retries a failed plan wit
   expect(field.value).toBe('calendar-two\ncalendar-three');
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
   await screen.findByRole('button', { name: '确认提交' });
-  const configuration = vi.mocked(appStoreApi.plan).mock.calls.at(-1)![2]?.configuration;
+  const configuration = vi.mocked(pluginResourcesApi.plan).mock.calls.at(-1)![2]?.configuration;
   expect(configuration?.find((row) => row.itemId === 'main')?.values.calendarIds).toEqual([
     'calendar-two',
     'calendar-three'
@@ -391,12 +399,12 @@ it('rejects duplicate calendar selections before submitting a new plan', async (
     kind: 'string-list',
     required: false
   });
-  vi.mocked(appStoreApi.installation).mockResolvedValue(current);
+  vi.mocked(pluginResourcesApi.installation).mockResolvedValue(current);
   mount(current);
   fireEvent.change(screen.getByRole('textbox', { name: '日历 ID' }), {
     target: { value: 'same\nsame' }
   });
   fireEvent.click(screen.getByRole('button', { name: '检查变更' }));
   await screen.findByText('日历 ID：请每行填写一个不同的值。');
-  expect(appStoreApi.plan).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.plan).not.toHaveBeenCalled();
 });

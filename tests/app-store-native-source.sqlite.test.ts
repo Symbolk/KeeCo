@@ -57,7 +57,10 @@ it('reserves one durable source projection and exact revision under concurrent i
     expect(
       await catalog.findSource(other, input.sourceIdentity, input.sourceKey, input.revision)
     ).toBeNull();
-    await db.query('UPDATE store_items SET owner_id=? WHERE id=?', [other.id, results[0]!.item.id]);
+    await db.query('UPDATE plugin_resource_items SET owner_id=? WHERE id=?', [
+      other.id,
+      results[0]!.item.id
+    ]);
     await expect(
       catalog.findSource(owner, input.sourceIdentity, input.sourceKey, input.revision)
     ).rejects.toMatchObject({ code: 'app_store_source_drift' });
@@ -101,15 +104,15 @@ it('rolls back item, head and version if a source mapping insert fails inside th
     const catalog = await SqliteAppStoreCatalog.open(database),
       owner = { kind: 'local-owner' as const, id: newEntityId() };
     await database.query(
-      "CREATE TRIGGER fail_source BEFORE INSERT ON store_source_revisions BEGIN SELECT RAISE(ABORT,'isolated_failure'); END"
+      "CREATE TRIGGER fail_source BEFORE INSERT ON plugin_resource_source_revisions BEGIN SELECT RAISE(ABORT,'isolated_failure'); END"
     );
     await expect(catalog.reserveSource(owner, nativeAppStoreDescriptions()[0]!)).rejects.toThrow();
     for (const table of [
-      'store_items',
-      'store_item_heads',
-      'store_versions',
-      'store_source_items',
-      'store_source_revisions'
+      'plugin_resource_items',
+      'plugin_resource_item_heads',
+      'plugin_resource_versions',
+      'plugin_resource_source_items',
+      'plugin_resource_source_revisions'
     ])
       expect((await database.query(`SELECT * FROM ${table}`)).rows).toEqual([]);
     await database.query('DROP TRIGGER fail_source');

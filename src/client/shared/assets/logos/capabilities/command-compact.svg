@@ -1,0 +1,13 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Plugin/command-compact">
+<path id="Vector" d="M40 20H8C5.79086 20 4 21.7909 4 24C4 26.2091 5.79086 28 8 28H40C42.2091 28 44 26.2091 44 24C44 21.7909 42.2091 20 40 20Z" fill="url(#paint0_linear_0_68)"/>
+<path id="Vector_2" d="M14 5.2L24 13.6L34 5.2" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke="#9573F2"/>
+<path id="Vector_3" d="M14 42.8L24 34.4L34 42.8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke="#6749DD"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_68" x1="4" y1="2" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+<stop stop-color="#AE8AFF"/>
+<stop offset="1" stop-color="#6749DD"/>
+</linearGradient>
+</defs>
+</svg>

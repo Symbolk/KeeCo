@@ -1,3 +1,4 @@
+import { isDeviceSetupProtocol, isSetupLanguageProtocol } from '@keeco/contracts/language-protocol';
 import { assetLocalization, compatibleTextSchema, type SessionItemView } from '@keeco/contracts';
 import { mobileSessionCreateSchema } from '@keeco/contracts/mobile-native-bridge';
 import { hydrateSessionItems } from '@keeco/execution-plane/portable';
@@ -110,14 +111,14 @@ export interface TrustedSessionFacilities {
    * OS-keystore sealing of a provider API key (write-only): returns the
    * opaque sealed value the catalog row stores in `credentialRef`.
    */
-  sealSecret?(plaintext: string): string;
+  sealSecret?(plaintext: string, aad?: Uint8Array): string;
   /**
    * Opens a sealed credential reference for the adapter boundary.
    * Returns null ONLY when the ref names nothing stored; corrupt/tag-fail/
    * locked/invalidated outcomes THROW (the dispatch layer's typed errors) —
    * they are never reported as an absence.
    */
-  openSecret?(ref: string): string | null;
+  openSecret?(ref: string, aad?: Uint8Array): string | null;
 }
 
 export interface TrustedSessionStores {
@@ -213,7 +214,7 @@ export async function openTrustedSessionStores(
   // `modelhub_credential_unavailable`; a provider row whose ref resolves to
   // nothing is a BROKEN stored credential, not an ordinary absence. The
   // plaintext still never crosses the ABI — only masked/boolean views do.
-  const openSecretOrRefuse = (ref: string): string => {
+  const openSecretOrRefuse = (ref: string, aad?: Uint8Array): string => {
     if (typeof facilities.openSecret !== 'function') {
       throw new SecretsError(
         'secret_crypto_missing',
@@ -222,7 +223,7 @@ export async function openTrustedSessionStores(
     }
     let opened: string | null;
     try {
-      opened = facilities.openSecret(ref);
+      opened = facilities.openSecret(ref, aad);
     } catch (error) {
       // Dispatch-layer failures carry 'keeco_secret_open_failed: <KIND>: …'
       // with FIXED redacted native text; classify by kind, drop the rest.
@@ -247,16 +248,16 @@ export async function openTrustedSessionStores(
     return opened;
   };
   const keystoreBox: SealedCredentialBox = {
-    encrypt: (plaintext) => {
+    encrypt: (plaintext, aad) => {
       if (typeof facilities.sealSecret !== 'function') {
         throw new TrustedEntryFailure(
           'trusted_entry_failed',
           'this build provides no native secret sealing facility; refusing the api key rather than persisting plaintext'
         );
       }
-      return facilities.sealSecret(plaintext);
+      return facilities.sealSecret(plaintext, aad);
     },
-    decrypt: (ref) => openSecretOrRefuse(ref)
+    decrypt: openSecretOrRefuse
   };
   const credentials = new ProviderCredentialResolver(keystoreBox);
   const probe = new ProviderProbe({
@@ -737,11 +738,7 @@ export function buildTrustedSessionEntries(
     const modelId = requireField(payload, 'modelId');
     const upstreamModelId = optionalString(payload, 'upstreamModelId') ?? modelId;
     const protocol = optionalString(payload, 'protocol') ?? 'openai.chat';
-    if (
-      !upstreamModelId.trim() ||
-      upstreamModelId.length > 255 ||
-      (protocol !== 'openai.chat' && protocol !== 'anthropic.messages')
-    )
+    if (!upstreamModelId.trim() || upstreamModelId.length > 255 || !isDeviceSetupProtocol(protocol))
       failInvalid('Invalid model identifier or protocol');
     const id = optionalString(payload, 'id');
     if (modelId.length > MODEL_ID_MAX) {
@@ -770,7 +767,7 @@ export function buildTrustedSessionEntries(
       modelId,
       upstreamModelId,
       ...assetLocalization({ name: displayName }),
-      modelTypes: ['chat'],
+      modelTypes: [protocol === 'dashscope.asr.realtime' ? 'audio' : 'chat'],
       contextLength,
       maxOutputTokens,
       modelSource: 'manual',
@@ -807,11 +804,7 @@ export function buildTrustedSessionEntries(
           failInvalid('Invalid discovery request');
         const providerId = requireField(payload, 'providerId');
         const protocol = optionalString(payload, 'protocol');
-        if (
-          protocol !== undefined &&
-          protocol !== 'openai.chat' &&
-          protocol !== 'anthropic.messages'
-        )
+        if (protocol !== undefined && !isSetupLanguageProtocol(protocol))
           failInvalid('Invalid discovery protocol');
         const { actor } = await requireCatalogActor();
         const models = await throughCatalog(() =>

@@ -298,6 +298,7 @@ export async function openTrustedChatServices(
   ) => Promise<import('@keeco/asr/portable').AsrStreamClient>,
   runtimeOptions: {
     deviceTools?: readonly BuiltinToolContribution[];
+    components?: import('@keeco/agent-runtime/portable').ExecutionBindingAuthorityDeps['components'];
     onUnhandledRejection?: () => void;
     memory?: ResourceMemoryProvider & MemoryCommands & MemoryWritePolicySource;
   } = {}
@@ -547,6 +548,7 @@ export async function openTrustedChatServices(
                   : null;
               }
             },
+            ...(runtimeOptions.components ? { components: runtimeOptions.components } : {}),
             pluginEnabled: async () => true,
             targets: [target, toolTarget],
             scope
@@ -710,7 +712,7 @@ export async function openTrustedChatServices(
   // in the SAME pass — over the same SQLite run-ledger facts twin the
   // desktop reads (T11). Goals ride the same sessions store; skill display
   // metadata stays honestly unpinned (no skills owner on this host).
-  const pump = createPersonalLocalSessionLoop({
+  const loop = createPersonalLocalSessionLoop({
     runs: {
       recover: async (limit?: number) => {
         const service = await resolveAgent();
@@ -748,6 +750,12 @@ export async function openTrustedChatServices(
       }
     })
   });
+  const pump = {
+    ...loop,
+    kick: () => driver.independentWork(() => loop.kick()),
+    start: () => driver.independentWork(() => loop.start()),
+    resume: () => driver.independentWork(() => loop.resume())
+  };
   kickLoop = () => pump.kick();
 
   // The close-time lane (documented on TrustedChatServices): the fence runs

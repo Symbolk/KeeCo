@@ -12,6 +12,7 @@ export interface SessionMediaRequest {
     | 'openai.audio.speech'
     | 'openai.audio.transcriptions'
     | 'openai.audio.translations'
+    | 'video.generations'
     | 'cohere.rerank';
   parameters: Record<string, unknown>;
   files?: Array<{
@@ -26,7 +27,8 @@ export interface SessionMediaRequest {
 export function createSessionMediaOperations(
   call: NativeModelCall,
   attachments: DocumentAttachments,
-  validateInput?: (run: RunRecord, input: SessionMediaRequest) => Promise<void>
+  validateInput?: (run: RunRecord, input: SessionMediaRequest) => Promise<void>,
+  video?: import('@keeco/model-gateway').VideoGateway
 ) {
   const read = documentModelMediaReader(attachments);
   const write = documentModelOutputWriter(attachments);
@@ -46,6 +48,27 @@ export function createSessionMediaOperations(
         ? { accountAuthentication: principal.accountAuthentication }
         : {})
     };
+    if (input.protocol === 'video.generations') {
+      if (!video) throw new Error('video_gateway_unavailable');
+      if (input.files?.length) throw new Error('video_inline_image_required');
+      const { action, jobId, requestKey, ...parameters } = input.parameters;
+      if (action === 'get' || action === 'cancel') {
+        if (typeof jobId !== 'string') throw new Error('video_job_id_required');
+        const current = await video.get(actor, jobId);
+        if (current.model !== input.model && current.modelCatalogId !== input.model)
+          throw new Error('video_job_model_mismatch');
+        return action === 'get' ? current : video.cancel(actor, jobId);
+      }
+      if (
+        action !== 'create' ||
+        typeof requestKey !== 'string' ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(requestKey)
+      )
+        throw new Error('video_request_key_required');
+      signal?.throwIfAborted();
+      await validateInput?.(run, input);
+      return video.create(actor, { ...parameters, model: input.model }, `${run.id}:${requestKey}`);
+    }
     if (input.parameters['stream'] === true) throw new Error('model_tool_requires_settled_output');
     const multipart = [
       'openai.images.edits',

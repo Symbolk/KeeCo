@@ -14,10 +14,15 @@
 import {
   sessionDocumentReferenceSchema,
   sessionGoalOptionsSchema,
-  appSessionSelectionSchema,
-  type AppSessionSelection,
+  sessionPluginSelectionSchema,
+  sessionPluginSelectionKey,
+  type SessionPluginSelection,
   type SessionDocumentReference
 } from '@keeco/contracts';
+import {
+  materialDraftSchema,
+  type MaterialDraft
+} from '@keeco/plugins/builtin/office/client/materialDraft';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 
 export type SessionDraftAgent = Pick<
@@ -33,6 +38,7 @@ const CAPABILITIES_PREFIX = 'keeco.session.capabilities';
 const ATTACHMENTS_PREFIX = 'keeco.session.attachments';
 const RECOVERY_PREFIX = 'keeco.session.recovery';
 const BUNDLE_PREFIX = 'keeco.session.bundle';
+const MATERIAL_DRAFT_PREFIX = 'keeco.session.material-draft';
 const DOCUMENTS_PREFIX = 'keeco.session.documents';
 const AGENT_PREFIX = 'keeco.session.agent';
 const DRAFT_FIELDS = [
@@ -42,6 +48,7 @@ const DRAFT_FIELDS = [
   CAPABILITIES_PREFIX,
   ATTACHMENTS_PREFIX,
   DOCUMENTS_PREFIX,
+  MATERIAL_DRAFT_PREFIX,
   AGENT_PREFIX
 ] as const;
 export type SessionDraftSnapshot = Record<string, string | null>;
@@ -105,7 +112,7 @@ export function sessionDraftHasContent(snapshot: SessionDraftSnapshot): boolean 
         !!capabilities &&
         (capabilities.modelId !== 'auto' ||
           !!capabilities.goal ||
-          !!capabilities.applications.length ||
+          !!capabilities.plugins.length ||
           !!capabilities.knowledgeBaseIds.length ||
           !!capabilities.runtimeMode)
       );
@@ -213,6 +220,37 @@ export function saveSessionDraftAgent(
 export type SessionDraftScope =
   'new' | `session:${string}` | `project:${string}` | `companion:${string}`;
 
+export function loadMaterialDraft(
+  userId: string | undefined,
+  scope: SessionDraftScope
+): MaterialDraft | undefined {
+  if (!userId) return;
+  try {
+    const result = materialDraftSchema.safeParse(
+      JSON.parse(draftRead(MATERIAL_DRAFT_PREFIX + '.' + userId + '.' + scope) ?? 'null')
+    );
+    if (result.success && result.data.owner === userId) return result.data;
+  } catch {
+    /* Draft storage can be unavailable. */
+  }
+}
+
+export function saveMaterialDraft(
+  userId: string | undefined,
+  scope: SessionDraftScope,
+  draft?: MaterialDraft
+) {
+  if (!userId || (draft && draft.owner !== userId)) return;
+  try {
+    draftWrite(
+      MATERIAL_DRAFT_PREFIX + '.' + userId + '.' + scope,
+      draft ? JSON.stringify(draft) : null
+    );
+  } catch {
+    /* The current composer keeps its draft. */
+  }
+}
+
 export function loadSessionDocumentReferences(
   userId: string | undefined,
   scope: SessionDraftScope
@@ -300,6 +338,7 @@ export function clearSessionDraft(userId: string | undefined, scope: SessionDraf
   if (!storage) return;
   try {
     storage.removeItem(BUNDLE_PREFIX + '.' + userId + '.' + scope);
+    storage.removeItem(MATERIAL_DRAFT_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(DOCUMENTS_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(AGENT_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(storageKey(userId, scope));
@@ -341,6 +380,7 @@ export function clearAllSessionDrafts(userId: string | undefined): void {
           ATTACHMENTS_PREFIX,
           RECOVERY_PREFIX,
           BUNDLE_PREFIX,
+          MATERIAL_DRAFT_PREFIX,
           DOCUMENTS_PREFIX,
           AGENT_PREFIX
         ].some((prefix) => key.startsWith(`${prefix}.${userId}.`))
@@ -401,7 +441,7 @@ export function saveSessionReferences(
 export type SessionSkillSelection = {
   skillId: string;
   revisionId: string;
-  /** Absent only in old drafts, which remain visible for explicit recovery. */
+  /** Store acquisitions retain their installation. Standard plugins authorize the exact domain revision. */
   storeInstallationId?: string;
   storeInstallationRevisionId?: string;
 };
@@ -463,7 +503,7 @@ export function saveSessionSkillSelections(
 
 /**
  * Refresh-recoverable capability selections (2026-10-01 handoff §1.2 group 5):
- * model, knowledge sources, applications, execution options and the runtime mode
+ * model, knowledge sources, plugins, execution options and the runtime mode
  * survive a reload in the same shape the submit schema accepts. Nothing here
  * authorizes anything — every value is re-verified by admission on send, so
  * a tampered draft only produces an honest refusal.
@@ -474,7 +514,7 @@ export interface SessionCapabilityDraft {
   goal?: import('@keeco/contracts').SessionGoalOptions;
   modelId: string;
   knowledgeBaseIds: string[];
-  applications: AppSessionSelection[];
+  plugins: SessionPluginSelection[];
   executionOptions: {
     taskMode?: 'ask' | 'plan' | 'execute';
     approvalMode?: 'always_ask' | 'on_demand' | 'full_access';
@@ -488,7 +528,7 @@ export interface SessionCapabilityDraft {
 const EMPTY_CAPABILITIES: SessionCapabilityDraft = {
   modelId: 'auto',
   knowledgeBaseIds: [],
-  applications: [],
+  plugins: [],
   executionOptions: {},
   runtimeMode: null
 };
@@ -538,17 +578,16 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
       : 'auto';
   const knowledgeBaseIds = boundedStringArray(record['knowledgeBaseIds'], 8);
   if (knowledgeBaseIds === null) return null;
-  const parsedApplications = appSessionSelectionSchema
+  const parsedPlugins = sessionPluginSelectionSchema
     .array()
     .max(32)
-    .safeParse(record['applications'] ?? []);
+    .safeParse(record['plugins'] ?? []);
   if (
-    !parsedApplications.success ||
-    new Set(parsedApplications.data.map((entry) => entry.installationId)).size !==
-      parsedApplications.data.length
+    !parsedPlugins.success ||
+    new Set(parsedPlugins.data.map(sessionPluginSelectionKey)).size !== parsedPlugins.data.length
   )
     return null;
-  const applications = parsedApplications.data;
+  const plugins = parsedPlugins.data;
   const options = record['executionOptions'];
   if (!options || typeof options !== 'object' || Array.isArray(options)) return null;
   const optionRecord = options as Record<string, unknown>;
@@ -607,7 +646,7 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
   return {
     modelId,
     knowledgeBaseIds,
-    applications,
+    plugins,
     ...(record['goal'] !== undefined && sessionGoalOptionsSchema.safeParse(record['goal']).success
       ? { goal: sessionGoalOptionsSchema.parse(record['goal']) }
       : {}),
@@ -672,7 +711,7 @@ export function saveSessionCapabilities(
     const empty =
       capabilities.modelId === 'auto' &&
       !capabilities.knowledgeBaseIds.length &&
-      !capabilities.applications.length &&
+      !capabilities.plugins.length &&
       !Object.keys(capabilities.executionOptions).length &&
       !capabilities.runtimeMode;
     if (empty) draftWrite(key, null);
@@ -788,6 +827,7 @@ export function sessionDraftSnapshotFrom(input: {
   skills: SessionSkillSelection[];
   references: SessionResourceReference[];
   documents: SessionDocumentReference[];
+  materialDraft?: MaterialDraft | undefined;
   agent?: SessionDraftAgent;
 }): SessionDraftSnapshot {
   return {
@@ -797,6 +837,7 @@ export function sessionDraftSnapshotFrom(input: {
     [CAPABILITIES_PREFIX]: JSON.stringify(input.capabilities),
     [ATTACHMENTS_PREFIX]: JSON.stringify(input.attachments),
     [DOCUMENTS_PREFIX]: JSON.stringify(input.documents),
+    [MATERIAL_DRAFT_PREFIX]: input.materialDraft ? JSON.stringify(input.materialDraft) : null,
     [AGENT_PREFIX]: input.agent ? JSON.stringify(input.agent) : null
   };
 }

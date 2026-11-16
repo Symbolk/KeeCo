@@ -150,7 +150,7 @@ describe('native shared history policy', () => {
           };
         }
       });
-      bootstrap.registerNativeToolDefinitions(
+      bootstrap.registerCapabilityTools(
         defineNativeToolDefinitions({
           specs: [
             {

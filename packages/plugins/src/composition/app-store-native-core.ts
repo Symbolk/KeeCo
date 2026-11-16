@@ -140,10 +140,11 @@ export class NativeAppStoreSourceCore implements AppStorePublicationVerifier {
     if (!definition) throw new AppStoreError('app_store_not_found');
     return this.initializeOne(owner, definition);
   }
-  async initialize(owner: AppStoreOwner) {
+  async initialize(owner: AppStoreOwner, options: { excludeSourceKey?: string } = {}) {
     const published = [];
     const blocked: { sourceKey: string; revision: string; status: 'withdrawn' | 'revoked' }[] = [];
     for (const definition of this.currentDefinitions) {
+      if (definition.sourceKey === options.excludeSourceKey) continue;
       try {
         try {
           published.push(await this.initializeOne(owner, definition));

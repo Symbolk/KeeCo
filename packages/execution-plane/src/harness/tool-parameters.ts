@@ -1,4 +1,4 @@
-import { modelFacingToolSchema } from '@keeco/agent-runtime';
+import { modelFacingToolSchema } from '@keeco/agent-runtime/portable';
 
 /** The exact schema registered with ToolRuntime and committed in native intent. */
 export function nativeToolParameters(

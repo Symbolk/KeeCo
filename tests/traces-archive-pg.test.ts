@@ -60,7 +60,11 @@ function traceRow(
     status_code: 200,
     error_reason: null,
     error_message: null,
-    request_snapshot: { model: 'gpt-x', messages: [{ role: 'user', content: `hi ${requestId}` }] },
+    request_snapshot: {
+      logicalRequestId: 'attempt:archive-fixture',
+      model: 'gpt-x',
+      messages: [{ role: 'user', content: `hi ${requestId}` }]
+    },
     response_snapshot: { id: `resp-${requestId}` },
     stage_events: [{ stage: 'upstream', status: 'ok', latencyMs: 5, at: createdAt }],
     spans: [],
@@ -183,13 +187,14 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
 
   it('ledger row anchors the stored gzip bytes', async () => {
     const ledger = await pool.query(
-      `SELECT archive_key, sha256, bytes, source, user_id, user_display_name, status, total_tokens
+      `SELECT archive_key, sha256, bytes, source, user_id, user_display_name, status, total_tokens, logical_request_id
          FROM trace_archive_ledger WHERE tenant_id = $1`,
       [TENANT]
     );
     expect(ledger.rows).toHaveLength(1);
     const entry = ledger.rows[0]!;
     expect(entry.source).toBe('hot');
+    expect(entry.logical_request_id).toBe('attempt:archive-fixture');
     expect(entry.user_id).toBe('usr_a');
     expect(entry.user_display_name).toBeNull();
     expect(entry.status).toBe('succeeded');

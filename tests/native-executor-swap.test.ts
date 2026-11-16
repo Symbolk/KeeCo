@@ -379,7 +379,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
           };
         }
       });
-      bootstrap.registerNativeToolDefinitions(
+      bootstrap.registerCapabilityTools(
         defineNativeToolDefinitions({
           specs: [
             {
@@ -527,7 +527,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
           };
         }
       });
-      bootstrap.registerNativeToolDefinitions(
+      bootstrap.registerCapabilityTools(
         defineNativeToolDefinitions({
           specs: [
             {
@@ -843,7 +843,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
           };
         }
       });
-      bootstrap.registerNativeToolDefinitions(
+      bootstrap.registerCapabilityTools(
         defineNativeToolDefinitions({
           specs: [
             {

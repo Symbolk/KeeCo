@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ConnectionIndexView } from '@keeco/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppStoreCredentialReferenceField } from '@keeco/plugins/builtin/connections/client/AppStoreCredentialReferenceField';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 
 const flow = vi.hoisted(() => ({
   complete: undefined as undefined | ((connection: ConnectionIndexView) => Promise<void>),
@@ -19,8 +19,8 @@ vi.mock('@keeco/plugins/builtin/connections/client/AppStoreExternalAuthorization
     return <div role="dialog" aria-label="飞书授权" />;
   }
 }));
-vi.mock('@keeco/shared/api/appStore', () => ({
-  appStoreApi: {
+vi.mock('@keeco/shared/api/pluginResources', () => ({
+  pluginResourcesApi: {
     credentialOptions: vi.fn(),
     issueCredentialReference: vi.fn(),
     revokeCredentialReference: vi.fn()
@@ -43,13 +43,15 @@ beforeEach(() => {
   vi.resetAllMocks();
   flow.complete = undefined;
   flow.close = undefined;
-  vi.mocked(appStoreApi.credentialOptions).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.credentialOptions).mockResolvedValue({
     configurationKey: 'credential',
     authorizationProvider: 'feishu',
     options: [],
     selected: null
   });
-  vi.mocked(appStoreApi.issueCredentialReference).mockResolvedValue({ secretRef: reference });
+  vi.mocked(pluginResourcesApi.issueCredentialReference).mockResolvedValue({
+    secretRef: reference
+  });
 });
 afterEach(cleanup);
 function mount() {
@@ -77,7 +79,7 @@ it('adopts the exact returned identity after consent without showing an empty se
   fireEvent.click(await screen.findByRole('button', { name: '授权飞书' }));
   expect(screen.queryByRole('combobox')).toBeNull();
   await screen.findByRole('dialog');
-  vi.mocked(appStoreApi.credentialOptions).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.credentialOptions).mockResolvedValue({
     configurationKey: 'credential',
     authorizationProvider: 'feishu',
     options: [
@@ -87,14 +89,14 @@ it('adopts the exact returned identity after consent without showing an empty se
   });
   await act(() => flow.complete!(connection));
   await waitFor(() => expect(view.onChange).toHaveBeenCalledWith(reference));
-  expect(appStoreApi.issueCredentialReference).toHaveBeenCalledExactlyOnceWith(
+  expect(pluginResourcesApi.issueCredentialReference).toHaveBeenCalledExactlyOnceWith(
     'item',
     'credential',
     connection.connectionId
   );
 });
 it('never offers existing authorizations as an account selector and keeps the returned identity authoritative', async () => {
-  vi.mocked(appStoreApi.credentialOptions).mockResolvedValue({
+  vi.mocked(pluginResourcesApi.credentialOptions).mockResolvedValue({
     configurationKey: 'credential',
     authorizationProvider: 'feishu',
     selected: null,
@@ -106,11 +108,11 @@ it('never offers existing authorizations as an account selector and keeps the re
   fireEvent.click(await screen.findByRole('button', { name: '授权飞书' }));
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(screen.queryByText('已有账号')).toBeNull();
-  expect(appStoreApi.issueCredentialReference).not.toHaveBeenCalled();
+  expect(pluginResourcesApi.issueCredentialReference).not.toHaveBeenCalled();
   await act(() => flow.complete!({ ...connection, connectionId: 'different-returned-account' }));
   await screen.findByText('授权已完成，账号状态尚未确认，请重试读取。');
-  expect(appStoreApi.issueCredentialReference).not.toHaveBeenCalled();
-  vi.mocked(appStoreApi.credentialOptions).mockResolvedValue({
+  expect(pluginResourcesApi.issueCredentialReference).not.toHaveBeenCalled();
+  vi.mocked(pluginResourcesApi.credentialOptions).mockResolvedValue({
     configurationKey: 'credential',
     authorizationProvider: 'feishu',
     selected: null,
@@ -124,7 +126,7 @@ it('never offers existing authorizations as an account selector and keeps the re
   });
   fireEvent.click(screen.getByRole('button', { name: '重新读取授权' }));
   await waitFor(() =>
-    expect(appStoreApi.issueCredentialReference).toHaveBeenCalledExactlyOnceWith(
+    expect(pluginResourcesApi.issueCredentialReference).toHaveBeenCalledExactlyOnceWith(
       'item',
       'credential',
       'different-returned-account'
@@ -141,7 +143,7 @@ it.each(['changed', 'cancelled'] as const)(
     if (kind === 'changed') view.change();
     else act(() => flow.close!());
     await act(() => completed(connection));
-    expect(appStoreApi.issueCredentialReference).not.toHaveBeenCalled();
+    expect(pluginResourcesApi.issueCredentialReference).not.toHaveBeenCalled();
     expect(view.onChange).not.toHaveBeenCalled();
   }
 );

@@ -1,7 +1,7 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
-import { useSessionApplications } from '../session/applications/useSessionApplications';
-import type { AppSessionSelection } from '@keeco/contracts';
+import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
+import type { SessionPluginSelection } from '@keeco/contracts';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collaborationRuntime';
@@ -58,7 +58,7 @@ export function AgentConversationEntry({
   const [defaults, updateDefaults] = useUserTaskDefaults();
   const defaultModel = useUserDefaultModel();
   const [modelId, setModelId] = useState('auto');
-  const [modelSetupOpen, setModelSetupOpen] = useModelSetupPrompt(
+  const [modelSetupOpen, setModelSetupOpen, automaticModelSetup] = useModelSetupPrompt(
     authSubjectId(user),
     signedIn &&
       modelId === 'auto' &&
@@ -74,8 +74,8 @@ export function AgentConversationEntry({
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId
   });
   const [value, setValue] = useState('');
-  const [applications, setApplications] = useState<AppSessionSelection[]>([]);
-  const sessionApplications = useSessionApplications(applications, setApplications);
+  const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
+  const sessionPlugins = useSessionPlugins(plugins, setPlugins);
   const [selectedParticipants, setSelectedParticipants] = useState<ComposerParticipant[]>([]);
   const [entryMode, setEntryMode] = useState<EntryMode>('smart');
   const [entryContext, setEntryContext] = useState<EntryContextOption[]>([]);
@@ -104,7 +104,7 @@ export function AgentConversationEntry({
     });
   }
 
-  const [applicationFailure, setApplicationFailure] = useState<string>();
+  const [pluginFailure, setPluginFailure] = useState<string>();
   async function submit() {
     const files = [...pendingFilesRef.current.values()];
     const prompt = value.trim() || (files.length ? ATTACHMENT_ONLY_MESSAGE : '');
@@ -117,11 +117,12 @@ export function AgentConversationEntry({
       setContextOpen(true);
       return;
     }
+    let currentPlugins: SessionPluginSelection[];
     try {
-      await sessionApplications.validate();
-      setApplicationFailure(undefined);
+      currentPlugins = await sessionPlugins.validate();
+      setPluginFailure(undefined);
     } catch (error) {
-      setApplicationFailure(error instanceof Error ? error.message : '请重新检查所选应用。');
+      setPluginFailure(error instanceof Error ? error.message : '请重新检查所选插件。');
       return;
     }
     const params = new URLSearchParams({ prompt, contextPolicy: entryMode });
@@ -135,7 +136,7 @@ export function AgentConversationEntry({
           files,
           participants: selectedParticipants,
           entryContext: entryMode === 'explicit' ? entryContext : [],
-          sessionApplications: sessionApplications.current,
+          sessionPlugins: currentPlugins,
           sendOnArrival: true
         }
       }
@@ -148,10 +149,10 @@ export function AgentConversationEntry({
         className={className}
         value={value}
         onValueChange={setValue}
-        applicationControl={sessionApplications.control}
+        pluginControl={sessionPlugins.control}
         alert={
-          applicationFailure
-            ? { message: applicationFailure, onDismiss: () => setApplicationFailure(undefined) }
+          pluginFailure
+            ? { message: pluginFailure, onDismiss: () => setPluginFailure(undefined) }
             : undefined
         }
         onSubmit={submit}
@@ -229,7 +230,12 @@ export function AgentConversationEntry({
         speed={defaults.speed}
         onSpeedChange={(speed) => updateDefaults({ speed })}
       />
-      {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
+      {modelSetupOpen && (
+        <DefaultModelSetup
+          firstUse={automaticModelSetup}
+          onClose={() => setModelSetupOpen(false)}
+        />
+      )}
     </>
   );
 }

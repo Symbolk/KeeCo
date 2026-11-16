@@ -1,6 +1,6 @@
 import {
   approveLocalToolCall,
-  grantLocalApplicationPermissions
+  setLocalPluginAvailability
 } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -145,7 +145,7 @@ it('authors an optional workflow through authorized session calls, audit and iso
       expect(response.statusCode, response.body).toBe(status);
       return response.json();
     };
-    await grantLocalApplicationPermissions(host, headers, login.owner.ownerId, 'sessions', [
+    await setLocalPluginAvailability(host, headers, login.owner.ownerId, 'sessions', [
       'sessions.create',
       'sessions.send',
       'sessions.read'

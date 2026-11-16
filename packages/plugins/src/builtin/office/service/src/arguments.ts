@@ -78,7 +78,7 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   transact: 'documentId baseVersion baseDigest commands',
   propose: 'documentId baseVersion baseDigest commands',
   compose: 'documentId baseVersion baseDigest plan',
-  export: 'documentId baseVersion baseDigest targetVersion',
+  export: 'documentId baseVersion baseDigest targetVersion resumeReview',
   undo: 'documentId baseVersion baseDigest targetVersion',
   startgeneration: 'documentId outline',
   generatepage: 'documentId generationId pageIndex plan',
@@ -109,9 +109,16 @@ export function officeOperationArgumentSchema(
   const fields = ALLOWED_FIELDS[operation].split(' ').filter(Boolean);
   const nonempty = { type: 'string', minLength: 1 };
   const properties: Record<string, unknown> = {
+    resumeReview: {
+      type: 'boolean',
+      description:
+        'Continue an interrupted export of the same saved draft using its original sources. Omit when the user supplies revised material.'
+    },
     attachmentId: nonempty,
     theme: {
       type: 'string',
+      description:
+        'Use the exact catalog name: 商务汇报=briefing, 科技发布=launch, 学术答辩=defense, 政务=civic, 创意=studio, 极简=plain. business denotes the separate 简约商务 color variant.',
       enum: [...OFFICE_THEME_IDS, ...Object.keys(DECK_THEMES), 'blank', '']
     },
     outline: {
@@ -136,7 +143,12 @@ export function officeOperationArgumentSchema(
           items: {
             type: 'object',
             properties: {
-              title: { type: 'string', minLength: 1 },
+              title: {
+                type: 'string',
+                minLength: 1,
+                description:
+                  'Final printed title on this page. For figure put the literal value and unit alone here (e.g. 18 h); in purpose give the measure and status. For quote use the supplied words verbatim. Respect a title the user explicitly specified.'
+              },
               purpose: { type: 'string', minLength: 1, maxLength: 2000 },
               layout: {
                 type: 'string',
@@ -229,27 +241,29 @@ export function officeOperationArgumentSchema(
     }
   };
   if (operation === 'compose') properties.plan = { anyOf: [DECK_PLAN_SCHEMA, WORD_PLAN_SCHEMA] };
-  if (operation === 'generatepage')
-    properties.plan = {
-      ...DECK_PLAN_SCHEMA,
-      required: ['slides'],
+  if (operation === 'generatepage') {
+    const slide = {
+      ...DECK_PLAN_SCHEMA.properties.slides.items,
       properties: {
-        ...DECK_PLAN_SCHEMA.properties,
-        slides: {
-          ...DECK_PLAN_SCHEMA.properties.slides,
-          minItems: 1,
-          maxItems: 1,
-          items: {
-            ...DECK_PLAN_SCHEMA.properties.slides.items,
-            properties: {
-              ...DECK_PLAN_SCHEMA.properties.slides.items.properties,
-              layout: { type: 'string', enum: [...THEME_LAYOUTS] }
-            },
-            required: []
-          }
-        }
-      }
+        ...DECK_PLAN_SCHEMA.properties.slides.items.properties,
+        layout: { type: 'string', enum: [...THEME_LAYOUTS] }
+      },
+      required: []
     };
+    properties.plan = {
+      anyOf: [
+        {
+          ...DECK_PLAN_SCHEMA,
+          required: ['slides'],
+          properties: {
+            ...DECK_PLAN_SCHEMA.properties,
+            slides: { type: 'array', minItems: 1, maxItems: 1, items: slide }
+          }
+        },
+        { ...slide, minProperties: 1 }
+      ]
+    };
+  }
   if (operation === 'create') properties.plan = WORD_PLAN_SCHEMA;
   if (fields.includes('commands')) {
     // Every Office format uses the same discriminator. Publishing an untyped
@@ -346,6 +360,7 @@ export interface OfficeArguments {
   generationId?: string;
   pageIndex?: number;
   targetVersion?: number;
+  resumeReview?: boolean;
   documentId?: string;
   attachmentId?: string;
   format?: string;
@@ -481,6 +496,7 @@ export function parseInvocation(
     'generationId',
     'pageIndex',
     'targetVersion',
+    'resumeReview',
     'documentId',
     'attachmentId',
     'format',
@@ -535,6 +551,8 @@ export function parseInvocation(
     throw new OfficeArgumentError(
       'create.theme must be a short theme id: briefing, launch, defense, civic, studio or plain. A catalog key is not a theme id; use template: {templateId} for catalog entries.'
     );
+  if (args.resumeReview !== undefined && typeof args.resumeReview !== 'boolean')
+    throw invalidRequest();
   if ((args.baseVersion ?? 0) < 0) throw invalidRequest();
   if (
     args.template !== undefined &&

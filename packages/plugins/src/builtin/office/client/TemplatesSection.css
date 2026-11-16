@@ -4,19 +4,6 @@
   gap: var(--keeco-space-2);
 }
 
-.office-template-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--keeco-space-2);
-}
-
-.office-template-group h2 {
-  margin: var(--keeco-space-3) 0 0;
-  font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-strong);
-  color: var(--keeco-color-text-secondary);
-}
-
 .office-template-detail {
   display: flex;
   flex-direction: column;

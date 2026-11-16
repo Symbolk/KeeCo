@@ -37,7 +37,7 @@ export class PgInstallationPreparation {
       const timestamp = this.now().toISOString();
       const rows = (
         await pgExecutor(this.records.pool).query(
-          `SELECT o.id FROM store_install_operations o JOIN store_installations i ON i.id=o.installation_id
+          `SELECT o.id FROM plugin_resource_install_operations o JOIN plugin_resource_installations i ON i.id=o.installation_id
         WHERE i.operation_id=o.id AND i.control_revision=o.control_revision
         AND o.owner_kind=$2 AND o.owner_id=$3
         AND o.record_json::jsonb->'target'->>'kind'=$4
@@ -208,7 +208,7 @@ export class PgInstallationPreparation {
         ...(revision
           ? [
               {
-                sql: 'INSERT INTO store_install_revisions(id,installation_id,plan_id,record_json) VALUES($1,$2,$3,$4)',
+                sql: 'INSERT INTO plugin_resource_install_revisions(id,installation_id,plan_id,record_json) VALUES($1,$2,$3,$4)',
                 params: [
                   revision.id,
                   revision.installationId,
@@ -224,7 +224,7 @@ export class PgInstallationPreparation {
         ...manageLegacyPgStatements(next, timestamp),
         // Receipts for cleanup also remain durable without manufacturing an active revision.
         {
-          sql: 'INSERT INTO store_install_receipts(operation_id,attempt,evidence_json,created_at) VALUES($1,$2,$3,$4)',
+          sql: 'INSERT INTO plugin_resource_install_receipts(operation_id,attempt,evidence_json,created_at) VALUES($1,$2,$3,$4)',
           params: [operation.id, attempt, JSON.stringify(receipt), timestamp],
           expectRows: 1
         }

@@ -12,131 +12,11 @@ import {
   ConnectionManagementGate,
   ConnectorRegistry
 } from '@keeco/connections';
-import { httpAppDescription } from '@keeco/plugins/composition';
+import { httpAppDescription } from './fixtures/retired-http-application.js';
 import { nativeAppStoreDescriptions } from '../packages/plugins/dist/composition/app-store-native-definitions.js';
 import { feishuProviderDefinition } from '../packages/plugins/dist/builtin/connectors/feishu/provider.js';
 import type { Principal, AppStoreOwner } from '@keeco/contracts';
 import { LocalAppStoreCredentialAuthority } from '../apps/api/src/app-store-credential-authority.js';
-
-it('binds HTTP references to the exact local owner and source audience without reading secret payloads', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'keeco-http-reference-'));
-  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-  const owner = { kind: 'local-owner' as const, id: newEntityId() };
-  const principal: Extract<Principal, { kind: 'local-owner' }> = {
-    kind: 'local-owner',
-    ownerId: owner.id,
-    deviceId: newEntityId(),
-    scope: { tenantId: newEntityId(), userId: newEntityId() },
-    proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: new Date().toISOString() }
-  };
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
-  const catalog = await SqliteAppStoreCatalog.open(db);
-  const item = (await catalog.reserveSource(owner, httpAppDescription())).item;
-  const references = await SqliteAppStoreCredentialReferences.open(db);
-  const box = new SecretsBox({ masterKey: generateMasterKey() });
-  const credentials = await SqliteCredentialStore.open(db, box);
-  let allowed = true;
-  const management = new ConnectionManagementGate({
-    store: core,
-    authorization: {
-      async authorize(request) {
-        expect(request.principal).toEqual(principal);
-        expect(request.action).toBe('connection.update');
-        expect(request.resource.scope).toEqual(principal.scope);
-        return allowed
-          ? {
-              effect: 'allow',
-              decisionId: newEntityId(),
-              policyVersion: 'isolated',
-              expiresAt: null,
-              obligations: []
-            }
-          : { effect: 'deny', decisionId: newEntityId(), reason: 'revoked' };
-      }
-    }
-  });
-  let current = true;
-  const authority = new LocalAppStoreCredentialAuthority({
-    store: references,
-    credentials,
-    core,
-    catalog,
-    management,
-    principal: async (requested) =>
-      current && requested.kind === owner.kind && requested.id === owner.id ? principal : null
-  });
-  const id = newEntityId(),
-    foreign = newEntityId();
-  const now = new Date().toISOString();
-  try {
-    for (const [recordId, userId] of [
-      [id, principal.scope.userId],
-      [foreign, newEntityId()]
-    ]) {
-      await db.query(
-        `INSERT INTO connections(id,tenant_id,user_id,provider_id,auth_method,granted_scopes,enabled_operations,status,credential_revision,created_at,updated_at) VALUES(?,?,?,'http-request','secret-input','["http.request"]','[]','active',1,?,?)`,
-        [recordId!, principal.scope.tenantId, userId!, now, now]
-      );
-      await credentials.modifyRecord(
-        principal.scope.tenantId,
-        credentialKey('connection', recordId!),
-        () => ({
-          kind: 'bearer',
-          audience: 'https://isolated.example',
-          token: 'isolated-secret-only'
-        })
-      );
-    }
-    const reads = vi.spyOn(credentials, 'readRecord');
-    const decrypt = vi.spyOn(box, 'decrypt');
-    const options = await authority.list(principal, item.id);
-    expect(options).toEqual([
-      { externalAuthorizationId: id, label: 'HTTP 服务授权', available: true }
-    ]);
-    const ref = await authority.issue(principal, item.id, id);
-    expect(await authority.issue(principal, item.id, id)).toEqual(ref);
-    const use = { itemId: item.id, configurationKey: 'credential', secretRef: ref.secretRef };
-    expect((await authority.resolve(owner, use)).recordId).toBe(id);
-    expect(
-      await authority.authorizeReferences(
-        owner,
-        [ref.secretRef],
-        [{ ...use, itemId: newEntityId() }]
-      )
-    ).toBe(false);
-    expect(
-      await authority.authorizeReferences(
-        owner,
-        [ref.secretRef],
-        [{ ...use, configurationKey: 'different' }]
-      )
-    ).toBe(false);
-    await expect(authority.issue(principal, item.id, foreign)).rejects.toThrow();
-    await expect(
-      authority.list({ ...principal, ownerId: newEntityId() }, item.id)
-    ).rejects.toThrow();
-    allowed = false;
-    await expect(authority.resolve(owner, use)).rejects.toThrow();
-    allowed = true;
-    await db.query("UPDATE connections SET status='revoked' WHERE id=?", [id]);
-    await expect(authority.resolve(owner, use)).rejects.toThrow();
-    await authority.revoke(principal, ref.secretRef);
-    expect((await references.get(owner, ref.secretRef))?.revokedAt).not.toBeNull();
-    await db.query("UPDATE connections SET status='active' WHERE id=?", [id]);
-    const replacement = await authority.issue(principal, item.id, id);
-    expect(replacement.secretRef).not.toBe(ref.secretRef);
-    current = false;
-    await expect(authority.revoke(principal, replacement.secretRef)).rejects.toThrow();
-    expect(reads).not.toHaveBeenCalled();
-    expect(decrypt).not.toHaveBeenCalled();
-    expect(JSON.stringify(options) + JSON.stringify(ref)).not.toContain('isolated-secret-only');
-  } finally {
-    vi.restoreAllMocks();
-    await db.close();
-    await rm(root, { recursive: true, force: true });
-  }
-});
 
 it('fixes Feishu user/app identities to their original owned app and account without decrypting', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-feishu-reference-'));
@@ -318,7 +198,7 @@ it('fixes Feishu user/app identities to their original owned app and account wit
     current = false;
     await expect(authority.resolve(owner, use)).rejects.toThrow();
     current = true;
-    await authority.revoke(principal, ref.secretRef);
+    await authority.revoke(principal, ref.secretRef, item.id);
     await expect(authority.resolve(owner, use)).rejects.toThrow();
     expect(reads).not.toHaveBeenCalled();
     expect(decrypt).not.toHaveBeenCalled();

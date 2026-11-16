@@ -2,12 +2,15 @@ import type { ExecutionPrincipal, RunSessionContext } from '@keeco/agent-runtime
 
 /** Current Session maintenance access. No Run, execution lease or tool grant is implied. */
 export interface SessionMaintenanceSourceRequest {
-  purpose: 'session-compaction';
+  purpose: 'session-compaction' | 'session-history-refresh';
   principal: ExecutionPrincipal;
   sessionId: string;
   audience: 'members' | 'owner';
   snapshotDigest: string;
   sections: RunSessionContext['sections'];
+}
+export function isSessionMaintenancePurpose(value: unknown): boolean {
+  return value === 'session-compaction' || value === 'session-history-refresh';
 }
 export type SessionMaintenanceSourceValidator = (
   request: SessionMaintenanceSourceRequest,
@@ -115,7 +118,7 @@ export async function validateSessionMaintenanceEvidence(
       throw new Error('session_maintenance_context_changed');
   };
   if (
-    request.purpose !== 'session-compaction' ||
+    !isSessionMaintenancePurpose(request.purpose) ||
     principal.subject.kind !== 'user' ||
     principal.peerAccess ||
     !principal.tenantId ||

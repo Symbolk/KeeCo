@@ -2,7 +2,10 @@ import { createPool } from '@keeco/storage';
 import { HarnessBootstrap, AgentRunOrchestrator } from '@keeco/execution-plane';
 import { PgRunLedgerPort, createPgSessionPersistencePlugin } from '@keeco/plugin-platform';
 import { fixtureResolver, invocationFor } from '../dsh-run-path/helpers.ts';
-const input = await new Promise((done) => process.once('message', done));
+const input = await new Promise((done) => {
+  process.once('message', done);
+  process.send({ type: 'ready', pid: process.pid });
+});
 const pool = createPool(input.database, () => {});
 const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: `input-worker:${process.pid}` });
 const ledger = new PgRunLedgerPort(pool);

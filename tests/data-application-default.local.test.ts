@@ -68,7 +68,7 @@ it('browsing data tools writes neither implicit permissions nor a legacy install
       headers,
       payload: { packageKey: 'keeco-data', action: 'install', controlVersion: null }
     });
-    expect(retired.statusCode, retired.body).toBe(410);
+    expect(retired.statusCode, retired.body).toBe(404);
   } finally {
     await host?.close();
     await rm(root, { recursive: true, force: true });

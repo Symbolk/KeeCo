@@ -5,6 +5,8 @@
 
 ## 当前保留的源码
 
+- `@keeco/cordis` 及其配套包由 KeeCo 自主维护。DSH 是参考实现和部分代码的历史来源，不是 KeeCo 的维护上游；采用记录不构成持续跟随、版本兼容或插件兼容承诺。
+- 历史来源、固定提交和许可信息保留在来源清单与各包许可证中。来源清单中的 `upstream` 字段和文件名是历史溯源标识，不表示当前维护关系；本地包的 `repository` 元数据不得把来源仓库声明为本包的维护仓库。
 - packages/cordis、packages/cosmokit、packages/cordis-plugin-loader、packages/cordis-plugin-include、packages/schemastery。
 - 旧 M02 已对这些本地包的内部标识与 manifest 作接线调整；目前尚未完成生产消费者和构建整合，不能称为可用或验证通过。
 - 采用的 Cordis/Profile/Include 行为可继续本地维护，不要求故意改变其语义。未来更新逐项评估，不自动跟随原仓库。

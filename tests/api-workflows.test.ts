@@ -58,7 +58,9 @@ describe('workflow authoring wiring without a database', () => {
   });
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('workflow authoring wiring (PostgreSQL)', () => {
@@ -96,7 +98,7 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
           app,
           await loginCookie('admin@example.com', 'admin-password-1'),
           'admin-password-1',
-          'local'
+          config.runtime.tenantId
         )
     };
   }

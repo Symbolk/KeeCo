@@ -4,7 +4,7 @@ import { pgTransaction } from '@keeco/storage';
 import { prepareToolInput, buildExecutionBinding, type RunRecord } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
-import type { buildApp } from '../../apps/api/src/app.js';
+import type { FastifyInstance } from 'fastify';
 
 /** Original server ledger facts for direct resource-owner tests, in their private schema. */
 export async function bindWebTools(pool: Pool, run: RunRecord, capabilities: string[]) {
@@ -63,19 +63,31 @@ export async function dispatchWebTool(
 
 export async function allowWebApplication(
   pool: Pool,
-  api: Awaited<ReturnType<typeof buildApp>>,
+  app: FastifyInstance,
+  cookie: string,
   accountId: string,
   domain: 'sessions' | 'projects' | 'directory',
   capabilities: string[]
 ) {
-  const { item } = await api.runtime.context.appStore.nativeSource.initializeKey(
-    { kind: 'account', id: accountId },
-    domain
+  const response = await app.inject({
+    url: '/api/v1/standard-plugins/installations',
+    headers: { cookie }
+  });
+  if (response.statusCode !== 200) throw new Error(response.body);
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT i.id FROM plugin_installations i
+     JOIN plugin_packages p ON p.id=i.package_id AND p.tenant_id=i.tenant_id
+     JOIN plugin_standard_revisions r ON r.id=p.id AND r.tenant_id=i.tenant_id
+     WHERE p.package_key=$2 AND r.record->'owner'->>'kind'='account'
+       AND r.record->'owner'->>'id'=$1 AND i.scope_kind='user'
+       AND i.desired_state='enabled' AND i.observed_state='active'`,
+    [accountId, `@keeco/bundle-${domain}`]
   );
+  if (rows.length !== 1) throw new Error(`Expected one active ${domain} Bundle for this account`);
   for (const capability of capabilities)
     await pool.query(
       `INSERT INTO account_capability_settings(account_id,executor_key,capability,revision,enabled,mode)
       VALUES($1,$2,$3,1,true,'allow')`,
-      [accountId, 'application:' + item.id, capability]
+      [accountId, 'application:' + rows[0]!.id, capability]
     );
 }

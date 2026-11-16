@@ -50,7 +50,7 @@ for (const pg of [false, true]) {
               runRole: 'root',
               status: 'succeeded',
               output: `回答：${text}`,
-              sourceInputSeq: result.inputSeq,
+              sourceInputSeq: 1,
               answeringInputSeq: result.inputSeq
             },
             h.now()
@@ -152,6 +152,9 @@ for (const pg of [false, true]) {
       ).toBe(false);
       await h.admission.recoverConversation(await h.command(1));
       expect(await h.texts()).toEqual([]);
+      const retry = await h.send('从头重写');
+      expect(retry.inputSeq).toBe(5);
+      expect(await h.texts()).toEqual(['从头重写', '回答：从头重写']);
     });
 
     it('refuses live work, stale plans, inaccessible or already excluded checkpoints', async () => {

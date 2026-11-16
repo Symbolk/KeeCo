@@ -124,13 +124,14 @@ export interface ExecutionPrincipal {
 }
 
 /**
- * Model reference snapshot — identifiers PLUS the non-secret semantics of the
- * resolved route/provider. The same routeId can change upstreamModelId or
- * protocol and the same providerId can change baseUrl, so ids alone cannot
- * pin a model. The sealed credentialRef is excluded on purpose: rotating a
- * key must not look like semantic drift.
+ * Model reference snapshot. Catalog models with `routing` seal logical identity
+ * and ingress protocol; their physical fields record admission-time facts.
+ * Historical records and personal provider references retain the original
+ * physical digest. Credentials are excluded so rotation is not semantic drift.
  */
 export interface BoundModel {
+  /** Logical catalog reference; physical fields below are admission-time audit hints. */
+  readonly routing?: { readonly version: 1; readonly protocol: string };
   readonly modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   /** Trusted provenance for presentation; authorization is still revalidated at dispatch. */
   readonly enterpriseProvided?: boolean;
@@ -151,6 +152,15 @@ export interface BoundModel {
 
 /** sha256 over the non-secret model semantics; used at build AND revalidation. */
 export function modelSemanticDigest(model: Omit<BoundModel, 'semanticDigest'>): string {
+  if (model.routing) {
+    if (model.routing.version !== 1 || !model.modelCatalogId || !model.routing.protocol)
+      throw new Error('model_logical_reference_invalid');
+    return logicalModelDigest({
+      identifier: model.identifier,
+      modelCatalogId: model.modelCatalogId,
+      protocol: model.routing.protocol
+    });
+  }
   return `sha256:${requireDefaultAgentProtocolHash().sha256Hex(
     JSON.stringify({
       identifier: model.identifier,
@@ -162,6 +172,29 @@ export function modelSemanticDigest(model: Omit<BoundModel, 'semanticDigest'>): 
       providerBaseUrl: model.providerBaseUrl
     })
   )}`;
+}
+
+/** Shared identity for catalog models; physical provider facts belong to each attempt. */
+export function logicalModelDigest(model: {
+  identifier: string;
+  modelCatalogId: string;
+  protocol: string;
+}): string {
+  if (!model.identifier || !model.modelCatalogId || !model.protocol)
+    throw new Error('model_logical_reference_invalid');
+  return `sha256:${requireDefaultAgentProtocolHash().sha256Hex(JSON.stringify({ version: 'logical-model/v1', identifier: model.identifier, modelCatalogId: model.modelCatalogId, ingressProtocol: model.protocol }))}`;
+}
+
+/** Historical physical pins remain immutable; trusted dispatch derives a logical catalog reference. */
+export function modelDispatchDigest(model: Omit<BoundModel, 'semanticDigest'>): string {
+  return modelSemanticDigest(
+    model.modelCatalogId
+      ? {
+          ...model,
+          routing: { version: 1, protocol: model.routing?.protocol ?? model.routeProtocol }
+        }
+      : model
+  );
 }
 
 export interface BoundPlugin {
@@ -232,12 +265,12 @@ export interface InvocationContext {
   /** Exact catalog identity from the durable binding, including on recovery. */
   readonly modelCatalogId: string | null;
   /**
-   * Sealed model semantics (E01 round-4): the binding's model semanticDigest,
-   * so the model client can verify — at its OWN resolution, the last one
-   * before the wire — that what it just resolved is what was sealed. Closes
-   * the window between dispatch revalidation and the final call.
+   * Trusted dispatch semantics: logical identity for catalog models, physical
+   * identity for personal provider references. Derived from an intact binding,
+   * including historical physical pins, and checked again by the gateway.
    */
   readonly modelSemanticDigest: string | null;
+  readonly modelRouting?: BoundModel['routing'];
   readonly modelParameterProfileDigest?: string;
   readonly modelParameters?: ModelParameterSelections;
   /** Only the verified graph node's persisted generation settings. */
@@ -260,7 +293,7 @@ export interface InvocationContext {
   readonly tool: {
     readonly capability: string;
     readonly capabilityVersion: string;
-    readonly application?: import('@keeco/contracts').AppInvocationReference;
+    readonly application?: import('@keeco/contracts').AppInvocationCapabilityReference;
     readonly plugin: {
       readonly installationId: string;
       readonly installationControlVersion: number;

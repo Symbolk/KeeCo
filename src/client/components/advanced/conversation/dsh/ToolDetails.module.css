@@ -1,0 +1,52 @@
+/* DSH ui-tool ToolDetails, 477b4f4 (MIT). */
+.root {
+  margin: 4px 0 4px 4px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-markdown-code-block);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  overflow: hidden;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.item,
+.empty {
+  margin: 0;
+  padding: 10px 14px;
+}
+
+.item + .item {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.fields {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: 12px;
+}
+
+.field + .field {
+  margin-top: 4px;
+}
+
+.field dt {
+  color: var(--dsw-alias-label-caption);
+}
+
+.field dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

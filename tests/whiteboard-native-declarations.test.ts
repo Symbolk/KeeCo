@@ -1,4 +1,4 @@
-import { installationPredicates } from './helpers/local-application-permissions.js';
+import { hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { whiteboardTools } from '@keeco/plugins/builtin/whiteboard';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -76,6 +76,7 @@ it.each([true])(
       };
       const capability = 'whiteboard.scopes';
       const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const component = await hostPluginBinding(host, 'whiteboard');
       const binding = buildExecutionBinding({
         principal,
         agent: null,
@@ -86,6 +87,7 @@ it.each([true])(
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          component,
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -172,12 +174,7 @@ it.each([true])(
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const apps = host.runtime.context.appStore;
-      const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-      // Use the real management catalog projection to retain immutable source/version evidence.
-      const catalog = await apps.management.browse(actor, { category: 'builtin-app' });
-      const row = catalog.find((row) => row.item.name === '白板')!;
-      await expect.poll(async () => !!(await apps.whiteboardHost!.admitted())).toBe(true);
+      const scope = hostPluginScope(host, 'whiteboard', '本机白板');
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -185,22 +182,10 @@ it.each([true])(
       const declarations = await SqliteApplicationPermissionDeclarations.open(
         db,
         store,
-        async () => {
-          const current = await apps.whiteboardHost!.admitted();
-          return current
-            ? {
-                ownerId: owner.ownerId,
-                installationId: current.installation.id,
-                revisionId: current.revision.id,
-                versionId: current.plan.versionId,
-                controlRevision: current.installation.controlRevision,
-                destination: '本机白板'
-              }
-            : null;
-        },
-        { ownerId: owner.ownerId, itemId: row.item.id, domain: 'whiteboard' }
+        (_run, operation, retained) => scope.current(owner.ownerId, operation, retained),
+        { ownerId: owner.ownerId, itemId: component.installationId, domain: 'whiteboard' }
       );
-      declarations.bindInstallationPredicates(installationPredicates(apps.installations));
+      declarations.bindInstallationPredicates(scope.predicates);
       const args = {};
       const permissions = new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store),

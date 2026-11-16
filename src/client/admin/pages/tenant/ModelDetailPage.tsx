@@ -1,3 +1,6 @@
+import { catalogCapabilityLabels } from '@keeco/shared/modelConfiguration';
+import { ModelVideoJobs } from './ModelVideoJobs';
+import { isGenerativeProtocolRouteProtocol } from '@keeco/shared/domain/protocolRouteGraph';
 import { useManagementDraft, useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { localizedAsset, assetLocalization } from '@keeco/contracts';
 import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
@@ -11,6 +14,7 @@ import {
   InlineTabs,
   Modal,
   QueryState,
+  Select,
   Space,
   Table,
   Typography,
@@ -98,7 +102,7 @@ const PRICE_CURRENCY_LABELS: Record<PriceCurrency, { name: string; unit: string 
   USD: { name: '美元', unit: '$' }
 };
 
-const DETAIL_SECTIONS = ['info', 'protocol', 'price'] as const;
+const DETAIL_SECTIONS = ['info', 'protocol', 'price', 'videos'] as const;
 type DetailSection = (typeof DETAIL_SECTIONS)[number];
 
 function isDetailSection(value: string): value is DetailSection {
@@ -188,7 +192,9 @@ export default function ModelDetailPage() {
   const routeGraph = draftGraph ?? savedGraph;
   const draftRouteEdges = routeGraph?.edges ?? [];
   const routeGraphDirty =
-    !!draftGraph && !protocolRouteGraphEdgesEqual(draftGraph.edges, savedGraph?.edges ?? []);
+    !!draftGraph &&
+    (!protocolRouteGraphEdgesEqual(draftGraph.edges, savedGraph?.edges ?? []) ||
+      JSON.stringify(draftGraph.routing) !== JSON.stringify(savedGraph?.routing));
   useManagementDraft(routeGraphDirty, updateProtocolRouteGraph.isPending);
   const codingAgentNativeGaps = useMemo(() => {
     const hasEnabledChannel = (routesQuery.data ?? []).some(
@@ -200,7 +206,7 @@ export default function ModelDetailPage() {
         (edge) =>
           edge.strategy === 'native' &&
           edge.ingressProtocol === edge.upstreamProtocol &&
-          edge.ingressProtocol !== 'openai.embeddings'
+          isGenerativeProtocolRouteProtocol(edge.ingressProtocol)
       )
       .map((edge) => normalizeProtocolRouteProtocol(edge.ingressProtocol) ?? edge.ingressProtocol);
   }, [draftRouteEdges, routesQuery.data]);
@@ -381,7 +387,7 @@ export default function ModelDetailPage() {
       const verifyResult = await runProtocolRouteVerify(routeGraph, { notify: false });
       if (!verifyResult) return;
       if (verifyResult.status !== 'ok' || verifyResult.failedCount > 0) {
-        message.error('通路验证未通过，无法保存');
+        message.error('配置检查未通过，无法保存');
         return;
       }
     }
@@ -414,16 +420,16 @@ export default function ModelDetailPage() {
       if (result.openEdgeCount === 0) {
         message.warning('当前没有任何开通通路');
       } else if (result.status === 'ok') {
-        message.success(`通路验证通过（${result.okCount} 条开通边）`);
+        message.success(`配置检查通过（${result.okCount} 条通路）；供应商实调用尚未验证`);
       } else {
-        message.warning(`通路验证未通过（Deny ${result.failedCount}）`);
+        message.warning(`配置检查未通过（${result.failedCount} 条通路）`);
       }
       return result;
     } catch (err) {
       if (generation !== verifyGenerationRef.current) return null;
       setRouteVerifyResult(null);
       setVerifyUnavailable(true);
-      message.error((err as Error).message || '通路验证失败');
+      message.error((err as Error).message || '配置检查失败');
       return null;
     }
   };
@@ -590,10 +596,12 @@ export default function ModelDetailPage() {
               items={[
                 { key: 'info', label: '基本信息' },
                 { key: 'protocol', label: '协议路由' },
-                { key: 'price', label: '价格' }
+                { key: 'price', label: '价格' },
+                { key: 'videos', label: '我的视频任务' }
               ]}
             />
 
+            {activeSection === 'videos' && <ModelVideoJobs modelId={record.id} />}
             {activeSection === 'info' && (
               <>
                 <DataProSection
@@ -615,9 +623,9 @@ export default function ModelDetailPage() {
                       {provider?.name ?? record.providerId}
                     </DataProDescriptions.Item>
                     <DataProDescriptions.Item label="类型 / 能力">
-                      {[...(record.modelTypes ?? []), ...(record.modelFeatures ?? [])]
-                        .filter(Boolean)
-                        .join(' · ') || '—'}
+                      {catalogCapabilityLabels({ ...record, baseUrl: provider?.baseUrl }).join(
+                        ' · '
+                      )}
                     </DataProDescriptions.Item>
                     <DataProDescriptions.Item label="上游模型标识">
                       {record.upstreamModelId}
@@ -735,13 +743,13 @@ export default function ModelDetailPage() {
                     />
                   ) : null}
                   {routeVerifyDenied ? (
-                    <Alert showIcon type="error" title="通路验证未通过" />
+                    <Alert showIcon type="error" title="配置检查未通过" />
                   ) : null}
                   {verifyUnavailable ? (
                     <Alert
                       showIcon
                       type="warning"
-                      title="验证服务暂不可用，当前无法确认调用是否可用。未保存的修改已保留。"
+                      title="配置检查暂不可用，请稍后重试。未保存的修改已保留。"
                     />
                   ) : null}
                   {canManage ? (
@@ -755,6 +763,67 @@ export default function ModelDetailPage() {
                     >
                       {(graph) => (
                         <>
+                          <Form layout="inline">
+                            <Form.Item label="路由策略">
+                              <Select
+                                aria-label="路由策略"
+                                value={graph.routing?.strategy ?? 'priority'}
+                                disabled={updateProtocolRouteGraph.isPending}
+                                options={[
+                                  { value: 'priority', label: '优先级' },
+                                  { value: 'weighted', label: '同优先级按权重分配' }
+                                ]}
+                                onChange={(strategy: 'priority' | 'weighted') => {
+                                  verifyGenerationRef.current += 1;
+                                  setDraftGraph({
+                                    ...graph,
+                                    routing: {
+                                      version: 1,
+                                      maxAttempts: 1,
+                                      retryStatuses: [429, 503],
+                                      requiredTags: [],
+                                      cooldownMs: 30_000,
+                                      ...graph.routing,
+                                      strategy
+                                    }
+                                  });
+                                  setRouteVerifyResult(null);
+                                }}
+                              />
+                            </Form.Item>
+                            <Form.Item label="最大尝试次数">
+                              <Select
+                                aria-label="最大尝试次数"
+                                value={graph.routing?.maxAttempts ?? 1}
+                                disabled={updateProtocolRouteGraph.isPending}
+                                options={Array.from({ length: 8 }, (_, i) => ({
+                                  value: i + 1,
+                                  label: String(i + 1)
+                                }))}
+                                onChange={(maxAttempts: number) => {
+                                  verifyGenerationRef.current += 1;
+                                  setDraftGraph({
+                                    ...graph,
+                                    routing: {
+                                      version: 1,
+                                      strategy: 'priority',
+                                      retryStatuses: [429, 503],
+                                      requiredTags: [],
+                                      cooldownMs: 30_000,
+                                      ...graph.routing,
+                                      maxAttempts
+                                    }
+                                  });
+                                  setRouteVerifyResult(null);
+                                }}
+                              />
+                            </Form.Item>
+                          </Form>
+                          {(graph.routing?.maxAttempts ?? 1) > 1 ? (
+                            <Text type="secondary">
+                              仅在供应商返回 429 或 503 且尚未输出内容时切换通道；每次调用分别计量。
+                            </Text>
+                          ) : null}
                           <ProtocolRouteTableEditor
                             edges={graph.edges}
                             disabled={
@@ -783,7 +852,7 @@ export default function ModelDetailPage() {
                               }
                               onClick={() => void handleVerifyProtocolRouteGraph()}
                             >
-                              重试验证
+                              检查配置
                             </Button>
                             <Button
                               type="primary"

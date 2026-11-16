@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-sessions
+      name: '@keeco/plugins/builtin/sessions'

@@ -8,10 +8,18 @@ export const actorSchema = z.strictObject({
   userId: z.string().trim().min(1)
 });
 export type AutomationActor = z.infer<typeof actorSchema>;
+export const automationResourceRef = z.strictObject({
+  provider: z.string().trim().min(1).max(128),
+  id: z.uuidv7().regex(/^[0-9a-f-]+$/)
+});
+export type AutomationResourceRef = z.infer<typeof automationResourceRef>;
+export type AutomationResourceChoice = { ref: AutomationResourceRef; name: string };
+
 export const definitionSchema = z.strictObject({
   name: z.string().trim().min(1).max(200),
   prompt: z.string().trim().min(1).max(8000),
   agentId: z.string().trim().max(256).default(''),
+  resources: z.array(automationResourceRef).min(1).max(16).optional(),
   modelId: z.string().trim().max(256).default(''),
   permission: z
     .enum(['request_approval', 'auto_approve', 'full_access', 'scoped_research'])
@@ -19,6 +27,12 @@ export const definitionSchema = z.strictObject({
   schedule: scheduleSchema,
   enabled: z.boolean().default(false),
   source: z.enum(['manual', 'conversation', 'agent_authored']).default('manual'),
+  /**
+   * 2026-11 automation design: owner in-app notification once a run settles
+   * (succeeded or failed). Stored inside the definition so it follows the
+   * write receipts, digest and occurrence snapshots like every other field.
+   */
+  notifyOnCompletion: z.boolean().default(false),
   researchConsent: agentResearchSchema.optional(),
   /**
    * B08: optional per-task execution budget forwarded into the native Run
@@ -33,11 +47,13 @@ export const fields = [
   'name',
   'prompt',
   'agentId',
+  'resources',
   'modelId',
   'permission',
   'schedule',
   'enabled',
   'source',
+  'notifyOnCompletion',
   'budget',
   'researchConsent'
 ] as const;
@@ -63,6 +79,8 @@ export interface AutomationTask extends TaskDefinition {
 export interface AutomationRun {
   /** Name frozen with the occurrence, including after the task is deleted. */
   taskName?: string;
+  agentId?: string;
+  schedule?: TaskDefinition['schedule'];
   sessionId?: string;
   pendingInteraction?: boolean;
   id: string;

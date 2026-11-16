@@ -1,3 +1,7 @@
+import {
+  ConnectionDialogTitle,
+  DisconnectAccountButton
+} from '@keeco/components/basic/ConnectionDialogTitle';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Input, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
@@ -22,6 +26,7 @@ export function FeishuConnectionDialog({
   onClose,
   onConnected,
   onSelectCalendar,
+  renewAccount,
   returnAfterAuthorization = false,
   assertActive
 }: {
@@ -29,6 +34,7 @@ export function FeishuConnectionDialog({
   onClose: () => void;
   onConnected: () => Promise<void>;
   onSelectCalendar: (connectionId: string, calendarId: string) => Promise<void>;
+  renewAccount?: { id: string; label: string };
   returnAfterAuthorization?: boolean;
   assertActive: () => void;
 }) {
@@ -123,7 +129,7 @@ export function FeishuConnectionDialog({
       authorizationWindow.current = null;
     };
   }, [open, load]);
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, reportToConfirmation = false) {
     if (pending.current) return;
     pending.current = true;
     generation.current += 1;
@@ -134,6 +140,7 @@ export function FeishuConnectionDialog({
       await action();
       if (live.current) await load();
     } catch (cause) {
+      if (reportToConfirmation) throw cause;
       if (live.current) setError(cause instanceof Error ? cause.message : '操作失败，请重试');
     } finally {
       pending.current = false;
@@ -176,7 +183,11 @@ export function FeishuConnectionDialog({
 
   return (
     <Modal
-      title={`${label}日历`}
+      title={
+        <ConnectionDialogTitle>
+          {renewAccount ? '重新授权 · ' + renewAccount.label : `${label}日历`}
+        </ConnectionDialogTitle>
+      }
       open={open}
       overlaySize="compact"
       onCancel={close}
@@ -258,9 +269,13 @@ export function FeishuConnectionDialog({
                 <Button
                   type="primary"
                   disabled={busy || awaiting}
-                  onClick={() => startAuthorization()}
+                  onClick={() => startAuthorization(renewAccount?.id)}
                 >
-                  {status.phase === 'configured' ? '继续授权' : '授权' + label}
+                  {renewAccount
+                    ? '重新授权'
+                    : status.phase === 'configured'
+                      ? '继续授权'
+                      : '授权' + label}
                 </Button>
               )}
               {awaiting && (
@@ -294,66 +309,65 @@ export function FeishuConnectionDialog({
                 </div>
               )}
               {status.phase === 'failed' && <p role="status">授权未完成，请重试</p>}
-              {status.connections.map((connection) => (
-                <div key={connection.id} className="feishu-connection-row">
-                  <span>
-                    {connection.label}
-                    {connection.status !== 'active' ? ' · 授权已失效' : ''}
-                  </span>
-                  <div className="feishu-connection-actions">
-                    {!returnAfterAuthorization &&
-                      connection.status === 'active' &&
-                      selected !== connection.id && (
-                        <Button
-                          type="text"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(async () => {
-                              const result = await apiGet<{
-                                calendars: { id: string; title: string }[];
-                              }>(`${path}/calendars`, {
-                                query: { connectionId: connection.id }
-                              });
-                              if (live.current) {
-                                setSelected(connection.id);
-                                setCalendars(result.calendars);
-                              }
-                            })
-                          }
-                        >
-                          选择日历
-                        </Button>
-                      )}
-                    <Button
-                      type="text"
-                      disabled={busy || awaiting}
-                      onClick={() => startAuthorization(connection.id)}
-                    >
-                      重新授权
-                    </Button>
-                    <Button
-                      type="text"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async () => {
-                          await apiCommand(path, {
-                            action: 'disconnect',
-                            connectionId: connection.id
-                          });
-                          if (live.current) {
-                            setSelected(undefined);
-                            setCalendars([]);
-                          }
-                          await onConnected();
-                        })
-                      }
-                    >
-                      断开
-                    </Button>
+              {!renewAccount &&
+                status.connections.map((connection) => (
+                  <div key={connection.id} className="feishu-connection-row">
+                    <span>
+                      {connection.label}
+                      {connection.status !== 'active' ? ' · 授权已失效' : ''}
+                    </span>
+                    <div className="feishu-connection-actions">
+                      {!returnAfterAuthorization &&
+                        connection.status === 'active' &&
+                        selected !== connection.id && (
+                          <Button
+                            type="text"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                const result = await apiGet<{
+                                  calendars: { id: string; title: string }[];
+                                }>(`${path}/calendars`, {
+                                  query: { connectionId: connection.id }
+                                });
+                                if (live.current) {
+                                  setSelected(connection.id);
+                                  setCalendars(result.calendars);
+                                }
+                              })
+                            }
+                          >
+                            选择日历
+                          </Button>
+                        )}
+                      <Button
+                        type="text"
+                        disabled={busy || awaiting}
+                        onClick={() => startAuthorization(connection.id)}
+                      >
+                        重新授权
+                      </Button>
+                      <DisconnectAccountButton
+                        name={connection.label}
+                        disabled={busy}
+                        onConfirm={() =>
+                          run(async () => {
+                            await apiCommand(path, {
+                              action: 'disconnect',
+                              connectionId: connection.id
+                            });
+                            if (live.current) {
+                              setSelected(undefined);
+                              setCalendars([]);
+                            }
+                            await onConnected();
+                          }, true)
+                        }
+                      />
+                    </div>
                   </div>
-                </div>
-              ))}
-              {!awaiting && !status.application?.managed && (
+                ))}
+              {!renewAccount && !awaiting && !status.application?.managed && (
                 <Button
                   type="text"
                   disabled={busy}

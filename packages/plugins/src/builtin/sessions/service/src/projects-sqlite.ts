@@ -184,6 +184,14 @@ export class SqliteProjects implements ProjectRepository {
       expectRows: 1
     };
   }
+  async withActiveProject<T>(actor: ProjectActor, id: string, work: () => Promise<T>) {
+    const project = await this.get(actor, id);
+    if (project.lifecycle !== 'active') throw new ProjectError('project_archived', '项目已归档。');
+    if (!this.database.withCommitGuard)
+      throw new ProjectError('project_unavailable', '项目写入服务暂不可用。');
+    const guard = await this.accessGuard(actor, id, project.revision, true);
+    return this.database.withCommitGuard([guard], work);
+  }
   async list(actor: ProjectActor) {
     return { available: true, projects: (await this.rows(actor)).map(view) };
   }

@@ -10,7 +10,7 @@ import {
 const id = z.string().trim().min(1).max(256);
 const limit = z.coerce.number().int().min(1).max(200).optional();
 const listQuery = z.strictObject({ limit, includePaused: z.enum(['true', 'false']).optional() });
-const runsQuery = z.strictObject({ limit, taskId: id.optional() });
+const runsQuery = z.strictObject({ limit, taskId: id.optional(), runId: id.optional() });
 const taskQuery = z.strictObject({ id });
 const enablement = z.strictObject({
   id,
@@ -92,6 +92,12 @@ export function registerAutomationRoutes(
     })
   );
   app.get(
+    '/api/v1/automation-tasks/resources',
+    route(async (_request, actor, service) => ({
+      data: await service.listResources(actor)
+    }))
+  );
+  app.get(
     '/api/v1/automation-tasks/write-result',
     route(async (request, actor, service) => {
       const query = z.strictObject({ idempotencyKey: id }).parse(request.query);
@@ -107,11 +113,12 @@ export function registerAutomationRoutes(
     '/api/v1/automation-runs',
     route(async (request, actor, service) => {
       const query = runsQuery.parse(request.query);
-      if (query.taskId) return { data: await service.listRuns(actor, query.taskId, query.limit) };
+      if (query.taskId)
+        return { data: await service.listRuns(actor, query.taskId, query.limit, query.runId) };
       const pages = await Promise.all(
         (options.resolveActors?.(request)?.length ? options.resolveActors(request) : [actor])
           .filter((subject) => subject.tenantId)
-          .map((subject) => service.listRuns(subject, undefined, query.limit))
+          .map((subject) => service.listRuns(subject, undefined, query.limit, query.runId))
       );
       return {
         data: pages

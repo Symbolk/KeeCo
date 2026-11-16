@@ -161,7 +161,11 @@ export async function releaseWorkerCompositions(resources: {
  * Observations are bounded JSON lines on stderr; no credential values are
  * ever logged.
  */
-export async function workerCommand(args: string[], config: AppConfig): Promise<void> {
+export async function workerCommand(
+  args: string[],
+  config: AppConfig,
+  hostResources: Pick<ExecutionWorkerOptions, 'modelProviderFetch'> = {}
+): Promise<void> {
   let trustedLocal = false;
   let once = false;
   let publicationId: string | null = null;
@@ -1372,6 +1376,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           // through this live authority; module-table executors register here
           // so bindings can seal epochs exactly as the API's do.
           pluginExecutorRegistry: workerExecutorRegistry,
+          ...hostResources,
           ...(trustedLocal ? { trustedLocal: true } : {})
         },
         pool: bootstrapPool,
@@ -1418,6 +1423,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       const worker = await composeExecutionWorker({
         context,
         config,
+        ...hostResources,
         ...(bootstrapPool ? { pool: bootstrapPool } : {}),
         compositionAdmission: {
           scope: executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId),
@@ -1452,6 +1458,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       const code = await runExecutionWorker({
         context,
         config,
+        ...hostResources,
         ...(bootstrapPool ? { pool: bootstrapPool } : {}),
         compositionAdmission: {
           scope: executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId),

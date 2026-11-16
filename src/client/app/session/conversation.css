@@ -56,6 +56,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.sess-conversation-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.sess-conversation-title > .sess-project-title {
+  margin: 0;
+}
+.sess-conversation-title:has(h1) > .sess-project-title {
+  max-width: 45%;
+}
+.sess-conversation-title h1 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .sess-conversation-header:empty {
   display: none;
 }
@@ -105,4 +129,10 @@
 }
 .sess-dock-permission-detail p {
   margin-block: var(--keeco-space-2);
+}
+
+.sess-process-failure {
+  color: var(--keeco-color-error);
+  font-size: var(--keeco-font-caption);
+  white-space: nowrap;
 }

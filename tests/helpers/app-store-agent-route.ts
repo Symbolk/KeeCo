@@ -85,7 +85,7 @@ export async function publishAgentThroughRoot(
   });
   expect(denied.statusCode, denied.body).toBe(403);
   const managed = await app.inject({
-    url: `/api/v1/app-store/management/items/${receipt.store.item.id}${enterpriseId ? `?enterpriseId=${enterpriseId}` : ''}`,
+    url: `/api/v1/plugin-resources/management/items/${receipt.store.item.id}${enterpriseId ? `?enterpriseId=${enterpriseId}` : ''}`,
     headers
   });
   expect(managed.statusCode, managed.body).toBe(200);

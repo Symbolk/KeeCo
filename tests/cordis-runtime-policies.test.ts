@@ -1,3 +1,4 @@
+import { toolResultContext } from '@keeco/harness/runtime/tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import {
@@ -206,6 +207,17 @@ describe('context selection and pressure policies', () => {
     expect((await ctx.contextPolicy.reduction(pressure, signal())).value).toBe('none');
     expect(
       (await ctx.contextPolicy.reduction({ ...pressure, estimatedInputTokens: 65 }, signal())).value
+    ).toBe('prune');
+    expect(
+      (await ctx.contextPolicy.reduction({ ...pressure, estimatedInputTokens: 80 }, signal())).value
+    ).toBe('prune-then-summarize');
+    expect(
+      (
+        await ctx.contextPolicy.reduction({ ...pressure, estimatedInputTokens: 65 }, signal(), {
+          id: 'context.pressure',
+          version: '1'
+        })
+      ).value
     ).toBe('prune-then-summarize');
     expect(
       (await ctx.contextPolicy.reduction({ ...pressure, recovery: true }, signal())).receipt
@@ -444,7 +456,7 @@ describe('long-task repeated failure evidence', () => {
   it('counts exact failed steps and resets on a success or new user input', () => {
     const session = Session.create(SessionId('failure-fixture'));
     session.append('turn/start', { turn: 1 });
-    const append = (step: number, isError = true) => {
+    const append = (step: number, isError = true, name = 'read', denialBoundary?: string) => {
       session.append('step/start', { turn: 1, step });
       const id = ToolCallId(`call-${step}`);
       session.append(
@@ -455,7 +467,7 @@ describe('long-task repeated failure evidence', () => {
           stream: [],
           message: createAssistantMessage({
             source: { provider: 'test', model: 'test' },
-            content: [{ type: 'tool-call', id, name: 'read', arguments: '{"path":"missing"}' }]
+            content: [{ type: 'tool-call', id, name, arguments: '{"path":"missing"}' }]
           })
         },
         { surfaceOp: 'append' }
@@ -464,7 +476,7 @@ describe('long-task repeated failure evidence', () => {
         turn: 1,
         step,
         callId: id,
-        name: 'read',
+        name,
         arguments: '{"path":"missing"}'
       });
       session.append(
@@ -472,6 +484,15 @@ describe('long-task repeated failure evidence', () => {
         {
           turn: 1,
           step,
+          ...(denialBoundary
+            ? {
+                error: {
+                  name: 'CapabilityPolicyError',
+                  code: 'CAPABILITY_RESOURCE_SCOPE_DENIED',
+                  denialBoundary
+                }
+              }
+            : {}),
           message: createToolResultMessage({
             callId: id,
             isError,
@@ -505,5 +526,30 @@ describe('long-task repeated failure evidence', () => {
       { surfaceOp: 'append' }
     );
     expect(repeatedToolFailureSteps(session, 1)).toBe(0);
+    append(6, true, 'a.read', 'scope-a');
+    append(7, false, 'agent.capabilities');
+    append(8, true, 'b.read', 'scope-a');
+    append(9, true, 'c.read', 'scope-a');
+    expect(repeatedToolFailureSteps(session, 1)).toBe(3);
+    append(10, true, 'c.read', 'scope-b');
+    expect(repeatedToolFailureSteps(session, 1)).toBe(1);
   });
 });
+
+it.each([
+  ['ToolArgsError', 'INVALID_ARGS', 'schema'],
+  ['DispatchError', 'EXTERNAL_UNKNOWN', 'original operation status'],
+  ['CapabilityPolicyError', 'CAPABILITY_POLICY_DENIED', 'same permission']
+])(
+  'supplies corrective context for %s %s while preserving the original error',
+  (name, code, cue) => {
+    const content = [{ type: 'text' as const, text: 'original failure' }];
+    const result = toolResultContext({
+      isError: true,
+      error: { message: 'original failure', info: { name, code } },
+      content
+    });
+    expect(result).toEqual([...content, { type: 'text', text: expect.stringContaining(cue) }]);
+    expect(content).toHaveLength(1);
+  }
+);

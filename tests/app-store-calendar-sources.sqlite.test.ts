@@ -19,7 +19,13 @@ async function fixture() {
       hostId: f.local.deviceId
     };
     const open = () =>
-      SqliteExternalAppContainers.open(f.db, installations, f.authority, f.credentials);
+      SqliteExternalAppContainers.open(
+        f.db,
+        installations,
+        f.authority,
+        f.credentials,
+        (_owner, task) => task()
+      );
     const containers = await open();
     async function plan(calendarIds: string[], installationId: string | null = null) {
       const plan = await installations.createPlan(
@@ -149,7 +155,7 @@ it.each(['credential', 'host'] as const)(
         else f.containers.close();
       });
       await expect(f.containers.prepareCalendars(p.operation, p.scope)).rejects.toThrow();
-      expect((await f.db.query('SELECT * FROM app_store_calendar_sources')).rows).toEqual([]);
+      expect((await f.db.query('SELECT * FROM plugin_resource_calendar_sources')).rows).toEqual([]);
     } finally {
       await f.close();
     }
@@ -180,7 +186,7 @@ it('does not turn metadata-only container access into data access', async () => 
       }
     );
     expect(resourceCalls).toBe(0);
-    expect((await f.db.query('SELECT * FROM external_app_data_records')).rows).toEqual([]);
+    expect((await f.db.query('SELECT * FROM plugin_resource_data_records')).rows).toEqual([]);
   } finally {
     await f.close();
   }
@@ -191,20 +197,20 @@ it('rolls back the whole selected-source batch when credential authority changes
   try {
     const p = await f.plan(['a', 'b']);
     await f.db
-      .query(`CREATE TRIGGER revoke_calendar_selection AFTER INSERT ON app_store_calendar_sources
-      BEGIN UPDATE store_credential_references SET revoked_at='2026-11-02T00:00:00.000Z'; END`);
+      .query(`CREATE TRIGGER revoke_calendar_selection AFTER INSERT ON plugin_resource_calendar_sources
+      BEGIN UPDATE plugin_resource_credential_references SET revoked_at='2026-11-02T00:00:00.000Z'; END`);
     await expect(f.containers.prepareCalendars(p.operation, p.scope)).rejects.toThrow();
-    expect((await f.db.query('SELECT * FROM app_store_calendar_sources')).rows).toEqual([]);
+    expect((await f.db.query('SELECT * FROM plugin_resource_calendar_sources')).rows).toEqual([]);
     expect((await f.references.get(f.owner, f.use.secretRef))!.revokedAt).toBeNull();
     await f.db.query('DROP TRIGGER revoke_calendar_selection');
     const sources = await f.containers.prepareCalendars(p.operation, p.scope);
     await expect(
-      f.db.query('UPDATE app_store_calendar_sources SET calendar_id=? WHERE source_id=?', [
+      f.db.query('UPDATE plugin_resource_calendar_sources SET calendar_id=? WHERE source_id=?', [
         'changed',
         sources[0]!.sourceId
       ])
     ).rejects.toThrow('calendar_source_identity_immutable');
-    await expect(f.db.query('DELETE FROM app_store_calendar_sources')).rejects.toThrow(
+    await expect(f.db.query('DELETE FROM plugin_resource_calendar_sources')).rejects.toThrow(
       'calendar_source_identity_immutable'
     );
   } finally {
@@ -221,7 +227,7 @@ it.each([['x'.repeat(1025)], Array.from({ length: 129 }, (_, i) => String(i))])(
       await expect(f.containers.prepareCalendars(p.operation, p.scope)).rejects.toThrow(
         'app_store_configuration_invalid'
       );
-      expect((await f.db.query('SELECT * FROM app_store_calendar_sources')).rows).toEqual([]);
+      expect((await f.db.query('SELECT * FROM plugin_resource_calendar_sources')).rows).toEqual([]);
     } finally {
       await f.close();
     }
@@ -238,7 +244,7 @@ it('reads only selected mappings when retained source history exceeds the SQLite
     for (let batch = 0; batch < 10; batch++) {
       await f.db.transaction(
         Array.from({ length: 1000 }, (_, i) => ({
-          sql: 'INSERT INTO app_store_calendar_sources(source_id,installation_id,calendar_id,created_at) VALUES(?,?,?,?)',
+          sql: 'INSERT INTO plugin_resource_calendar_sources(source_id,installation_id,calendar_id,created_at) VALUES(?,?,?,?)',
           params: [
             newEntityId(),
             p.installation.id,
@@ -377,7 +383,7 @@ it('feeds the original agenda consumer from admitted sources and real encrypted 
     expect(snapshot.events[0]!.title).toBe('private event');
     expect(providerReads).toBe(1);
     expect(
-      JSON.stringify((await f.db.query('SELECT * FROM external_app_data_records')).rows)
+      JSON.stringify((await f.db.query('SELECT * FROM plugin_resource_data_records')).rows)
     ).not.toContain('private event');
     const next = await f.plan(['b'], p.installation.id);
     const second = (await f.containers.prepareCalendars(next.operation, next.scope))[0]!;

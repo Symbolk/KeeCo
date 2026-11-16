@@ -54,7 +54,7 @@ import {
 } from '@keeco/agent-runtime/graph';
 import {
   isProviderHttpError,
-  modelSemanticDigest,
+  modelDispatchDigest,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import {
@@ -512,9 +512,11 @@ export function createPersonalOptimizationServices(options: {
           tenantId: input.actor.tenantId,
           userId: input.actor.userId,
           modelIdentifier: pin.catalogId,
-          expectedModelFingerprint: modelSemanticDigest({
+          ingressProtocol: pin.routing?.protocol ?? pin.ingressProtocol,
+          expectedModelFingerprint: modelDispatchDigest({
             identifier: pin.catalogId,
             modelCatalogId: pin.catalogId,
+            routing: { version: 1, protocol: pin.routing?.protocol ?? pin.ingressProtocol },
             routeId: pin.providerRouteId,
             providerId: pin.providerId,
             routeProtocol: pin.upstreamProtocol,

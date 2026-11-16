@@ -328,6 +328,7 @@ export async function openTrustedPeers(deps: {
   };
   return {
     command,
+    releaseAuthorization: unbind,
     async close(options?: { preserveAuthorization?: boolean }) {
       try {
         await peer.close();

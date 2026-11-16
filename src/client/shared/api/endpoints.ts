@@ -1,3 +1,5 @@
+import type { ModelUsageHistoryPage, ModelUsageHistoryQuery } from '@keeco/contracts/model-usage';
+import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import {
   apiBaseUrl,
   apiCommand,
@@ -809,7 +811,7 @@ export const selfMaasProvidersApi = {
       )
     ).data,
   list: () => apiQuery<ListResponse<SelfMaasProviderView>>('/api/self/v1/maas/providers'),
-  discoverModels: (providerId: string, protocol?: 'openai.chat' | 'anthropic.messages') =>
+  discoverModels: (providerId: string, protocol?: LanguageProtocol) =>
     apiCommand<DiscoverProviderModelsResponse>('/api/self/v1/maas/providers/discover-models', {
       providerId,
       ...(protocol ? { protocol } : {})
@@ -890,6 +892,11 @@ export const collaborationPluginCatalogApi = sessionPluginCatalogApi;
 // ---- Usage ----
 
 export const usageApi = {
+  selfHistory: (params: ModelUsageHistoryQuery, signal?: AbortSignal) =>
+    apiQuery<ModelUsageHistoryPage>('/api/self/v1/usage/history', {
+      query: asQuery(params),
+      signal
+    }),
   platformStatistics: (params?: UsageQueryParams) =>
     apiQuery<UsageSummary>('/api/center/v1/usage/statistics', { query: asQuery(params) }),
   tenantStatistics: (params?: UsageQueryParams) =>

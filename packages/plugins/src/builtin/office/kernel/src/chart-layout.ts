@@ -2,6 +2,16 @@ import { OfficeError, type OfficeChartSeries } from './protocol.js';
 import { wrapParagraph } from './render-tree.js';
 import type { ChartKind } from './render-chart.js';
 
+export function compactBarLabels(kind: ChartKind, series: OfficeChartSeries[]): boolean {
+  const values = series.length === 1 ? series[0]!.values : [];
+  return (
+    (kind === 'bar' || kind === 'column') &&
+    values.length > 0 &&
+    values.length <= 8 &&
+    values.every((n) => String(n).length <= 8)
+  );
+}
+
 /** Shared write/preview admission: preserve every label at readable size and
  * reserve real plotting area. Counts alone are not a layout limit. */
 export function chartLayout(
@@ -10,7 +20,9 @@ export function chartLayout(
   kind: ChartKind,
   title: string | undefined,
   categories: string[],
-  series: OfficeChartSeries[]
+  series: OfficeChartSeries[],
+  showValues = compactBarLabels(kind, series),
+  showLegend = series.length > 1 || kind === 'pie' || kind === 'doughnut'
 ) {
   const wrap = (text: string, available: number, size: number) =>
     wrapParagraph(
@@ -25,19 +37,30 @@ export function chartLayout(
       'operationUnsupported',
       `${kind} 图表当前只能绘制一个数据系列；请使用柱形、折线图或拆为多个图表。全部数据已保留，原文件未修改。`
     );
-  const legends = wrap(
-    (circular ? categories : series.map((item) => item.name)).join(' · '),
-    width - 16,
-    10
-  );
-  const left = kind === 'bar' ? Math.min(width * 0.35, 140) : 28;
-  const right = 10;
+  const legends = showLegend
+    ? wrap((circular ? categories : series.map((item) => item.name)).join(' · '), width - 16, 10)
+    : [];
+  // Keep end labels inside the chart even when an extreme value touches a plot edge.
+  const values = showValues ? series.flatMap((item) => item.values) : [];
+  const labelSpace = (positive: boolean) =>
+    values.reduce(
+      (space, value) =>
+        value >= 0 === positive ? Math.max(space, String(value).length * 7 + 6) : space,
+      0
+    );
+  const categoryGutter = kind === 'bar' ? Math.min(width * 0.35, 140) : 28;
+  const left = categoryGutter + (kind === 'bar' ? labelSpace(false) : 0);
+  const right = 10 + (kind === 'bar' ? labelSpace(true) : 0);
   const categoryWidth =
-    kind === 'bar' ? left - 8 : (width - left - right) / Math.max(1, categories.length);
+    kind === 'bar' ? categoryGutter - 8 : (width - left - right) / Math.max(1, categories.length);
   const labels = circular ? [] : categories.map((label) => wrap(label, categoryWidth, 9));
   const labelHeight = labels.reduce((max, lines) => Math.max(max, lines.length * 13), 0);
-  const top = 8 + titles.length * 17;
-  const bottom = 8 + legends.length * 14 + (kind === 'bar' ? 0 : labelHeight + 4);
+  const top = 8 + titles.length * 17 + (kind === 'column' && labelSpace(true) ? 14 : 0);
+  const bottom =
+    8 +
+    legends.length * 14 +
+    (kind === 'bar' ? 0 : labelHeight + 4) +
+    (kind === 'column' && labelSpace(false) ? 14 : 0);
   const plotHeight = height - top - bottom,
     plotWidth = width - left - right;
   const groupSize = (kind === 'bar' ? plotHeight : plotWidth) / Math.max(1, categories.length);

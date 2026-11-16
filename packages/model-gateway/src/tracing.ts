@@ -129,7 +129,7 @@ function statusOfError(error: unknown): { status: GatewayTraceStatus; errorCode:
 }
 
 /** Honest, lean request metadata — counts and shapes, not payload content. */
-function summarizeRequest(request: ModelGenerateRequest): Record<string, unknown> {
+export function summarizeModelRequest(request: ModelGenerateRequest): Record<string, unknown> {
   const roles = request.transcript.map((entry) => entry.role);
   return {
     ...(request.invocation
@@ -261,7 +261,7 @@ export function createTracedModelClient(
       // with inference; preserve write order before publishing settlement so
       // a slow started upsert can never overwrite the terminal trace.
       let traceStartWriteMs = 0;
-      const requestSummary = summarizeRequest(request);
+      const requestSummary = summarizeModelRequest(request);
       const startedWrite = write({
         requestId: context.requestId,
         traceId,
@@ -375,7 +375,7 @@ export function createTracedModelClient(
           latencyMs,
           firstChunkLatencyMs,
           requestSummary: {
-            ...summarizeRequest(observedRequest),
+            ...summarizeModelRequest(observedRequest),
             ...(contextBudget ? { contextBudget } : {})
           },
           responseSummary: {

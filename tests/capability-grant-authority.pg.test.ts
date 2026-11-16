@@ -15,7 +15,9 @@ import { newEntityId } from '@keeco/ids';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 async function world(throughVersion?: string) {
-  const config = await loadConfig('.local/test-database.yaml');
+  const config = await loadConfig(
+    process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+  );
   if (!config.database) throw new Error('Independent test database required');
   const schema = `grant_authority_${randomBytes(6).toString('hex')}`;
   const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
@@ -87,7 +89,7 @@ async function world(throughVersion?: string) {
   }
 }
 
-describe.skipIf(!existsSync('.local/test-database.yaml'))(
+describe.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'capability grant authority in isolated PostgreSQL',
   () => {
     it('keeps system permissions owner-scoped across callers and revokes their exact persisted grant', async () => {

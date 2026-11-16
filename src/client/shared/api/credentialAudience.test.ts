@@ -52,7 +52,9 @@ it('selects management credentials for authoring settings and plugin administrat
     '/api/v1/mcp/endpoint-addresses',
     '/api/v1/imports/ecosystem',
     '/api/v1/plugin-harness/lifecycle-status',
-    '/api/v1/plugin-packages'
+    '/api/v1/plugin-packages',
+    '/api/v1/connections/attempts',
+    '/api/v1/connections/apps/example/auth-methods'
   ];
   for (const path of paths) expect(credentialAudienceFor(path)).toBe('use');
   setManagementCredentialActive(true);

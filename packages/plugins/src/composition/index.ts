@@ -1,5 +1,3 @@
-export { dataApplicationDriver } from './application-data.js';
-export { documentApplicationDriver } from './application-documents.js';
 export { authMethodRegistration } from './connection-auth.js';
 export { createBusinessToolContributions } from './business-tools.js';
 export {
@@ -154,7 +152,7 @@ export {
   type RuntimePluginManagementEntry
 } from './control.js';
 
-export { appStoreRegistration, type AppStoreServices } from './app-store.js';
+export { pluginResourceRegistration, type PluginResourceServices } from './app-store.js';
 export { deviceOwnerRegistration } from './device-owner.js';
 
 export { AgentAppStoreSource, type AgentAppStoreAuthority } from './app-store-agent.js';
@@ -166,34 +164,8 @@ export {
 
 export { SkillAppStoreSource, type SkillAppStoreAuthority } from './app-store-skill.js';
 export { AppStoreSkillHost, type NativeSkillHost } from './app-store-skill-host.js';
-export {
-  HTTP_APP_SOURCE_KEY,
-  HTTP_APP_REVISION,
-  httpAppDescription
-} from './app-store-http-definition.js';
-export {
-  AppStoreHttpHost,
-  type HttpAppNativeHost,
-  type HttpAppCredentialBinding
-} from './app-store-http-host.js';
 
 export { ModelAppStoreSource, type ModelAppStoreAuthority } from './app-store-model.js';
-export {
-  findNativeProjectsApplication,
-  findNativeDirectoryApplication
-} from './app-store-agenda-host.js';
-
-export {
-  findNativeMeetingApplication,
-  findNativeSessionsApplication,
-  findNativeWhiteboardApplication,
-  findNativeAgendaApplication,
-  findNativeNotificationsApplication,
-  findNativeTodosApplication,
-  AppStoreBuiltinHost,
-  webTodosHostDefinition
-} from './app-store-agenda-host.js';
-
 export * from './app-store-external-skill.js';
 
 export {
@@ -209,9 +181,12 @@ export {
 } from './app-store-feishu-host.js';
 export { AppStoreOsHost, type OsAppNativeHost } from './app-store-os-host.js';
 export { createSystemCalendarSource } from '../builtin/system-apps/calendar-source.js';
-export { notificationApplicationDriver } from './application-notifications.js';
-export { WebTodoInstallations, isAccountTodoTool } from './web-todo-installation.js';
 
-export { todoApplicationDriver } from './application-todos.js';
+export { readHostBundle, type HostBundle } from './host-bundle.js';
 
-export { fileApplicationDriver } from './application-files.js';
+export {
+  HostBundleOwner,
+  hostBundleInstallKey,
+  initializeHostBundle,
+  selectBundleOwner
+} from './host-bundle-owner.js';

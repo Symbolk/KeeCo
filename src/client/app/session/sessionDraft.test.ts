@@ -1,4 +1,3 @@
-import { applicationSessionSelectionFixture as applicationPin } from '@keeco/shared/test/application-fixtures';
 /**
  * Session draft persistence — per-user/session partitioning, best-effort
  * degradation. jsdom localStorage; no React.
@@ -9,6 +8,8 @@ import {
   clearAllSessionDrafts,
   clearSessionDraft,
   loadSessionDraft,
+  loadMaterialDraft,
+  saveMaterialDraft,
   saveSessionDraft,
   loadSessionReferences,
   saveSessionReferences,
@@ -21,6 +22,37 @@ import { loadSessionSkillSelections, saveSessionSkillSelections } from './sessio
 
 beforeEach(() => {
   window.localStorage.clear();
+});
+
+it('keeps the template selection and creation key scoped to the owner until the draft is cleared', () => {
+  const draft = {
+    owner: 'user-a',
+    key: 'draft-key',
+    title: '巡检报告',
+    template: {
+      templateId: 'report',
+      revisionId: 'version-2',
+      name: '周报',
+      format: 'docx' as const
+    },
+    sources: [
+      {
+        kind: 'attachment' as const,
+        id: 'source',
+        fileId: 'version',
+        name: 'notes.txt',
+        mimeType: 'text/plain',
+        sizeBytes: 72
+      }
+    ]
+  };
+  saveMaterialDraft('user-a', 'new', draft);
+  expect(loadMaterialDraft('user-a', 'new')).toEqual(draft);
+  expect(loadMaterialDraft('user-a', 'session:another')).toBeUndefined();
+  saveMaterialDraft('user-b', 'new', draft);
+  expect(loadMaterialDraft('user-b', 'new')).toBeUndefined();
+  clearAllSessionDrafts('user-a');
+  expect(loadMaterialDraft('user-a', 'new')).toBeUndefined();
 });
 
 it.each([undefined, '019f0000-0000-7000-8000-000000000004'])(
@@ -122,7 +154,9 @@ describe('session draft storage', () => {
     const capabilities = {
       modelId: 'model-x',
       knowledgeBaseIds: ['kb-1'],
-      applications: [applicationPin],
+      plugins: [
+        { installationId: 'installed-text-tools', controlVersion: 2, operations: ['uppercase'] }
+      ],
       executionOptions: {
         taskMode: 'plan' as const,
         approvalMode: 'full_access' as const,
@@ -134,25 +168,34 @@ describe('session draft storage', () => {
     };
     saveSessionCapabilities('user-a', 'session:s1', capabilities);
     expect(loadSessionCapabilities('user-a', 'session:s1')).toEqual(capabilities);
-    // Retired plugin declarations do not become application pins; unrelated preferences survive.
+    // Retired selections never confer a plugin grant. Other draft choices survive.
     localStorage.setItem(
       'keeco.session.capabilities.user-a.session:retired',
       JSON.stringify({
         ...capabilities,
-        applications: undefined,
-        plugins: [
-          { cordis: { sourceNamespace: 'bundled', packageKey: 'office' }, operations: ['create'] }
-        ]
+        plugins: undefined,
+        applications: [{ installationId: 'retired' }]
       })
     );
     expect(loadSessionCapabilities('user-a', 'session:retired')).toEqual({
       ...capabilities,
-      applications: []
+      plugins: []
     });
+    const officeCapabilities = {
+      ...capabilities,
+      plugins: [
+        {
+          cordis: { sourceNamespace: 'bundled', packageKey: 'office' } as const,
+          operations: ['create', 'inspect']
+        }
+      ]
+    };
+    saveSessionCapabilities('user-a', 'session:office', officeCapabilities);
+    expect(loadSessionCapabilities('user-a', 'session:office')).toEqual(officeCapabilities);
     expect(loadSessionCapabilities('user-a', 'new')).toEqual({
       modelId: 'auto',
       knowledgeBaseIds: [],
-      applications: [],
+      plugins: [],
       executionOptions: {},
       runtimeMode: null
     });
@@ -162,17 +205,17 @@ describe('session draft storage', () => {
       'keeco.session.capabilities.user-a.session:s2',
       JSON.stringify({
         modelId: 'x',
-        applications: [{ installationId: 'p', controlVersion: 0, operations: [] }]
+        plugins: [{ installationId: 'p', controlVersion: 0, operations: [] }]
       })
     );
     expect(loadSessionCapabilities('user-a', 'session:s2').modelId).toBe('auto');
     localStorage.setItem('keeco.session.capabilities.user-a.session:s3', 'not json');
-    expect(loadSessionCapabilities('user-a', 'session:s3').applications).toEqual([]);
+    expect(loadSessionCapabilities('user-a', 'session:s3').plugins).toEqual([]);
     // An all-default draft removes the key; clearSessionDraft clears both new families.
     saveSessionCapabilities('user-a', 'session:s1', {
       modelId: 'auto',
       knowledgeBaseIds: [],
-      applications: [],
+      plugins: [],
       executionOptions: {},
       runtimeMode: null
     });

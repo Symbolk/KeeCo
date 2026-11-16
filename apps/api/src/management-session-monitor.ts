@@ -220,17 +220,17 @@ export function registerManagementSessionMonitor(
           SELECT DISTINCT ON (t.request_id) jsonb_build_object('id',t.request_id,'model',t.model,'status',t.status,'input',t.input,'output',t.output) FROM agent_runs r
           JOIN agent_call_correlations c ON c.run_id=r.id AND c.kind='model'
           CROSS JOIN LATERAL (
-            SELECT request_id,model_name AS model,status,
+            SELECT request_id,COALESCE(request_snapshot->>'logicalRequestId',request_id) AS logical_id,model_name AS model,status,
               CASE WHEN response_snapshot->>'usageReported'='true' OR prompt_tokens>0 THEN prompt_tokens END AS input,
               CASE WHEN response_snapshot->>'usageReported'='true' OR completion_tokens>0 THEN completion_tokens END AS output,0 AS priority
               FROM request_traces WHERE tenant_id=r.tenant_id
-            UNION ALL SELECT request_id,NULL,status,NULLIF(prompt_tokens,0),NULLIF(completion_tokens,0),1
+            UNION ALL SELECT request_id,COALESCE(logical_request_id,request_id),NULL,status,NULLIF(prompt_tokens,0),NULLIF(completion_tokens,0),1
               FROM trace_archive_ledger WHERE tenant_id=r.tenant_id
           ) t
           WHERE e.type='call.updated' AND e.payload->>'kind'='model'
             AND r.session_id=e.session_id AND r.tenant_id=$1 AND r.id=e.source_id AND c.call_id=e.payload->>'callId'
-            AND (t.request_id='attempt:'||c.attempt_id OR
-              (starts_with(t.request_id,'attempt:'||c.attempt_id||':recovery:') AND substring(t.request_id FROM length('attempt:'||c.attempt_id||':recovery:') + 1) ~ '^[1-9][0-9]*$'))
+            AND (t.logical_id='attempt:'||c.attempt_id OR
+              (starts_with(t.logical_id,'attempt:'||c.attempt_id||':recovery:') AND substring(t.logical_id FROM length('attempt:'||c.attempt_id||':recovery:') + 1) ~ '^[1-9][0-9]*$'))
           ORDER BY t.request_id,t.priority
         ) AS "requestFacts" FROM session_events e WHERE e.session_id=$2 AND e.seq=ANY($3::bigint[])`,
           [scope.tenantId, sessionId, page.events.map((event) => event.seq)]

@@ -217,10 +217,12 @@ it('keeps enterprise source ownership after creator departure while requiring cu
     expect(retained.json()).toEqual(receipt);
     // Enterprise publishing and grant management must not prepare either
     // administrator's personal applications.
-    expect((await world.pool.query('SELECT id FROM store_install_plans')).rows).toEqual([]);
+    expect((await world.pool.query('SELECT id FROM plugin_resource_install_plans')).rows).toEqual(
+      []
+    );
     const plan = await world.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/plans?enterpriseId=${tenantId}`,
+      url: `/api/v1/plugin-resources/plans?enterpriseId=${tenantId}`,
       headers: administrator.headers,
       payload: {
         itemId: receipt.store.item.id,
@@ -232,7 +234,9 @@ it('keeps enterprise source ownership after creator departure while requiring cu
     });
     expect(plan.statusCode, plan.body).toBe(503);
     expect(plan.json().error.code).toBe('app_store_host_unavailable');
-    expect((await world.pool.query('SELECT id FROM store_install_plans')).rows).toEqual([]);
+    expect((await world.pool.query('SELECT id FROM plugin_resource_install_plans')).rows).toEqual(
+      []
+    );
     await world.pool.query(
       "UPDATE identity_management_sessions SET expires_at=now()-interval '1 second'"
     );
@@ -254,12 +258,12 @@ it('keeps enterprise source ownership after creator departure while requiring cu
         async () =>
           (
             await world.pool.query(
-              `SELECT p.owner_kind,p.owner_id,s.source_key FROM store_install_plans p
-             JOIN store_source_items s ON s.item_id=p.item_id`
+              `SELECT p.owner_kind,p.owner_id,s.source_key FROM plugin_resource_install_plans p
+             JOIN plugin_resource_source_items s ON s.item_id=p.item_id`
             )
           ).rows
       )
-      .toEqual([{ owner_kind: 'account', owner_id: administrator.accountId, source_key: 'todos' }]);
+      .toEqual([]);
   } finally {
     await world.close();
   }

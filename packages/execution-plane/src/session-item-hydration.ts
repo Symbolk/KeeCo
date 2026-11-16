@@ -129,6 +129,7 @@ export async function hydrateSessionItems(
       // These presentations have their own durable owner, not a model-call receipt.
       if (
         payload['lastEventType'] === 'external.message.updated' ||
+        payload['lastEventType'] === 'plugin.delivery' ||
         payload['lastEventType'] === 'application.delivery'
       )
         return item;
@@ -155,6 +156,7 @@ export async function hydrateSessionItems(
             ...payload,
             text: message?.text ?? '',
             reasoning: '',
+            ...(message?.reasoningSummary ? { reasoningSummary: message.reasoningSummary } : {}),
             status: message?.status ?? 'unknown',
             failure: message?.failure ?? null
           }

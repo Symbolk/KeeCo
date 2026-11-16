@@ -69,7 +69,7 @@ export class StandardMcpSession {
           c.tools.map((t) => `${c.componentId}#${t.name}`)
         );
         const available =
-          row.installation.observedState === 'active' &&
+          ['active', 'partially_active'].includes(row.installation.observedState) &&
           row.control.phase === 'idle' &&
           operations.length > 0;
         const display = standardPluginDisplay(row.revision)
@@ -177,8 +177,7 @@ export class StandardMcpSession {
             a.principal.workspaceId === principal.workspaceId
         )
       );
-      if (!approval || selected.some((t) => !approval.tools.includes(t.name)))
-        throw new Error('MCP approval unavailable');
+      if (!approval) throw new Error('MCP approval unavailable');
       const capability = `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`;
       const declaration = describeMcpPluginCapability(component);
       const schema = hash(

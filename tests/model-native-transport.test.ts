@@ -119,7 +119,7 @@ describe('native operation transport', () => {
         res.write('event: response.output_text.delta\ndata: {"delta":"hi"}\n\n');
         void firstRead.then(() =>
           res.end(
-            'data: {"response":{"usage":{"input_tokens":4,"output_tokens":2,"total_tokens":6}}}\n\ndata: [DONE]\n\n'
+            'data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":4,"output_tokens":2,"total_tokens":6}}}\n\ndata: [DONE]\n\n'
           )
         );
       });
@@ -309,9 +309,20 @@ describe('native operation transport', () => {
       await reader.cancel();
       expect(receipts).toHaveLength(1);
       expect(receipts[0]).toMatchObject({
-        status: type === 'response.in_progress' ? 'cancelled' : 'failed'
+        status:
+          type === 'response.in_progress'
+            ? 'cancelled'
+            : type === 'response.incomplete'
+              ? 'truncated'
+              : 'failed'
       });
-      expect(receipts[0]?.usage).toBeUndefined();
+      if (type === 'response.incomplete')
+        expect(receipts[0]?.usage).toMatchObject({
+          promptTokens: 7,
+          completionTokens: 3,
+          totalTokens: 10
+        });
+      else expect(receipts[0]?.usage).toBeUndefined();
     }
   );
 

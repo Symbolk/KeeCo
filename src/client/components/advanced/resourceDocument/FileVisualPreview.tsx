@@ -99,12 +99,14 @@ export function FileMediaPreview({
   name,
   kind,
   url,
+  poster,
   bytes,
   onFailure = () => {}
 }: {
   name: string;
   kind: string;
   url?: string;
+  poster?: string | undefined;
   bytes?: Uint8Array;
   onFailure?: (message: string) => void;
 }) {
@@ -125,6 +127,8 @@ export function FileMediaPreview({
     return (
       <audio
         className="file-visual-audio"
+        aria-label={name}
+        preload="metadata"
         controls
         src={url}
         onError={() => onFailure(interfaceCopy('音频编码暂不支持，无法播放。'))}
@@ -134,6 +138,10 @@ export function FileMediaPreview({
     return (
       <video
         className="file-visual-video"
+        aria-label={name}
+        preload="metadata"
+        playsInline
+        poster={poster}
         controls
         src={url}
         onError={() => onFailure(interfaceCopy('视频编码暂不支持，无法播放。'))}

@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { applicationSessionSelectionFixture as applicationPin } from '@keeco/shared/test/application-fixtures';
 const api = vi.hoisted(() => ({
   draft: vi.fn(),
   status: vi.fn(),
@@ -37,7 +36,7 @@ const body = {
   text: '完成项目测试',
   kind: 'advance' as const,
   modelId: 'selected',
-  applications: [applicationPin],
+  plugins: [{ installationId: 'installed', controlVersion: 3, operations: ['read'] }],
   skills: [{ skillId: 'skill', revisionId: 'rev' }],
   attachmentVersionIds: ['version'],
   executionOptions: { taskMode: 'execute' as const, approvalMode: 'always_ask' as const },
@@ -74,9 +73,9 @@ it('accepts non-executing context before creating the goal with exact model, att
       sourceInput: { inputId: 'input', inputSeq: 1 },
       quota: body.goal.quota,
       execution: expect.objectContaining({
-        applications: [applicationPin],
         modelId: 'selected',
         attachmentVersionIds: ['version'],
+        plugins: body.plugins,
         skills: body.skills,
         executionOptions: body.executionOptions
       })

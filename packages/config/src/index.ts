@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { isIP } from 'node:net';
-import { isAbsolute, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { downloadPublisherSchema } from '@keeco/contracts/download-publisher';
@@ -14,6 +14,10 @@ export {
   PlatformPluginConfiguration
 } from './plugin-configuration.js';
 
+const communityOrigin = z.url({ protocol: /^https?$/ }).refine((value) => {
+  const url = new URL(value);
+  return !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash;
+});
 const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
 
@@ -640,6 +644,12 @@ export const configSchema = z.strictObject({
     })
     .nullable()
     .default(null),
+  knowledgeSubscription: z
+    .strictObject({
+      configuration: z.record(z.string().min(1).max(128), z.string().max(4096)),
+      networkHosts: z.array(z.string().regex(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/)).max(64)
+    })
+    .optional(),
   /** Installed-MCP serving (P25d, round-22 wiring): the standard package keys
    *  this process exposes to the model as plugin.<key> capabilities through
    *  the installed-MCP owner. Outbound MCP is operator-approved, so the served
@@ -660,42 +670,7 @@ export const configSchema = z.strictObject({
           z.strictObject({
             id: z.string().trim().min(1).max(200),
             entry: z.string().min(1).max(1024).refine(isAbsolute, 'absolute executable required'),
-            args: z.array(z.string().min(1).max(1024)).max(64).default([]),
-            /** Local operator registration, never supplied by an app manifest or tool input. */
-            hostAdapter: z
-              .strictObject({
-                entry: z.string().min(1).max(1024).refine(isAbsolute, 'absolute adapter required'),
-                sha256: z.string().regex(/^[a-f0-9]{64}$/),
-                configuration: z
-                  .record(z.string().min(1).max(128), z.string().max(4096))
-                  .default({}),
-                resources: z.enum(['browser', 'host']).default('browser'),
-                timeoutMs: z.number().int().min(1000).max(600000).default(35000),
-                capabilities: z
-                  .array(
-                    z.enum([
-                      'model.chat',
-                      'network.request',
-                      'artifacts.write',
-                      'projects.source',
-                      'ids.allocate',
-                      'applications.validate',
-                      'applications.install',
-                      'progress.report',
-                      'artifacts.deliver',
-                      'artifacts.context',
-                      'artifacts.read',
-                      'speech.synthesize'
-                    ])
-                  )
-                  .max(12)
-                  .default([]),
-                networkHosts: z
-                  .array(z.string().regex(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/))
-                  .max(64)
-                  .default([])
-              })
-              .optional()
+            args: z.array(z.string().min(1).max(1024)).max(64).default([])
           })
         )
         .max(64)
@@ -703,12 +678,9 @@ export const configSchema = z.strictObject({
     })
     .nullable()
     .default(null),
-  /** Skill Hub source adapters (community / linkee.ac.cn): read-side
-   *  origins, timeouts and download caps only. API keys never live in YAML —
-   *  they are sealed in the credential store and resolve through the
-   *  credential port at request time. null or an empty source list = the hub
-   *  routes answer "source not configured" instead of pretending an empty
-   *  catalog is a live one. */
+  pluginCommunity: z
+    .strictObject({ origin: communityOrigin, publicOrigin: communityOrigin.optional() })
+    .optional(),
   modelHub: z
     .strictObject({
       origin: z
@@ -726,6 +698,12 @@ export const configSchema = z.strictObject({
     })
     .nullable()
     .default(null),
+  /** Skill Hub source adapters (community / linkee.ac.cn): read-side
+   *  origins, timeouts and download caps only. API keys never live in YAML —
+   *  they are sealed in the credential store and resolve through the
+   *  credential port at request time. null or an empty source list = the hub
+   *  routes answer "source not configured" instead of pretending an empty
+   *  catalog is a live one. */
   skillHub: z
     .strictObject({
       sources: z
@@ -1002,6 +980,11 @@ export const configSchema = z.strictObject({
   companionWorkerAuthority: z.string().trim().min(1).max(200).nullable().default(null),
   /** OS-managed startup credential file for product GitHub/Gitee OAuth applications. */
   repositoryOAuthFile: z.string().max(1024).refine(isAbsolute).nullable().default(null),
+  /** Optional host DNS servers for GitHub/Gitee API requests on split-DNS networks. */
+  repositoryDnsServers: z
+    .array(z.union([z.ipv4(), z.ipv6()]))
+    .max(8)
+    .optional(),
   notificationPush: z
     .strictObject({
       subject: z
@@ -1168,6 +1151,8 @@ export const configSchema = z.strictObject({
        * startPersonalLocal option as their own authority and never read this.
        */
       admissionRuns: z.boolean().optional(),
+      /** Optional user profile for native Codex skill discovery (equivalent to CODEX_HOME). */
+      codexSkillProfile: nativeAcpPath.optional(),
       /** Desktop-only official runtime connection. A dedicated profile is
        * authenticated by the external runtime; KeeCo never copies credentials. */
       externalAgents: z
@@ -1308,6 +1293,66 @@ export function configPath(args: string[]): string {
   return resolve(flag >= 0 ? args[flag + 1]! : 'config/local.yaml');
 }
 
+// The digest of the shipped pre-Bundle knowledge-subscription adapter. Migration never reads or executes it.
+const retiredKnowledgeAdapterDigest =
+  '4b4225d216e74def979b2c412abb7190e26a9de698a7a7219242bb9e93287631';
+const configObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+function upgradeRetiredHostAdapters(value: unknown): unknown {
+  if (!configObject(value) || !configObject(value.mcp) || !Array.isArray(value.mcp.executables))
+    return value;
+  const executables = [];
+  let settings = value.knowledgeSubscription;
+  for (const program of value.mcp.executables) {
+    if (!configObject(program) || !Object.hasOwn(program, 'hostAdapter')) {
+      executables.push(program);
+      continue;
+    }
+    // Remove the whole retired program. Keeping its stdio entry would leave a second execution path.
+    const adapter = program.hostAdapter;
+    if (
+      program.id !== 'knowledge-subscription' ||
+      !configObject(adapter) ||
+      adapter.resources !== 'host' ||
+      adapter.sha256 !== retiredKnowledgeAdapterDigest ||
+      typeof adapter.entry !== 'string' ||
+      !isAbsolute(adapter.entry) ||
+      !adapter.entry.endsWith('/engine/host-adapter.mjs') ||
+      !Array.isArray(program.args) ||
+      program.args.length !== 1 ||
+      program.args[0] !== join(dirname(adapter.entry), 'server.mjs') ||
+      !configObject(adapter.configuration)
+    )
+      continue;
+    if (value.knowledgeSubscription !== undefined) continue; // Explicit Bundle settings take precedence.
+    if (settings !== undefined)
+      throw Error('Ambiguous knowledge-subscription registrations in mcp.executables');
+    const capabilities = adapter.capabilities;
+    const required = [
+      'model.chat',
+      'network.request',
+      'artifacts.write',
+      'progress.report',
+      'artifacts.deliver'
+    ];
+    if (adapter.configuration.videoRoot)
+      required.push('artifacts.context', 'artifacts.read', 'speech.synthesize', 'ids.allocate');
+    // A customized, restricted legacy grant cannot imply the full set of Bundle host operations.
+    if (
+      !Array.isArray(capabilities) ||
+      required.some((operation) => !capabilities.includes(operation))
+    )
+      continue;
+    settings = { configuration: adapter.configuration, networkHosts: adapter.networkHosts ?? [] };
+  }
+  return {
+    ...value,
+    mcp: { ...value.mcp, executables },
+    ...(settings === undefined ? {} : { knowledgeSubscription: settings })
+  };
+}
+
 export async function loadConfig(filename: string): Promise<AppConfig> {
   let content: string;
   try {
@@ -1367,7 +1412,7 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
       throw new Error('Runtime credentials unavailable or invalid; values are not logged.');
     }
   }
-  const result = configSchema.safeParse(data);
+  const result = configSchema.safeParse(upgradeRetiredHostAdapters(data));
   if (!result.success) {
     const fields = result.error.issues.map((i) => i.path.join('.') || 'root').join(', ');
     throw new Error(`Invalid configuration fields: ${fields}`);

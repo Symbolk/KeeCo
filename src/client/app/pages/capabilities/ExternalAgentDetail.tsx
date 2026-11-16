@@ -1,0 +1,181 @@
+import type { ExternalAgentAvailability } from '@keeco/contracts';
+import { Button, ContentState, Switch } from '@keeco/components/basic';
+import { Settings, MessageCircle } from 'lucide-react';
+import { useSelfModels } from '@keeco/shared/hooks';
+import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
+import {
+  PluginDetailLayout,
+  type PluginDetailSection
+} from '@keeco/components/advanced/market/PluginDetailLayout';
+import { agentDescriptions, agentStateLabels } from '../../permissions/externalAgentPresentation';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiGet, apiCommand } from '@keeco/shared/api/client';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { ExternalAgentModelSource } from '../../permissions/ExternalAgentModelSource';
+
+export function ExternalAgentDetail({
+  agent,
+  management,
+  checking,
+  error,
+  onBack,
+  onManage,
+  onDetails,
+  onStart,
+  onHistory,
+  onRefresh
+}: {
+  agent: ExternalAgentAvailability;
+  management: boolean;
+  checking: boolean;
+  error?: string;
+  onBack(): void;
+  onManage(): void;
+  onDetails(): void;
+  onStart(): void;
+  onHistory(): void;
+  onRefresh(): void;
+}) {
+  const modelProvider =
+    agent.provider === 'deepseek-harness' ||
+    agent.provider === 'openclaw' ||
+    agent.provider === 'hermes-agent'
+      ? agent.provider
+      : undefined;
+  const models = useSelfModels({ enabled: management && !!modelProvider });
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const endpoint = `/api/v1/external-agents/${agent.provider}/enabled`;
+  const key = ['external-agent-enabled', authSubjectId(user), agent.provider];
+  const setting = useQuery({
+    queryKey: key,
+    enabled: management && agent.installed,
+    queryFn: ({ signal }) => apiGet<{ enabled: boolean; revision: number }>(endpoint, { signal })
+  });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) =>
+      apiCommand(endpoint, { enabled, revision: setting.data!.revision }),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: key });
+      onRefresh();
+    }
+  });
+  const sections: PluginDetailSection[] = [];
+  if (management)
+    sections.push({
+      key: 'settings',
+      children: (
+        <>
+          {agent.message && <p role="status">{agent.message}</p>}
+          {modelProvider && (
+            <section className="capability-detail-section">
+              <h2>{copy('模型设置')}</h2>
+              <ExternalAgentModelSource
+                provider={modelProvider}
+                models={models.data ?? []}
+                disabled={checking}
+              />
+            </section>
+          )}
+          {agent.installed && agent.state !== 'unsupported' && (
+            <section className="capability-detail-section">
+              <label>
+                {copy('启用智能体')}{' '}
+                <Switch
+                  aria-label={copy('启用智能体')}
+                  checked={setting.data?.enabled === true}
+                  loading={toggle.isPending || setting.isPending}
+                  disabled={!setting.data || setting.isError}
+                  onChange={(enabled) => toggle.mutate(enabled)}
+                />
+              </label>
+              {(setting.isError || toggle.isError) && (
+                <ContentState
+                  tone="error"
+                  title={copy('智能体设置更新失败')}
+                  actions={<Button onClick={() => void setting.refetch()}>{copy('重试')}</Button>}
+                />
+              )}
+            </section>
+          )}
+        </>
+      )
+    });
+  else if (agent.installed)
+    sections.push({
+      key: 'history',
+      children: <Button onClick={onHistory}>{copy('查看项目与会话')}</Button>
+    });
+  return (
+    <article className={management ? 'plugin-settings-record' : 'plugin-record'}>
+      <PluginDetailLayout
+        resourceKind="agent"
+        onBack={onBack}
+        backLabel={copy(management ? '智能体设置' : '返回智能体目录')}
+        backInlineLabel={copy(management ? '智能体设置' : '智能体')}
+        name={agent.name}
+        publisher={copy('本机外部智能体')}
+        description={copy(agentDescriptions[agent.provider])}
+        icon={<img src={externalAgentIcons[agent.provider]} alt="" />}
+        actions={
+          management ? (
+            <>
+              <Button onClick={onDetails}>{copy('查看详情')}</Button>
+              <Button loading={checking} onClick={onRefresh}>
+                {copy('检查连接')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button icon={<Settings size={16} />} onClick={onManage}>
+                {copy('管理')}
+              </Button>
+              {agent.available && !checking && !error && (
+                <Button type="primary" icon={<MessageCircle size={16} />} onClick={onStart}>
+                  {copy('立即试用')}
+                </Button>
+              )}
+            </>
+          )
+        }
+        sections={sections}
+        factsHeading={copy('关于')}
+        facts={[
+          { label: copy('运行位置'), value: copy('本机') },
+          ...(agent.connectionProtocol
+            ? [{ label: copy('接入协议'), value: agent.connectionProtocol }]
+            : []),
+          { label: copy('安装状态'), value: copy(agent.installed ? '已安装' : '未安装') },
+          {
+            label: copy('连接状态'),
+            value: copy(
+              error ? '待确认' : checking ? '正在检查连接…' : agentStateLabels[agent.state]
+            )
+          },
+          ...(/^https:\/\//i.test(agent.installationUrl)
+            ? [
+                {
+                  label: copy('使用文档'),
+                  value: (
+                    <a href={agent.installationUrl} target="_blank" rel="noopener noreferrer">
+                      {copy('安装指南')}
+                    </a>
+                  )
+                }
+              ]
+            : [])
+        ]}
+      >
+        {error && (
+          <ContentState
+            tone="error"
+            title={copy(error)}
+            actions={<Button onClick={onRefresh}>{copy('重试')}</Button>}
+          />
+        )}
+      </PluginDetailLayout>
+    </article>
+  );
+}

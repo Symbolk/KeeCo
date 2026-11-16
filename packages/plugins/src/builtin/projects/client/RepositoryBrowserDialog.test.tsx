@@ -436,3 +436,22 @@ it('requires an explicit HTTPS origin and preserves the HTTP token after a faile
     }
   });
 });
+
+it('opens the account selected by the plugin even when another provider is listed first', async () => {
+  const gitee = {
+    ...connection,
+    connectorId: 'gitee',
+    connectionId: '019a15af-3605-7403-91ec-ffc8191cc668',
+    accountLabel: 'Gitee · owner'
+  };
+  vi.mocked(apiGet).mockImplementation(async (path) => {
+    if (path === '/api/v1/connections') return { connections: [connection, gitee] };
+    if (path === '/api/v1/repositories') return { repositories: [repo], hasMore: false };
+    throw Error('unexpected request');
+  });
+  show(<RepositoryBrowserDialog open initialConnectionId={gitee.connectionId} onClose={vi.fn()} />);
+  await screen.findByText('owner/app');
+  const queries = vi.mocked(apiGet).mock.calls.filter(([path]) => path === '/api/v1/repositories');
+  expect(queries.map(([, options]) => options?.query?.connectionId)).toEqual([gitee.connectionId]);
+  expect(queries[0]?.[1]?.query?.provider).toBe('gitee');
+});

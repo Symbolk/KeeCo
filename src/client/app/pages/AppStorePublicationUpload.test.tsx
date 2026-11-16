@@ -2,9 +2,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { ConfigProvider } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AppStorePublicationUpload, preparePublicationInput } from './AppStorePublicationUpload';
-import { appStoreManagementApi } from '@keeco/shared/api/appStoreManagement';
-vi.mock('@keeco/shared/api/appStoreManagement', () => ({
-  appStoreManagementApi: { submitPublication: vi.fn() }
+import { pluginResourceManagementApi } from '@keeco/shared/api/pluginResourceManagement';
+vi.mock('@keeco/shared/api/pluginResourceManagement', () => ({
+  pluginResourceManagementApi: { submitPublication: vi.fn() }
 }));
 const metadata = {
   entryPath: 'skills/demo/SKILL.md',
@@ -105,7 +105,7 @@ it('prepares a complete multi-skill package and requires exactly one declaration
 });
 
 it('uploads multiple entries together and freezes every component after an ambiguous response', async () => {
-  vi.mocked(appStoreManagementApi.submitPublication).mockRejectedValue(new Error('网络中断'));
+  vi.mocked(pluginResourceManagementApi.submitPublication).mockRejectedValue(new Error('网络中断'));
   render(<AppStorePublicationUpload open onCancel={vi.fn()} onSubmitted={vi.fn()} />);
   fireEvent.change(screen.getByLabelText('文件', { selector: 'input' }), {
     target: { files: [new File(['# First'], 'first.md'), new File(['# Second'], 'second.md')] }
@@ -130,8 +130,8 @@ it('uploads multiple entries together and freezes every component after an ambig
   }
   fireEvent.click(screen.getByRole('button', { name: '上传并扫描' }));
   await screen.findByText('网络中断');
-  expect(appStoreManagementApi.submitPublication).toHaveBeenCalledTimes(1);
-  const payload = vi.mocked(appStoreManagementApi.submitPublication).mock.calls[0]![0];
+  expect(pluginResourceManagementApi.submitPublication).toHaveBeenCalledTimes(1);
+  const payload = vi.mocked(pluginResourceManagementApi.submitPublication).mock.calls[0]![0];
   expect(payload.components).toEqual(components);
   expect(payload.files).toHaveLength(2);
   expect(
@@ -141,8 +141,12 @@ it('uploads multiple entries together and freezes every component after an ambig
     true
   );
   fireEvent.click(screen.getByRole('button', { name: '重试上传' }));
-  await waitFor(() => expect(appStoreManagementApi.submitPublication).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(appStoreManagementApi.submitPublication).mock.calls[1]![0]).toEqual(payload);
+  await waitFor(() =>
+    expect(pluginResourceManagementApi.submitPublication).toHaveBeenCalledTimes(2)
+  );
+  expect(vi.mocked(pluginResourceManagementApi.submitPublication).mock.calls[1]![0]).toEqual(
+    payload
+  );
 });
 
 it('uses package-relative directory paths without dropping files or changing file selection paths', () => {
@@ -169,11 +173,11 @@ it('removes only selected entry metadata and keeps the complete file inventory a
   expect((screen.getByLabelText('文件路径 1') as HTMLInputElement).value).toBe(metadata.entryPath);
   fireEvent.click(screen.getByRole('button', { name: '上传并扫描' }));
   await screen.findByText('请为文件清单中的每个技能入口填写一份信息，入口路径须完全一致且不重复。');
-  expect(appStoreManagementApi.submitPublication).not.toHaveBeenCalled();
+  expect(pluginResourceManagementApi.submitPublication).not.toHaveBeenCalled();
 });
 it('freezes a failed ambiguous upload and retries identical bytes and idempotency key', async () => {
   const submitted = vi.fn();
-  vi.mocked(appStoreManagementApi.submitPublication)
+  vi.mocked(pluginResourceManagementApi.submitPublication)
     .mockRejectedValueOnce(new Error('网络中断'))
     .mockResolvedValueOnce({ id: 'server-operation', status: 'queued' } as never);
   render(
@@ -202,7 +206,7 @@ it('freezes a failed ambiguous upload and retries identical bytes and idempotenc
   await waitFor(() =>
     expect(submitted).toHaveBeenCalledWith(expect.objectContaining({ id: 'server-operation' }))
   );
-  const calls = vi.mocked(appStoreManagementApi.submitPublication).mock.calls;
+  const calls = vi.mocked(pluginResourceManagementApi.submitPublication).mock.calls;
   expect(calls).toHaveLength(2);
   expect(calls[0]![0]).toEqual(calls[1]![0]);
   expect(calls[0]![0].files).toHaveLength(2);
@@ -263,10 +267,10 @@ it.each(['closed', 'reopened', 'target-changed', 'source-changed'] as const)(
       Object.defineProperty(readers[0], 'result', { value: 'data:text/plain;base64,IyBTa2lsbA==' });
       readers[0]!.dispatchEvent(new ProgressEvent('load'));
     });
-    expect(appStoreManagementApi.submitPublication).not.toHaveBeenCalled();
+    expect(pluginResourceManagementApi.submitPublication).not.toHaveBeenCalled();
     if (boundary === 'closed') rendered.rerender(view(true));
     expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe(metadata.name);
-    vi.mocked(appStoreManagementApi.submitPublication).mockResolvedValue({
+    vi.mocked(pluginResourceManagementApi.submitPublication).mockResolvedValue({
       id: 'operation'
     } as never);
     fireEvent.click(screen.getByRole('button', { name: '上传并扫描' }));
@@ -275,21 +279,21 @@ it.each(['closed', 'reopened', 'target-changed', 'source-changed'] as const)(
       Object.defineProperty(readers[1], 'result', { value: 'data:text/plain;base64,IyBTa2lsbA==' });
       readers[1]!.dispatchEvent(new ProgressEvent('load'));
     });
-    expect(appStoreManagementApi.submitPublication).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(appStoreManagementApi.submitPublication).mock.calls[0]![1]).toBe(
+    expect(pluginResourceManagementApi.submitPublication).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(pluginResourceManagementApi.submitPublication).mock.calls[0]![1]).toBe(
       boundary === 'target-changed' ? 'enterprise-b' : 'enterprise-a'
     );
     if (boundary === 'source-changed')
-      expect(vi.mocked(appStoreManagementApi.submitPublication).mock.calls[0]![0].sourceId).toBe(
-        '01900000-0000-7000-8000-000000000002'
-      );
+      expect(
+        vi.mocked(pluginResourceManagementApi.submitPublication).mock.calls[0]![0].sourceId
+      ).toBe('01900000-0000-7000-8000-000000000002');
   }
 );
 it('keeps an already sent request bound to its original target when the form becomes unavailable', async () => {
   let resolve!: (
-    value: Awaited<ReturnType<typeof appStoreManagementApi.submitPublication>>
+    value: Awaited<ReturnType<typeof pluginResourceManagementApi.submitPublication>>
   ) => void;
-  vi.mocked(appStoreManagementApi.submitPublication).mockImplementation(
+  vi.mocked(pluginResourceManagementApi.submitPublication).mockImplementation(
     () =>
       new Promise((r) => {
         resolve = r;
@@ -307,11 +311,15 @@ it('keeps an already sent request bound to its original target when the form bec
   const rendered = render(view(true));
   fillUpload();
   fireEvent.click(screen.getByRole('button', { name: '上传并扫描' }));
-  await waitFor(() => expect(appStoreManagementApi.submitPublication).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(pluginResourceManagementApi.submitPublication).toHaveBeenCalledTimes(1)
+  );
   rendered.rerender(view(false));
   await act(async () => resolve({ id: 'sent-operation' } as never));
   expect(submitted).toHaveBeenCalledWith({ id: 'sent-operation' });
-  expect(vi.mocked(appStoreManagementApi.submitPublication).mock.calls[0]![1]).toBe('enterprise-a');
+  expect(vi.mocked(pluginResourceManagementApi.submitPublication).mock.calls[0]![1]).toBe(
+    'enterprise-a'
+  );
 });
 
 it('keeps the selected source and explicit publication visibility in the frozen request', async () => {
@@ -321,7 +329,7 @@ it('keeps the selected source and explicit publication visibility in the frozen 
     entryPaths: [metadata.entryPath],
     visibility: 'owner' as const
   };
-  vi.mocked(appStoreManagementApi.submitPublication).mockRejectedValue(new Error('网络中断'));
+  vi.mocked(pluginResourceManagementApi.submitPublication).mockRejectedValue(new Error('网络中断'));
   render(
     <AppStorePublicationUpload open source={source} onCancel={vi.fn()} onSubmitted={vi.fn()} />
   );
@@ -331,10 +339,14 @@ it('keeps the selected source and explicit publication visibility in the frozen 
   fireEvent.click(screen.getByText('公开'));
   fireEvent.click(screen.getByRole('button', { name: '上传并扫描' }));
   await screen.findByText('网络中断');
-  const payload = vi.mocked(appStoreManagementApi.submitPublication).mock.calls[0]![0];
+  const payload = vi.mocked(pluginResourceManagementApi.submitPublication).mock.calls[0]![0];
   expect(payload.sourceId).toBe(source.sourceId);
   expect(payload.visibility).toBe('public');
   fireEvent.click(screen.getByRole('button', { name: '重试上传' }));
-  await waitFor(() => expect(appStoreManagementApi.submitPublication).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(appStoreManagementApi.submitPublication).mock.calls[1]![0]).toEqual(payload);
+  await waitFor(() =>
+    expect(pluginResourceManagementApi.submitPublication).toHaveBeenCalledTimes(2)
+  );
+  expect(vi.mocked(pluginResourceManagementApi.submitPublication).mock.calls[1]![0]).toEqual(
+    payload
+  );
 });

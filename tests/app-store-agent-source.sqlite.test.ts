@@ -115,7 +115,7 @@ agentStoreSourceContract(async () => {
       await db.query('DROP TRIGGER IF EXISTS fail_agent_publication');
       if (enabled)
         await db.query(
-          "CREATE TRIGGER fail_agent_publication BEFORE INSERT ON store_publication_admissions BEGIN SELECT RAISE(ABORT,'isolated_publication_failure'); END"
+          "CREATE TRIGGER fail_agent_publication BEFORE INSERT ON plugin_resource_publication_admissions BEGIN SELECT RAISE(ABORT,'isolated_publication_failure'); END"
         );
     },
     async close() {

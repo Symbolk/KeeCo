@@ -85,20 +85,10 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/plugins/src/builtin/personal-todos/repository.ts'
     ),
-    '@keeco/plugins/composition/todo-application': resolve(
-      repoRoot,
-      'packages/plugins/src/composition/todo-application.ts'
-    ),
-    '@keeco/plugins/composition/device-application': resolve(
-      repoRoot,
-      'packages/plugins/src/composition/device-application.ts'
-    ),
     '@keeco/interaction-runtime/portable': resolve(
       repoRoot,
       'packages/interaction-runtime/src/portable.ts'
     ),
-    '@keeco/app-store/portable': resolve(repoRoot, 'packages/app-store/src/portable.ts'),
-    '@keeco/app-store': resolve(repoRoot, 'packages/app-store/src/portable.ts'),
     '@keeco/interaction-runtime/provider': resolve(
       repoRoot,
       'packages/interaction-runtime/src/provider.ts'
@@ -244,6 +234,14 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/model-adapters/src/providers/generation-parameters.ts'
     ),
+    '@keeco/contracts/omniroute/match-setup-provider': resolve(
+      repoRoot,
+      'packages/contracts/src/omniroute/match-setup-provider.ts'
+    ),
+    '@keeco/model-adapters/providers/endpoint-base': resolve(
+      repoRoot,
+      'packages/model-adapters/src/providers/endpoint-base.ts'
+    ),
     '@keeco/model-adapters/providers/parameters': resolve(
       repoRoot,
       'packages/model-adapters/src/providers/parameters.ts'
@@ -271,6 +269,10 @@ export function trustedAliases(repoRoot) {
     // Node-crypto host-token module.
     '@keeco/document/portable': resolve(repoRoot, 'packages/document/src/portable.ts'),
     '@keeco/document': resolve(repoRoot, 'packages/document/src/portable.ts'),
+    '@keeco/contracts/language-protocol': resolve(
+      repoRoot,
+      'packages/contracts/src/language-protocol.ts'
+    ),
     '@keeco/contracts/base64': resolve(repoRoot, 'packages/contracts/src/base64.ts'),
     // The device-authorization core's pairing-consume schema (zod-only module).
     '@keeco/contracts/connection-transport': resolve(

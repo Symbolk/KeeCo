@@ -628,6 +628,13 @@ export class PluginExecutionTarget implements ExecutionTarget {
       modelIdentifier: stringOf(invocation['modelIdentifier']),
       modelCatalogId: stringOf(invocation['modelCatalogId']),
       modelSemanticDigest: stringOf(invocation['modelSemanticDigest']),
+      ...(isRecord(invocation['modelRouting']) &&
+      invocation['modelRouting']['version'] === 1 &&
+      typeof invocation['modelRouting']['protocol'] === 'string'
+        ? {
+            modelRouting: { version: 1 as const, protocol: invocation['modelRouting']['protocol'] }
+          }
+        : {}),
       // E01 final-wire parity: the sealed parameter profile digest rides with
       // the model identity. Without it a governed in-tool llm call against a
       // parameter-profiled model fails the dispatch drift guard (catalog

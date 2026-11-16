@@ -206,7 +206,6 @@ export function WorkflowReleaseDrawer({
             <Disclosure.Summary>{interfaceCopy('高级发布设置')}</Disclosure.Summary>
             <Form.Item name="channel" label={interfaceCopy('发布方式')}>
               <Radio.Group
-                className="tm-option-switch"
                 optionType="button"
                 buttonStyle="solid"
                 options={Object.entries(CHANNEL_LABELS).map(([value, label]) => ({ value, label }))}

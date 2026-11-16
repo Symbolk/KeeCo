@@ -182,28 +182,45 @@ function croppedImage(
 }
 
 function renderChart(item: DisplayItem, chart: DisplayChart): string {
+  const ink = chart.ink ?? '#272727';
   const geometry = chartLayout(
     item.width,
     item.height,
     chart.kind,
     chart.title,
     chart.categories,
-    chart.series
+    chart.series,
+    chart.showValues === true,
+    chart.showLegend
   );
   const x = item.x + geometry.left,
     y = item.y + geometry.top;
   const w = geometry.plotWidth,
     h = geometry.plotHeight;
-  const max = chart.series.reduce(
-    (value, series) => series.values.reduce((best, current) => Math.max(best, current), value),
-    1
-  );
-  let body = `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="#F8FAFC" stroke="#D5DCE6"/>`;
+  let min = 0,
+    max = 0;
+  for (const series of chart.series) {
+    for (const value of series.values) {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+  }
+  // Normalize before subtracting to keep mixed extremes such as ±1e308 finite.
+  const scale = Math.max(Math.abs(min), max) || 1;
+  const range = max / scale - min / scale || 1;
+  const fraction = (value: number) => (value / scale - min / scale) / range;
+  const zeroX = x + w * fraction(0),
+    zeroY = y + h * (1 - fraction(0));
+  const valueLabel = (value: number, px: number, py: number, anchor: string) =>
+    chart.showValues
+      ? `<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="12" fill="${ink}">${value}</text>`
+      : '';
+  let body = `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="${chart.background ?? 'none'}"/>`;
   geometry.titles.forEach((line, index) => {
-    body += `<text x="${item.x + item.width / 2}" y="${item.y + 16 + index * 17}" text-anchor="middle" font-size="16" fill="#19344B">${escape(line)}</text>`;
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + 16 + index * 17}" text-anchor="middle" font-size="16" fill="${ink}">${escape(line)}</text>`;
   });
   geometry.legends.forEach((line, index) => {
-    body += `<text x="${item.x + 8}" y="${item.y + item.height - geometry.legends.length * 14 + index * 14}" font-size="13.33" fill="#5B6B7C">${escape(line)}</text>`;
+    body += `<text x="${item.x + 8}" y="${item.y + item.height - geometry.legends.length * 14 + index * 14}" font-size="13.33" fill="${ink}">${escape(line)}</text>`;
   });
   geometry.labels.forEach((lines, index) =>
     lines.forEach((line, lineIndex) => {
@@ -211,8 +228,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const labelX = horizontal ? item.x + 4 : x + ((index + 0.5) * w) / chart.categories.length;
       const labelY = horizontal
         ? y + (index * h) / chart.categories.length + 12 + lineIndex * 13
-        : y + h + 13 + lineIndex * 13;
-      body += `<text x="${labelX}" y="${labelY}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="12" fill="#5B6B7C">${escape(line)}</text>`;
+        : y +
+          h +
+          13 +
+          lineIndex * 13 +
+          (chart.kind === 'column' && chart.showValues && min < 0 ? 14 : 0);
+      body += `<text x="${labelX}" y="${labelY}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="12" fill="${ink}">${escape(line)}</text>`;
     })
   );
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
@@ -228,9 +249,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const next = angle + sweep;
       const large = sweep > Math.PI ? 1 : 0;
       const color =
-        chart.series[0]?.color && index === 0
-          ? chart.series[0].color
-          : ['#4F81BD', '#C0504D', '#9BBB59', '#8064A2', '#4BACC6', '#F79646'][index % 6];
+        chart.pointColors?.[index] ??
+        (index === 0 ? chart.series[0]?.color : undefined) ??
+        ['#4F81BD', '#C0504D', '#9BBB59', '#8064A2', '#4BACC6', '#F79646'][index % 6];
       const path =
         `M${(cx + r * Math.cos(angle)).toFixed(2)},${(cy + r * Math.sin(angle)).toFixed(2)}A${r},${r} 0 ${large} 1 ${(cx + r * Math.cos(next)).toFixed(2)},${(cy + r * Math.sin(next)).toFixed(2)}` +
         (inner
@@ -241,6 +262,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     });
     return body;
   }
+  if (min < 0) {
+    body +=
+      chart.kind === 'bar'
+        ? `<path d="M${zeroX},${y}v${h}" fill="none" stroke="#94A3B8"/>`
+        : `<path d="M${x},${zeroY}h${w}" fill="none" stroke="#94A3B8"/>`;
+  }
   const groups = chart.categories.length || 1;
   const seriesCount = Math.max(1, chart.series.length);
   if (chart.kind === 'bar') {
@@ -249,9 +276,16 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     chart.categories.forEach((_label, index) => {
       chart.series.forEach((series, seriesIndex) => {
         const value = series.values[index] ?? 0;
-        const width = (Math.max(0, value) / max) * w;
+        const end = x + fraction(value) * w;
+        const width = Math.abs(end - zeroX);
         const top = y + index * slot + barH * seriesIndex;
-        body += `<rect x="${x}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${series.color}"/>`;
+        body += `<rect x="${Math.min(end, zeroX).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"/>`;
+        body += valueLabel(
+          value,
+          end + (value < 0 ? -3 : 3),
+          top + barH / 2 + 4,
+          value < 0 ? 'end' : 'start'
+        );
       });
     });
     return body;
@@ -261,11 +295,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     chart.series.forEach((series) => {
       const points = series.values.map((value, index) => {
         const px = x + slot * (index + 0.5);
-        const py = y + h - (Math.max(0, value) / max) * h;
+        const py = y + h - fraction(value) * h;
         return `${px.toFixed(2)},${py.toFixed(2)}`;
       });
       if (chart.kind === 'area') {
-        body += `<polygon points="${x},${(y + h).toFixed(2)} ${points.join(' ')} ${(x + w).toFixed(2)},${(y + h).toFixed(2)}" fill="${series.color}" opacity="0.35"/>`;
+        body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${points.join(' ')} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="0.35"/>`;
       }
       body += `<polyline points="${points.join(' ')}" fill="none" stroke="${series.color}" stroke-width="2"/>`;
     });
@@ -275,9 +309,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   chart.categories.forEach((_label, index) => {
     chart.series.forEach((series, seriesIndex) => {
       const value = series.values[index] ?? 0;
-      const height = (Math.max(0, value) / max) * h;
+      const end = y + h * (1 - fraction(value));
+      const height = Math.abs(end - zeroY);
       const left = x + index * slot + barW * seriesIndex;
-      body += `<rect x="${left.toFixed(2)}" y="${(y + h - height).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${series.color}"/>`;
+      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, zeroY).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"/>`;
+      body += valueLabel(value, left + barW / 2, end + (value < 0 ? 12 : -3), 'middle');
     });
   });
   return body;
@@ -368,11 +404,19 @@ export function renderSvg(list: DisplayList): string {
       const effect = effectFilter(item, paintIndex);
       if (effect.def) defs.push(effect.def);
       paintIndex += 1;
+      let arrow = '';
+      if (item.triangleEnd && item.line) {
+        const id = 'arrow-' + paintIndex;
+        defs.push(
+          `<marker id="${id}" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L6 3L0 6Z" fill="${item.line.color}"/></marker>`
+        );
+        arrow = ` marker-end="url(#${id})"`;
+      }
       const stroke = item.line
         ? ` stroke="${item.line.color}" stroke-width="${item.line.width}"`
         : '';
       let body = item.shapePath
-        ? `<path d="${item.shapePath}" transform="translate(${item.x},${item.y})" ${paint.attribute}${stroke}${effect.attribute}/>`
+        ? `<path d="${item.shapePath}" transform="translate(${item.x},${item.y})" ${paint.attribute}${stroke}${arrow}${effect.attribute}/>`
         : `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" ${paint.attribute}${stroke}${effect.attribute}/>`;
       if (item.paragraphs?.length && item.body) {
         body += renderText(

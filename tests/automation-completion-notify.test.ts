@@ -1,0 +1,149 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { SqliteDatabase } from '@keeco/storage';
+import {
+  AutomationAdmissionRefused,
+  AutomationDispatcher,
+  SqliteAutomationStore,
+  type AutomationRunSettled
+} from '@keeco/automation';
+import { newEntityId } from '@keeco/ids';
+
+/**
+ * 2026-11 自动化设计「完成后通知」: a task opting in via notifyOnCompletion
+ * reports its settled runs to the composition notify sink — best-effort after
+ * the durable outcome, never failing the run it reports on.
+ */
+it('notifies the owner sink after settled runs and survives a throwing sink', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-automation-notify-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  let now = new Date('2026-11-13T00:00:00Z');
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const store = await SqliteAutomationStore.open(db, { now: () => now });
+  const settled: AutomationRunSettled[] = [];
+  const sink = {
+    create: async (input: { sourceKey?: string; title: string }) => {
+      settled.push(JSON.parse(JSON.stringify(current)) as AutomationRunSettled);
+      if (throwing) throw new Error('notification transport down');
+      return input;
+    }
+  };
+  let current: AutomationRunSettled = undefined as unknown as AutomationRunSettled;
+  let throwing = false;
+  const admitted = new Map<string, string>();
+  const refused = new Set<string>();
+  const execution = {
+    prepare: async () => ({}),
+    find: async (work: { run: { id: string } }) => admitted.get(work.run.id) ?? null,
+    start: async (work: { run: { id: string }; input: { name: string } }) => {
+      if (refused.has(work.input.name))
+        throw new AutomationAdmissionRefused('automation_agent_required');
+      const id = newEntityId();
+      admitted.set(work.run.id, id);
+      return id;
+    },
+    outcome: async (work: { run: { id: string } }) =>
+      admitted.has(work.run.id) ? { status: 'succeeded' as const } : null
+  };
+  const dispatcher = new AutomationDispatcher(store, execution, {
+    batchSize: 1,
+    retryMs: 1,
+    onRunSettled: async (event) => {
+      current = event;
+      await sink.create({
+        sourceKey: 'automation-run:' + event.run.id,
+        title: event.status === 'succeeded' ? '自动化任务已完成' : '自动化任务执行失败'
+      });
+    }
+  });
+  try {
+    const notifyTask = await store.write(actor, {
+      name: 'Notify me',
+      prompt: 'Report the settled outcome.',
+      agentId: newEntityId(),
+      notifyOnCompletion: true,
+      enabled: true,
+      schedule: { kind: 'once', runAt: '2026-11-13T00:01:00Z' }
+    });
+    // The contract round-trips the notify flag with the definition.
+    expect(notifyTask.notifyOnCompletion).toBe(true);
+    const quietTask = await store.write(actor, {
+      name: 'Stay quiet',
+      prompt: 'No notification.',
+      agentId: newEntityId(),
+      notifyOnCompletion: false,
+      enabled: true,
+      schedule: { kind: 'once', runAt: '2026-11-13T00:01:00Z' }
+    });
+    expect(quietTask.notifyOnCompletion).toBe(false);
+    await store.write(
+      actor,
+      { notifyOnCompletion: true, patchFields: ['notifyOnCompletion'] },
+      quietTask.id
+    );
+    expect((await store.get(actor, quietTask.id)).notifyOnCompletion).toBe(true);
+    await store.write(
+      actor,
+      { notifyOnCompletion: false, patchFields: ['notifyOnCompletion'] },
+      quietTask.id
+    );
+
+    now = new Date('2026-11-13T00:01:00Z');
+    await dispatcher.runOnce(); // claim + admit Notify me
+    await dispatcher.runOnce(); // outcome → succeeded → notify
+    await dispatcher.runOnce(); // claim + admit Stay quiet
+    await dispatcher.runOnce(); // outcome → succeeded, flag back off → silent
+
+    expect(settled).toHaveLength(1);
+    expect(settled[0]).toMatchObject({
+      input: { name: 'Notify me', notifyOnCompletion: true },
+      run: {
+        taskId: notifyTask.id,
+        tenantId: actor.tenantId,
+        ownerUserId: actor.userId
+      },
+      status: 'succeeded'
+    });
+    expect((await store.listRuns(actor, notifyTask.id))[0]?.status).toBe('succeeded');
+
+    // A refusal settles the run as failed and the notify reports the reason.
+    refused.add('Refused');
+    const refusedTask = await store.write(actor, {
+      name: 'Refused',
+      prompt: 'Admission will be refused.',
+      agentId: newEntityId(),
+      notifyOnCompletion: true,
+      enabled: true,
+      schedule: { kind: 'once', runAt: '2026-11-13T00:02:00Z' }
+    });
+    now = new Date('2026-11-13T00:02:00Z');
+    await dispatcher.runOnce(); // claim, prepare, start refuses → failed + notify
+    expect(settled).toHaveLength(2);
+    expect(settled[1]).toMatchObject({
+      status: 'failed',
+      reason: 'automation_agent_required'
+    });
+    expect((await store.listRuns(actor, refusedTask.id))[0]?.status).toBe('failed');
+
+    // A transport failure never turns a settled success into a dispatch error.
+    throwing = true;
+    const flakyTask = await store.write(actor, {
+      name: 'Flaky sink',
+      prompt: 'The sink will throw.',
+      agentId: newEntityId(),
+      notifyOnCompletion: true,
+      enabled: true,
+      schedule: { kind: 'once', runAt: '2026-11-13T00:03:00Z' }
+    });
+    now = new Date('2026-11-13T00:03:00Z');
+    await dispatcher.runOnce(); // claim + admit
+    await expect(dispatcher.runOnce()).resolves.toBeUndefined(); // settle + swallowed notify error
+    expect((await store.listRuns(actor, flakyTask.id))[0]?.status).toBe('succeeded');
+  } finally {
+    await dispatcher.close();
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

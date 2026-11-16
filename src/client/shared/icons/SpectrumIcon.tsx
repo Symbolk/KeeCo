@@ -5,40 +5,48 @@ import './SpectrumIcon.css';
 
 export type { SpectrumIconName } from '../assets/spectrum';
 
-/** The SVG viewport retains each original asset's intrinsic bounds and optical inset. */
-export const SpectrumIcon = forwardRef<SVGSVGElement, LucideProps & { name: SpectrumIconName }>(
-  function SpectrumIcon({ name, size = 24, className, children, ...props }, ref) {
-    const variants = [...spectrumArtwork[name]].sort((a, b) => a.size - b.size);
-    const requested = Number(size) || 24;
-    const artwork =
-      variants.find((item) => item.size === requested) ??
-      variants.find((item) => item.size >= requested) ??
-      variants[variants.length - 1]!;
-    return (
-      <svg
-        {...props}
-        ref={ref}
-        className={['keeco-spectrum-icon', className].filter(Boolean).join(' ')}
-        width={size}
-        height={size}
-        viewBox={`0 0 ${artwork.size} ${artwork.size}`}
-        fill="none"
-        aria-hidden="true"
-        focusable="false"
-        data-spectrum-icon={name}
-      >
-        <image
-          href={artwork.src}
-          x={artwork.x}
-          y={artwork.y}
-          width={artwork.width}
-          height={artwork.height}
-        />
-        {children}
-      </svg>
-    );
-  }
-);
+/** Navigation glyphs use their optical inset. Standalone marks can fit the artwork to their slot. */
+export const SpectrumIcon = forwardRef<
+  SVGSVGElement,
+  LucideProps & { name: SpectrumIconName; fitArtwork?: boolean }
+>(function SpectrumIcon(
+  { name, size = 24, fitArtwork = false, className, children, ...props },
+  ref
+) {
+  const variants = [...spectrumArtwork[name]].sort((a, b) => a.size - b.size);
+  const requested = Number(size) || 24;
+  const artwork =
+    variants.find((item) => item.size === requested) ??
+    variants.find((item) => item.size >= requested) ??
+    variants[variants.length - 1]!;
+  return (
+    <svg
+      {...props}
+      ref={ref}
+      className={['keeco-spectrum-icon', className].filter(Boolean).join(' ')}
+      width={size}
+      height={size}
+      viewBox={
+        fitArtwork
+          ? [artwork.x, artwork.y, artwork.width, artwork.height].join(' ')
+          : `0 0 ${artwork.size} ${artwork.size}`
+      }
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      data-spectrum-icon={name}
+    >
+      <image
+        href={artwork.src}
+        x={artwork.x}
+        y={artwork.y}
+        width={artwork.width}
+        height={artwork.height}
+      />
+      {children}
+    </svg>
+  );
+});
 
 /** Catalogs keep the same icon component contract as existing action glyphs. */
 function glyph(name: SpectrumIconName): LucideIcon {

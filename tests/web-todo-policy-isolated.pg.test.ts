@@ -6,7 +6,7 @@ import { InternalTodos } from '@keeco/plugins/builtin/personal-todos';
 import { pgTransaction } from '@keeco/storage';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml'))(
   'fences the acting account on ordinary and shared Web todos',
   async () => {
     const world = await cloudCredentialWorld();
@@ -31,27 +31,29 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         expect(first.statusCode, first.body).toBe(200);
         const { account_id: id, item_id: item } = (
           await world.pool.query(
-            `SELECT c.account_id,i.item_id FROM identity_account_credentials c JOIN store_source_items i
-        ON i.owner_kind='account' AND i.owner_id=c.account_id AND i.source_key='todos' WHERE c.email=$1`,
+            `SELECT c.account_id,i.id item_id FROM identity_account_credentials c
+         JOIN identity_accounts a ON a.id=c.account_id JOIN identity_users u ON u.id=a.owner_user_id
+         JOIN plugin_installations i ON i.tenant_id=u.tenant_id
+         JOIN plugin_packages p ON p.id=i.package_id AND p.package_key='@keeco/bundle-todos' WHERE c.email=$1`,
             [email]
           )
         ).rows[0];
-        const settings = '/api/v1/applications/' + item + '/permissions';
-        const mode = async (capability: string, mode: 'allow' | 'deny') => {
-          const snapshot = await call('GET', settings, cookie);
-          expect(snapshot.statusCode, snapshot.body).toBe(200);
-          const row = snapshot
-            .json()
-            .capabilities.find((row: { id: string }) => row.id === capability);
-          const changed = await call('POST', settings + '/mode', cookie, {
-            mode,
-            capability,
-            revision: row.settingsRevision,
-            definitionDigest: row.definitionDigest
-          });
+        const settings = '/api/v1/plugins/installations/' + item + '/permissions';
+        const toggle = async (action: 'enable' | 'disable') => {
+          const revision = (
+            await world.pool.query('SELECT control_version FROM plugin_installations WHERE id=$1', [
+              item
+            ])
+          ).rows[0].control_version;
+          const changed = await call(
+            'POST',
+            '/api/v1/standard-plugins/installations/' + item + '/' + action,
+            cookie,
+            { expectedControlVersion: Number(revision) }
+          );
           expect(changed.statusCode, changed.body).toBe(200);
         };
-        return { cookie, id, mode, settings };
+        return { cookie, id, toggle, settings };
       };
       const owner = await user('owner'),
         assignee = await user('assignee');
@@ -109,7 +111,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         revision: saved.settingsRevision,
         definitionDigest: saved.definitionDigest
       });
-      expect(across.statusCode, across.body).toBe(200);
+      expect(across.statusCode, across.body).toBe(410);
       const todo = made.json().todo,
         path = base + '/' + todo.id;
       expect((await call('GET', path, assignee.cookie)).statusCode).toBe(404);
@@ -124,11 +126,11 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         completed: false,
         expectedRevision: share.json().todo.revision
       };
-      await assignee.mode('todos.update', 'deny');
-      expect((await call('POST', path, assignee.cookie, update)).statusCode).toBe(403);
+      await assignee.toggle('disable');
+      expect((await call('POST', path, assignee.cookie, update)).statusCode).toBe(503);
       expect((await call('GET', path, owner.cookie)).json().todo.title).toBe('Owned');
-      await assignee.mode('todos.update', 'allow');
-      await owner.mode('todos.update', 'deny');
+      await assignee.toggle('enable');
+      await owner.toggle('disable');
       const changed = await call('POST', path, assignee.cookie, update);
       expect(changed.statusCode, changed.body).toBe(200);
       expect(changed.json().todo.sharing.ownerAccountId).toBe(owner.id);
@@ -138,7 +140,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         expectedRevision: changed.json().todo.revision,
         commandKey: 'revoke-share'
       };
-      expect((await call('POST', path + '/share', owner.cookie, revoke)).statusCode).toBe(403);
+      expect((await call('POST', path + '/share', owner.cookie, revoke)).statusCode).toBe(503);
       expect((await call('POST', path + '/share', assignee.cookie, revoke)).statusCode).toBe(403);
       expect(
         (
@@ -148,8 +150,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             members: [{ accountId: assignee.id, role: 'participant' }]
           })
         ).statusCode
-      ).toBe(403);
-      await owner.mode('todos.update', 'allow');
+      ).toBe(503);
+      await owner.toggle('enable');
       const sharing = new InternalTodos(world.pool);
       let pendingRead: Promise<number> | undefined;
       await pgTransaction(world.pool, async (client) => {
@@ -170,23 +172,21 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       // Retry the same share command through the ordinary HTTP endpoint.
       expect((await call('POST', path + '/share', owner.cookie, revoke)).statusCode).toBe(200);
       expect((await call('GET', path, assignee.cookie)).statusCode).toBe(404);
-      await owner.mode('todos.read', 'deny');
-      expect((await deviceList()).statusCode).toBe(403);
+      await owner.toggle('disable');
+      expect((await deviceList()).statusCode).toBe(503);
       for (const url of [base, path, base + '/capabilities', base + '/people'])
-        expect((await call('GET', url, owner.cookie)).statusCode).toBe(403);
-      await owner.mode('todos.create', 'deny');
+        expect((await call('GET', url, owner.cookie)).statusCode).toBe(503);
       expect(
         (await call('POST', base, owner.cookie, { ...seed, commandKey: 'must-not-exist' }))
           .statusCode
-      ).toBe(403);
-      await owner.mode('todos.delete', 'deny');
+      ).toBe(503);
       expect(
         (
           await call('POST', path + '/delete', owner.cookie, {
             expectedRevision: changed.json().todo.revision + 1
           })
         ).statusCode
-      ).toBe(403);
+      ).toBe(503);
       expect(
         (await world.pool.query('SELECT count(*) AS count FROM personal_todos WHERE deleted=0'))
           .rows[0].count

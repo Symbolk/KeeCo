@@ -5,7 +5,11 @@ import { join } from 'node:path';
 /** macOS can notify on metadata/access changes caused by reading a watched asset.
  * Compare content before restarting, otherwise startup reads can restart the host forever.
  */
-export function developmentAssetChange(path: string, changed: () => void): () => void {
+export function developmentAssetChange(
+  path: string,
+  changed: () => void,
+  excludeParts: readonly string[] = []
+): () => void {
   let files = new Map<string, { stamp: string; digest: string }>();
   function snapshot() {
     const hash = createHash('sha256');
@@ -16,8 +20,10 @@ export function developmentAssetChange(path: string, changed: () => void): () =>
         const stat = lstatSync(file);
         if (stat.isDirectory()) {
           hash.update('directory');
-          for (const name of readdirSync(file).sort())
+          for (const name of readdirSync(file).sort()) {
+            if (excludeParts.includes(name)) continue;
             visit(join(file, name), join(relative, name));
+          }
         } else if (stat.isSymbolicLink()) {
           hash.update(`link:${readlinkSync(file)}`);
         } else if (stat.isFile()) {

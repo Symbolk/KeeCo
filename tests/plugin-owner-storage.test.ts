@@ -74,7 +74,7 @@ it('persists a personal plugin under the real host owner and rejects reassignmen
   }
 });
 
-it('upgrades the tenant-keyed plugin schema only after existing rows have a recorded owner', async () => {
+it('upgrades the tenant-keyed plugin schema after the trusted host adopts existing rows', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-owner-upgrade-'));
   const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
   const owner = { kind: 'local-owner' as const, id: newEntityId() };
@@ -87,47 +87,77 @@ it('upgrades the tenant-keyed plugin schema only after existing rows have a reco
         [domain]
       )
     ).rows;
+  // Tenant-keyed records from the pre-owner lineage carry no owner field.
+  const legacyState = {
+    packages: [{ id: 'pkg-1', tenantId: tenant }],
+    installations: [{ id: 'install-1', tenantId: tenant }],
+    revisions: [{ packageId: 'pkg-1', tenantId: tenant }],
+    imports: [],
+    controls: [],
+    audits: []
+  };
   try {
     await db.migrate(domain, 1, [
       {
         sql: 'CREATE TABLE standard_plugin_state(tenant_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL)'
       }
     ]);
-    await db.query('INSERT INTO standard_plugin_state VALUES(?,?,?)', [tenant, 7, '{}']);
+    await db.query('INSERT INTO standard_plugin_state VALUES(?,?,?)', [
+      tenant,
+      7,
+      JSON.stringify(legacyState)
+    ]);
     const open = () => SqliteStandardPluginStore.open(db, async () => owner);
-    await expect(open()).rejects.toThrow();
+    const store = await open();
+    await open();
     const applied = await receipts();
-    expect(applied).toEqual([
+    expect(applied.slice(0, 2)).toEqual([
       { version: 1, checksum: 'eef7aa62cfc8132697173854a4c3488f4c3132b941b047dd29de83ff02c71583' },
       { version: 2, checksum: '3d4b6bb2a587733d43ea3db559f01ae960e52e1dfb8c330fc7ffd225ac8fe1f3' }
     ]);
-    expect((await db.query('SELECT owner,owner_key FROM standard_plugin_state')).rows).toEqual([
-      { owner: null, owner_key: null }
-    ]);
-    const row = {
-      tenant_id: tenant,
-      revision: 7,
-      state: '{}',
-      owner: JSON.stringify(owner),
-      owner_key: `local-owner:${owner.id}`
-    };
-    // An original v2 host persisted its trusted owner before this upgrade.
-    await db.query('UPDATE standard_plugin_state SET owner=?, owner_key=? WHERE tenant_id=?', [
-      row.owner,
-      row.owner_key,
-      tenant
-    ]);
-    await open();
-    await open();
-    const upgraded = await receipts();
-    expect(upgraded.slice(0, 2)).toEqual(applied);
-    expect(upgraded.map((r) => r.version)).toEqual([1, 2, 3]);
-    expect((await db.query('SELECT * FROM standard_plugin_state')).rows).toEqual([row]);
+    expect(applied.map((r) => r.version)).toEqual([1, 2, 3]);
+    expect((await db.query('SELECT owner,owner_key,revision FROM standard_plugin_state')).rows)
+      .toEqual([
+        { owner: JSON.stringify(owner), owner_key: `local-owner:${owner.id}`, revision: 8 }
+      ]);
     expect(
       (
         await db.query('SELECT name FROM pragma_table_info(?)', ['plugin_component_admissions'])
       ).rows.map((r) => r.name)
     ).toEqual(expect.arrayContaining(['assets', 'user_scope_id']));
+    const state = await new Promise<unknown>((resolve) =>
+      void store.transactStandard(tenant, (current) => resolve(current))
+    );
+    expect(state).toMatchObject({
+      packages: [{ id: 'pkg-1', owner }],
+      installations: [{ id: 'install-1', owner }],
+      revisions: [{ packageId: 'pkg-1', owner }]
+    });
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('refuses to adopt tenant-keyed plugin rows when the host cannot name their owner', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-owner-unavailable-'));
+  const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
+  const tenant = newEntityId();
+  try {
+    await db.migrate('standard-plugins', 1, [
+      {
+        sql: 'CREATE TABLE standard_plugin_state(tenant_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL)'
+      }
+    ]);
+    await db.query('INSERT INTO standard_plugin_state VALUES(?,?,?)', [tenant, 1, '{}']);
+    await expect(
+      SqliteStandardPluginStore.open(db, async () => {
+        throw new Error('Plugin owner is unavailable');
+      })
+    ).rejects.toThrow('Plugin owner is unavailable');
+    expect((await db.query('SELECT owner,owner_key FROM standard_plugin_state')).rows).toEqual([
+      { owner: null, owner_key: null }
+    ]);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

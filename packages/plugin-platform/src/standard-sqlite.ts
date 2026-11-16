@@ -69,39 +69,50 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
       }
     ];
     if (initialReceipt === 'eef7aa62cfc8132697173854a4c3488f4c3132b941b047dd29de83ff02c71583') {
-      await applyDomainMigrations(db, domain, [
-        {
-          version: 1,
-          statements: [
-            {
-              sql: 'CREATE TABLE standard_plugin_state(tenant_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL)'
-            }
-          ]
-        },
-        {
-          version: 2,
-          statements: [
-            { sql: 'ALTER TABLE standard_plugin_state ADD COLUMN owner_key TEXT' },
-            { sql: 'ALTER TABLE standard_plugin_state ADD COLUMN owner TEXT' },
-            {
-              sql: 'CREATE UNIQUE INDEX standard_plugin_state_owner ON standard_plugin_state(owner_key)'
-            },
-            admissions
-          ]
-        },
-        {
-          version: 3,
-          statements: [
-            // Never infer ownership for rows from a host that did not finish adopting its data.
-            {
-              sql: `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM standard_plugin_state
+      const legacyVersion1 = {
+        version: 1,
+        statements: [
+          {
+            sql: 'CREATE TABLE standard_plugin_state(tenant_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL)'
+          }
+        ]
+      };
+      const legacyVersion2 = {
+        version: 2,
+        statements: [
+          { sql: 'ALTER TABLE standard_plugin_state ADD COLUMN owner_key TEXT' },
+          { sql: 'ALTER TABLE standard_plugin_state ADD COLUMN owner TEXT' },
+          {
+            sql: 'CREATE UNIQUE INDEX standard_plugin_state_owner ON standard_plugin_state(owner_key)'
+          },
+          admissions
+        ]
+      };
+      // Never infer ownership for rows from a host that did not finish adopting its data.
+      const legacyVersion3 = {
+        version: 3,
+        statements: [
+          {
+            sql: `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM standard_plugin_state
                 WHERE owner IS NULL OR owner_key IS NULL OR json_valid(owner) <> 1
                 OR owner_key IS NOT (json_extract(owner,'$.kind') || ':' || json_extract(owner,'$.id')))`,
-              expectRows: 1
-            },
-            ...projection
-          ]
-        }
+            expectRows: 1
+          },
+          ...projection
+        ]
+      };
+      const current = Number(
+        (await db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [domain]))
+          .rows[0]?.['version'] ?? 0
+      );
+      if (current < 3) {
+        await applyDomainMigrations(db, domain, [legacyVersion1, legacyVersion2]);
+        await adoptTenantKeyedRows(db, ownerOf);
+      }
+      await applyDomainMigrations(db, domain, [
+        legacyVersion1,
+        legacyVersion2,
+        legacyVersion3
       ]);
     } else {
       await applyDomainMigrations(db, domain, [
@@ -311,6 +322,47 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
       tenantId: String(row.tenantId),
       installationId: String(row.installationId)
     }));
+  }
+}
+
+/** The tenant-keyed lineage never persisted an owner, and no shipped host
+ * recorded one between versions 2 and 3. The trusted host adopts each
+ * unclaimed row through ownerOf — the same authority that owns every new
+ * write — so ownership is asserted by the host, never inferred from the data. */
+async function adoptTenantKeyedRows(
+  db: SqliteDatabase,
+  ownerOf: (tenantId: string) => Promise<PluginOwner>
+) {
+  const rows = (
+    await db.query(
+      'SELECT tenant_id,state FROM standard_plugin_state WHERE owner IS NULL AND owner_key IS NULL'
+    )
+  ).rows;
+  for (const row of rows) {
+    const tenantId = String(row.tenant_id);
+    const owner = pluginOwnerSchema.parse(await ownerOf(tenantId));
+    const state = JSON.parse(String(row.state)) as StandardState;
+    for (const values of [
+      state.packages ?? [],
+      state.installations ?? [],
+      state.revisions ?? []
+    ])
+      if (values.some((record) => record.tenantId !== tenantId))
+        throw new StandardPluginError('conflict', 'Cross-partition standard state');
+    state.packages = (state.packages ?? []).map((record) => ({ ...record, owner }));
+    state.installations = (state.installations ?? []).map((record) => ({ ...record, owner }));
+    state.revisions = (state.revisions ?? []).map((record) => ({ ...record, owner }));
+    await db.coordinate(`standard-state:${pluginOwnerKey(owner)}`, async () => {
+      await db.transaction([
+        {
+          // The app-store data-scope triggers require every update to advance
+          // the revision by exactly one and never reassign tenant or rowid.
+          sql: 'UPDATE standard_plugin_state SET owner=?,owner_key=?,state=?,revision=revision+1 WHERE tenant_id=? AND owner IS NULL AND owner_key IS NULL',
+          params: [JSON.stringify(owner), pluginOwnerKey(owner), JSON.stringify(state), tenantId],
+          expectRows: 1
+        }
+      ]);
+    });
   }
 }
 

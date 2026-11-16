@@ -35,6 +35,41 @@ it('ignores startup reads and metadata-only notifications but detects actual edi
   notify();
   expect(restart).toHaveBeenCalledTimes(1);
 });
+it('ignores excluded directories whether churned, created or removed', () => {
+  const { root } = world();
+  const cache = join(root, '.docusaurus');
+  mkdirSync(cache);
+  writeFileSync(join(cache, 'manifest.json'), 'one');
+  const restart = vi.fn(),
+    notify = developmentAssetChange(root, restart, ['.docusaurus', 'build']);
+  writeFileSync(join(cache, 'manifest.json'), 'two');
+  notify();
+  mkdirSync(join(root, 'build'));
+  writeFileSync(join(root, 'build', 'out.js'), 'x');
+  notify();
+  rmSync(cache, { recursive: true, force: true });
+  notify();
+  expect(restart).not.toHaveBeenCalled();
+  writeFileSync(join(root, 'asset.txt'), 'changed');
+  notify();
+  expect(restart).toHaveBeenCalledTimes(1);
+});
+it('ignores excluded names at any depth but still detects siblings', () => {
+  const { root } = world();
+  const section = join(root, 'content');
+  mkdirSync(section);
+  writeFileSync(join(section, 'doc.md'), 'one');
+  const restart = vi.fn(),
+    notify = developmentAssetChange(root, restart, ['node_modules']);
+  const vendor = join(section, 'node_modules');
+  mkdirSync(join(vendor, 'pkg'), { recursive: true });
+  writeFileSync(join(vendor, 'pkg', 'index.js'), 'x');
+  notify();
+  expect(restart).not.toHaveBeenCalled();
+  writeFileSync(join(section, 'doc.md'), 'two');
+  notify();
+  expect(restart).toHaveBeenCalledTimes(1);
+});
 it('detects nested creation, rename and deletion without duplicate restarts', () => {
   const { root, file } = world();
   const restart = vi.fn(),

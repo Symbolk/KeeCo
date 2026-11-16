@@ -192,6 +192,9 @@ function startApi() {
 }
 // Observe tsc's completed-build boundary, not filesystem writes. Pin the output
 // language and disable terminal formatting so the status parser is deterministic.
+// Windows fires an fs event whenever a watched file is merely read (last-access
+// updates), and each false completion here restarts the desktop host through
+// the build gate; poll-based file watching compares mtime instead.
 const compiler = spawn(
   process.execPath,
   [
@@ -202,7 +205,8 @@ const compiler = spawn(
     '--pretty',
     'false',
     '--locale',
-    'en'
+    'en',
+    ...(process.platform === 'win32' ? ['--watchFile', 'PriorityPollingInterval'] : [])
   ],
   { stdio: ['inherit', 'pipe', 'inherit'] }
 );
@@ -282,17 +286,22 @@ if (config.dev?.ui || browserRequested) {
       if (docsDirty) buildDocs();
     });
   };
-  assetWatchers.push(
-    watch('src/documentation', { recursive: true }, (_event, filename) => {
-      if (
-        !filename ||
-        filename
-          .split(/[\\/]/)
-          .some((part) => ['.docusaurus', 'node_modules', 'build'].includes(part))
-      )
-        return;
+  // The docs build itself reads src/documentation; access-time notifications
+  // from those reads must not schedule echo rebuilds, so compare content.
+  const documentationParts = ['.docusaurus', 'node_modules', 'build'];
+  const documentationChanged = developmentAssetChange(
+    'src/documentation',
+    () => {
       clearTimeout(docsRebuild);
       docsRebuild = setTimeout(buildDocs, 300);
+    },
+    documentationParts
+  );
+  assetWatchers.push(
+    watch('src/documentation', { recursive: true }, (_event, filename) => {
+      if (!filename || filename.split(/[\\/]/).some((part) => documentationParts.includes(part)))
+        return;
+      documentationChanged();
     })
   );
   buildDocs();

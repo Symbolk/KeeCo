@@ -33,6 +33,7 @@ export interface AutomationFrequency {
 }
 
 export interface AutomationTask {
+  projectId?: string;
   observation?: { status: 'waiting' | 'checking' | 'unavailable'; checkedAt?: string };
   id: string;
   name: string;
@@ -146,6 +147,7 @@ export function toAutomationTaskRequest(task: AutomationTaskDraft): AutomationTa
   return {
     name: task.name,
     prompt: task.prompt,
+    projectId: task.projectId,
     agentId: task.agentId,
     ...(task.resources ? { resources: task.resources } : {}),
     modelId: task.modelId,
@@ -168,6 +170,7 @@ export function fromAutomationTaskWire(
     id: wire.id,
     name: wire.name,
     prompt: wire.prompt,
+    projectId: wire.projectId,
     agentId: wire.agentId,
     agentName,
     resources: wire.resources,
@@ -202,6 +205,8 @@ export function fromAutomationTaskWire(
 }
 
 const runReasonCopy: Record<string, string> = {
+  automation_resource_not_executed: '所选方案未成功执行，请查看运行会话。',
+  project_not_accessible: '所属项目不可用，请检查项目状态与访问权限。',
   automation_resource_unavailable: '插件方案不可用，请检查插件和方案。',
   plugin_operation_revoked: '插件操作已不可用，请检查插件授权。',
   automation_research_scope_changed: '智能体的来源或工具范围已变化，请重新确认限定来源研究权限。',

@@ -844,7 +844,11 @@ function ProjectTreeRow({
                 aria-current={session.id === activeId ? 'page' : undefined}
                 title={sessionTitle(session)}
               >
-                <NativeAgentBadge iconOnly fallback="keeco" source={session.externalAgent} />
+                <NativeAgentBadge
+                  iconOnly
+                  fallback={session.scheduledTask ? 'automation' : 'keeco'}
+                  source={session.externalAgent}
+                />
                 <span>{sessionTitle(session)}</span>
                 <SessionActivityIndicator sessionId={session.id} />
               </SidebarLink>

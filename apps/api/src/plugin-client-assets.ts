@@ -78,7 +78,7 @@ export class PluginClientAssets implements StandardResourceOwner {
     const service = this.options.service();
     const rows = installationId
       ? [await service.inspect(actor, installationId)]
-      : await service.listInstallations(actor);
+      : await service.listInstallations(actor, 'client-module');
     const contexts: StandardResourceContext[] = [];
     for (const { installation, revision, control } of rows) {
       if (

@@ -14,6 +14,7 @@
 export type SessionLifecycle = 'open' | 'archived' | 'tombstoned';
 
 export interface SessionSummary {
+  scheduledTask?: boolean;
   liveRun?: { runId: string; status: string } | null;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
   personalCompanion?: boolean;

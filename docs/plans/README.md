@@ -1,5 +1,6 @@
 # 设计规范
 
+- [模型输出预算与协议适配](2026-11-16-model-output-budgets.md)
 - [共享 Harness 的分步执行](2026-11-15-harness-step-execution.md)
 - [资料空间中的文档协作：从人选资料到智能体交付](2026-11-14-materials-office-agent-design.md)
 - [OmniRoute 源码原生集成与 ModelGateway 重建](2026-11-13-omniroute-native-model-gateway-plan.md)

@@ -62,3 +62,37 @@ it('keeps a healthy heartbeat stream and releases its reader after silence', asy
   await vi.advanceTimersByTimeAsync(16000);
   await pending;
 });
+
+it('drops queued previews on resync and preserves the order of subsequent frames', async () => {
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  response.mockResolvedValue({
+    ok: true,
+    body: new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        stream = controller;
+      }
+    })
+  });
+  const onEnvelope = vi.fn();
+  const pending = streamSessionEvents(
+    'session',
+    'cursor',
+    { onEnvelope },
+    new AbortController().signal
+  );
+  const frames = [
+    { kind: 'preview', frame: { chunkIndex: 0 } },
+    { kind: 'resync_required', reason: 'policy_changed' },
+    { kind: 'preview', frame: { chunkIndex: 1 } },
+    { kind: 'preview', frame: { chunkIndex: 2 } },
+    { kind: 'events', page: {} }
+  ];
+  stream.enqueue(
+    new TextEncoder().encode(
+      frames.map((frame) => 'event: session\ndata: ' + JSON.stringify(frame) + '\n\n').join('')
+    )
+  );
+  stream.close();
+  await pending;
+  expect(onEnvelope.mock.calls.map(([frame]) => frame)).toEqual(frames.slice(1));
+});

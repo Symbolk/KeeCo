@@ -29,13 +29,19 @@ try {
       try {
         await Promise.all([window.loadURL(origin), foreign.loadURL(origin)]);
         await assert.rejects(() => call('keecoHost.acquireCaptureWakeLock()', foreign), /untrusted_capture_sender/);
+        assert(window.webContents.getBackgroundThrottling());
         const id = await call('keecoHost.acquireCaptureWakeLock()');
         assert(powerSaveBlocker.isStarted(id));
+        assert(!window.webContents.getBackgroundThrottling());
         await call('keecoHost.releaseCaptureWakeLock(' + id + ')');
         assert(!powerSaveBlocker.isStarted(id));
+        assert(window.webContents.getBackgroundThrottling());
         const ids = await call('Promise.all(Array.from({length:8},()=>keecoHost.acquireCaptureWakeLock()))');
         await assert.rejects(() => call('keecoHost.acquireCaptureWakeLock()'), /capture_wake_lock_limit/);
+        await call('keecoHost.releaseCaptureWakeLock(' + ids[0] + ')');
+        assert(!window.webContents.getBackgroundThrottling());
         await window.loadURL(origin + '/reload');
+        assert(window.webContents.getBackgroundThrottling());
         assert(ids.every(id => !powerSaveBlocker.isStarted(id)));
         const crashed = await call('keecoHost.acquireCaptureWakeLock()');
         assert(powerSaveBlocker.isStarted(crashed));

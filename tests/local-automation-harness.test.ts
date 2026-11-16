@@ -9,6 +9,7 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteAutomationStore } from '@keeco/automation';
 import { SqliteAgentPlatformStore, AgentLifecycleService } from '@keeco/agent-platform';
+import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/sqlite-session-ledger.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 it.each(['loop', 'graph', 'plugin'])(
@@ -34,8 +35,30 @@ it.each(['loop', 'graph', 'plugin'])(
         return;
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const brief =
+        kind === 'plugin' &&
+        body.tools?.find(
+          (tool: { function: { name: string } }) => tool.function.name === 'knowledge_brief'
+        );
+      const alreadyCalled = body.messages.some((m: { role: string }) => m.role === 'tool');
+      const callBrief = brief && !alreadyCalled;
+      const delta = callBrief
+        ? {
+            tool_calls: [
+              {
+                index: 0,
+                id: 'brief-call',
+                type: 'function',
+                function: {
+                  name: brief.function.name,
+                  arguments: JSON.stringify({ request: '生成本期简报' })
+                }
+              }
+            ]
+          }
+        : { content: '隔离自动化已完成' };
       res.end(
-        `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '隔离自动化已完成' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`
+        `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: callBrief ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`
       );
     });
     await new Promise<void>((done) => wire.listen(0, '127.0.0.1', done));
@@ -161,7 +184,28 @@ it.each(['loop', 'graph', 'plugin'])(
             'missing'
           )
         ).rejects.toThrow();
-        const receipt = await creator.invoke('create', actor, { task }, 'schedule-plan');
+        const { project } = await call('POST', '/api/v1/projects', {
+          name: '工程项目',
+          description: '',
+          commandKey: 'automation-project'
+        });
+        const source = await call(
+          'POST',
+          '/api/v1/sessions',
+          {
+            title: '项目会话',
+            commandKey: 'project-conversation',
+            projectId: project.id
+          },
+          201
+        );
+        const receipt = await creator.invoke(
+          'create',
+          actor,
+          { task },
+          'schedule-plan',
+          source.sessionId
+        );
         expect(receipt).toMatchObject({
           saved: true,
           task: { agentId: '', resources: [ref], enabled: true, source: 'conversation' }
@@ -187,7 +231,55 @@ it.each(['loop', 'graph', 'plugin'])(
             },
             { timeout: 18000, interval: 100 }
           )
-          .toMatchObject({ status: 'succeeded' });
+          .toMatchObject({ pendingInteraction: true });
+        const [pending] = await scheduler.listRuns(actor, taskId);
+        const session = (await call('GET', '/api/v1/sessions/' + pending!.sessionId)).session;
+        expect(session).toMatchObject({
+          title: task.name,
+          scheduledTask: true,
+          projectId: project.id
+        });
+        const projectPage = await call('POST', '/api/v1/projects/session-pages', {
+          queries: [{ projectIds: [project.id] }]
+        });
+        expect(projectPage.pages[0].sessions).toContainEqual(
+          expect.objectContaining({ id: session.id, scheduledTask: true })
+        );
+        const approvals = (await call('GET', `/api/v1/runs/${session.mainRunId}/approvals`))
+          .approvals;
+        expect(approvals).toHaveLength(1);
+        const queries = new PgMirroringSessionLedgerQueries(context.sqliteDatabase);
+        const attached = await host.runs!.store.getRun(session.mainRunId);
+        const guards = await queries.nativeSubjectGuards(attached!);
+        expect(guards?.length).toBeGreaterThan(0);
+        await expect(
+          context.sqliteDatabase.withCommitGuard(guards!, () =>
+            context.sqliteDatabase.query('UPDATE automation_runs SET owner_user_id=? WHERE id=?', [
+              newEntityId(),
+              pending!.id
+            ])
+          )
+        ).rejects.toThrow();
+        expect((await scheduler.listRuns(actor, taskId))[0]?.id).toBe(pending!.id);
+        const approval = approvals[0];
+        expect(approval.capabilityId).toBe('knowledge.brief');
+        await call(
+          'POST',
+          `/api/v1/runs/${session.mainRunId}/approvals/${encodeURIComponent(approval.callId)}`,
+          {
+            decision: 'rejected',
+            requestDigest: approval.requestDigest
+          }
+        );
+        await expect
+          .poll(
+            async () => {
+              await scheduler.runOnce();
+              return (await scheduler.listRuns(actor, taskId))[0];
+            },
+            { timeout: 18000, interval: 100 }
+          )
+          .toMatchObject({ status: 'failed' });
         const runs = await scheduler.listRuns(actor, taskId);
         expect(runs).toHaveLength(1);
         const runRow = (

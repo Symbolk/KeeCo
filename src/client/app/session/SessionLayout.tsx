@@ -255,6 +255,7 @@ function SessionLayoutHost({
     document.addEventListener('keydown', dismiss);
     return () => document.removeEventListener('keydown', dismiss);
   }, [mobile, historyOpen, closeHistory]);
+  const [scheduledCollapsed, setScheduledCollapsed] = useState(false);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [displayMode, setDisplayMode] = useState<ProjectDisplayMode>('project');
   const catalog = useProjectsCatalog();
@@ -365,9 +366,18 @@ function SessionLayoutHost({
   const visible = useMemo(
     () =>
       loadedIdentity === identity
-        ? sessions.filter((entry) => displayMode === 'recent' || !entry.projectId)
+        ? sessions.filter(
+            (entry) => displayMode === 'recent' || (!entry.projectId && !entry.scheduledTask)
+          )
         : [],
     [sessions, identity, loadedIdentity, displayMode]
+  );
+  const scheduled = useMemo(
+    () =>
+      loadedIdentity === identity && displayMode !== 'recent'
+        ? sessions.filter((entry) => entry.scheduledTask && !entry.projectId)
+        : [],
+    [loadedIdentity, identity, sessions, displayMode]
   );
   const groups = useMemo(() => {
     const today = new Date();
@@ -430,6 +440,34 @@ function SessionLayoutHost({
           catalog.projects.find((project) => project.id === projectId)?.name)
         : undefined;
   }, [catalog.projects]);
+  const historyEntry = (entry: SessionSummary) => (
+    <li key={entry.id}>
+      <SessionProjectMenu session={entry}>
+        <SidebarLink
+          draggable={false}
+          to={`/session/${encodeURIComponent(entry.id)}`}
+          className="sess-history-entry"
+          aria-current={entry.id === activeId ? 'page' : undefined}
+          title={sessionTitle(entry)}
+          onClick={() => {
+            if (mobile) closeHistory();
+          }}
+        >
+          <NativeAgentBadge
+            iconOnly
+            fallback={entry.scheduledTask ? 'automation' : 'keeco'}
+            source={entry.externalAgent}
+          />
+          <span className="sess-history-line">
+            <span>{sessionTitle(entry)}</span>
+            {projectNames(entry.projectId) ? <small>{projectNames(entry.projectId)}</small> : null}
+          </span>
+          <SessionActivityIndicator sessionId={entry.id} />
+          {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
+        </SidebarLink>
+      </SessionProjectMenu>
+    </li>
+  );
   // Merged browsing lists recent conversations first; the project tree follows.
   const historyList = (
     <>
@@ -450,6 +488,32 @@ function SessionLayoutHost({
           </ControlButton>
         </p>
       ) : null}
+      {scheduled.length > 0 && (
+        <>
+          <div className="sess-project-heading">
+            <h2>
+              <SidebarSectionButton
+                htmlType="button"
+                className="sess-section-toggle"
+                aria-expanded={!scheduledCollapsed}
+                aria-controls="scheduled-session-list"
+                onClick={() => setScheduledCollapsed((collapsed) => !collapsed)}
+              >
+                {interfaceCopy('定时任务')}
+                {scheduledCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+              </SidebarSectionButton>
+            </h2>
+          </div>
+          <section
+            className="sess-history-group"
+            id="scheduled-session-list"
+            hidden={scheduledCollapsed}
+            aria-label={interfaceCopy('定时任务')}
+          >
+            <ul>{scheduled.map(historyEntry)}</ul>
+          </section>
+        </>
+      )}
       {(!navigation || visible.length > 0) && (
         <div className="sess-project-heading">
           <h2>
@@ -470,48 +534,9 @@ function SessionLayoutHost({
         {groups.map(([label, entries]) => (
           <section className="sess-history-group" key={label}>
             <h2>{label}</h2>
-            <ul>
-              {entries.map((entry) => (
-                <li key={entry.id}>
-                  <SessionProjectMenu session={entry}>
-                    <SidebarLink
-                      draggable={false}
-                      to={`/session/${encodeURIComponent(entry.id)}`}
-                      className="sess-history-entry"
-                      aria-current={entry.id === activeId ? 'page' : undefined}
-                      title={sessionTitle(entry)}
-                      onClick={() => {
-                        if (mobile) closeHistory();
-                      }}
-                    >
-                      <NativeAgentBadge iconOnly fallback="keeco" source={entry.externalAgent} />
-                      <span className="sess-history-line">
-                        <span>{sessionTitle(entry)}</span>
-                        {projectNames(entry.projectId) ? (
-                          <small>{projectNames(entry.projectId)}</small>
-                        ) : null}
-                      </span>
-                      <SessionActivityIndicator sessionId={entry.id} />
-                      {entry.lifecycle === 'archived' ? (
-                        <small>{interfaceCopy('归档')}</small>
-                      ) : null}
-                    </SidebarLink>
-                  </SessionProjectMenu>
-                </li>
-              ))}
-            </ul>
+            <ul>{entries.map(historyEntry)}</ul>
           </section>
         ))}
-        {cursor ? (
-          <ControlButton
-            htmlType="button"
-            className="sess-text-button"
-            disabled={loading}
-            onClick={() => void loadMore()}
-          >
-            {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
-          </ControlButton>
-        ) : null}
         {!navigation && !loading && !error && !visible.length ? (
           <p className="sess-muted">
             {displayMode === 'recent'
@@ -520,6 +545,16 @@ function SessionLayoutHost({
           </p>
         ) : null}
       </div>
+      {cursor ? (
+        <ControlButton
+          htmlType="button"
+          className="sess-text-button"
+          disabled={loading}
+          onClick={() => void loadMore()}
+        >
+          {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
+        </ControlButton>
+      ) : null}
     </>
   );
   const historyContent = (

@@ -130,7 +130,7 @@ it.each(['openai.chat', 'anthropic.messages'])(
       baseUrl: mock.baseUrl,
       model: 'm',
       apiKey: 'key',
-      modelOutputCapacity: 256000
+      requestedOutputTokens: 256000
     });
     let authorized = 0,
       accounted = 0;
@@ -159,12 +159,74 @@ it.each([
   const mock = await mockServer((_request, response) =>
     respondJson(response, { error: { code, message } }, 400)
   );
-  const adapter = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'key' });
+  const adapter = new OpenAIChatModelAdapter({
+    baseUrl: mock.baseUrl,
+    model: 'm',
+    apiKey: 'key',
+    requestedOutputTokens: 256000
+  });
   const pending = adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] });
   await expect(pending).rejects.toBeInstanceOf(ProviderHttpError);
   await expect(pending).rejects.not.toThrow('private-token');
   expect(mock.requests).toHaveLength(1);
 });
+
+it.each([
+  [
+    'nested',
+    'Range of max_tokens should be [1, 131072]',
+    'invalid_parameter_error',
+    [256000, 131072]
+  ],
+  [
+    'direct',
+    'Range of max_tokens should be [1, 131072]',
+    'invalid_parameter_error',
+    [256000, 131072]
+  ],
+  [
+    'nested',
+    'Range of max_tokens should be [1, 131072] extra text',
+    'invalid_parameter_error',
+    [256000]
+  ],
+  ['direct', 'Range of max_tokens should be [1, 131072]', 'different_error', [256000]]
+] as const)(
+  'validates the %s provider range before replaying %s / %s',
+  async (format, message, code, expected) => {
+    const mock = await mockServer((req, res) => {
+      if (req.body?.max_tokens === 131072) return respondJson(res, OPENAI_BODY);
+      const payload = {
+        error: { code, type: 'invalid_request_error', param: null, message },
+        id: 'test-id'
+      };
+      respondJson(
+        res,
+        format === 'direct'
+          ? payload
+          : {
+              status: 400,
+              error: null,
+              message: '[invalid_params]: data: ' + JSON.stringify(payload) + '\n\n'
+            },
+        400
+      );
+    });
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'key',
+      requestedOutputTokens: 256000
+    });
+    const result = adapter.generate({
+      transcript: [{ role: 'user', content: 'hello' }],
+      tools: []
+    });
+    if (expected.length === 2) await expect(result).resolves.toBeDefined();
+    else await expect(result).rejects.toMatchObject({ code: 'provider_http_error' });
+    expect(mock.requests.map((request) => request.body?.max_tokens)).toEqual(expected);
+  }
+);
 
 it('stops after one output-limit retry even when the provider rejects it again', async () => {
   let attempts = 0;
@@ -180,7 +242,12 @@ it('stops after one output-limit retry even when the provider rejects it again',
       400
     )
   );
-  const adapter = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'key' });
+  const adapter = new OpenAIChatModelAdapter({
+    baseUrl: mock.baseUrl,
+    model: 'm',
+    apiKey: 'key',
+    requestedOutputTokens: 256000
+  });
   await expect(
     adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] })
   ).rejects.toMatchObject({ code: 'provider_output_limit_exceeded' });
@@ -199,7 +266,12 @@ it('does not transmit an output-limit retry after authorization has been revoked
       400
     );
   });
-  const adapter = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'key' });
+  const adapter = new OpenAIChatModelAdapter({
+    baseUrl: mock.baseUrl,
+    model: 'm',
+    apiKey: 'key',
+    requestedOutputTokens: 256000
+  });
   await expect(
     adapter.generate({
       transcript: [{ role: 'user', content: 'hello' }],
@@ -332,11 +404,15 @@ it.each([
       ]
     });
     expect(mock.requests).toHaveLength(2);
-    expect(
-      mock.requests[1]?.body?.max_tokens ??
-        mock.requests[1]?.body?.max_output_tokens ??
-        (mock.requests[1]?.body?.generationConfig as { maxOutputTokens: number }).maxOutputTokens
-    ).toBe(256000);
+    const field =
+      protocol === 'gemini.generate_content'
+        ? 'generationConfig.maxOutputTokens'
+        : protocol === 'openai.responses'
+          ? 'max_output_tokens'
+          : 'max_tokens';
+    if (protocol === 'anthropic.messages')
+      expect(mock.requests[1]?.body).toHaveProperty(field, 256000);
+    else expect(mock.requests[1]?.body).not.toHaveProperty(field);
   }
 );
 
@@ -375,7 +451,7 @@ it('does not invent output capacity for invalid catalog metadata', async () => {
   });
   await expect(
     adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] })
-  ).rejects.toThrow('invalid output capacity');
+  ).rejects.toThrow(/invalid model output capacity/i);
   expect(mock.requests).toHaveLength(0);
   expect(mock.modelRequests).toHaveLength(0);
 });
@@ -462,7 +538,7 @@ describe('openai chat adapter', () => {
     expect(request.url).toBe('/v1/chat/completions');
     expect(request.headers['authorization']).toBe('Bearer sk-test-key');
     expect(request.body).toMatchObject({ model: 'test-model', stream: false });
-    expect(request.body).toHaveProperty('max_tokens', 256000);
+    expect(request.body).not.toHaveProperty('max_tokens');
     expect(request.body?.['messages']).toEqual([{ role: 'user', content: 'hello' }]);
     expect(result).toMatchObject({
       content: 'hi there',
@@ -482,7 +558,7 @@ describe('openai chat adapter', () => {
     });
     await adapter.generate({ transcript: [{ role: 'user', content: 'hi' }], tools: [] });
     expect(mock.requests[0]!.url).toBe('/v3/chat/completions');
-    expect(mock.requests[0]!.body).toHaveProperty('max_tokens', 256000);
+    expect(mock.requests[0]!.body).not.toHaveProperty('max_tokens');
   });
 
   it('rebuilds v1 assistant tool_calls with empty arguments from the flat transcript', async () => {
@@ -686,7 +762,7 @@ describe('anthropic messages adapter', () => {
     }
   );
 
-  it('uses 256000 when metadata is unavailable and ignores legacy small caps', async () => {
+  it('reports missing Messages capacity before inference, including for legacy configurations', async () => {
     const mock = await mockServer(
       (_request, response) => respondJson(response, ANTHROPIC_BODY),
       {}
@@ -695,11 +771,11 @@ describe('anthropic messages adapter', () => {
     const request = { transcript: [{ role: 'user' as const, content: 'hello' }], tools: [] };
     await expect(
       new AnthropicMessagesModelAdapter(options).generate(request)
-    ).resolves.toMatchObject({ content: 'answer text' });
+    ).rejects.toMatchObject({ code: 'provider_output_capacity_unknown' });
     await expect(
       new AnthropicMessagesModelAdapter({ ...options, maxTokens: 20_000 }).generate(request)
-    ).resolves.toMatchObject({ content: 'answer text' });
-    expect(mock.requests.map((entry) => entry.body?.max_tokens)).toEqual([256000, 256000]);
+    ).rejects.toMatchObject({ code: 'provider_output_capacity_unknown' });
+    expect(mock.requests).toHaveLength(0);
     expect(mock.modelRequests).toHaveLength(2);
   });
 
@@ -1983,7 +2059,8 @@ it('does not retry a local provider transmission after file permission is revoke
   const adapter = new OpenAIChatModelAdapter({
     baseUrl: transport.baseUrl,
     model: 'm',
-    apiKey: 'isolated-key'
+    apiKey: 'isolated-key',
+    requestedOutputTokens: 256000
   });
   await expect(
     adapter.generate({

@@ -1,3 +1,4 @@
+import { refreshUIPlugins } from './uiPluginRefresh';
 import { Button, Modal } from '@keeco/components/basic';
 import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
@@ -93,7 +94,7 @@ function ManagementContent({
       setConfirm(undefined);
       await Promise.all([
         client.invalidateQueries({ queryKey: ['runtime-plugin-management'] }),
-        client.invalidateQueries({ queryKey: ['ui-plugin-state'] }),
+        refreshUIPlugins(client),
         client.invalidateQueries({ queryKey: ['app-store'] })
       ]);
     } catch {

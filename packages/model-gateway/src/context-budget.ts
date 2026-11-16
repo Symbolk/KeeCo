@@ -13,7 +13,7 @@ import {
 } from '@keeco/agent-protocol';
 import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import type { AuthorizedNativeBinding } from './native-binding.js';
-import { parameterProfileOf } from '@keeco/model-adapters';
+import { resolveOutputAllowance, parameterProfileOf } from '@keeco/model-adapters';
 
 export interface ContextBudgetPolicy {
   readonly counter?: ContextTokenCounter;
@@ -52,7 +52,8 @@ export async function checkModelContextBudget(
   providerCount?: (
     signal: AbortSignal,
     assertInput: (current: ModelGenerateRequest) => void
-  ) => Promise<ContextTokenCount>
+  ) => Promise<ContextTokenCount>,
+  requestedOutputTokens?: number
 ): Promise<(current: ModelGenerateRequest) => void> {
   delete request.contextBudget;
   const callBudget = request.callBudget ? structuredClone(request.callBudget) : undefined;
@@ -73,7 +74,15 @@ export async function checkModelContextBudget(
   });
   const selectedParameters = structuredClone(inputParameters(request));
   const inputDigest = contextInputDigest(request);
-  const reservedOutputTokens = callBudget?.maxOutputTokens ?? policy.reservedOutputTokens ?? null;
+  const reservedOutputTokens =
+    resolveOutputAllowance(
+      model.maxOutputTokens,
+      callBudget?.maxOutputTokens,
+      requestedOutputTokens,
+      request.invocation?.modelGenerationParameters?.maxOutputTokens
+    ) ??
+    policy.reservedOutputTokens ??
+    null;
   // A successful assessment belongs to these exact facts, including ad-hoc
   // calls without a ContextPack. Reuse this guard at every HTTP attempt.
   const deepEqual = requireDefaultAgentProtocolDeepEqual();

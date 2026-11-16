@@ -50,6 +50,7 @@ export async function openLocalAutomation(options: {
   store: SessionStore;
   admission: SessionAdmissionStore;
   questions: SessionDelegationStore;
+  projects: Pick<import('@keeco/session').ProjectRepository, 'sessionProjects' | 'list'>;
   workspaceId: string;
   kick(): void;
   route(id: string): Promise<'bridge' | 'legacy' | 'unrouted'>;
@@ -170,6 +171,7 @@ export async function openLocalAutomation(options: {
   const service = options.context.automation;
   options.app.addHook('onClose', () => fiber.dispose());
   registerAutomationRoutes(options.app, {
+    listProjects: (actor) => options.projects.list(actor),
     currentService: () => options.context.get('automation') ?? null,
     resolveActor: (request) =>
       request.localActor
@@ -182,6 +184,7 @@ export async function openLocalAutomation(options: {
     execution,
     entry,
     tools: createSessionAutomationTools({
+      sessionProjects: (actor, ids) => options.projects.sessionProjects(actor, ids),
       service: () => options.context.get('automation') ?? null,
       lifecycle: options.agents.lifecycle,
       resolver,

@@ -832,8 +832,7 @@ describePg('production API and worker execution composition', () => {
           // A planning reservation must never become an output truncation parameter.
           for (const body of requests.slice(1)) {
             const limit = JSON.parse(body)[providerCounting ? 'max_output_tokens' : 'max_tokens'];
-            expect(limit).toBeGreaterThan(0);
-            expect(limit).not.toBe(contextBudget.reservedOutputTokens);
+            expect(limit).toBeUndefined();
           }
         } else expect(countedInputs).toHaveLength(0);
         submitWorkerSelection = true;

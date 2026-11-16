@@ -1,3 +1,5 @@
+import { checkSavedChatModel } from '../../../shared/modelReadiness';
+import { isGenerativeProtocolRouteProtocol } from '../../../shared/domain/protocolRouteGraph';
 import { catalogCapabilityLabels } from '@keeco/shared/modelConfiguration';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { assetLocalization, localizedAsset } from '@keeco/contracts';
@@ -478,6 +480,7 @@ function ModelsCatalogPage() {
       protocolCapabilities: record.protocolCapabilities ?? {},
       webSearchEnabled: record.webSearchEnabled ?? true,
       inferencePricing: record.inferencePricing ?? {},
+      maxOutputTokens: record.maxOutputTokens,
       contextLength: record.contextLength ? formatTokenWindow(record.contextLength) : '',
       modelSource: record.modelSource ?? 'unknown',
       ...catalogPriceFormValues(record)
@@ -507,6 +510,8 @@ function ModelsCatalogPage() {
         if (!currentUpstreamModelName) {
           catalogForm.setFieldValue('upstreamModelName', exactMatch.displayName || exactMatch.id);
         }
+        if (catalogForm.getFieldValue('maxOutputTokens') == null && exactMatch.maxOutputTokens)
+          catalogForm.setFieldValue('maxOutputTokens', exactMatch.maxOutputTokens);
         if (!catalogForm.getFieldValue('contextLength') && exactMatch.contextLength) {
           catalogForm.setFieldValue('contextLength', formatTokenWindow(exactMatch.contextLength));
         }
@@ -545,7 +550,14 @@ function ModelsCatalogPage() {
     try {
       await updateCatalog.mutateAsync({ id: catalogModal.record.id, body: payload });
       message.success('模型已更新');
+      const { record } = catalogModal;
       closeCatalogModal();
+      if (
+        record.status === 'enabled' &&
+        (record.nativeProtocols?.some(isGenerativeProtocolRouteProtocol) ||
+          record.modelTypes.some((type) => type === 'text' || type === 'chat'))
+      )
+        await checkSavedChatModel(record.id, (text) => message.warning(text));
     } catch (err) {
       message.error((err as Error).message || '保存失败');
     }
@@ -592,6 +604,7 @@ function ModelsCatalogPage() {
       protocolCapabilities: capabilitiesForDeclaredProtocols(
         values.protocolCapabilities ?? record.protocolCapabilities
       ),
+      maxOutputTokens: values.maxOutputTokens ?? null,
       contextLength: parseTokenWindow(values.contextLength) || undefined,
       modelSource: values.modelSource ?? 'unknown',
       status: record.status

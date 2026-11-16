@@ -155,3 +155,22 @@ it('quarantines a permanent binding refusal and continues with the next audio se
   await owner.drain();
   expect(ports.bind).toHaveBeenCalledTimes(2);
 });
+
+it('reads rejection notices without opening audio and only exports a rejected key in its own scope', async () => {
+  const { owner, rows, store } = setup();
+  await owner.checkpoint('capture', 0, checkpoint(true));
+  const [key, row] = [...rows.entries()][0]!;
+  row.blockedReason = 'unavailable';
+  store.keys = async () => [key];
+  store.blocked = async (scope) =>
+    scope === owner.scope ? [{ key, blockedReason: 'unavailable' }] : [];
+  store.get = vi.fn(async (id) => rows.get(id));
+  expect(await owner.status()).toEqual({
+    count: 1,
+    blocked: [{ key, blockedReason: 'unavailable' }]
+  });
+  expect(await owner.rejectedAudio('another-session-key')).toBeUndefined();
+  expect(store.get).not.toHaveBeenCalled();
+  expect((await owner.rejectedAudio(key))?.blob).toBe(row.blob);
+  expect(store.get).toHaveBeenCalledExactlyOnceWith(key);
+});

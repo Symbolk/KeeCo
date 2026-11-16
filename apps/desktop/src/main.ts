@@ -662,9 +662,8 @@ class DesktopHost {
         sandbox: true,
         nodeIntegration: false,
         nodeIntegrationInWorker: false,
-        // The session renderer owns continuous meeting capture/checkpoints even
-        // when a meeting client covers this window or it is hidden to the tray.
-        backgroundThrottling: false,
+        // Active recording temporarily lifts throttling through its trusted capture lease.
+        backgroundThrottling: true,
         webviewTag: false,
         spellcheck: false,
         webSecurity: true,
@@ -672,6 +671,10 @@ class DesktopHost {
       }
     });
     this.window = window;
+    window.on('show', () => this.publishWindowActivity(true));
+    window.on('hide', () => this.publishWindowActivity(false));
+    window.on('minimize', () => this.publishWindowActivity(false));
+    window.on('restore', () => this.publishWindowActivity(true));
     let navigation = 0;
 
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
@@ -1086,12 +1089,38 @@ class DesktopHost {
   /* IPC                                                                     */
   /* ---------------------------------------------------------------------- */
 
+  private windowActivity(window: BrowserWindow) {
+    return {
+      visible: window.isVisible() && !window.isMinimized(),
+      capturing: !window.webContents.getBackgroundThrottling()
+    };
+  }
+
+  private publishWindowActivity = (visible?: boolean) => {
+    const window = this.window;
+    if (
+      window &&
+      !window.isDestroyed() &&
+      !window.webContents.isDestroyed() &&
+      !window.webContents.isCrashed()
+    )
+      window.webContents.send(HOST_IPC.windowActivityChanged, {
+        ...this.windowActivity(window),
+        ...(visible === undefined ? {} : { visible })
+      });
+  };
+
   private registerIpc(): void {
     const guard = createSenderGuard(
       () => this.window,
       () => this.origin
     );
-    const releaseCaptureWakeLocks = installCaptureWakeLocks(ipcMain, powerSaveBlocker, guard);
+    const releaseCaptureWakeLocks = installCaptureWakeLocks(
+      ipcMain,
+      powerSaveBlocker,
+      guard,
+      this.publishWindowActivity
+    );
     app.once('will-quit', releaseCaptureWakeLocks);
 
     const companionGuard = createSenderGuard(
@@ -1167,6 +1196,10 @@ class DesktopHost {
       | { cpuPercent: number; memoryBytes: number; processCount: number; sampledAt: string }
       | undefined;
     let measuredAt = 0;
+    ipcMain.handle(HOST_IPC.getWindowActivity, (event: IpcMainInvokeEvent) => {
+      this.assertSender(guard(event));
+      return this.windowActivity(this.window!);
+    });
     ipcMain.handle(HOST_IPC.getPerformance, (event: IpcMainInvokeEvent) => {
       this.assertSender(guard(event));
       if (!performanceSample || Date.now() - measuredAt >= 5000) {

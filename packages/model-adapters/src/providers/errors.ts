@@ -14,6 +14,7 @@ export type ProviderErrorCode =
   | 'provider_permission_denied'
   | 'provider_context_exceeded'
   | 'provider_output_limit_exceeded'
+  | 'provider_output_capacity_unknown'
   | 'provider_subscription_invalid'
   | 'provider_timeout'
   | 'provider_unreachable'

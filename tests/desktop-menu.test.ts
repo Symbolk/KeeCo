@@ -90,6 +90,7 @@ describe('desktop application menu', () => {
     const send = vi.fn();
     let api: { onNavigate: (listener: (path: string) => void) => () => void } | undefined;
     runInNewContext(readFileSync('apps/desktop/src/preload.cjs', 'utf8'), {
+      process: { argv: [] },
       require: () => ({
         contextBridge: {
           exposeInMainWorld: (_name: string, value: typeof api) => {

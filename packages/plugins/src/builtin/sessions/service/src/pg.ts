@@ -814,6 +814,19 @@ export class PgSessionStore
          VALUES ($1, $2, $3, $4, $5, 'owner', true, 'active', 0, $6, $6)`,
         [newEntityId(), sessionId, input.tenantId, input.ownerType, input.ownerId, input.now]
       );
+      if (
+        input.projectId &&
+        !(
+          await admitProject(client, {
+            tenantId: input.tenantId,
+            userId: input.ownerType === 'human' ? input.ownerId : null,
+            sessionId,
+            newSession: true,
+            requestedProjectId: input.projectId
+          })
+        ).ok
+      )
+        throw new Error('project_not_accessible');
       await commitSessionTransaction(this.pool, client);
       return { session: mapSession(requiredRow(inserted.rows[0])), created: true };
     } catch (error) {

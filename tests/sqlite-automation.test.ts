@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAutomationStore, AutomationDispatcher, type TaskCommand } from '@keeco/automation';
+import {
+  SqliteAutomationStore,
+  AutomationDispatcher,
+  automationSessionProjection,
+  type TaskCommand
+} from '@keeco/automation';
 import { newEntityId } from '@keeco/ids';
 
 it('persists owner-scoped commands and missed occurrences, fences recovery and preserves frozen input', async () => {
@@ -128,4 +133,21 @@ it('reuses a persisted prepared handoff after a lost admission response and canc
     await db.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it('shows the frozen task name for legacy prompt titles and preserves renamed sessions', () => {
+  const prompt = '本期工作'.repeat(40);
+  const row = {
+    task_name: '工程简报',
+    entry_prompt: prompt,
+    title: prompt.slice(0, 120),
+    title_source: null
+  };
+  expect(automationSessionProjection(row)).toEqual({ scheduledTask: true, title: row.task_name });
+  expect(automationSessionProjection({ ...row, title_source: 'manual' })).toEqual({
+    scheduledTask: true
+  });
+  expect(automationSessionProjection({ ...row, title: '我的标题' })).toEqual({
+    scheduledTask: true
+  });
 });

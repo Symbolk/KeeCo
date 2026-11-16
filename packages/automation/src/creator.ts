@@ -30,7 +30,12 @@ export const conversationAutomationSchema = z
 export interface AutomationCreationPort {
   catalog(actor: AutomationActor): Promise<Record<string, unknown>>;
   list(actor: AutomationActor): Promise<Record<string, unknown>>;
-  create(actor: AutomationActor, input: unknown, key: string): Promise<Record<string, unknown>>;
+  create(
+    actor: AutomationActor,
+    input: unknown,
+    key: string,
+    sourceSessionId?: string
+  ): Promise<Record<string, unknown>>;
   get(actor: AutomationActor, input: unknown, key?: string): Promise<Record<string, unknown>>;
   update(actor: AutomationActor, input: unknown, key: string): Promise<Record<string, unknown>>;
   pause(actor: AutomationActor, input: unknown, key: string): Promise<Record<string, unknown>>;
@@ -82,7 +87,7 @@ export const automationCreatorTools = [
     sideEffect: 'idempotent',
     schema: conversationAutomationSchema,
     description:
-      '默认用简体中文沟通，并编写任务名称和 task.prompt；用户明确要求其他语言时遵循要求，代码、协议字段、URL 和必要的专有名词保持原样。用户选定频率、时间、明确的 IANA 时区、覆盖时段、来源或关键词，以及 automation.catalog 中的执行对象后，创建并启用真实定时任务。用户提到已保存的方案时，按名称从目录选择，将对应 ref 原样放入 task.resources，省略 agentId。不要把方案内容抄进提示词。参数已明确时直接提交创建，工具审批会展示具体配置，不要先另行要求用户确认；仅在关键选择缺失或有歧义时使用 session.question。用户拒绝后停止，不要反复要求确认，除非用户主动要求重试。对于仅做研究的智能体，说明 unattendedResearch=true 只授权读取已发布来源并在产品内保存 HTML。将 automation.catalog 返回的完整 research 原样复制到 task.researchConsent，让用户确认具体页面或目录范围，而非仅确认智能体名称。宿主拒绝已变化的范围，冻结批准的范围并拒绝后续扩大的工具或来源；其他工具仍可能等待审批。将确认过的周期要求写入 task.prompt。当前任务的覆盖时段优先于智能体的一般日期默认值，不能把不限日期的指令照搬到近七日报告中。旧资料可以明确标记为背景，不得作为覆盖时段内的更新。不得向外部发送。星期枚举：0 为周日，1 为周一。正常工具审批确认这份精确配置后才保存，不需要评测或优化。只有保存回执才能证明已启用及 nextDueAt，不得声称尚未到期的执行已经发生。'
+      '默认用简体中文沟通，并编写任务名称和 task.prompt；用户明确要求其他语言时遵循要求，代码、协议字段、URL 和必要的专有名词保持原样。用户选定频率、时间、明确的 IANA 时区、覆盖时段、来源或关键词，以及 automation.catalog 中的执行对象后，创建并启用真实定时任务。用户提到已保存的方案时，按名称从目录选择，将对应 ref 原样放入 task.resources，省略 agentId。不要把方案内容抄进提示词。参数已明确时直接提交创建，工具审批会展示具体配置，不要先另行要求用户确认；仅在关键选择缺失或有歧义时使用 session.question。用户拒绝后停止，不要反复要求确认，除非用户主动要求重试。对于仅做研究的智能体，说明 unattendedResearch=true 只授权读取已发布来源并在产品内保存 HTML。将 automation.catalog 返回的完整 research 原样复制到 task.researchConsent，让用户确认具体页面或目录范围，而非仅确认智能体名称。宿主拒绝已变化的范围，冻结批准的范围并拒绝后续扩大的工具或来源；其他工具仍可能等待审批。task.schedule 保存触发频率、时间和时区。task.prompt 只描述本次触发后立即执行的工作、内容覆盖时段和交付结果，不要求执行者设置或修改定时任务。当前任务的覆盖时段优先于智能体的一般日期默认值，不能把不限日期的指令照搬到近七日报告中。旧资料可以明确标记为背景，不得作为覆盖时段内的更新。不得向外部发送。星期枚举：0 为周日，1 为周一。正常工具审批确认这份精确配置后才保存，不需要评测或优化。只有保存回执才能证明已启用及 nextDueAt，不得声称尚未到期的执行已经发生。'
   },
   {
     operation: 'guide',
@@ -170,14 +175,15 @@ export class AutomationCreatorHost extends Service {
     operation: (typeof automationCreatorTools)[number]['operation'],
     actor: AutomationActor,
     input: unknown,
-    key: string
+    key: string,
+    sourceSessionId?: string
   ) {
     if (!this.active) throw new Error('automation_creator_unavailable');
     const port = this.port();
     if (!port) throw new Error('automation_creator_unavailable');
     const tool = automationCreatorTools.find((entry) => entry.operation === operation)!;
     const parsed = tool.schema.parse(input);
-    if (operation === 'create') return port.create(actor, parsed, key);
+    if (operation === 'create') return port.create(actor, parsed, key, sourceSessionId);
     if (operation === 'catalog' || operation === 'list') return port[operation](actor);
     return port[operation](actor, parsed, key);
   }

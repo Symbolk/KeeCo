@@ -929,6 +929,16 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         }
         const sessionId = newEntityId();
         const now = input.now.getTime();
+        const project = input.projectId
+          ? await new SqliteProjects(this.database).admit({
+              tenantId: input.tenantId,
+              userId: input.ownerType === 'human' ? input.ownerId : null,
+              sessionId,
+              newSession: true,
+              requestedProjectId: input.projectId
+            })
+          : undefined;
+        if (project && !project.ok) throw new Error('project_not_accessible');
         await this.database.transaction([
           {
             sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,created_at,updated_at)
@@ -961,7 +971,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
               now,
               now
             ]
-          }
+          },
+          ...(project?.statements ?? [])
         ]);
         const created = await this.database.query('SELECT * FROM sessions WHERE id=?', [sessionId]);
         return { session: mapSession(created.rows[0]!), created: true };

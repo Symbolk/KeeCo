@@ -33,6 +33,8 @@ export const HOST_IPC = {
   updateChanged: 'keeco-host:update-changed',
   getStatus: 'keeco-host:get-status',
   getPerformance: 'keeco-host:get-performance',
+  getWindowActivity: 'keeco-host:get-window-activity',
+  windowActivityChanged: 'keeco-host:window-activity-changed',
   getCacheStorage: 'keeco-host:get-cache-storage',
   clearCaches: 'keeco-host:clear-caches',
   statusChanged: 'keeco-host:status-changed',
@@ -143,6 +145,11 @@ export interface PickFilesOptions {
 
 /** The whole renderer-facing host API. Everything else is denied. */
 export interface DesktopHostBridge {
+  readonly companionWindow?: boolean;
+  getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
+  onWindowActivity?(
+    listener: (state: { visible: boolean; capturing: boolean }) => void
+  ): () => void;
   getCompanion(): Promise<DesktopCompanionState>;
   controlCompanion(command: DesktopCompanionCommand): Promise<DesktopCompanionState>;
   showCompanionMenu(): Promise<DesktopCompanionMenuAction | null>;

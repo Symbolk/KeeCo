@@ -543,7 +543,12 @@ export class NativeAgentTools implements ExecutionTarget {
               tool,
               arguments_,
               async (_id, args, signal) => {
-                const value = await tool.run(args, current, signal, dispatch);
+                const value = await tool.run(
+                  args,
+                  current,
+                  signal,
+                  dispatch ? { ...dispatch, declaredArguments: declared } : undefined
+                );
                 effectCompleted();
                 return value;
               },

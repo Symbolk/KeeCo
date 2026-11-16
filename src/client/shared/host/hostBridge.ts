@@ -71,6 +71,11 @@ export interface HostBridge {
   installUpdate?(): Promise<DesktopUpdateState>;
   onUpdate?(listener: (state: DesktopUpdateState) => void): () => void;
   readonly version: 1;
+  readonly companionWindow?: boolean;
+  getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
+  onWindowActivity?(
+    listener: (state: { visible: boolean; capturing: boolean }) => void
+  ): () => void;
   revealDataRoot?(): Promise<{ opened: boolean }>;
   getPerformance?(): Promise<{
     cpuPercent: number;

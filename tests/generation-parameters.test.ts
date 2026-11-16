@@ -16,7 +16,7 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
         responseFormat: 'json_object'
       },
       expected: {
-        max_tokens: 256_000,
+        max_tokens: 123,
         temperature: 0.25,
         top_p: 0.8,
         frequency_penalty: 0,
@@ -29,7 +29,7 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
       protocol: 'openai.responses',
       parameters: { ...params, responseFormat: 'json_object' },
       expected: {
-        max_output_tokens: 256_000,
+        max_output_tokens: 123,
         temperature: 0.25,
         top_p: 0.8,
         text: { format: { type: 'json_object' } }
@@ -44,7 +44,7 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
     {
       protocol: 'anthropic.messages',
       parameters: { ...params, topK: 20, responseFormat: 'text' },
-      expected: { temperature: 0.25, top_p: 0.8, max_tokens: 200_000, top_k: 20 },
+      expected: { temperature: 0.25, top_p: 0.8, max_tokens: 123, top_k: 20 },
       reply: { content: [{ type: 'text', text: '{}' }], stop_reason: 'end_turn' }
     },
     {
@@ -58,7 +58,7 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
       },
       expected: {
         generationConfig: {
-          maxOutputTokens: 256_000,
+          maxOutputTokens: 123,
           temperature: 0.25,
           topP: 0.8,
           topK: 20,

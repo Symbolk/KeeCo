@@ -5,7 +5,9 @@ import { Context, type Fiber, type Plugin } from '@keeco/cordis';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
+import { listenForUIPluginChanges } from './uiPluginRefresh';
 import { z } from 'zod';
 import { apiQuery } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
@@ -241,12 +243,38 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     account: string | undefined;
   }>();
   const [failed, setFailed] = useState(false);
+  const client = useQueryClient();
+  useEffect(() => listenForUIPluginChanges(client), [client]);
+  const [activity, setActivity] = useState<{ visible: boolean; capturing: boolean }>();
+  useEffect(() => {
+    const host = readHostBridge();
+    if (!host?.getWindowActivity || !host.onWindowActivity) return;
+    let current = true;
+    let received = false;
+    const release = host.onWindowActivity((state) => {
+      received = true;
+      setActivity(state);
+      if (state.visible) void client.invalidateQueries({ queryKey: ['ui-plugin-state'] });
+    });
+    void host
+      .getWindowActivity()
+      .then((state) => {
+        if (current && !received) setActivity(state);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+      release();
+    };
+  }, [client]);
   const query = useQuery({
     queryKey: ['ui-plugin-state', key],
     enabled: status === 'authenticated',
     retry: false,
     staleTime: 0,
-    refetchInterval: 2000,
+    // Local changes invalidate immediately. Reconcile out-of-process changes while visible.
+    refetchInterval: !activity || activity.visible || activity.capturing ? 2_000 : false,
+    refetchIntervalInBackground: activity?.capturing ?? false,
     refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) =>
       snapshotSchema.parse(await apiQuery('/api/v1/ui-plugins', { signal }))

@@ -56,7 +56,7 @@ export function producerTools(
       ...(sideEffect ? { sideEffect } : {}),
       ...(display ? { display } : {}),
       executionTimeoutMs: 600000,
-      async run(args, run, signal, dispatch) {
+      async run(input, run, signal, dispatch) {
         const lifetime = options.lifetime();
         const bridge = options.bridge();
         const invocation = currentModelInvocationOrigin();
@@ -83,7 +83,9 @@ export function producerTools(
           ...(signal ? [signal] : []),
           AbortSignal.timeout(600000)
         ]);
-        const access = () => authority.invocation(run, id, args, dispatch.native);
+        const declared = dispatch.declaredArguments ?? input;
+        const args = schema.parse(declared);
+        const access = () => authority.invocation(run, id, declared, dispatch.native);
         const assertCurrent = async () => {
           active.throwIfAborted();
           await access();

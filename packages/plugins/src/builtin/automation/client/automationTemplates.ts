@@ -5,6 +5,7 @@ export interface AutomationTemplate {
   name: string;
   description: string;
   prompt: string;
+  executionPrompt: string;
   frequency: AutomationFrequency;
   suggestedSchedule: string;
   tone: 'blue' | 'violet' | 'green';
@@ -13,6 +14,7 @@ export interface AutomationTemplate {
 export const automationTemplates: AutomationTemplate[] = [
   {
     id: 'daily-brief',
+    executionPrompt: '汇总今天的日程、未读信息和优先事项，生成工作简报。',
     name: '每日简报',
     description: '整理日程、未读信息和优先事项，形成每日工作摘要。',
     prompt:
@@ -23,6 +25,7 @@ export const automationTemplates: AutomationTemplate[] = [
   },
   {
     id: 'weekly-review',
+    executionPrompt: '回顾本周的高优任务、进展与阻塞，生成周报并列出需要跟进的事项。',
     name: '每周回顾',
     description: '将本周高优任务、进展与阻塞整理成简明的状态更新。',
     prompt:
@@ -33,6 +36,7 @@ export const automationTemplates: AutomationTemplate[] = [
   },
   {
     id: 'follow-up-monitor',
+    executionPrompt: '检查近期活动和待办，列出需要我跟进的事项及原因。',
     name: '跟进监控',
     description: '定期检查近期活动与待办，标记需要关注或跟进的事项。',
     prompt:
@@ -52,7 +56,7 @@ export function automationTaskFromTemplate(templateId?: string): Partial<Automat
   if (!template) return {};
   return {
     name: template.name,
-    prompt: template.prompt,
+    prompt: template.executionPrompt,
     frequency: {
       ...template.frequency,
       weekdays: template.frequency.weekdays ? [...template.frequency.weekdays] : undefined

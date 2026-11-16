@@ -31,6 +31,15 @@ const tenant = {
 };
 
 const refetchTasks = vi.fn();
+const projectId = '01942255-7ab1-7112-8d38-8fbdb6c46512';
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { accountId: 'owner', tenantId: 'tenant-1' } })
+}));
+vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+  listProjects: async () => ({
+    projects: [{ id: projectId, name: '工程项目', lifecycle: 'active' }]
+  })
+}));
 
 vi.mock('@keeco/shared/hooks', () => ({
   useAgentCatalog: () => ({
@@ -583,6 +592,7 @@ describe('AutomationPage interactions', () => {
     fireEvent.change(screen.getByLabelText('任务内容'), {
       target: { value: '每天整理优先级最高的待办事项。' }
     });
+    await selectOption(screen.getByRole('combobox', { name: '所属项目' }), '工程项目');
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '执行智能体' }));
     fireEvent.click((await screen.findAllByText('验收执行智能体')).at(-1)!);
     fireEvent.click(screen.getByRole('button', { name: '创建任务' }));
@@ -592,6 +602,7 @@ describe('AutomationPage interactions', () => {
     });
     const [created] = tenant.created;
     expect(created.name).toBe('每日待办摘要');
+    expect(created.projectId).toBe(projectId);
     expect(created.permission).toBe('request_approval');
     expect(created.notifyOnCompletion).toBe(true);
     expect(created.schedule.kind).toBe('weekly');

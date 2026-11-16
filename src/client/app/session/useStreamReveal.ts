@@ -27,6 +27,7 @@ export function useStreamReveal(streams: Record<string, StreamText>) {
       last.current = now;
       const next: Record<string, StreamText> = {};
       let pending = false;
+      let changed = false;
       for (const [id, target] of Object.entries(targets.current)) {
         const prior = shownRef.current[id];
         const length =
@@ -38,10 +39,15 @@ export function useStreamReveal(streams: Record<string, StreamText>) {
         let through = Math.min(target.text.length, length + count);
         const char = target.text.charCodeAt(through - 1);
         if (char >= 0xd800 && char <= 0xdbff) through = Math.min(target.text.length, through + 1);
-        next[id] = { epoch: target.epoch, text: target.text.slice(0, through) };
+        if (through === length && prior?.epoch === target.epoch && prior.text.length === length) {
+          next[id] = prior;
+        } else {
+          next[id] = { epoch: target.epoch, text: target.text.slice(0, through) };
+          changed = true;
+        }
         pending ||= through < target.text.length;
       }
-      if (JSON.stringify(next) !== JSON.stringify(shownRef.current)) {
+      if (changed || Object.keys(next).length !== Object.keys(shownRef.current).length) {
         shownRef.current = next;
         setShown(next);
       }

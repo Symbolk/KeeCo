@@ -83,15 +83,12 @@ describe('explicit host-owned model call budgets', () => {
             : 'max_tokens';
       expect(bounded).toHaveProperty(field, 50);
       expect(bounded).not.toHaveProperty('max_completion_tokens');
-      await client.generate(input);
-      const ordinary = f.requests.at(-1)!.body;
-      if (protocol === 'anthropic.messages') expect(ordinary.max_tokens).toBe(8192);
-      else expect(ordinary).toHaveProperty(field, 256000);
-      await client.generate(input);
-      expect(f.requests.at(-1)!.body).toHaveProperty(
-        field,
-        protocol === 'anthropic.messages' ? 8192 : 256000
-      );
+      for (let turn = 0; turn < 2; turn++) {
+        await client.generate(input);
+        const ordinary = f.requests.at(-1)!.body;
+        if (protocol === 'anthropic.messages') expect(ordinary).toHaveProperty(field, 8192);
+        else expect(ordinary).not.toHaveProperty(field);
+      }
     }
   );
   it.each([
@@ -101,7 +98,7 @@ describe('explicit host-owned model call budgets', () => {
     'anthropic.messages',
     'gemini.generate_content'
   ])(
-    'uses the trusted model capacity on every %s call, with explicit budgets capped by it',
+    'uses trusted capacity for required %s requests and caps explicit budgets',
     async (protocol) => {
       const f = await fixture();
       const client = createProviderModelClient({
@@ -125,7 +122,11 @@ describe('explicit host-owned model call budgets', () => {
             ? 'generationConfig.maxOutputTokens'
             : 'max_tokens';
       expect(f.requests).toHaveLength(3);
-      for (const request of f.requests) expect(request.body).toHaveProperty(field, 512000);
+      for (const request of f.requests.slice(0, 2)) {
+        if (protocol === 'anthropic.messages') expect(request.body).toHaveProperty(field, 512000);
+        else expect(request.body).not.toHaveProperty(field);
+      }
+      expect(f.requests[2]!.body).toHaveProperty(field, 512000);
     }
   );
   it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(

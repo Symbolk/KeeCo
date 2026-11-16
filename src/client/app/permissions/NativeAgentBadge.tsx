@@ -12,11 +12,22 @@ export function NativeAgentBadge({
 }: {
   source: NativeAgentSource | undefined;
   iconOnly?: boolean;
-  fallback?: 'keeco' | 'agent';
+  fallback?: 'keeco' | 'agent' | 'automation';
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   if (!source && !fallback) return null;
+  if (fallback === 'automation')
+    return (
+      <small
+        className="native-agent-badge"
+        aria-hidden={iconOnly || undefined}
+        title={interfaceCopy('定时任务')}
+      >
+        <spectrumIcons.calendar size={14} />
+        {iconOnly ? null : interfaceCopy('定时任务')}
+      </small>
+    );
   const profile = source
     ? externalAgentProfile(source.provider)
     : fallback === 'keeco'

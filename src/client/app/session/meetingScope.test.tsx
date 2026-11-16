@@ -43,7 +43,7 @@ vi.mock('../../../../packages/plugins/src/builtin/meeting/client/audioJournal', 
   lockMeetingAudio: () => mocks.lock(),
   MeetingAudioJournal: class {
     pending = async () => [];
-    pendingCount = async () => 0;
+    status = async () => ({ count: 0, blocked: [] });
     drain = async () => {};
     checkpoint = async () => {};
   }

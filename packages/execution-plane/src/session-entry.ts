@@ -8,6 +8,8 @@ import type {
 } from '@keeco/plugins/builtin/sessions';
 
 export interface BoundSessionEntryInput {
+  title?: string;
+  projectId?: string;
   sourceId: string;
   submission: RunSubmit;
   binding: ExecutionBinding;
@@ -31,10 +33,12 @@ export class BoundSessionEntry {
     ownerUserId: string;
     sourceId: string;
     title: string;
+    projectId?: string;
   }) {
     const { session } = await this.options.store.ensureSessionByAlias({
       tenantId: input.tenantId,
       workspaceId: input.workspaceId,
+      ...(input.projectId ? { projectId: input.projectId } : {}),
       sourceKind: 'agent-execution',
       sourceId: input.sourceId,
       ownerType: 'human',
@@ -100,7 +104,8 @@ export class BoundSessionEntry {
   }
 
   async outcome(
-    initial: RunRecord
+    initial: RunRecord,
+    requiredOperations: readonly (readonly string[])[] = []
   ): Promise<{ status: 'running' | 'succeeded' | 'failed'; reason?: string }> {
     const sessionId = initial.input.sessionContext?.sessionId;
     if (!sessionId) throw new Error('session_entry_context_missing');
@@ -114,6 +119,7 @@ export class BoundSessionEntry {
     if (questions.some((q) => q.status === 'answered' && q.followUpRequested && !q.followUpInputId))
       return { status: 'failed', reason: 'question_continuation_refused' };
     let latest = initial;
+    const runIds = new Set([initial.id]);
     let afterSeq = 0;
     for (;;) {
       const inputs = await this.options.admission.listInputs(scope, sessionId, {
@@ -129,12 +135,27 @@ export class BoundSessionEntry {
           };
         const id = (input.claim as { claimedByRun?: string } | null)?.claimedByRun;
         const run = id ? await this.options.ledger.getRun(id) : null;
-        if (run) latest = run;
+        if (run) {
+          latest = run;
+          runIds.add(run.id);
+        }
       }
       if (inputs.length < 1000) break;
       afterSeq = inputs.at(-1)!.inputSeq;
     }
-    if (latest.status === 'succeeded') return { status: 'succeeded' };
+    if (latest.status === 'succeeded') {
+      if (requiredOperations.length) {
+        const operations = requiredOperations.flat();
+        const completed = new Set<string>();
+        for (const id of runIds) {
+          const results = await this.options.ledger.listNativeToolResults?.(id, operations);
+          for (const result of results ?? []) completed.add(result.tool);
+        }
+        if (requiredOperations.some((operations) => !operations.some((op) => completed.has(op))))
+          return { status: 'failed', reason: 'automation_resource_not_executed' };
+      }
+      return { status: 'succeeded' };
+    }
     if (latest.status === 'failed' || latest.status === 'canceled')
       return { status: 'failed', reason: latest.failure?.code ?? 'execution_canceled' };
     return { status: 'running' };
@@ -147,7 +168,8 @@ export class BoundSessionEntry {
       ...principal,
       sourceId: input.sourceId,
       ownerUserId: principal.subject.id,
-      title: input.submission.prompt
+      ...(input.projectId ? { projectId: input.projectId } : {}),
+      title: input.title ?? input.submission.prompt
     });
     const prior = await this.options.admission.getSubmission(
       principal.tenantId,

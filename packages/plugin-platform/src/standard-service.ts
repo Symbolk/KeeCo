@@ -599,7 +599,10 @@ export class StandardPluginService {
     }
     return [...packages].sort();
   }
-  async listInstallations(actor: StandardActor): Promise<
+  async listInstallations(
+    actor: StandardActor,
+    componentKind?: StandardComponent['kind']
+  ): Promise<
     {
       installation: PluginInstallationRecord;
       control: StandardControl;
@@ -609,16 +612,24 @@ export class StandardPluginService {
   > {
     await this.authorize(actor, 'read');
     const rows = await this.store.transactStandard(actor.tenantId, (state) =>
-      state.installations.map((row) => {
+      state.installations.flatMap((row) => {
+        const installed = revision(state, row.packageId);
+        if (
+          componentKind &&
+          !installed.components.some((component) => component.kind === componentKind)
+        )
+          return [];
         const control =
           state.controls.find((value) => value.installationId === row.id) ??
           fail('not_found', 'Standard control not found');
-        return structuredClone({
-          installation: row,
-          control,
-          revision: revision(state, row.packageId),
-          codeApproved: codeDecision(state, revision(state, row.packageId)) === 'code_approved'
-        });
+        return [
+          structuredClone({
+            installation: row,
+            control,
+            revision: installed,
+            codeApproved: codeDecision(state, installed) === 'code_approved'
+          })
+        ];
       })
     );
     const visible = [];

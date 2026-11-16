@@ -1,3 +1,5 @@
+import { checkSavedChatModel } from '../../../shared/modelReadiness';
+import { isGenerativeProtocolRouteProtocol } from '../../../shared/domain/protocolRouteGraph';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { localizedAsset, assetLocalization } from '@keeco/contracts';
 import { PrimaryActionButton } from '@keeco/components/basic';
@@ -58,7 +60,7 @@ const STEP_ITEMS = [
 
 const STEP_FIELDS: Array<Array<keyof CatalogForm>> = [
   ['modelSpecId'],
-  ['providerId', 'upstreamModelId', 'upstreamModelName'],
+  ['providerId', 'upstreamModelId', 'upstreamModelName', 'maxOutputTokens'],
   [],
   ['priceUnit', 'priceTiers']
 ];
@@ -174,6 +176,8 @@ export default function ModelCatalogCreatePage() {
         if (!form.getFieldValue('upstreamModelName')?.trim()) {
           form.setFieldValue('upstreamModelName', exactMatch.displayName || exactMatch.id);
         }
+        if (form.getFieldValue('maxOutputTokens') == null && exactMatch.maxOutputTokens)
+          form.setFieldValue('maxOutputTokens', exactMatch.maxOutputTokens);
         if (!form.getFieldValue('contextLength') && exactMatch.contextLength) {
           form.setFieldValue('contextLength', formatTokenWindow(exactMatch.contextLength));
         }
@@ -252,6 +256,7 @@ export default function ModelCatalogCreatePage() {
       modelVendor: values.modelVendor?.trim() || undefined,
       modelTypes: values.modelTypes ?? [],
       modelFeatures: values.capabilities ?? [],
+      maxOutputTokens: values.maxOutputTokens ?? undefined,
       contextLength: parseTokenWindow(values.contextLength) ?? undefined,
       modelSource: values.modelSource ?? 'unknown',
       pricing: {
@@ -303,6 +308,13 @@ export default function ModelCatalogCreatePage() {
       }
       if (!graph) return;
       await catalogApi.putProtocolRouteGraph(graph.modelId, graph);
+      if (
+        graph.edges.some(
+          (edge) =>
+            edge.strategy !== 'reject' && isGenerativeProtocolRouteProtocol(edge.ingressProtocol)
+        )
+      )
+        await checkSavedChatModel(graph.modelId, (text) => message.warning(text));
       message.success('渠道模型已保存');
       navigate(modelPath(graph.modelId), { replace: true });
     } catch (err) {

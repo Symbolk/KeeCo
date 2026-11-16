@@ -33,6 +33,7 @@ export interface AutomationSchedule {
 }
 
 export interface AutomationTask {
+  projectId?: string;
   observation?: { status: 'waiting' | 'checking' | 'unavailable'; checkedAt?: string };
   id: string;
   tenantId: string;
@@ -58,6 +59,7 @@ export interface AutomationTask {
 }
 
 export interface AutomationTaskRequest {
+  projectId?: string;
   name: string;
   prompt: string;
   agentId?: string;

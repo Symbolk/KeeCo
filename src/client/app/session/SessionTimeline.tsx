@@ -35,7 +35,7 @@ import {
 
 import type { JSX, ReactNode } from 'react';
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ConversationAssembler,
   ConversationRegistry,
@@ -594,6 +594,25 @@ function AgentHeading({
   );
 }
 
+/** Animate only this bubble while the conversation and the reader's scroll position stay stable. */
+const StreamingAgentMessage = memo(function StreamingAgentMessage({
+  text,
+  epoch,
+  summary,
+  phase
+}: {
+  text: string;
+  epoch: string;
+  summary: string;
+  phase: ReturnType<typeof previewPhase>;
+}) {
+  const targets = useMemo(() => ({ message: { text, epoch } }), [text, epoch]);
+  const fragment = useStreamReveal(targets).message?.text;
+  return fragment || summary || phase === 'recovering' ? (
+    <AgentMessageItem preview={fragment ?? ''} summaryPreview={summary} phase={phase} />
+  ) : null;
+});
+
 function AgentMessageItem({
   item,
   text: savedText,
@@ -1053,7 +1072,7 @@ export default function SessionTimeline({
   const followThreshold = 96;
   const historyThreshold = 240;
 
-  const items = useMemo(() => orderedItems(state), [state]);
+  const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
   const savedPages = useMemo(() => savedPageMessages(items), [items]);
   const conversation = useMemo(
     () => assembleSessionConversation(state, assembler),
@@ -1061,26 +1080,6 @@ export default function SessionTimeline({
   );
   const entries = useMemo(() => presentationEntries(state, conversation), [state, conversation]);
   const parallel = useMemo(() => parallelDelegations(items), [items]);
-  const previewTargets = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(state.previews).map(([id, preview]) => [
-          id,
-          { text: previewText(state, id), epoch: preview.streamEpoch }
-        ])
-      ),
-    [state.previews]
-  );
-  const visiblePreviews = useStreamReveal(previewTargets);
-  const contentSignature = JSON.stringify([
-    inheritedMessages.length,
-    items.length,
-    items.map((item) => [item.itemId, item.revision]),
-    Object.values(visiblePreviews).map((preview) => [preview.epoch, preview.text.length]),
-    Object.keys(state.previews).map((id) => previewText(state, id, 'reasoning_summary').length),
-    Object.keys(state.previews).map((id) => previewText(state, id, 'tool').length),
-    state.inputs.length
-  ]);
   // Incoming data, not reveal animation, scrolling, or an expanded disclosure.
   const receivedPreviews = useMemo(
     () =>
@@ -1201,7 +1200,7 @@ export default function SessionTimeline({
 
   useLayoutEffect(() => {
     followBottom();
-  }, [contentSignature]);
+  }, [state.items, state.inputs, inheritedMessages.length]);
 
   // File names/previews can resolve after the timeline item itself. Preserve
   // bottom-follow for that layout change without moving a reader who scrolled up.
@@ -1500,13 +1499,13 @@ export default function SessionTimeline({
     if (entry.kind === 'preview' && state.previews[entry.itemId]?.tool)
       return <ToolDraftCard key={entry.itemId} state={state} itemId={entry.itemId} items={items} />;
     if (entry.kind === 'preview') {
-      const fragment = visiblePreviews[entry.itemId]?.text;
-      const summary = previewText(state, entry.itemId, 'reasoning_summary');
-      return fragment || summary || previewPhase(state, entry.itemId) === 'recovering' ? (
-        <AgentMessageItem
+      const preview = state.previews[entry.itemId];
+      return preview ? (
+        <StreamingAgentMessage
           key={entry.itemId}
-          preview={fragment ?? ''}
-          summaryPreview={summary}
+          epoch={preview.streamEpoch}
+          text={receivedPreviews[`${entry.itemId}:text`] ?? ''}
+          summary={receivedPreviews[`${entry.itemId}:reasoning_summary`] ?? ''}
           phase={previewPhase(state, entry.itemId)}
         />
       ) : null;

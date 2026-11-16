@@ -50,6 +50,13 @@
   --keeco-width-reading: 880px;
   --keeco-width-form: 720px;
   --keeco-width-page: 1280px;
+  --keeco-width-workspace: 960px;
+  --keeco-workspace-sidebar-width: 240px;
+  --keeco-workspace-gutter: var(--keeco-space-12);
+  --keeco-workspace-inset: max(
+    var(--keeco-workspace-gutter),
+    (100% - var(--keeco-width-workspace)) / 2
+  );
   --keeco-width-side: 320px;
   --keeco-page-padding: 24px;
 
@@ -72,6 +79,13 @@
   --keeco-label-size: var(--keeco-font-label);
   --keeco-caption-size: var(--keeco-font-caption);
   --keeco-content-width: var(--keeco-width-page);
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  :root {
+    --keeco-workspace-sidebar-width: 0px;
+    --keeco-workspace-gutter: var(--keeco-space-4);
+  }
 }
 
 @media (max-width: 767px) {

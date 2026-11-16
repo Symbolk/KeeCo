@@ -16,6 +16,10 @@ export type AutomationResourceRef = z.infer<typeof automationResourceRef>;
 export type AutomationResourceChoice = { ref: AutomationResourceRef; name: string };
 
 export const definitionSchema = z.strictObject({
+  projectId: z
+    .uuidv7()
+    .regex(/^[0-9a-f-]+$/)
+    .optional(),
   name: z.string().trim().min(1).max(200),
   prompt: z.string().trim().min(1).max(8000),
   agentId: z.string().trim().max(256).default(''),
@@ -44,6 +48,7 @@ export const definitionSchema = z.strictObject({
   budget: runBudgetSchema.partial().optional()
 });
 export const fields = [
+  'projectId',
   'name',
   'prompt',
   'agentId',

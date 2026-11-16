@@ -7939,7 +7939,10 @@ async function buildAppCore(
       applicationPolicy.registerSettings(app);
       const sessionPolicyForRequest = (request: FastifyRequest) =>
         applicationPolicy.forSession(request.sessionPrincipal?.accountAuthentication);
+      const automationStore = new PgAutomationStore(pool);
+      const automationSessions = automationStore.sessionMetadata.bind(automationStore);
       const peerSessionRoutes: import('./sessions.js').SessionRouteOptions = {
+        automationSessions,
         applicationForRequest: sessionPolicyForRequest,
         ...(standardPlugins ? { commandPlugins } : {}),
         ...(agentPlatform
@@ -7960,6 +7963,7 @@ async function buildAppCore(
         projects: registerProjectRoutes(
           app,
           {
+            automationSessions,
             projects: new PgProjects(pool),
             office: () => (officeHost && !officeHost.released ? officeHost : undefined),
             materials: new PgProjectMaterials(pool),
@@ -8834,6 +8838,7 @@ async function buildAppCore(
           reconcileMessages: (scope, id) => sessionMessages.reconcile(scope, id)
         }),
         automations: createSessionAutomationTools({
+          sessionProjects: (actor, ids) => new PgProjects(pool).sessionProjects(actor, ids),
           service: () => runtime.context.get('automation') ?? null,
           lifecycle: agentLifecycle,
           resolver: executionBinding,
@@ -10347,6 +10352,12 @@ async function buildAppCore(
           : Promise.resolve([])
     });
     registerAutomationRoutes(app, {
+      ...(pool
+        ? {
+            listProjects: (actor: import('@keeco/automation').AutomationActor) =>
+              new PgProjects(pool).list(actor)
+          }
+        : {}),
       resolveActors: (request) => request.resourceActors ?? [],
       currentService: () => runtime.context.get('automation') ?? null,
       resolveActor: (request) =>

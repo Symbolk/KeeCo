@@ -1845,6 +1845,8 @@ export async function startPersonalLocal(
   let localAgents: Awaited<ReturnType<typeof openLocalAgents>> | undefined;
   let localWorkflows: Awaited<ReturnType<typeof openLocalWorkflowExecution>> | undefined;
   let localAutomation: Awaited<ReturnType<typeof openLocalAutomation>> | undefined;
+  const automationSessions: import('@keeco/automation').AutomationSessionLookup = (actor, ids) =>
+    localAutomation?.store.sessionMetadata(actor, ids) ?? Promise.resolve({});
   let localBindingAuthority: ExecutionBindingAuthority | undefined;
   const withLocalBindingCommitGuard: ExecutionBindingAuthority['withBindingCommitGuard'] = (
     binding,
@@ -6813,6 +6815,7 @@ export async function startPersonalLocal(
       {
         projects,
         office: () => (runtime.context.office?.available ? runtime.context.office : undefined),
+        automationSessions,
         ...(nativeCatalogLinks ? { nativeSources: nativeCatalogLinks } : {}),
         ...(sessionApplicationGuard ? { sessionApplication: sessionApplicationGuard } : {}),
         ...(projectApplicationGuard ? { projectApplication: projectApplicationGuard } : {}),
@@ -9011,6 +9014,7 @@ export async function startPersonalLocal(
         }
       : {}),
     projects,
+    automationSessions,
     ...(nativeCatalogLinks ? { nativeSources: nativeCatalogLinks } : {}),
     store: sessions.store,
     admission: sessions.admission,
@@ -9262,6 +9266,7 @@ export async function startPersonalLocal(
   if (runsLedger !== undefined) {
     if (localAgents)
       localAutomation = await openLocalAutomation({
+        projects,
         composition: runtime.composition,
         controls: runtimePluginControls,
         app,

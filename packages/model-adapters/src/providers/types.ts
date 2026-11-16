@@ -99,7 +99,7 @@ export interface ResolvedProviderOptions {
 }
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
-/** Per-call fallback when the trusted catalog has no model capacity. */
+/** @deprecated Historical constant retained for API compatibility. */
 export const DEFAULT_MAX_TOKENS = 256_000;
 export const DEFAULT_MAX_RESPONSE_BYTES = Infinity;
 

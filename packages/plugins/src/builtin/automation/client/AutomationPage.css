@@ -1,7 +1,3 @@
-.automation-page,
-.automation-header {
-  --automation-inset: calc(var(--keeco-space-5) * 2);
-}
 .automation-page {
   --automation-line: var(--keeco-color-split);
   --automation-muted: var(--keeco-color-text-secondary);
@@ -19,7 +15,7 @@
   flex-shrink: 0;
   min-height: 76px;
   gap: var(--keeco-space-3);
-  padding-inline: var(--automation-inset);
+  padding-inline: var(--keeco-page-padding);
   border-bottom: 1px solid var(--keeco-color-split);
 }
 .automation-header h1,
@@ -38,12 +34,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--keeco-space-3) var(--automation-inset) var(--keeco-space-8);
-}
-.automation-shell > .keeco-view-tabs,
-.automation-shell > section {
-  max-width: var(--keeco-width-page);
-  margin-inline: auto;
+  padding: var(--keeco-space-3) var(--keeco-page-padding) var(--keeco-space-8);
 }
 .automation-shell > .keeco-view-tabs {
   gap: calc(var(--keeco-space-4) + var(--keeco-space-3));
@@ -419,10 +410,6 @@
 }
 
 @media (max-width: 767px) {
-  .automation-page,
-  .automation-header {
-    --automation-inset: var(--keeco-space-5);
-  }
   .automation-header {
     min-height: 62px;
   }

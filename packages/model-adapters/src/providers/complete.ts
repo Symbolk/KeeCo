@@ -14,7 +14,7 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { asRecord, mergeUsage, usageFromUnknown, truncatedTurn } from './parse.js';
-import { DEFAULT_MAX_TOKENS } from './types.js';
+import { resolveOutputAllowance } from './output-budget.js';
 import { compileProviderRequest } from './request-input.js';
 import { ModelCallBudgetError, validateModelCallBudget } from '@keeco/agent-protocol';
 import { applyProviderRequestCompatibility } from './compatibility.js';
@@ -35,45 +35,29 @@ export async function completeProviderTurn(input: {
   ) => Promise<ProviderTurn>;
 }): Promise<ProviderTurn> {
   const wire = compileProviderRequest(input);
-  // Every inference gets its own allowance. Usage accounting never subtracts
-  // from this value; a separate explicit run/cost budget owns cumulative limits.
+  if (input.request.callBudget) validateModelCallBudget(input.request.callBudget);
+  const limit = resolveOutputAllowance(
+    input.options.modelOutputCapacity,
+    input.request.callBudget?.maxOutputTokens,
+    input.options.requestedOutputTokens,
+    input.options.generationParameters?.maxOutputTokens
+  );
+  // Messages metadata is resolved by its adapter or, for routed calls, by the selected egress.
   wire.body = { ...wire.body };
-  for (const key of ['max_tokens', 'max_completion_tokens', 'max_output_tokens'])
-    delete wire.body[key];
-  if (input.protocol === 'anthropic.messages') wire.body.max_tokens = input.body.max_tokens;
-  if (wire.body.generationConfig && typeof wire.body.generationConfig === 'object') {
-    wire.body.generationConfig = { ...wire.body.generationConfig };
-    delete (wire.body.generationConfig as Record<string, unknown>).maxOutputTokens;
-  }
-  {
-    if (input.request.callBudget) validateModelCallBudget(input.request.callBudget);
-    const capacity =
-      input.options.modelOutputCapacity ??
-      (input.protocol === 'anthropic.messages' ? (input.body.max_tokens as number) : undefined) ??
-      DEFAULT_MAX_TOKENS;
-    if (!Number.isSafeInteger(capacity) || capacity <= 0)
-      throw new ProviderHttpError('provider_invalid_response', 0, 'Invalid model output capacity.');
-    const limit = Math.min(
-      capacity,
-      input.request.callBudget?.maxOutputTokens ?? input.options.requestedOutputTokens ?? capacity
-    );
-    if (!Number.isSafeInteger(limit) || limit <= 0)
-      throw new ProviderHttpError(
-        'provider_invalid_response',
-        0,
-        'Invalid request output allowance.'
-      );
-    if (input.protocol === 'openai.chat' || input.protocol === 'ark.chat')
+  if (limit !== undefined) {
+    if (
+      input.protocol === 'openai.chat' ||
+      input.protocol === 'ark.chat' ||
+      input.protocol === 'anthropic.messages'
+    )
       wire.body.max_tokens = limit;
     else if (input.protocol === 'openai.responses') wire.body.max_output_tokens = limit;
-    else if (input.protocol === 'anthropic.messages') wire.body.max_tokens = limit;
     else if (input.protocol === 'gemini.generate_content')
       wire.body.generationConfig = {
         ...(wire.body.generationConfig as Record<string, unknown> | undefined),
         maxOutputTokens: limit
       };
-    else if (input.request.callBudget)
-      throw new ModelCallBudgetError('model_call_budget_protocol_unsupported');
+    else throw new ModelCallBudgetError('model_call_budget_protocol_unsupported');
   }
   wire.body = applyProviderRequestCompatibility(
     { ...input.options, protocol: input.protocol },

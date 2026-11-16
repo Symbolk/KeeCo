@@ -24,7 +24,13 @@ export function SessionProjectMenu({
   session,
   children
 }: {
-  session: { id: string; title: string; personalCompanion?: boolean; projectId?: string | null };
+  session: {
+    id: string;
+    title: string;
+    personalCompanion?: boolean;
+    scheduledTask?: boolean;
+    projectId?: string | null;
+  };
   children: ReactNode;
 }) {
   useInterfaceLanguage();
@@ -156,7 +162,13 @@ export function SessionProjectDialog({
   onClose,
   onChanged
 }: {
-  session: { id: string; title: string; personalCompanion?: boolean; projectId?: string | null };
+  session: {
+    id: string;
+    title: string;
+    personalCompanion?: boolean;
+    scheduledTask?: boolean;
+    projectId?: string | null;
+  };
   remove: boolean;
   onClose: () => void;
   onChanged?: () => void;
@@ -181,7 +193,9 @@ export function SessionProjectDialog({
           detail: {
             text: project
               ? interfaceCopy('会话已移至「{{v0}}」', { v0: project.name })
-              : interfaceCopy('会话已移出项目，可在“未归入项目”中找到。')
+              : session.scheduledTask
+                ? interfaceCopy('会话已移至“定时任务”。')
+                : interfaceCopy('会话已移出项目，可在“未归入项目”中找到。')
           }
         })
       );
@@ -227,7 +241,11 @@ export function SessionProjectDialog({
       >
         <p className="sess-muted">{sessionTitle(session)}</p>
         {remove ? (
-          <p>{interfaceCopy('会话会保留在“未归入项目”中，消息、草稿和附件保持不变。')}</p>
+          <p>
+            {session.scheduledTask
+              ? interfaceCopy('会话将移至“定时任务”，并保留消息、草稿和附件。')
+              : interfaceCopy('会话会保留在“未归入项目”中，消息、草稿和附件保持不变。')}
+          </p>
         ) : pending ? (
           <div className="sess-project-destination">
             <p className="sess-project-target">

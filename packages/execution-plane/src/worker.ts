@@ -302,6 +302,7 @@ import {
   type WorkflowSubtaskPort
 } from './harness/index.js';
 import {
+  PgProjects,
   PgSessionAdmission,
   PgSessionStore,
   PgSessionResourceStore,
@@ -2329,6 +2330,7 @@ async function composeExecutionWorkerWithPool(
       })
     ),
     automations: createSessionAutomationTools({
+      sessionProjects: (actor, ids) => new PgProjects(pool).sessionProjects(actor, ids),
       service: () => automation,
       lifecycle,
       resolver,

@@ -1,6 +1,8 @@
 import type { NativeModelCall, NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
 import { newEntityId } from '@keeco/ids';
 import {
+  DEFAULT_TIMEOUT_MS,
+  fetchAnthropicOutputCapacity,
   executeNativeModel,
   lookupProtocol,
   validateEmbeddingInput,
@@ -48,6 +50,7 @@ export interface NativeModelCallDeps {
   scheduler?: NativeRouteScheduler;
   /** Structured generation can reuse a ceiling explicitly reported by this upstream. */
   reuseOutputLimits?: boolean;
+  structuredGeneration?: boolean;
   store: ModelCatalogStore;
   policy: ModelAccessPolicy;
   credentials: ProviderCredentialResolver;
@@ -150,58 +153,92 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
     const graph = await readProtocolRouteGraph(graphs, selected);
     const graphSnapshot = JSON.stringify(graph);
     const candidates = scheduler.order(
-      (await nativeRouteCandidates(deps.store, selected, input.request, graph)).filter(
-        (binding) => deps.acceptsRoute?.(binding) ?? true
-      ),
+      (
+        await nativeRouteCandidates(
+          deps.store,
+          selected,
+          input.request,
+          graph,
+          deps.structuredGeneration
+        )
+      ).filter((binding) => deps.acceptsRoute?.(binding) ?? true),
       graph
     );
     const logicalRequestId = deps.logicalRequestId ?? newEntityId();
     const limit = Math.min(candidates.length, graph?.routing?.maxAttempts ?? 1);
     let transmission = 0;
     let correctedOutputLimit = false;
-    const send = (binding: AuthorizedNativeBinding) =>
-      execute(binding, {
-        logicalRequestId,
-        attemptId: newEntityId(),
-        attempt: ++transmission,
-        ingressProtocol: input.request.protocol,
-        routingStrategy: graph?.routing?.strategy ?? 'priority'
-      });
-    const originalRequest = input.request;
     for (let attempt = 0; attempt < limit; attempt++) {
       const binding = candidates[attempt]!;
-      originalRequest.signal?.throwIfAborted();
-      const ceiling =
-        deps.reuseOutputLimits && binding.route.protocol === originalRequest.protocol
-          ? observedOutputLimit(deps.store, binding, principal)
-          : undefined;
-      input = { ...input, request: ceiling?.apply(originalRequest) ?? originalRequest };
+      input.request.signal?.throwIfAborted();
+      const translatedRequest = translateProtocolRequest(
+        input.request,
+        binding.route.protocol,
+        binding.route.upstreamModelId,
+        deps.structuredGeneration
+      );
+      const translated = translatedRequest !== input.request;
+      let wire = translatedRequest;
+      const ceiling = deps.reuseOutputLimits
+        ? observedOutputLimit(deps.store, binding, principal)
+        : undefined;
+      const send = () =>
+        execute(binding, wire, translated, {
+          logicalRequestId,
+          attemptId: newEntityId(),
+          attempt: ++transmission,
+          ingressProtocol: input.request.protocol,
+          routingStrategy: graph?.routing?.strategy ?? 'priority'
+        });
       try {
+        if (
+          deps.structuredGeneration &&
+          wire.protocol === 'anthropic.messages' &&
+          !(wire.body instanceof FormData) &&
+          wire.body.max_tokens === undefined
+        ) {
+          let maximum = binding.model.maxOutputTokens;
+          if (maximum === null) {
+            await validateNativeBinding(deps.store, deps.policy, principal, binding);
+            await input.request.validateInput?.(input.request.signal);
+            const provider = await currentProviderOrFail(
+              (id) => deps.store.getProvider(binding.provider.tenantId, id),
+              binding
+            );
+            maximum = await fetchAnthropicOutputCapacity(
+              {
+                baseUrl: provider.baseUrl,
+                model: binding.route.upstreamModelId,
+                apiKey: deps.credentials.resolve(provider),
+                timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS
+              },
+              wire.signal,
+              deps.fetchImpl
+            );
+          }
+          wire = { ...wire, body: { ...wire.body, max_tokens: maximum } };
+        }
+        wire = ceiling?.apply(wire) ?? wire;
         try {
-          return await send(binding);
+          return await send();
         } catch (error) {
-          // A typed, structured pre-inference parameter rejection permits one smaller
-          // allowance on this same route. Each transmission re-enters permission,
-          // quota, usage and audit; an interrupted or successful stream is never replayed.
-          const body = input.request.body;
+          // Only a pre-inference field rejection is safe to replay on this same route.
+          const body = wire.body;
           if (
             correctedOutputLimit ||
             transmission >= 8 ||
             !(error instanceof ProviderOutputLimitError) ||
-            !['openai.chat', 'ark.chat', 'anthropic.messages'].includes(input.request.protocol) ||
-            binding.route.protocol !== input.request.protocol ||
+            !['openai.chat', 'ark.chat', 'anthropic.messages'].includes(wire.protocol) ||
             body instanceof FormData ||
-            typeof body['max_tokens'] !== 'number' ||
-            error.maximum >= body['max_tokens']
+            typeof body.max_tokens !== 'number' ||
+            error.maximum >= body.max_tokens
           )
             throw error;
           correctedOutputLimit = true;
+          wire = { ...wire, body: { ...body, max_tokens: error.maximum } };
+          const result = await send();
           ceiling?.remember(error.maximum);
-          input = {
-            ...input,
-            request: { ...input.request, body: { ...body, max_tokens: error.maximum } }
-          };
-          return await send(binding);
+          return result;
         }
       } catch (error) {
         if (
@@ -218,15 +255,10 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
 
     async function execute(
       binding: AuthorizedNativeBinding,
+      wireRequest: NativeModelRequest,
+      translated: boolean,
       context: NativeAttemptContext
     ): Promise<NativeModelResult> {
-      // Plan before reservation; unsupported semantics cannot consume an attempt budget.
-      const wireRequest = translateProtocolRequest(
-        input.request,
-        binding.route.protocol,
-        binding.route.upstreamModelId
-      );
-      const translated = wireRequest !== input.request;
       let contentPolicy = await readModelContentPolicy(deps.store, binding.model.tenantId);
       const inspectInput = async () => {
         contentPolicy = await readModelContentPolicy(deps.store, binding.model.tenantId);

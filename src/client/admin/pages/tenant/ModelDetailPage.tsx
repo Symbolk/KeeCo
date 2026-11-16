@@ -1,3 +1,4 @@
+import { checkSavedChatModel } from '../../../shared/modelReadiness';
 import { catalogCapabilityLabels } from '@keeco/shared/modelConfiguration';
 import { ModelVideoJobs } from './ModelVideoJobs';
 import { isGenerativeProtocolRouteProtocol } from '@keeco/shared/domain/protocolRouteGraph';
@@ -304,6 +305,7 @@ export default function ModelDetailPage() {
       protocolCapabilities: record.protocolCapabilities ?? {},
       webSearchEnabled: record.webSearchEnabled ?? true,
       inferencePricing: record.inferencePricing ?? {},
+      maxOutputTokens: record.maxOutputTokens,
       contextLength: record.contextLength ? formatTokenWindow(record.contextLength) : '',
       modelSource: record.modelSource ?? 'unknown',
       ...catalogPriceFormValues(record)
@@ -361,6 +363,8 @@ export default function ModelDetailPage() {
         if (!currentUpstreamModelName) {
           catalogForm.setFieldValue('upstreamModelName', exactMatch.displayName || exactMatch.id);
         }
+        if (catalogForm.getFieldValue('maxOutputTokens') == null && exactMatch.maxOutputTokens)
+          catalogForm.setFieldValue('maxOutputTokens', exactMatch.maxOutputTokens);
         if (!catalogForm.getFieldValue('contextLength') && exactMatch.contextLength) {
           catalogForm.setFieldValue('contextLength', formatTokenWindow(exactMatch.contextLength));
         }
@@ -395,6 +399,14 @@ export default function ModelDetailPage() {
       await updateProtocolRouteGraph.mutateAsync(routeGraph);
       setDraftGraph(null);
       message.success('协议路由图已保存');
+      if (
+        model?.status === 'enabled' &&
+        routeGraph.edges.some(
+          (edge) =>
+            edge.strategy !== 'reject' && isGenerativeProtocolRouteProtocol(edge.ingressProtocol)
+        )
+      )
+        await checkSavedChatModel(modelId, (text) => message.warning(text));
     } catch (err) {
       message.error((err as Error).message || '协议路由图保存失败');
     }
@@ -497,6 +509,13 @@ export default function ModelDetailPage() {
       await updateCatalog.mutateAsync({ id: model.id, body: payload });
       message.success('模型已更新');
       closeEdit();
+      if (
+        editSection?.includes('channel') &&
+        model.status === 'enabled' &&
+        (model.nativeProtocols?.some(isGenerativeProtocolRouteProtocol) ||
+          model.modelTypes.some((type) => type === 'text' || type === 'chat'))
+      )
+        await checkSavedChatModel(model.id, (text) => message.warning(text));
       await catalogQuery.refetch();
     } catch (err) {
       if (typeof err === 'object' && err !== null && 'errorFields' in err) return;
@@ -1104,6 +1123,7 @@ function buildCatalogUpdatePayload(
     protocolCapabilities: capabilitiesForDeclaredProtocols(
       values.protocolCapabilities ?? model.protocolCapabilities
     ),
+    ...(sections.includes('channel') ? { maxOutputTokens: values.maxOutputTokens ?? null } : {}),
     contextLength: parseTokenWindow(values.contextLength) ?? 0,
     modelSource: values.modelSource ?? 'unknown',
     status: model.status

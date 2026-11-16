@@ -3,7 +3,6 @@ import { CatalogError } from './catalog/types.js';
 
 export function modelCheckRequest(signal: AbortSignal) {
   return {
-    requestedOutputTokens: 256,
     generate: {
       transcript: [{ role: 'user', content: 'Reply with OK only.' }],
       tools: [],

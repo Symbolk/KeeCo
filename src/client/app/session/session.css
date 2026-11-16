@@ -2591,7 +2591,9 @@
   border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-fill);
 }
-.sess-memory-text { margin-block: var(--keeco-space-1) 0; }
+.sess-memory-text {
+  margin-block: var(--keeco-space-1) 0;
+}
 .sess-memory-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

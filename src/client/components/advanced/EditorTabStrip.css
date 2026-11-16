@@ -36,6 +36,7 @@
   display: flex;
   flex: 1;
   gap: var(--keeco-space-2);
+  margin-right: var(--keeco-space-1);
   min-width: 0;
   height: 100%;
   border: 0;
@@ -49,6 +50,12 @@
 }
 .keeco-editor-tab .keeco-editor-tab-select.ant-btn[aria-selected='true'] {
   color: var(--ant-color-text);
+}
+/* The tab body selects, not clicks an action; hover stays quiet and lets the
+   close button own pointer feedback. Keyboard focus keeps the global tab outline. */
+.keeco-editor-tab
+  .keeco-editor-tab-select.ant-btn:is(:hover, :active):not(:disabled):not(.ant-btn-disabled) {
+  background: transparent;
 }
 .keeco-editor-tab[data-active] .keeco-editor-tab-select.ant-btn[role='tab'] {
   border: 0;

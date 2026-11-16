@@ -623,7 +623,13 @@ export function presentCall(value: unknown, language = i18n.language) {
                         ? 'read'
                         : ['files.write', 'write_file', 'apply_patch'].includes(identity)
                           ? 'edit'
-                          : ['exec_command', 'shell.execute'].includes(identity)
+                          : [
+                                'exec_command',
+                                'shell.execute',
+                                'project.shell.run',
+                                'project.shell.wait',
+                                'project.shell.stop'
+                              ].includes(identity)
                             ? 'command'
                             : identity === 'session.question'
                               ? 'question'
@@ -884,7 +890,11 @@ export function presentCall(value: unknown, language = i18n.language) {
   }
   const inputFields = record(input);
   const target =
-    inputFields?.path ?? inputFields?.filePath ?? inputFields?.command ?? inputFields?.query;
+    inputFields?.path ??
+    inputFields?.filePath ??
+    inputFields?.command ??
+    inputFields?.script ??
+    inputFields?.query;
   const resultFields = record(output);
   const shortResult =
     typeof output === 'string'

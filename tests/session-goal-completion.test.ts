@@ -919,3 +919,66 @@ it.each(['valid', 'missing-purpose', 'changed-purpose', 'changed-receipt', 'fail
     }
   }
 );
+
+it('requires cited reads of the same attachment version to cover every page of a whole-file claim', async () => {
+  const contentDigest = 'sha256:' + 'f'.repeat(64);
+  const wholeAttachment = { attachmentId: newEntityId(), contentDigest };
+  const report = {
+    objective: 'Review PDF',
+    summary: 'Reviewed',
+    criteria: [{ requirement: 'Review every page', wholeAttachment, callIds: ['first', 'last'] }]
+  };
+  const evidence =
+    (secondPage: number, secondDigest = contentDigest) =>
+    async (callId: string) => ({
+      callId,
+      tool: 'session.attachment.read',
+      arguments: null,
+      result: {
+        encoding: 'stored-json' as const,
+        content: JSON.stringify({
+          ...wholeAttachment,
+          contentDigest: callId === 'first' ? contentDigest : secondDigest,
+          coverage: 'partial',
+          pageCount: 2,
+          pages: [{ page: callId === 'first' ? 1 : secondPage }]
+        })
+      }
+    });
+  await expect(goalCompletionEvidence(report, evidence(1))).rejects.toThrow(
+    'goal_attachment_coverage_incomplete'
+  );
+  await expect(goalCompletionEvidence(report, evidence(2, 'old'))).rejects.toThrow(
+    'goal_attachment_coverage_incomplete'
+  );
+  await expect(goalCompletionEvidence(report, evidence(2))).resolves.toHaveLength(2);
+  const structured =
+    (textExtraction: string, textTruncated = false) =>
+    async (id: string) => {
+      const receipt = await evidence(2)(id);
+      if (id !== 'last') return receipt;
+      return {
+        ...receipt,
+        result: {
+          ...receipt.result,
+          content: JSON.stringify({
+            ...wholeAttachment,
+            format: 'pdf',
+            coverage: 'partial',
+            text: 'page two',
+            target: { page: 2 },
+            structure: { pageCount: 2, textExtraction, textTruncated }
+          })
+        }
+      };
+    };
+  await expect(goalCompletionEvidence(report, structured('pdfjsPage'))).resolves.toHaveLength(2);
+  for (const incomplete of [
+    structured('pdfjsCharactersV1'),
+    structured('pdfjsRegion'),
+    structured('pdfjsPage', true)
+  ])
+    await expect(goalCompletionEvidence(report, incomplete)).rejects.toThrow(
+      'goal_attachment_coverage_incomplete'
+    );
+});

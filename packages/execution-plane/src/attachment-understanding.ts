@@ -10,7 +10,12 @@ export async function prepareAttachmentInput(input: {
   protocol: string;
   understand?: () => Promise<AttachmentUnderstanding>;
   extractText?: () => Promise<import('@keeco/plugins/builtin/office').AttachmentTextExtraction>;
-}): Promise<{ text: string; contentParts: readonly ModelContentPart[]; contentDigest: string }> {
+}): Promise<{
+  text: string;
+  contentParts: readonly ModelContentPart[];
+  contentDigest: string;
+  partial?: true;
+}> {
   const file = input.attachment;
   const mime = file.mediaType.split(';')[0]!.trim().toLowerCase();
   // BYTE hash of the raw attachment payload (a Buffer on Node, a Uint8Array
@@ -54,6 +59,9 @@ export async function prepareAttachmentInput(input: {
   )
     return native('file');
   let text: string;
+  let partial = false;
+  const rangeNotice =
+    'Use session.attachment.read with this attachmentId and contentDigest (digest argument) only for missing pages or cells needed for the request. Report any remaining gaps.';
   let processing: 'plain-text-v1' | 'document-parse-v1' = 'plain-text-v1';
   if (mime.startsWith('text/') || mime === 'application/json')
     text = JSON.stringify({
@@ -67,29 +75,28 @@ export async function prepareAttachmentInput(input: {
     if (result.contentDigest !== contentDigest) throw new Error('attachment_version_changed');
     if (result.coverage === 'no-extractable-text') return native('file');
     processing = 'document-parse-v1';
+    partial = result.coverage === 'partial';
     text = JSON.stringify({
       ...result,
       handling: 'document-structure',
-      ...(result.coverage === 'partial'
-        ? {
-            notice:
-              'Only the reported scope has been read. Use the attachment range reader for the remaining content.'
-          }
-        : {})
+      ...(partial ? { notice: rangeNotice } : {})
     });
   } else if (input.extractText) {
     processing = 'document-parse-v1';
     const result = await input.extractText();
     if (result.contentDigest !== contentDigest) throw new Error('attachment_version_changed');
+    partial = result.truncated;
     text = JSON.stringify({
       attachmentId: file.id,
       name: file.name,
       ...result,
+      ...(result.truncated ? { notice: rangeNotice } : {}),
       coverage: result.truncated ? 'partial' : 'complete'
     });
   } else return native('file');
   return {
     text,
+    ...(partial ? { partial: true } : {}),
     contentDigest,
     contentParts: [
       {

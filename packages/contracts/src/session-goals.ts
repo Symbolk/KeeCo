@@ -104,6 +104,15 @@ export const sessionGoalCompletionReportSchema = z.strictObject({
       z.strictObject({
         requirement: z.string().trim().min(1).max(2000),
         purpose: z.enum(['verification', 'observation']).optional(),
+        wholeAttachment: z
+          .strictObject({
+            attachmentId: z.string().min(1).max(200),
+            contentDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/)
+          })
+          .describe(
+            'When claiming that the entire attachment was read with tools, identify its original ID and digest. Cite all covering session.attachment.read receipts in this criterion.'
+          )
+          .optional(),
         callIds: z.array(z.string().min(1).max(200)).min(1).max(20)
       })
     )

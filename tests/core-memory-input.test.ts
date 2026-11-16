@@ -91,9 +91,9 @@ async function fixture() {
 describe('memory input source guard', () => {
   it('reauthorizes a historical result before the next model request instead of searching the current run', async () => {
     const f = await fixture();
-    const parameters = { callId: 'receipt', part: 'result', maxCharacters: 20 };
+    const parameters = { callId: 'receipt', part: 'result' };
     const copy = await f.reader.readCallResult(f.run, parameters);
-    expect(copy).toMatchObject({ sourceRunId: 'previous', historical: true });
+    expect(copy).toMatchObject({ sourceRunId: 'previous', historical: true, nextOffset: 4096 });
     let receipt: RunToolEvidence = {
       callId: 'copy',
       tool: 'agent.result',
@@ -431,6 +431,79 @@ describe('memory input source guard', () => {
     await f.guard.validate(f.request);
     f.memory.readMaterials.mockResolvedValue({ ...f.material, materials: [] });
     await expect(f.guard.validate(f.request)).rejects.toThrow('source_changed_or_denied');
+  });
+  it('validates default project result pages and previously recorded full results', async () => {
+    const f = await fixture();
+    const content = '字😀x'.repeat(2432);
+    const source: RunToolEvidence = {
+      callId: 'tool:project-read',
+      tool: 'project.files.read',
+      arguments: null,
+      result: { content, encoding: 'text' }
+    };
+    f.runs.readToolEvidence.mockImplementation(async (_run, id) =>
+      id === source.callId ? source : null
+    );
+    const tool = agentRuntimeTools({
+      store: f.runs,
+      catalog: { describeCapability: () => null }
+    }).find((tool) => tool.id === 'agent.result')!;
+    const validate = (parameters: Record<string, unknown>, page: Record<string, unknown>) => {
+      const args = JSON.stringify(parameters);
+      const receipt: RunToolEvidence = {
+        callId: 'copy',
+        tool: 'agent.result',
+        arguments: { content: args, encoding: 'recorded-json' },
+        result: { content: JSON.stringify(page), encoding: 'stored-json' }
+      };
+      f.runs.readToolEvidence.mockImplementation(async (_run, id) =>
+        id === receipt.callId ? receipt : id === source.callId ? source : null
+      );
+      return f.guard.validate({
+        ...f.request,
+        transcript: [
+          {
+            role: 'assistant',
+            content: '',
+            toolCalls: [{ id: 'copy', name: 'agent.result', arguments: args }]
+          },
+          {
+            role: 'tool',
+            toolName: 'agent.result',
+            toolCallId: 'copy',
+            content: receipt.result.content
+          }
+        ]
+      });
+    };
+    const parameters = { callId: source.callId, part: 'result' };
+    const page = await tool.run(tool.schema.parse(parameters), f.run);
+    expect(page).toMatchObject({
+      offset: 0,
+      content: content.slice(0, 4096),
+      totalCharacters: 9728,
+      nextOffset: 4096
+    });
+    await validate(parameters, page);
+    const next = { ...parameters, offset: page.nextOffset };
+    const second = await tool.run(tool.schema.parse(next), f.run);
+    expect(second).toMatchObject({
+      offset: 4096,
+      content: content.slice(4096, 8192),
+      nextOffset: 8192
+    });
+    await validate(next, second);
+    await validate(parameters, { ...page, content, nextOffset: null });
+    for (const changed of [
+      { ...page, content: 'x' + content.slice(1, 4096) },
+      { ...page, nextOffset: null },
+      { ...page, content: content.slice(0, 4097), nextOffset: 4097 },
+      { ...page, content: content.slice(0, -1), nextOffset: null }
+    ]) {
+      await expect(validate(parameters, changed)).rejects.toThrow(
+        'core_memory_input_copy_mismatch'
+      );
+    }
   });
   it('accepts a genuine failure page on the next model turn but refuses erased or relabeled failures', async () => {
     const f = await fixture();

@@ -8,6 +8,8 @@ import {
 } from '@keeco/agent-runtime/portable';
 import { parseResourceMemoryMaterials } from '@keeco/plugins/builtin/memory/portable';
 import {
+  evidencePage,
+  recordedEvidenceParameters,
   validateAgentResultIndex,
   toolFailureReadbackSupported
 } from '@keeco/plugins/builtin/sessions';
@@ -232,7 +234,12 @@ export function coreMemoryInputGuard(
             const origin = await runs.getRun(previous.runId);
             const checked =
               origin &&
-              (await history()?.readCallResult?.(origin, parameters, request.signal, run));
+              (await history()?.readCallResult?.(
+                origin,
+                recordedEvidenceParameters(parameters, copy),
+                request.signal,
+                run
+              ));
             if (!checked || !isDeepStrictEqual(checked, copy))
               throw new Error('core_memory_input_historical_copy_unsupported');
             continue;
@@ -373,7 +380,11 @@ export function coreMemoryInputGuard(
           if (!object(copy) || typeof copy.callId !== 'string')
             throw new Error('core_memory_input_copy_invalid');
           if (copy.historical === true) {
-            const checked = await history()?.readCallResult?.(run, parameters, request.signal);
+            const checked = await history()?.readCallResult?.(
+              run,
+              recordedEvidenceParameters(parameters, copy),
+              request.signal
+            );
             if (!checked || !isDeepStrictEqual(checked, copy))
               throw new Error('core_memory_input_copy_mismatch');
             if (!isDeepStrictEqual(await canonical(evidence.callId), evidence))
@@ -395,21 +406,7 @@ export function coreMemoryInputGuard(
               : part === 'arguments'
                 ? source.arguments
                 : null;
-          const offset = parameters.offset ?? 0;
-          const maximum = parameters.maxCharacters;
-          if (
-            !original ||
-            typeof offset !== 'number' ||
-            !Number.isSafeInteger(offset) ||
-            offset < 0 ||
-            (maximum !== undefined &&
-              (typeof maximum !== 'number' || !Number.isSafeInteger(maximum) || maximum < 1))
-          )
-            throw new Error('core_memory_input_copy_invalid');
-          const content = original.content.slice(
-            offset,
-            maximum === undefined ? undefined : offset + (maximum as number)
-          );
+          if (!original) throw new Error('core_memory_input_copy_invalid');
           if (
             !isDeepStrictEqual(copy, {
               callId: source.callId,
@@ -419,11 +416,11 @@ export function coreMemoryInputGuard(
               contentDigest: historyContentDigest(original.content),
               encoding: original.encoding,
               rangeUnit: 'utf16-code-units',
-              offset,
-              content,
-              totalCharacters: original.content.length,
-              nextOffset:
-                offset + content.length < original.content.length ? offset + content.length : null
+              ...evidencePage(
+                original.content,
+                recordedEvidenceParameters(parameters, copy),
+                'core_memory_input_copy_invalid'
+              )
             })
           )
             throw new Error('core_memory_input_copy_mismatch');

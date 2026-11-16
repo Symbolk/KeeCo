@@ -17,7 +17,6 @@ export const conversationEntryKey = (entry: TimelineEntry) =>
   entry.kind === 'item' ? entry.item.itemId : entry.itemId;
 
 const categoryTools: Record<string, string> = {
-  discovery: 'grep',
   read: 'read',
   search: 'grep',
   edit: 'edit',

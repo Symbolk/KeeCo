@@ -116,7 +116,11 @@ import {
   markAgentLoopRequest
 } from './models.js';
 import type { AssistantStreamRecord, LlmCallConfig, PreparedLlmCall } from './models.js';
-import { TOOL_ABORTED_BEFORE_DISPATCH, TOOL_RUNTIME_SCHEDULER } from './tools.js';
+import {
+  TOOL_ABORTED_BEFORE_DISPATCH,
+  TOOL_RUNTIME_SCHEDULER,
+  toolResultContext
+} from './tools.js';
 import type {
   ToolExecutionInput,
   ToolExecutionMode,
@@ -1079,7 +1083,7 @@ function appendToolResult(
 ): void {
   const message = createToolResultMessage({
     callId: block.id,
-    content: result.content,
+    content: toolResultContext(result),
     isError: result.isError
   });
   session.append(

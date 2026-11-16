@@ -7,6 +7,7 @@ export async function goalCompletionEvidence(
   read: (callId: string) => Promise<RunToolEvidence | null>
 ): Promise<SessionGoalCompletionEvidence[]> {
   const result: SessionGoalCompletionEvidence[] = [];
+  const attachmentReads = new Map<string, Record<string, unknown>>();
   const excluded = new Set([
     'agent.plan',
     'agent.finish',
@@ -34,10 +35,16 @@ export async function goalCompletionEvidence(
     } catch {
       /* Plain text is retained as evidence. */
     }
-    if (receipt.tool === 'project.process.run' && (!value || typeof value !== 'object'))
+    const shellCommand =
+      receipt.tool === 'project.shell.run' || receipt.tool === 'project.shell.wait';
+    if (
+      (receipt.tool === 'project.process.run' || shellCommand) &&
+      (!value || typeof value !== 'object')
+    )
       throw failed();
     if (value && typeof value === 'object') {
       const data = value as Record<string, unknown>;
+      if (receipt.tool === 'session.attachment.read') attachmentReads.set(callId, data);
       // A successful metadata lookup may explain why no commit can be
       // reviewed. Keep that as an observation, not successful completion.
       if (
@@ -47,7 +54,13 @@ export async function goalCompletionEvidence(
         data.unavailableReason.trim()
       )
         throw failed();
-      if (receipt.tool === 'project.process.run') {
+      if (
+        shellCommand &&
+        (!['completed', 'failed', 'timed_out', 'interrupted'].includes(String(data.status)) ||
+          (!observation && data.status !== 'completed'))
+      )
+        throw failed();
+      if (receipt.tool === 'project.process.run' || shellCommand) {
         // Desktop commands return a durable execution record; server commands
         // return the command result directly. Both need a finished result;
         // observation permits its actual failure/termination as a historical fact.
@@ -108,6 +121,51 @@ export async function goalCompletionEvidence(
       resultDigest: historyContentDigest(receipt.result.content),
       ...(observation ? { purpose: 'observation' as const } : {})
     });
+  }
+  for (const criterion of report.criteria) {
+    if (!criterion.wholeAttachment) continue;
+    const { attachmentId, contentDigest } = criterion.wholeAttachment;
+    const reads = criterion.callIds.flatMap((id) => {
+      const read = attachmentReads.get(id);
+      return read?.attachmentId === attachmentId && read.contentDigest === contentDigest
+        ? [read]
+        : [];
+    });
+    if (reads.some((read) => read.coverage === 'complete')) continue;
+    const pages = new Set<number>();
+    let pageCount: number | undefined;
+    for (const read of reads) {
+      // Rendered page receipts carry pageCount and pages at the top level.
+      // A structured PDF read proves one page only for complete page text.
+      const structure = read.structure as Record<string, unknown> | undefined;
+      const target = read.target as Record<string, unknown> | undefined;
+      const fullPageText =
+        read.format === 'pdf' &&
+        structure?.textExtraction === 'pdfjsPage' &&
+        structure.textTruncated === false &&
+        typeof read.text === 'string' &&
+        read.text.trim() &&
+        target &&
+        Number.isSafeInteger(target.page);
+      const count = fullPageText ? structure.pageCount : read.pageCount;
+      const numbers = fullPageText
+        ? [target.page]
+        : Array.isArray(read.pages)
+          ? read.pages.map((page) => page?.page)
+          : [];
+      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1 || !numbers.length)
+        continue;
+      if (pageCount !== undefined && pageCount !== count)
+        throw new Error('goal_attachment_page_count_changed');
+      pageCount = count;
+      for (const page of numbers)
+        if (typeof page === 'number' && Number.isSafeInteger(page) && page >= 1 && page <= count)
+          pages.add(page);
+    }
+    if (pageCount === undefined || pages.size !== pageCount)
+      throw new Error(
+        'goal_attachment_coverage_incomplete: Cite receipts covering the requested attachment version and its missing pages, or report the scope that could be read.'
+      );
   }
   return result;
 }

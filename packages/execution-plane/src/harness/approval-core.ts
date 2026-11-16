@@ -56,7 +56,15 @@ export function createRunToolApprovalPolicyCore(
       return {
         kind: 'deny',
         reason: 'session_authorization_revoked',
-        info: { name: 'CapabilityPolicyError', code: 'SESSION_AUTHORIZATION_REVOKED' }
+        info: {
+          name: 'CapabilityPolicyError',
+          code: 'SESSION_AUTHORIZATION_REVOKED',
+          denialBoundary: permissionDigest([
+            'session',
+            run.input.sessionContext.sessionId,
+            run.input.sessionContext.policyRevision
+          ])
+        }
       };
     const operation = run.binding?.goalOperation;
     const chosenOperation =
@@ -180,7 +188,13 @@ export function createRunToolApprovalPolicyCore(
         return {
           kind: 'deny',
           reason: denial?.message ?? '当前授权或资源策略不允许此操作。',
-          info: { name: 'CapabilityPolicyError', code: denial?.code ?? 'CAPABILITY_POLICY_DENIED' }
+          info: {
+            name: 'CapabilityPolicyError',
+            code: denial?.code ?? 'CAPABILITY_POLICY_DENIED',
+            ...(denial && 'boundary' in denial && typeof denial.boundary === 'string'
+              ? { denialBoundary: denial.boundary }
+              : {})
+          }
         };
       }
       try {

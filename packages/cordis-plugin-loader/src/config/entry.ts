@@ -81,6 +81,10 @@ export class Entry {
     return task;
   }
 
+  get isRemoving() {
+    return this.removing;
+  }
+
   /** Invalidate pending imports immediately; retain ownership until cleanup confirms. */
   stop() {
     this.removing = true;
@@ -135,15 +139,13 @@ export class Entry {
   }
 
   private _patchContext(diff: string[]) {
-    let update: unknown;
-    this.context.waterfall('loader/patch-context', this, () => {
+    return this.context.waterfall('loader/patch-context', this, () => {
       Object.setPrototypeOf(this.ctx, this.parent.ctx);
 
       if (this.fiber?.uid && (diff.includes('config') || this.options.group)) {
-        update = this.fiber.update(this.options.config, true);
+        return this.fiber.update(this.options.config, true);
       }
     });
-    return update;
   }
 
   async refresh() {

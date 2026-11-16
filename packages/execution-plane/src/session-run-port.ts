@@ -1785,6 +1785,7 @@ export function createAgentRunSessionExecutionPort(options: {
           if (historical) attachmentInputs.set(historical.id, historical);
         }
         if (accepted) attachmentInputs.set(accepted.id, accepted);
+        let currentAttachmentPartial = false;
         const seenAttachments = new Set<string>();
         for (const attachmentInput of attachmentInputs.values())
           for (const attachmentId of attachmentInput.attachmentVersionIds) {
@@ -1869,6 +1870,8 @@ export function createAgentRunSessionExecutionPort(options: {
             } catch {
               return { outcome: 'refused', reason: 'attachment_authorization_changed' };
             }
+            if (prepared.partial && accepted?.attachmentVersionIds.includes(attachmentId))
+              currentAttachmentPartial = true;
             if (options.session.resources && attachmentInput.id === accepted?.id) {
               const linked = await options.session.resources.link(
                 scope,
@@ -1904,6 +1907,24 @@ export function createAgentRunSessionExecutionPort(options: {
             ? (await options.runStore.getRun(input.parentRunId))?.input.sessionContext
                 ?.answeringInputSeq
             : undefined);
+        const executionOptions = structuredClone(
+          (
+            input.actor.authorityCeiling as
+              | {
+                  executionOptions?: import('@keeco/plugins/builtin/sessions').SessionExecutionOptions;
+                }
+              | undefined
+          )?.executionOptions ?? { approvalMode: 'on_demand' as const }
+        );
+        const initial = executionOptions.initialTools ?? [];
+        if (
+          currentAttachmentPartial &&
+          initial.length < 16 &&
+          !initial.includes('session.attachment.read') &&
+          saved.tools.some((tool) => tool.capability === 'session.attachment.read')
+        ) {
+          executionOptions.initialTools = [...initial, 'session.attachment.read'];
+        }
         snapshot = {
           ...(refresh?.ranges.length ? { sourceRefreshes: refresh.ranges } : {}),
           ...(refresh?.changed ? { sourceRevisionChanged: true } : {}),
@@ -1921,15 +1942,7 @@ export function createAgentRunSessionExecutionPort(options: {
                 ...(continuedToolNames.length ? { continuedToolNames } : {})
               }
             : {}),
-          executionOptions: structuredClone(
-            (
-              input.actor.authorityCeiling as
-                | {
-                    executionOptions?: import('@keeco/plugins/builtin/sessions').SessionExecutionOptions;
-                  }
-                | undefined
-            )?.executionOptions ?? { approvalMode: 'on_demand' as const }
-          ),
+          executionOptions,
           digest: requireDefaultAgentProtocolHash().sha256Hex(JSON.stringify(sections)),
           sections
         };

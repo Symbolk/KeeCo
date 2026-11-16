@@ -136,6 +136,7 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
       'files.search',
       'files.observe',
       'process.review',
+      'shell.wait',
       'environment.review',
       'git.status',
       'git.diff',
@@ -151,7 +152,7 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
       'files.copy',
       'files.remove_node'
     ],
-    execute: ['process.run', 'environment.prepare'],
+    execute: ['process.run', 'environment.prepare', 'shell.run', 'shell.stop'],
     git: [
       'git.commit',
       'git.index_update',

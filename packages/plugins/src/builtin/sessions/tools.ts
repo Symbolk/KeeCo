@@ -30,6 +30,7 @@ import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { capabilityDiscoveryTool } from './capability-discovery.js';
 import { goalCompletionEvidence } from './goal-completion-evidence.js';
+import { defaultEvidenceCharacters, evidencePage } from './evidence-page.js';
 import { validateAgentResultIndex } from './result-index.js';
 import { toolEvidenceOwner, toolFailureReadbackSupported } from './failure-readback.js';
 import { type MeetingEvidencePage, type MeetingEvidenceQuery } from '../meeting/service.js';
@@ -71,6 +72,7 @@ export interface SessionAttachmentRequest {
 
 /** The run ledger surface `agent.plan` and `agent.result` read. */
 export interface SessionLedgerPort {
+  listNativeDiscoveredTools?(runId: string): Promise<string[]>;
   listCalls(
     runId: string,
     statuses?: string[],
@@ -176,7 +178,6 @@ export interface CapabilityCatalogPort {
 }
 
 const empty = z.strictObject({});
-const defaultEvidenceCharacters = 4096;
 
 function contextOf(
   resolve: () => SessionRuntimeHost | null,
@@ -436,22 +437,17 @@ export function sessionRuntimeTools(options: {
         const contentDigest = historyContentDigest(original);
         if (input['contentDigest'] !== undefined && input['contentDigest'] !== contentDigest)
           throw new Error('session_evidence_part_digest_mismatch');
-        const offset = input['offset'] as number;
-        const maximum = input['maxCharacters'] as number | undefined;
-        const content = original.slice(
-          offset,
-          maximum === undefined ? undefined : offset + maximum
-        );
+        const page = evidencePage(original, input);
         return {
           reference: evidence.reference,
           digest: evidence.digest,
           part,
           contentDigest,
-          content,
-          offset,
+          content: page.content,
+          offset: page.offset,
           offsetUnit: 'utf16-code-units',
-          totalCharacters: original.length,
-          nextOffset: offset + content.length < original.length ? offset + content.length : null
+          totalCharacters: page.totalCharacters,
+          nextOffset: page.nextOffset
         };
       }
     },
@@ -936,7 +932,7 @@ export function agentRuntimeTools(options: {
     signal?.throwIfAborted();
   };
   return [
-    capabilityDiscoveryTool(options.catalog),
+    capabilityDiscoveryTool(options.catalog, (runId) => store.listNativeDiscoveredTools?.(runId)),
     {
       id: 'agent.plan',
       description:
@@ -975,7 +971,7 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.finish',
       description:
-        'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; put that update before agent.finish so it is recorded first. Never batch finalization with actual work. Write the final answer once, in summary, without an accompanying assistant reply. Ordinary chat and simple answers without a plan may end directly without this tool. Preserve the requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite original work call IDs from this run for each requirement. Discover actual source call IDs with agent.result part=index; execution record IDs, file IDs and invented IDs are not call IDs. Copy the exact objective without shortening it. Each criterion defaults to purpose=verification and requires successful results. Use purpose=observation only for a recorded historical fact, such as a reproduced failure or canceled command; it does not prove a fix. A fix-and-test goal needs separate verification criteria citing current passing results. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues within its original budget.',
+        'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; put that update before agent.finish so it is recorded first. Never batch finalization with actual work. Write the final answer once, in summary, without an accompanying assistant reply. Ordinary chat and simple answers without a plan may end directly without this tool. Preserve the requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite original work call IDs from this run for each requirement. Discover actual source call IDs with agent.result part=index; execution record IDs, file IDs and invented IDs are not call IDs. Copy the exact objective without shortening it. For a whole-file review proved by attachment tool receipts, set wholeAttachment on that criterion and cite the covering reads. Each criterion defaults to purpose=verification and requires successful results. Use purpose=observation only for a recorded historical fact, such as a reproduced failure or canceled command; it does not prove a fix. A fix-and-test goal needs separate verification criteria citing current passing results. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues within its original budget.',
       schema: z.strictObject({
         status: z.enum(['completed', 'blocked']),
         summary: z.string().min(1).optional(),
@@ -1263,9 +1259,6 @@ export function agentRuntimeTools(options: {
         const contentDigest = historyContentDigest(text);
         if (input['expectedDigest'] !== undefined && input['expectedDigest'] !== contentDigest)
           throw new Error('tool_evidence_digest_mismatch');
-        const offset = input['offset'] as number;
-        const maximum = (input['maxCharacters'] as number | undefined) ?? defaultEvidenceCharacters;
-        const content = text.slice(offset, offset + maximum);
         return {
           callId: evidence.callId,
           tool: evidence.tool,
@@ -1274,10 +1267,7 @@ export function agentRuntimeTools(options: {
           contentDigest,
           encoding: material.encoding,
           rangeUnit: 'utf16-code-units',
-          offset,
-          content,
-          totalCharacters: text.length,
-          nextOffset: offset + content.length < text.length ? offset + content.length : null
+          ...evidencePage(text, input)
         };
       }
     }

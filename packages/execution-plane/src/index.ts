@@ -10,6 +10,7 @@ export * from './project-workspace.js';
 export { ProjectSandboxError } from './project-sandbox.js';
 export * from './project-process-tools.js';
 export * from './local-code-sandbox.js';
+export * from './project-shell.js';
 export type {
   LocalSandboxReadiness,
   LocalSandboxReadinessOwner

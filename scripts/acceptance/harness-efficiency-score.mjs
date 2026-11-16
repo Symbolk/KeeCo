@@ -2,15 +2,18 @@
 export function scoreHarnessTask({ id, turns, tools }) {
   if (
     turns.length !== (id === 'history' ? 3 : 1) ||
-    turns.some((turn) => turn.status !== 'succeeded')
+    turns.some((turn) => turn.status !== 'succeeded' || turn.publicAnswerCopies > 1) ||
+    tools.some((tool) => !tool.ok)
   )
     return false;
   const final = turns.at(-1).final?.trim() ?? '';
-  const used = (name) => tools.some((tool) => tool.ok && tool.name === name);
+  if (id === 'attachment')
+    return tools.length === 0 && final === 'MICA-742，37' && turns[0].intermediateReplies === 0;
   if (id === 'direct')
     return tools.length === 0 && /^96(?:\.0+)?[，,、\s]+98\.4[，,、\s]+2\.4$/.test(final);
   if (id === 'planned')
     return (
+      tools.every((tool) => ['agent.plan', 'agent.finish'].includes(tool.name)) &&
       tools.some((t) => t.ok && t.name === 'agent.plan' && t.plannedSteps?.length === 2) &&
       tools.some((t) => t.ok && t.name === 'agent.finish' && t.finishStatus === 'completed') &&
       /^A\s*[=＝]\s*66\s*[，,]\s*B\s*[=＝]\s*63$/.test(final)
@@ -28,14 +31,32 @@ export function scoreHarnessTask({ id, turns, tools }) {
       (tool.name === 'office.listthemes' ||
         (tool.name === 'session.office' && tool.operation === 'listthemes'))
   );
+  // These fixtures request one specific catalog lookup. A different operation,
+  // a second discovery or another lookup is measurable wasted work here.
+  const searches = tools.filter((tool) => tool.name === 'agent.capabilities');
+  if (
+    ['office', 'readback'].includes(id) &&
+    (searches.length !== 1 ||
+      catalog.length !== 1 ||
+      tools.indexOf(searches[0]) > tools.indexOf(catalog[0]) ||
+      tools.some(
+        (tool) =>
+          tool !== searches[0] &&
+          tool !== catalog[0] &&
+          !(id === 'readback' && tool.name === 'agent.result') &&
+          !(
+            tool === tools.at(-1) &&
+            tool.name === 'agent.finish' &&
+            tool.finishStatus === 'completed'
+          )
+      ))
+  )
+    return false;
   const ids = new Set(catalog.flatMap((tool) => tool.themeIds ?? []));
   if (id === 'office') {
     const answer = final.split(/[，,、\s]+/);
     return (
-      used('agent.capabilities') &&
-      answer.length === 2 &&
-      new Set(answer).size === 2 &&
-      answer.every((value) => ids.has(value))
+      answer.length === 2 && new Set(answer).size === 2 && answer.every((value) => ids.has(value))
     );
   }
   if (id === 'readback')

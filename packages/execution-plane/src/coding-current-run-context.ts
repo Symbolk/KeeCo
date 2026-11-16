@@ -27,6 +27,8 @@ const TOOLS = new Set([
   'project.git.status',
   'project.git.diff',
   'project.git.log',
+  'project.shell.run',
+  'project.shell.wait',
   'project.process.run',
   'project.process.review'
 ]);

@@ -8,6 +8,8 @@ import {
   clearAllSessionDrafts,
   clearSessionDraft,
   loadSessionDraft,
+  loadMaterialDraft,
+  saveMaterialDraft,
   saveSessionDraft,
   loadSessionReferences,
   saveSessionReferences,
@@ -20,6 +22,37 @@ import { loadSessionSkillSelections, saveSessionSkillSelections } from './sessio
 
 beforeEach(() => {
   window.localStorage.clear();
+});
+
+it('keeps the template selection and creation key scoped to the owner until the draft is cleared', () => {
+  const draft = {
+    owner: 'user-a',
+    key: 'draft-key',
+    title: '巡检报告',
+    template: {
+      templateId: 'report',
+      revisionId: 'version-2',
+      name: '周报',
+      format: 'docx' as const
+    },
+    sources: [
+      {
+        kind: 'attachment' as const,
+        id: 'source',
+        fileId: 'version',
+        name: 'notes.txt',
+        mimeType: 'text/plain',
+        sizeBytes: 72
+      }
+    ]
+  };
+  saveMaterialDraft('user-a', 'new', draft);
+  expect(loadMaterialDraft('user-a', 'new')).toEqual(draft);
+  expect(loadMaterialDraft('user-a', 'session:another')).toBeUndefined();
+  saveMaterialDraft('user-b', 'new', draft);
+  expect(loadMaterialDraft('user-b', 'new')).toBeUndefined();
+  clearAllSessionDrafts('user-a');
+  expect(loadMaterialDraft('user-a', 'new')).toBeUndefined();
 });
 
 it.each([undefined, '019f0000-0000-7000-8000-000000000004'])(

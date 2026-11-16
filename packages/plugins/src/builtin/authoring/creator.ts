@@ -5,6 +5,7 @@ import { authoringRequirementsSchema } from '@keeco/authoring-guidance';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
+  creatorToolNames,
   CreatorError,
   type CreatorActor,
   type CreatorCreationContext,
@@ -51,19 +52,7 @@ export const creatorCreationArgumentsSchema = z.strictObject({
 /** All contributed tools stop at private drafts/evidence/confirmation proposals.
  * No human decision or domain commit is exposed by this catalog. */
 export function creatorSessionOwnedTools(registry: CreatorRegistry): string[] {
-  return registry
-    .commands()
-    .flatMap((command) =>
-      [
-        'catalog',
-        'create',
-        'read',
-        'record_requirements',
-        'revise',
-        'test',
-        'prepare_publication'
-      ].map((operation) => `${command.name.replaceAll('-', '_')}_${operation}`)
-    );
+  return registry.commands().flatMap((command) => creatorToolNames(command.name));
 }
 
 interface CreatorTool {
@@ -110,7 +99,6 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       schema: z.strictObject({}),
       description: `读取 /${commandName} 已授权的创建资源与操作指令。参数为 {}，不传 input。${command.description}。先从此处开始，全程留在当前会话。`,
       async run(actor) {
-        available();
         const { testModels, ...resources } = await options.catalog(actor);
         return {
           command: options.registry.commands().find((entry) => entry.name === commandName),
@@ -126,9 +114,8 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       display: { provider: command.title, operation: '保存草稿' },
       mutates: true,
       schema: creatorCreationArgumentsSchema,
-      description: `通过 /${commandName} 创建私有草稿。先读取目录获取输入结构；requestKey 是重试时复用的非秘密请求别名，不是实体 ID。此操作不会发布。${command.instruction}`,
+      description: `通过 /${commandName} 保存一个私有草稿。按 ${prefix}_catalog 返回的 command.inputSchema 和指令填写 input。每个草稿调用一次；重试时复用同一个 requestKey（非秘密请求别名，不是实体 ID）。以返回的草稿回执为准，此操作不会发布。`,
       async run(actor, input, signal, sourceInputSeq, creation) {
-        available();
         return {
           creation: await options
             .service()
@@ -154,7 +141,6 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       }),
       description: `读取本会话已保存的创建草稿、测试结论、待用户确认事项和发布回执。默认返回当前可编辑内容及逐项评价，不重复原始创建输入、测试输出、网页正文及修复历史全文。需要排查具体测试或取得完整修订输入时，指定 jobId 和 detail="full" 读取完整证据；后续历史回放仍使用摘要，原始记录保留。省略 jobId 可找回已有工作，避免重复创建。`,
       async run(actor, input) {
-        available();
         if (input['detail'] === 'full' && !input['jobId'])
           throw new CreatorError('creator_job_required');
         return input['jobId']
@@ -199,7 +185,6 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       schema: versioned.extend({ input: z.record(z.string(), z.unknown()) }),
       description: `按命令输入结构修订已有私有草稿，保留实体身份，使旧测试及确认失效。input 是完整替换而非局部补丁：先用 read(jobId, detail="full") 取得完整 input 和实时版本，再只修改必要字段；必须保留未要求修改的 newSkills、skillIds、研究范围和样例，省略未发布技能会移除其关联。仅发布技能后仍可修订保留的智能体：保持已发布 newSkills 项不变以复用精确修订，修改技能草稿则使用新的 key。不会覆盖已发布内容，省略的已发布资源仍在结果中显示。未确定结果的写入必须先收敛。`,
       async run(actor, input, signal) {
-        available();
         await ownJob(actor, String(input['jobId']));
         return {
           creation: await options
@@ -221,7 +206,6 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       schema: versioned,
       description: `通过已授权运行环境执行冻结的草稿样例，先测试新增依赖技能，再测试智能体。这可能消耗模型预算；只有返回的执行证据才能证明结果。`,
       async run(actor, input, signal) {
-        available();
         await ownJob(actor, String(input['jobId']));
         return {
           creation: await options
@@ -239,7 +223,6 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       }),
       description: `准备可供用户审阅的个人库发布。省略 artifactKeys 表示全部未发布产物；也可填写 read 返回的精确产物 key，仅审阅所选产物，例如先发布技能并保留智能体草稿。必需且未发布的依赖会自动纳入并显示。确认卡显示在当前会话右侧“产物与变更”中；窄屏也通过顶部同名入口打开。成功后结束当前回复，让用户操作卡片，不再调用 session.question，也不再创建草稿或确认。此操作不会确认或发布，持久回执返回前不得声称已发布。`,
       async run(actor, input) {
-        available();
         await ownJob(actor, String(input['jobId']));
         return {
           creation: await options
@@ -258,6 +241,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
   return definitions.map((tool) => ({
     ...tool,
     async run(...args) {
+      available();
       const result = await tool.run(...args);
       const command = result['command'] as { pin: CreatorPin } | undefined;
       if (command) result['command'] = { ...command, pin: modelPin(command.pin) };

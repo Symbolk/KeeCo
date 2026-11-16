@@ -39,6 +39,8 @@ export interface AutomationTask {
   prompt: string;
   agentId?: string;
   agentName?: string;
+  resources?: AutomationTaskWire['resources'];
+  resourceNames?: string[];
   modelId: string;
   permission: PermissionMode;
   frequency: AutomationFrequency;
@@ -145,6 +147,7 @@ export function toAutomationTaskRequest(task: AutomationTaskDraft): AutomationTa
     name: task.name,
     prompt: task.prompt,
     agentId: task.agentId,
+    ...(task.resources ? { resources: task.resources } : {}),
     modelId: task.modelId,
     permission: permissionToWire[task.permission],
     schedule,
@@ -158,7 +161,8 @@ export function toAutomationTaskRequest(task: AutomationTaskDraft): AutomationTa
 
 export function fromAutomationTaskWire(
   wire: AutomationTaskWire,
-  agentName?: string
+  agentName?: string,
+  choices?: readonly import('@keeco/automation/contracts').AutomationResourceChoice[]
 ): AutomationTask {
   return {
     id: wire.id,
@@ -166,6 +170,12 @@ export function fromAutomationTaskWire(
     prompt: wire.prompt,
     agentId: wire.agentId,
     agentName,
+    resources: wire.resources,
+    resourceNames: wire.resources?.map(
+      (ref) =>
+        choices?.find((row) => row.ref.provider === ref.provider && row.ref.id === ref.id)?.name ??
+        interfaceCopy('方案名称暂不可用')
+    ),
     modelId: wire.modelId || 'auto',
     permission: permissionFromWire[wire.permission] ?? '请求批准',
     frequency: {
@@ -192,6 +202,8 @@ export function fromAutomationTaskWire(
 }
 
 const runReasonCopy: Record<string, string> = {
+  automation_resource_unavailable: '插件方案不可用，请检查插件和方案。',
+  plugin_operation_revoked: '插件操作已不可用，请检查插件授权。',
   automation_research_scope_changed: '智能体的来源或工具范围已变化，请重新确认限定来源研究权限。',
   task_paused: '任务已暂停，本次执行已跳过。',
   task_deleted: '任务已删除，本次执行已跳过。',

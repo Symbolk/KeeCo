@@ -293,13 +293,16 @@ export function createTencentCliDriver(root: string): TencentCliDriver {
       const openId = output.match(/^\s*OpenId:\s*([A-Za-z0-9_]+)\s*$/mu)?.[1];
       if (!/^Logged in\s*$/mu.test(output) || !openId || /RefreshToken:\s*expired/u.test(output))
         throw failure('腾讯会议授权已失效，请重新授权。');
+      const username = output
+        .match(/^[ \t]*UserName:[ \t]*([^\r\n]*)/mu)?.[1]
+        ?.trim()
+        .slice(0, 100);
       return {
         openId,
         label:
-          output
-            .match(/^\s*UserName:\s*(.+)$/mu)?.[1]
-            ?.trim()
-            .slice(0, 100) || '腾讯会议'
+          username && /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(username)
+            ? username
+            : '腾讯会议账号'
       };
     },
     async read(ownerId, profileId, from, to, signal) {

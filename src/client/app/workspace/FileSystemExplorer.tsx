@@ -49,6 +49,7 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   onNavigate?: (id: string) => void;
   onOpen: (item: T) => void;
   onRefresh?: () => void | Promise<unknown>;
+  onDraft?: (items: T[]) => void;
   onDownload?: (item: T) => void | Promise<unknown>;
   onOperation?: (operation: FileSystemOperation<T>) => Promise<unknown>;
   layout?: 'grid' | 'list';
@@ -80,6 +81,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   onOpen,
   onRefresh,
   onDownload,
+  onDraft,
   onOperation: requestedOperation,
   layout: controlledLayout,
   onLayoutChange,
@@ -235,6 +237,19 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             disabled: targets.length !== 1,
             onClick: () => targets[0] && onOpen(targets[0])
           },
+          ...(onDraft &&
+          !readOnly &&
+          targets.length &&
+          targets.length <= 15 &&
+          targets.every((item) => !item.folder)
+            ? [
+                {
+                  key: 'draft',
+                  label: interfaceCopy('用模板起草'),
+                  onClick: () => onDraft(targets)
+                }
+              ]
+            : []),
           { type: 'divider' },
           {
             key: 'refresh',

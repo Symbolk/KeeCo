@@ -5,5 +5,23 @@
     "branch": "main",
     "commit": "db0c293f214592c4125111b3088311885c97fd6f",
     "entry": "fcompiler.cli"
+  },
+  "runtime": {
+    "repository": "https://github.com/TongmingLAIC/MCPRunTime",
+    "branch": "feature-test-20261112",
+    "commit": "8bd738047e8da126e6efa2904fe495fc13735319",
+    "entry": "demo/runtime/catalog-executor.mjs",
+    "sha256": "fd9395a7470a8addc90c029ea30848c9210e4dced6003a52baaed37185a7054c"
+  },
+  "webCompiler": {
+    "repository": "https://github.com/SuZipei/mcp-compiler",
+    "branch": "feature-optimizeRecognize-20261112",
+    "commit": "6bd0d8af1c8906ae1d1691b5cb1531617efd1212",
+    "entry": "fcompiler.cli",
+    "patch": "compiler-web-controls.patch"
+  },
+  "webRuntime": {
+    "entry": "demo/runtime/ui-graph.mjs",
+    "sha256": "a0813eeb3fa76fc4b9d2f68be1ada93606bee3aa675f6cce0e1e3c764e73f2e1"
   }
 }

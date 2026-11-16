@@ -110,6 +110,7 @@ try {
   page = await context.newPage();
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
   await page.goto(origin + '/memory/personal');
+  await page.getByRole('link', { name: '个人记忆', exact: true }).click();
   await page.getByRole('button', { name: '添加记忆', exact: true }).waitFor();
   const scopes = await api('/api/v1/memory/scopes');
   const scope = { kind: 'personal', id: scopes.scopes.find((row) => row.kind === 'personal').id };

@@ -339,6 +339,12 @@ export function sessionPluginAdapters(
             registrations.push(
               runtime.register({
                 ...definition,
+                ...(tool.sessionPlugin && !('cordis' in tool.sessionPlugin) && tool.plugin
+                  ? {
+                      initiallyVisible: true as const,
+                      description: `${tool.plugin.packageKey}: ${definition.description}`
+                    }
+                  : {}),
                 parameters: nativeToolParameters(definition.parameters, tool)
               })
             );

@@ -656,6 +656,58 @@ describe('builtin session runtime tools', () => {
     expect(store.listNativeToolResults.mock.calls).toHaveLength(before);
   });
 
+  it('loads a uniquely named operation and still offers related tools on an explicit search', () => {
+    const catalog = [
+      { id: 'office.listthemes', description: 'List Office themes' },
+      { id: 'office.setdefaults', description: 'Choose a theme from listthemes' }
+    ];
+    expect(searchToolCatalog(catalog, { query: 'listthemes' })).toMatchObject({
+      loadedTools: ['office.listthemes'],
+      hasMore: true
+    });
+    expect(searchToolCatalog(catalog, { query: 'listthemes', limit: 2 }).loadedTools).toEqual([
+      'office.listthemes',
+      'office.setdefaults'
+    ]);
+  });
+
+  it('reads the exact original result across default pages and rejects a changed digest', async () => {
+    const original = { text: '汉🙂'.repeat(3200) };
+    const tool = agentRuntimeTools({
+      store: {
+        listCalls: async () => [],
+        listNativeToolResults: async () => [
+          {
+            callId: 'tool:large',
+            tool: 'project.process.run',
+            arguments: {},
+            value: original,
+            recordedAt: new Date(0)
+          }
+        ]
+      },
+      catalog: { describeCapability: () => null }
+    }).find((entry) => entry.id === 'agent.result')!;
+    const read = (range: Record<string, unknown>) =>
+      tool.run(tool.schema.parse({ callId: 'tool:large', ...range }), runRecord());
+    const first = await read({});
+    expect(first).toMatchObject({
+      offset: 0,
+      nextOffset: 4096,
+      totalCharacters: JSON.stringify(original).length
+    });
+    const second = await read({
+      offset: first.nextOffset,
+      expectedDigest: first.contentDigest,
+      maxCharacters: 20000
+    });
+    expect(second).toMatchObject({ nextOffset: null, contentDigest: first.contentDigest });
+    expect(String(first.content) + String(second.content)).toBe(JSON.stringify(original));
+    await expect(
+      read({ offset: 4096, expectedDigest: 'sha256:' + '0'.repeat(64) })
+    ).rejects.toThrow('tool_evidence_digest_mismatch');
+  });
+
   it('refuses an unknown result call and only loads approved tool names', async () => {
     const result = agentRuntimeTools({
       store: { listCalls: async () => [] },

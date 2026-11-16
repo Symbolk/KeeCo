@@ -2,8 +2,8 @@ import { assetLocalization, assetLocalizationShape } from '@keeco/contracts';
 import { authoringExecutionSchema } from '@keeco/contracts';
 
 import { authoringGuidance, loadAuthoringSkill } from '@keeco/authoring-guidance';
-import type { Plugin } from '@keeco/cordis';
 import {
+  createCreatorContributionPlugin,
   creatorDigest,
   creatorReferenceMaterials,
   type CreatorContribution
@@ -105,17 +105,8 @@ export function skillCreatorContribution(): CreatorContribution {
 
 export function createSkillCreatorPlugin(
   contribution: CreatorContribution = skillCreatorContribution()
-): Plugin.Object {
-  return {
-    name: 'keeco-skill-creator',
-    inject: ['creatorRegistry'],
-    apply(ctx) {
-      ctx.effect(
-        () => ctx.creatorRegistry.registry.register(contribution),
-        'skill-creator-contribution'
-      );
-    }
-  };
+) {
+  return createCreatorContributionPlugin('skill-creator', contribution);
 }
 
 export * from './domain.js';

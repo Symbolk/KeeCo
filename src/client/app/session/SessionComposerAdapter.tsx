@@ -31,6 +31,13 @@ import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { isPdfSourceRange } from '@keeco/plugins/builtin/office/client/officeAgentContext';
+import {
+  materialDraftSchema,
+  materialDraftPrompt,
+  prepareMaterialDraft,
+  type MaterialDraft
+} from '@keeco/plugins/builtin/office/client/materialDraft';
+import { TemplateDraftDialog } from '@keeco/plugins/builtin/office/client/TemplateDraftDialog';
 import { sameOfficeSelection } from '@keeco/plugins/builtin/office/client/api/office';
 import {
   useOfficePreview,
@@ -55,6 +62,8 @@ import { ProjectPicker, projectMessage } from './ProjectControls';
 import { getProject } from '@keeco/plugins/builtin/projects/client/projectApi';
 import {
   captureSessionDraft,
+  loadMaterialDraft,
+  saveMaterialDraft,
   sessionDraftHasContent,
   transferSessionDraft,
   sessionDraftSnapshotFrom,
@@ -166,6 +175,7 @@ interface SessionComposerAdapterProps {
    */
   prefill?: {
     oncePerNavigation?: boolean;
+    materialDraft?: unknown;
     plugins?: SessionPluginSelection[];
     text: string;
     key: string | number;
@@ -258,6 +268,23 @@ export default function SessionComposerAdapter({
   const [value, setValue] = useState(() => loadSessionDraft(userId, scope));
   const valueRef = useRef(value);
   valueRef.current = value;
+  const [materialDraft, setMaterialDraft] = useState(() => loadMaterialDraft(userId, scope));
+  const [editMaterialDraft, setEditMaterialDraft] = useState(false);
+  const [draftPreparing, setDraftPreparing] = useState(false);
+  const draftPreparation = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      draftPreparation.current?.abort();
+    },
+    [operationScope]
+  );
+  const changeMaterialDraft = useCallback(
+    (draft?: MaterialDraft) => {
+      setMaterialDraft(draft);
+      saveMaterialDraft(userId, scope, draft);
+    },
+    [userId, scope]
+  );
   const [creatorDeciding, setCreatorDeciding] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<AgentAttachmentView>();
   // Capability selections load once per (user, scope) and persist as one
@@ -667,6 +694,7 @@ export default function SessionComposerAdapter({
     setValue(restoredText);
     // Attachment state resets inside the shared hook's restore effect.
     setPreviewAttachment(undefined);
+    setMaterialDraft(loadMaterialDraft(userId, scope));
     const restored = loadSessionCapabilities(userId, scope);
     setGoalOptions(restored.goal);
     setGoalSettingsOpen(false);
@@ -698,6 +726,16 @@ export default function SessionComposerAdapter({
     },
     [scope]
   );
+
+  function editDraftSettings(next?: MaterialDraft) {
+    if (materialDraft && valueRef.current === materialDraftPrompt(materialDraft)) {
+      const prompt = next ? materialDraftPrompt(next) : '';
+      valueRef.current = prompt;
+      setValue(prompt);
+      persist(prompt);
+    }
+    changeMaterialDraft(next);
+  }
 
   const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>(
     initialCapabilities.plugins
@@ -761,6 +799,14 @@ export default function SessionComposerAdapter({
     }
     if (prefill.oncePerNavigation && !consumeSessionLaunch(userIdRef.current, scope, prefill.key))
       return;
+    if (prefill.materialDraft) {
+      const parsed = materialDraftSchema.safeParse(prefill.materialDraft);
+      if (!parsed.success || parsed.data.owner !== userId || remoteSession) {
+        setNotice(interfaceCopy('请重新选择资料和模板。'));
+        return;
+      }
+      changeMaterialDraft(parsed.data);
+    }
     if (prefill.plugins) setSelectedPlugins(prefill.plugins);
     if (prefill.clearSkillSelections) setSelectedSkills([]);
     if (prefill.files?.length) handleFiles(prefill.files);
@@ -1106,6 +1152,7 @@ export default function SessionComposerAdapter({
   )?.navigationDisabledReason;
   const projectSwitchBlocked =
     contributionCreating ||
+    draftPreparing ||
     Boolean(contributionNavigationReason) ||
     session.submitting ||
     !attachmentRestoreSettled ||
@@ -1132,6 +1179,7 @@ export default function SessionComposerAdapter({
       skills: selectedSkills,
       references: resourceReferences,
       documents: documentReferences,
+      materialDraft,
       agent: agentId
         ? {
             id: agentId,
@@ -1304,7 +1352,25 @@ export default function SessionComposerAdapter({
 
   const handleSubmit = useCallback(
     async (reviewedPlan?: SessionPlanReference) => {
-      if (preparingFresh || draftModelUnavailable) return;
+      if (preparingFresh || draftModelUnavailable || draftPreparation.current) return;
+      if (
+        materialDraft &&
+        (reviewedPlan ||
+          locked ||
+          remoteSession ||
+          agentId ||
+          externalProvider ||
+          nativeHistory ||
+          currentPlugins.length ||
+          documentReferences.length ||
+          goalOptions ||
+          isSessionCommand ||
+          sendMode !== 'advance' ||
+          executionOptions.taskMode === 'plan')
+      ) {
+        setNotice(interfaceCopy('请使用默认助手的执行模式起草，移除其他插件或编辑选区后发送。'));
+        return;
+      }
       if (remoteSession) {
         if (locked || session.submitting || !valueRef.current.trim()) return;
         if (
@@ -1513,6 +1579,7 @@ export default function SessionComposerAdapter({
       if (
         !reviewedPlan &&
         onCreatorHumanInput &&
+        !materialDraft &&
         !attachments.length &&
         !resourceReferences.length &&
         !documentReferences.length &&
@@ -1586,11 +1653,36 @@ export default function SessionComposerAdapter({
             .then(contribution.onSubmitBackground)
             .catch(() => undefined);
       setSubmitFailure(undefined);
+      let prepared: Awaited<ReturnType<typeof prepareMaterialDraft>> | undefined;
+      if (materialDraft) {
+        const controller = new AbortController();
+        draftPreparation.current = controller;
+        setDraftPreparing(true);
+        try {
+          prepared = await prepareMaterialDraft(materialDraft, controller.signal);
+          if (controller.signal.aborted || activeScope.current !== operationScope) return;
+        } catch (reason) {
+          if (!controller.signal.aborted)
+            setSubmitFailure(
+              reason instanceof Error ? reason.message : interfaceCopy('未能准备起草文档，请重试。')
+            );
+          return;
+        } finally {
+          draftPreparation.current = null;
+          if (!controller.signal.aborted) setDraftPreparing(false);
+        }
+      }
       const result = await session.submit({
         text,
         ...(!reviewedPlan && goalOptions ? { goal: goalOptions } : {}),
         ...(reviewedPlan ? { reviewedPlan } : {}),
-        attachments: reviewedPlan ? [] : submitRefs,
+        attachments: reviewedPlan
+          ? []
+          : [
+              ...new Map(
+                [...submitRefs, ...(prepared?.attachments ?? [])].map((file) => [file.fileId, file])
+              ).values()
+            ],
         kind: sendMode,
         ...(annotationsAttached ? { annotations: pendingAnnotations } : {}),
         ...(sendMode === 'advance'
@@ -1627,6 +1719,7 @@ export default function SessionComposerAdapter({
             }
           : {}),
         ...(sendMode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
+        ...(prepared ? { documentReferences: prepared.references } : {}),
         ...(!reviewedPlan && sendMode === 'advance' && documentReferences.length
           ? { documentReferences }
           : {}),
@@ -1640,8 +1733,11 @@ export default function SessionComposerAdapter({
           ? { runtimeMode: runtimeModeSelection }
           : {})
       });
+      if (materialDraft && result.ok && loadMaterialDraft(userId, scope)?.key === materialDraft.key)
+        saveMaterialDraft(userId, scope);
       if (activeScope.current !== operationScope) return;
       if (result.ok) {
+        if (materialDraft) setMaterialDraft(undefined);
         if (goalOptions) setGoalOptions(undefined);
         if (reviewedPlan) setExecutionOptions((current) => ({ ...current, taskMode: 'execute' }));
         if (isSessionCommand && agentId) onAgentChange?.(undefined);
@@ -1679,13 +1775,22 @@ export default function SessionComposerAdapter({
         rollbackOfficeReviewAnnotations(documentReferences);
         void documentSync.saveNow().catch(() => {});
       }
-      if (result.error && !result.recoverySessionId)
-        setSubmitFailure(result.error ?? interfaceCopy('发送失败，草稿已保留'));
+      if (result.error && !result.recoverySessionId) {
+        const saved =
+          prepared && materialDraft
+            ? interfaceCopy('已在「我的文件」建立《{{v0}}》。重新发送会继续使用这份文档。', {
+                v0: materialDraft.title
+              })
+            : '';
+        setSubmitFailure([result.error, saved].filter(Boolean).join(' '));
+      }
       // Refused/failed admission keeps the content for editing and retry.
     },
     [
       preparingFresh,
       draftModelUnavailable,
+      materialDraft,
+      isSessionCommand,
       creatorDeciding,
       contributions,
       onCreatorHumanInput,
@@ -1857,6 +1962,7 @@ export default function SessionComposerAdapter({
     setValue('');
     persist('');
     attachmentsApi.clear();
+    changeMaterialDraft();
     setResourceReferences([]);
     setDocumentReferences([]);
     setSelectedSkills([]);
@@ -1983,11 +2089,70 @@ export default function SessionComposerAdapter({
                 setValue('');
                 persist('');
                 setDocumentReferences([]);
+                changeMaterialDraft();
                 saveSessionDocumentReferences(userId, scope, []);
               }
               void session.refresh();
             }}
           />
+          {materialDraft && (
+            <div className="sess-reference-list" aria-label={interfaceCopy('起草文档')}>
+              <span className="sess-reference-chip">
+                {interfaceCopy('模板 · {{v0}}', { v0: materialDraft.template.name })}
+              </span>
+              {materialDraft.sources.map((source) => (
+                <span className="sess-reference-chip" key={source.kind + source.id}>
+                  {interfaceCopy('参考 · {{v0}}', { v0: source.name })}
+                  <ControlButton
+                    htmlType="button"
+                    disabled={draftPreparing || session.submitting}
+                    aria-label={interfaceCopy('移除 {{v0}}', { v0: source.name })}
+                    onClick={() =>
+                      changeMaterialDraft({
+                        ...materialDraft,
+                        sources: materialDraft.sources.filter((s) => s !== source)
+                      })
+                    }
+                  >
+                    <X size={12} />
+                  </ControlButton>
+                </span>
+              ))}
+              <span className="sess-reference-chip">
+                {interfaceCopy('新建到 · 我的文件 / {{v0}}', { v0: materialDraft.title })}
+              </span>
+              <ControlButton
+                htmlType="button"
+                disabled={draftPreparing || session.submitting}
+                onClick={() => setEditMaterialDraft(true)}
+              >
+                {interfaceCopy('修改起草设置')}
+              </ControlButton>
+              {editMaterialDraft && (
+                <TemplateDraftDialog
+                  template={materialDraft.template}
+                  initialOwner={userId}
+                  initialDraft={materialDraft}
+                  initialFiles={materialDraft.sources.map((source) => ({
+                    kind: source.kind,
+                    id: source.id,
+                    name: source.name,
+                    mediaType: source.kind === 'attachment' ? source.mimeType : '',
+                    version: source.kind === 'document' ? source.reference.selection.version : null
+                  }))}
+                  onClose={() => setEditMaterialDraft(false)}
+                  onChange={editDraftSettings}
+                />
+              )}
+              <ControlButton
+                htmlType="button"
+                disabled={draftPreparing || session.submitting}
+                onClick={() => editDraftSettings()}
+              >
+                {interfaceCopy('取消起草')}
+              </ControlButton>
+            </div>
+          )}
           {resourceReferences.length ? (
             <div className="sess-reference-list" aria-label={interfaceCopy('引用的文件')}>
               {resourceReferences.map((reference) => (
@@ -2438,7 +2603,13 @@ export default function SessionComposerAdapter({
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
             onAttachmentRemove={removeAttachment}
-            inputDisabled={preparingFresh || presentingFirstMessage || Boolean(locked) || !signedIn}
+            inputDisabled={
+              draftPreparing ||
+              preparingFresh ||
+              presentingFirstMessage ||
+              Boolean(locked) ||
+              !signedIn
+            }
             placeholder={
               preparingFresh
                 ? interfaceCopy('正在准备新会话…')
@@ -2492,7 +2663,7 @@ export default function SessionComposerAdapter({
                 void compaction.start();
               }
             }}
-            submitPending={session.submitting || creatorDeciding}
+            submitPending={session.submitting || draftPreparing || creatorDeciding}
             submitDisabled={
               draftModelUnavailable ||
               skillLaunchBlocked ||

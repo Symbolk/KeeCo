@@ -11,19 +11,24 @@ import {
   SearchInput
 } from '@keeco/components/basic';
 import {
+  isKnowledgeSubscription,
   sessionPluginSelectionKey,
   sessionPluginSelectionSchema,
   type SessionPluginSelection
 } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
+import { authoringOperationLabel } from '@keeco/shared/authoringOperationLabel';
 import { ArrowDown, ArrowUp, Check, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { apiCommand } from '../../../shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '../../../shared/api/types';
+import { KnowledgePlanPicker } from './KnowledgeSubscriptionPlans';
 import { PluginDocumentation } from './PluginDocumentation';
 import { EnterpriseResourceMark } from '../../../components/basic/EnterpriseResourceMark';
 import { PluginConfigEditor } from '../../../components/advanced/PluginConfigEditor';
 import './sessionPluginComposer.css';
+import './authoringPlugin.css';
 
 /** One composition editor for every AgentInputComposer entrypoint. */
 export function SessionPluginComposer({
@@ -123,6 +128,14 @@ export function SessionPluginComposer({
       if (saving === generation.current) setChecking(false);
     }
   };
+  const search = query.trim().toLocaleLowerCase();
+  const visible = items.filter((item) =>
+    [item.name, item.summary, authoringIdentity(item.cordisDocument?.product)?.command]
+      .filter(Boolean)
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(search)
+  );
   return (
     <Modal
       open={open}
@@ -170,53 +183,66 @@ export function SessionPluginComposer({
             onChange={setQuery}
           />
           <div className="session-plugin-composer__list" aria-busy={loading}>
-            {items
-              .filter((item) =>
-                `${item.name} ${item.summary}`
-                  .toLocaleLowerCase()
-                  .includes(query.toLocaleLowerCase())
-              )
-              .map((item) => {
-                const chosen = draft.some((value) => matches(item, value));
-                return (
-                  <article key={item.installationHandle ?? item.cordisIdentity ?? item.id}>
-                    <div>
-                      <strong>{item.name}</strong>
-                      <p>{item.summary}</p>
-                      {item.cordisDocument?.product.documentation ? (
-                        <Disclosure>
-                          <Disclosure.Summary>
-                            {interfaceCopy('插件说明与配置逻辑')}
-                          </Disclosure.Summary>
-                          <PluginDocumentation
-                            files={item.documentationFiles ?? []}
-                            markdown={item.cordisDocument.product.documentation}
-                            documentTitle={item.name}
-                          />
-                        </Disclosure>
-                      ) : null}
-                      {!item.selectable ? <small>{item.statusDetail}</small> : null}
-                    </div>
-                    <EnterpriseResourceMark
-                      enterprise={
-                        item.enterpriseProvided === true ||
-                        item.cordisDocument?.product.distributionSource === 'enterprise'
-                      }
+            {visible.map((item) => {
+              const chosen = draft.some((value) => matches(item, value));
+              const identity = authoringIdentity(item.cordisDocument?.product);
+              return (
+                <article key={item.installationHandle ?? item.cordisIdentity ?? item.id}>
+                  {identity && (
+                    <img
+                      src={identity.mark}
+                      alt=""
+                      width={32}
+                      height={32}
+                      className="session-plugin-composer__mark"
                     />
-                    {item.defaultForSession && !chosen ? (
-                      <small>{interfaceCopy('会话内置')}</small>
-                    ) : (
-                      <IconButton
-                        label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
-                        icon={chosen ? <Check size={18} /> : <Plus size={18} />}
-                        disabled={!item.selectable || Boolean(chosen)}
-                        onClick={() => add(item)}
-                      />
+                  )}
+                  <div className="session-plugin-composer__row-body">
+                    <strong>{item.name}</strong>
+                    {identity && (
+                      <code className="authoring-plugin-command">{identity.command}</code>
                     )}
-                  </article>
-                );
-              })}
-            {!loading && !items.length ? <Empty description={interfaceCopy('暂无插件')} /> : null}
+                    <p>{item.summary}</p>
+                    {item.cordisDocument?.product.documentation ? (
+                      <Disclosure>
+                        <Disclosure.Summary>
+                          {interfaceCopy('插件说明与配置逻辑')}
+                        </Disclosure.Summary>
+                        <PluginDocumentation
+                          files={item.documentationFiles ?? []}
+                          markdown={item.cordisDocument.product.documentation}
+                          documentTitle={item.name}
+                        />
+                      </Disclosure>
+                    ) : null}
+                    {!item.selectable ? <small>{item.statusDetail}</small> : null}
+                  </div>
+                  <EnterpriseResourceMark
+                    enterprise={
+                      item.enterpriseProvided === true ||
+                      item.cordisDocument?.product.distributionSource === 'enterprise'
+                    }
+                  />
+                  {item.defaultForSession && !chosen ? (
+                    <small>{interfaceCopy('会话内置')}</small>
+                  ) : (
+                    <IconButton
+                      label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
+                      icon={chosen ? <Check size={18} /> : <Plus size={18} />}
+                      disabled={!item.selectable || Boolean(chosen)}
+                      onClick={() => add(item)}
+                    />
+                  )}
+                </article>
+              );
+            })}
+            {!error && !loading && !visible.length ? (
+              <Empty
+                description={
+                  items.length ? interfaceCopy('没有匹配的插件') : interfaceCopy('暂无插件')
+                }
+              />
+            ) : null}
           </div>
         </section>
         <section aria-label={interfaceCopy('当前会话组合')}>
@@ -230,10 +256,20 @@ export function SessionPluginComposer({
           <ol className="session-plugin-composer__list">
             {draft.map((value, index) => {
               const item = find(value);
+              const identity = authoringIdentity(item?.cordisDocument?.product);
               const key = sessionPluginSelectionKey(value);
               return (
                 <li key={key}>
                   <div className="session-plugin-composer__selected">
+                    {identity && (
+                      <img
+                        src={identity.mark}
+                        alt=""
+                        width={24}
+                        height={24}
+                        className="session-plugin-composer__mark"
+                      />
+                    )}
                     <EnterpriseResourceMark
                       enterprise={
                         item?.enterpriseProvided === true ||
@@ -275,7 +311,7 @@ export function SessionPluginComposer({
                     </span>
                   </div>
                   {item?.selection?.operations.length ? (
-                    <fieldset>
+                    <fieldset className="session-plugin-composer__operations">
                       <legend>{interfaceCopy('允许的操作')}</legend>
                       {item.selection.operations.map((operation) => (
                         <Checkbox
@@ -298,12 +334,19 @@ export function SessionPluginComposer({
                           }}
                         >
                           {item.abilities?.find((ability) => ability.id === operation)
-                            ?.pendingTitle ?? operation.slice(operation.lastIndexOf('#') + 1)}
+                            ?.pendingTitle ??
+                            (identity &&
+                              authoringOperationLabel(
+                                operation.replace(/^(agent|skill)_(creator|optimize)_/, '')
+                              )) ??
+                            operation.slice(operation.lastIndexOf('#') + 1)}
                         </Checkbox>
                       ))}
                     </fieldset>
                   ) : null}
-                  {item?.composition?.inject.length ? (
+                  {item?.composition?.inject.length &&
+                  (!identity ||
+                    item.composition.inject.some((name) => name !== 'sessionCapabilities')) ? (
                     <p>
                       {interfaceCopy('依赖：')}
                       {item.composition.inject
@@ -317,7 +360,22 @@ export function SessionPluginComposer({
                       {item.composition.provide.join('、')}
                     </p>
                   ) : null}
-                  {'cordis' in value && item?.composition?.configurable ? (
+                  {item?.selectable && isKnowledgeSubscription(value) ? (
+                    <KnowledgePlanPicker
+                      value={
+                        typeof value.config?.planId === 'string' ? value.config.planId : undefined
+                      }
+                      onChange={(planId) =>
+                        setDraft((prior) =>
+                          prior.map((entry) =>
+                            sessionPluginSelectionKey(entry) === key
+                              ? { ...value, config: planId ? { planId } : {} }
+                              : entry
+                          )
+                        )
+                      }
+                    />
+                  ) : 'cordis' in value && item?.composition?.configurable ? (
                     <Disclosure>
                       <Disclosure.Summary>{interfaceCopy('会话配置')}</Disclosure.Summary>
                       <PluginConfigEditor

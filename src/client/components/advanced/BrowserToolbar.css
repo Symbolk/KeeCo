@@ -8,7 +8,11 @@
   flex-shrink: 0;
   border-bottom: 1px solid var(--keeco-color-border);
 }
-.workspace-browser-toolbar > .keeco-button,
+.workspace-browser-toolbar > .keeco-button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .workspace-browser-navigation > .keeco-button {
   width: 28px;
   height: 28px;

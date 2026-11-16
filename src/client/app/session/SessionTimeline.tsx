@@ -7,6 +7,7 @@ import { callFamily, record, savedPageMessages } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { GoalCompletion } from './GoalCompletion';
@@ -14,7 +15,10 @@ import { externalActivityName } from './callPresentation';
 import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
-import { CopyButton as CopyTextButton } from '@keeco/components/basic/Controls';
+import {
+  Button as ActionButton,
+  CopyButton as CopyTextButton
+} from '@keeco/components/basic/Controls';
 import {
   ConversationDisclosure as Disclosure,
   ConversationContentButton
@@ -111,7 +115,6 @@ export interface BranchFrom {
 interface SessionTimelineProps {
   /** Compact assistant entry: current exchange and results; full history remains in the main session. */
   presentation?: 'full' | 'assistant';
-  headerActions?: ReactNode;
   /** An existing task that continues alongside the conversation; presentation only. */
   backgroundRunIds?: readonly string[];
   supplementalEntries?: readonly SessionTimelineEntry[];
@@ -131,6 +134,7 @@ interface SessionTimelineProps {
   onSurfaceApplied: () => void;
   /** Opens a file in the artifact panel. */
   onOpenArtifact?: (resourceId: string, versionRef: string, mode?: 'snapshot') => void;
+  onContinueRead?: (callId: string) => Promise<void>;
   onBranch?: (from: BranchFrom) => void;
   onRestore?: (inputSeq: number) => void;
   restoring?: number;
@@ -141,6 +145,7 @@ interface SessionTimelineProps {
 }
 
 interface ItemPayload {
+  callId?: string;
   title?: string;
   kind?: string;
   goalId?: string;
@@ -154,8 +159,8 @@ interface ItemPayload {
   attachmentVersionIds?: string[];
   applications?: unknown;
   plugins?: unknown;
-  pluginDelivery?: { artifactId: string; mediaType?: string };
-  applicationDelivery?: { artifactId: string; mediaType?: string };
+  pluginDelivery?: DeliveryMedia;
+  applicationDelivery?: DeliveryMedia;
   excerpt?: string;
   inputSeq?: number;
   rejected?: boolean;
@@ -212,9 +217,11 @@ const payloadOf = (item: SessionItemView): ItemPayload =>
 
 function FailureMessage({
   item,
+  onContinueRead,
   items
 }: {
   item: SessionItemView;
+  onContinueRead?: ((callId: string) => Promise<void>) | undefined;
   items: readonly SessionItemView[];
 }): JSX.Element {
   useInterfaceLanguage();
@@ -233,6 +240,23 @@ function FailureMessage({
   const enterpriseProvided = modelCall ? payloadOf(modelCall).enterpriseProvided : undefined;
   const text = failureText(payload, enterpriseProvided);
   const code = providerFailure(payload)?.code ?? payload.failure?.code;
+  const [continuing, setContinuing] = useState(false);
+  const [continueError, setContinueError] = useState('');
+  const savedRead =
+    code === 'recovery_unavailable' &&
+    payload.runId &&
+    items.findLast((candidate) => {
+      if (candidate.kind !== 'call' || payloadOf(candidate).runId !== payload.runId) return false;
+      const call = presentCall(candidate.payload);
+      return (
+        call.identity === 'browser.read' &&
+        call.status === 'succeeded' &&
+        typeof record(call.output)?.text === 'string' &&
+        !!record(call.output)?.text &&
+        !!payloadOf(candidate).callId
+      );
+    });
+  const savedCallId = savedRead ? payloadOf(savedRead).callId : undefined;
   const authenticationFailed = code === 'provider_authentication_failed';
   const taskBlocked =
     code === 'task_blocked' ||
@@ -258,26 +282,40 @@ function FailureMessage({
         payloadOf(candidate).outputLength
       )
   );
-  const title = authenticationFailed
-    ? interfaceCopy('模型服务认证失败')
-    : taskBlocked
-      ? interfaceCopy(hasSavedReply ? '任务未完成，已有回复已保留' : '任务受阻，尚未完成')
-      : interfaceCopy('这次回复未完成');
-  const description = authenticationFailed
-    ? enterpriseProvided === true
-      ? interfaceCopy('企业模型的服务凭据需要检查，请联系管理员处理。')
-      : enterpriseProvided === false
-        ? interfaceCopy('请检查这个模型配置的 API Key 是否有效。')
-        : interfaceCopy('请检查模型服务凭据；企业提供的模型请联系管理员处理。')
-    : taskBlocked
-      ? interfaceCopy('任务仍有未完成事项，请查看回复中的具体原因。已有内容已保留。')
-      : text;
+  const title = savedCallId
+    ? interfaceCopy('回复生成中断')
+    : authenticationFailed
+      ? interfaceCopy('模型服务认证失败')
+      : taskBlocked
+        ? interfaceCopy(hasSavedReply ? '任务未完成，已有回复已保留' : '任务受阻，尚未完成')
+        : interfaceCopy('这次回复未完成');
+  const description = savedCallId
+    ? interfaceCopy('已读取的网页内容已保留。')
+    : authenticationFailed
+      ? enterpriseProvided === true
+        ? interfaceCopy('企业模型的服务凭据需要检查，请联系管理员处理。')
+        : enterpriseProvided === false
+          ? interfaceCopy('请检查这个模型配置的 API Key 是否有效。')
+          : interfaceCopy('请检查模型服务凭据；企业提供的模型请联系管理员处理。')
+      : taskBlocked
+        ? interfaceCopy('任务仍有未完成事项，请查看回复中的具体原因。已有内容已保留。')
+        : text;
   const diagnostic = [
     interfaceCopy('错误标识：{{v0}}', {
       v0: code && /^[a-zA-Z0-9_.:-]{1,100}$/.test(code) ? code : interfaceCopy('未记录')
     }),
     ...(payload.runId ? [interfaceCopy('运行 ID：{{v0}}', { v0: payload.runId })] : [])
   ].join('\n');
+  const copyButton = (
+    <CopyTextButton
+      className="sess-failure-copy"
+      value={`${text}\n${diagnostic}`}
+      onCopied={() => setCopyFailed(false)}
+      onCopyError={() => setCopyFailed(true)}
+    >
+      {copyFailed ? interfaceCopy('复制失败，再试一次') : interfaceCopy('复制问题信息')}
+    </CopyTextButton>
+  );
   return (
     <div className="sess-failure">
       <div role="status" className="sess-failure-content">
@@ -290,14 +328,36 @@ function FailureMessage({
           <p className="sess-failure-hint">{interfaceCopy('你也可以在下方换个模型，重新发送。')}</p>
         ) : null}
       </div>
-      <CopyTextButton
-        className="sess-failure-copy"
-        value={`${text}\n${diagnostic}`}
-        onCopied={() => setCopyFailed(false)}
-        onCopyError={() => setCopyFailed(true)}
-      >
-        {copyFailed ? interfaceCopy('复制失败，再试一次') : interfaceCopy('复制问题信息')}
-      </CopyTextButton>
+      {savedCallId && onContinueRead ? (
+        <ActionButton
+          size="small"
+          disabled={continuing}
+          onClick={async () => {
+            setContinuing(true);
+            setContinueError('');
+            try {
+              await onContinueRead(savedCallId);
+            } catch (cause) {
+              setContinueError(
+                cause instanceof Error ? cause.message : interfaceCopy('发送失败，请重试。')
+              );
+            } finally {
+              setContinuing(false);
+            }
+          }}
+        >
+          {interfaceCopy('基于已读内容继续')}
+        </ActionButton>
+      ) : null}
+      {continueError ? <p role="alert">{continueError}</p> : null}
+      {savedCallId ? (
+        <Disclosure>
+          <Disclosure.Summary>{interfaceCopy('问题详情')}</Disclosure.Summary>
+          {copyButton}
+        </Disclosure>
+      ) : (
+        copyButton
+      )}
     </div>
   );
 }
@@ -554,10 +614,7 @@ function AgentMessageItem({
     (preview !== undefined && phase === 'streaming') ||
     (!!payload.externalActivity && payload.status === 'running');
   const thinking = streaming && !String(text ?? '').trim();
-  // An automatic expansion belongs only to the current thinking phase.
-  // A manual choice after it ends survives message settlement and rerenders.
-  const [reasoningChoice, setReasoningChoice] = useState<{ thinking: boolean; open: boolean }>();
-  const reasoningOpen = reasoningChoice?.thinking === thinking ? reasoningChoice.open : thinking;
+  const [reasoningOpen, setReasoningOpen] = useState(false);
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
@@ -576,12 +633,12 @@ function AgentMessageItem({
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
         <ReasoningRow
-          text={reasoning}
+          text={reasoning.trim() === String(text ?? '').trim() ? '' : reasoning}
           title={interfaceCopy('思考过程')}
           running={thinking}
           settledPreview={transcriptPolicy.settledReasoningPreview}
           expanded={reasoningOpen}
-          onToggle={() => setReasoningChoice({ thinking, open: !reasoningOpen })}
+          onToggle={() => setReasoningOpen((open) => !open)}
         >
           <SessionMessageText text={reasoning} streaming={streaming} />
         </ReasoningRow>
@@ -768,7 +825,6 @@ function AgentTurn({
   items,
   actions,
   profile,
-  latest,
   background = false,
   compact = false
 }: {
@@ -780,7 +836,6 @@ function AgentTurn({
   state: SessionViewState;
   items: readonly SessionItemView[];
   actions?: ReactNode;
-  latest?: boolean;
 }): JSX.Element {
   useInterfaceLanguage();
   const answer = turn.answer ? renderEntry(turn.answer) : null;
@@ -835,7 +890,6 @@ function AgentTurn({
       className="sess-turn"
       aria-label={interfaceCopy('{{v0}} 的回复', { v0: profile?.name || 'KeeCo' })}
       data-running={turn.running || undefined}
-      data-latest={latest || undefined}
     >
       {!compact && !turn.continuesHeading && <AgentHeading profile={profile} />}
       {compact && !turn.process?.attention ? (
@@ -888,7 +942,6 @@ function AgentTurn({
 
 export default function SessionTimeline({
   presentation = 'full',
-  headerActions,
   backgroundRunIds = [],
   state,
   agentProfile,
@@ -906,6 +959,7 @@ export default function SessionTimeline({
   onSurfaceApplied,
   onOpenArtifact,
   onBranch,
+  onContinueRead,
   branching,
   onRestore,
   restoring,
@@ -1189,7 +1243,6 @@ export default function SessionTimeline({
         ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
       }
     : undefined;
-  const latestTurnKey = entries.findLast((entry): entry is TurnEntry => entry.kind === 'turn')?.key;
   // A question asked in one round splits into rounds of its own.
   const rounds = useMemo(() => {
     const grouped: { key: string; head?: SessionItemView; entries: PresentationEntry[] }[] = [];
@@ -1379,7 +1432,12 @@ export default function SessionTimeline({
     if (!text && !modelName && !hasUsage) return null;
     const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
     return (
-      <div className="sess-turn-actions" role="group" aria-label={interfaceCopy('回复操作')}>
+      <div
+        className="sess-turn-actions"
+        role="group"
+        aria-label={interfaceCopy('回复操作')}
+        tabIndex={text ? undefined : 0}
+      >
         {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
         {!remoteSession && text && !draft && turn.answer?.kind === 'item' ? (
           <ReplyFeedback
@@ -1433,7 +1491,6 @@ export default function SessionTimeline({
           state={state}
           items={items}
           actions={turnActions(entry)}
-          latest={entry.key === latestTurnKey}
         />
       );
     if (entry.kind === 'preview' && state.previews[entry.itemId]?.tool)
@@ -1457,7 +1514,14 @@ export default function SessionTimeline({
       ['failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
     ) {
       if (payload.status === 'failed')
-        return <FailureMessage key={item.itemId} item={item} items={items} />;
+        return (
+          <FailureMessage
+            key={item.itemId}
+            item={item}
+            items={items}
+            onContinueRead={onContinueRead}
+          />
+        );
       return (
         <div key={item.itemId} className="sess-message-bubble" role="status">
           <SessionMessageText text={interfaceCopy('已停止。')} />
@@ -1743,7 +1807,6 @@ export default function SessionTimeline({
 
   return (
     <div className="sess-timeline-frame" data-presentation={presentation}>
-      {headerActions && <div className="sess-conversation-header">{headerActions}</div>}
       {!draft && presentation === 'full' ? (
         <SessionNavigation
           key={sessionKey}
@@ -1850,7 +1913,7 @@ export default function SessionTimeline({
                       <article className="sess-turn">
                         <AgentHeading profile={agentProfile} />
                         {round.replies.map((message) => (
-                          <div key={message.index}>
+                          <div className="sess-inherited-reply" key={message.index}>
                             <AgentMessageItem text={message.text} />
                             <div className="sess-turn-actions">
                               <CopyButton text={message.text} label={interfaceCopy('复制回复')} />

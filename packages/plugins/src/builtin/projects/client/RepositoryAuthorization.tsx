@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ExternalLink, KeyRound, ShieldCheck } from 'lucide-react';
+import './RepositoryAuthorization.css';
 import { Button } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -150,16 +152,34 @@ export function RepositoryAuthorization({
     status && ['pending', 'exchanging', 'ready', 'saving'].includes(status.phase);
   const url = safeUrl(provider, status?.authorizeUrl);
   return (
-    <div>
+    <div className="repository-authorization">
       {!status && !error && <p role="status">{interfaceCopy('正在读取授权状态…')}</p>}
       {status && (
         <>
-          <p>{interfaceCopy('平台权限：账号资料与仓库读写')}</p>
-          <p>
-            {connectionId
-              ? interfaceCopy('KeeCo 权限保持不变')
-              : interfaceCopy('KeeCo 初始权限：仓库与分支读取')}
-          </p>
+          <dl className="repository-authorization-permissions">
+            <div>
+              <dt>
+                <KeyRound size={18} aria-hidden />
+                {interfaceCopy('{{v0}} 授权范围', { v0: name })}
+              </dt>
+              <dd>
+                {provider === 'github'
+                  ? interfaceCopy('读取个人资料，读写公开和私有仓库。')
+                  : interfaceCopy('读取个人资料，查看、创建和更新项目。')}
+              </dd>
+            </div>
+            <div>
+              <dt>
+                <ShieldCheck size={18} aria-hidden />
+                {interfaceCopy('KeeCo 使用的权限')}
+              </dt>
+              <dd>
+                {connectionId
+                  ? interfaceCopy('沿用此连接已授权的操作。')
+                  : interfaceCopy('初次连接仅启用仓库和分支读取。')}
+              </dd>
+            </div>
+          </dl>
           {!status.available && <p role="status">{interfaceCopy('此服务的网页授权尚未启用。')}</p>}
           {waitingForConsent ? (
             <>
@@ -187,7 +207,8 @@ export function RepositoryAuthorization({
             </>
           ) : (
             <Button
-              type="text"
+              type="primary"
+              icon={<ExternalLink size={16} aria-hidden />}
               loading={busy}
               disabled={disabled || !status.available}
               onClick={() =>

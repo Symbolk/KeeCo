@@ -13,6 +13,8 @@ import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
 import { PluginBundledContents } from './PluginBundledContents';
 import { PluginDocumentation } from './PluginDocumentation';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
+import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
+import './authoringPlugin.css';
 import { PluginScenarioShowcase } from './PluginScenarioShowcase';
 import type { ProductDetailProps } from './localizedProductProps';
 import { pluginScenarios } from './pluginScenarios';
@@ -105,6 +107,7 @@ export function PluginProductDetail({
   useInterfaceLanguage();
   const { release } = document;
   const product = usePluginProductDisplay(document.product);
+  const authoring = authoringIdentity(product);
   const examples = pluginScenarios(product);
   const actions = document.actions.filter(
     (action) =>
@@ -121,7 +124,12 @@ export function PluginProductDetail({
   return (
     <PluginDetailLayout
       name={product.name}
-      titleTags={<ProductTags tags={displayProductTags(document)} />}
+      titleTags={
+        <>
+          <ProductTags tags={displayProductTags(document)} />
+          {authoring && <code className="authoring-plugin-command">{authoring.command}</code>}
+        </>
+      }
       publisher={product.publisher}
       status={<PluginAvailabilityStatus document={document} details />}
       description={product.summary}

@@ -1,3 +1,4 @@
+import { SessionMediaFile } from './SessionMedia';
 import { singleImageFit } from '@keeco/components/advanced/conversation/dsh/single-image-fit';
 import { useRemoteSession } from './SessionAccess';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
@@ -169,6 +170,31 @@ export function SessionAttachment({
     thumbnail ? artifactImageType(attachment.name, attachment.mediaType) : undefined,
     transport?.readBlob
   );
+  const openAttachment = () => {
+    if (attachment && openFile) openFile(attachmentEntry(attachment));
+    else setOpen(true);
+  };
+  const preview = open && attachment && (
+    <SessionAttachmentPreview attachment={attachment} onClose={() => setOpen(false)} />
+  );
+  if (attachment && kind !== 'image' && kind !== 'svg') {
+    return (
+      <>
+        <SessionMediaFile
+          key={attachment.id}
+          media={{
+            artifactId: attachment.id,
+            mediaType: attachment.mediaType,
+            fileName: attachment.name,
+            sizeBytes: attachment.sizeBytes
+          }}
+          title={attachment.name}
+          onOpen={openAttachment}
+        />
+        {preview}
+      </>
+    );
+  }
   return (
     <>
       <ConversationContentButton
@@ -176,10 +202,7 @@ export function SessionAttachment({
         className="sess-attachment"
         data-visual={url ? true : undefined}
         disabled={!attachment}
-        onClick={() => {
-          if (attachment && openFile) openFile(attachmentEntry(attachment));
-          else setOpen(true);
-        }}
+        onClick={openAttachment}
       >
         {url ? (
           <img
@@ -209,9 +232,7 @@ export function SessionAttachment({
           {attachment?.name ?? (failed ? '附件不可读取' : '正在读取附件…')}
         </span>
       </ConversationContentButton>
-      {open && attachment ? (
-        <SessionAttachmentPreview attachment={attachment} onClose={() => setOpen(false)} />
-      ) : null}
+      {preview}
     </>
   );
 }

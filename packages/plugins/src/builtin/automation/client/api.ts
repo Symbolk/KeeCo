@@ -1,4 +1,8 @@
-import type { TaskDefinition, Schedule } from '@keeco/automation/contracts';
+import type {
+  TaskDefinition,
+  Schedule,
+  AutomationResourceChoice
+} from '@keeco/automation/contracts';
 import type { RequestOptions } from '@keeco/shared/api/client';
 import { apiCommand, apiQuery, apiUpdate } from '@keeco/shared/api/client';
 
@@ -35,6 +39,7 @@ export interface AutomationTask {
   name: string;
   prompt: string;
   agentId?: string;
+  resources?: TaskDefinition['resources'];
   modelId?: string;
   permission: AutomationPermission;
   schedule: AutomationSchedule;
@@ -56,6 +61,7 @@ export interface AutomationTaskRequest {
   name: string;
   prompt: string;
   agentId?: string;
+  resources?: TaskDefinition['resources'];
   modelId?: string;
   permission?: AutomationPermission;
   schedule: AutomationSchedule;
@@ -98,6 +104,10 @@ export interface AutomationRun {
 }
 
 export const automationApi = {
+  listResources: (signal: AbortSignal) =>
+    apiQuery<{ data: AutomationResourceChoice[] }>('/api/v1/automation-tasks/resources', {
+      signal
+    }).then((response) => response.data),
   listTasks: (
     params?: { limit?: number; includePaused?: boolean },
     options?: Pick<RequestOptions, 'signal'>

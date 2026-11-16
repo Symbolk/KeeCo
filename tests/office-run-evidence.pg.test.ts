@@ -163,19 +163,25 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             { callId: 'alias', part, maxCharacters: 7 },
             run
           );
-          const rest = await target.invokeTool(
-            'agent.result',
-            {
-              callId: first['callId'],
-              part,
-              offset: 7,
-              expectedDigest: first['contentDigest']
-            },
-            run
-          );
-          expect(String(first['content']) + String(rest['content'])).toBe(
-            (await store.readToolEvidence(kind, 'alias'))![part]!.content
-          );
+          let page = first;
+          let content = String(first['content']);
+          while (page['nextOffset'] !== null) {
+            expect(page['nextOffset']).toBe(content.length);
+            page = await target.invokeTool(
+              'agent.result',
+              {
+                callId: first['callId'],
+                part,
+                offset: content.length,
+                expectedDigest: first['contentDigest']
+              },
+              run
+            );
+            expect(String(page['content']).length).toBeGreaterThan(0);
+            expect(String(page['content']).length).toBeLessThanOrEqual(4096);
+            content += String(page['content']);
+          }
+          expect(content).toBe((await store.readToolEvidence(kind, 'alias'))![part]!.content);
           if (part === 'arguments')
             expect(first['encoding']).toBe(kind === 'legacy' ? 'recorded-json' : 'stored-json');
         }

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { FrameworkSkills } from './FrameworkSkills';
@@ -118,6 +118,9 @@ it('requires tool selection, shows the token once and removes the revoked client
   });
   fireEvent.click(screen.getByRole('button', { name: '隐藏令牌' }));
   expect(screen.queryByText(/test-only/)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '撤销连接' }));
-  await waitFor(() => expect(screen.queryByRole('button', { name: '撤销连接' })).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: '断开连接' }));
+  const confirmation = await screen.findByRole('dialog');
+  expect(active).toBe(true);
+  fireEvent.click(within(confirmation).getByRole('button', { name: '断开连接' }));
+  await waitFor(() => expect(active).toBe(false));
 });

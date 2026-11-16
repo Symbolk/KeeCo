@@ -1,6 +1,10 @@
 import { createElement, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { sessionPluginSelectionKey, type SessionPluginSelection } from '@keeco/contracts';
+import {
+  isKnowledgeSubscription,
+  sessionPluginSelectionKey,
+  type SessionPluginSelection
+} from '@keeco/contracts';
 import { queryKeys } from '../../../shared/hooks/queryKeys';
 import { apiGet } from '../../../shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '../../../shared/api/types';
@@ -8,6 +12,7 @@ import { useAuth } from '../../../shared/auth';
 import { authSubjectId } from '../../../shared/auth/subject';
 import { useAssetDisplay } from '../../../shared/assetLocalization';
 import { interfaceCopy as copy } from '../../../shared/interfaceCopy';
+import { useKnowledgePlans } from './KnowledgeSubscriptionPlans';
 import { SessionPluginComposer } from './SessionPluginComposer';
 
 function availableSelection(
@@ -58,22 +63,51 @@ export function useSessionPlugins(
   const choices = items.filter(
     (item) => item.selection && item.selectable && !item.defaultForSession
   );
-  const add = (value: SessionPluginSelection, operations: string[]) => {
+  const knowledge = choices.find(
+    (item) =>
+      item.selection &&
+      isKnowledgeSubscription(item.selection) &&
+      item.selection.operations.includes('knowledge.brief')
+  );
+  const plans = useKnowledgePlans(browsing && !!knowledge);
+  const add = (value: SessionPluginSelection, operations: string[], planId?: string) => {
     if (!authenticated || disabledReason) return;
     const key = sessionPluginSelectionKey(value);
     setSelected((pins) => {
       const index = pins.findIndex((pin) => sessionPluginSelectionKey(pin) === key);
-      if (index < 0) return pins.length < 32 ? [...pins, { ...value, operations }] : pins;
+      const planConfig = planId && isKnowledgeSubscription(value) ? { config: { planId } } : {};
+      if (index < 0)
+        return pins.length < 32 ? [...pins, { ...value, ...planConfig, operations }] : pins;
       const old = pins[index]!;
       const next = availableSelection(items, old);
       if (!next) return pins;
       return pins.map((pin, i) =>
         i === index
-          ? { ...next, operations: [...new Set([...next.operations, ...operations])] }
+          ? {
+              ...next,
+              ...planConfig,
+              operations: [...new Set([...next.operations, ...operations])]
+            }
           : pin
       );
     });
   };
+  const planOptions = knowledge?.selection
+    ? (plans.data?.plans ?? []).map((plan) => ({
+        id: 'knowledge-plan:' + plan.id,
+        name: knowledge.name + ' · ' + plan.name,
+        mentionName: knowledge.name,
+        description: [plan.sources.join('、'), plan.focus].filter(Boolean).join(' · '),
+        disabled: !!disabledReason,
+        selected: selected.some(
+          (pin) =>
+            isKnowledgeSubscription(pin) &&
+            pin.config?.planId === plan.id &&
+            pin.operations.includes('knowledge.brief')
+        ),
+        onSelect: () => add(knowledge.selection!, ['knowledge.brief'], plan.id)
+      }))
+    : [];
   return {
     current,
     async validate() {
@@ -117,37 +151,43 @@ export function useSessionPlugins(
         error: catalog.isError ? copy('插件目录读取失败，请重试。') : undefined,
         onBrowse: setBrowsing,
         onRetry: () => void catalog.refetch(),
-        plugins: choices.map((item) => {
-          const value = item.selection!;
-          const id = sessionPluginSelectionKey(value);
-          return {
-            id,
-            name: item.name,
-            description: item.summary,
-            disabled: !!disabledReason,
-            selected: selected.some((pin) => sessionPluginSelectionKey(pin) === id),
-            onSelect: () => add(value, value.operations)
-          };
-        }),
-        operations: choices.flatMap((item) => {
-          const value = item.selection!;
-          const key = sessionPluginSelectionKey(value);
-          return value.operations.map((op) => ({
-            id: JSON.stringify([key, op]),
-            name:
-              item.name +
-              ' · ' +
-              (item.abilities?.find((ability) => ability.id === op)?.pendingTitle ??
-                op.slice(op.lastIndexOf('#') + 1)),
-            mentionName: item.name,
-            description: item.summary,
-            disabled: !!disabledReason,
-            selected: selected.some(
-              (pin) => sessionPluginSelectionKey(pin) === key && pin.operations.includes(op)
-            ),
-            onSelect: () => add(value, [op])
-          }));
-        })
+        plugins: [
+          ...planOptions,
+          ...choices.map((item) => {
+            const value = item.selection!;
+            const id = sessionPluginSelectionKey(value);
+            return {
+              id,
+              name: item.name,
+              description: item.summary,
+              disabled: !!disabledReason,
+              selected: selected.some((pin) => sessionPluginSelectionKey(pin) === id),
+              onSelect: () => add(value, value.operations)
+            };
+          })
+        ],
+        operations: [
+          ...planOptions,
+          ...choices.flatMap((item) => {
+            const value = item.selection!;
+            const key = sessionPluginSelectionKey(value);
+            return value.operations.map((op) => ({
+              id: JSON.stringify([key, op]),
+              name:
+                item.name +
+                ' · ' +
+                (item.abilities?.find((ability) => ability.id === op)?.pendingTitle ??
+                  op.slice(op.lastIndexOf('#') + 1)),
+              mentionName: item.name,
+              description: item.summary,
+              disabled: !!disabledReason,
+              selected: selected.some(
+                (pin) => sessionPluginSelectionKey(pin) === key && pin.operations.includes(op)
+              ),
+              onSelect: () => add(value, [op])
+            }));
+          })
+        ]
       },
       panel: createElement(SessionPluginComposer, {
         open: editing,

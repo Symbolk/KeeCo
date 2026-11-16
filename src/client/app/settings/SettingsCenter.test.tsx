@@ -136,8 +136,9 @@ function setup(initial = '/memory/personal') {
 
 it('edits memory in resources and reads the saved value after remount', async () => {
   const view = setup();
+  fireEvent.click(await screen.findByRole('link', { name: '个人记忆' }));
   fireEvent.click(await screen.findByRole('button', { name: '添加记忆' }));
-  const dialog = await screen.findByRole('dialog', { name: '编辑个人记忆' });
+  const dialog = await screen.findByRole('dialog', { name: '添加个人记忆' });
   fireEvent.change(within(dialog).getByRole('textbox', { name: '记忆正文' }), {
     target: { value: '保留的长期偏好' }
   });
@@ -153,10 +154,11 @@ it('edits memory in resources and reads the saved value after remount', async ()
     )
   );
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(await screen.findByText('保留的长期偏好')).toBeTruthy();
+  expect(await screen.findByText('保留的长期偏好', { selector: 'p' })).toBeTruthy();
   view.unmount();
   setup();
-  expect(await screen.findByText('保留的长期偏好')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('link', { name: '个人记忆' }));
+  expect(await screen.findByText('保留的长期偏好', { selector: 'p' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '记忆' }).getAttribute('aria-current')).toBe('page');
   expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
   expect(screen.queryByRole('tab', { name: '团队记忆' })).toBeNull();

@@ -364,6 +364,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.capability-mark.github-mark {
+  color: var(--keeco-color-text-heading);
+}
+.capability-mark.github-mark > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .plugin-action-menu {
   display: grid;
 }
@@ -639,9 +647,10 @@
 }
 .plugin-record .plugin-detail-header,
 .plugin-settings-record .plugin-detail-header {
-  background: var(--keeco-color-primary-soft);
-  padding: var(--keeco-space-5);
-  border-radius: var(--keeco-radius-md);
+  align-items: start;
+  padding-block: var(--keeco-space-3) var(--keeco-space-6);
+  border-bottom: 1px solid var(--keeco-color-split);
+  margin-bottom: var(--keeco-space-5);
 }
 .plugin-settings-record {
   max-width: var(--keeco-width-form);
@@ -691,4 +700,138 @@
 .plugin-directory .lingji-preview > .application-row-copy {
   flex: 1;
   min-width: 0;
+}
+
+.plugin-settings-record[data-account-settings] .service-accounts-panel > header h2 {
+  margin: 0;
+}
+.plugin-settings-record[data-account-settings] .standard-plugin-management {
+  padding-block: var(--keeco-space-3);
+  gap: var(--keeco-space-3);
+}
+.plugin-settings-record[data-account-settings] .standard-plugin-management h2 {
+  font-size: var(--keeco-font-section);
+}
+.plugin-settings-record[data-account-settings] .standard-plugin-management > article {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+.plugin-settings-record[data-account-settings] .standard-plugin-management > article > p {
+  margin: 0;
+  flex: 1 1 auto;
+}
+
+.plugin-record .plugin-detail-section > h2 {
+  border-bottom: 0;
+  padding: 0;
+  margin-bottom: var(--keeco-space-3);
+}
+.plugin-record .plugin-detail-section {
+  margin-top: var(--keeco-space-6);
+}
+.plugin-record .plugin-detail-header .plugin-detail-actions,
+.plugin-settings-record .plugin-detail-header .plugin-detail-actions {
+  align-self: center;
+}
+.plugin-record .plugin-detail-identity .plugin-publisher {
+  font-size: var(--keeco-font-caption);
+}
+.plugin-record .plugin-detail-metadata .plugin-detail-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+}
+.plugin-member-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+}
+.plugin-member-list > li + li {
+  border-top: 1px solid var(--keeco-color-split);
+}
+.plugin-member-list .plugin-member-open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--keeco-space-3);
+}
+.plugin-member-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+[data-kind='agent'] .plugin-member-mark {
+  background: var(--keeco-color-info-soft);
+  color: var(--keeco-color-info-on-soft);
+}
+.plugin-member-copy {
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+.plugin-member-copy strong,
+.plugin-member-heading h2 {
+  color: var(--keeco-color-text-heading);
+}
+.plugin-member-copy > span,
+.plugin-member-context,
+.plugin-member-arrow,
+.plugin-member-facts dt {
+  color: var(--keeco-color-text-secondary);
+}
+.plugin-member-copy > span {
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-body);
+}
+.plugin-member-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding-inline-end: var(--keeco-space-6);
+}
+.plugin-member-context {
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
+}
+.plugin-member-heading h2 {
+  font-size: var(--keeco-font-title);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.plugin-member-summary {
+  margin: var(--keeco-space-4) 0;
+  line-height: var(--keeco-leading-body);
+}
+.plugin-member-dialog .plugin-documentation-reading {
+  padding-block-start: var(--keeco-space-3);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.plugin-member-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+}
+.plugin-member-facts dd {
+  margin: 0;
+}
+@media (max-width: 767px) {
+  .plugin-record .plugin-detail-header,
+  .plugin-settings-record .plugin-detail-header {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: var(--keeco-space-3);
+  }
+}
+
+.plugin-record .plugin-detail-title h1,
+.plugin-settings-record .plugin-detail-title h1 {
+  font-size: var(--keeco-font-display);
+}
+.plugin-record .plugin-detail-section[data-kind='connection'] > .plugin-setting-section {
+  padding-block: 0;
 }

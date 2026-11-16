@@ -36,6 +36,7 @@ const SERIAL_FILES = [
   'tests/companion-execution.test.ts',
   'tests/companion-settings-composition.test.ts',
   'tests/creator-connected-model.test.ts',
+  'tests/local-authoring-plugin-lifecycle.test.ts',
   'tests/data-plugin-chat.test.ts',
   'tests/documents-native-declarations.test.ts',
   'tests/documents-native-model-consumption.test.ts',

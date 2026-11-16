@@ -217,7 +217,7 @@ function pluginDisplayName(
 ) {
   if (project?.plugin?.displayName.trim()) return project.plugin.displayName;
   if (project?.name.trim()) return project.name;
-  if (dependencyId.trim().toLowerCase() === 'memory') return '记忆（KeeCoMem）';
+  if (dependencyId.trim().toLowerCase() === 'memory') return '记忆（LinKeeMem）';
   return kind === 'skill' ? '已配置技能' : kind === 'mcp' ? '已配置 MCP 工具' : '已配置插件';
 }
 

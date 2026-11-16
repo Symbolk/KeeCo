@@ -699,7 +699,11 @@ it.each([
         const readOriginal = () =>
           native.invokeTool(
             'session.evidence.read',
-            { reference: evidence.reference, digest: evidence.digest },
+            {
+              reference: evidence.reference,
+              digest: evidence.digest,
+              maxCharacters: evidence.content.length
+            },
             next.run,
             undefined,
             { callId: 'read-original-operation' }
@@ -1013,7 +1017,11 @@ it.each([
         const wider = await openRun(widerReferences, execution.accepted.sessionId, sections);
         const historical = await native.invokeTool(
           'session.evidence.read',
-          { reference: evidence.reference, digest: evidence.digest },
+          {
+            reference: evidence.reference,
+            digest: evidence.digest,
+            maxCharacters: evidence.content.length
+          },
           wider.run,
           undefined,
           { callId: 'read-contained-selection' }
@@ -1055,7 +1063,8 @@ it.each([
           'session.evidence.read',
           {
             reference: evidence.reference,
-            digest: evidence.digest
+            digest: evidence.digest,
+            maxCharacters: evidence.content.length
           },
           next.run,
           undefined,

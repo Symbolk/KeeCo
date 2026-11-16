@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, Disclosure } from '@keeco/components/basic';
-import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { DisconnectAccountButton } from '@keeco/components/basic/ConnectionDialogTitle';
 import { AUTH_METHOD_IDS, type ConnectionIndexView } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { GenericConnectionDialog } from './GenericConnectionDialog';
@@ -19,11 +19,13 @@ import {
 export function PluginAccountGrant({
   row,
   readOnly,
-  refresh
+  refresh,
+  repositoryAction
 }: {
   row: ConnectionIndexView;
   readOnly: boolean;
   refresh: () => Promise<void>;
+  repositoryAction?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
@@ -46,11 +48,12 @@ export function PluginAccountGrant({
   };
   const activeOps = row.enabledOperations.length ? row.enabledOperations : ops.map((op) => op.id);
   return (
-    <li>
+    <li className="service-account">
       <div className="plugin-service-account-heading">
         <strong>{row.displayLabel || row.providerId}</strong>
         <span>{copy(labels[row.status])}</span>
       </div>
+      {repositoryAction}
       {row.grantedScopes.length > 0 && (
         <p>
           {copy('已授权范围')} ·{' '}
@@ -64,17 +67,13 @@ export function PluginAccountGrant({
           <Button type="text" disabled={!entry || !method} onClick={() => setOpen(true)}>
             {copy('重新授权')}
           </Button>
-          <ConfirmActionButton
-            type="text"
-            confirmTitle={copy('断开连接')}
-            confirmContent={row.displayLabel ?? row.providerId}
+          <DisconnectAccountButton
+            name={row.displayLabel || entry?.title || row.providerId}
             onConfirm={async () => {
               await disconnectConnection(row.connectionId);
               await refresh();
             }}
-          >
-            {copy('断开连接')}
-          </ConfirmActionButton>
+          />
           {ops.length > 0 && (
             <Disclosure>
               <Disclosure.Summary>{copy('已授权操作')}</Disclosure.Summary>

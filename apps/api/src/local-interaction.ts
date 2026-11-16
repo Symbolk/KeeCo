@@ -50,6 +50,14 @@ export function mountLocalInteraction(
   app.addHook('preClose', async () => {
     await frames.stop();
   });
+  const launch = createHumanInteractionLauncher({
+    ...(assertSession ? { assertSession } : {}),
+    store,
+    directory: local.directory,
+    workspaceId,
+    browser: { provider, nodeId: local.nodeId, maxLive: local.maxLive },
+    computer: null
+  });
   registerInteractionRoutes(app, {
     protocolVersion: { major: 1, minor: 0 },
     associateSession: async (principal, resourceId, sessionId) => {
@@ -69,14 +77,26 @@ export function mountLocalInteraction(
         now: new Date()
       });
     },
-    launch: createHumanInteractionLauncher({
-      ...(assertSession ? { assertSession } : {}),
-      store,
-      directory: local.directory,
-      workspaceId,
-      browser: { provider, nodeId: local.nodeId, maxLive: local.maxLive },
-      computer: null
-    }),
+    launch: async (principal, request) => {
+      if (request.kind !== 'browser' || !request.replacesResourceId)
+        return launch(principal, request);
+      if (!('ownerId' in principal) || !request.sessionId || !assertSession)
+        throw new ClientPortError('resource_use_forbidden', '无法访问此会话。');
+      await assertSession(principal, request.sessionId);
+      const access = await guard({
+        subjectId: principal.ownerId,
+        resourceId: request.replacesResourceId
+      });
+      if ('refused' in access)
+        throw new ClientPortError('resource_use_forbidden', access.refused.message);
+      return local.browserPages.manual(
+        request.replacesResourceId,
+        principal.ownerId,
+        request.sessionId,
+        request.url,
+        () => launch(principal, request)
+      );
+    },
     portFor: (subjectId) =>
       new ClientPortService({
         store,
@@ -86,6 +106,7 @@ export function mountLocalInteraction(
         subjectId,
         context: {
           authorizeResourceUse: guard,
+          browserPage: local.browserPages.presentation,
           closeResource: async (resourceId) => {
             const closed = await new ResourceManager({ store, provider }).close({
               resourceId,
@@ -98,12 +119,17 @@ export function mountLocalInteraction(
           },
           pageInfo: async (id) => {
             const b = await binding(id);
-            if (provider.navigationInfo) return provider.navigationInfo(b);
+            if (provider.navigationInfo) {
+              const info = await provider.navigationInfo(b);
+              await local.browserPages.location(id, info.url);
+              return info;
+            }
             const tabs = await provider.tabs(b);
             return { url: tabs[0]?.url ?? '', title: tabs[0]?.title ?? '' };
           },
           navigate: async (id, url) => {
-            await provider.navigate(await binding(id), url, { timeoutMs: 30000 });
+            const next = await provider.navigate(await binding(id), url, { timeoutMs: 30000 });
+            await local.browserPages.location(id, next.url);
           },
           resizeViewport: async (id, viewport) => {
             if (!provider.resizeViewport) throw new Error('browser viewport unavailable');
@@ -111,7 +137,10 @@ export function mountLocalInteraction(
           },
           navigateHistory: async (id, command) => {
             if (!provider.navigateHistory) throw new Error('browser history unavailable');
-            await provider.navigateHistory(await binding(id), command);
+            const bound = await binding(id);
+            await provider.navigateHistory(bound, command);
+            if (provider.navigationInfo)
+              await local.browserPages.location(id, (await provider.navigationInfo(bound)).url);
           },
           viewFacts: (id) => human.viewFacts(id, subjectId),
           observeFresh: (id) => human.observeFresh(id),

@@ -13,8 +13,7 @@ import {
 import { toolFailureReadbackSupported } from '@keeco/plugins/builtin/sessions';
 import {
   sealModelDispatchInput,
-  pressureContextStrategy,
-  DEFAULT_CONTEXT_REDUCTION,
+  legacyPressureStrategy,
   type ContextPolicyService,
   type StrategyReceipt
 } from '@keeco/harness';
@@ -473,9 +472,11 @@ export function createNativeRunCompaction(
           (await input.contextPolicy.bind(session)).reduction
         )
       : {
-          value: await pressureContextStrategy.evaluate(pressure, signal),
+          // Hosts without a policy service cannot persist a new strategy pin.
+          value: await legacyPressureStrategy.evaluate(pressure, signal),
           receipt: {
-            ...DEFAULT_CONTEXT_REDUCTION,
+            id: legacyPressureStrategy.id,
+            version: legacyPressureStrategy.version,
             inputDigest: sealModelDispatchInput({ strategyInput: pressure }).requestDigest,
             elapsedMs: 0
           }
@@ -665,7 +666,7 @@ export function createNativeRunCompaction(
     // path unchanged until a result rewrite can carry the same recovery proof.
     if (
       !recovery &&
-      reduction.value === 'prune-then-summarize' &&
+      (reduction.value === 'prune' || reduction.value === 'prune-then-summarize') &&
       allowPrune &&
       runs.readToolEvidence
     ) {
@@ -787,6 +788,7 @@ export function createNativeRunCompaction(
         return true;
       }
     }
+    if (reduction.value === 'prune') return false;
     // These bytes cannot be replaced by a model summary. Avoid paying for a
     // summary when even its minimum lossless metadata cannot meet the size gate.
     if (size({ receipts: receiptIndex }) >= size(summarySource) * 0.75) {

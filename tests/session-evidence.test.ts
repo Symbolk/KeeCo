@@ -33,9 +33,24 @@ describe('authorized Session evidence', () => {
     });
     const input = { reference: f.evidence.reference, digest: f.evidence.digest };
     try {
-      const full = await native.invokeTool('session.evidence.read', input, f.run, undefined, {
-        callId: 'read'
+      const preview = await native.invokeTool('session.evidence.read', input, f.run, undefined, {
+        callId: 'preview'
       });
+      expect(preview).toMatchObject({
+        content: f.evidence.content.slice(0, 4096),
+        nextOffset: 4096
+      });
+      const full = await native.invokeTool(
+        'session.evidence.read',
+        {
+          ...input,
+          maxCharacters: preview['totalCharacters'],
+          contentDigest: preview['contentDigest']
+        },
+        f.run,
+        undefined,
+        { callId: 'read' }
+      );
       expect(full).toMatchObject({
         content: f.evidence.content,
         nextOffset: null,
@@ -56,7 +71,12 @@ describe('authorized Session evidence', () => {
       const argumentsDigest = historyContentDigest(f.evidence.arguments);
       const originalArguments = await native.invokeTool(
         'session.evidence.read',
-        { ...input, part: 'arguments', contentDigest: argumentsDigest },
+        {
+          ...input,
+          part: 'arguments',
+          contentDigest: argumentsDigest,
+          maxCharacters: f.evidence.arguments.length
+        },
         f.run,
         undefined,
         { callId: 'arguments' }

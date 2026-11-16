@@ -3,6 +3,7 @@ import { PromptChoice } from '@keeco/components/basic/PromptChoice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { usePluginProductDisplay } from './productPresentation';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
+import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
 import './PluginScenarioShowcase.css';
 
 export function PluginScenarioShowcase({
@@ -17,8 +18,13 @@ export function PluginScenarioShowcase({
   onTry?: (prompt: string) => void;
 }) {
   if (!examples.length) return null;
+  const authoring = authoringIdentity(product);
   return (
-    <section className="plugin-scenario-showcase" aria-label={interfaceCopy('使用示例')}>
+    <section
+      className={authoring ? 'authoring-plugin-examples' : 'plugin-scenario-showcase'}
+      aria-label={interfaceCopy('使用示例')}
+    >
+      {authoring && <h2>{interfaceCopy('使用示例')}</h2>}
       <div className="plugin-scenario-examples">
         {examples.map((prompt) => (
           <PromptChoice
@@ -27,10 +33,12 @@ export function PluginScenarioShowcase({
             {...(onTry ? { onChoose: () => onTry(prompt) } : {})}
           >
             <span className="plugin-scenario-text">
-              <span className="plugin-scenario-product">
-                {product ? <PluginIdentityIcon product={product} /> : identity?.icon}
-                {product?.name ?? identity?.name}
-              </span>{' '}
+              {!authoring && (product || identity) && (
+                <span className="plugin-scenario-product">
+                  {product ? <PluginIdentityIcon product={product} /> : identity?.icon}
+                  {product?.name ?? identity?.name}
+                </span>
+              )}
               {prompt}
             </span>
           </PromptChoice>

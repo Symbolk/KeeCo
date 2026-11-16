@@ -8,11 +8,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { apiGet } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ArtifactIcon, ArtifactPreview } from '../session/ArtifactPreview';
-import {
-  artifactKind,
-  formatByteSize,
-  isOlderArtifactVersion
-} from '../../shared/domain/artifactPayload';
+import { artifactKind, formatByteSize } from '../../shared/domain/artifactPayload';
 import {
   describeSessionResource,
   listSessions,
@@ -20,6 +16,7 @@ import {
 } from '../session/sessionApi';
 import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
 import { MaterialsCatalog, MaterialsHeadingTools } from './MaterialsCatalog';
+import { compareRevisions, groupMaterialFiles, sessionFileKey } from './materialFiles';
 import { FileSystemExplorer } from './FileSystemExplorer';
 import { fileTypeName, formatMaterialTime } from './PersonalFilesBrowser';
 
@@ -41,29 +38,45 @@ export async function resultPage(cursor: string | undefined, signal: AbortSignal
         '/api/v1/sessions/' + encodeURIComponent(session.id) + '/resource-links',
         { query: { relation: 'artifact_delivery', activeOnly: 'true' }, signal }
       );
-      const latest = new Map<string, SessionResourceLink>();
+      const byFile = new Map<string, SessionResourceLink[]>();
       for (const link of links) {
-        if (!isOlderArtifactVersion(link.versionRef, latest.get(link.resourceId)?.versionRef))
-          latest.set(link.resourceId, link);
+        const key = sessionFileKey(link.resourceId);
+        const versions = byFile.get(key);
+        if (versions) versions.push(link);
+        else byFile.set(key, [link]);
       }
       const rows: Result[] = [];
-      for (const link of latest.values()) {
-        signal.throwIfAborted();
+      for (const [id, versions] of byFile) {
+        versions.sort((a, b) => compareRevisions(a, b) || b.linkedAt.localeCompare(a.linkedAt));
+        let link = versions[0]!;
         let description: SessionResourceDescription | undefined;
-        try {
-          description = await describeSessionResource(session.id, link.resourceId, link.versionRef);
-        } catch (error) {
-          if (!(
-            error &&
-            typeof error === 'object' &&
-            'status' in error &&
-            [403, 404].includes(Number(error.status))
-          ))
-            throw error;
+        const tried = new Set<string>();
+        for (const candidate of versions) {
+          const reference = JSON.stringify([candidate.resourceId, candidate.versionRef]);
+          if (tried.has(reference)) continue;
+          tried.add(reference);
+          signal.throwIfAborted();
+          try {
+            description = await describeSessionResource(
+              session.id,
+              candidate.resourceId,
+              candidate.versionRef
+            );
+            link = candidate;
+            break;
+          } catch (error) {
+            if (!(
+              error &&
+              typeof error === 'object' &&
+              'status' in error &&
+              [403, 404].includes(Number(error.status))
+            ))
+              throw error;
+          }
         }
         rows.push({
           ...link,
-          id: link.linkId,
+          id,
           source: session.title,
           name: description?.name || interfaceCopy(description ? '未命名成果' : '不可读取的成果'),
           description
@@ -78,6 +91,14 @@ export async function resultPage(cursor: string | undefined, signal: AbortSignal
     results,
     partial: groups.some((group) => group.status === 'rejected'),
     nextCursor: page.nextCursor
+  };
+}
+
+export function resultListing(result: Result) {
+  return {
+    ...result,
+    date: result.linkedAt,
+    access: result.description ? undefined : ('unavailable' as const)
   };
 }
 
@@ -156,7 +177,9 @@ export function WorkResultsBrowser({ expanded }: { expanded: boolean }) {
     getNextPageParam: (page) => page.nextCursor,
     retry: false
   });
-  const rows = query.error ? [] : (query.data?.pages.flatMap((p) => p.results) ?? []);
+  const rows = groupMaterialFiles(
+    (query.error ? [] : (query.data?.pages.flatMap((p) => p.results) ?? [])).map(resultListing)
+  );
   const active = rows.find((r) => r.id === selected);
   const items = rows
     .filter((r) =>

@@ -18,45 +18,16 @@ const host = {
   inflate: (data) => inflateRawSync(data)
 };
 const enc = new TextEncoder();
-const esc = (value) =>
-  String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
-const emu = (n) => Math.round(n * 12700);
+import { esc, emu, slideObjects } from './presentation-shapes.mjs';
 const C = {
-  ink: '152D43',
-  red: 'A12D32',
+  ink: '422C25',
+  red: 'A34C2F',
   muted: '52677C',
-  soft: 'F1F4F7',
+  soft: 'F7EEE7',
   line: 'CED5DC',
   white: 'FFFFFF'
 };
-let nextId = 2;
-function box(
-  name,
-  x,
-  y,
-  w,
-  h,
-  text = '',
-  size = 20,
-  color = C.ink,
-  fill,
-  bold = false,
-  placeholder
-) {
-  const id = nextId++;
-  const paragraphs = text
-    .split('\n')
-    .map(
-      (line) =>
-        `<a:p><a:pPr><a:lnSpc><a:spcPct val="115000"/></a:lnSpc></a:pPr><a:r><a:rPr lang="zh-CN" sz="${size * 100}" b="${bold ? 1 : 0}"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="Arial"/><a:ea typeface="PingFang SC"/></a:rPr><a:t>${esc(line)}</a:t></a:r><a:endParaRPr lang="zh-CN" sz="${size * 100}"/></a:p>`
-    )
-    .join('');
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr txBox="1"/><p:nvPr>${placeholder ? `<p:ph type="${placeholder}"/>` : ''}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill ? `<a:solidFill><a:srgbClr val="${fill}"/></a:solidFill>` : '<a:noFill/>'}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
-}
-function table(name, x, y, widths, rows, rowHeight = 62) {
-  const id = nextId++;
-  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${name}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(widths.reduce((a, b) => a + b, 0))}" cy="${emu(rows.length * rowHeight)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>${widths.map((w) => `<a:gridCol w="${emu(w)}"/>`).join('')}</a:tblGrid>${rows.map((row, ri) => `<a:tr h="${emu(rowHeight)}">${row.map((text) => `<a:tc><a:txBody><a:bodyPr lIns="${emu(12)}" rIns="${emu(12)}" tIns="${emu(12)}" bIns="${emu(8)}"/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1600" b="${ri === 0 ? 1 : 0}"><a:solidFill><a:srgbClr val="${ri === 0 ? C.white : C.ink}"/></a:solidFill><a:latin typeface="Arial"/><a:ea typeface="PingFang SC"/></a:rPr><a:t>${esc(text)}</a:t></a:r></a:p></a:txBody><a:tcPr><a:solidFill><a:srgbClr val="${ri === 0 ? C.ink : ri % 2 ? C.soft : C.white}"/></a:solidFill></a:tcPr></a:tc>`).join('')}</a:tr>`).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
-}
+const { box, table, reset } = slideObjects(C);
 function slide(title, index, content, dark = false) {
   const bg = dark ? C.ink : C.white;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" showMasterSp="0"><p:cSld name="${esc(title)}"><p:bg><p:bgPr><a:solidFill><a:srgbClr val="${bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${index === 0 ? '' : box('Title', 48, 30, 830, 48, title, 28, C.ink, undefined, true, 'title') + box('标题分隔线', 48, 92, 864, 2, '', 1, C.red, C.red)}${content}${box('页码', 875, 507, 38, 20, String(index + 1).padStart(2, '0'), 11, dark ? C.white : C.muted)}${index === 0 ? '' : box('专项名称', 48, 507, 750, 20, '[专项名称] · [报告周期]', 10, C.muted)}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
@@ -94,7 +65,7 @@ export function specialReportPresentation() {
     ).output;
   }
   const pages = titles.map((title, i) => {
-    nextId = 2;
+    reset();
     let content = '';
     if (i === 0)
       content =

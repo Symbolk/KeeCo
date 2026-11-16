@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PluginDeliveryAttachment } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { ModelGenerateRequest, ModelResponse } from '@keeco/agent-protocol';
 import { SafeWebTransport } from '@keeco/websearch';
@@ -12,6 +13,21 @@ export function pluginHostErrorCode(error: unknown): string {
     ? candidate
     : error.name;
 }
+
+const artifactMime = z.enum([
+  'text/markdown',
+  'text/plain',
+  'application/json',
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'video/mp4',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/wav',
+  'audio/ogg'
+]);
 
 const text = z.string().max(100000);
 const toolCall = z.object({
@@ -104,7 +120,11 @@ export function createPluginHostCapabilities(options: {
     artifactId: string;
     evidenceId?: string | undefined;
     partial: boolean;
-    mediaType?: string;
+    mediaType: string;
+    fileName: string;
+    sizeBytes: number;
+    posterId?: string | undefined;
+    attachments?: PluginDeliveryAttachment[];
   }): Promise<void>;
   artifactContext?(): Promise<unknown>;
   readArtifact?(id: string): Promise<unknown>;
@@ -126,7 +146,26 @@ export function createPluginHostCapabilities(options: {
     totalBytes = 0,
     artifactBytes = 0;
   const allowed = new Set(registration.capabilities ?? []);
-  const published = new Map<string, { name: string; mime: string; data: Buffer }>();
+  const published = new Map<
+    string,
+    { name: string; mime: string; size: number; markdown?: string }
+  >();
+  const describeAttachment = (artifactId: string, posterId?: string): PluginDeliveryAttachment => {
+    const file = published.get(artifactId);
+    if (
+      !file ||
+      (posterId &&
+        (file.mime !== 'video/mp4' || !published.get(posterId)?.mime.startsWith('image/')))
+    )
+      throw new Error('app_host_delivery_invalid');
+    return {
+      artifactId,
+      mediaType: file.mime,
+      fileName: file.name,
+      sizeBytes: file.size,
+      ...(posterId ? { posterId } : {})
+    };
+  };
   let delivered = false;
   const validateUrl = (value: string) => {
     const url = new URL(value);
@@ -165,6 +204,13 @@ export function createPluginHostCapabilities(options: {
                 .strictObject({
                   artifactId: z.uuidv7(),
                   evidenceId: z.uuidv7().optional(),
+                  posterId: z.uuidv7().optional(),
+                  attachments: z
+                    .array(
+                      z.strictObject({ artifactId: z.uuidv7(), posterId: z.uuidv7().optional() })
+                    )
+                    .max(8)
+                    .optional(),
                   title: z.string().min(1).max(200),
                   partial: z.boolean().default(false)
                 })
@@ -174,24 +220,42 @@ export function createPluginHostCapabilities(options: {
               if (
                 delivered ||
                 !artifact ||
-                !['text/markdown', 'video/mp4'].includes(artifact.mime) ||
-                (artifact.mime === 'text/markdown' && artifact.data.length > 100000) ||
+                (artifact.mime === 'text/markdown' && artifact.markdown === undefined) ||
                 (delivery.evidenceId && evidence?.mime !== 'application/json')
               )
                 throw new Error('app_host_delivery_invalid');
-              const link = (id: string) => `/api/v1/agent-attachments/download?attachmentId=${id}`;
-              const text =
-                (artifact.mime === 'video/mp4'
-                  ? '视频已生成，包含配音和字幕。'
-                  : artifact.data.toString('utf8')) +
-                `\n\n[${artifact.mime === 'video/mp4' ? '下载视频' : '下载简报'}](${link(delivery.artifactId)})` +
-                (delivery.evidenceId ? ` · [来源证据](${link(delivery.evidenceId)})` : '');
-              await options.deliver({
-                ...delivery,
-                text,
-                ...(artifact.mime === 'video/mp4' ? { mediaType: artifact.mime } : {})
+              const primary = describeAttachment(delivery.artifactId, delivery.posterId);
+              const used = new Set([primary.artifactId]);
+              const attachments = delivery.attachments?.map(({ artifactId, posterId }) => {
+                if (used.has(artifactId)) throw new Error('app_host_delivery_invalid');
+                used.add(artifactId);
+                return describeAttachment(artifactId, posterId);
               });
+              const link = (id: string) => `/api/v1/agent-attachments/download?attachmentId=${id}`;
+              const label =
+                artifact.mime === 'text/markdown'
+                  ? '下载简报'
+                  : artifact.mime.startsWith('video/')
+                    ? '下载视频'
+                    : '下载附件';
+              const text =
+                (artifact.markdown ? artifact.markdown + '\n\n' : '') +
+                `[${label}](${link(delivery.artifactId)})` +
+                (delivery.evidenceId ? ` · [来源证据](${link(delivery.evidenceId)})` : '');
               delivered = true;
+              try {
+                await options.deliver({
+                  ...primary,
+                  title: delivery.title,
+                  partial: delivery.partial,
+                  evidenceId: delivery.evidenceId,
+                  text,
+                  ...(attachments?.length ? { attachments } : {})
+                });
+              } catch (error) {
+                delivered = false;
+                throw error;
+              }
               return { delivered: true };
             }
             if (operation === 'progress.report' && options.progress) {
@@ -289,14 +353,7 @@ export function createPluginHostCapabilities(options: {
                         !value.includes('\\') &&
                         !Array.from(value).some((c) => c.charCodeAt(0) < 32)
                     ),
-                  mime: z.enum([
-                    'text/markdown',
-                    'application/json',
-                    'image/jpeg',
-                    'image/png',
-                    'image/webp',
-                    'video/mp4'
-                  ]),
+                  mime: artifactMime,
                   body: z
                     .string()
                     .min(1)
@@ -310,8 +367,26 @@ export function createPluginHostCapabilities(options: {
               if (
                 !data.length ||
                 artifactBytes > 80000000 ||
-                data.length > (artifact.mime === 'video/mp4' ? 64000000 : 4000000) ||
-                (artifact.mime === 'video/mp4' && data.subarray(4, 8).toString() !== 'ftyp') ||
+                data.length >
+                  (artifact.mime === 'video/mp4'
+                    ? 64000000
+                    : artifact.mime.startsWith('audio/')
+                      ? 16000000
+                      : 4000000) ||
+                ((artifact.mime === 'video/mp4' || artifact.mime === 'audio/mp4') &&
+                  data.subarray(4, 8).toString() !== 'ftyp') ||
+                (artifact.mime === 'application/pdf' &&
+                  !data.subarray(0, 5).equals(Buffer.from('%PDF-'))) ||
+                (artifact.mime === 'audio/ogg' &&
+                  !data.subarray(0, 4).equals(Buffer.from('OggS'))) ||
+                (artifact.mime === 'audio/wav' &&
+                  (data.toString('ascii', 0, 4) !== 'RIFF' ||
+                    data.toString('ascii', 8, 12) !== 'WAVE')) ||
+                (artifact.mime === 'audio/mpeg' &&
+                  !(
+                    data.toString('ascii', 0, 3) === 'ID3' ||
+                    (data[0] === 0xff && ((data[1] ?? 0) & 0xe0) === 0xe0)
+                  )) ||
                 data.toString('base64') !== artifact.body
               )
                 throw new Error('app_host_artifact_invalid');
@@ -320,8 +395,14 @@ export function createPluginHostCapabilities(options: {
                 mime: artifact.mime,
                 data
               });
-              if (['text/markdown', 'application/json', 'video/mp4'].includes(artifact.mime))
-                published.set(result.id, { name: artifact.name, mime: artifact.mime, data });
+              published.set(result.id, {
+                name: artifact.name,
+                mime: artifact.mime,
+                size: data.length,
+                ...(artifact.mime === 'text/markdown' && data.length <= 100000
+                  ? { markdown: data.toString('utf8') }
+                  : {})
+              });
               return result;
             }
             throw new Error('app_host_capability_unavailable');

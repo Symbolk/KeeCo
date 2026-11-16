@@ -365,7 +365,8 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
     ]) {
       const decision = await localService.check({ ...exec, arguments: { task } } as never, facts);
       expect(decision).toMatchObject({ kind: 'deny', info: { code: 'AUTOMATION_INPUT_INVALID' } });
-      expect(decision).toHaveProperty('reason', expect.stringMatching(/task\.(agentId|schedule)/));
+      const reason = 'agentId' in task ? /task\.schedule/ : /task: 请选择目录中的智能体或插件方案/;
+      expect(decision).toHaveProperty('reason', expect.stringMatching(reason));
     }
     expect(policy).not.toHaveBeenCalled();
     expect(localPort.recorded).toHaveLength(0);

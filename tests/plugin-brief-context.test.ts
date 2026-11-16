@@ -8,7 +8,7 @@ const installationId = newEntityId(),
   briefId = newEntityId(),
   evidenceId = newEntityId(),
   imageId = newEntityId();
-function delivery(legacy = false): SessionEventRow {
+function delivery(legacy = false, typed = false): SessionEventRow {
   const namespace = legacy ? 'application' : 'plugin';
   const eventId = newEntityId(),
     runId = newEntityId(),
@@ -33,6 +33,7 @@ function delivery(legacy = false): SessionEventRow {
         artifactId: briefId,
         evidenceId,
         partial: false,
+        ...(typed ? { mediaType: 'text/markdown' } : {}),
         ...(legacy
           ? {}
           : { installationId, packageKey: 'knowledge-subscription', operation: 'knowledge.brief' })
@@ -40,10 +41,14 @@ function delivery(legacy = false): SessionEventRow {
     }
   };
 }
-it.each([false, true])(
-  'reads an authenticated brief and checks its original event again, legacy=%s',
-  async (legacy) => {
-    let events = [delivery(legacy)];
+it.each([
+  [false, false],
+  [false, true],
+  [true, false]
+])(
+  'reads an authenticated brief and checks its original event again, legacy=%s typed=%s',
+  async (legacy, typed) => {
+    let events = [delivery(legacy, typed)];
     const read = vi.fn(async (id: string) => ({
       mediaType:
         id === briefId ? 'text/markdown' : id === evidenceId ? 'application/json' : 'image/jpeg',

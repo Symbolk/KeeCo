@@ -1,3 +1,4 @@
+import { ConnectionDialogTitle } from '@keeco/components/basic/ConnectionDialogTitle';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   Alert,
@@ -712,7 +713,7 @@ export function GenericConnectionDialog({
   return (
     <Modal
       forceRender
-      title={title}
+      title={<ConnectionDialogTitle>{title}</ConnectionDialogTitle>}
       open={open}
       overlaySize="compact"
       footer={null}

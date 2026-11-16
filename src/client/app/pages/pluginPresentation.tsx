@@ -1,5 +1,6 @@
 import type { CatalogItemData } from '@keeco/components/advanced';
 import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
+import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
 import {
   PluginAvatar,
   PluginIdentity,
@@ -30,7 +31,12 @@ export function PluginGlyph({
   plugin: ExecutionPluginCatalogItemView;
   size?: number;
 }) {
-  return <PluginAvatar plugin={plugin} size={size} className="plugin-icon" />;
+  const identity = authoringIdentity(plugin.cordisDocument?.product);
+  return identity ? (
+    <img src={identity.mark} alt="" width={size} height={size} />
+  ) : (
+    <PluginAvatar plugin={plugin} size={size} className="plugin-icon" />
+  );
 }
 
 /** One catalog projection for the market selector and every collaboration plugin list. */

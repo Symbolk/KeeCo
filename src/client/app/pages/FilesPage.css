@@ -591,4 +591,13 @@
 
 .files-page .files-templates {
   overflow-y: auto;
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+  padding-inline: var(--keeco-space-8);
+}
+@media (max-width: 720px) {
+  .files-page .files-templates {
+    padding-inline: var(--keeco-space-4);
+  }
 }

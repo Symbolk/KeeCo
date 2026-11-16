@@ -436,6 +436,11 @@ describe('unified application shell', () => {
     const router = setup('/files?id=first');
     await screen.findByLabelText('文件草稿');
     const categories = screen.getByRole('navigation', { name: '资料分类' });
+    expect(
+      within(categories)
+        .getByRole('link', { name: /^模板$/ })
+        .getAttribute('href')
+    ).toBe('/files?section=templates');
     expect(within(categories).getByRole('link', { name: '收藏夹' }).getAttribute('href')).toBe(
       '/highlights'
     );

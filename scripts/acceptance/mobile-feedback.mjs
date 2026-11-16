@@ -80,12 +80,12 @@ try {
     });
     assert.equal(boot.status(), 200);
     await page.goto(origin + '/memory/personal');
+    await page.getByRole('link', { name: '个人记忆', exact: true }).click();
     await page.getByRole('button', { name: '添加记忆', exact: true }).waitFor();
-    assert.deepEqual(await page.locator('h1:visible').allTextContents(), ['记忆']);
-    assert.equal(await page.getByRole('tab', { name: '团队记忆' }).count(), 0);
+    await page.getByRole('heading', { name: '个人记忆', exact: true }).waitFor();
     await page.screenshot({ path: join(evidence, `${name}-memory-empty.png`) });
     await page.getByRole('button', { name: '添加记忆', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: '编辑个人记忆' });
+    const editor = page.getByRole('dialog', { name: '添加个人记忆' });
     const text = '回答先写结论。\n\n涉及权限变化时先说明影响。';
     await editor.getByRole('textbox', { name: '记忆正文' }).fill(text);
     await editor.getByRole('button', { name: '保存', exact: true }).click();
@@ -93,13 +93,11 @@ try {
     await page.getByText('回答先写结论。', { exact: true }).waitFor();
     await page.reload();
     await page.getByText('涉及权限变化时先说明影响。', { exact: true }).waitFor();
-    await page.getByText('更多操作', { exact: true }).click();
     await page.getByRole('button', { name: '版本历史', exact: true }).click();
     await page.getByRole('dialog', { name: '版本历史' }).waitFor();
     await page.getByRole('dialog', { name: '版本历史' }).getByText(text, { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('dialog', { name: '版本历史' }).waitFor({ state: 'hidden' });
-    await page.getByText('更多操作', { exact: true }).click();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       report.spacing.push(

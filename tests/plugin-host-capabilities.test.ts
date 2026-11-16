@@ -107,6 +107,75 @@ describe('plugin host ports', () => {
     );
     await expect(deliver(artifact.id)).rejects.toThrow('app_host_delivery_invalid');
   });
+  it.each([
+    ['audio/mpeg', 'brief.mp3', 'ID3audio'],
+    ['image/png', 'cover.png', 'image'],
+    ['application/pdf', 'brief.pdf', '%PDF-1.7'],
+    ['text/plain', 'observations.txt', 'notes']
+  ])('delivers the exact published name, type and size for %s', async (mime, name, content) => {
+    const f = fixture(false, true);
+    const body = Buffer.from(content);
+    const artifact = (await f.host.call('artifacts.write', {
+      name,
+      mime,
+      body: body.toString('base64')
+    })) as { id: string };
+    await f.host.call('artifacts.deliver', { artifactId: artifact.id, title: '观测记录' });
+    expect(f.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({ fileName: name, mediaType: mime, sizeBytes: body.length })
+    );
+  });
+
+  it('accepts only a poster image published in the video invocation', async () => {
+    const f = fixture(false, true);
+    const write = async (name: string, mime: string, data: string) =>
+      (await f.host.call('artifacts.write', {
+        name,
+        mime,
+        body: Buffer.from(data).toString('base64')
+      })) as { id: string };
+    const video = await write('brief.mp4', 'video/mp4', '0000ftypmp42');
+    const deliver = (posterId: string) =>
+      f.host.call('artifacts.deliver', { artifactId: video.id, title: '观测记录', posterId });
+    await expect(deliver(newEntityId())).rejects.toThrow('app_host_delivery_invalid');
+    await expect(deliver(video.id)).rejects.toThrow('app_host_delivery_invalid');
+    const image = await write('cover.webp', 'image/webp', 'RIFFimage');
+    await deliver(image.id);
+    expect(f.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({ artifactId: video.id, posterId: image.id })
+    );
+  });
+
+  it('composes ordered mixed media from the current publication set and refuses foreign or repeated IDs', async () => {
+    const f = fixture(false, true);
+    const write = async (name: string, mime: string, content: string) =>
+      (await f.host.call('artifacts.write', {
+        name,
+        mime,
+        body: Buffer.from(content).toString('base64')
+      })) as { id: string };
+    const brief = await write('brief.md', 'text/markdown', '# 今日简报');
+    const audio = await write('audio.mp3', 'audio/mpeg', 'ID3audio');
+    const pdf = await write('data.pdf', 'application/pdf', '%PDF-1.7');
+    const deliver = (...ids: string[]) =>
+      f.host.call('artifacts.deliver', {
+        title: '今日简报',
+        artifactId: brief.id,
+        attachments: ids.map((artifactId) => ({ artifactId }))
+      });
+    for (const ids of [[audio.id, newEntityId()], [brief.id], [audio.id, audio.id]]) {
+      await expect(deliver(...ids)).rejects.toThrow('app_host_delivery_invalid');
+    }
+    await deliver(audio.id, pdf.id);
+    expect(f.deliver).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        attachments: [
+          { artifactId: audio.id, mediaType: 'audio/mpeg', fileName: 'audio.mp3', sizeBytes: 8 },
+          { artifactId: pdf.id, mediaType: 'application/pdf', fileName: 'data.pdf', sizeBytes: 8 }
+        ]
+      })
+    );
+  });
   it('reports bounded progress only under the original authority and measures failures', async () => {
     const denied = fixture();
     await expect(

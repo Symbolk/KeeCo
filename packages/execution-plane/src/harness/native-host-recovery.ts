@@ -2,6 +2,7 @@ import {
   foldInputProcessing,
   isRunInputProcessed,
   nativeModelBoundary,
+  sealModelDispatchInput,
   validNativeModelEntry,
   type CallCorrelationRecord,
   type RunInputRecord,
@@ -10,7 +11,7 @@ import {
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import { createUserMessage } from '@keeco/harness/runtime/types';
-import { nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
+import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
 
 /** A process disposal is not user cancellation. Only a settled model cancellation
  * with no tool requests may continue. Every preceding effect must have a known
@@ -30,9 +31,31 @@ export function resumeHostInterruptedModel(
     !nativeRecoveryCallsSettled(ownership.runId, calls)
   )
     return;
-  const boundary = nativeModelBoundary(events);
-  const boundaryCallId = `dsh:${ownership.runtimeSessionId}:boundary:${boundary?.seq}`;
-  const boundaryEvent = events.find((event) => event.seq === boundary?.seq);
+  const latest = nativeModelBoundary(events);
+  const boundaryEvent = events.find((event) => event.seq === latest?.seq);
+  const partial =
+    boundaryEvent?.type === 'assistant/message' && boundaryEvent.data.interrupted
+      ? boundaryEvent
+      : undefined;
+  if (
+    partial &&
+    (partial.data.turn !== end.data.turn ||
+      partial.data.message.content.some((block) => block.type === 'tool-call') ||
+      !events.some(
+        (event) =>
+          event.type === 'step/end' &&
+          event.seq > partial.seq &&
+          event.seq < end.seq &&
+          event.data.step === partial.data.step &&
+          event.data.turn === partial.data.turn
+      ))
+  )
+    return;
+  // The interrupted assistant is output. Use the same adopted input boundary
+  // as the original dispatch, including its pending-inbox exclusion.
+  const boundary = partial ? nativeAssistantBoundary(ownership, events, calls, partial) : latest;
+  if (!boundary) return;
+  const boundaryCallId = `dsh:${ownership.runtimeSessionId}:boundary:${boundary.seq}`;
   const queuedNotice =
     boundaryEvent?.type === 'user/message' &&
     boundaryEvent.data.source.kind === 'host-recovery' &&
@@ -59,6 +82,27 @@ export function resumeHostInterruptedModel(
     typeof result.reasoning !== 'string'
   )
     return;
+  if (partial) {
+    const { message } = partial.data;
+    const content = (kind: 'text' | 'reasoning') =>
+      message.content.flatMap((block) => (block.type === kind ? [block.text] : [])).join('');
+    if (
+      call.modelInput.request.sessionId !== ownership.runtimeSessionId ||
+      call.modelInput.request.model !== message.source.model ||
+      call.modelInput.request.provider !== message.source.provider ||
+      sealModelDispatchInput({ boundary }).requestDigest !==
+        sealModelDispatchInput({ boundary: call.modelInput.request.boundary }).requestDigest ||
+      content('text') !== result.text ||
+      content('reasoning') !== result.reasoning ||
+      calls.some(
+        (row) =>
+          validNativeModelEntry(row.modelInput) &&
+          Number((row.modelInput.request.boundary as { seq?: number } | undefined)?.seq) >
+            boundary.seq
+      )
+    )
+      return;
+  }
   const processing = foldInputProcessing(events);
   const pending = inputs.filter(
     (row) => !isRunInputProcessed(row) && processing.unresolved.has(row.inputId)

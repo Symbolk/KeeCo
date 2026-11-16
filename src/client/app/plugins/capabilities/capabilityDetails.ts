@@ -212,7 +212,7 @@ const impacts: Record<string, string> = {
   'web.fetch': '会向目标网站发起读取请求，并将可读取的页面内容提供给智能体。',
   'research.fetch': '会请求相关网页并读取资料，网址和请求可能被网站记录。',
   'report.html': '会生成新的网页报告供查看，报告内容来自任务所使用的资料和分析。',
-  'automation.catalog': '会读取可用于自动化的智能体信息，不会建立或执行定时任务。',
+  'automation.catalog': '查看当前用户可用于定时任务的智能体和插件方案。',
   'automation.create':
     '会保存定时任务，之后可按设定时间自动执行并产生模型、工具和存储用量。执行时仍检查各项操作的权限。',
   'automation.list': '会读取现有定时任务的信息，不会更改执行时间或启停任务。',

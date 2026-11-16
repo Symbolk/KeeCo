@@ -1,3 +1,4 @@
+import { byteRange } from './byte-range.js';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { managementRequestContext } from './management-credentials.js';
@@ -422,11 +423,25 @@ export function registerAgentAttachmentRoutes(
     }
     try {
       const file = await attachments.read(actor, attachmentId);
+      const size = file.content.length;
       reply
-        .header('cache-control', 'no-store')
-        .header('content-type', file.mediaType)
-        .header('content-length', String(file.content.length));
-      return file.content;
+        .header('cache-control', 'private, no-store')
+        .header('accept-ranges', 'bytes')
+        .header('content-type', file.mediaType);
+      const etag = file.artifactId ? `"${file.artifactId}"` : undefined;
+      if (etag) reply.header('etag', etag);
+      const range = request.headers.range;
+      if (range && (!request.headers['if-range'] || request.headers['if-range'] === etag)) {
+        const bounds = byteRange(range, size);
+        if (!bounds) return reply.code(416).header('content-range', `bytes */${size}`).send();
+        const { start, end } = bounds;
+        return reply
+          .code(206)
+          .header('content-range', `bytes ${start}-${end}/${size}`)
+          .header('content-length', end - start + 1)
+          .send(file.content.subarray(start, end + 1));
+      }
+      return reply.header('content-length', size).send(file.content);
     } catch (error) {
       if (error instanceof Error && 'applicationPublicMessage' in error) throw error;
       if (error instanceof DocumentError) {

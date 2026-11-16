@@ -55,6 +55,14 @@ export function optimizationTools(host: OptimizationHost, commandNames?: readonl
     .filter((strategy) => !commandNames || commandNames.includes(strategy.command))
     .flatMap((strategy) => {
       const prefix = strategy.command.replaceAll('-', '_');
+      const available = () => {
+        if (
+          !host.registry
+            .list()
+            .some((entry) => entry.command === strategy.command && entry.kind === strategy.kind)
+        )
+          throw new OptimizationError('optimizer_disabled');
+      };
       const own = async (actor: OptimizationActor, id: string) => {
         const job = await host.service.get(actor, id);
         if (job.kind !== strategy.kind) throw new OptimizationError('optimization_kind_mismatch');
@@ -154,7 +162,13 @@ export function optimizationTools(host: OptimizationHost, commandNames?: readonl
             };
           }
         }
-      ];
+      ].map((tool) => ({
+        ...tool,
+        async run(actor: OptimizationActor, input: Record<string, unknown>) {
+          available();
+          return tool.run(actor, input);
+        }
+      }));
     });
 }
 

@@ -7,6 +7,7 @@ import { previewMemoryRecall } from '@keeco/plugins/builtin/memory/portable';
 import { mobileMemoryPayloads } from '@keeco/contracts/mobile-memory';
 import {
   SqliteCoreMemory,
+  type CoreMemoryPort,
   PortableCallGate,
   CoreMemoryError,
   type ResourceMemoryProvider,
@@ -29,7 +30,7 @@ import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-
 export interface TrustedMemoryServices {
   entries: Map<string, TrustedEntryHandler>;
   provider: ResourceMemoryProvider & MemoryCommands & MemoryWritePolicySource;
-  readonly core: SqliteCoreMemory<ScopedMemoryActor>;
+  readonly core: CoreMemoryPort<ScopedMemoryActor>;
   authorizeResultTransfer(entry: string, payload: unknown): Promise<null | (() => Promise<void>)>;
   dispose(): Promise<void>;
 }
@@ -52,7 +53,7 @@ export async function openTrustedMemory(
     name: '@keeco/plugins/builtin/memory',
     projection: memoryProjection,
     plugin: {
-      name: 'keeco-mobile-memory',
+      name: 'LinKeeMem',
       provide: ['memory'],
       async apply(ctx) {
         const owner = await openMemoryEntries(options);

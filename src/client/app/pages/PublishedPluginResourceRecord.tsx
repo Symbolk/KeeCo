@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Button, ContentState } from '@keeco/components/basic';
+import { Button, ContentState, Modal } from '@keeco/components/basic';
 import type { AppStoreInstallation } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { pluginResourcesApi, type PluginResourceDetail } from '@keeco/shared/api/pluginResources';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
-import { Settings2 } from 'lucide-react';
+import { PluginDocumentation } from './PluginDocumentation';
+import { PluginMemberList } from './PluginMemberList';
+import type { PluginPackage } from './pluginLibraryPresentation';
+import type { PluginDetailSection } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { ChevronRight, Settings2 } from 'lucide-react';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
 import { AppStoreInstallActions } from './AppStoreInstallActions';
@@ -17,6 +21,7 @@ import { installationStatus } from './appStoreNavigation';
 
 export function PublishedPluginResourceRecord({
   detail,
+  pkg,
   icon,
   category,
   management,
@@ -28,6 +33,7 @@ export function PublishedPluginResourceRecord({
   onBack
 }: {
   detail: PluginResourceDetail;
+  pkg: PluginPackage;
   icon: ReactNode;
   category: CatalogCategory;
   management: boolean;
@@ -49,6 +55,49 @@ export function PublishedPluginResourceRecord({
     />
   ));
   const install = <AppStoreInstallActions detail={detail} installations={[]} queryScope={scope} />;
+  const manifest = detail.version.manifest;
+  const sections: PluginDetailSection[] = [];
+  if (!management) {
+    if (manifest.presentation?.body)
+      sections.push({
+        key: 'documentation',
+        label: copy(detail.item.kind === 'skill' ? '技能说明' : '智能体说明'),
+        children: (
+          <PluginDocumentation
+            files={[]}
+            markdown={manifest.presentation.body}
+            presentation="reading"
+            documentTitle={detail.item.name}
+          />
+        )
+      });
+    if (manifest.schemaVersion === 2) {
+      for (const kind of ['agent', 'skill'] as const) {
+        const members = manifest.composition.provides
+          .filter((row) => row.kind === kind)
+          .map((row) => ({
+            key: row.key,
+            name: row.key,
+            summary: '',
+            source: row.locator.kind === 'artifact-path' ? row.locator.path : row.locator.symbol
+          }));
+        if (members.length)
+          sections.push({
+            key: kind,
+            label: copy(kind === 'skill' ? '技能' : '智能体'),
+            children: <PluginMemberList pkg={pkg} members={members} kind={kind} />
+          });
+      }
+      if (manifest.composition.contains.length)
+        sections.push({
+          key: 'contains',
+          label: copy('包含的资源'),
+          children: <PublishedContents rows={manifest.composition.contains} scope={scope} />
+        });
+    }
+  }
+  if (controls.length) sections.push({ key: 'installations', children: controls });
+  else if (management) sections.push({ key: 'install', children: install });
   return (
     <div className={management ? 'plugin-settings-record' : 'plugin-record'}>
       <PluginDetailLayout
@@ -74,13 +123,7 @@ export function PublishedPluginResourceRecord({
             install
           )
         }
-        sections={
-          installations.length
-            ? [{ key: 'installations', children: controls }]
-            : management
-              ? [{ key: 'install', children: install }]
-              : []
-        }
+        sections={sections}
         factsHeading={copy('关于')}
         facts={[
           { label: copy('类别'), value: copy(detail.item.kind === 'agent' ? '智能体' : '技能') },
@@ -88,6 +131,76 @@ export function PublishedPluginResourceRecord({
         ]}
       />
     </div>
+  );
+}
+
+function PublishedContents({
+  rows,
+  scope
+}: {
+  rows: { key: string; itemId: string; versionId: string }[];
+  scope: string[];
+}) {
+  const [selected, setSelected] = useState<(typeof rows)[number]>();
+  const child = useQuery({
+    queryKey: [...scope, 'contained-resource', selected?.itemId, selected?.versionId],
+    enabled: !!selected,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const record = await pluginResourcesApi.detail(selected!.itemId, signal);
+      if (record.item.id !== selected!.itemId || record.version.id !== selected!.versionId)
+        throw Error('version_unavailable');
+      return record;
+    }
+  });
+  return (
+    <>
+      <ul className="plugin-features">
+        {rows.map((row) => (
+          <li key={row.key}>
+            <Button onClick={() => setSelected(row)}>
+              {row.key}
+              <ChevronRight aria-hidden size={16} />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {selected && (
+        <Modal
+          open
+          onCancel={() => setSelected(undefined)}
+          footer={null}
+          overlaySize="form"
+          title={child.data?.item.name ?? selected.key}
+        >
+          {child.data ? (
+            <>
+              <p>{child.data.item.summary}</p>
+              <p>
+                {child.data.item.publisherName} · {child.data.version.label}
+              </p>
+              {child.data.version.manifest.presentation?.body && (
+                <PluginDocumentation
+                  files={[]}
+                  markdown={child.data.version.manifest.presentation.body}
+                  presentation="reading"
+                />
+              )}
+            </>
+          ) : (
+            <ContentState
+              busy={child.isPending}
+              title={copy(child.isError ? '无法读取此资源的指定版本' : '正在读取文档')}
+              actions={
+                child.isError && (
+                  <Button onClick={() => void child.refetch()}>{copy('重试')}</Button>
+                )
+              }
+            />
+          )}
+        </Modal>
+      )}
+    </>
   );
 }
 

@@ -69,7 +69,8 @@
   margin: var(--keeco-space-2) 0;
 }
 .plugin-detail-description {
-  margin: 0 0 var(--keeco-space-8);
+  margin: var(--keeco-space-2) 0 0;
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
   line-height: 1.8;
   max-width: var(--keeco-width-reading);

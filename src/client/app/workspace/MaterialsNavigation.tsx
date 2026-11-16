@@ -26,6 +26,12 @@ export { personalFileHref };
 export const materialSections = [
   { key: 'all', label: '全部', href: '/files', icon: spectrumIcons.collection },
   { key: 'self', label: '我的文件', href: '/files?section=self', icon: spectrumIcons.document },
+  {
+    key: 'templates',
+    label: '模板',
+    href: '/files?section=templates',
+    icon: spectrumIcons.template
+  },
   { key: 'results', label: '工作成果', href: '/files?section=results', icon: spectrumIcons.office },
   { key: 'knowledge', label: '知识库', href: '/knowledge', icon: spectrumIcons.knowledge },
   { key: 'memory', label: '记忆', href: '/memory/personal', icon: spectrumIcons.memory },
@@ -141,6 +147,7 @@ const categorySections = materialSections.filter((item) => item.key !== 'sources
 const mobileCategorySections = [
   { key: 'all', label: '全部资料', href: '/files' },
   { key: 'self', label: '我的文件', href: '/files?section=self' },
+  { key: 'templates', label: '模板', href: '/files?section=templates' },
   { key: 'tenant', label: '共享资料', href: '/files?section=tenant' },
   { key: 'knowledge', label: '知识库', href: '/knowledge' },
   { key: 'results', label: '工作成果', href: '/files?section=results' },
@@ -172,10 +179,15 @@ export function MaterialCategories({
 }
 
 export function MaterialsMobileHead({ current }: { current: string }) {
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const active = strip.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [current]);
   return (
     <div className="materials-mobile-head">
       <h1 className="resources-center-heading">{interfaceCopy('资料')}</h1>
-      <nav className="materials-category-strip" aria-label={interfaceCopy('资料分类')}>
+      <nav ref={strip} className="materials-category-strip" aria-label={interfaceCopy('资料分类')}>
         <MaterialCategories current={current} />
       </nav>
     </div>

@@ -16,16 +16,8 @@ export function describeToolForModel(
   }
 ): string {
   if (!display) return description;
-  return (
-    `${description}\nUser-facing source: ${JSON.stringify(display)}. ` +
-    'The function identifier is only for tool calls. In progress updates, final answers, ' +
-    'and task-finish summaries, describe the work and its verified result in ordinary language. ' +
-    'If naming the operation helps, use the declared provider and operation above. ' +
-    'Do not copy the function identifier, argument keys, job IDs, revision IDs, or raw error codes ' +
-    'into ordinary explanations. Explain missing requirements in terms of the user task ' +
-    'and the available conversation controls. Preserve technical identifiers only when the user asks ' +
-    'for debugging or implementation details. Never claim a state change from prose alone.'
-  );
+  const identity = { provider: display.provider, operation: display.operation };
+  return `${description}\nPublic source for progress and task-finish summaries: ${JSON.stringify(identity)}.`;
 }
 
 function cloneEntry(entry: DriverTranscriptEntry): DriverTranscriptEntry {

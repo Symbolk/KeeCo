@@ -870,8 +870,7 @@ it('discards queued input and waits for the submitted action before handing back
   fireEvent.click(image);
   await waitFor(() => expect(actionBodies()).toHaveLength(1));
   fireEvent.click(image);
-  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
-  fireEvent.click(await screen.findByText('结束接管'));
+  fireEvent.click(screen.getByRole('button', { name: '交还给智能体' }));
   expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/resume'))).toBe(false);
   await act(async () => finish(jsonResponse({ receipt: { execution: 'completed' } })));
   await waitFor(() =>
@@ -892,7 +891,8 @@ it('recovers a timed-out state read without requiring a page reload', async () =
     return route(input, init);
   });
   render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
-  expect(await screen.findByRole('button', { name: '重新连接' })).toBeTruthy();
+  expect(await screen.findByText('画面已暂停，正在重连')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull();
   await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 3000 });
   const image = await openWorkspaceFrame();
   expect(image.tabIndex).toBe(0);
@@ -1036,4 +1036,60 @@ it('sends committed Chinese composition once without sending preedit text', asyn
   fireEvent.compositionEnd(keyboard, { target: { value: '中文' } });
   await waitFor(() => expect(actionBodies()).toHaveLength(1));
   expect(actionBodies()[0]).toMatchObject({ action: { text: '中文' } });
+});
+
+it('keeps a restarted browser checkpoint without polling a dead driver', async () => {
+  installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+  const route = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+    String(input).endsWith('/state')
+      ? Promise.resolve(
+          jsonResponse({
+            resourceId: 'r1',
+            status: 'unavailable',
+            hostRestarted: true,
+            controlMode: 'agent',
+            waitingOn: 'nothing',
+            browserPage: { url: 'https://example.test/news' }
+          })
+        )
+      : route(input, init)
+  );
+  const reopen = vi.fn().mockResolvedValue(undefined);
+  render(
+    <InteractionView resourceId="r1" resourceKind="browser" layout="workspace" onReopen={reopen} />
+  );
+  expect(await screen.findByText('桌面已重启，网页已关闭')).toBeTruthy();
+  expect(screen.queryByText('代理待命')).toBeNull();
+  expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull();
+  expect(
+    fetchMock.mock.calls.some(([url]) => /\/(observe|navigation|view)$/.test(String(url)))
+  ).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '重新打开网页' }));
+  expect(reopen).toHaveBeenCalledWith('https://example.test/news');
+});
+
+it('clears the saved address and never offers reopening on a denied state read', async () => {
+  installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+  const route = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+    String(input).endsWith('/state')
+      ? Promise.resolve(jsonResponse({ error: { message: 'forbidden' } }, 403))
+      : route(input, init)
+  );
+  const location = vi.fn();
+  render(
+    <InteractionView
+      resourceId="r1"
+      resourceKind="browser"
+      layout="workspace"
+      initialAddress="https://example.test/private"
+      onReopen={vi.fn()}
+      onLocation={location}
+    />
+  );
+  expect(await screen.findByText('无法访问此网页')).toBeTruthy();
+  expect(location).toHaveBeenCalledWith('');
+  expect(screen.queryByDisplayValue('https://example.test/private')).toBeNull();
+  expect(screen.queryByRole('button', { name: '重新打开网页' })).toBeNull();
 });

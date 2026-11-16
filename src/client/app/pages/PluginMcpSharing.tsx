@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Checkbox, Input, QRCode } from '@keeco/components/basic';
+import { DisconnectAccountButton } from '@keeco/components/basic/ConnectionDialogTitle';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -53,6 +54,14 @@ export function PluginMcpSharing({
   });
   if (access.isLoading || (access.data && !access.data.tools.length && !access.data.clients.length))
     return null;
+  const disconnect = (c: Access) => (
+    <DisconnectAccountButton
+      name={c.client}
+      disabled={revoke.isPending}
+      detail={copy('此客户端将无法继续调用已授权的 MCP 工具。')}
+      onConfirm={() => revoke.mutateAsync(c.id)}
+    />
+  );
   if (readOnly) {
     if (access.isError)
       return (
@@ -61,7 +70,7 @@ export function PluginMcpSharing({
           <Button onClick={() => void access.refetch()}>{copy('重试')}</Button>
         </p>
       );
-    if (!access.data?.tools.length) return null;
+    if (!access.data) return null;
     return (
       <section>
         <h2>{copy('MCP 工具')}</h2>
@@ -72,6 +81,12 @@ export function PluginMcpSharing({
             </li>
           ))}
         </ul>
+        {access.data.clients.map((c) => (
+          <div className="plugin-service-account-heading" key={c.id}>
+            <strong>{c.client}</strong>
+            {disconnect(c)}
+          </div>
+        ))}
       </section>
     );
   }
@@ -156,9 +171,7 @@ export function PluginMcpSharing({
                   <QRCode value={c.url} size={128} />
                 </Disclosure>
               )}
-              <Button disabled={revoke.isPending} onClick={() => revoke.mutate(c.id)}>
-                {copy('撤销连接')}
-              </Button>
+              {disconnect(c)}
             </div>
           ))}
         </div>

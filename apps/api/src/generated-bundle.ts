@@ -11,7 +11,7 @@ export async function installGeneratedBundle(
   input: {
     actor: StandardActor;
     supply: StandardPackageSupply;
-    origin: string;
+    origin: string | null;
     producer: 'klein' | 'appweave';
     receipt: string;
     assertCurrent(): Promise<void>;
@@ -22,6 +22,17 @@ export async function installGeneratedBundle(
   const revisions = (await service.listRevisions(actor)).filter(
     (rev) => rev.packageKey === supply.packageKey
   );
+  if (
+    input.producer === 'klein' &&
+    revisions.some(
+      ({ originalManifest: { keeco } }) =>
+        !keeco ||
+        typeof keeco !== 'object' ||
+        !('generatedBy' in keeco) ||
+        keeco.generatedBy !== 'Klein'
+    )
+  )
+    throw Error('Generated plugin name is already in use; choose another packageKey');
   const revision =
     revisions.find((row) => row.digest === supply.digest) ??
     (await service.importPackage(
@@ -50,7 +61,7 @@ export async function installGeneratedBundle(
       idempotencyKey: input.producer + '-install.' + input.receipt
     }));
   if (installation.observedState === 'tombstoned') throw Error('plugin_installation_revoked');
-  await browser.bindOrigin(actor, installation.id, revision.digest, input.origin);
+  if (input.origin) await browser.bindOrigin(actor, installation.id, revision.digest, input.origin);
   let activate =
     installation.controlVersion === 1 && installation.observedState === 'installed_disabled';
   if (installation.packageId !== revision.packageId) {

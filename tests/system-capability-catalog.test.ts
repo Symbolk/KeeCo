@@ -26,6 +26,21 @@ const tool = (name: string): ToolDefinition => ({
   execute: async () => ({})
 });
 describe('live unified system capability catalogue', () => {
+  it('attributes creation and optimization tools to their distinct package identities', () => {
+    const catalog = new SystemCapabilityCatalog();
+    const owners = {
+      agent_creator_create: '@keeco/agent-creator',
+      skill_creator_test: '@keeco/skill-creator',
+      agent_optimize_configure: '@keeco/agent-optimizer',
+      skill_optimize_read: '@keeco/skill-optimizer',
+      'agent-authoring.read': '@keeco/agent-authoring',
+      'skill.read': '@keeco/skill-authoring'
+    };
+    catalog.register(Object.keys(owners).map(tool));
+    expect(Object.fromEntries(catalog.list().map((row) => [row.id, row.provider?.id]))).toEqual(
+      owners
+    );
+  });
   it('uses registered operation names when no central copy exists, preserving execution IDs', () => {
     const catalog = new SystemCapabilityCatalog();
     catalog.register([

@@ -1,3 +1,4 @@
+import { recallDocuments } from '@keeco/linkeemem';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import {
@@ -40,14 +41,23 @@ export interface ContextPressure {
   readonly availableInputTokens: number;
   readonly recovery: boolean;
 }
-export type ContextReduction = 'none' | 'prune-then-summarize' | 'summarize';
+export type ContextReduction = 'none' | 'prune' | 'prune-then-summarize' | 'summarize';
+
+/** The headroom is relative to input capacity after reserving the model output. */
+export function contextSummaryThreshold(availableInputTokens: number): number {
+  return Math.ceil(availableInputTokens * 0.8);
+}
 export const DEFAULT_CONTEXT_SELECTION: StrategyPin = Object.freeze({
   id: 'context.relevance',
   version: '1'
 });
+export const LINKEEMEM_RECALL: StrategyPin = Object.freeze({
+  id: 'linkeemem.lexical',
+  version: '56f22f2'
+});
 export const DEFAULT_CONTEXT_REDUCTION: StrategyPin = Object.freeze({
   id: 'context.pressure',
-  version: '1'
+  version: '2'
 });
 export interface ContextPolicyBinding {
   readonly selection: StrategyPin;
@@ -102,14 +112,27 @@ export const relevanceContextStrategy: RuntimeStrategy<ContextSelectionInput, re
       .map(({ material }) => material.key);
   }
 };
-export const pressureContextStrategy: RuntimeStrategy<ContextPressure, ContextReduction> = {
-  ...DEFAULT_CONTEXT_REDUCTION,
+export const legacyPressureStrategy: RuntimeStrategy<ContextPressure, ContextReduction> = {
+  id: DEFAULT_CONTEXT_REDUCTION.id,
+  version: '1',
   evaluate: (input) =>
     input.recovery
       ? 'summarize'
       : input.estimatedInputTokens >= input.availableInputTokens * 0.65
         ? 'prune-then-summarize'
         : 'none'
+};
+
+export const pressureContextStrategy: RuntimeStrategy<ContextPressure, ContextReduction> = {
+  ...DEFAULT_CONTEXT_REDUCTION,
+  evaluate: (input) =>
+    input.recovery
+      ? 'summarize'
+      : input.estimatedInputTokens >= contextSummaryThreshold(input.availableInputTokens)
+        ? 'prune-then-summarize'
+        : input.estimatedInputTokens >= input.availableInputTokens * 0.65
+          ? 'prune'
+          : 'none'
 };
 
 declare module '@keeco/cordis' {
@@ -245,7 +268,7 @@ export class ContextPolicyService extends Service {
       throw new Error('context_pressure_invalid');
     const result = await this.reductions.evaluate(pin, input, signal);
     if (
-      !['none', 'prune-then-summarize', 'summarize'].includes(result.value) ||
+      !['none', 'prune', 'prune-then-summarize', 'summarize'].includes(result.value) ||
       (input.recovery && result.value !== 'summarize')
     )
       throw new Error('context_reduction_invalid_result');
@@ -258,6 +281,11 @@ export const contextPolicyPlugin: Plugin.Object = {
   apply(ctx) {
     const service = new ContextPolicyService(ctx);
     service.registerSelection(relevanceContextStrategy);
+    service.registerSelection({
+      ...LINKEEMEM_RECALL,
+      evaluate: ({ query, materials }) => recallDocuments(query, materials)
+    });
+    service.registerReduction(legacyPressureStrategy);
     service.registerReduction(pressureContextStrategy);
   }
 };

@@ -94,7 +94,7 @@ export async function openLocalPluginHost(options: {
         runtimeRoot: join(options.native.root, 'runtime'),
         hostPeers: options.native.hostPeers,
         ...(options.hostBundles ? { hostRole: options.hostBundles.platform } : {}),
-        services: async (context, request, browserReads, files) => [
+        services: async (context, request, browserReads, files, browserKind) => [
           ...nativeHostServices(
             request,
             context.actor.tenantId,
@@ -103,7 +103,13 @@ export async function openLocalPluginHost(options: {
               ? () => options.native!.registerCapability!(request, context.actor.tenantId)
               : undefined
           ),
-          ...((await options.native?.services?.(context, request, browserReads, files)) ?? [])
+          ...((await options.native?.services?.(
+            context,
+            request,
+            browserReads,
+            files,
+            browserKind
+          )) ?? [])
         ],
         service: (): StandardPluginService => service,
         read: async (context, id) => {

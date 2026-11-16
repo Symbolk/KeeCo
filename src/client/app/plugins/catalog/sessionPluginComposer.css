@@ -48,6 +48,28 @@
 .session-plugin-composer__actions {
   display: flex;
 }
+.session-plugin-composer__mark {
+  flex: none;
+  align-self: center;
+  border-radius: 23%;
+}
+.session-plugin-composer__operations {
+  display: grid;
+  justify-items: start;
+  gap: var(--keeco-space-1);
+  margin-block-start: var(--keeco-space-3);
+  min-width: 0;
+}
+.session-plugin-composer__operations legend {
+  margin-block-end: var(--keeco-space-1);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
+}
+.session-plugin-composer__row-body,
+.session-plugin-composer__selected > strong {
+  flex: 1;
+  min-width: 0;
+}
 .session-plugin-composer__footer {
   display: flex;
   justify-content: flex-end;

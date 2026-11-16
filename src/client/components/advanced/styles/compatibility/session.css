@@ -1,16 +1,10 @@
 /* Existing control appearance retained for compatibility. */
-.sess-root {
-  --keeco-message-surface: var(--keeco-color-bg-fill, #f7f7f7);
-  --keeco-message-border: transparent;
-}
 .sess-message[data-role='user'] .sess-message-bubble,
 .sess-round-pin-card {
-  background: var(--keeco-message-surface);
-  border: 1px solid var(--keeco-message-border);
-  color: var(--sess-text);
+  border: 1px solid transparent;
 }
 .sess-round-pin-mask {
-  background: linear-gradient(to bottom, transparent, var(--keeco-message-surface) 82%);
+  background: linear-gradient(to bottom, transparent, var(--keeco-color-primary) 82%);
 }
 .sess-round-pin-card:hover {
   border-color: var(--ant-color-border);

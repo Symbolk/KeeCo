@@ -5,7 +5,7 @@ import {
   type RunStore,
   type RemoteRunContinuationRef
 } from '@keeco/agent-runtime';
-import type { SqliteCoreMemory } from '@keeco/plugins/builtin/memory';
+import type { CoreMemoryPort } from '@keeco/plugins/builtin/memory';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
 import {
   sessionContentSnapshotSchema,
@@ -102,7 +102,7 @@ export class LocalPeerSyncContent {
       documents: DocumentStore;
       documentAccess: import('@keeco/document').DocumentConsumerGuard;
       runs?: RunStore;
-      memory?: () => SqliteCoreMemory<ScopedMemoryActor> | undefined;
+      memory?: () => CoreMemoryPort<ScopedMemoryActor> | undefined;
       sessions?: {
         store: SessionStore;
         context(): SessionContextService;

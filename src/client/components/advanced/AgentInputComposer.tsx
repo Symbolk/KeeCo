@@ -1172,7 +1172,12 @@ export function AgentInputComposer({
 
   const detectedComposerTrigger =
     enabled.extensions && !plusMenuOpen
-      ? findComposerTrigger(value, caretRef.current || value.length, commands)
+      ? findComposerTrigger(
+          value,
+          caretRef.current || value.length,
+          commands,
+          pluginControl?.palette?.operations
+        )
       : undefined;
   const selectedInlineTokens = [
     ...capabilities
@@ -1456,7 +1461,12 @@ export function AgentInputComposer({
         caret,
         trigger: plusMenuOpen
           ? undefined
-          : findComposerTrigger(value, caretRef.current || caret || value.length, commands)
+          : findComposerTrigger(
+              value,
+              caretRef.current || caret || value.length,
+              commands,
+              pluginControl?.palette?.operations
+            )
       });
       if (pendingSkillInsertions.current.size > 8)
         pendingSkillInsertions.current.delete(pendingSkillInsertions.current.keys().next().value!);
@@ -1504,7 +1514,12 @@ export function AgentInputComposer({
     const caret = typeof live === 'number' ? live : caretRef.current || value.length;
     const trigger = plusMenuOpen
       ? undefined
-      : findComposerTrigger(value, caretRef.current || caret || value.length, commands);
+      : findComposerTrigger(
+          value,
+          caretRef.current || caret || value.length,
+          commands,
+          pluginControl?.palette?.operations
+        );
     const next = insertComposerToken(value, caret, token, trigger);
     caretRef.current = next.caret;
     onValueChange(next.value);
@@ -4504,19 +4519,20 @@ function matchesComposerQuery(query: string, ...parts: Array<string | undefined>
 function findComposerTrigger(
   value: string,
   caret = value.length,
-  commands: readonly AgentInputComposerCommand[] = []
+  commands: readonly AgentInputComposerCommand[] = [],
+  pluginOptions: readonly { name: string; searchText?: string | undefined }[] = []
 ): ComposerTrigger | undefined {
   const beforeCaret = value.slice(0, caret);
   const match = beforeCaret.match(/(^|\s)([@/+])([^\s@/+]*)$/u);
   if (!match || match.index === undefined) {
-    // English display names may contain spaces. Only keep recognized name prefixes
+    // Command and plugin option names may contain spaces. Keep recognized names
     // open, so text following an inserted /command remains an ordinary requirement.
     const named = beforeCaret.match(/(^|\s)\/([^\n/@+]+)$/u);
     if (
       !named ||
       named.index === undefined ||
-      !commands.some((command) =>
-        [command.name, command.searchText ?? ''].some((name) =>
+      ![...commands, ...pluginOptions].some((option) =>
+        [option.name, option.searchText ?? ''].some((name) =>
           name.toLocaleLowerCase().includes(named[2].toLocaleLowerCase())
         )
       )

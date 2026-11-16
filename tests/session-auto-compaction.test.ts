@@ -59,6 +59,12 @@ const history = () => [
 ];
 
 describe('session automatic compaction', () => {
+  it('defers a paid summary in the middle band while accounting for the output reservation', () => {
+    const sections = [section(1, 'input', 'x'.repeat(72000)), section(2, 'input', 'next')];
+    expect(sessionCompactionPlan(sections, 32768, 'recall', undefined, 2048)).toBeNull();
+    expect(sessionCompactionPlan(sections, 32768, 'recall', undefined, 12000)).not.toBeNull();
+  });
+
   it('does not treat serialized bytes as tokens when planning automatic pressure', () => {
     for (const text of ['x'.repeat(40_000), '汉🙂\\"'.repeat(4_000)]) {
       const sections = [section(1, 'input', text), section(2, 'input', '继续')];
@@ -107,6 +113,10 @@ describe('session automatic compaction', () => {
         tools: generate.tools
       };
       expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(32_768 - 8_192);
+      expect(generate.transcript.at(-1)).toMatchObject({
+        role: 'user',
+        content: expect.stringContaining('历史资料到此结束')
+      });
       fragments.push(String((generate.transcript[2] as { content: string }).content));
       return { content: '汉🙂\\"'.repeat(500), modelFingerprint: 'sealed' };
     }, capacity)(request);

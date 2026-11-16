@@ -1,3 +1,4 @@
+import type { Page } from 'playwright';
 import { describe, it, expect } from 'vitest';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -6,19 +7,22 @@ import { readHostBundle } from '@keeco/plugins/composition';
 import { createServer } from 'node:http';
 import { newEntityId } from '@keeco/ids';
 import { toBundlePackageSupply } from '@keeco/imports';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { applicationDomains } from '@keeco/execution-plane';
 import { invokeNativePeerTool } from './helpers/native-peer-tool.js';
+import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';
 
-// Only the upstream extractor output is a fixture. The Bundle writer, installation, Session and browser run normally.
+// Reproduce a pending receipt from the previous generator without downloading upstream code.
 async function stagePlane(root: string, installationId: string, projectId: string, source: string) {
   const { supply } = await readHostBundle('klein');
   const asset = (path: string) =>
     Buffer.from(supply.files.find((file) => file.path === path)!.content);
-  const profile = JSON.parse(asset('compiler/profiles/plane.json').toString());
+  const fixture = (name: string) =>
+    readFile(new URL('./fixtures/klein-v1/' + name, import.meta.url));
+  const profile = JSON.parse((await fixture('plane.json')).toString());
   const lock = JSON.parse(asset('compiler/upstream.lock.json').toString());
   const compiledPluginId = newEntityId();
   const evidence = join(root, 'application-engine-evidence', installationId);
@@ -44,25 +48,30 @@ async function stagePlane(root: string, installationId: string, projectId: strin
   }));
   await mkdir(join(output, 'contracts'), { recursive: true });
   await writeFile(join(output, 'contracts/catalog.json'), JSON.stringify({ tools }));
-  const { writePluginBundle, packageFiles } = await import(
+  const { packageFiles } = await import(
     new URL('../packages/plugins/bundles/klein/compiler/compile-plugin.mjs', import.meta.url).href
   );
-  await writePluginBundle(output, {
-    profile,
-    commits: { compiler: lock.compiler.commit, source: null },
-    compilerPatchSha256: createHash('sha256')
-      .update(asset('compiler/patches/compiler-service-classes.patch'))
-      .digest('hex'),
-    extraction: {
-      exports: tools.map((t: { name: string }) => t.name),
-      coverage: {},
-      sourceHashes: {
-        'package.json': createHash('sha256')
-          .update(await readFile(join(source, 'package.json')))
-          .digest('hex')
-      }
-    }
-  });
+  const { bundleLayout } = await import(
+    new URL('../packages/plugins/bundles/klein/compiler/bundle-layout.mjs', import.meta.url).href
+  );
+  for (const [path, value] of Object.entries(bundleLayout(profile)))
+    await writeFile(join(output, path), JSON.stringify(value));
+  await mkdir(join(output, 'skills/use-compiled-plugin'), { recursive: true });
+  await writeFile(join(output, 'index.mjs'), await fixture('plugin.mjs'));
+  await writeFile(join(output, 'skills/use-compiled-plugin/SKILL.md'), await fixture('SKILL.md'));
+  const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+  await writeFile(
+    join(output, 'provenance.json'),
+    JSON.stringify({
+      schema: 'keeco.klein-plugin/1',
+      profile,
+      commits: { compiler: lock.compiler.commit, source: null },
+      compilerPatchSha256: sha(asset('compiler/patches/compiler-service-classes.patch')),
+      catalogSha256: sha(await readFile(join(output, 'contracts/catalog.json'))),
+      sourceHashes: { 'package.json': sha(await readFile(join(source, 'package.json'))) },
+      exports: tools.map((t: { name: string }) => t.name)
+    })
+  );
   const files: { path: string; contentBase64: string }[] = await packageFiles(output);
   const generated = toBundlePackageSupply(
     files.map((f) => ({ path: f.path, content: Buffer.from(f.contentBase64, 'base64') }))
@@ -103,8 +112,6 @@ describe('shipped Klein lifecycle', () => {
     const compilerRoot = process.env.KLEIN_COMPILER_ROOT;
     const python = process.env.KLEIN_PYTHON;
     if (actualSource) {
-      if (!compilerRoot || !python)
-        throw Error('Provide KLEIN_COMPILER_ROOT and KLEIN_PYTHON to exercise the pinned compiler');
       await cp(actualSource, source, {
         recursive: true,
         filter: (path) => !path.endsWith('/.git') && !path.endsWith('/node_modules')
@@ -114,7 +121,6 @@ describe('shipped Klein lifecycle', () => {
       await writeFile(join(source, 'package.json'), JSON.stringify({ name: 'plane' }));
     }
     const projectName = JSON.parse(await readFile(join(source, 'package.json'), 'utf8')).name;
-    const key = randomBytes(32);
     const project = { id: newEntityId(), name: 'Isolated Plane project' };
     const site = createServer((req, res) => {
       if (req.url === '/') {
@@ -138,14 +144,14 @@ describe('shipped Klein lifecycle', () => {
       res.end(JSON.stringify(ok ? routes.get(req.url!) : {}));
     });
     await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
-    const port = (site.address() as { port: number }).port;
+    const fixturePort = (site.address() as { port: number }).port;
     const config = configSchema.parse({
       personal: { dataRoot: join(root, 'data') },
       artifacts: { directory: join(root, 'attachments') },
       browserUse: {
         launchRoot: join(root, 'browser'),
         headless: true,
-        devServices: [{ host: '127.0.0.1', port, label: 'isolated Plane' }]
+        devServices: [{ host: '127.0.0.1', port: fixturePort, label: 'isolated Plane' }]
       },
       identity: {
         mode: 'local-default',
@@ -156,17 +162,21 @@ describe('shipped Klein lifecycle', () => {
     });
     const options = {
       admissionRuns: true,
-      ...(actualSource && compilerRoot && python
-        ? { kleinToolchain: { compilerRoot, python } }
+      ...(actualSource && compilerRoot
+        ? {
+            kleinToolchain: {
+              compilerRoot,
+              ...(python ? { python } : {}),
+              ...(process.env.KLEIN_RUNTIME_ROOT
+                ? { runtimeRoot: process.env.KLEIN_RUNTIME_ROOT }
+                : {})
+            }
+          }
         : {}),
       userTerminalHome: join(root, 'home'),
       hostKey: {
-        id: 'test-klein',
-        state: async () => 'available' as const,
-        current: async () => ({ keyId: 'test-klein', key }),
-        chooseProjectDirectory: async () => source,
-        historical: async () => null,
-        close: async () => {}
+        ...isolatedHostKey(),
+        chooseProjectDirectory: async () => source
       }
     };
     let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
@@ -254,7 +264,7 @@ describe('shipped Klein lifecycle', () => {
       const resource = await request('/api/v1/interactions/resources', {
         kind: 'browser',
         sessionId,
-        url: `http://127.0.0.1:${port}/`
+        url: `http://127.0.0.1:${fixturePort}/`
       });
       expect(resource.statusCode, resource.body).toBe(201);
       const resourceId = resource.json().resourceId;
@@ -269,8 +279,20 @@ describe('shipped Klein lifecycle', () => {
                 plugins: [{ ...selection, operations: ['klein.compile'] }]
               },
               'klein.compile',
-              {}
-            )) as { compiledPluginId: string; artifactDigest: string; packageKey: string };
+              {
+                paths: [
+                  '/api/users/me/workspaces/',
+                  '/api/workspaces/{path_0}/projects/',
+                  '/api/workspaces/{path_0}/projects/{path_1}/'
+                ],
+                version: '0.2.0'
+              }
+            )) as {
+              compiledPluginId: string;
+              artifactDigest: string;
+              packageKey: string;
+              pluginDirectory: string;
+            };
             expect(generated.packageKey).toBe('plane');
             const directory = join(
               host!.layout.root,
@@ -279,6 +301,14 @@ describe('shipped Klein lifecycle', () => {
               'compiled',
               generated.compiledPluginId
             );
+            expect(generated.pluginDirectory).toBe(directory);
+            const destination = process.env.KLEIN_EXPORT_DIRECTORY;
+            if (destination)
+              await cp(directory, destination, {
+                recursive: true,
+                force: false,
+                errorOnExist: true
+              });
             const { packageFiles } = await import(
               new URL(
                 '../packages/plugins/bundles/klein/compiler/compile-plugin.mjs',
@@ -314,7 +344,7 @@ describe('shipped Klein lifecycle', () => {
             plugins: [{ ...selection, operations: ['klein.install'] }]
           },
           'klein.install',
-          { compiledPluginId: compiled.compiledPluginId, resourceId }
+          { compiledPluginId: compiled.compiledPluginId, ...(actualSource ? {} : { resourceId }) }
         );
       const installed = await install();
       expect(installed).toMatchObject({
@@ -371,7 +401,11 @@ describe('shipped Klein lifecycle', () => {
       });
       await rm(source, { recursive: true });
       const { chooseProjectDirectory: _picker, ...withoutAuthoring } = options.hostKey;
-      host = await startPersonalLocal(config, { ...options, hostKey: withoutAuthoring });
+      host = await startPersonalLocal(config, {
+        admissionRuns: true,
+        userTerminalHome: options.userTerminalHome,
+        hostKey: withoutAuthoring
+      });
       const removed = await host.pluginPlatform!.service.inspect(actor, binding.installationId);
       expect(removed.installation.observedState).toBe('tombstoned');
       const restarted = await api();
@@ -383,7 +417,7 @@ describe('shipped Klein lifecycle', () => {
       const newTab = await restarted.request('/api/v1/interactions/resources', {
         kind: 'browser',
         sessionId,
-        url: `http://127.0.0.1:${port}/`
+        url: `http://127.0.0.1:${fixturePort}/`
       });
       expect(newTab.statusCode, newTab.body).toBe(201);
       expect(
@@ -422,7 +456,33 @@ describe('shipped Klein lifecycle', () => {
         disabled.installation.controlVersion,
         'Reinstall portable Bundle'
       );
-      const imported = await restarted.request('/api/v1/standard-plugins/imports', {
+      // Transfer just the package bytes to a second, empty KeeCo installation.
+      await host.close();
+      host = undefined;
+      const target = join(root, 'receiver');
+      const liveSite = process.env.KLEIN_PLANE_STATE
+        ? JSON.parse(await readFile(process.env.KLEIN_PLANE_STATE, 'utf8'))
+        : undefined;
+      const targetPort = liveSite?.ports.proxy ?? fixturePort;
+      const targetOrigin = 'http://127.0.0.1:' + targetPort;
+      host = await startPersonalLocal(
+        configSchema.parse({
+          ...config,
+          personal: { dataRoot: join(target, 'data') },
+          artifacts: { directory: join(target, 'attachments') },
+          browserUse: {
+            launchRoot: join(target, 'browser'),
+            headless: true,
+            devServices: [{ host: '127.0.0.1', port: targetPort, label: 'isolated Plane' }]
+          }
+        }),
+        { admissionRuns: true, userTerminalHome: join(target, 'home'), hostKey: isolatedHostKey() }
+      );
+      const receiver = await api();
+      const recipient = (await host.owners.current())!;
+      expect(recipient.userId).not.toBe(actor.subjectId);
+      expect(await planeItem(receiver.request)).toBeUndefined();
+      const imported = await receiver.request('/api/v1/standard-plugins/imports', {
         format: 'bundle',
         files: compiled.files,
         idempotencyKey: 'manual-import'
@@ -430,16 +490,16 @@ describe('shipped Klein lifecycle', () => {
       expect(imported.statusCode, imported.body).toBe(200);
       const revision = imported.json().revision;
       expect(revision.digest).toBe(compiled.digest);
-      const installAgain = await restarted.request('/api/v1/standard-plugins/installations', {
+      const installAgain = await receiver.request('/api/v1/standard-plugins/installations', {
         packageId: revision.packageId,
         scopeKind: 'user',
-        scopeId: actor.subjectId,
+        scopeId: recipient.userId,
         idempotencyKey: 'manual-install'
       });
       expect(installAgain.statusCode, installAgain.body).toBe(200);
       const fresh = installAgain.json();
       expect(fresh.id).not.toBe(planeId);
-      const activated = await restarted.request(
+      const activated = await receiver.request(
         '/api/v1/standard-plugins/installations/' + fresh.id + '/enable',
         {
           expectedControlVersion: fresh.controlVersion,
@@ -447,32 +507,85 @@ describe('shipped Klein lifecycle', () => {
         }
       );
       expect(activated.statusCode, activated.body).toBe(200);
-      const manualSelection = (await restarted.request('/api/v1/session-plugins'))
+      const manualSelection = (await receiver.request('/api/v1/session-plugins'))
         .json()
         .items.find(
           (row: { selection?: { installationId: string } }) =>
             row.selection?.installationId === fresh.id
         ).selection;
-      expect(
-        await invokeNativePeerTool(
+      const createdSession = await receiver.request('/api/v1/sessions', {
+        commandKey: 'portable-read',
+        title: 'Plane'
+      });
+      expect(createdSession.statusCode, createdSession.body).toBe(201);
+      const receivingSession = createdSession.json().sessionId;
+      const tab = await receiver.request('/api/v1/interactions/resources', {
+        kind: 'browser',
+        sessionId: receivingSession,
+        url: targetOrigin + '/'
+      });
+      expect(tab.statusCode, tab.body).toBe(201);
+      const receivingResource = tab.json().resourceId;
+      if (liveSite) {
+        const browser = host.runtime.context.browserUse.plugin;
+        const admitted = await browser.service.applicationResourceAdmission({
+          subjectId: recipient.ownerId,
+          resourceId: receivingResource,
+          readOnly: true
+        });
+        await browser.provider.borrowApplicationPage(
+          admitted.binding,
+          admitted.assertCurrent,
+          async (leased) => {
+            const client = (leased as Page).context().request;
+            const csrf = await (await client.get(targetOrigin + '/auth/get-csrf-token/')).json();
+            const login = await client.post(targetOrigin + '/auth/sign-in/', {
+              form: {
+                email: liveSite.email,
+                password: liveSite.password,
+                csrfmiddlewaretoken: csrf.csrf_token
+              },
+              headers: { Origin: targetOrigin, Referer: targetOrigin + '/' },
+              maxRedirects: 0
+            });
+            expect(login.status()).toBe(302);
+          }
+        );
+      }
+      const slug = liveSite?.workspaceSlug ?? 'team one';
+      const expectedProject = liveSite
+        ? { id: liveSite.projectId, name: liveSite.projectName }
+        : project;
+      const read = (operation: string, input: object) =>
+        invokeNativePeerTool(
           {
-            runtime: host,
-            headers: restarted.headers,
-            sessionId,
-            plugins: [{ ...manualSelection, operations: [workspaces] }]
+            runtime: host!,
+            headers: receiver.headers,
+            sessionId: receivingSession,
+            plugins: [{ ...manualSelection, operations: [operation] }]
           },
           'plugin.native-' + fresh.id,
           {
-            operation: workspaces,
-            arguments: { resourceId: newTab.json().resourceId, input: {} }
+            operation,
+            arguments: {
+              ...(actualSource ? {} : { resourceId: receivingResource }),
+              ...(actualSource && !Object.keys(input).length ? {} : { input })
+            }
           }
-        )
-      ).toEqual({ data: [{ slug: 'team one' }] });
+        );
+      expect(await read(workspaces, {})).toMatchObject({ data: [{ slug }] });
+      expect(await read(projects, { path_0: slug })).toMatchObject({ data: [expectedProject] });
+      expect(await read(projectDetail, { path_0: slug, path_1: expectedProject.id })).toMatchObject(
+        { data: expectedProject }
+      );
+      await expect(
+        readFile(join(host.layout.root, 'klein/toolchain/compiler/.git/HEAD'))
+      ).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       await host?.close();
       site.closeAllConnections();
       await new Promise<void>((resolve) => site.close(() => resolve()));
       await rm(root, { recursive: true, force: true });
     }
-  }, 120000);
+  }, 240000);
 });

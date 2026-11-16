@@ -30,3 +30,9 @@
   object-fit: contain;
   border-radius: inherit;
 }
+.plugin-identity-icon[data-authoring] {
+  background: none;
+  border: 0;
+  border-radius: 23%;
+  overflow: hidden;
+}

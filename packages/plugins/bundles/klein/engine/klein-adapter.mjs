@@ -1,6 +1,7 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { compilePlugin, packageFiles } from '../compiler/compile-plugin.mjs';
+import { analyzeProject, compilePlugin, packageFiles } from '../compiler/compile-plugin.mjs';
+import { sourceProject } from '../compiler/source-project.mjs';
 import { ensureToolchain } from './toolchain.mjs';
 
 export async function createPluginEngine({ configuration, evidenceDirectory }) {
@@ -13,43 +14,50 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
       await assertCurrent();
       if (toolName === 'klein.inspect' || toolName === 'klein.compile') {
         const source = await host.call('projects.source', { projectId: args.projectId });
-        const manifest = JSON.parse(await readFile(join(source.root, 'package.json'), 'utf8'));
-        const directory = new URL('../compiler/profiles/', import.meta.url);
-        const profiles = await Promise.all(
-          (await readdir(directory))
-            .filter((file) => file.endsWith('.json'))
-            .map(async (file) => JSON.parse(await readFile(new URL(file, directory), 'utf8')))
-        );
-        const profile = profiles.find((candidate) => candidate.sourcePackage === manifest.name);
-        if (!profile) {
-          if (toolName === 'klein.compile') throw Error('klein_source_profile_unsupported');
-          return result({
-            projectId: source.projectId,
-            name: manifest.name,
-            status: 'unsupported_source',
-            supportedProfiles: profiles.map((candidate) => candidate.key)
-          });
-        }
+        const profile = await sourceProject(source.root, args);
+        const sourceRoots = args.sourceRoots ?? ['.'];
+        const options = {
+          sourceRoots,
+          mode: args.mode,
+          defines: args.defines,
+          moduleBindings: args.moduleBindings,
+          paths: args.paths
+        };
+        const inspected = {
+          projectId: source.projectId,
+          name: profile.key,
+          sourceRoots,
+          status: 'source_accessible',
+          next: 'klein.compile'
+        };
+        if (toolName === 'klein.inspect' && !args.discover) return result(inspected);
+        const toolchain = await ensureToolchain(configuration, signal, args.mode === 'web');
         if (toolName === 'klein.inspect') {
+          const discovery = await analyzeProject({
+            source: source.root,
+            compiler: toolchain.compilerRoot,
+            python: toolchain.python,
+            options,
+            signal
+          });
           return result({
-            projectId: source.projectId,
-            name: manifest.name,
-            profile: profile.key,
-            sourceRoots: profile.sourceRoots,
-            expectedExports: profile.exports,
-            status: 'source_accessible',
-            next: 'klein.compile'
+            ...inspected,
+            ...(discovery.pages !== undefined
+              ? { pages: discovery.pages }
+              : { paths: discovery.paths, buildSettings: discovery.buildSettings }),
+            coverage: discovery.coverage
           });
         }
-        const toolchain = await ensureToolchain(configuration, signal);
         const id = await host.call('ids.allocate', {});
         const output = join(evidenceDirectory, 'compiled', id);
-        const selected = { ...profile, version: args.version ?? profile.version };
+
         const compiled = await compilePlugin({
           source: source.root,
           compiler: toolchain.compilerRoot,
           python: toolchain.python,
-          profile: selected,
+          profile,
+          options,
+          runtime: await toolchain.loadRuntime(),
           output,
           signal,
           validatePackage: (upload) => host.call('plugins.validate', upload)
@@ -61,17 +69,19 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
           JSON.stringify({
             id,
             projectId: source.projectId,
-            pluginName: selected.name,
+            pluginName: profile.name,
             artifactDigest: compiled.artifactDigest,
+            sourceHashes: compiled.sourceHashes,
             tools: compiled.tools
           }),
           { mode: 0o600 }
         );
         return result({
           compiledPluginId: id,
+          pluginDirectory: output,
           packageKey: compiled.packageKey,
-          pluginName: selected.name,
-          version: selected.version,
+          pluginName: profile.name,
+          version: profile.version,
           artifactDigest: compiled.artifactDigest,
           tools: compiled.tools,
           coverage: compiled.coverage,
@@ -112,7 +122,7 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
           pluginName: receipt.pluginName,
           next:
             installed.state === 'active'
-              ? 'Select the installed plugin in this session and use the existing browser resourceId.'
+              ? 'Mention the installed plugin in a new session with a signed-in website tab.'
               : 'Open the plugin installation to review its state.'
         });
       }

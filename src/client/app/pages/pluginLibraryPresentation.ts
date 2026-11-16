@@ -1,5 +1,11 @@
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { isProductTagLabel, productTagLabel } from '@keeco/components/basic/ProductTags';
+import {
+  isProductTagLabel,
+  pluginCategoryLabels,
+  productTagLabel
+} from '@keeco/components/basic/ProductTags';
+import type { CatalogCategory } from '../workspace/capabilitySections';
+import { bundledAccountProvider } from '../plugins/catalog/pluginCapabilities';
 import {
   lingjiHostProduct,
   lingjiEntries,
@@ -7,7 +13,15 @@ import {
   pluginProductTags
 } from '../plugins/catalog/pluginProductTags';
 export type Localized = string | Record<string, string>;
-type Feature = { key: string; name: Localized; summary: Localized };
+export type PluginMember = {
+  key: string;
+  name: Localized;
+  summary: Localized;
+  source?: string;
+  instruction?: string;
+  documentArtifactId?: string;
+};
+type Feature = PluginMember;
 export type PluginPackage = {
   resource?: import('@keeco/shared/api/pluginResources').PluginResourceDetail;
   sharesMcpTools?: boolean;
@@ -34,7 +48,13 @@ export type PluginPackage = {
   packageKey: string;
   originalVersion: string | null;
   digest: string;
-  components: { id: string; name: string; kind: string }[];
+  components: {
+    id: string;
+    name: string;
+    kind: string;
+    summary?: Localized;
+    documentArtifactId?: string;
+  }[];
 };
 export type BuiltinOffer = Partial<PluginPackage> & {
   key: string;
@@ -51,9 +71,17 @@ export const groups = {
 } as const;
 export const catalogGroups = { lingji: '灵玑专区', builtin: 'KeeCo 内置', ...groups } as const;
 
+export function pluginCategory(pkg: PluginPackage): keyof typeof pluginCategoryLabels {
+  const host = pkg.hostKey ?? pkg.builtin;
+  if (lingjiHostProduct(host)) return 'lingji-zone';
+  if (host && bundledAccountProvider(host)) return 'app-plugin';
+  if (host || pkg.command) return 'builtin';
+  return pkg.generatedBy === 'Klein' ? 'klein-app' : 'app-plugin';
+}
+
 export function suppliesCategory(
   pkg: Pick<PluginPackage, 'components' | 'contents' | 'sharesMcpTools'>,
-  category: import('../workspace/capabilitySections').CatalogCategory
+  category: CatalogCategory
 ) {
   switch (category) {
     case 'skills':
@@ -73,18 +101,21 @@ export function suppliesCategory(
   }
 }
 
-export function packageProductTags(pkg: PluginPackage) {
+export function packageProductTags(pkg: PluginPackage, category: CatalogCategory) {
+  if (category === 'plugins') return [pluginCategory(pkg)];
   const host = pkg.hostKey ?? pkg.builtin;
   return pluginProductTags(!!(host || pkg.command), host === 'data' || !!lingjiHostProduct(host));
 }
 
-export function packageKeywords(pkg: PluginPackage) {
-  return (pkg.tags ?? []).filter(
-    (keyword) => !isProductTagLabel(keyword) || (keyword === '灵玑' && pkg.generatedBy === 'Klein')
-  );
+export function packageKeywords(pkg: PluginPackage, category: CatalogCategory) {
+  return (pkg.tags ?? []).filter((keyword) => {
+    if (pkg.generatedBy === 'Klein' && (keyword === '灵玑' || keyword === 'Klein'))
+      return category !== 'plugins';
+    return !isProductTagLabel(keyword);
+  });
 }
 
-export function catalogGroup(pkg: PluginPackage): keyof typeof catalogGroups {
+function catalogGroup(pkg: PluginPackage): keyof typeof catalogGroups {
   const host = pkg.hostKey ?? pkg.builtin;
   if (lingjiHostProduct(host)) return 'lingji';
   if (host || pkg.command) return 'builtin';
@@ -95,16 +126,22 @@ type CatalogRow = { name: string; pkg: PluginPackage } | { name: string; preview
 
 export function pluginLibrarySections(
   packages: PluginPackage[],
+  category: CatalogCategory,
   language: string,
   installedOnly: boolean,
   group: string | null,
   search: string,
   includePreviews = true
 ) {
+  const directory = category === 'plugins';
+  const labels = directory ? pluginCategoryLabels : catalogGroups;
   const term = search.trim().toLocaleLowerCase();
   const matches = (row: CatalogRow) => {
     if (!('pkg' in row))
-      return [row.name, productTagLabel('lingji')].join(' ').toLocaleLowerCase().includes(term);
+      return [row.name, productTagLabel(directory ? 'lingji-zone' : 'lingji')]
+        .join(' ')
+        .toLocaleLowerCase()
+        .includes(term);
     const pkg = row.pkg;
     return [
       row.name,
@@ -115,16 +152,16 @@ export function pluginLibrarySections(
       ...pkg.components.map((c) => c.name),
       ...(pkg.contents?.skills ?? []).map((c) => localText(c.name, language)),
       ...(pkg.contents?.agents ?? []).map((c) => localText(c.name, language)),
-      ...packageProductTags(pkg).map(productTagLabel),
-      ...packageKeywords(pkg)
+      ...packageProductTags(pkg, category).map(productTagLabel),
+      ...packageKeywords(pkg, category)
     ]
       .join(' ')
       .toLocaleLowerCase()
       .includes(term);
   };
-  const sections = Object.entries(catalogGroups).map(([key, label]) => {
+  const sections = Object.entries(labels).map(([key, label]) => {
     let rows: CatalogRow[];
-    if (key === 'lingji') {
+    if (key === 'lingji' || key === 'lingji-zone') {
       rows = lingjiEntries(packages, (pkg) => pkg.hostKey ?? pkg.builtin).flatMap(
         ({ entry, item }): CatalogRow[] => {
           const name = copy(entry.name, {}, language);
@@ -134,15 +171,15 @@ export function pluginLibrarySections(
       );
     } else {
       rows = packages
-        .filter((pkg) => catalogGroup(pkg) === key)
+        .filter((pkg) => (directory ? pluginCategory(pkg) : catalogGroup(pkg)) === key)
         .map((pkg) => ({ name: pluginName(pkg, language), pkg }));
     }
     return { key, label, rows };
   });
-  const filters = Object.entries(catalogGroups).filter(
+  const filters = Object.entries(labels).filter(
     ([key]) =>
       sections.some((section) => section.key === key && section.rows.length) ||
-      packages.some((pkg) => pluginGroup(pkg) === key)
+      (!directory && packages.some((pkg) => pluginGroup(pkg) === key))
   );
   return {
     filters,
@@ -151,7 +188,9 @@ export function pluginLibrarySections(
         ...section,
         rows: section.rows.filter(
           (row) =>
-            (!group || section.key === group || ('pkg' in row && pluginGroup(row.pkg) === group)) &&
+            (!group ||
+              section.key === group ||
+              (!directory && 'pkg' in row && pluginGroup(row.pkg) === group)) &&
             matches(row)
         )
       }))

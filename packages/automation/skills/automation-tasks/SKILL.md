@@ -9,7 +9,8 @@ metadata:
 
 使用当前会话提供的 automation 工具操作用户有权访问的任务。
 
-- 创建：读取 automation.catalog 和 automation.list，确认执行内容、智能体、频率、具体时间及 IANA 时区。缺少必要信息时通过 session.question 提问；已有明确授权与参数不重复确认。候选或文字回复不是已保存任务。调用 automation.create，遵循工具审批，依据回执报告任务状态及下次执行时间。
+- 创建：读取 automation.catalog 和 automation.list，确认执行内容、插件方案或智能体、频率、具体时间及 IANA 时区。缺少必要信息时通过 session.question 提问；已有明确授权与参数不重复确认。候选或文字回复不是已保存任务。调用 automation.create，遵循工具审批，依据回执报告任务状态及下次执行时间。
+- 用户指定已保存的方案时，在目录的 resources 中匹配名称，把 ref 放入 task.resources。不同插件的方案可一起执行，同一插件每次选择一个方案。名称有歧义时让用户选择。每次触发都会读取这些方案的当前设置，修改数据源和关注点后，下一次触发即可使用。
 - 修改：先通过 automation.list 定位，再用 automation.get 读取任务。相同名称不能作为身份；有歧义时让用户选择。automation.update 仅提交用户要求修改的字段和读取到的 expectedDefinitionDigest，保留其他字段及权限。
 - 暂停、恢复、删除：读取具体任务后调用 automation.pause、automation.resume、automation.delete，并提供 expectedDefinitionDigest。删除前说明保留运行记录；暂停和删除会请求取消在途执行，不能把请求当作已停止确认。
 - 运行记录：用 automation.runs 查询真实状态。待审批或待回答时提供该次运行的会话入口，让用户在原会话处理。失败时保留原因；恢复任务不等于重放已经失败的执行。

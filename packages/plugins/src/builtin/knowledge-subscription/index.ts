@@ -1,3 +1,4 @@
+import { knowledgeSessionConfig } from '@keeco/contracts';
 import { createProducerPlugin } from '../producer-plugin.js';
 
 export function createKnowledgeSubscriptionPlugin(
@@ -5,5 +6,11 @@ export function createKnowledgeSubscriptionPlugin(
   instructions: string,
   activate: () => () => Promise<void>
 ): ReturnType<typeof createProducerPlugin> {
-  return createProducerPlugin('knowledge-subscription', capabilities, instructions, activate);
+  return createProducerPlugin(
+    'knowledge-subscription',
+    capabilities,
+    instructions,
+    activate,
+    knowledgeSessionConfig
+  );
 }

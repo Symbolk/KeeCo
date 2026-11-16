@@ -1,4 +1,4 @@
-# KeeCoMem: configuration
+# LinKeeMem: configuration
 
 Plugin Config is empty. Manage memory content and allowed operations through memory management or conversation requests. Platform services own storage connections.
 

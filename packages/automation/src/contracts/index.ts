@@ -8,10 +8,18 @@ export const actorSchema = z.strictObject({
   userId: z.string().trim().min(1)
 });
 export type AutomationActor = z.infer<typeof actorSchema>;
+export const automationResourceRef = z.strictObject({
+  provider: z.string().trim().min(1).max(128),
+  id: z.uuidv7().regex(/^[0-9a-f-]+$/)
+});
+export type AutomationResourceRef = z.infer<typeof automationResourceRef>;
+export type AutomationResourceChoice = { ref: AutomationResourceRef; name: string };
+
 export const definitionSchema = z.strictObject({
   name: z.string().trim().min(1).max(200),
   prompt: z.string().trim().min(1).max(8000),
   agentId: z.string().trim().max(256).default(''),
+  resources: z.array(automationResourceRef).min(1).max(16).optional(),
   modelId: z.string().trim().max(256).default(''),
   permission: z
     .enum(['request_approval', 'auto_approve', 'full_access', 'scoped_research'])
@@ -39,6 +47,7 @@ export const fields = [
   'name',
   'prompt',
   'agentId',
+  'resources',
   'modelId',
   'permission',
   'schedule',

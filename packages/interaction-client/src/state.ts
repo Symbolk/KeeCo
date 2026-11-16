@@ -51,7 +51,15 @@ export interface ClientResourceState {
 }
 
 /** Server facts one projection is computed from (the API layer fills this). */
+export interface BrowserPageFacts {
+  readonly url?: string | undefined;
+  readonly replacesResourceId?: string | undefined;
+  readonly recovery?: 'opening' | 'failed' | undefined;
+}
 export interface StateFacts {
+  readonly status?: string | undefined;
+  readonly hostRestarted?: boolean | undefined;
+  readonly browserPage?: BrowserPageFacts | undefined;
   readonly resourceId: string;
   readonly controlMode: ControlMode;
   readonly controller: { subjectId: string; since: string } | null;

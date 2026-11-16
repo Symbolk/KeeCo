@@ -191,6 +191,30 @@ function automationAgent(
   return interfaceCopy('执行智能体名称无法确认，智能体 ID：{{v0}}', { v0: agentId });
 }
 
+function automationResources(
+  item: SessionItemView,
+  items: readonly SessionItemView[],
+  value: unknown
+): string[] {
+  if (!Array.isArray(value)) return [];
+  const catalog = [...items]
+    .reverse()
+    .map((previous) => automationOutput(previous, item, 'automation.catalog'))
+    .find((output) => Array.isArray(output?.resources));
+  return value.map((entry) => {
+    const ref = record(entry);
+    const choice =
+      Array.isArray(catalog?.resources) &&
+      catalog.resources.map(record).find((row) => {
+        const candidate = record(row?.ref);
+        return candidate && ref && candidate.id === ref.id && candidate.provider === ref.provider;
+      });
+    return interfaceCopy('插件方案：{{v0}}', {
+      v0: choice && typeof choice.name === 'string' ? choice.name : exactValue(entry)
+    });
+  });
+}
+
 function exactValue(value: unknown): string {
   return typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));
 }
@@ -243,6 +267,7 @@ function automationChanges(
   const fields = record(changes);
   if (!fields) return [interfaceCopy('修改内容无法读取：{{v0}}', { v0: exactValue(changes) })];
   return Object.entries(fields).flatMap(([key, value]) => {
+    if (key === 'resources') return automationResources(item, items, value);
     if (key === 'schedule') return automationSchedule(value);
     if (key === 'agentId')
       return [automationAgent(item, items, value) ?? `agentId：${exactValue(value)}`];
@@ -495,8 +520,15 @@ function describeApprovalDetails(
         ...automationSchedule(task.schedule),
         interfaceCopy('本期范围与要求：{{v0}}', { v0: textOf(task.prompt) }),
         ...(agent ? [agent] : []),
+        ...automationResources(item, items, task.resources),
         interfaceCopy('允许读取：{{v0}}', {
-          v0: sources || interfaceCopy('按智能体配置，执行中按需请求批准')
+          v0:
+            sources ||
+            interfaceCopy(
+              Array.isArray(task.resources)
+                ? '按插件方案配置，执行中按需请求批准'
+                : '按智能体配置，执行中按需请求批准'
+            )
         }),
         task.unattendedResearch === true
           ? interfaceCopy('权限：仅以上明确来源{{v0}}可无人值守执行；范围变化须重新确认。', {

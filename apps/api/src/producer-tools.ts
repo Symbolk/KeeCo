@@ -25,6 +25,10 @@ interface ProducerTool extends Pick<
   readOnlyBrowser(args: Record<string, unknown>): boolean;
   capabilities: string[];
   networkHosts?: string[];
+  engineArguments?(
+    args: Record<string, unknown>,
+    run: Parameters<BuiltinToolContribution['run']>[1]
+  ): Record<string, unknown>;
 }
 
 /** The selected session operation, live installation and exact Bundle bytes authorize each call. */
@@ -93,7 +97,7 @@ export function producerTools(
             installationId: pin.component.installationId,
             invocation,
             toolName: id,
-            arguments: args,
+            arguments: tool.engineArguments?.(args, run) ?? args,
             signal: active,
             assertCurrent,
             readOnlyBrowser: tool.readOnlyBrowser(args),

@@ -5024,6 +5024,7 @@ async function buildAppCore(
       : null;
   if (credentialStore) {
     const repositoryOptions: import('@keeco/connections').RepositoryHostingOptions = {
+      ...repositoryDnsOptions(config.repositoryDnsServers),
       ...(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}),
       ...(projectRepositories ? { push: projectRepositories } : {}),
       ...(projectRepositoryClones
@@ -12519,6 +12520,6 @@ async function buildAppCore(
   }
 }
 
-import { loadRepositoryOAuthFile } from './repository-authorization.js';
+import { loadRepositoryOAuthFile, repositoryDnsOptions } from './repository-authorization.js';
 import { registerWebDeviceAuthorization } from './web-device-authorization.js';
 import { PgProtocolRouteGraphReader } from '@keeco/model-gateway';

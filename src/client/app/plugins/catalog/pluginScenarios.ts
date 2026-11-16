@@ -7,6 +7,10 @@ export function pluginScenarios(
 ): string[] {
   if (product.sourceNamespace !== 'bundled') return [];
   const examples: Record<string, string[]> = {
+    'agent-creator': ['创建一个会议纪要智能体，把讨论整理为决定和待办，先保存为草稿。'],
+    'agent-optimizer': ['比较会议纪要智能体在遗漏负责人时的回答，提出一版改进指令。'],
+    'skill-creator': ['创建一个提取待办的技能，保留负责人和截止日期，先保存为草稿。'],
+    'skill-optimizer': ['比较待办提取技能在截止日期缺失时的输出，提出一版改进指令。'],
     'system-calendar': ['查看我明天的日程，列出时间和地点。'],
     'personal-todos': ['列出我尚未完成的待办，按到期时间排序。'],
     'personal-files': ['查找我最近使用的文件。'],

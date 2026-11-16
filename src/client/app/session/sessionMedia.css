@@ -1,0 +1,157 @@
+.sess-delivery {
+  display: grid;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+.sess-delivery > h3 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+}
+.sess-delivery-byline {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-media-card {
+  box-sizing: border-box;
+  display: block;
+  width: min(100%, 592px);
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-body);
+  text-align: start;
+}
+.sess-media-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+}
+.sess-media-row > svg,
+.sess-media-icon {
+  flex: none;
+}
+.sess-media-icon,
+.sess-media-action {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--keeco-color-text-secondary);
+  border-radius: var(--keeco-radius-md);
+}
+.sess-media-icon {
+  background: var(--keeco-color-bg-fill);
+}
+.sess-media-info {
+  display: grid;
+  flex: 1 1 auto;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sess-media-info strong {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  line-height: var(--keeco-leading-body);
+}
+.sess-media-info small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.sess-media-action {
+  flex: none;
+}
+.sess-media-action:hover,
+.sess-source-link:hover,
+.sess-photo-open:hover,
+.sess-file-open:hover {
+  background: var(--keeco-color-bg-fill);
+}
+.sess-message-markdown a.sess-source-link,
+.sess-message-markdown a.sess-source-link:hover {
+  text-decoration: none;
+  color: var(--keeco-color-text-secondary);
+}
+.sess-source-item {
+  list-style: none;
+}
+.sess-message-markdown ul:has(> .sess-source-item:only-child),
+.sess-message-markdown ul:not(:has(> li:not(.sess-source-item))) {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding-inline-start: 0;
+}
+.sess-photo-open,
+.sess-file-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.sess-file-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-radius: var(--keeco-radius-sm);
+}
+.sess-photo-open:focus-visible,
+.sess-source-link:focus-visible,
+.sess-media-action:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.sess-photo-open img,
+.sess-message-markdown .sess-photo-open img {
+  display: block;
+  width: 100%;
+  max-height: 380px;
+  object-fit: contain;
+  border-radius: 0;
+  background: var(--keeco-color-bg-fill);
+}
+.sess-photo-original {
+  display: block;
+  width: 100%;
+  max-height: 74dvh;
+  object-fit: contain;
+}
+.sess-media-file[data-kind='audio'] {
+  background: color-mix(in srgb, var(--keeco-color-success) 5%, var(--keeco-color-bg-container));
+}
+.sess-media-file[data-kind='audio'] .sess-media-icon,
+.sess-source-link .sess-media-icon {
+  background: color-mix(in srgb, var(--keeco-color-success) 12%, var(--keeco-color-bg-container));
+}
+.sess-media-file[data-kind='file'] .sess-media-icon {
+  background: color-mix(in srgb, var(--keeco-color-warning) 14%, var(--keeco-color-bg-container));
+}
+.sess-media-file audio {
+  display: block;
+  width: calc(100% - 2 * var(--keeco-space-3));
+  height: 36px;
+  margin: 0 var(--keeco-space-3) var(--keeco-space-3);
+}
+.sess-media-file video {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+}
+.sess-media-file [role='alert'] {
+  margin: 0 var(--keeco-space-4) var(--keeco-space-3);
+}

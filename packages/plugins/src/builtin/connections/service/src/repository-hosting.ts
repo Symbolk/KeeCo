@@ -13,7 +13,7 @@ import {
   type ConnectorAdapter,
   type ConnectorInvokeContext
 } from './connectors.js';
-import { createHttpRequestConnector } from './http-request.js';
+import { createHttpRequestConnector, type HttpRequestConnectorOptions } from './http-request.js';
 import {
   repositoryHostingEndpoints as endpoints,
   parseRemoteRepository as repository,
@@ -55,6 +55,7 @@ export interface RepositoryHostingTransport {
   }): Promise<{ status: number; json?: unknown; headers?: Record<string, unknown> }>;
 }
 export interface RepositoryHostingOptions {
+  resolveAddresses?: NonNullable<HttpRequestConnectorOptions['resolveAddresses']>;
   cloneJobs?: RepositoryCloneJobs;
   push?: RepositoryPushHost;
   submissions?: RepositorySubmissions;
@@ -117,6 +118,7 @@ export function createRepositoryHostingConnector(
 ): ConnectorAdapter {
   const endpoint = endpoints[provider];
   const http = createHttpRequestConnector({
+    ...(options.resolveAddresses && { resolveAddresses: options.resolveAddresses }),
     protocolHeaders: {
       'user-agent': 'KeeCo',
       accept: provider === 'github' ? 'application/vnd.github+json' : 'application/json',

@@ -19,6 +19,8 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
   const location = useLocation();
   const compact = useCompactViewport();
   const section = materialSection(location.pathname, location.search);
+  const templateDetail =
+    section === 'templates' && Boolean(new URLSearchParams(location.search).get('id'));
   const shellNavigation = useDesktopWindow()?.navigationProvided === true;
   const entry = materialSections.find((item) => item.key === section);
   const [toolsNode, setToolsNode] = useState<HTMLDivElement | null>(null);
@@ -32,7 +34,7 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
             <MaterialsNavigation current={section} />
           ))}
         <div className="resources-center-main">
-          {!compact && (
+          {!compact && !templateDetail && (
             <header className="resources-heading">
               <h1>{interfaceCopy(entry?.label ?? (section === 'meetings' ? '会议' : '全部'))}</h1>
               <div className="resources-heading-tools" ref={setToolsNode} />

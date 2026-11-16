@@ -6,3 +6,5 @@ export * from './sqlite.js';
 export * from './core-memory-sqlite.js';
 
 export { memoryHandoffSnapshot, type MemoryAuthorityHandoffPort } from './handoff-sqlite.js';
+
+export * from './linkeemem/core.js';

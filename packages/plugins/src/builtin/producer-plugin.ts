@@ -14,7 +14,8 @@ export function createProducerPlugin(
   name: 'appweave' | 'klein' | 'knowledge-subscription',
   capabilities: readonly string[],
   instructions: string,
-  activate: () => () => Promise<void>
+  activate: () => () => Promise<void>,
+  sessionConfig?: PluginObject['Config']
 ): PluginObject {
   return {
     name: `keeco-${name}`,
@@ -32,6 +33,7 @@ export function createProducerPlugin(
       capabilities,
       plugin: {
         name: `${name}-session`,
+        ...(sessionConfig ? { Config: sessionConfig } : {}),
         inject: ['sessionCapabilities', 'systemPrompt'],
         apply(ctx) {
           const host = ctx.get('sessionCapabilities') as {

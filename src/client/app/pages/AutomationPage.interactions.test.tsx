@@ -20,6 +20,7 @@ import type {
 // hook module is mocked with an in-memory tenant so the assertions describe
 // what the page sent, not how a store happens to be shaped.
 const tenant = {
+  resources: [] as import('@keeco/automation/contracts').AutomationResourceChoice[],
   tasks: [] as AutomationTask[],
   runs: [] as AutomationRun[],
   created: [] as AutomationTaskRequest[],
@@ -263,6 +264,11 @@ vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
   })
 }));
 vi.mock('@keeco/plugins/builtin/automation/client/hooks', () => ({
+  useAutomationResourceChoices: () => ({
+    data: tenant.resources,
+    isError: false,
+    refetch: vi.fn()
+  }),
   useAgentCatalog: () => ({
     data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
     isLoading: false
@@ -476,6 +482,7 @@ function task(overrides: Partial<AutomationTask> = {}): AutomationTask {
 describe('AutomationPage interactions', () => {
   beforeEach(() => {
     tenant.tasks = [];
+    tenant.resources = [];
     tenant.runs = [];
     tenant.created = [];
     tenant.updated = [];
@@ -509,6 +516,17 @@ describe('AutomationPage interactions', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('shows the referenced plan in task details and preserves it while editing a schedule', async () => {
+    const ref = { provider: 'knowledge-subscription', id: '019a0000-0000-7000-8000-000000000000' };
+    tenant.resources = [{ name: '工程周报', ref }];
+    tenant.tasks = [task({ agentId: '', resources: [ref] })];
+    await renderAutomation('/automations/automation-daily');
+    expect(await screen.findByText('工程周报')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    expect(await screen.findByRole('combobox', { name: '执行对象' })).toBeTruthy();
+    expect(screen.getByText('工程周报')).toBeTruthy();
   });
 
   it('opens the current editor from the empty-state action', async () => {

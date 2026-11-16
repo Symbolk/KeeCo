@@ -38,7 +38,11 @@ export function builtinCapabilityProvider(
   if (id.startsWith('web.')) return builtin('@keeco/websearch', '网页搜索');
   if (/research/i.test(id) || id === 'report.html') return builtin('@keeco/research', '研究');
   if (id.startsWith('automation.')) return builtin('@keeco/automation', '自动化');
-  if (/^(agent_creator|agent_optimize|agent-authoring|agent\.catalog)/.test(id))
+  if (id.startsWith('agent_creator_')) return builtin('@keeco/agent-creator', '智能体创建');
+  if (id.startsWith('agent_optimize_')) return builtin('@keeco/agent-optimizer', '智能体优化');
+  if (id.startsWith('skill_creator_')) return builtin('@keeco/skill-creator', '技能创建');
+  if (id.startsWith('skill_optimize_')) return builtin('@keeco/skill-optimizer', '技能优化');
+  if (/^(agent-authoring|agent\.catalog)/.test(id))
     return builtin('@keeco/agent-authoring', '智能体创作');
   if (/^(skill|skills-admin)/.test(id)) return builtin('@keeco/skill-authoring', '技能创作与管理');
   if (id.startsWith('workflow')) return builtin('@keeco/workflow-authoring', '工作流');

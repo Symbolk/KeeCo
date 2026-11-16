@@ -1,3 +1,4 @@
+import { callWebMcp, webPageCatalog } from './klein-web-mcp.js';
 import type { Plugin } from '@keeco/cordis';
 import type {
   BundleHost,
@@ -16,7 +17,7 @@ type BorrowBrowser = <T>(
   task: (page: unknown, assertCurrent: () => Promise<void>) => Promise<T>
 ) => Promise<T>;
 
-const readCatalog = z.object({
+export const browserReadCatalog = z.object({
   tools: z
     .array(
       z.object({
@@ -36,8 +37,8 @@ const readCatalog = z.object({
     .max(256)
 });
 const readArguments = z.strictObject({
-  resourceId: z.string().min(1),
-  input: z.record(z.string(), z.union([z.string().min(1).max(2048), z.number()]))
+  resourceId: z.string().min(1).optional(),
+  input: z.record(z.string(), z.union([z.string().min(1).max(2048), z.number()])).default({})
 });
 
 function bindPath(template: string, values: z.infer<typeof readArguments>['input']) {
@@ -54,6 +55,48 @@ function bindPath(template: string, values: z.infer<typeof readArguments>['input
     throw Error('plugin_browser_parameter_unknown');
   return path;
 }
+
+async function fetchPageRead(page: Page, origin: string, path: string) {
+  return page.evaluate(
+    async (request) => {
+      if (location.origin !== request.origin) throw Error('plugin_browser_origin_changed');
+      const response = await fetch(new URL(request.path, request.origin), {
+        method: 'GET',
+        credentials: 'same-origin',
+        mode: 'same-origin',
+        redirect: 'error',
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        signal: AbortSignal.timeout(30000)
+      });
+      if (!response.ok) throw Error('plugin_browser_http_' + response.status);
+      const stream = response.body?.getReader();
+      if (!stream)
+        return { body: '', status: response.status, type: response.headers.get('content-type') };
+      const decoder = new TextDecoder();
+      let size = 0,
+        json = '';
+      for (;;) {
+        const chunk = await stream.read();
+        if (chunk.done) break;
+        size += chunk.value.byteLength;
+        if (size > 4 * 1024 * 1024) {
+          await stream.cancel();
+          throw Error('plugin_browser_response_limit');
+        }
+        json += decoder.decode(chunk.value, { stream: true });
+      }
+      json += decoder.decode();
+      return { body: json, status: response.status, type: response.headers.get('content-type') };
+    },
+    { origin, path }
+  );
+}
+type PageReadResponse = Awaited<ReturnType<typeof fetchPageRead>>;
+type ReadTransport = (
+  url: URL,
+  options: RequestInit
+) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+type RuntimeRead = (origin: string, fetchRead: ReadTransport) => Promise<unknown>;
 
 /** A desktop host port. The approved Bundle declares its routes, and the admitted Run chooses the operation and tab. */
 export class PluginBrowserHost {
@@ -99,7 +142,8 @@ export class PluginBrowserHost {
     context: StandardResourceContext,
     publicationId: string,
     readOnly: (operation: string) => boolean,
-    work: (call: PluginEngineCall, page: Page, check: () => Promise<void>) => Promise<T>
+    work: (call: PluginEngineCall, page: Page, check: () => Promise<void>) => Promise<T>,
+    useUniqueBrowser = false
   ): Promise<T> {
     const scope = nativeInvocation.getStore();
     const pin = scope?.invocation.tool;
@@ -148,6 +192,7 @@ export class PluginBrowserHost {
       arguments: z.record(z.string(), z.unknown()).parse(JSON.parse(operation.argumentsJson)),
       signal,
       assertCurrent,
+      useUniqueBrowser,
       readOnlyBrowser: readOnly(operation.name)
     };
     return this.borrow(call, async (borrowed, check) => {
@@ -167,73 +212,96 @@ export class PluginBrowserHost {
   services(
     context: StandardResourceContext,
     request: Parameters<BundleHost['mount']>[0],
-    bytes?: Uint8Array
+    bytes?: Uint8Array,
+    browserKind: 'read' | 'page' = 'read'
   ): Plugin[] {
     if (!bytes) return [];
-    const { tools } = readCatalog.parse(
-      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-    );
+    const document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (browserKind === 'page') {
+      const graph = webPageCatalog.parse(document);
+      return [
+        {
+          name: 'compiled-page-mcp',
+          provide: ['sessionBrowser'],
+          apply: (ctx) => {
+            ctx.provide('sessionBrowser', {
+              callPageMcp: () =>
+                this.withAdmittedPage(
+                  context,
+                  request.publicationId,
+                  (name) => name === 'web_inspect',
+                  (call, page, check) =>
+                    callWebMcp(page, call.toolName, call.arguments, graph, check),
+                  true
+                )
+            });
+          }
+        }
+      ];
+    }
+    const { tools } = browserReadCatalog.parse(document);
     const routes = new Map(tools.map((tool) => [tool.name, tool.request.path]));
     if (routes.size !== tools.length) throw Error('plugin_browser_duplicate_operation');
-    const read = () =>
+    const withRead = <T>(
+      work: (origin: string, path: string, fetchRead: () => Promise<PageReadResponse>) => Promise<T>
+    ) =>
       this.withAdmittedPage(
         context,
         request.publicationId,
         () => true,
-        async (call, page) => {
+        async (call, page, check) => {
           const template = routes.get(call.toolName);
           if (!template) throw Error('plugin_browser_operation_undeclared');
-          const args = readArguments.parse(call.arguments);
-          const path = bindPath(template, args.input);
-          const target = new URL(page.url());
-          const value = await page.evaluate(
-            async (request) => {
-              if (location.origin !== request.origin) throw Error('plugin_browser_origin_changed');
-              const response = await fetch(new URL(request.path, request.origin), {
-                method: 'GET',
-                credentials: 'same-origin',
-                mode: 'same-origin',
-                redirect: 'error',
-                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                signal: AbortSignal.timeout(30000)
-              });
-              if (!response.ok) throw Error('plugin_browser_http_' + response.status);
-              const stream = response.body?.getReader();
-              if (!stream) return { data: null };
-              const decoder = new TextDecoder();
-              let size = 0,
-                json = '';
-              for (;;) {
-                const chunk = await stream.read();
-                if (chunk.done) break;
-                size += chunk.value.byteLength;
-                if (size > 4 * 1024 * 1024) {
-                  await stream.cancel();
-                  throw Error('plugin_browser_response_limit');
-                }
-                json += decoder.decode(chunk.value, { stream: true });
-              }
-              json += decoder.decode();
-              try {
-                return { data: json.length ? JSON.parse(json) : null };
-              } catch {
-                const type = response.headers.get('content-type') ?? '';
-                if (!type || type.startsWith('text/') || type.includes('xml'))
-                  return { data: json };
-                throw Error('plugin_browser_invalid_response');
-              }
-            },
-            { origin: target.origin, path }
-          );
-          return value;
+          const path = bindPath(template, readArguments.parse(call.arguments).input);
+          const origin = new URL(page.url()).origin;
+          let active = true;
+          let pending: Promise<PageReadResponse> | undefined;
+          try {
+            return await work(origin, path, async () => {
+              if (!active) throw Error('plugin_browser_admission_required');
+              active = false;
+              pending = check().then(() => fetchPageRead(page, origin, path));
+              return pending;
+            });
+          } finally {
+            active = false;
+            await pending;
+          }
         }
+      );
+    const read = () =>
+      withRead(async (_origin, _path, fetchRead) => {
+        const { body, type } = await fetchRead();
+        try {
+          return { data: body ? JSON.parse(body) : null };
+        } catch {
+          if (!type || type.startsWith('text/') || type.includes('xml')) return { data: body };
+          throw Error('plugin_browser_invalid_response');
+        }
+      });
+    const withReadTransport = (execute: RuntimeRead) =>
+      withRead((origin, path, fetchRead) =>
+        execute(origin, async (url, options) => {
+          // The package assembles its request. Only the route and arguments of
+          // this admitted operation may reach the borrowed browser.
+          if (
+            url.href !== new URL(path, origin).href ||
+            options.method !== 'GET' ||
+            options.body != null ||
+            Array.from(new Headers(options.headers)).length ||
+            options.redirect !== 'error'
+          )
+            throw Error('plugin_browser_request_mismatch');
+          const { body, status } = await fetchRead();
+          return { ok: true, status, text: async () => body };
+        })
       );
     return [
       {
         name: 'session-browser-reads',
         provide: ['sessionBrowser'],
         apply(ctx) {
-          ctx.provide('sessionBrowser', { read });
+          ctx.provide('sessionBrowser', { read, withReadTransport });
         }
       }
     ];

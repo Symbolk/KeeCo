@@ -12,6 +12,18 @@ export const platformProfile = [
   { id: 'keeco-foundation', name: '@keeco/foundation' }
 ] as const satisfies readonly CompositionEntry[];
 
+const creatorProfile = [
+  { id: 'keeco-creator-registry', name: '@keeco/creator-runtime' },
+  { id: 'keeco-skill-creator', name: '@keeco/skill-creator' },
+  { id: 'keeco-agent-creator', name: '@keeco/agent-creator' }
+] as const satisfies readonly CompositionEntry[];
+
+const optimizerProfile = [
+  { id: 'keeco-optimization-registry', name: '@keeco/optimization-runtime' },
+  { id: 'keeco-skill-optimizer', name: '@keeco/skill-optimizer' },
+  { id: 'keeco-agent-optimizer', name: '@keeco/agent-optimizer' }
+] as const satisfies readonly CompositionEntry[];
+
 export const apiProfile = [
   { id: 'keeco-sessions', name: '@keeco/plugins/builtin/sessions' },
   { id: 'keeco-projects', name: '@keeco/plugins/builtin/projects' },
@@ -26,14 +38,10 @@ export const apiProfile = [
   { id: 'keeco-benchmark-registry', name: '@keeco/evaluation/registry' },
   { id: 'keeco-evaluation', name: '@keeco/evaluation' },
   { id: 'keeco-bench-skillsbench', name: '@keeco/bench-skillsbench' },
-  { id: 'keeco-creator-registry', name: '@keeco/creator-runtime' },
-  { id: 'keeco-skill-creator', name: '@keeco/skill-creator' },
-  { id: 'keeco-agent-creator', name: '@keeco/agent-creator' },
+  ...creatorProfile,
   { id: 'keeco-automation-creator', name: '@keeco/automation/creator' },
   { id: 'keeco-automation-skills', name: '@keeco/automation/skills' },
-  { id: 'keeco-optimization-registry', name: '@keeco/optimization-runtime' },
-  { id: 'keeco-skill-optimizer', name: '@keeco/skill-optimizer' },
-  { id: 'keeco-agent-optimizer', name: '@keeco/agent-optimizer' },
+  ...optimizerProfile,
   { id: 'keeco-document', name: '@keeco/document' },
   { id: 'keeco-genui', name: '@keeco/genui' },
   { id: 'keeco-h2h', name: '@keeco/h2h' },
@@ -201,6 +209,8 @@ export const officeScopeBundle = {
  * lives in ../personal-local.ts.
  */
 export const personalLocalProfile = [
+  ...creatorProfile,
+  ...optimizerProfile,
   { id: 'keeco-tags', name: '@keeco/tags' },
   { id: 'keeco-system-calendar', name: '@keeco/plugins/builtin/system-calendar', disabled: true },
   { id: 'keeco-data-chat', name: '@keeco/plugins/builtin/data', disabled: true },

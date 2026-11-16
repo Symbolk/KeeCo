@@ -100,7 +100,9 @@ export function TaskTable({
                     {task.name}
                   </Link>
                   <small className="automation-wide">
-                    {[task.agentName, source].filter(Boolean).join(' · ')}
+                    {[task.resourceNames?.join('、') || task.agentName, source]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </small>
                   <small className="automation-narrow">
                     {[condition, task.enabled ? next : undefined].filter(Boolean).join(' · ')}

@@ -14,7 +14,7 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
   ],
   klein: [
     'Lingji Klein',
-    'Inspect authorized Plane project source, compile an independent website plugin and bind it to an existing session tab.'
+    'Compile authorized frontend source into a website plugin with its own Klein Runtime.'
   ],
   sessions: [
     'Shared sessions',

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { HarnessError } from '@keeco/harness/runtime/types';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
 /**
@@ -568,6 +569,8 @@ export function createBrowserToolInvoker(input: {
     args: Record<string, unknown>;
   }) => Promise<string>;
   permissions?: Pick<CapabilityPermissions, 'assertCall'>;
+  recordPage?: (resourceId: string, runId: string, url: unknown) => Promise<void>;
+  discardPage?: (resourceId: string) => Promise<void>;
   invoke: ToolInvoke;
   activeResources: ActiveBrowserResources;
   /** Authoritative account resolution (trusted identity boundary). */
@@ -607,7 +610,7 @@ export function createBrowserToolInvoker(input: {
   /**
    * WP13 step 2 (A24): pre-TASK gate at browser.open — node online, run
    * authority (login expiry → takeover), budget/deadline headroom. A failed
-   * check returns the service's open-error shape WITHOUT invoking the tool:
+   * check raises the service's refusal WITHOUT invoking the tool:
    * no resource row is created, nothing is quarantined, and the refusal is
    * the synchronous, model-visible truth (不伪报后台执行). Subsequent calls in
    * an already-open task stay under the per-call authority boundaries.
@@ -662,7 +665,7 @@ export function createBrowserToolInvoker(input: {
         nodeId: preRun.nodeId,
         runId: run.id
       });
-      if (!verdict.ok) return preRunOpenError(verdict);
+      if (!verdict.ok) throw browserToolError(preRunOpenError(verdict).error, true);
     }
     const context: BrowserToolContext = {
       scope: { tenantId: run.tenantId, workspaceId: run.workspaceId } satisfies InteractionScope,
@@ -684,8 +687,21 @@ export function createBrowserToolInvoker(input: {
           }
         : args;
     const result = await invoke(id, invocationArgs, context);
-    await input.permissions?.assertCall(run, id, args, dispatch?.callId);
-    _signal?.throwIfAborted();
+    try {
+      await input.permissions?.assertCall(run, id, args, dispatch?.callId);
+      _signal?.throwIfAborted();
+      if (id === 'browser.open' && result.opened === true && typeof result.resourceId === 'string')
+        await input.recordPage?.(
+          result.resourceId,
+          run.id,
+          (result.navigation as { url?: string } | null)?.url
+        );
+    } catch (cause) {
+      if (id === 'browser.open' && result.opened === true && typeof result.resourceId === 'string')
+        await input.discardPage?.(result.resourceId);
+      throw cause;
+    }
+    if (result.error) throw browserToolError(result.error, result.dispatchRefused);
     if (id === 'browser.open' && result['opened'] === true) {
       const resourceId = result['resourceId'];
       if (typeof resourceId === 'string') {
@@ -722,6 +738,15 @@ export function createBrowserToolInvoker(input: {
     }
     return id === 'browser.observe' && resourceId ? { ...result, resourceId } : result;
   };
+}
+
+function browserToolError(
+  error: { code: string; message: string; recovery: string },
+  dispatchRefused = false
+): HarnessError {
+  // The ledger treats failed writes conservatively. Only a refusal before
+  // provisioning proves no browser or external request was started.
+  return new HarnessError(JSON.stringify(error), dispatchRefused ? 'DISPATCH_REFUSED' : error.code);
 }
 
 /** Delivered entries of a browser.files result, defensively typed. */
@@ -875,7 +900,12 @@ export class BrowserToolTarget implements ExecutionTarget {
         ...base,
         outcome: 'failed',
         error: {
-          code: error instanceof Error ? error.message.slice(0, 60) : 'browser_tool_failed',
+          code:
+            error instanceof HarnessError
+              ? error.code
+              : error instanceof Error
+                ? error.message.slice(0, 60)
+                : 'browser_tool_failed',
           message: error instanceof Error ? error.message : 'Browser tool failed'
         },
         effectReport: { sideEffect: 'none', completed: false }

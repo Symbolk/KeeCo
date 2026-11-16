@@ -37,6 +37,17 @@ export function searchToolCatalog(
     })
     .filter((tool) => tool.score > 0)
     .sort((a, b) => b.score - a.score || a.index - b.index);
+  // A fully named operation needs only its own schema. Broad keywords and
+  // explicit result counts keep the normal ranked search and its fallback.
+  const query = input.query?.trim().toLowerCase();
+  const exact =
+    input.limit === undefined && query
+      ? ranked.filter(
+          ({ id }) => id.toLowerCase() === query || id.toLowerCase().split('.').at(-1) === query
+        )
+      : [];
+  if (exact.length === 1)
+    return { toolDiscovery: 'search-v1', loadedTools: [exact[0]!.id], hasMore: ranked.length > 1 };
   return {
     toolDiscovery: 'search-v1',
     loadedTools: ranked.slice(0, limit).map((tool) => tool.id),

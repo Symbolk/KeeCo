@@ -4,7 +4,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiQuery } from '@keeco/shared/api';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
 import { DocumentNavigationGuard } from '@keeco/plugins/builtin/office/client/DocumentNavigationGuard';
@@ -35,6 +35,8 @@ export function PersonalFilesBrowser({
 }) {
   useInterfaceLanguage();
   const { user } = useAuth();
+  const go = useNavigate();
+  const location = useLocation();
   const openInWorkspace = useFileOpen();
   const catalogOperation = useFileCatalogOperation();
   const [routeParams, setRouteParams] = useSearchParams();
@@ -301,6 +303,24 @@ export function PersonalFilesBrowser({
       onRefresh={refresh}
       onOperation={
         directory?.directoriesReady && directory.access?.manage !== false ? operate : undefined
+      }
+      onDraft={
+        !compact
+          ? (selected) =>
+              go('/files?section=templates', {
+                state: {
+                  materialsReturn: location.pathname + location.search,
+                  draftSourceOwner: user?.id,
+                  draftSources: selected.map((item) => ({
+                    id: item.entry.id,
+                    kind: item.entry.kind,
+                    name: item.entry.name,
+                    mediaType: item.entry.mediaType,
+                    version: item.entry.version
+                  }))
+                }
+              })
+          : undefined
       }
       onDownload={(item) => downloadFileEntry(item.entry)}
       layout={layout}

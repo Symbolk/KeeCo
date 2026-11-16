@@ -12,11 +12,14 @@
  */
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { chmod, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { chromium } from 'playwright';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resolvePersonalDataRoot } from '@keeco/storage/local';
 import {
@@ -41,6 +44,7 @@ import {
 import {
   BackendSupervisor,
   buildBackendEnvironment,
+  installedBrowserEnvironment,
   probeReadiness
 } from '../apps/desktop/src/backend-supervisor.js';
 import {
@@ -805,6 +809,27 @@ describe('managed backend supervisor', () => {
     assert.equal(environment['FOO'], 'bar');
     assert.equal(environment['HOME'], '/tmp/home');
   });
+
+  it.skipIf(!existsSync(chromium.executablePath()))(
+    'locates the installed Chromium from a backend with its own HOME',
+    async () => {
+      const layout = await createPersonalLocalRoot();
+      cleanups.push(layout.cleanup);
+      const env = buildBackendEnvironment({
+        platform: process.platform,
+        homeDir: layout.root,
+        tmpDir: layout.root,
+        extra: installedBrowserEnvironment(resolve('apps/api/dist/local-entry.js'))
+      });
+      const path = execFileSync(
+        process.execPath,
+        ['-p', "require('playwright').chromium.executablePath()"],
+        { env, encoding: 'utf8' }
+      ).trim();
+      expect(path).toBe(chromium.executablePath());
+      expect(env.HOME).toBe(layout.root);
+    }
+  );
 
   it('starts the fixture backend, becomes ready, and drains cleanly', async () => {
     const layout = await createPersonalLocalRoot();

@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import { FilesScopeResources, type FilesSection } from '../workspace/WorkspaceAppPanels';
@@ -15,14 +15,6 @@ export default function FilesPage() {
   void interfaceLanguage;
   const signedIn = useSignedIn();
   const [params] = useSearchParams();
-  const location = useLocation();
-  const back = location.state?.materialsReturn;
-  const returnTo =
-    typeof back === 'string' &&
-    /^\/(?:files|knowledge|memory|highlights)(?:[/?#]|$)/.test(back) &&
-    !back.startsWith('/files?section=templates')
-      ? back
-      : '/files';
   const section: FilesSection =
     params.get('section') === 'tenant'
       ? 'tenant'
@@ -36,12 +28,6 @@ export default function FilesPage() {
         <GuestAccessEmpty description={interfaceCopy('登录后查看你的文件与资料')} />
       ) : params.get('section') === 'templates' ? (
         <section className="files-main files-directory-content files-templates">
-          {!params.has('id') && (
-            <>
-              <Link to={returnTo}>{interfaceCopy('返回资料空间')}</Link>
-              <h1>{interfaceCopy('从模板新建')}</h1>
-            </>
-          )}
           <PluginSurface slot="market.section" id="templates" />
         </section>
       ) : section !== 'self' ? (

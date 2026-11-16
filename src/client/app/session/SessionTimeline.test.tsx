@@ -1044,6 +1044,7 @@ describe('SessionTimeline', () => {
         sourceInputSeq: 1,
         tool: 'model.generate',
         status: 'failed',
+        modelName: 'DeepSeek-V3.2',
         enterpriseProvided: true
       }),
       item('decision1', 'notice', {
@@ -1069,6 +1070,10 @@ describe('SessionTimeline', () => {
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
     const failure = screen.getByText(/模型服务未能完成回复，未返回具体错误/);
     expect(failure.closest('.sess-turn')).toBeTruthy();
+    const modelInfo = screen.getByRole('group', { name: '回复操作' });
+    expect(within(modelInfo).getByText('DeepSeek-V3.2')).toBeTruthy();
+    expect(within(modelInfo).queryByRole('button')).toBeNull();
+    expect(modelInfo.tabIndex).toBe(0);
     expect(screen.queryByText(/^(失败恢复.*|结束并保留失败结果)$/)).toBeNull();
     expect(screen.queryByText(/暂时无法响应|稍后重新发送|自动决策 ·/)).toBeNull();
   });
@@ -1131,6 +1136,41 @@ describe('SessionTimeline', () => {
     expect(screen.getByText(/联系管理员处理/)).toBeTruthy();
     expect(screen.getByText(/在下方换个模型/)).toBeTruthy();
     expect(screen.queryByText('执行失败。')).toBeNull();
+  });
+
+  it('continues from the completed browser read belonging to the interrupted run', async () => {
+    const read = (runId: string, callId: string, text: string) =>
+      item(callId, 'call', {
+        runId,
+        callId,
+        tool: 'browser.read',
+        status: 'succeeded',
+        receipt: { output: { text } }
+      });
+    const onContinueRead = vi.fn().mockResolvedValue(undefined);
+    const settlement = item('run:r1', 'notice', {
+      runId: 'r1',
+      lastEventType: 'run.settled',
+      status: 'failed',
+      failure: { code: 'recovery_unavailable' }
+    });
+    const other = [read('r2', 'other', '其他网页'), read('r1', 'empty', '')];
+    const renderRows = (rows: SessionItemView[]) => (
+      <SessionTimeline
+        state={stateWith([...rows, settlement])}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        onContinueRead={onContinueRead}
+      />
+    );
+    const { rerender } = render(renderRows(other));
+    expect(screen.queryByRole('button', { name: '基于已读内容继续' })).toBeNull();
+    rerender(renderRows([read('r1', 'saved', '网页正文'), ...other]));
+    expect(screen.getByText('已读取的网页内容已保留。')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '基于已读内容继续' }));
+    });
+    expect(onContinueRead).toHaveBeenCalledExactlyOnceWith('saved');
   });
 
   it('keeps an actual timeout visible after a partial model reply without altering the reply', () => {
@@ -1645,7 +1685,7 @@ describe('SessionTimeline', () => {
     rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByRole('region', { name: /正在准备写入/ })).toBeNull();
   });
-  it('expands incoming public thinking before the answer and keeps it readable after reopening', async () => {
+  it('keeps public thinking collapsed until expanded and preserves the reader’s choice while streaming', async () => {
     const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });
     const state = stateWith([model], { liveRun: { id: 'r1' } });
     state.previews = {
@@ -1661,7 +1701,8 @@ describe('SessionTimeline', () => {
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={state} />);
     const details = () => view.container.querySelector('.sess-reasoning [aria-expanded]');
-    expect(details()?.getAttribute('aria-expanded')).toBe('true');
+    expect(details()?.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(details()!);
     expect(await screen.findByText('核对')).toBeTruthy();
     const preview = state.previews.message!;
     view.rerender(
@@ -1696,7 +1737,7 @@ describe('SessionTimeline', () => {
       />
     );
     expect(await screen.findByText('答复')).toBeTruthy();
-    expect(details()?.getAttribute('aria-expanded')).toBe('false');
+    expect(details()?.getAttribute('aria-expanded')).toBe('true');
     view.unmount();
     const finished = stateWith([
       item('message', 'agent_message', {
@@ -1711,6 +1752,15 @@ describe('SessionTimeline', () => {
     fireEvent.click(screen.getByText('思考过程'));
     expect(summary.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('核对条件。')).toBeTruthy();
+  });
+  it('shows the answer once when the published reasoning summary is the same text', async () => {
+    const state = stateWith([
+      item('message', 'agent_message', { runId: 'r1', text: '答复', reasoningSummary: '答复' })
+    ]);
+    render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(await screen.findAllByText('答复')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '思考过程' }));
+    expect(screen.getAllByText('答复')).toHaveLength(2);
   });
   it('excludes provider-private reasoning during streaming, settlement and reopen', async () => {
     const plugin = item('plugin', 'call', {

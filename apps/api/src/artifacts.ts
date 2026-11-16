@@ -1,3 +1,4 @@
+import { byteRange } from './byte-range.js';
 import type { FileReadPolicy } from './files.js';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -192,20 +193,11 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
         partial = false;
       const range = request.headers.range;
       if (range && (!request.headers['if-range'] || request.headers['if-range'] === etag)) {
-        const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-        if (match && (match[1] || match[2])) {
-          if (match[1]) {
-            start = Number(match[1]);
-            end = match[2] ? Math.min(Number(match[2]), end) : end;
-          } else start = Math.max(0, record.sizeBytes - Number(match[2]));
-          partial =
-            Number.isSafeInteger(start) &&
-            Number.isSafeInteger(end) &&
-            start >= 0 &&
-            start <= end &&
-            start < record.sizeBytes;
-        }
-        if (!partial) {
+        const bounds = byteRange(range, record.sizeBytes);
+        if (bounds) {
+          ({ start, end } = bounds);
+          partial = true;
+        } else {
           await reader.close();
           return reply.code(416).header('content-range', `bytes */${record.sizeBytes}`).send();
         }

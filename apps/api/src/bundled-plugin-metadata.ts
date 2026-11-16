@@ -11,7 +11,7 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   [
     'klein',
     '灵玑•Klein',
-    '检查已授权的 Plane 项目源码，编译独立的网站插件并绑定当前会话的网站标签。',
+    '从已授权的前端源码生成自带 Klein Runtime 的网站插件。',
     ['源码编译', '开发']
   ],
   [

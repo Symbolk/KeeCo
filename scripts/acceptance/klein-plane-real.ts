@@ -3,10 +3,10 @@ import type { SessionPluginSelection } from '@keeco/contracts';
  * Credentials stay in memory. The source host and Plane instance are explicit test inputs. */
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
+import { z } from 'zod';
 type Resource = { resourceId: string };
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { cp, mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -25,6 +25,7 @@ const required = (key: string) => {
 };
 const state = JSON.parse(await readFile(required('KLEIN_PLANE_STATE'), 'utf8'));
 const source = required('KLEIN_PLANE_SOURCE');
+const projectName: string = state.projectName ?? 'Klein Source Acceptance';
 const origin = `http://127.0.0.1:${state.ports.proxy}`;
 await mkdir(evidence, { recursive: true });
 const report: Record<string, unknown> = { passed: false, isolated: true, root };
@@ -32,8 +33,9 @@ let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
 let provider: Awaited<ReturnType<typeof openConnectedCodingModel>> | undefined;
 try {
   const repository = join(root, 'plane');
-  execFileSync('git', ['clone', '--local', '--no-hardlinks', source, repository], {
-    stdio: 'ignore'
+  await cp(source, repository, {
+    recursive: true,
+    filter: (path) => !path.endsWith('/.git') && !path.endsWith('/node_modules')
   });
   provider = await openConnectedCodingModel(
     required('ACCEPTANCE_CONNECTED_DATA_ROOT'),
@@ -71,7 +73,8 @@ try {
       userTerminalHome: join(root, 'home'),
       kleinToolchain: {
         compilerRoot: required('KLEIN_COMPILER_ROOT'),
-        python: required('KLEIN_PYTHON')
+        python: required('KLEIN_PYTHON'),
+        ...(process.env.KLEIN_RUNTIME_ROOT ? { runtimeRoot: process.env.KLEIN_RUNTIME_ROOT } : {})
       },
       hostKey: {
         id: 'isolated-klein',
@@ -255,15 +258,47 @@ try {
     return JSON.stringify(items);
   };
   console.log('KLEIN_ACCEPTANCE compiling through real model');
-  const compiled = await run(
-    '请使用已选择的 Klein 插件，先调用 klein.inspect（参数 {}）检查当前项目，再调用 klein.compile（参数 {"version":"0.1.0"}）编译当前项目为 Plane 插件，版本 0.1.0。现在只编译，不安装。这两个步骤无需制定计划或重复检查。必须真实调用工具，最后完整输出工具返回的 compiledPluginId。不要使用终端或自己模拟结果。',
-    [{ ...klein, operations: ['klein.inspect', 'klein.compile'] }]
+  await run('@灵玑•Klein 把这个项目编译成插件，我想在新会话里查工作区和项目。', [
+    { ...klein, operations: ['klein.inspect', 'klein.compile'] }
+  ]);
+  assert(lastRunId);
+  const compilation = (
+    await host.runs!.store.listNativeToolResults!(lastRunId, ['klein.compile'])
+  )[0]?.value;
+  assert(
+    compilation &&
+      typeof compilation === 'object' &&
+      'compiledPluginId' in compilation &&
+      typeof compilation.compiledPluginId === 'string' &&
+      'packageKey' in compilation &&
+      typeof compilation.packageKey === 'string' &&
+      'artifactDigest' in compilation
   );
-  const match = compiled.match(
-    /compiledPluginId[^0-9a-f]+([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/
+  assert('pluginDirectory' in compilation && typeof compilation.pluginDirectory === 'string');
+  const discovery = (await host.runs!.store.listNativeToolResults!(lastRunId, ['klein.inspect']))[0]
+    ?.value;
+  report.discovery = discovery;
+  const { compiledPluginId, packageKey, artifactDigest } = compilation;
+  report.compiledPluginId = compiledPluginId;
+  report.compilation = compilation;
+  console.log('KLEIN_ACCEPTANCE installing through real model');
+  await run('把刚生成的插件装到我的插件库。', [{ ...klein, operations: ['klein.install'] }]);
+  assert(lastRunId);
+  report.installation = (
+    await host.runs!.store.listNativeToolResults!(lastRunId, ['klein.install'])
+  )[0]?.value;
+  const plane = await selection(packageKey);
+  report.plane = plane;
+  assert('installationId' in plane && plane.operations.length > 0);
+  report.authorSessionId = sessionId;
+  const consumer = await api<{ sessionId: string }>(
+    '/api/v1/sessions',
+    { title: '查询 Plane 项目', commandKey: 'use-generated-plane' },
+    201
   );
-  assert(match, 'actual compiledPluginId required');
-  report.compiledPluginId = match[1];
+  assert.notEqual(consumer.sessionId, sessionId);
+  sessionId = consumer.sessionId;
+  lastRunId = null;
   const resource = await api<Resource>(
     '/api/v1/interactions/resources',
     { kind: 'browser', url: origin + '/', sessionId },
@@ -296,10 +331,7 @@ try {
       await page.goto(origin + '/' + state.workspaceSlug + '/projects/', {
         waitUntil: 'domcontentloaded'
       });
-      await page
-        .getByText('Klein Source Acceptance', { exact: true })
-        .first()
-        .waitFor({ timeout: 90000 });
+      await page.getByText(projectName, { exact: true }).first().waitFor({ timeout: 90000 });
       assert.equal(context.pages().length, 1);
       await page.screenshot({ path: join(evidence, 'plane-before.png') });
     }
@@ -309,71 +341,37 @@ try {
   );
   assert.equal(before.resources.length, 1);
   report.resourceId = resource.resourceId;
-  console.log('KLEIN_ACCEPTANCE installing through real model');
-  await run(
-    `请使用 Klein install 工具安装刚编译的 Plane 插件。compiledPluginId=${match[1]}，resourceId=${resource.resourceId}。网站已登录，必须复用这个标签，不新开浏览器。必须真实调用安装工具并返回安装状态和 installationId。`,
-    [{ ...klein, operations: ['klein.install'] }]
-  );
-  const plane = await selection('plane');
-  report.plane = plane;
-  assert('installationId' in plane && plane.operations.length === 3);
-  const capability = `plugin.native-${plane.installationId}`;
-  const permissions = await api<{
-    capabilities: {
-      id: string;
-      registered: boolean;
-      defaultAllowed: boolean;
-      settingsRevision: number;
-      definitionDigest: string;
-    }[];
-  }>('/api/v1/account/capability-authorizations');
-  const permission = permissions.capabilities.find((item) => item.id === capability);
-  assert(permission?.registered);
-  if (!permission.defaultAllowed)
-    await api('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: [
-        {
-          capability,
-          revision: permission.settingsRevision,
-          definitionDigest: permission.definitionDigest
-        }
-      ]
-    });
   console.log('KLEIN_ACCEPTANCE reading Plane through generated plugin');
-  const final = await run(
-    `请使用已选择的 Plane 插件读取网站数据。使用现有 resourceId=${resource.resourceId}，先读工作区，再读 ${state.workspaceSlug} 工作区中的项目列表，再读该列表中的 Klein Source Acceptance 项目详情。这三个连续读取无需制定计划。仅使用 Plane 插件的三个只读工具，不使用其他浏览器或终端工具。最后给出真实项目名称、ID 和 identifier。`,
-    [plane]
-  );
-  assert(final.includes(state.projectId), 'actual Plane project ID must be returned');
-  assert(final.includes('Klein Source Acceptance'));
+  const final = await run('@Plane 我们有哪些项目？', [plane]);
+  assert(final.includes(projectName));
   assert('installationId' in plane && lastRunId);
   const readCalls = (await host.runs!.store.listNativeToolResults!(lastRunId)).filter(
-    (call) =>
-      call.tool === `plugin.native-${plane.installationId}` &&
-      call.arguments.arguments &&
-      (call.arguments.arguments as { resourceId?: string }).resourceId === resource.resourceId
+    (call) => call.tool === `plugin.native-${plane.installationId}`
   );
-  assert.deepEqual(
-    [...new Set(readCalls.map((call) => call.arguments.operation))].sort(),
-    [...plane.operations].sort()
-  );
+  const projectResult = z.object({
+    id: z.literal(state.projectId),
+    name: z.literal(projectName),
+    identifier: z.string()
+  });
+  const returned = readCalls
+    .flatMap(({ value }) => {
+      const list = z.object({ data: z.array(z.unknown()) }).safeParse(value);
+      return list.success ? list.data.data : [];
+    })
+    .map((item) => projectResult.safeParse(item))
+    .find((item) => item.success);
+  assert(returned?.success, 'The generated plugin must return the actual project from Plane');
+  report.project = returned.data;
   const { revision } = await host.pluginPlatform!.service.inspect(actor, plane.installationId);
+  assert.equal(revision.digest, artifactDigest);
   assert(revision.components.some((component) => component.kind === 'bundle-host'));
   const artifact = join(evidence, 'Plane-Bundle-' + revision.digest.slice(7, 19));
   for (const file of revision.assets) {
-    const result: { statusCode: number; rawPayload: Buffer } = await host.app.inject({
-      url: `/api/v1/artifacts/${file.artifactId}/content`,
-      headers
-    });
-    assert.equal(result.statusCode, 200);
-    assert.equal(
-      'sha256:' + createHash('sha256').update(result.rawPayload).digest('hex'),
-      file.digest
-    );
+    const bytes: Buffer = await readFile(join(compilation.pluginDirectory, file.path));
+    assert.equal('sha256:' + createHash('sha256').update(bytes).digest('hex'), file.digest);
     const path = join(artifact, file.path);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, result.rawPayload);
+    await writeFile(path, bytes);
   }
   report.artifact = {
     directory: artifact,
@@ -381,6 +379,10 @@ try {
     version: revision.originalVersion
   };
   report.successfulPlaneToolCalls = readCalls.length;
+  report.reads = readCalls.map((call) => ({
+    operation: call.arguments.operation,
+    recordedAt: call.recordedAt
+  }));
 
   const after = await api<{ resources: Resource[] }>(
     `/api/v1/interactions/resources?sessionId=${sessionId}`

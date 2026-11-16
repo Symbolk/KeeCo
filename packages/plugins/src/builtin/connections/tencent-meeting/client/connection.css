@@ -18,3 +18,121 @@
   display: grid;
   gap: 6px;
 }
+
+.tencent-connection-methods {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--keeco-space-5);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+}
+.tencent-connection-methods > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--keeco-space-3);
+  align-items: center;
+  padding-block: var(--keeco-space-5);
+}
+.tencent-connection-methods > li + li {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.tencent-method-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
+}
+.tencent-connection-methods strong {
+  font-size: var(--keeco-font-content);
+  color: var(--keeco-color-text-heading);
+}
+.tencent-connection-methods p {
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-text-secondary);
+  line-height: var(--keeco-leading-body);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .tencent-connection-methods {
+    padding-inline: var(--keeco-space-4);
+  }
+  .tencent-connection-methods > li {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .tencent-connection-methods button {
+    grid-column: 2;
+    justify-self: start;
+    min-height: 44px;
+  }
+}
+
+.tencent-authorization {
+  display: grid;
+  justify-items: start;
+  gap: var(--keeco-space-3);
+}
+.tencent-authorization p,
+.tencent-authorization-scope,
+.tencent-authorization-scope dd,
+.tencent-credential-hint {
+  margin: 0;
+}
+.tencent-authorization-scope {
+  width: 100%;
+}
+.tencent-authorization-scope > div {
+  padding-block: var(--keeco-space-4);
+}
+.tencent-authorization-scope > div + div {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.tencent-authorization-scope dt {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-strong);
+}
+.tencent-authorization-scope dd {
+  margin-block-start: var(--keeco-space-1);
+  margin-inline-start: calc(17px + var(--keeco-space-2));
+}
+.tencent-authorization-scope dd,
+.tencent-credential-hint {
+  color: var(--keeco-color-text-secondary);
+  line-height: var(--keeco-leading-body);
+}
+.tencent-connection-form > button {
+  justify-self: end;
+}
+
+.tencent-connection-empty {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+.tencent-authorization-account,
+.tencent-authorization-identity {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+.tencent-authorization-identity {
+  flex: 1 1 10rem;
+}
+.tencent-authorization-scope {
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-lg);
+  padding-inline: var(--keeco-space-4);
+  box-sizing: border-box;
+}
+.tencent-authorization > button {
+  justify-self: end;
+}

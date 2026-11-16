@@ -60,6 +60,11 @@ const actionRefusalText = (error: { code: string; message: string }) =>
     token_unknown: '控制权已失效，请重新接管。'
   })[error.code] ?? error.message;
 
+const inactivePage = (status?: string) =>
+  !!status && ['closed', 'unavailable', 'quarantined', 'draining'].includes(status);
+const lostAccess = (cause: unknown) =>
+  cause instanceof ApiError && [401, 403, 404].includes(cause.status);
+
 type LaneStatus = 'idle' | 'connecting' | 'watching' | 'closed' | 'unavailable';
 
 export interface InteractionViewProps {
@@ -129,6 +134,28 @@ export function InteractionView({
   const [operationError, setError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const error = operationError ?? pageError;
+  const browserWorkspace = layout === 'workspace' && resourceKind === 'browser';
+  const [denied, setDenied] = useState(false);
+  const accessExpired = useRef(false);
+  const inactive = inactivePage(facts?.status);
+  const forgetPage = useCallback(() => {
+    if (accessExpired.current) return;
+    accessExpired.current = true;
+    inputEpoch.current++;
+    const lane = laneRef.current;
+    laneRef.current = null;
+    lane?.close();
+    setDenied(true);
+    setFrame(null);
+    setFrameFresh(false);
+    setControllerToken(null);
+    setAddress('');
+    setObservation(null);
+    setHistory({ canGoBack: false, canGoForward: false });
+    setPageError(null);
+    locationCallback.current?.('');
+    titleCallback.current?.(interfaceCopy('浏览器'));
+  }, []);
   const [busy, setBusy] = useState(false);
   const [reconnectTick, setReconnectTick] = useState(0);
   const [annotating, setAnnotating] = useState(false);
@@ -156,6 +183,9 @@ export function InteractionView({
     laneRef.current?.close();
     laneRef.current = null;
     setFacts(null);
+    setDenied(false);
+    accessExpired.current = false;
+    setPageError(null);
     setTakeover(null);
     setControllerToken(null);
     // Retain the last rendered frame while reauthorizing this same resource.
@@ -180,7 +210,7 @@ export function InteractionView({
       }
       const lane = new InteractionLaneClient(resourceId, {
         onFrame: (incoming) => {
-          if (cancelled) return;
+          if (cancelled || accessExpired.current) return;
           reconnectAttempts.current = 0;
           setFrame(incoming);
           setFrameFresh(true);
@@ -188,12 +218,11 @@ export function InteractionView({
           lane.ack(incoming.frameId);
         },
         onClose: (code, reason) => {
-          if (cancelled) return;
+          if (cancelled || accessExpired.current) return;
           inputEpoch.current++;
           setFrameFresh(false);
           if (/revoked|forbidden|unauthorized/i.test(reason)) {
-            setFrame(null);
-            setControllerToken(null);
+            forgetPage();
           }
           if (layout === 'workspace') {
             if (
@@ -201,9 +230,8 @@ export function InteractionView({
               !/revoked|forbidden|unauthorized/i.test(reason) &&
               reconnectAttempts.current < 5
             ) {
-              const delay = /fence moved/i.test(reason)
-                ? 0
-                : Math.min(1000 * 2 ** reconnectAttempts.current++, 16000);
+              const attempt = reconnectAttempts.current++;
+              const delay = /fence moved/i.test(reason) ? 0 : Math.min(1000 * 2 ** attempt, 16000);
               retryTimer = setTimeout(() => {
                 if (!cancelled) setReconnectTick((tick) => tick + 1);
               }, delay);
@@ -223,10 +251,18 @@ export function InteractionView({
     };
 
     (async () => {
+      let stateConfirmed = false;
       try {
         const state = await interactionsApi.state(resourceId);
         if (cancelled) return;
+        stateConfirmed = true;
         setFacts(state);
+        if (browserWorkspace && inactivePage(state.status)) {
+          setFrame(null);
+          if (state.browserPage?.url) setAddress(state.browserPage.url);
+          setLaneStatus('idle');
+          return;
+        }
         if (state.controlMode === 'human') {
           try {
             const controller = await interactionsApi.controllerToken(resourceId);
@@ -255,25 +291,50 @@ export function InteractionView({
         });
         if (cancelled) return;
         await negotiateLane(session);
-      } catch (cause) {
+      } catch (negotiationError) {
         if (cancelled) return;
+        let cause = negotiationError;
+        // A driver can disappear between the authorized state lookup and
+        // view negotiation. Only the owner-scoped state endpoint decides access.
+        if (
+          browserWorkspace &&
+          stateConfirmed &&
+          cause instanceof ApiError &&
+          cause.status === 404
+        ) {
+          try {
+            const current = await interactionsApi.state(resourceId);
+            if (cancelled) return;
+            setFacts(current);
+            if (inactivePage(current.status)) {
+              setFrame(null);
+              if (current.browserPage?.url) setAddress(current.browserPage.url);
+              setLaneStatus('idle');
+            } else {
+              setLaneStatus('unavailable');
+            }
+            return;
+          } catch (stateError) {
+            if (cancelled) return;
+            cause = stateError;
+          }
+        }
         const accessLost =
           (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) ||
           (cause instanceof Error && /revoked|forbidden|unauthorized/i.test(cause.message));
-        if (accessLost) {
-          setFrame(null);
-          setControllerToken(null);
-        }
-        setLaneStatus('idle');
+        if (accessLost) forgetPage();
+        const retryable =
+          !(cause instanceof ApiError) ||
+          [0, 408, 429].includes(cause.status) ||
+          cause.status >= 500;
+        setLaneStatus(retryable ? 'idle' : 'unavailable');
         setError(cause instanceof Error ? cause.message : String(cause));
         if (
           layout === 'workspace' &&
           !stopRequested.current &&
           !accessLost &&
           reconnectAttempts.current < 5 &&
-          (!(cause instanceof ApiError) ||
-            [0, 408, 429].includes(cause.status) ||
-            cause.status >= 500)
+          retryable
         ) {
           const delay = Math.min(1000 * 2 ** reconnectAttempts.current++, 16000);
           retryTimer = setTimeout(() => {
@@ -290,7 +351,7 @@ export function InteractionView({
       laneRef.current?.close();
       laneRef.current = null;
     };
-  }, [resourceId, reconnectTick, active, layout, resourceKind]);
+  }, [resourceId, reconnectTick, active, layout, resourceKind, browserWorkspace, forgetPage]);
 
   // Transfer completion is a server fact. Never leave the initial takeover
   // response frozen while an interrupted provider operation finishes.
@@ -343,34 +404,85 @@ export function InteractionView({
   }, [active, controllerToken, resourceId]);
 
   const editingAddress = useRef(false);
+  const canReadPage = browserWorkspace && !!facts && !inactive && !denied && !stopped;
   useEffect(() => {
-    if (!active || resourceKind !== 'browser' || layout !== 'workspace') return;
+    if (!active || !canReadPage) return;
     let cancelled = false;
-    const update = () =>
-      void interactionsApi
-        .pageInfo(resourceId)
-        .then((info) => {
-          if (!cancelled) {
-            setPageError(null);
-            if (!editingAddress.current) setAddress(info.url);
-            titleCallback.current?.(info.title.trim() || info.url || interfaceCopy('浏览器'));
-            locationCallback.current?.(info.url);
-            setHistory({
-              canGoBack: info.canGoBack === true,
-              canGoForward: info.canGoForward === true
-            });
-          }
-        })
-        .catch((cause) => {
-          if (!cancelled) setPageError(cause instanceof Error ? cause.message : String(cause));
+    let timer: ReturnType<typeof setTimeout>;
+    const update = async () => {
+      try {
+        const info = await interactionsApi.pageInfo(resourceId);
+        if (cancelled) return;
+        setPageError(null);
+        if (!editingAddress.current) setAddress(info.url);
+        titleCallback.current?.(info.title.trim() || info.url || interfaceCopy('浏览器'));
+        locationCallback.current?.(info.url);
+        setHistory({
+          canGoBack: info.canGoBack === true,
+          canGoForward: info.canGoForward === true
         });
-    update();
-    const timer = window.setInterval(update, 1500);
+      } catch (cause) {
+        if (cancelled) return;
+        if (lostAccess(cause)) {
+          try {
+            const state = await interactionsApi.state(resourceId);
+            if (cancelled) return;
+            if (
+              inactivePage(state.status) ||
+              (!state.status && cause instanceof ApiError && cause.status === 404)
+            ) {
+              setFacts({ ...state, status: state.status ?? 'closed' });
+              setControllerToken(null);
+              setFrame(null);
+              laneRef.current?.close();
+              return;
+            }
+            if (cause instanceof ApiError && cause.status !== 404) {
+              forgetPage();
+              return;
+            }
+          } catch (check) {
+            if (cancelled) return;
+            if (lostAccess(check)) {
+              forgetPage();
+              return;
+            }
+          }
+        }
+        setPageError(interfaceCopy('无法读取网页地址，请稍后重试。'));
+      }
+      if (!cancelled) timer = setTimeout(() => void update(), 1500);
+    };
+    void update();
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [active, resourceId, resourceKind, layout]);
+  }, [active, resourceId, canReadPage, forgetPage]);
+
+  const openingReplacement = facts?.browserPage?.recovery === 'opening';
+  useEffect(() => {
+    if (!active || !openingReplacement || denied) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const read = async () => {
+      try {
+        const state = await interactionsApi.state(resourceId);
+        if (!cancelled) setFacts(state);
+      } catch (cause) {
+        if (!cancelled && lostAccess(cause)) {
+          forgetPage();
+          return;
+        }
+      }
+      if (!cancelled) timer = setTimeout(() => void read(), 1500);
+    };
+    timer = setTimeout(() => void read(), 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [active, resourceId, openingReplacement, denied, forgetPage]);
 
   const refreshState = useCallback(async () => {
     try {
@@ -887,6 +999,57 @@ export function InteractionView({
         })
       : '正在读取交互状态…';
 
+  const pageClosed = stopped || inactive;
+  const reconnecting =
+    !pageClosed &&
+    !denied &&
+    !frameFresh &&
+    (laneStatus === 'closed' || laneStatus === 'idle' || laneStatus === 'unavailable');
+  const manualConnect =
+    reconnecting && (laneStatus === 'unavailable' || reconnectAttempts.current >= 5);
+  const pageMessage = denied
+    ? '无法访问此网页'
+    : pageClosed
+      ? openingReplacement
+        ? '正在重新打开网页'
+        : facts?.browserPage?.recovery === 'failed'
+          ? '未能重新打开网页'
+          : facts?.hostRestarted
+            ? '桌面已重启，网页已关闭'
+            : '网页已关闭'
+      : reconnecting
+        ? manualConnect
+          ? '画面连接已断开'
+          : '画面已暂停，正在重连'
+        : '正在打开网页';
+  const recoverAction =
+    !denied && !openingReplacement && pageClosed && onReopen && /^https?:\/\//i.test(address) ? (
+      <ControlButton
+        size="small"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          void onReopen(address)
+            .catch((cause) =>
+              setError(cause instanceof Error ? cause.message : interfaceCopy('未能重新打开网页'))
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        {interfaceCopy(facts?.browserPage?.recovery === 'failed' ? '重试打开' : '重新打开网页')}
+      </ControlButton>
+    ) : manualConnect ? (
+      <ControlButton
+        size="small"
+        onClick={() => {
+          reconnectAttempts.current = 0;
+          setReconnectTick((tick) => tick + 1);
+        }}
+      >
+        {interfaceCopy('重新连接')}
+      </ControlButton>
+    ) : null;
   const resourceControls = (
     <>
       {!controllerToken && !stopped && facts ? (
@@ -899,12 +1062,22 @@ export function InteractionView({
           {interfaceCopy('接管')}
         </ControlButton>
       ) : null}
+      {browserWorkspace && humanMode ? (
+        <ControlButton
+          size="small"
+          variant="text"
+          disabled={handoffPending}
+          onClick={() => void handleResume()}
+        >
+          {interfaceCopy('交还给智能体')}
+        </ControlButton>
+      ) : null}
       {!stopped ? (
         <Dropdown
           trigger={['click']}
           menu={{
             items: [
-              ...(humanMode
+              ...(humanMode && !browserWorkspace
                 ? [{ key: 'release', label: interfaceCopy('结束接管'), disabled: handoffPending }]
                 : []),
               {
@@ -960,57 +1133,64 @@ export function InteractionView({
               editingAddress.current = editing;
             }}
           >
-            {resourceControls}
+            {!pageClosed && !denied && facts ? resourceControls : null}
           </BrowserToolbar>
         ) : (
           <div className="ix-surface-chrome">{resourceControls}</div>
         )}
 
-        {(!humanMode ||
-          handoffPending ||
-          !frameFresh ||
-          stopped ||
-          error ||
-          laneStatus !== 'watching') && (
+        {browserWorkspace && frame && !pageClosed && !denied && (!frameFresh || handoffPending) ? (
           <div className="ix-workspace-status" role="status">
-            <span>{stopped ? interfaceCopy('已停止') : statusText}</span>
-            {frame && !frameFresh && !stopped ? (
-              <span>{interfaceCopy('正在恢复画面，暂不可操作')}</span>
-            ) : null}
-            {!stopped &&
-            (error || !frameFresh || laneStatus === 'closed' || laneStatus === 'unavailable') ? (
-              <ControlButton
-                variant="text"
-                size="small"
-                onClick={() => {
-                  reconnectAttempts.current = 0;
-                  setReconnectTick((tick) => tick + 1);
-                }}
-              >
-                {interfaceCopy('重新连接')}
-              </ControlButton>
-            ) : null}
-            {onReopen &&
-              /^https?:\/\//i.test(address) &&
-              (stopped || error || laneStatus === 'unavailable') && (
+            {handoffPending ? statusText : interfaceCopy(pageMessage)}
+            {recoverAction}
+          </div>
+        ) : null}
+        {!browserWorkspace &&
+          (!humanMode ||
+            handoffPending ||
+            !frameFresh ||
+            stopped ||
+            error ||
+            laneStatus !== 'watching') && (
+            <div className="ix-workspace-status" role="status">
+              <span>{stopped ? interfaceCopy('已停止') : statusText}</span>
+              {frame && !frameFresh && !stopped ? (
+                <span>{interfaceCopy('正在恢复画面，暂不可操作')}</span>
+              ) : null}
+              {!stopped &&
+              (error || !frameFresh || laneStatus === 'closed' || laneStatus === 'unavailable') ? (
                 <ControlButton
-                  disabled={busy}
+                  variant="text"
+                  size="small"
                   onClick={() => {
-                    setBusy(true);
-                    void onReopen(address)
-                      .catch((cause) =>
-                        setError(cause instanceof Error ? cause.message : String(cause))
-                      )
-                      .finally(() => setBusy(false));
+                    reconnectAttempts.current = 0;
+                    setReconnectTick((tick) => tick + 1);
                   }}
                 >
-                  {interfaceCopy('重新打开网页')}
+                  {interfaceCopy('重新连接')}
                 </ControlButton>
-              )}
-          </div>
-        )}
+              ) : null}
+              {onReopen &&
+                /^https?:\/\//i.test(address) &&
+                (stopped || error || laneStatus === 'unavailable') && (
+                  <ControlButton
+                    disabled={busy}
+                    onClick={() => {
+                      setBusy(true);
+                      void onReopen(address)
+                        .catch((cause) =>
+                          setError(cause instanceof Error ? cause.message : String(cause))
+                        )
+                        .finally(() => setBusy(false));
+                    }}
+                  >
+                    {interfaceCopy('重新打开网页')}
+                  </ControlButton>
+                )}
+            </div>
+          )}
         <div ref={surfaceCanvas} className="ix-surface-canvas" aria-label={interfaceCopy('画面')}>
-          {frame && !stopped ? (
+          {frame && !stopped && !(browserWorkspace && (inactive || denied)) ? (
             <>
               <img
                 className="sess-ix-frame-img"
@@ -1101,17 +1281,25 @@ export function InteractionView({
             </>
           ) : (
             <div className="ix-surface-placeholder" role="status">
-              {stopped
-                ? interfaceCopy('已停止')
-                : error
-                  ? interfaceCopy('暂时无法显示画面')
-                  : laneStatus === 'closed'
-                    ? interfaceCopy('正在恢复连接…')
-                    : interfaceCopy('正在打开…')}
+              {browserWorkspace ? (
+                <>
+                  <span>{interfaceCopy(pageMessage)}</span>
+                  {recoverAction}
+                </>
+              ) : stopped ? (
+                interfaceCopy('已停止')
+              ) : error ? (
+                interfaceCopy('暂时无法显示画面')
+              ) : laneStatus === 'closed' ? (
+                interfaceCopy('正在恢复连接…')
+              ) : (
+                interfaceCopy('正在打开…')
+              )}
             </div>
           )}
         </div>
-        {error ? (
+        {error &&
+        (!browserWorkspace || (!denied && (pageClosed ? !!operationError : !!frameFresh))) ? (
           <p className="ix-surface-error" role="alert">
             {error}
           </p>

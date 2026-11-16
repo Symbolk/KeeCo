@@ -7,7 +7,7 @@ import type {
 import { ReferenceMaterialChangedError } from '@keeco/agent-runtime/portable';
 import {
   contextPolicyPlugin,
-  DEFAULT_CONTEXT_SELECTION,
+  LINKEEMEM_RECALL,
   sealModelDispatchInput,
   type ContextPolicyService,
   type StrategyPin
@@ -34,7 +34,7 @@ export function selectingMemoryContributor(
   selection: Pick<ContextPolicyService, 'select'>,
   options: MemorySelectionOptions
 ): AgentContextContributor {
-  const policy = Object.freeze({ ...(options.policy ?? DEFAULT_CONTEXT_SELECTION) });
+  const policy = Object.freeze({ ...(options.policy ?? LINKEEMEM_RECALL) });
   const read = async (request: AgentReferenceRequest) => {
     const text = await readAgentMemory(options.memory, request, options.contexts);
     return text === null ? null : parseResourceMemoryMaterials(JSON.parse(text));

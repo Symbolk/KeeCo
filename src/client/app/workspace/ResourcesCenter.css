@@ -234,3 +234,22 @@
 .resources-center-content > .materials-library > .material-preview-layout {
   flex: 1;
 }
+
+.material-memory-heading {
+  margin-bottom: var(--keeco-space-4);
+}
+.material-memory-heading > svg,
+.material-memory-heading a {
+  color: var(--keeco-color-primary);
+}
+.material-memory-heading h2 {
+  margin: 0;
+  font-size: var(--keeco-font-title);
+  overflow-wrap: anywhere;
+}
+.material-memory-heading small {
+  color: var(--keeco-color-text-secondary);
+}
+.material-memory-heading a {
+  margin-inline-start: auto;
+}

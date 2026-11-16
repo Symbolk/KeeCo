@@ -68,7 +68,7 @@ it('retains the application and filters when opening a template and restores key
   expect(params.get('section')).toBe('templates');
   expect(params.get('item')).toBe('documents');
   expect(params.get('search')).toBe('文档');
-  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回模板' }));
   params = new URLSearchParams(screen.getByLabelText('当前位置').textContent!);
   expect(params.has('id')).toBe(false);
   expect(params.get('section')).toBe('templates');
@@ -101,7 +101,8 @@ it('keeps the authoritative built-in source in both the list and detail', async 
   expect(row.textContent).toContain('内置');
   expect(row.textContent).not.toContain('个人');
   fireEvent.click(row);
-  expect(await screen.findByText('PPT · 主题 · 内置')).toBeTruthy();
+  expect(await screen.findByText('PPT 主题')).toBeTruthy();
+  expect(screen.getByText('内置')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '撤销' })).toBeNull();
 });
 
@@ -174,9 +175,10 @@ it('opens a template from the row and creates a document', async () => {
   expect(await screen.findByRole('heading', { name: '商务汇报' })).toBeTruthy();
   const preview = await screen.findByRole('img', { name: '第 1 页' });
   expect(screen.getByText('封面')).toBeTruthy();
-  const create = screen.getByRole('button', { name: '用此模板新建' });
+  const create = screen.getByRole('button', { name: '使用模板' });
   expect(create.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '用此模板新建' }));
+  fireEvent.click(await screen.findByRole('button', { name: '使用模板' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '用此模板新建' }));
   expect(await screen.findByText('已打开doc-1')).toBeTruthy();
   expect(invokeOffice).toHaveBeenCalledWith(
     'create',
@@ -272,7 +274,8 @@ it('creates a shipped theme in the chosen color', async () => {
   expect(screen.getByRole('heading', { name: '适用' })).toBeTruthy();
   expect(screen.getByText('季度回顾')).toBeTruthy();
   fireEvent.click(screen.getByRole('radio', { name: '简约商务' }));
-  fireEvent.click(screen.getByRole('button', { name: '用此模板新建' }));
+  fireEvent.click(await screen.findByRole('button', { name: '使用模板' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '用此模板新建' }));
   expect(await screen.findByText('已打开doc-color')).toBeTruthy();
   expect(invokeOffice).toHaveBeenCalledWith(
     'create',
@@ -445,6 +448,7 @@ it('shows the Excel fill area and Word styles on the template detail', async () 
       </Routes>
     </MemoryRouter>
   );
+  fireEvent.click(await screen.findByRole('button', { name: 'Excel' }));
   fireEvent.click(await screen.findByRole('link', { name: '查看汇总 Excel' }));
   expect(await screen.findByRole('heading', { name: '命名区域' })).toBeTruthy();
   expect(screen.getByText('输入 汇总!$B$2:$C$3')).toBeTruthy();
@@ -455,7 +459,8 @@ it('shows the Excel fill area and Word styles on the template detail', async () 
   expect(screen.getByText('#,##0.00 B2 C2')).toBeTruthy();
   expect(screen.getByText('数字 #,##0.00')).toBeTruthy();
   expect(screen.getByText('表头 填充')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回模板' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Word' }));
   fireEvent.click(await screen.findByRole('link', { name: '查看公文 Word' }));
   expect(await screen.findByRole('heading', { name: '样式' })).toBeTruthy();
   expect(screen.getByText('标题 28 磅')).toBeTruthy();
@@ -476,7 +481,7 @@ it('shows the Excel fill area and Word styles on the template detail', async () 
   expect(screen.getByText('一、 1.')).toBeTruthy();
 });
 
-it('groups the catalog by format', async () => {
+it('filters by format and preserves the active tag on return from a template', async () => {
   invokeOffice.mockImplementation(async (operation: string) => {
     if (operation === 'listtemplates')
       return {
@@ -499,17 +504,16 @@ it('groups the catalog by format', async () => {
       </Routes>
     </MemoryRouter>
   );
-  const ppt = await screen.findByRole('heading', { name: 'PPT' });
-  const word = screen.getByRole('heading', { name: 'Word' });
-  expect(ppt.compareDocumentPosition(word) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(
-    ppt.compareDocumentPosition(screen.getByRole('link', { name: '查看商务汇报 PPT' })) &
-      Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy();
-  expect(
-    word.compareDocumentPosition(screen.getByRole('link', { name: '查看商务汇报 Word' })) &
-      Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy();
+  expect((await screen.findByRole('button', { name: 'PPT' })).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('link', { name: '查看商务汇报 Word' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Word' }));
+  expect(screen.queryByRole('link', { name: '查看商务汇报 PPT' })).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: '查看商务汇报 Word' }));
+  fireEvent.click(await screen.findByRole('button', { name: '返回模板' }));
+  expect(screen.getByRole('button', { name: 'Word' }).getAttribute('aria-pressed')).toBe('true');
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: '查看商务汇报 Word' }));
 });
 
 it('shows an empty catalog and a missing catalog as different states', async () => {
@@ -607,7 +611,8 @@ it('revokes a personal template and returns to the list', async () => {
   fireEvent.keyDown(await screen.findByRole('link', { name: '查看我的周报 PPT' }), {
     key: 'Enter'
   });
-  fireEvent.click(await screen.findByRole('button', { name: '撤销' }));
+  fireEvent.click(await screen.findByRole('button', { name: '更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '撤销' }));
   expect(invokeOffice.mock.calls.some(([operation]) => operation === 'revoketemplate')).toBe(false);
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '撤销' }));
   expect(await screen.findByText('已撤销，不能再新建。已建文档仍在。')).toBeTruthy();
@@ -649,15 +654,18 @@ it('treats another format of the same shipped theme as the current default', asy
       </Routes>
     </MemoryRouter>
   );
+  fireEvent.click(await screen.findByRole('button', { name: 'Word' }));
   fireEvent.keyDown(await screen.findByRole('link', { name: '查看商务汇报 Word' }), {
     key: 'Enter'
   });
   expect(await screen.findByText('当前默认')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '取消默认' }));
-  expect(await screen.findByRole('button', { name: '设为默认' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '取消默认' }));
+  await waitFor(() => expect(screen.queryByText('当前默认')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
   expect(screen.queryByText('当前默认')).toBeNull();
   expect(invokeOffice).toHaveBeenCalledWith('setdefaults', { themeId: '' }, expect.any(String));
-  fireEvent.click(screen.getByRole('button', { name: '设为默认' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '设为默认' }));
   expect(await screen.findByText('当前默认')).toBeTruthy();
   expect(invokeOffice).toHaveBeenCalledWith(
     'setdefaults',
@@ -785,11 +793,11 @@ it('keeps purpose drafts with their own template revision across navigation', as
   );
   fireEvent.click(await screen.findByRole('link', { name: '查看商务汇报 PPT' }));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '经营回顾' } });
-  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回模板' }));
   fireEvent.click(screen.getByRole('link', { name: '查看另一份 PPT' }));
   expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
   expect(screen.getByRole('button', { name: '确认用途' }).hasAttribute('disabled')).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回模板' }));
   fireEvent.click(screen.getByRole('link', { name: '查看商务汇报 PPT' }));
   expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('经营回顾');
 });
@@ -867,9 +875,11 @@ it('opens the document created from the selected revision in Materials and reuse
       <TemplateLocation />
     </MemoryRouter>
   );
-  fireEvent.click(await screen.findByRole('button', { name: '用此模板新建' }));
+  fireEvent.click(await screen.findByRole('button', { name: '使用模板' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '用此模板新建' }));
   await screen.findByText('连接中断');
-  fireEvent.click(screen.getByRole('button', { name: '用此模板新建' }));
+  fireEvent.click(await screen.findByRole('button', { name: '使用模板' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '用此模板新建' }));
   await waitFor(() =>
     expect(screen.getByLabelText('当前位置').textContent).toBe(
       '?section=self&fileKind=document&fileId=created-document'
@@ -893,7 +903,8 @@ it('reads an archived project library without offering uploads or template mutat
     </MemoryRouter>
   );
   fireEvent.click(await screen.findByRole('link', { name: '查看商务汇报 Word' }));
-  expect(await screen.findByText('Word · 主题 · 本项目')).toBeTruthy();
+  expect(await screen.findByText('Word 主题')).toBeTruthy();
+  expect(screen.getByText('本项目')).toBeTruthy();
   expect(invokeOffice).toHaveBeenCalledWith(
     'listtemplates',
     {},
@@ -901,5 +912,6 @@ it('reads an archived project library without offering uploads or template mutat
     expect.any(AbortSignal),
     'one'
   );
+  expect(screen.queryByRole('button', { name: '使用模板' })).toBeNull();
   expect(screen.queryByRole('button', { name: '用此模板新建' })).toBeNull();
 });

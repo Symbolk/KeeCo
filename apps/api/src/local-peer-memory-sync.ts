@@ -1,12 +1,12 @@
 import { PeerTrustError } from '@keeco/identity';
 import type { SyncDomainQuery, SyncScope } from '@keeco/session';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
-import type { SqliteCoreMemory } from '@keeco/plugins/builtin/memory';
+import type { CoreMemoryPort } from '@keeco/plugins/builtin/memory';
 
 /** Storage projection only: scope visibility is resolved by the current neutral memory owner. */
 export function localPeerMemorySync(options: {
   query: SyncDomainQuery;
-  core(): SqliteCoreMemory<ScopedMemoryActor> | undefined;
+  core(): CoreMemoryPort<ScopedMemoryActor> | undefined;
   actor(): Promise<{ tenantId: string; userId: string; ownerId?: string } | null>;
 }) {
   const actor = async () => {

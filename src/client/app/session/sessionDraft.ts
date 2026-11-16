@@ -19,6 +19,10 @@ import {
   type SessionPluginSelection,
   type SessionDocumentReference
 } from '@keeco/contracts';
+import {
+  materialDraftSchema,
+  type MaterialDraft
+} from '@keeco/plugins/builtin/office/client/materialDraft';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 
 export type SessionDraftAgent = Pick<
@@ -34,6 +38,7 @@ const CAPABILITIES_PREFIX = 'keeco.session.capabilities';
 const ATTACHMENTS_PREFIX = 'keeco.session.attachments';
 const RECOVERY_PREFIX = 'keeco.session.recovery';
 const BUNDLE_PREFIX = 'keeco.session.bundle';
+const MATERIAL_DRAFT_PREFIX = 'keeco.session.material-draft';
 const DOCUMENTS_PREFIX = 'keeco.session.documents';
 const AGENT_PREFIX = 'keeco.session.agent';
 const DRAFT_FIELDS = [
@@ -43,6 +48,7 @@ const DRAFT_FIELDS = [
   CAPABILITIES_PREFIX,
   ATTACHMENTS_PREFIX,
   DOCUMENTS_PREFIX,
+  MATERIAL_DRAFT_PREFIX,
   AGENT_PREFIX
 ] as const;
 export type SessionDraftSnapshot = Record<string, string | null>;
@@ -214,6 +220,37 @@ export function saveSessionDraftAgent(
 export type SessionDraftScope =
   'new' | `session:${string}` | `project:${string}` | `companion:${string}`;
 
+export function loadMaterialDraft(
+  userId: string | undefined,
+  scope: SessionDraftScope
+): MaterialDraft | undefined {
+  if (!userId) return;
+  try {
+    const result = materialDraftSchema.safeParse(
+      JSON.parse(draftRead(MATERIAL_DRAFT_PREFIX + '.' + userId + '.' + scope) ?? 'null')
+    );
+    if (result.success && result.data.owner === userId) return result.data;
+  } catch {
+    /* Draft storage can be unavailable. */
+  }
+}
+
+export function saveMaterialDraft(
+  userId: string | undefined,
+  scope: SessionDraftScope,
+  draft?: MaterialDraft
+) {
+  if (!userId || (draft && draft.owner !== userId)) return;
+  try {
+    draftWrite(
+      MATERIAL_DRAFT_PREFIX + '.' + userId + '.' + scope,
+      draft ? JSON.stringify(draft) : null
+    );
+  } catch {
+    /* The current composer keeps its draft. */
+  }
+}
+
 export function loadSessionDocumentReferences(
   userId: string | undefined,
   scope: SessionDraftScope
@@ -301,6 +338,7 @@ export function clearSessionDraft(userId: string | undefined, scope: SessionDraf
   if (!storage) return;
   try {
     storage.removeItem(BUNDLE_PREFIX + '.' + userId + '.' + scope);
+    storage.removeItem(MATERIAL_DRAFT_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(DOCUMENTS_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(AGENT_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(storageKey(userId, scope));
@@ -342,6 +380,7 @@ export function clearAllSessionDrafts(userId: string | undefined): void {
           ATTACHMENTS_PREFIX,
           RECOVERY_PREFIX,
           BUNDLE_PREFIX,
+          MATERIAL_DRAFT_PREFIX,
           DOCUMENTS_PREFIX,
           AGENT_PREFIX
         ].some((prefix) => key.startsWith(`${prefix}.${userId}.`))
@@ -788,6 +827,7 @@ export function sessionDraftSnapshotFrom(input: {
   skills: SessionSkillSelection[];
   references: SessionResourceReference[];
   documents: SessionDocumentReference[];
+  materialDraft?: MaterialDraft | undefined;
   agent?: SessionDraftAgent;
 }): SessionDraftSnapshot {
   return {
@@ -797,6 +837,7 @@ export function sessionDraftSnapshotFrom(input: {
     [CAPABILITIES_PREFIX]: JSON.stringify(input.capabilities),
     [ATTACHMENTS_PREFIX]: JSON.stringify(input.attachments),
     [DOCUMENTS_PREFIX]: JSON.stringify(input.documents),
+    [MATERIAL_DRAFT_PREFIX]: input.materialDraft ? JSON.stringify(input.materialDraft) : null,
     [AGENT_PREFIX]: input.agent ? JSON.stringify(input.agent) : null
   };
 }

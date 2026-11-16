@@ -1,7 +1,11 @@
 import { assetLocalization } from '@keeco/contracts';
 import { authoringGuidance, loadAuthoringSkill } from '@keeco/authoring-guidance';
-import type { Plugin } from '@keeco/cordis';
-import { creatorDigest, CreatorError, type CreatorContribution } from '@keeco/creator-runtime';
+import {
+  createCreatorContributionPlugin,
+  creatorDigest,
+  CreatorError,
+  type CreatorContribution
+} from '@keeco/creator-runtime';
 import { agentCreatorInput } from './input.js';
 export { agentCreatorInput } from './input.js';
 
@@ -90,17 +94,8 @@ export function agentCreatorContribution(): CreatorContribution {
 
 export function createAgentCreatorPlugin(
   contribution: CreatorContribution = agentCreatorContribution()
-): Plugin.Object {
-  return {
-    name: 'keeco-agent-creator',
-    inject: ['creatorRegistry'],
-    apply(ctx) {
-      ctx.effect(
-        () => ctx.creatorRegistry.registry.register(contribution),
-        'agent-creator-contribution'
-      );
-    }
-  };
+) {
+  return createCreatorContributionPlugin('agent-creator', contribution);
 }
 
 export * from './domain.js';

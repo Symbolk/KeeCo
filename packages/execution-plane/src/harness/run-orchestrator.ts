@@ -40,6 +40,7 @@ export interface RunOrchestratorOptions {
   readonly onReleased?: (runId: string) => void;
   /** Verify explicit executor receipts before projecting successful completion. */
   /** Recheck a plain final reply while the native loop can still continue. */
+  readonly restoreBrowserPage?: AgentRunStartInput['restoreBrowserPage'];
   readonly plainReplyContinuation?: AgentRunStartInput['plainReplyContinuation'];
   readonly completionGuard?: (runId: string) => Promise<string | undefined>;
   readonly decisionSetup?: (
@@ -217,6 +218,9 @@ export class AgentRunOrchestrator {
       pending = bridge
         .start({
           ...input,
+          ...(this.options.restoreBrowserPage
+            ? { restoreBrowserPage: this.options.restoreBrowserPage }
+            : {}),
           ...(this.options.plainReplyContinuation
             ? { plainReplyContinuation: this.options.plainReplyContinuation }
             : {})

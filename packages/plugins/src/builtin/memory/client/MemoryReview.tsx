@@ -1,5 +1,6 @@
 import './MemoryReview.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { History, ListFilter } from 'lucide-react';
 import { Button, Modal, Select } from '@keeco/components/basic';
 import type {
   MemoryScopeRef,
@@ -16,10 +17,12 @@ import { projectMessage } from './errors';
 export function MemoryReview({
   scope,
   document,
+  label,
   active,
   review
 }: {
   scope: MemoryScopeRef;
+  label?: string;
   document: MemoryDocumentView;
   active: boolean;
   review(base: MemoryDocumentView, text: string): void;
@@ -103,7 +106,7 @@ export function MemoryReview({
     }
   }
   async function load(next: 'history' | 'organize') {
-    if (busyRef.current || !active) return;
+    if (busyRef.current || (next === 'organize' && !active)) return;
     close();
     const current = generation.current;
     const controller = new AbortController();
@@ -164,16 +167,24 @@ export function MemoryReview({
   const selectedIndex = history.find((row) => row.revision === revision);
   return (
     <>
-      <Button type="text" disabled={busy || !active} onClick={() => void load('history')}>
+      <Button
+        type="link"
+        icon={<History size={16} />}
+        disabled={busy}
+        onClick={() => void load('history')}
+      >
         {interfaceCopy('版本历史')}
       </Button>
-      <Button
-        type="text"
-        disabled={busy || !active || !document.memory.text}
-        onClick={() => void load('organize')}
-      >
-        {interfaceCopy('整理记忆')}
-      </Button>
+      {active && Boolean(document.memory.text.trim()) && (
+        <Button
+          type="link"
+          icon={<ListFilter size={16} />}
+          disabled={busy}
+          onClick={() => void load('organize')}
+        >
+          {interfaceCopy('整理记忆')}
+        </Button>
+      )}
       <Modal
         open={Boolean(mode)}
         title={interfaceCopy(mode === 'history' ? '版本历史' : '整理记忆')}
@@ -182,6 +193,7 @@ export function MemoryReview({
         footer={null}
       >
         <div className="memory-review-body">
+          {label && <p className="memory-muted">{label}</p>}
           {busy && (mode !== 'history' || !history.length) ? (
             <p role="status">{interfaceCopy('正在读取记忆')}</p>
           ) : error && (mode !== 'history' || !history.length) ? (
@@ -237,30 +249,37 @@ export function MemoryReview({
                   ) : (
                     <pre className="memory-review-text">{selected?.memory.text}</pre>
                   )}
-                  <Button
-                    type="primary"
-                    disabled={
-                      !active ||
-                      versionLoading ||
-                      !selected ||
-                      selected.erased ||
-                      selected.revision === document.revision
-                    }
-                    onClick={() => {
-                      if (
+                  {active && (
+                    <p className="memory-muted">
+                      {interfaceCopy('恢复后会打开编辑器，保存后才会更新记忆。')}
+                    </p>
+                  )}
+                  {active && (
+                    <Button
+                      type="primary"
+                      disabled={
                         !active ||
                         versionLoading ||
                         !selected ||
                         selected.erased ||
-                        selected.revision !== revision
-                      )
-                        return;
-                      review(document, selected.memory.text);
-                      close();
-                    }}
-                  >
-                    {interfaceCopy('恢复到编辑器')}
-                  </Button>
+                        selected.revision === document.revision
+                      }
+                      onClick={() => {
+                        if (
+                          !active ||
+                          versionLoading ||
+                          !selected ||
+                          selected.erased ||
+                          selected.revision !== revision
+                        )
+                          return;
+                        review(document, selected.memory.text);
+                        close();
+                      }}
+                    >
+                      {interfaceCopy('恢复到编辑器')}
+                    </Button>
+                  )}
                 </>
               ) : (
                 <p>{interfaceCopy('暂无版本记录')}</p>
@@ -282,6 +301,9 @@ export function MemoryReview({
                       <pre className="memory-review-text">{proposal.proposed.text}</pre>
                     </section>
                   </div>
+                  <p className="memory-muted">
+                    {interfaceCopy('确认内容后可在编辑器中继续修改。')}
+                  </p>
                   <Button
                     type="primary"
                     onClick={() => {

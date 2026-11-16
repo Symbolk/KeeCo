@@ -48,6 +48,15 @@ export const clientTailEventSchema = z.object({
 export type ClientTailEvent = z.infer<typeof clientTailEventSchema>;
 
 export const stateResponseSchema = z.strictObject({
+  status: z.string().optional(),
+  hostRestarted: z.boolean().optional(),
+  browserPage: z
+    .strictObject({
+      url: z.string().optional(),
+      replacesResourceId: z.string().optional(),
+      recovery: z.enum(['opening', 'failed']).optional()
+    })
+    .optional(),
   resourceId: z.string().min(1).max(128),
   controlMode: z.enum(['agent', 'human', 'paused', 'closed']),
   controller: z

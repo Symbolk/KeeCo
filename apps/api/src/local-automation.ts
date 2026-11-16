@@ -2,7 +2,12 @@ import type { Composition, RuntimePluginControls } from '@keeco/plugins/composit
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
-import type { AgentRunService, ExecutionBindingAuthority, RunStore } from '@keeco/agent-runtime';
+import type {
+  AgentRunService,
+  ExecutionBindingAuthority,
+  ExecutionPrincipal,
+  RunStore
+} from '@keeco/agent-runtime';
 import {
   SqliteAutomationStore,
   createAutomationPlugin,
@@ -10,6 +15,9 @@ import {
   createAutomationAccess,
   createSessionAutomationTools,
   automationRunNotifier,
+  AutomationError,
+  type AutomationActor,
+  type ResolveAutomationResources,
   type AutomationExecutionPort,
   type AutomationNotifySink
 } from '@keeco/automation';
@@ -36,6 +44,7 @@ export async function openLocalAutomation(options: {
   agents: Awaited<ReturnType<typeof openLocalAgents>>;
   ledger: RunStore;
   agent(): Promise<AgentRunService | null>;
+  principal(actor: AutomationActor): Promise<ExecutionPrincipal>;
   resolver(): ExecutionBindingAuthority | undefined;
   sessions: SessionService;
   store: SessionStore;
@@ -87,6 +96,30 @@ export async function openLocalAutomation(options: {
       return authority.resolveForSubmission(...args);
     }
   };
+  const resolveResources: ResolveAutomationResources = async (actor, refs, submission) => {
+    const service = options.context.get('automation');
+    if (!service) throw new AutomationError('automation_unavailable', 503, '自动化服务暂不可用。');
+    const plugins = await service.selectResources(actor, refs);
+    const principal = { ...(await options.principal(actor)), source: 'automation' as const };
+    const result = await resolver.resolveForSubmission({
+      submission,
+      principal,
+      scope: principal,
+      plugins,
+      agent: null,
+      existing: null,
+      includeConnectionTools: false
+    });
+    if (!result.ok)
+      throw new AutomationError(
+        result.reason,
+        result.reason === 'missing_service' ? 503 : 409,
+        result.reason === 'plugin_operation_revoked'
+          ? '插件方案不可用，请检查插件和方案。'
+          : '无法运行所选方案，请检查模型与授权。'
+      );
+    return result.binding;
+  };
   const engine = async () => {
     const runs = await options.agent();
     if (!runs) throw new Error('automation_execution_unavailable');
@@ -97,6 +130,7 @@ export async function openLocalAutomation(options: {
       runs,
       graphRuns: runs,
       resolver,
+      resolveResources,
       lifecycle: options.agents.lifecycle,
       workspaceId: options.workspaceId,
       onAdmitted: options.kick,
@@ -114,6 +148,7 @@ export async function openLocalAutomation(options: {
   const access = createAutomationAccess({
     lifecycle: options.agents.lifecycle,
     resolver,
+    resolveResources,
     workspaceId: options.workspaceId
   });
   const plugin = createAutomationPlugin({
@@ -150,6 +185,7 @@ export async function openLocalAutomation(options: {
       service: () => options.context.get('automation') ?? null,
       lifecycle: options.agents.lifecycle,
       resolver,
+      resolveResources,
       workspaceId: options.workspaceId
     })
   };

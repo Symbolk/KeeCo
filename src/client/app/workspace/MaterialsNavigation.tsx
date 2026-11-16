@@ -26,6 +26,12 @@ export { personalFileHref };
 export const materialSections = [
   { key: 'all', label: '全部', href: '/files', icon: spectrumIcons.collection },
   { key: 'self', label: '我的文件', href: '/files?section=self', icon: spectrumIcons.document },
+  {
+    key: 'templates',
+    label: '模板',
+    href: '/files?section=templates',
+    icon: spectrumIcons.template
+  },
   { key: 'results', label: '工作成果', href: '/files?section=results', icon: spectrumIcons.office },
   { key: 'knowledge', label: '知识库', href: '/knowledge', icon: spectrumIcons.knowledge },
   { key: 'memory', label: '记忆', href: '/memory/personal', icon: spectrumIcons.memory },
@@ -141,6 +147,7 @@ const categorySections = materialSections.filter((item) => item.key !== 'sources
 const mobileCategorySections = [
   { key: 'all', label: '全部资料', href: '/files' },
   { key: 'self', label: '我的文件', href: '/files?section=self' },
+  { key: 'templates', label: '模板', href: '/files?section=templates' },
   { key: 'tenant', label: '共享资料', href: '/files?section=tenant' },
   { key: 'knowledge', label: '知识库', href: '/knowledge' },
   { key: 'results', label: '工作成果', href: '/files?section=results' },

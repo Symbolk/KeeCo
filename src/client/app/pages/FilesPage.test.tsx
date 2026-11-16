@@ -74,18 +74,21 @@ vi.mock('../session/sessionApi', async (load) => ({
 }));
 vi.mock('@keeco/shared/api/client', async (load) => ({
   ...(await load<typeof import('@keeco/shared/api/client')>()),
-  apiGet: async () => ({
-    links: [
-      {
-        linkId: 'delivery',
-        relation: 'artifact_delivery',
-        sessionId: 'session',
-        resourceId: 'resource',
-        versionRef: '1',
-        linkedAt: '2026-09-27T00:00:00Z'
-      }
-    ]
-  })
+  apiGet: async (path: string) =>
+    path.endsWith('/highlights')
+      ? { highlights: [], nextCursor: null }
+      : {
+          links: [
+            {
+              linkId: 'delivery',
+              relation: 'artifact_delivery',
+              sessionId: 'session',
+              resourceId: 'document:doc',
+              versionRef: 'v1',
+              linkedAt: '2026-09-27T00:00:00Z'
+            }
+          ]
+        }
 }));
 
 const entry = (id: string, kind: string, name: string) => ({
@@ -162,6 +165,27 @@ describe('desktop-style file browser', () => {
       </MemoryRouter>
     );
     expect(await screen.findByRole('button', { name: '交付报告' })).toBeTruthy();
+  });
+  it('opens the current file once across catalog and session versions and keeps independent namesakes', async () => {
+    const file = { ...entry('doc', 'document', '交付报告'), version: 2 };
+    const other = { ...file, id: 'another-document' };
+    request.mockImplementation(async (path, options) => {
+      if (path.endsWith('/scopes')) return { scopes: [] };
+      if (path.endsWith('/entry')) return options.query.id === file.id ? file : other;
+      return { data: [file, other], ancestors: [], hasMore: false, directoriesReady: true };
+    });
+    render(
+      <MemoryRouter initialEntries={['/files']}>
+        <BrowserHarness />
+      </MemoryRouter>
+    );
+    const merged = await screen.findByText('我的文件、产品研发');
+    const row = merged.closest<HTMLElement>('[role="listitem"]')!;
+    expect(screen.getAllByRole('button', { name: '交付报告' })).toHaveLength(2);
+    await openRow(within(row).getByRole('button', { name: '交付报告' }));
+    expect((await screen.findByLabelText('文档渲染器')).getAttribute('data-document-id')).toBe(
+      'doc'
+    );
   });
   it('opens in list view and preserves an explicitly chosen layout while navigating', async () => {
     const { container } = render(

@@ -29,6 +29,9 @@ export type InteractionWaitingOn = 'human_input' | 'agent_step' | 'nothing';
 
 /** GET /state —— 全量事实（resync 检测所需 fence/cursor/revision）。 */
 export interface InteractionStateFacts {
+  status?: string;
+  hostRestarted?: boolean;
+  browserPage?: { url?: string; replacesResourceId?: string; recovery?: 'opening' | 'failed' };
   resourceId: string;
   controlMode: 'agent' | 'human';
   controller: { subjectId: string; since: string } | null;
@@ -92,6 +95,7 @@ export interface InteractionObservedDom {
 
 /** GET /resources 的属主发现面行（§8.3）。 */
 export interface InteractionResourceSummary {
+  replacesResourceId?: string;
   /** Last visited address for a user-opened browser; never an access credential. */
   url?: string;
   /** Display metadata supplied by the launcher; never an authorization identity. */
@@ -220,7 +224,10 @@ export const interactionsApi = {
       interactionPath(resourceId, '/navigation')
     ),
   launch: (
-    input: ({ kind: 'browser'; url: string } | { kind: 'computer'; appRef: string }) & {
+    input: (
+      | { kind: 'browser'; url: string; replacesResourceId?: string | undefined }
+      | { kind: 'computer'; appRef: string }
+    ) & {
       sessionId?: string;
     }
   ) => apiCommand<InteractionResourceSummary>('/api/v1/interactions/resources', input),

@@ -1,11 +1,12 @@
+import { memoryScopeHref } from '@keeco/plugins/builtin/memory/client/sections';
 import type { MemoryScopeView } from '@keeco/contracts';
 import { KnowledgeBaseDetail } from '@keeco/plugins/builtin/knowledge/client/KnowledgeBaseDetail';
 import { FileTextPreview } from '../../components/advanced/resourceDocument/FileVisualPreview';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BookOpen, Brain, Star } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { BookOpen, Brain, NotebookText, Star } from 'lucide-react';
 import { Button, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
@@ -23,12 +24,13 @@ import { FileEntryArtwork, type FileList } from './FileEntries';
 import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
 import { useFileOpen, useFileBrowserNavigation } from '../../shared/pluginUI/fileNavigation';
 import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
-import { resultPage, ResultPreview, type Result } from './WorkResultsBrowser';
+import { resultListing, resultPage, ResultPreview, type Result } from './WorkResultsBrowser';
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { FILE_CATALOG_CHANGED } from './fileCatalogOperations';
+import { groupMaterialFiles, sessionFileKey, type MaterialFileListing } from './materialFiles';
 import { MaterialsHeadingTools } from './MaterialsCatalog';
 
-type Row = FileSystemItem & { date?: string; open: () => void };
+type Row = FileSystemItem & MaterialFileListing & { open: () => void };
 const views = [
   { key: 'recent', label: '最近更新' },
   { key: 'favorites', label: '收藏' },
@@ -61,6 +63,7 @@ function SourceReader({
               { kind: target.scope.kind, id: target.scope.id },
               { signal }
             ),
+            scope: target.scope,
             title: target.scope.label
           }
         : {
@@ -89,7 +92,16 @@ function SourceReader({
         />
       ) : query.data?.kind === 'memory' ? (
         <>
-          <h2>{query.data.title}</h2>
+          <header className="material-memory-heading">
+            <NotebookText size={22} aria-hidden />
+            <div>
+              <h2>{query.data.title}</h2>
+              <small>{interfaceCopy(query.data.document.enabled ? '用于会话' : '已停用')}</small>
+            </div>
+            <Link to={memoryScopeHref(query.data.scope.kind, query.data.scope.id)}>
+              {interfaceCopy('查看记忆')}
+            </Link>
+          </header>
           {query.data.document.memory.text ? (
             <FileTextPreview
               kind="markdown"
@@ -179,7 +191,12 @@ export function MaterialsLibrary() {
   if ((recent || mine) && !files.error)
     for (const entry of files.data?.pages.flatMap((p) => p.data) ?? [])
       rows.push({
-        id: entry.kind + ':' + entry.id,
+        id:
+          entry.kind === 'attachment'
+            ? 'artifact:' + (entry.artifactId ?? entry.id)
+            : entry.kind + ':' + entry.id,
+        access: 'current',
+        versionRef: entry.version ? 'v' + entry.version : undefined,
         name: entry.name,
         folder: entry.kind === 'folder',
         icon: <FileEntryArtwork entry={entry} />,
@@ -221,7 +238,13 @@ export function MaterialsLibrary() {
       : [];
   for (const star of stars)
     rows.push({
-      id: 'favorite:' + star.id,
+      id:
+        star.source.kind === 'artifact_version' && star.source.locator?.resourceId
+          ? sessionFileKey(star.source.locator.resourceId)
+          : 'favorite:' + star.id,
+      versionRef: star.source.locator?.versionRef,
+      access: star.source.available ? undefined : 'unavailable',
+      matchedFavorite: true,
       name: star.title,
       source: interfaceCopy('收藏夹'),
       date: star.createdAt,
@@ -234,16 +257,14 @@ export function MaterialsLibrary() {
   if (recent && !results.error)
     for (const result of results.data?.pages.flatMap((p) => p.results) ?? [])
       rows.push({
-        ...result,
-        id: 'result:' + result.id,
-        date: result.linkedAt,
+        ...resultListing(result),
         icon: <ArtifactIcon kind={artifactKind(result.name, result.description?.mediaType)} />,
         open: () => setSelected({ kind: 'result', result })
       });
-  const entries = rows
+  const entries = groupMaterialFiles(rows)
     .filter(
       (r) =>
-        r.id.startsWith('favorite:') ||
+        r.matchedFavorite ||
         r.name.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()) ||
         r.source?.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase())
     )

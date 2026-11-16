@@ -1,4 +1,6 @@
 import { basename, dirname } from 'node:path';
+import { isKnowledgeSubscription, knowledgeSessionConfig } from '@keeco/contracts';
+import type { BoundSessionPlugin, RunRecord } from '@keeco/agent-runtime';
 import { z } from 'zod';
 import type { HostBundle } from './builtin-bundles.js';
 import { materialize, realDirectory, type SkillSnapshot } from './framework-skill-files.js';
@@ -40,6 +42,29 @@ export class KnowledgeSubscriptionHost {
   }
 }
 
+// Use the owner-validated snapshot sealed for this run, even after the plan is edited.
+export function knowledgeBriefArguments(
+  args: Record<string, unknown>,
+  composition:
+    | ReadonlyArray<{ selection: BoundSessionPlugin['selection']; entry: { config?: unknown } }>
+    | undefined
+) {
+  const entry = composition?.find((row) => isKnowledgeSubscription(row.selection));
+  const { plan } = knowledgeSessionConfig.parse(entry?.entry.config ?? {});
+  if (
+    entry &&
+    isKnowledgeSubscription(entry.selection) &&
+    entry.selection.config?.planId !== plan?.id
+  )
+    throw Error('订阅方案与本次会话不匹配，请重新选择。');
+  if (!plan) return args;
+  return {
+    ...args,
+    sources: plan.sources,
+    request: plan.focus ? `${args.request}\n\n订阅方案关注点：${plan.focus}` : args.request
+  };
+}
+
 export function knowledgeTools(options: ProducerToolOptions, networkHosts: string[]) {
   const file = options.bundle.supply.files.find((f) => f.path === 'engine/catalog.json');
   if (!file) throw Error('knowledge_tool_catalog_missing');
@@ -70,6 +95,12 @@ export function knowledgeTools(options: ProducerToolOptions, networkHosts: strin
       resources: 'host',
       readOnlyBrowser: () => true,
       networkHosts,
+      ...(tool.name === 'knowledge.brief'
+        ? {
+            engineArguments: (args: Record<string, unknown>, run: RunRecord) =>
+              knowledgeBriefArguments(args, run.binding?.pluginComposition)
+          }
+        : {}),
       capabilities: [
         'model.chat',
         'artifacts.write',

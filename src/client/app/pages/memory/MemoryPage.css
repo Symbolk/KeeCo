@@ -1,33 +1,61 @@
-.memory-scope-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-3);
-  flex-wrap: wrap;
+.memory-workspace {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  container-type: inline-size;
 }
-
-.memory-scope-selects {
+.memory-page-frame {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--keeco-width-page);
+  margin-inline: auto;
+  padding: clamp(16px, 3cqw, 48px) clamp(0px, 2cqw, 32px) var(--keeco-space-12);
+}
+.memory-workspace-content {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.memory-workspace .keeco-view-tabs + .memory-workspace-content {
+  margin-top: clamp(24px, 3cqw, 48px);
+}
+.memory-page-frame:has(.memory-document-body) {
+  max-width: calc(var(--keeco-width-reading) + 4rem);
+}
+.memory-owner {
   display: flex;
-  align-items: center;
   gap: var(--keeco-space-2);
+  align-items: center;
   flex-wrap: wrap;
-}
-
-.memory-scope-selects:empty {
-  display: none;
-}
-.memory-scope-row:has(.memory-scope-selects:empty) {
-  justify-content: flex-end;
-}
-.memory-scope-row:has(.memory-scope-selects:empty):not(:has(button)) {
-  display: none;
-}
-
-.material-preview > .memory-document {
-  padding: 0;
-  border-bottom: 0;
-}
-.material-preview > .memory-document .memory-heading {
-  padding: 0;
   margin-bottom: var(--keeco-space-4);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.memory-owner-select {
+  max-width: 100%;
+}
+.memory-owner strong {
+  overflow-wrap: anywhere;
+  color: var(--keeco-color-text-body);
+}
+@container (max-width: 640px) {
+  .memory-page-frame {
+    padding: var(--keeco-space-2) 0 var(--keeco-space-8);
+  }
+  .memory-workspace .keeco-view-tabs + .memory-workspace-content {
+    margin-top: var(--keeco-space-4);
+  }
+}
+
+/* Let the illustration sit on the page itself, with the scope switch and copy on one axis. */
+.memory-workspace:has(.memory-empty) {
+  background:
+    radial-gradient(
+      ellipse at 78% 27%,
+      color-mix(in srgb, var(--keeco-color-model-soft) 66%, transparent),
+      transparent 54%
+    ),
+    var(--keeco-color-bg-container);
+}
+.memory-page-frame:has(.memory-empty) {
+  max-width: calc(var(--keeco-width-reading) + 16rem);
 }

@@ -39,3 +39,29 @@
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: -2px;
 }
+
+.tm-option-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.tm-option-pills > .keeco-button {
+  min-height: var(--keeco-space-8);
+  padding-inline: var(--keeco-space-4);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-pill);
+  color: var(--keeco-color-text-secondary);
+}
+.tm-option-pills > .keeco-button[aria-pressed='true'] {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  font-weight: var(--keeco-weight-medium);
+}
+@container (max-width: 480px) {
+  .tm-option-pills {
+    gap: var(--keeco-space-1);
+  }
+  .tm-option-pills > .keeco-button {
+    padding-inline: var(--keeco-space-2);
+  }
+}

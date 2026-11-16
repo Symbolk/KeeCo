@@ -144,16 +144,13 @@ vi.mock('./SessionComposerAdapter', () => ({
 }));
 vi.mock('./SessionTimeline', () => ({
   default: ({
-    headerActions,
     onRestore,
     renderInteraction
   }: {
-    headerActions?: ReactNode;
     onRestore?: (seq: number) => void;
     renderInteraction?: (id: string) => ReactNode;
   }) => (
     <>
-      {headerActions}
       <p>既有正文</p>
       {mocks.view.state.itemOrder.map((id: string) => (
         <div key={id}>{renderInteraction?.(id)}</div>
@@ -240,9 +237,11 @@ it('omits the desktop header history toggle when the sidebar is collapsed', () =
   expect(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ })).toBeTruthy();
 });
 
-it('does not duplicate the session title, status, stop or More controls at the top', () => {
+it('keeps the current session title visible with the document workspace open or closed', () => {
   open();
-  expect(screen.queryByRole('heading', { name: '原名称' })).toBeNull();
+  expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
+  openChanges();
+  expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '会话操作' })).toBeNull();
   expect(screen.queryByRole('button', { name: '停止' })).toBeNull();
 });
@@ -401,7 +400,7 @@ it('changes the next-turn agent in the current session without discarding its ti
   expect(screen.getByLabelText('下一轮智能体').textContent).toBe('');
 });
 
-it('refreshes sidebar titles without restoring a standalone conversation heading', () => {
+it('updates the conversation heading and refreshes sidebar titles after a rename', () => {
   vi.useFakeTimers();
   mocks.view.state.session!.title = '新的会话';
   const page = () => (
@@ -412,7 +411,7 @@ it('refreshes sidebar titles without restoring a standalone conversation heading
     </MemoryRouter>
   );
   const view = render(page());
-  expect(screen.queryByRole('heading')).toBeNull();
+  expect(screen.getByRole('heading', { name: '新的会话' })).toBeTruthy();
   expect(mocks.refreshHistory).not.toHaveBeenCalled();
   for (const [index, title] of ['季度复盘', '季度收入与成本复盘'].entries()) {
     mocks.view.state = {
@@ -420,7 +419,7 @@ it('refreshes sidebar titles without restoring a standalone conversation heading
       session: { ...mocks.view.state.session!, title, revision: 8 + index }
     };
     view.rerender(page());
-    expect(screen.queryByRole('heading', { name: title })).toBeNull();
+    expect(screen.getByRole('heading', { name: title })).toBeTruthy();
     expect(mocks.refreshHistory).toHaveBeenCalledTimes(index + 1);
   }
 });

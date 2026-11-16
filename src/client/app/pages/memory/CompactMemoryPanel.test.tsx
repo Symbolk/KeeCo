@@ -1,0 +1,47 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import { CompactMemoryPanel } from '../../../../../packages/plugins/src/builtin/memory/client/CompactMemoryPanel';
+
+const api = vi.hoisted(() => ({ scopes: vi.fn(), read: vi.fn() }));
+vi.mock('../../../../../packages/plugins/src/builtin/memory/client/transport', () => ({
+  useMemoryTransport: () => ({ scopedMemoryApi: api })
+}));
+vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ status: 'authenticated' }) }));
+afterEach(cleanup);
+it('shows accessible scopes and opens the concrete project selected in the preview', async () => {
+  api.scopes.mockResolvedValue([
+    { kind: 'personal', id: 'me', label: '个人记忆' },
+    { kind: 'project', id: 'a', label: '项目甲' },
+    { kind: 'project', id: 'b', label: '项目乙' }
+  ]);
+  api.read.mockImplementation(async ({ id }: { id: string }) => ({
+    memory: { text: '正文 ' + id }
+  }));
+  const onLocationChange = vi.fn();
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <CompactMemoryPanel
+          Frame={({ children, footer }) => (
+            <>
+              {children}
+              {footer}
+            </>
+          )}
+          QueryMessage={({ children }) => <>{children}</>}
+          onLocationChange={onLocationChange}
+        />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('tab', { name: '项目记忆' }));
+  expect(screen.queryByRole('tab', { name: '团队记忆' })).toBeNull();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '所属项目' }));
+  fireEvent.click(await screen.findByText('项目乙'));
+  await screen.findByText('正文 b');
+  const path = '/memory/personal?section=project&scope=b';
+  expect(screen.getByRole('link', { name: '管理记忆' }).getAttribute('href')).toBe(path);
+  await waitFor(() => expect(onLocationChange).toHaveBeenLastCalledWith(path));
+});

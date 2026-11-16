@@ -1,5 +1,9 @@
 """Regression checks against the real pinned compiler, with its compatibility patch."""
 import argparse
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 import sys
 import unittest
 
@@ -52,5 +56,32 @@ class CompilerCompatibility(unittest.TestCase):
         source="const data = {}; data.self=data; export function send() { return fetch('/cycle', {method:'POST',body:JSON.stringify(data)}); }"
         report=analyze_sources([{'path':'cycle.ts','text':source}], inventory=True)
         self.assertTrue(report['schema'].startswith('fcompiler.frontend-contracts/'))
+
+    def test_portable_catalog_discovers_an_unregistered_project(self):
+        extractor = (Path(__file__).resolve().parents[3] / 'packages/plugins/bundles/klein'
+                     / 'compiler/engine/extract.py')
+        with TemporaryDirectory() as sandbox:
+            root = Path(sandbox) / 'bookshop'
+            root.mkdir()
+            (root / 'library.js').write_text("""
+                export function listBooks() { return fetch('/api/books'); }
+                export function listAuthors() { return fetch('/api/authors'); }
+                export function deleteBook() { return fetch('/api/books', {method:'DELETE'}); }
+            """)
+            def analyze(options, output=None):
+                result = subprocess.run(
+                    [sys.executable, str(extractor)], text=True, capture_output=True, check=True,
+                    input=json.dumps({'source': str(root), 'compiler': args.compiler,
+                                      'options': {'sourceRoots': ['.'], **options}, 'output': output}))
+                return json.loads(result.stdout)
+
+            self.assertEqual(analyze({})['paths'], ['/api/authors', '/api/books'])
+            output = Path(sandbox) / 'contracts'
+            result = analyze({'paths': ['/api/books']}, str(output))
+            self.assertIn('library.js', result['sourceHashes'])
+            contract = (output / 'catalog.json').read_text()
+            self.assertNotIn('library.js', contract)
+            tools = json.loads(contract)['tools']
+            self.assertEqual([tool['request'] for tool in tools], [{'method': 'GET', 'path': '/api/books'}])
 
 unittest.main(argv=[sys.argv[0], *rest])

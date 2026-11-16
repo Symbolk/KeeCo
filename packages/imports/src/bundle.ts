@@ -39,7 +39,9 @@ export function toBundlePackageSupply(input: readonly { path: string; content: U
     throw new Error('Build and review a KeeCo target before installation');
   for (const patch of metadata.runtime.bundle?.patch ?? [])
     if (!paths.has(patch)) throw new Error(`Bundle patch is missing: ${patch}`);
-  const browserReads = metadata.runtime.bundle?.browserReads;
+  const bundle = metadata.runtime.bundle;
+  if (bundle?.browserReads && bundle.browserPages) throw Error('Select a single browser contract');
+  const browserReads = bundle?.browserReads ?? bundle?.browserPages;
   if (browserReads && !paths.has(browserReads))
     throw Error('Bundle browser read catalog is missing');
   const components: {

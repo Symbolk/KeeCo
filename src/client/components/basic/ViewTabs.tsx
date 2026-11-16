@@ -8,17 +8,19 @@ export function ViewTabs<T extends string>({
   onChange,
   label,
   items,
-  panelId
+  panelId,
+  appearance = 'line'
 }: {
   id: string;
   panelId?: string;
+  appearance?: 'line' | 'segmented';
   value: T;
   onChange: (value: T) => void;
   label: string;
   items: readonly { key: T; label: ReactNode }[];
 }) {
   return (
-    <div className="keeco-view-tabs" role="tablist" aria-label={label}>
+    <div className="keeco-view-tabs" data-appearance={appearance} role="tablist" aria-label={label}>
       {items.map((item, index) => (
         <button
           key={item.key}

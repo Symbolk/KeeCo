@@ -95,9 +95,8 @@ it('allows explicitly clearing the Markdown document', async () => {
 it('keeps archived Markdown visible and read only', async () => {
   render(<ProjectMemory projectId="project-a" active={false} />);
   await screen.findByRole('heading', { name: '发布约定' });
-  expect((screen.getByRole('button', { name: '编辑记忆' }) as HTMLButtonElement).disabled).toBe(
-    true
-  );
+  expect(screen.queryByRole('button', { name: '编辑记忆' })).toBeNull();
+  expect(screen.getByText(/只读/)).toBeTruthy();
 });
 it('does not show a late document from a previous project', async () => {
   let finish!: (value: ProjectMemoryView) => void;

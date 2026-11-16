@@ -1,0 +1,24 @@
+.office-draft-fields,
+.office-draft-fields > label,
+.office-draft-files {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+.office-draft-fields {
+  gap: var(--keeco-space-3);
+}
+.office-draft-files {
+  max-height: min(32vh, 280px);
+  overflow-y: auto;
+}
+.office-draft-files label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+}
+.office-draft-selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+}

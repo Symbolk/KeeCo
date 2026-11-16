@@ -317,14 +317,14 @@ it('restores reference identity while leaving its authorization and pinned revis
 
 it('discovers resources quietly and remembers dismissed views across session visits', () => {
   const first = renderHook(() => useWorkspaceTabs('quiet-discovery', true));
-  act(() => first.result.current.attach(code, { background: true }));
+  act(() => first.result.current.attach(code, 'background'));
   expect(first.result.current.active).toBeNull();
   expect(first.result.current.resumeKey).toBe(code.key);
   act(() => first.result.current.open(doc));
   act(() => first.result.current.close(code.key));
   first.unmount();
   const second = renderHook(() => useWorkspaceTabs('quiet-discovery', true));
-  act(() => second.result.current.attach(code, { background: true }));
+  act(() => second.result.current.attach(code, 'background'));
   expect(second.result.current.tabs).toEqual([doc]);
   expect(second.result.current.active).toBe(doc.key);
   act(() => second.result.current.open(code));

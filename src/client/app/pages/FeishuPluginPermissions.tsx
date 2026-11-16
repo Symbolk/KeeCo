@@ -1,11 +1,15 @@
 import { FeishuConnectionDialog } from '@keeco/plugins/builtin/connections/feishu/client';
-import { migrateLegacyConnection } from '@keeco/plugins/builtin/connections/client/connectionAttempt';
+import { DisconnectAccountButton } from '@keeco/components/basic/ConnectionDialogTitle';
+import {
+  migrateLegacyConnection,
+  disconnectConnection
+} from '@keeco/plugins/builtin/connections/client/connectionAttempt';
 import { Blocks, Check, CircleAlert, Link2, RefreshCw, ShieldCheck, UserRound } from 'lucide-react';
 import feishuMark from '@keeco/shared/assets/logos/communications/feishu.svg';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   operationScopes,
   type FeishuPermissionFeature,
@@ -24,7 +28,7 @@ import {
 } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { GenericConnectionDialog } from '@keeco/plugins/builtin/connections/client/GenericConnectionDialog';
-import { apiGet } from '@keeco/shared/api/client';
+import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 const feishuScopeTitles: Record<string, string> = {
@@ -139,6 +143,7 @@ export function FeishuPluginPermissions({
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [consent, setConsent] = useState<Consent>();
+  const client = useQueryClient();
   const query = useQuery({
     queryKey: [
       'feishu-plugin-permissions',
@@ -179,6 +184,29 @@ export function FeishuPluginPermissions({
   const data = query.data;
   const account = data.account;
   const selected = data.identities.find((row) => row.id === data.selectedId);
+  const bindingId =
+    selected?.kind === 'user' ? data.userBinding?.connectionId : data.appBinding?.connectionId;
+  const legacyId = selected?.kind === 'user' ? data.legacyConnectionId : undefined;
+  const disconnect = selected && (selected.id === bindingId || selected.id === legacyId) && (
+    <DisconnectAccountButton
+      name={selected.label}
+      onConfirm={async () => {
+        if (current.current !== subject) throw Error(copy('当前身份已变化，请重新打开插件。'));
+        if (selected.id === bindingId) await disconnectConnection(selected.id);
+        else
+          await apiCommand('/api/v1/connectors/feishu', {
+            action: 'disconnect',
+            connectionId: selected.id
+          });
+        setIdentity(undefined);
+        await Promise.all(
+          ['feishu-plugin-permissions', 'connections-view', 'agent-connector-accounts'].map((key) =>
+            client.invalidateQueries({ queryKey: [key] })
+          )
+        );
+      }}
+    />
+  );
   const selectRequired = !selected && data.identities.length > 0;
   const platform = data.platform;
   const scopes =
@@ -348,6 +376,7 @@ export function FeishuPluginPermissions({
                   </span>
                 </div>
               </div>
+              {selected?.kind === 'user' && disconnect}
               {(!account || expired) && (
                 <Button
                   type="primary"
@@ -363,6 +392,7 @@ export function FeishuPluginPermissions({
               <span>{copy('应用身份')}</span>
               {selected?.kind === 'app' && (identityPicker || <strong>{selected.label}</strong>)}
               <span className="feishu-connection-app-status">{copy(platformStatus)}</span>
+              {selected?.kind === 'app' && disconnect}
               {management &&
                 (platform.status === 'unconnected' || platform.status === 'unavailable') && (
                   <Button

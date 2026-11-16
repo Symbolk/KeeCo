@@ -262,3 +262,47 @@ it('authenticates repository routes, preserves connection scope, and maps token 
     f.service.close();
   }
 });
+
+it('opens Gitee organization branches using the listed namespace even when the owner login differs', async () => {
+  const f = fixture('gitee');
+  try {
+    const connection = await f.connect();
+    const selection = {
+      connectorId: 'gitee',
+      connectionId: connection.connectionId,
+      operations: ['repositories', 'branches']
+    };
+    f.get.mockResolvedValueOnce({
+      status: 200,
+      json: [
+        {
+          ...rawRepo,
+          owner: { login: 'maintainer' },
+          namespace: { path: 'team' },
+          full_name: 'team/.github'
+        }
+      ]
+    });
+    const listed = await f.service.invoke('tenant', 'owner', selection, 'repositories', {});
+    expect(listed).toMatchObject({
+      repositories: [
+        {
+          owner: 'team',
+          name: '.github',
+          fullName: 'team/.github',
+          webUrl: 'https://gitee.com/team/.github'
+        }
+      ]
+    });
+    const [repo] = (listed as { repositories: { owner: string; name: string }[] }).repositories;
+    await f.service.invoke('tenant', 'owner', selection, 'branches', {
+      owner: repo!.owner,
+      repo: repo!.name
+    });
+    expect(new URL(f.get.mock.calls.at(-1)![0].url).pathname).toBe(
+      '/api/v5/repos/team/.github/branches'
+    );
+  } finally {
+    f.service.close();
+  }
+});

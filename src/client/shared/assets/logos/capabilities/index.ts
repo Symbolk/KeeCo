@@ -28,6 +28,7 @@ import agent from './agent.svg';
 import linkeemem from './linkeemem.svg';
 import appweave from './appweave.svg';
 import klein from './klein.svg';
+import knowledgeSubscription from './knowledge-subscription.svg';
 import commandAsk from './command-ask.svg';
 import commandCompact from './command-compact.svg';
 import commandExecute from './command-execute.svg';
@@ -35,9 +36,10 @@ import commandGoal from './command-goal.svg';
 import commandPermission from './command-permission.svg';
 import commandPlan from './command-plan.svg';
 export const capabilityMarks: Record<string, string> = {
-  'memory-engine': linkeemem,
+  memory: linkeemem,
   appweave,
   klein,
+  'knowledge-subscription': knowledgeSubscription,
   '/ask': commandAsk,
   '/compact': commandCompact,
   '/execute': commandExecute,

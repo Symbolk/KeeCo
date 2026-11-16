@@ -27,7 +27,6 @@
 .question {
   display: grid;
   gap: 3px;
-  color: var(--dsw-alias-label-secondary);
 }
 
 .header {

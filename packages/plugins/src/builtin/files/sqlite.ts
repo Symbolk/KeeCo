@@ -88,7 +88,7 @@ export class SqliteFileCatalog {
     ]);
     return new SqliteFileCatalog(db, documents);
   }
-  private async snapshot(actor: Actor) {
+  private async snapshot(actor: Actor, listedOnly = false) {
     const row = (
       await this.db.query(
         'SELECT revision,state FROM file_catalog_state WHERE tenant_id=? AND owner_user_id=?',
@@ -104,17 +104,19 @@ export class SqliteFileCatalog {
         [actor.tenantId, actor.userId]
       )
     ).rows;
-    const artifacts = (
-      await this.db.query(
-        "SELECT record FROM artifacts WHERE tenant_id=? AND created_by=? AND status='available' AND substr(idempotency_key,1,length(?))=? ORDER BY id",
-        [
-          actor.tenantId,
-          actor.userId,
-          `document-host:${actor.userId}:`,
-          `document-host:${actor.userId}:`
-        ]
-      )
-    ).rows;
+    const prefix = `document-host:${actor.userId}:`;
+    const params = [actor.tenantId, actor.userId, prefix, prefix];
+    let catalogArtifacts =
+      "SELECT record FROM artifacts WHERE tenant_id=? AND created_by=? AND status='available' AND substr(idempotency_key,1,length(?))=?";
+    if (listedOnly) {
+      // Render publications remain readable by ID, but are not independent files.
+      const digest = '[0-9a-f]'.repeat(40);
+      catalogArtifacts +=
+        ' AND substr(idempotency_key,length(?)+1) NOT GLOB ? AND substr(idempotency_key,length(?)+1) NOT GLOB ?';
+      params.push(prefix, 'document-preview-' + digest, prefix, 'theme-preview-' + digest);
+    }
+    catalogArtifacts += ' ORDER BY id';
+    const artifacts = (await this.db.query(catalogArtifacts, params)).rows;
     const sources: Entry[] = [
       ...documents.map((r) => {
         const m = JSON.parse(String(r.metadata));
@@ -150,14 +152,8 @@ export class SqliteFileCatalog {
         expectRows: 1
       },
       {
-        sql: "SELECT 1 WHERE (SELECT json_group_array(record) FROM (SELECT record FROM artifacts WHERE tenant_id=? AND created_by=? AND status='available' AND substr(idempotency_key,1,length(?))=? ORDER BY id))=?",
-        params: [
-          actor.tenantId,
-          actor.userId,
-          `document-host:${actor.userId}:`,
-          `document-host:${actor.userId}:`,
-          JSON.stringify(artifacts.map((r) => r.record))
-        ],
+        sql: `SELECT 1 WHERE (SELECT json_group_array(record) FROM (${catalogArtifacts}))=?`,
+        params: [...params, JSON.stringify(artifacts.map((r) => r.record))],
         expectRows: 1
       }
     ];
@@ -211,7 +207,7 @@ export class SqliteFileCatalog {
       offset: number;
     }
   ) {
-    const { state, sources } = await this.snapshot(actor),
+    const { state, sources } = await this.snapshot(actor, true),
       ancestors = this.ancestorsOf(state, input.parentId ?? null);
     const rows = this.entries(state, sources)
       .filter(

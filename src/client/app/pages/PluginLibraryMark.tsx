@@ -1,8 +1,16 @@
 import { Terminal } from 'lucide-react';
+import { GithubOutlined } from '@ant-design/icons';
 import { SpectrumIcon, type SpectrumIconName } from '@keeco/shared/icons/SpectrumIcon';
 import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import feishu from '@keeco/shared/assets/logos/communications/feishu.svg';
+import gitee from '@keeco/shared/assets/logos/communications/gitee.svg';
+import tencentMeeting from '@keeco/shared/assets/logos/communications/tencent-meeting.png';
 import type { PluginPackage as Package } from './pluginLibraryPresentation';
+const serviceLogos: Record<string, string> = {
+  feishu,
+  gitee,
+  'tencent-meeting': tencentMeeting
+};
 const pluginMarks: Record<string, SpectrumIconName> = {
   'enterprise-link': 'directory',
   'device-link': 'desktop',
@@ -39,7 +47,9 @@ export function PluginMark({ pkg }: { pkg: Package }) {
       ? 'agent'
       : 'skills'
     : (pkg.command ?? pkg.hostKey ?? pkg.builtin ?? '');
-  const image = key === 'feishu' ? feishu : capabilityMarks[key];
+  if (key === 'github')
+    return <GithubOutlined className="capability-mark github-mark" aria-hidden />;
+  const image = serviceLogos[key] ?? capabilityMarks[key];
   const artwork = pluginMarks[key];
   if (!artwork && image)
     return <img className="capability-mark" src={image} width={32} height={32} alt="" />;

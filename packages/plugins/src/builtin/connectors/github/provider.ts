@@ -14,7 +14,7 @@ import { createGithubRepositoryPlugin } from './repository.js';
  */
 
 export function githubProviderDefinition(
-  options: { productClientId?: string } = {}
+  options: Pick<RepositoryHostingOptions, 'resolveAddresses'> & { productClientId?: string } = {}
 ): ProviderDefinition {
   return {
     id: 'github',
@@ -23,7 +23,7 @@ export function githubProviderDefinition(
     clientTypes: ['public', 'confidential'],
     authMethods: ['device-code', 'oauth-pkce', 'secret-input'],
     redirectPolicy: 'manual',
-    transport: createPublicHttpsTransport(),
+    transport: createPublicHttpsTransport(options),
     scopes: {
       repo: { title: '仓库（含私有仓库读写）', dataClasses: ['external-write'] },
       'read:user': { title: '读取用户资料', dataClasses: ['personal-read'] },
@@ -150,8 +150,7 @@ export function githubProviderDefinition(
 export function createGithubProviderPlugin(
   options: RepositoryHostingOptions & { productClientId?: string } = {}
 ): Plugin.Object {
-  const { productClientId, ...hosting } = options;
-  const adapter = createRepositoryHostingConnector('github', hosting);
+  const adapter = createRepositoryHostingConnector('github', options);
   return {
     name: '@keeco/plugins/builtin/connectors/github/provider',
     inject: ['connections'],
@@ -159,11 +158,7 @@ export function createGithubProviderPlugin(
       // 旧路径（封存派发经 ConnectionsService）保持不变。
       ctx.connections.register(adapter);
       // 新模型清单面：provider 声明 + 过渡桥连接器。
-      ctx.connections.provider(
-        productClientId !== undefined
-          ? githubProviderDefinition({ productClientId })
-          : githubProviderDefinition()
-      );
+      ctx.connections.provider(githubProviderDefinition(options));
       ctx.connections.connector(adaptLegacyConnector(adapter, { provider: 'github' }));
       await ctx.plugin(createGithubRepositoryPlugin());
     }

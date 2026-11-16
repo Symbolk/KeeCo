@@ -1,6 +1,6 @@
-# KeeCoMem
+# LinKeeMem
 
-Stores, retrieves, corrects and forgets memory within explicit account and resource boundaries, returning sources and actual receipts. Enterprise membership does not transfer all personal memory. This implementation does not connect to tl-memory.
+Stores, retrieves, corrects and forgets memory within explicit account and resource boundaries, returning sources and actual receipts. Enterprise membership does not transfer all personal memory. The embedded engine recalls authorized Markdown documents from the global, personal, team, project and agent scopes. Personal-local hosts provide personal and authorized project documents.
 
 ## Configuration
 

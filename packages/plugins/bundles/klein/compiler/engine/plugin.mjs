@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 
-const catalog = JSON.parse(
+import { CatalogExecutor, loadCatalog } from './runtime/catalog-executor.mjs';
+
+const catalog = loadCatalog(
   await readFile(new URL('./contracts/catalog.json', import.meta.url), 'utf8')
 );
 const guide = await readFile(
@@ -23,18 +25,24 @@ export default {
           properties: {
             resourceId: {
               type: 'string',
-              description: 'Existing browser resource in this session.'
+              description:
+                'Optional when this session has one open website tab. Select a resource when several tabs are open.'
             },
             input: tool.inputSchema
           },
-          required: ['resourceId', 'input'],
+          required: tool.inputSchema.required?.length ? ['input'] : [],
           additionalProperties: false
         },
         output: {
           schema: tool.outputSchema,
           render: (_, value) => [{ type: 'text', text: JSON.stringify(value) }]
         },
-        execute: () => browser.read()
+        execute: ({ input = {} }) =>
+          browser.withReadTransport(async (origin, fetchImpl) => {
+            const runtime = new CatalogExecutor(catalog, { origin, fetchImpl });
+            const response = await runtime.call(tool.name, input);
+            return { data: response.data };
+          })
       });
     }
   },

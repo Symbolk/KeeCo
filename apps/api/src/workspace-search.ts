@@ -7,6 +7,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { z } from 'zod';
+import { listedPublication } from './file-publications.js';
 import { pgExecutor } from '@keeco/storage';
 
 const requestSchema = z.object({
@@ -105,6 +106,7 @@ const sources: SearchSource[] = [
           AND p.source_id=substring(a.idempotency_key from length('document-host:' || $2 || ':') + 1)
         WHERE a.tenant_id=$1 AND a.created_by=$2 AND a.status='available'
           AND starts_with(a.idempotency_key, 'document-host:' || $2 || ':')
+          AND ${listedPublication("substring(a.idempotency_key from length('document-host:' || $2 || ':') + 1)")}
           AND ($3='' OR strpos(lower(COALESCE(p.name, a.name)), $3)>0)
       )
       SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
@@ -280,6 +282,7 @@ const filesWithoutDirectories = `
     FROM artifacts
     WHERE tenant_id=$1 AND created_by=$2 AND status='available'
       AND starts_with(idempotency_key, 'document-host:' || $2 || ':')
+      AND ${listedPublication("substring(idempotency_key from length('document-host:' || $2 || ':') + 1)")}
       AND ($3='' OR strpos(lower(name), $3)>0)
   )
   SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`;

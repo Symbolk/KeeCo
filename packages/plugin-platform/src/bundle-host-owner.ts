@@ -63,7 +63,8 @@ export class BundleHostOwner implements StandardResourceOwner {
         context: StandardResourceContext,
         request: Parameters<BundleHost['mount']>[0],
         browserReads?: Uint8Array,
-        files?: readonly { path: string; bytes: Uint8Array }[]
+        files?: readonly { path: string; bytes: Uint8Array }[],
+        browserKind?: 'read' | 'page'
       ): readonly Plugin[] | Promise<readonly Plugin[]>;
       read(context: StandardResourceContext, artifactId: string): Promise<Uint8Array>;
     }
@@ -165,15 +166,23 @@ export class BundleHostOwner implements StandardResourceOwner {
         entries: compiled.entries,
         moduleResolver: runtime.resolver
       };
-      const catalog = metadata.runtime?.bundle?.browserReads;
+      const catalog =
+        metadata.runtime?.bundle?.browserReads ?? metadata.runtime?.bundle?.browserPages;
       const browserReads = catalog ? files.find((file) => file.path === catalog)?.bytes : undefined;
-      if (catalog && !browserReads) throw Error('Declared browser read catalog is missing');
+      if (catalog && !browserReads) throw Error('Declared browser catalog is missing');
+      const browserKind = metadata.runtime?.bundle?.browserPages ? 'page' : 'read';
       owned.generation = await this.options.host.mount({
         ...request,
         ...(this.options.services
           ? {
               spec: {
-                hostServices: await this.options.services(context, request, browserReads, files)
+                hostServices: await this.options.services(
+                  context,
+                  request,
+                  browserReads,
+                  files,
+                  browserKind
+                )
               }
             }
           : {})

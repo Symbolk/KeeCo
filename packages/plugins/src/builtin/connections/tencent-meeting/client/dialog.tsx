@@ -1,6 +1,13 @@
+import {
+  ConnectionDialogTitle,
+  DisconnectAccountButton
+} from '@keeco/components/basic/ConnectionDialogTitle';
+import { serviceAccountName } from '../../client/ServiceAccountRow';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Modal } from '@keeco/components/basic';
+import { Badge, Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
+import { ExternalLink, ShieldCheck, Video } from 'lucide-react';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CaldavConnectionDialog } from './caldav-connection';
 
 import { reserveAuthorizationWindow } from '../../client/authorization-window';
@@ -42,7 +49,7 @@ export function TencentConnectionDialog({
   onSync: (connectionId: string) => Promise<void>;
   onSelectCalendar: (connectionId: string, calendarId: string) => Promise<void>;
 }) {
-  const label = '腾讯会议';
+  useInterfaceLanguage();
   const [status, setStatus] = useState<Status>();
   const [fallback, setFallback] = useState(false);
   const [error, setError] = useState('');
@@ -137,7 +144,11 @@ export function TencentConnectionDialog({
     });
   return (
     <Modal
-      title={label}
+      title={
+        <ConnectionDialogTitle>
+          {copy(returnAfterAuthorization ? '腾讯会议网页授权' : '腾讯会议')}
+        </ConnectionDialogTitle>
+      }
       open
       overlaySize="compact"
       footer={null}
@@ -145,114 +156,134 @@ export function TencentConnectionDialog({
       closable={!busy}
       mask={{ closable: !busy }}
     >
-      {error && <p role="alert">{error}</p>}
-      {!status && !error && <p role="status">正在读取授权状态…</p>}
-      {busy && <p role="status">正在处理…</p>}
-      {status?.phase === 'pending' ? (
-        <>
-          <p role="status">{url ? `等待${label}授权` : '正在准备授权…'}</p>
-          {url && (
-            <a href={url} target="_blank" rel="noreferrer">
-              打开{label}授权
-            </a>
-          )}
-          <Button
-            type="text"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                autoSync.current = false;
-                await apiCommand(path, { action: 'cancel' });
-                await load();
-              })
-            }
-          >
-            取消授权
-          </Button>
-        </>
-      ) : status?.connections.length ? (
-        status.connections.map((connection) => (
-          <div key={connection.id}>
-            <p>
-              {connection.label} · {connection.status === 'active' ? '已授权' : '授权已失效'}
-            </p>
-            {!returnAfterAuthorization && (
-              <Button
-                type="text"
-                disabled={busy || connection.status !== 'active'}
-                onClick={() => void run(() => sync(connection.id))}
-              >
-                同步会议
-              </Button>
+      <div className="tencent-authorization">
+        {error && <p role="alert">{error}</p>}
+        {!status && !error && <p role="status">{copy('正在读取授权状态…')}</p>}
+        {busy && <p role="status">{copy('正在处理…')}</p>}
+        {status?.phase === 'pending' ? (
+          <>
+            <p role="status">{copy(url ? '等待腾讯会议授权' : '正在准备授权…')}</p>
+            {url && (
+              <a href={url} target="_blank" rel="noreferrer">
+                {copy('打开腾讯会议授权')}
+              </a>
             )}
             <Button
               type="text"
               disabled={busy}
               onClick={() =>
                 void run(async () => {
-                  await apiCommand(path, {
-                    action: 'disconnect',
-                    connectionId: connection.id
-                  });
+                  autoSync.current = false;
+                  await apiCommand(path, { action: 'cancel' });
                   await load();
-                  await onConnected();
                 })
               }
             >
-              断开同步
+              {copy('取消授权')}
             </Button>
-            <p>断开同步不撤销腾讯会议授权。</p>
-          </div>
-        ))
-      ) : (
-        <>
-          {status?.phase === 'failed' && (
-            <p role="alert">{status.error || '授权未完成或已超时，请重试。'}</p>
-          )}
-          {status && !status.available && <p>当前设备暂不支持直接授权。</p>}
-          <p>{'授权范围：用户信息、会议及录制管理'}</p>
+          </>
+        ) : status?.connections.length ? (
+          status.connections.map((connection) => (
+            <div key={connection.id} className="tencent-authorization-account">
+              <div className="tencent-authorization-identity">
+                <strong>{serviceAccountName(connection.label, 'tencent-meeting')}</strong>
+                <Badge
+                  status={connection.status === 'active' ? 'success' : 'warning'}
+                  text={copy(connection.status === 'active' ? '已授权' : '授权已失效')}
+                />
+              </div>
+              {!returnAfterAuthorization && (
+                <Button
+                  type="text"
+                  disabled={busy || connection.status !== 'active'}
+                  onClick={() => void run(() => sync(connection.id))}
+                >
+                  {copy('同步会议')}
+                </Button>
+              )}
+              <DisconnectAccountButton
+                name={serviceAccountName(connection.label, 'tencent-meeting')}
+                disabled={busy}
+                detail={copy('KeeCo 将停止读取此账号的会议日程。腾讯会议官网可管理网页授权。')}
+                onConfirm={async () => {
+                  assertActive();
+                  await apiCommand(path, { action: 'disconnect', connectionId: connection.id });
+                  await load();
+                  await onConnected();
+                }}
+              />
+            </div>
+          ))
+        ) : (
+          <>
+            {status?.phase === 'failed' && (
+              <p role="alert">{status.error || '授权未完成或已超时，请重试。'}</p>
+            )}
+            {status && !status.available && <p>{copy('当前设备暂不支持直接授权。')}</p>}
+            {status && (
+              <dl className="tencent-authorization-scope">
+                <div>
+                  <dt>
+                    <ShieldCheck size={17} aria-hidden />
+                    {copy('腾讯会议授权范围')}
+                  </dt>
+                  <dd>{copy('用户信息、会议及录制管理')}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <Video size={17} aria-hidden />
+                    {copy('KeeCo 使用的权限')}
+                  </dt>
+                  <dd>{copy('读取已授权账号的会议日程。')}</dd>
+                </div>
+              </dl>
+            )}
+            <Button
+              type="primary"
+              icon={<ExternalLink size={16} aria-hidden />}
+              disabled={busy || !status?.available}
+              onClick={() =>
+                void run(async () => {
+                  autoSync.current = true;
+                  authorizationWindow.current = reserveAuthorizationWindow();
+                  try {
+                    await apiCommand(path, { action: 'authorize' });
+                    await load();
+                  } catch (cause) {
+                    authorizationWindow.current?.cancel();
+                    authorizationWindow.current = null;
+                    throw cause;
+                  }
+                })
+              }
+            >
+              {copy('授权腾讯会议')}
+            </Button>
+          </>
+        )}
+        {error && (
           <Button
-            type="primary"
-            disabled={busy || !status?.available}
+            type="text"
+            disabled={busy}
             onClick={() =>
               void run(async () => {
-                autoSync.current = true;
-                authorizationWindow.current = reserveAuthorizationWindow();
-                try {
-                  await apiCommand(path, { action: 'authorize' });
-                  await load();
-                } catch (cause) {
-                  authorizationWindow.current?.cancel();
-                  authorizationWindow.current = null;
-                  throw cause;
-                }
+                await load();
               })
             }
           >
-            授权{label}
+            {copy('重试')}
           </Button>
-        </>
-      )}
-      {error && (
-        <Button
-          type="text"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              await load();
-            })
-          }
-        >
-          重试
-        </Button>
-      )}
-      <Button
-        variant="outlined"
-        disabled={busy || status?.phase === 'pending'}
-        onClick={() => setFallback(true)}
-      >
-        使用日历同步
-      </Button>
+        )}
+        {!returnAfterAuthorization && (
+          <Button
+            type="text"
+            disabled={busy || status?.phase === 'pending'}
+            onClick={() => setFallback(true)}
+          >
+            {copy('使用日历同步')}
+          </Button>
+        )}
+      </div>
     </Modal>
   );
 }

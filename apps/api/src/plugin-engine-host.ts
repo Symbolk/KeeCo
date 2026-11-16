@@ -24,6 +24,7 @@ export interface PluginEngineCall {
   /** Trusted in-process Bundle dispatch, never accepted from model arguments. */
   bundleGuard?<T>(task: () => Promise<T>): Promise<T>;
   readOnlyBrowser?: boolean;
+  useUniqueBrowser?: boolean;
 }
 export interface PluginEngine {
   dispose?(): Promise<void> | void;

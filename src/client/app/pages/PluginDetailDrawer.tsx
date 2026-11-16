@@ -4,7 +4,9 @@ import { type ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PluginProductDetail, executionItemToDisplay } from '../plugins/catalog';
 import { ArrowLeft, Check, Plug } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { type ComponentProps, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
 import './CollaborationPluginModal.css';
 import { pluginAvailabilityLabel } from './pluginConfigurationPresentation';
 
@@ -44,6 +46,13 @@ export function PluginDetailPanel({
   useEffect(() => {
     back.current?.focus();
   }, [plugin.id]);
+  const document = executionItemToDisplay(plugin);
+  const canTryAuthoring =
+    !executionRecord &&
+    plugin.selectable &&
+    plugin.availability === 'ready' &&
+    Boolean(authoringIdentity(document.product));
+  const Detail = canTryAuthoring ? SessionAuthoringDetail : PluginProductDetail;
 
   return (
     <section
@@ -61,44 +70,58 @@ export function PluginDetailPanel({
           {interfaceCopy('返回插件目录')}
         </ControlButton>
       </div>
-      <PluginProductDetail
-        document={executionItemToDisplay(plugin)}
-        documentationFiles={plugin.documentationFiles}
-      >
-        <div className="plugin-detail-settings">
-          {!executionRecord && pluginAvailabilityLabel(plugin) ? (
-            <Alert
-              type="warning"
-              showIcon
-              title={pluginAvailabilityLabel(plugin)}
-              description={interfaceCopy('请检查插件的启用状态和访问权限。')}
-            />
-          ) : null}
-          {executionRecord ? (
-            <div className="plugin-detail-ready">
-              <h3>{interfaceCopy('本轮装载的能力')}</h3>
-              <Button onClick={onClose}>{interfaceCopy('返回本轮记录')}</Button>
-            </div>
-          ) : plugin.configurationRequired ? (
-            <Alert type="warning" title={interfaceCopy('此插件的配置入口尚未接通')} />
-          ) : (
-            <div className="plugin-detail-ready">
-              <span>
-                <Check size={24} aria-hidden />
-              </span>
-              <h3>{interfaceCopy('无需额外配置')}</h3>
-              <p>
-                {plugin.selectable
-                  ? interfaceCopy('返回目录，将此插件添加到当前会话即可使用。')
-                  : interfaceCopy('插件目前不可添加，请等待服务就绪。')}
-              </p>
-              <Button onClick={onClose} icon={<Plug size={15} aria-hidden />}>
-                {interfaceCopy('返回目录')}
-              </Button>
-            </div>
-          )}
-        </div>
-      </PluginProductDetail>
+      <Detail document={document} documentationFiles={plugin.documentationFiles}>
+        {(!canTryAuthoring || plugin.configurationRequired) && (
+          <div className="plugin-detail-settings">
+            {!executionRecord && pluginAvailabilityLabel(plugin) ? (
+              <Alert
+                type="warning"
+                showIcon
+                title={pluginAvailabilityLabel(plugin)}
+                description={interfaceCopy('请检查插件的启用状态和访问权限。')}
+              />
+            ) : null}
+            {executionRecord ? (
+              <div className="plugin-detail-ready">
+                <h3>{interfaceCopy('本轮装载的能力')}</h3>
+                <Button onClick={onClose}>{interfaceCopy('返回本轮记录')}</Button>
+              </div>
+            ) : plugin.configurationRequired ? (
+              <Alert type="warning" title={interfaceCopy('此插件的配置入口尚未接通')} />
+            ) : (
+              <div className="plugin-detail-ready">
+                <span>
+                  <Check size={24} aria-hidden />
+                </span>
+                <h3>{interfaceCopy('无需额外配置')}</h3>
+                <p>
+                  {plugin.selectable
+                    ? interfaceCopy('返回目录，将此插件添加到当前会话即可使用。')
+                    : interfaceCopy('插件目前不可添加，请等待服务就绪。')}
+                </p>
+                <Button onClick={onClose} icon={<Plug size={15} aria-hidden />}>
+                  {interfaceCopy('返回目录')}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Detail>
     </section>
+  );
+}
+
+function SessionAuthoringDetail(props: ComponentProps<typeof PluginProductDetail>) {
+  const navigate = useNavigate();
+  const command = authoringIdentity(props.document.product)!.command;
+  return (
+    <PluginProductDetail
+      {...props}
+      onTry={(prompt) =>
+        navigate('/session', {
+          state: { launchPrompt: [command, prompt].filter(Boolean).join(' ') }
+        })
+      }
+    />
   );
 }

@@ -218,6 +218,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             arguments: JSON.stringify({
               callId: read.callId,
               part: 'result',
+              maxCharacters: 32_768,
               expectedDigest: read.expectedDigest
             })
           };

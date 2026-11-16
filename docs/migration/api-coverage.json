@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-14T13:19:35.224Z",
+  "updatedAt": "2026-11-15T18:28:32.278Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -3985,7 +3985,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:462",
+        "locator": "apps/api/src/agent-attachments.ts:477",
         "route": "POST /api/self/v1/agent-attachments"
       },
       "evidence": [
@@ -4038,7 +4038,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:464",
+        "locator": "apps/api/src/agent-attachments.ts:479",
         "route": "GET /api/self/v1/agent-attachments/detail"
       },
       "evidence": [
@@ -4099,7 +4099,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:470",
+        "locator": "apps/api/src/agent-attachments.ts:485",
         "route": "GET /api/self/v1/agent-attachments/download"
       },
       "evidence": [
@@ -4156,7 +4156,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:468",
+        "locator": "apps/api/src/agent-attachments.ts:483",
         "route": "POST /api/self/v1/agent-attachments/parse/retry"
       },
       "evidence": [],
@@ -4188,7 +4188,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:466",
+        "locator": "apps/api/src/agent-attachments.ts:481",
         "route": "GET /api/self/v1/agent-attachments/text"
       },
       "evidence": [
@@ -6296,6 +6296,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/html-renderer.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/personal-local-api.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -10856,7 +10860,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:11946",
+        "locator": "apps/api/src/app.ts:11947",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -11238,13 +11242,13 @@
       "queryTemplate": "attachmentId={}",
       "frontendCallers": [
         {
-          "file": "src/client/app/session/PluginDeliveryMessage.tsx",
-          "line": 23,
-          "group": "literal:other"
+          "file": "src/client/app/session/SessionMedia.tsx",
+          "line": 21,
+          "group": "literal:comparison"
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:469",
+        "locator": "apps/api/src/agent-attachments.ts:484",
         "route": "GET /api/v1/agent-attachments/download"
       },
       "evidence": [
@@ -13049,6 +13053,60 @@
       "unsupportedDecision": null
     },
     {
+      "key": "GET /api/v1/artifacts",
+      "method": "GET",
+      "path": "/api/v1/artifacts",
+      "matchPath": "/api/v1/artifacts",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "artifacts",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/pages/PluginMemberList.tsx",
+          "line": 108,
+          "group": "literal:comparison"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/artifacts.ts:138",
+        "route": "GET /api/v1/artifacts"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/agent-research.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-artifacts.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/app-store-external-root.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/data-plugin-chat.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/documents-plugin-installation.local.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": ["literal-context"],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "GET /api/v1/audit",
       "method": "GET",
       "path": "/api/v1/audit",
@@ -13658,7 +13716,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/automation/client/api.ts",
-          "line": 105,
+          "line": 115,
           "group": "automationApi",
           "anchor": "/api/v1/automation-tasks"
         }
@@ -13714,7 +13772,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/automation/client/api.ts",
-          "line": 123,
+          "line": 133,
           "group": "automationApi",
           "anchor": "/api/v1/automation-tasks"
         }
@@ -13770,7 +13828,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/automation/client/api.ts",
-          "line": 137,
+          "line": 147,
           "group": "automationApi",
           "anchor": "/api/v1/automation-tasks/delete"
         }
@@ -13810,7 +13868,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/automation/client/api.ts",
-          "line": 120,
+          "line": 130,
           "group": "automationApi",
           "anchor": "/api/v1/automation-tasks/detail"
         }
@@ -13854,7 +13912,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/automation/client/api.ts",
-          "line": 131,
+          "line": 141,
           "group": "automationApi",
           "anchor": "/api/v1/automation-tasks/enablement"
         }
@@ -13883,6 +13941,38 @@
       "note": "原客户端调用点不再被静态扫描发现。保留历史契约及证据，兼容性待当前实现验收。"
     },
     {
+      "key": "GET /api/v1/automation-tasks/resources",
+      "method": "GET",
+      "path": "/api/v1/automation-tasks/resources",
+      "matchPath": "/api/v1/automation-tasks/resources",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "automation-tasks",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/builtin/automation/client/api.ts",
+          "line": 108,
+          "group": "automationApi",
+          "anchor": "/api/v1/automation-tasks/resources"
+        }
+      ],
+      "node": null,
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/local-automation-harness.test.ts"
+        }
+      ],
+      "status": "pending-migration",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "POST /api/v1/automation-tasks/update",
       "method": "POST",
       "path": "/api/v1/automation-tasks/update",
@@ -13894,7 +13984,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/automation/client/api.ts",
-          "line": 126,
+          "line": 136,
           "group": "automationApi",
           "anchor": "/api/v1/automation-tasks/update"
         }
@@ -13930,7 +14020,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/automation/client/api.ts",
-          "line": 114,
+          "line": 124,
           "group": "automationApi",
           "anchor": "/api/v1/automation-tasks/write-result"
         }
@@ -15321,7 +15411,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/repository-authorization.ts:203",
+        "locator": "apps/api/src/repository-authorization.ts:215",
         "route": "GET /api/v1/connectors/{provider}/authorization"
       },
       "evidence": [
@@ -15384,7 +15474,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/repository-authorization.ts:224",
+        "locator": "apps/api/src/repository-authorization.ts:236",
         "route": "POST /api/v1/connectors/{provider}/authorization"
       },
       "evidence": [
@@ -16906,7 +16996,13 @@
         },
         {
           "file": "src/client/app/workspace/MaterialsLibrary.tsx",
-          "line": 137,
+          "line": 138,
+          "group": "files",
+          "anchor": "/api/v1/files"
+        },
+        {
+          "file": "packages/plugins/src/builtin/office/client/TemplateDraftDialog.tsx",
+          "line": 48,
           "group": "files",
           "anchor": "/api/v1/files"
         },
@@ -16918,7 +17014,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:449",
+        "locator": "apps/api/src/files.ts:456",
         "route": "GET /api/v1/files"
       },
       "evidence": [
@@ -16973,7 +17069,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:426",
+        "locator": "apps/api/src/files.ts:433",
         "route": "POST /api/v1/files/commands"
       },
       "evidence": [
@@ -17012,7 +17108,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:438",
+        "locator": "apps/api/src/files.ts:445",
         "route": "GET /api/v1/files/commands/:commandId"
       },
       "evidence": [
@@ -17059,19 +17155,25 @@
         },
         {
           "file": "src/client/app/workspace/MaterialsNavigation.tsx",
-          "line": 91,
+          "line": 97,
           "group": "entry",
           "anchor": "/api/v1/files/entry"
         },
         {
           "file": "src/client/app/workspace/PersonalFilesBrowser.tsx",
-          "line": 135,
+          "line": 137,
           "group": "PersonalFilesBrowser",
+          "anchor": "/api/v1/files/entry"
+        },
+        {
+          "file": "packages/plugins/src/builtin/office/client/materialDraft.ts",
+          "line": 46,
+          "group": "getEntry",
           "anchor": "/api/v1/files/entry"
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:456",
+        "locator": "apps/api/src/files.ts:463",
         "route": "GET /api/v1/files/entry"
       },
       "evidence": [
@@ -17122,7 +17224,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:469",
+        "locator": "apps/api/src/files.ts:476",
         "route": "POST /api/v1/files/operations"
       },
       "evidence": [
@@ -17161,7 +17263,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:417",
+        "locator": "apps/api/src/files.ts:424",
         "route": "GET /api/v1/files/version"
       },
       "evidence": [
@@ -18468,7 +18570,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/interaction-routes.ts:267",
+        "locator": "apps/api/src/interaction-routes.ts:268",
         "route": "GET /api/v1/interactions/computer-use/apps"
       },
       "evidence": [],
@@ -18568,7 +18670,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/interaction-routes.ts:421",
+        "locator": "apps/api/src/interaction-routes.ts:422",
         "route": "GET /api/v1/interactions/deliveries/:deliveryId"
       },
       "evidence": [
@@ -18980,7 +19082,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/interaction-routes.ts:310",
+        "locator": "apps/api/src/interaction-routes.ts:311",
         "route": "GET /api/v1/interactions/resources"
       },
       "evidence": [
@@ -19125,6 +19227,45 @@
       "reviewOverrides": {
         "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/knowledge-subscription/plans",
+      "method": "GET",
+      "path": "/api/v1/knowledge-subscription/plans",
+      "matchPath": "/api/v1/knowledge-subscription/plans",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/plugins/catalog/KnowledgeSubscriptionPlans.tsx",
+          "line": 30,
+          "group": "useKnowledgePlans",
+          "anchor": "/api/v1/knowledge-subscription/plans"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-plans.ts:203",
+        "route": "GET /api/v1/knowledge-subscription/plans"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/knowledge-subscription-plugin.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/local-automation-harness.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
       "unsupportedDecision": null
     },
     {
@@ -22742,7 +22883,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:442",
+        "locator": "apps/api/src/agent-attachments.ts:457",
         "route": "POST /api/v1/observability/workflow-receipts"
       },
       "evidence": [],
@@ -28468,7 +28609,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workspace-search.ts:395",
+        "locator": "apps/api/src/workspace-search.ts:398",
         "route": "POST /api/v1/search/query"
       },
       "evidence": [
@@ -29681,7 +29822,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-authoring.ts:239",
+        "locator": "apps/api/src/local-authoring.ts:258",
         "route": "GET /api/v1/sessions/:sessionId/authoring-tool-approvals"
       },
       "evidence": [
@@ -34060,7 +34201,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:2995",
+        "locator": "apps/api/src/local-entry.ts:2998",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -34095,7 +34236,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app-core.ts:276",
+        "locator": "apps/api/src/app-core.ts:278",
         "route": "GET /api/v1/system/local-runtime"
       },
       "evidence": [
@@ -43920,25 +44061,25 @@
       "method": "POST",
       "path": "/api/v1/agent-attachments",
       "matchPath": "/api/v1/agent-attachments",
-      "locator": "apps/api/src/agent-attachments.ts:440"
+      "locator": "apps/api/src/agent-attachments.ts:455"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-attachments/detail",
       "matchPath": "/api/v1/agent-attachments/detail",
-      "locator": "apps/api/src/agent-attachments.ts:463"
+      "locator": "apps/api/src/agent-attachments.ts:478"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-attachments/text",
       "matchPath": "/api/v1/agent-attachments/text",
-      "locator": "apps/api/src/agent-attachments.ts:465"
+      "locator": "apps/api/src/agent-attachments.ts:480"
     },
     {
       "method": "POST",
       "path": "/api/v1/agent-attachments/parse/retry",
       "matchPath": "/api/v1/agent-attachments/parse/retry",
-      "locator": "apps/api/src/agent-attachments.ts:467"
+      "locator": "apps/api/src/agent-attachments.ts:482"
     },
     {
       "method": "GET",
@@ -44076,31 +44217,25 @@
       "method": "POST",
       "path": "/api/v1/artifacts",
       "matchPath": "/api/v1/artifacts",
-      "locator": "apps/api/src/artifacts.ts:101"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/artifacts",
-      "matchPath": "/api/v1/artifacts",
-      "locator": "apps/api/src/artifacts.ts:137"
+      "locator": "apps/api/src/artifacts.ts:102"
     },
     {
       "method": "GET",
       "path": "/api/v1/artifacts/:artifactId",
       "matchPath": "/api/v1/artifacts/{}",
-      "locator": "apps/api/src/artifacts.ts:158"
+      "locator": "apps/api/src/artifacts.ts:159"
     },
     {
       "method": "GET",
       "path": "/api/v1/artifacts/:artifactId/content",
       "matchPath": "/api/v1/artifacts/{}/content",
-      "locator": "apps/api/src/artifacts.ts:175"
+      "locator": "apps/api/src/artifacts.ts:176"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/artifacts/:artifactId",
       "matchPath": "/api/v1/artifacts/{}",
-      "locator": "apps/api/src/artifacts.ts:255"
+      "locator": "apps/api/src/artifacts.ts:247"
     },
     {
       "method": "POST",
@@ -44442,13 +44577,13 @@
       "method": "POST",
       "path": "/api/v1/files/folders",
       "matchPath": "/api/v1/files/folders",
-      "locator": "apps/api/src/files.ts:463"
+      "locator": "apps/api/src/files.ts:468"
     },
     {
       "method": "POST",
       "path": "/api/v1/files/placement",
       "matchPath": "/api/v1/files/placement",
-      "locator": "apps/api/src/files.ts:466"
+      "locator": "apps/api/src/files.ts:471"
     },
     {
       "method": "GET",
@@ -44737,6 +44872,18 @@
       "path": "/api/v1/interactions/task-flows/:skillId/flow",
       "matchPath": "/api/v1/interactions/task-flows/{}/flow",
       "locator": "apps/api/src/interaction-task-flow-routes.ts:300"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/plans",
+      "matchPath": "/api/v1/knowledge-subscription/plans",
+      "locator": "apps/api/src/knowledge-subscription-plans.ts:206"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/plans/:id/update",
+      "matchPath": "/api/v1/knowledge-subscription/plans/{}/update",
+      "locator": "apps/api/src/knowledge-subscription-plans.ts:209"
     },
     {
       "method": "GET",
@@ -45277,12 +45424,6 @@
       "path": "/api/self/v1/matter-relations",
       "matchPath": "/api/self/v1/matter-relations",
       "locator": "apps/api/src/residual.ts:364"
-    },
-    {
-      "method": "GET",
-      "path": "/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName",
-      "matchPath": "/api/self/v1/workspace/sandboxes/{}/services/{}",
-      "locator": "apps/api/src/residual.ts:435"
     },
     {
       "method": "GET",
@@ -46003,7 +46144,7 @@
       },
       {
         "file": "src/client/app/workspace/WorkResultsBrowser.tsx",
-        "line": 40,
+        "line": 37,
         "group": "groups",
         "kind": "apiGet"
       },

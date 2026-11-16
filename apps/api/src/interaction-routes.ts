@@ -221,6 +221,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
         .discriminatedUnion('kind', [
           z.strictObject({
             kind: z.literal('browser'),
+            replacesResourceId: z.string().uuid().optional(),
             sessionId: z.string().uuid().optional(),
             url: z
               .url()

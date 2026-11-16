@@ -32,7 +32,9 @@ export default function CapabilitiesPage() {
         <ProPageContainer
           className="application-store"
           scrollable
-          title={copy(params.get('panel') === 'brands' ? '品牌' : '模板')}
+          title={
+            params.get('id') ? false : copy(params.get('panel') === 'brands' ? '品牌' : '模板')
+          }
         >
           {!params.get('id') && (
             <Button onClick={() => navigate(fromPlugin ? back : '/market/plugins')}>

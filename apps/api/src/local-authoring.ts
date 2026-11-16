@@ -16,15 +16,24 @@ import {
   PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
 import type { SessionStore } from '@keeco/plugins/builtin/sessions';
-import { CreatorRegistry, CreatorError, type CreatorPin } from '@keeco/creator-runtime';
-import { OptimizationRegistry, OptimizationError } from '@keeco/optimization-runtime';
-import { agentOptimizerContribution } from '@keeco/agent-optimizer';
-import { skillOptimizerContribution } from '@keeco/skill-optimizer';
+import {
+  createCreatorRegistryPlugin,
+  CreatorRegistry,
+  CreatorError,
+  type CreatorPin
+} from '@keeco/creator-runtime';
+import {
+  createOptimizationRegistryPlugin,
+  OptimizationRegistry,
+  OptimizationError
+} from '@keeco/optimization-runtime';
+import { createAgentOptimizerPlugin, agentOptimizerContribution } from '@keeco/agent-optimizer';
+import { createSkillOptimizerPlugin, skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { SqliteOptimizationStore } from './local-optimization-store.js';
 import { SqliteAkoStore } from './local-ako-store.js';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
-import { agentCreatorContribution } from '@keeco/agent-creator';
-import { skillCreatorContribution } from '@keeco/skill-creator';
+import { createAgentCreatorPlugin, agentCreatorContribution } from '@keeco/agent-creator';
+import { createSkillCreatorPlugin, skillCreatorContribution } from '@keeco/skill-creator';
 import {
   createCreatorNativeTools,
   creatorSessionOwnedTools,
@@ -47,8 +56,11 @@ import { SqliteSkillPublicationStore } from '@keeco/plugins/builtin/skills';
 import { SqliteCreatorStore, SqliteCreatorTestLedger } from './local-creator-store.js';
 import { registerSessionCreatorRoutes } from './session-creators.js';
 import { workflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
+import type { Composition } from '@keeco/plugins';
+import { retainedAuthoringMounts } from './local-authoring-mounts.js';
 
 export async function openLocalAuthoring(options: {
+  composition: Composition;
   app: FastifyInstance;
   db: SqliteDatabase;
   artifacts: ArtifactService;
@@ -107,12 +119,22 @@ export async function openLocalAuthoring(options: {
   };
   const registry = new CreatorRegistry();
   const optimizers = new OptimizationRegistry();
-  const releases = [
-    registry.register(skillCreatorContribution()),
-    registry.register(agentCreatorContribution()),
-    optimizers.register(skillOptimizerContribution()),
-    optimizers.register(agentOptimizerContribution())
-  ];
+  const creators = retainedAuthoringMounts(registry);
+  const strategies = retainedAuthoringMounts(optimizers);
+  await options.composition.mountAll([
+    {
+      name: '@keeco/creator-runtime',
+      plugin: createCreatorRegistryPlugin(registry, creators.mount)
+    },
+    {
+      name: '@keeco/optimization-runtime',
+      plugin: createOptimizationRegistryPlugin(optimizers, strategies.mount)
+    },
+    { name: '@keeco/skill-creator', plugin: createSkillCreatorPlugin() },
+    { name: '@keeco/agent-creator', plugin: createAgentCreatorPlugin() },
+    { name: '@keeco/skill-optimizer', plugin: createSkillOptimizerPlugin() },
+    { name: '@keeco/agent-optimizer', plugin: createAgentOptimizerPlugin() }
+  ]);
   let closed = false;
   const recoveries = new Set<Promise<unknown>>();
   const recovering = async <T>(task: () => Promise<T>): Promise<T> => {
@@ -128,7 +150,6 @@ export async function openLocalAuthoring(options: {
   app.addHook('onClose', async () => {
     closed = true;
     await Promise.allSettled([...archives.values(), ...recoveries]);
-    for (const release of releases.reverse()) release();
   });
   const archives = new Map<
     string,
@@ -156,12 +177,10 @@ export async function openLocalAuthoring(options: {
         });
         const skillOptimizer = await optimizer.retain(skillOptimizerContribution());
         const agentOptimizer = await optimizer.retain(agentOptimizerContribution());
-        releases.push(
-          registry.register(skill),
-          registry.register(agent),
-          optimizers.register(skillOptimizer),
-          optimizers.register(agentOptimizer)
-        );
+        creators.retain(skill);
+        creators.retain(agent);
+        strategies.retain(skillOptimizer);
+        strategies.retain(agentOptimizer);
         return { creator: archive, optimization: optimizer };
       });
       archives.set(key, pending);

@@ -3,6 +3,7 @@ export * from './mcp-profile.js';
 export * from './app-store.js';
 export * from './retired-application.js';
 export * from './plugin-display.js';
+export type { PluginDeliveryAttachment } from './plugin-delivery.js';
 export * from './plugin-definition.js';
 export type {
   NativeToolDispatchReference,
@@ -498,6 +499,7 @@ export * from './session.js';
 export * from './session-inputs.js';
 export * from './session-goals.js';
 export * from './session-plugins.js';
+export * from './knowledge-subscription.js';
 export * from './session-connectors.js';
 export * from './session-events.js';
 export * from './session-resources.js';

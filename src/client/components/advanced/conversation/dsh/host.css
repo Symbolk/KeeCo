@@ -55,7 +55,6 @@
   min-width: 0;
 }
 .sess-dsh {
-  --dsw-specific-bubble: var(--keeco-color-bg-fill);
   --dsw-radius-sm: var(--keeco-radius-sm);
 }
 

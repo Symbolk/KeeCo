@@ -980,6 +980,11 @@ export const configSchema = z.strictObject({
   companionWorkerAuthority: z.string().trim().min(1).max(200).nullable().default(null),
   /** OS-managed startup credential file for product GitHub/Gitee OAuth applications. */
   repositoryOAuthFile: z.string().max(1024).refine(isAbsolute).nullable().default(null),
+  /** Optional host DNS servers for GitHub/Gitee API requests on split-DNS networks. */
+  repositoryDnsServers: z
+    .array(z.union([z.ipv4(), z.ipv6()]))
+    .max(8)
+    .optional(),
   notificationPush: z
     .strictObject({
       subject: z

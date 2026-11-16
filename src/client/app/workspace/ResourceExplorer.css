@@ -223,8 +223,20 @@
 .is-compact .knowledge-entry-copy small {
   font-size: 10px;
 }
+.resource-explorer.is-compact.without-sidebar:has(.compact-memory-content) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.resource-explorer.is-compact:has(.compact-memory-content) .keeco-view-tabs {
+  overflow-x: auto;
+}
+.compact-memory-content {
+  min-width: 0;
+}
+.resource-explorer.is-compact:has(.compact-memory-content) .keeco-view-tab {
+  flex: none;
+}
 .compact-memory-preview {
-  font-size: 12px;
+  font-size: var(--keeco-font-body);
   line-height: 1.8;
   overflow-wrap: anywhere;
 }

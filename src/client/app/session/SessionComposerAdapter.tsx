@@ -27,7 +27,6 @@ import { useExternalAgents } from '@keeco/plugins/builtin/external-agents/client
 import type { RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { pluginMentionRanges } from './applications/pluginMentionRanges';
 import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
@@ -684,9 +683,6 @@ export default function SessionComposerAdapter({
   const userIdRef = useRef<string | undefined>(userId);
   userIdRef.current = userId;
 
-  const restoredPluginText = useRef<
-    { scope: string; text: string; pins: SessionPluginSelection[] } | undefined
-  >(undefined);
   // Load once per user+scope; save on every change (best-effort).
   useEffect(() => {
     const restoredText =
@@ -707,11 +703,6 @@ export default function SessionComposerAdapter({
     setCapabilitiesScope(operationScope);
     setModelId(restored.modelId);
     setKnowledgeBaseIds(restored.knowledgeBaseIds);
-    restoredPluginText.current = {
-      scope: operationScope,
-      text: restoredText,
-      pins: restored.plugins
-    };
     setSelectedPlugins(restored.plugins);
     setRuntimeModeSelection(restored.runtimeMode);
     setExecutionOptions(restored.executionOptions);
@@ -755,42 +746,6 @@ export default function SessionComposerAdapter({
     documentReferences.length ? '文档范围处理不能附加插件，请先移除选择。' : undefined
   );
   const { current: currentPlugins } = sessionPlugins;
-  useEffect(() => {
-    const draft = restoredPluginText.current;
-    if (
-      !draft ||
-      draft.scope !== operationScope ||
-      draft.pins !== selectedPlugins ||
-      !sessionPlugins.catalogReady ||
-      valueRef.current !== draft.text ||
-      agentId ||
-      remoteSession
-    )
-      return;
-    restoredPluginText.current = undefined;
-    let clean = draft.text;
-    for (const { start, end } of pluginMentionRanges(
-      clean,
-      sessionPlugins.control.references.map((ref) => ref.name)
-    ).reverse()) {
-      const before = clean.slice(0, start);
-      const after = clean.slice(end);
-      clean = before + (before === '' || before.endsWith(' ') ? after.replace(/^ /, '') : after);
-    }
-    if (clean !== draft.text) {
-      valueRef.current = clean;
-      setValue(clean);
-      persist(clean);
-    }
-  }, [
-    agentId,
-    operationScope,
-    persist,
-    remoteSession,
-    selectedPlugins,
-    sessionPlugins.catalogReady,
-    sessionPlugins.control.references
-  ]);
 
   // External reference request: append to the existing draft, never replace.
   const lastPrefillKey = useRef<string | number | undefined>(undefined);

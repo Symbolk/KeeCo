@@ -144,7 +144,6 @@ export function useSessionPlugins(
   const selectionPrompt = references.map((ref) => '@' + ref.name).join(' ');
   return {
     current,
-    catalogReady: catalog.isSuccess,
     async validate() {
       if (!selected.length) return [];
       if (!authenticated || disabledReason)

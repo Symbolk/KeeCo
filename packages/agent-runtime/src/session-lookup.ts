@@ -52,12 +52,36 @@ export class SessionLookupPreview {
   }
 }
 
+interface PreviewMessage {
+  role: string;
+  content?: unknown;
+  toolCalls?: readonly { id: string; name: string; arguments: string }[];
+  toolCallId?: string;
+}
+
 /** Explicit lookup requests and their immediate follow-up use receipt publication.
  * Only inspect the latest user input and subsequent tool messages. */
-export function lookupPreviewTurn(messages: readonly { role: string; content?: unknown }[]) {
+export function lookupPreviewTurn(messages: readonly PreviewMessage[]) {
   const index = messages.findLastIndex((m) => m.role === 'user');
   if (index < 0) return false;
-  if (messages.slice(index + 1).some((m) => m.role === 'tool')) return true;
+  const turn = messages.slice(index + 1);
+  const assistantIndex = turn.findLastIndex((message) => message.role === 'assistant');
+  const assistant = turn[assistantIndex];
+  const results = turn.slice(assistantIndex + 1).filter((message) => message.role === 'tool');
+  if (assistant || results.length) {
+    // The driver stores calls separately. The native harness keeps them in content blocks.
+    const calls =
+      assistant?.toolCalls ??
+      (Array.isArray(assistant?.content)
+        ? assistant.content.filter((block) => block?.type === 'tool-call')
+        : []);
+    const lookupIds = new Set(calls.filter(isRoutineLookup).map((call) => call.id));
+    return (
+      results.length > 0 &&
+      calls.every(isRoutineLookup) &&
+      results.every((result) => !!result.toolCallId && lookupIds.has(result.toolCallId))
+    );
+  }
   const content = messages[index]?.content;
   const text = Array.isArray(content)
     ? content

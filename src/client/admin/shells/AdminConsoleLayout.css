@@ -214,13 +214,13 @@ html:has(.console-frame) {
 .console-workspace {
   grid-area: 2 / 2;
 }
-.console-workspace .admin-page-tabs {
+/* Card chrome owns the strip geometry: no local border-bottom, so the active
+   tab can bridge the card's ::before split line into the page container fill. */
+.console-workspace .keeco-editor-tab-header.admin-page-tabs {
   flex: none;
-  align-items: flex-end;
   min-height: var(--keeco-space-12);
   padding: var(--keeco-space-2) var(--keeco-space-3) 0 var(--keeco-space-6);
   background: var(--keeco-color-bg-fill);
-  border-bottom: 1px solid var(--keeco-color-split);
   gap: var(--keeco-space-2);
 }
 

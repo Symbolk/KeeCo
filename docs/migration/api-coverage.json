@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-15T18:28:32.278Z",
+  "updatedAt": "2026-11-16T00:30:23.682Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -10089,7 +10089,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-          "line": 288,
+          "line": 291,
           "group": "ProfileUnifiedConnection",
           "anchor": "/api/v1/account/"
         }
@@ -10501,7 +10501,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-          "line": 288,
+          "line": 291,
           "group": "ProfileUnifiedConnection",
           "anchor": "/api/v1/account/"
         }
@@ -13672,7 +13672,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/automation/client/api.ts",
-          "line": 147,
+          "line": 157,
           "group": "automationApi",
           "anchor": "/api/v1/automation-runs"
         }
@@ -14443,7 +14443,7 @@
         },
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryBrowserDialog.tsx",
-          "line": 123,
+          "line": 133,
           "group": "result",
           "anchor": "/api/v1/connections"
         }
@@ -14608,7 +14608,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/client/PluginServiceAccounts.tsx",
-          "line": 102,
+          "line": 125,
           "group": "disconnect",
           "anchor": "/api/v1/connections/"
         }
@@ -15282,13 +15282,13 @@
         },
         {
           "file": "packages/plugins/src/builtin/connections/client/PluginServiceAccounts.tsx",
-          "line": 57,
+          "line": 67,
           "group": "catalog",
           "anchor": "/api/v1/connectors"
         },
         {
           "file": "packages/plugins/src/builtin/connections/client/PluginServiceAccounts.tsx",
-          "line": 292,
+          "line": 413,
           "group": "catalog",
           "anchor": "/api/v1/connectors"
         },
@@ -15353,7 +15353,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/client/PluginServiceAccounts.tsx",
-          "line": 94,
+          "line": 117,
           "group": "disconnect",
           "anchor": "/api/v1/connectors/"
         }
@@ -15405,7 +15405,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryAuthorization.tsx",
-          "line": 59,
+          "line": 61,
           "group": "next",
           "anchor": "/api/v1/connectors/"
         }
@@ -15444,31 +15444,31 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryAuthorization.tsx",
-          "line": 91,
+          "line": 93,
           "group": "RepositoryAuthorization",
           "anchor": "/api/v1/connectors/"
         },
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryAuthorization.tsx",
-          "line": 123,
+          "line": 125,
           "group": "result",
           "anchor": "/api/v1/connectors/"
         },
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryAuthorization.tsx",
-          "line": 177,
+          "line": 197,
           "group": "RepositoryAuthorization",
           "anchor": "/api/v1/connectors/"
         },
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryAuthorization.tsx",
-          "line": 199,
+          "line": 220,
           "group": "result",
           "anchor": "/api/v1/connectors/"
         },
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryAuthorization.tsx",
-          "line": 209,
+          "line": 230,
           "group": "RepositoryAuthorization",
           "anchor": "/api/v1/connectors/"
         }
@@ -15949,7 +15949,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/feishu/client/dialog.tsx",
-          "line": 58,
+          "line": 62,
           "group": "next",
           "anchor": "/api/v1/connectors/feishu"
         }
@@ -15995,32 +15995,38 @@
       "queryTemplate": null,
       "frontendCallers": [
         {
+          "file": "src/client/app/pages/FeishuPluginPermissions.tsx",
+          "line": 197,
+          "group": "disconnect",
+          "anchor": "/api/v1/connectors/feishu"
+        },
+        {
           "file": "packages/plugins/src/builtin/connections/feishu/client/dialog.tsx",
-          "line": 146,
+          "line": 151,
           "group": "result",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/builtin/connections/feishu/client/dialog.tsx",
-          "line": 174,
+          "line": 179,
           "group": "close",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/builtin/connections/feishu/client/dialog.tsx",
-          "line": 199,
+          "line": 208,
           "group": "FeishuConnectionDialog",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/builtin/connections/feishu/client/dialog.tsx",
-          "line": 288,
+          "line": 301,
           "group": "FeishuConnectionDialog",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/builtin/connections/feishu/client/dialog.tsx",
-          "line": 341,
+          "line": 355,
           "group": "FeishuConnectionDialog",
           "anchor": "/api/v1/connectors/feishu"
         }
@@ -16067,13 +16073,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/feishu/client/dialog.tsx",
-          "line": 74,
+          "line": 78,
           "group": "result",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/builtin/connections/feishu/client/dialog.tsx",
-          "line": 314,
+          "line": 328,
           "group": "result",
           "anchor": "/api/v1/connectors/feishu"
         }
@@ -16103,7 +16109,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/dialog.tsx",
-          "line": 56,
+          "line": 63,
           "group": "next",
           "anchor": "/api/v1/connectors/tencent-meeting"
         }
@@ -16138,37 +16144,37 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/caldav-connection.tsx",
-          "line": 125,
+          "line": 134,
           "group": "result",
           "anchor": "/api/v1/connectors/tencent-meeting"
         },
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/caldav-connection.tsx",
-          "line": 192,
+          "line": 205,
           "group": "CaldavConnectionDialog",
           "anchor": "/api/v1/connectors/tencent-meeting"
         },
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/dialog.tsx",
-          "line": 135,
+          "line": 142,
           "group": "close",
           "anchor": "/api/v1/connectors/tencent-meeting"
         },
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/dialog.tsx",
-          "line": 165,
+          "line": 177,
           "group": "TencentConnectionDialog",
           "anchor": "/api/v1/connectors/tencent-meeting"
         },
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/dialog.tsx",
-          "line": 193,
+          "line": 210,
           "group": "TencentConnectionDialog",
           "anchor": "/api/v1/connectors/tencent-meeting"
         },
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/dialog.tsx",
-          "line": 222,
+          "line": 250,
           "group": "TencentConnectionDialog",
           "anchor": "/api/v1/connectors/tencent-meeting"
         }
@@ -16203,13 +16209,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/caldav-connection.tsx",
-          "line": 45,
+          "line": 50,
           "group": "result",
           "anchor": "/api/v1/connectors/tencent-meeting"
         },
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/caldav-connection.tsx",
-          "line": 71,
+          "line": 79,
           "group": "result",
           "anchor": "/api/v1/connectors/tencent-meeting"
         }
@@ -16239,7 +16245,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/tencent-meeting/client/caldav-connection.tsx",
-          "line": 85,
+          "line": 94,
           "group": "result",
           "anchor": "/api/v1/connectors/tencent-meeting"
         }
@@ -16899,7 +16905,7 @@
         },
         {
           "file": "src/client/app/session/SessionComposerAdapter.tsx",
-          "line": 629,
+          "line": 656,
           "group": "SessionComposerAdapter",
           "anchor": "/api/v1/external-agents/"
         }
@@ -16996,7 +17002,7 @@
         },
         {
           "file": "src/client/app/workspace/MaterialsLibrary.tsx",
-          "line": 138,
+          "line": 149,
           "group": "files",
           "anchor": "/api/v1/files"
         },
@@ -17137,7 +17143,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionPage.tsx",
-          "line": 667,
+          "line": 676,
           "group": "SessionPageContent",
           "anchor": "/api/v1/files/entry"
         },
@@ -18414,37 +18420,37 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 219,
+          "line": 223,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 266,
+          "line": 273,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 282,
+          "line": 289,
           "group": "raw",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 292,
+          "line": 299,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 364,
+          "line": 371,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 370,
+          "line": 377,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         }
@@ -18471,73 +18477,73 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 214,
+          "line": 218,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 228,
+          "line": 235,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 238,
+          "line": 245,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 243,
+          "line": 250,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 258,
+          "line": 265,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 311,
+          "line": 318,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 315,
+          "line": 322,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 319,
+          "line": 326,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 327,
+          "line": 334,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 330,
+          "line": 337,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 336,
+          "line": 343,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         },
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 350,
+          "line": 357,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/"
         }
@@ -18564,7 +18570,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 230,
+          "line": 237,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/computer-use/apps"
         }
@@ -18594,7 +18600,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 768,
+          "line": 775,
           "group": "computerUseApi",
           "anchor": "/api/v1/interactions/computer-use/enabled"
         }
@@ -18629,7 +18635,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 773,
+          "line": 780,
           "group": "computerUseApi",
           "anchor": "/api/v1/interactions/computer-use/status"
         }
@@ -18664,7 +18670,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 374,
+          "line": 381,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/deliveries/"
         }
@@ -18703,7 +18709,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 794,
+          "line": 801,
           "group": "enterpriseAttachApi",
           "anchor": "/api/v1/interactions/enterprise-attach-endpoints"
         }
@@ -18738,7 +18744,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 798,
+          "line": 805,
           "group": "enterpriseAttachApi",
           "anchor": "/api/v1/interactions/enterprise-attach-endpoints"
         }
@@ -18773,7 +18779,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 803,
+          "line": 810,
           "group": "enterpriseAttachApi",
           "anchor": "/api/v1/interactions/enterprise-attach-endpoints/"
         }
@@ -18820,7 +18826,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 829,
+          "line": 836,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices"
         }
@@ -18855,7 +18861,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 833,
+          "line": 840,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices"
         }
@@ -18890,7 +18896,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 838,
+          "line": 845,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices/"
         }
@@ -18933,7 +18939,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 862,
+          "line": 869,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/node-pairings"
         }
@@ -18972,7 +18978,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 863,
+          "line": 870,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/nodes"
         }
@@ -19011,7 +19017,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 865,
+          "line": 872,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/nodes/"
         }
@@ -19041,7 +19047,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 723,
+          "line": 730,
           "group": "interactionOpsApi",
           "anchor": "/api/v1/interactions/ops/status"
         }
@@ -19076,7 +19082,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 273,
+          "line": 280,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/resources"
         }
@@ -19119,7 +19125,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 226,
+          "line": 233,
           "group": "interactionsApi",
           "anchor": "/api/v1/interactions/resources"
         }
@@ -19162,7 +19168,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 668,
+          "line": 675,
           "group": "literal:other"
         }
       ],
@@ -19873,13 +19879,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginMcpAccessSummary.tsx",
-          "line": 37,
+          "line": 39,
           "group": "results",
           "anchor": "/api/v1/mcp/approvals"
         },
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 111,
+          "line": 113,
           "group": "approvals",
           "anchor": "/api/v1/mcp/approvals"
         }
@@ -19934,7 +19940,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 436,
+          "line": 434,
           "group": "run",
           "anchor": "/api/v1/mcp/approvals"
         }
@@ -19988,9 +19994,9 @@
       "queryTemplate": null,
       "frontendCallers": [
         {
-          "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 413,
-          "group": "run",
+          "file": "src/client/app/pages/RevokeMcpApproval.tsx",
+          "line": 33,
+          "group": "RevokeMcpApproval",
           "anchor": "/api/v1/mcp/approvals/revoke"
         }
       ],
@@ -20971,8 +20977,8 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/memory/client/MemoryRecallPreview.tsx",
-          "line": 34,
-          "group": "run",
+          "line": 47,
+          "group": "result",
           "anchor": "/api/v1/memory/recall-preview"
         }
       ],
@@ -24471,7 +24477,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginMcpSharing.tsx",
-          "line": 48,
+          "line": 49,
           "group": "literal:comparison"
         }
       ],
@@ -24502,7 +24508,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginMcpSharing.tsx",
-          "line": 25,
+          "line": 26,
           "group": "literal:comparison"
         }
       ],
@@ -26922,7 +26928,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryBrowserDialog.tsx",
-          "line": 156,
+          "line": 166,
           "group": "RepositoryBrowser",
           "anchor": "/api/v1/repositories"
         }
@@ -26962,7 +26968,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryBrowserDialog.tsx",
-          "line": 464,
+          "line": 477,
           "group": "branches",
           "anchor": "/api/v1/repositories/branches"
         },
@@ -27080,13 +27086,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryBrowserDialog.tsx",
-          "line": 213,
+          "line": 223,
           "group": "RepositoryBrowser",
           "anchor": "/api/v1/repositories/entry"
         },
         {
           "file": "packages/plugins/src/builtin/projects/client/RepositoryBrowserDialog.tsx",
-          "line": 256,
+          "line": 266,
           "group": "result",
           "anchor": "/api/v1/repositories/entry"
         }
@@ -29011,6 +29017,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/local-authoring-plugin-lifecycle.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/local-authoring-plugin-sandbox.test.ts"
         },
         {
@@ -29299,7 +29309,7 @@
         },
         {
           "file": "src/client/app/plugins/catalog/useSessionPlugins.ts",
-          "line": 53,
+          "line": 58,
           "group": "catalog",
           "anchor": "/api/v1/session-plugins"
         },
@@ -29360,7 +29370,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/plugins/catalog/SessionPluginComposer.tsx",
-          "line": 113,
+          "line": 118,
           "group": "save",
           "anchor": "/api/v1/session-plugins/compose"
         }
@@ -31265,7 +31275,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/memory/client/MemoryCallRecords.tsx",
-          "line": 34,
+          "line": 35,
           "group": "MemoryCallRecords",
           "anchor": "/api/v1/sessions/"
         }
@@ -33376,13 +33386,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 176,
+          "line": 177,
           "group": "install",
           "anchor": "/api/v1/standard-plugins/builtins/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:164",
+        "locator": "apps/api/src/standard-plugin-import.ts:165",
         "route": "POST /api/v1/standard-plugins/builtins/:key/install"
       },
       "evidence": [
@@ -33425,7 +33435,7 @@
         },
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 109,
+          "line": 110,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/capabilities"
         },
@@ -33437,7 +33447,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:109",
+        "locator": "apps/api/src/standard-plugin-import.ts:110",
         "route": "GET /api/v1/standard-plugins/capabilities"
       },
       "evidence": [
@@ -33697,7 +33707,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:250",
+        "locator": "apps/api/src/standard-plugin-import.ts:267",
         "route": "POST /api/v1/standard-plugins/imports"
       },
       "evidence": [
@@ -33746,19 +33756,19 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 108,
+          "line": 109,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/installations"
         },
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 89,
+          "line": 91,
           "group": "installations",
           "anchor": "/api/v1/standard-plugins/installations"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:201",
+        "locator": "apps/api/src/standard-plugin-import.ts:202",
         "route": "GET /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -33807,13 +33817,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 181,
+          "line": 182,
           "group": "install",
           "anchor": "/api/v1/standard-plugins/installations"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:324",
+        "locator": "apps/api/src/standard-plugin-import.ts:341",
         "route": "POST /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -33862,13 +33872,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 142,
+          "line": 144,
           "group": "action",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:347",
+        "locator": "apps/api/src/standard-plugin-import.ts:364",
         "route": "POST /api/v1/standard-plugins/installations/:id/{action}"
       },
       "evidence": [
@@ -33917,7 +33927,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/FeishuPluginPermissions.tsx",
-          "line": 159,
+          "line": 161,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
@@ -33962,7 +33972,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:205",
+        "locator": "apps/api/src/standard-plugin-import.ts:222",
         "route": "GET /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -34001,7 +34011,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:212",
+        "locator": "apps/api/src/standard-plugin-import.ts:229",
         "route": "POST /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -34073,7 +34083,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 105,
+          "line": 106,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/packages"
         },
@@ -34085,7 +34095,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:121",
+        "locator": "apps/api/src/standard-plugin-import.ts:122",
         "route": "GET /api/v1/standard-plugins/packages"
       },
       "evidence": [
@@ -34132,7 +34142,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:190",
+        "locator": "apps/api/src/standard-plugin-import.ts:191",
         "route": "GET /api/v1/standard-plugins/updates"
       },
       "evidence": [],
@@ -34201,7 +34211,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:2998",
+        "locator": "apps/api/src/local-entry.ts:3005",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -44199,19 +44209,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7004"
+      "locator": "apps/api/src/app.ts:7005"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7015"
+      "locator": "apps/api/src/app.ts:7016"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12335"
+      "locator": "apps/api/src/app.ts:12336"
     },
     {
       "method": "POST",
@@ -44529,7 +44539,7 @@
       "method": "POST",
       "path": "/api/v1/device-resources/{action}",
       "matchPath": "/api/v1/device-resources/{}",
-      "locator": "apps/api/src/device-resources.ts:620"
+      "locator": "apps/api/src/device-resources.ts:630"
     },
     {
       "method": "GET",
@@ -44577,13 +44587,13 @@
       "method": "POST",
       "path": "/api/v1/files/folders",
       "matchPath": "/api/v1/files/folders",
-      "locator": "apps/api/src/files.ts:468"
+      "locator": "apps/api/src/files.ts:470"
     },
     {
       "method": "POST",
       "path": "/api/v1/files/placement",
       "matchPath": "/api/v1/files/placement",
-      "locator": "apps/api/src/files.ts:471"
+      "locator": "apps/api/src/files.ts:473"
     },
     {
       "method": "GET",
@@ -44763,67 +44773,67 @@
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/session",
       "matchPath": "/api/v1/interactions/{}/session",
-      "locator": "apps/api/src/interaction-routes.ts:255"
+      "locator": "apps/api/src/interaction-routes.ts:256"
     },
     {
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/viewport",
       "matchPath": "/api/v1/interactions/{}/viewport",
-      "locator": "apps/api/src/interaction-routes.ts:274"
+      "locator": "apps/api/src/interaction-routes.ts:275"
     },
     {
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/navigation",
       "matchPath": "/api/v1/interactions/{}/navigation",
-      "locator": "apps/api/src/interaction-routes.ts:288"
+      "locator": "apps/api/src/interaction-routes.ts:289"
     },
     {
       "method": "GET",
       "path": "/api/v1/interactions/:resourceId/frames/:attachmentId",
       "matchPath": "/api/v1/interactions/{}/frames/{}",
-      "locator": "apps/api/src/interaction-routes.ts:333"
+      "locator": "apps/api/src/interaction-routes.ts:334"
     },
     {
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/view",
       "matchPath": "/api/v1/interactions/{}/view",
-      "locator": "apps/api/src/interaction-routes.ts:352"
+      "locator": "apps/api/src/interaction-routes.ts:353"
     },
     {
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/takeover",
       "matchPath": "/api/v1/interactions/{}/takeover",
-      "locator": "apps/api/src/interaction-routes.ts:362"
+      "locator": "apps/api/src/interaction-routes.ts:363"
     },
     {
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/controller-token",
       "matchPath": "/api/v1/interactions/{}/controller-token",
-      "locator": "apps/api/src/interaction-routes.ts:366"
+      "locator": "apps/api/src/interaction-routes.ts:367"
     },
     {
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/resume",
       "matchPath": "/api/v1/interactions/{}/resume",
-      "locator": "apps/api/src/interaction-routes.ts:371"
+      "locator": "apps/api/src/interaction-routes.ts:372"
     },
     {
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/stop",
       "matchPath": "/api/v1/interactions/{}/stop",
-      "locator": "apps/api/src/interaction-routes.ts:375"
+      "locator": "apps/api/src/interaction-routes.ts:376"
     },
     {
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/action",
       "matchPath": "/api/v1/interactions/{}/action",
-      "locator": "apps/api/src/interaction-routes.ts:382"
+      "locator": "apps/api/src/interaction-routes.ts:383"
     },
     {
       "method": "POST",
       "path": "/api/v1/interactions/:resourceId/annotations",
       "matchPath": "/api/v1/interactions/{}/annotations",
-      "locator": "apps/api/src/interaction-routes.ts:394"
+      "locator": "apps/api/src/interaction-routes.ts:395"
     },
     {
       "method": "GET",
@@ -45429,6 +45439,12 @@
       "method": "GET",
       "path": "/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName",
       "matchPath": "/api/self/v1/workspace/sandboxes/{}/services/{}",
+      "locator": "apps/api/src/residual.ts:435"
+    },
+    {
+      "method": "GET",
+      "path": "/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName",
+      "matchPath": "/api/self/v1/workspace/sandboxes/{}/services/{}",
       "locator": "apps/api/src/residual.ts:439"
     },
     {
@@ -45723,13 +45739,13 @@
       "method": "POST",
       "path": "/api/v1/standard-plugins/packages/:id/code-approval",
       "matchPath": "/api/v1/standard-plugins/packages/{}/code-approval",
-      "locator": "apps/api/src/standard-plugin-import.ts:313"
+      "locator": "apps/api/src/standard-plugin-import.ts:330"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id",
       "matchPath": "/api/v1/standard-plugins/installations/{}",
-      "locator": "apps/api/src/standard-plugin-import.ts:340"
+      "locator": "apps/api/src/standard-plugin-import.ts:357"
     },
     {
       "method": "POST",
@@ -46048,7 +46064,7 @@
     "unresolvedCallSites": [
       {
         "file": "src/client/shared/api/interactions.ts",
-        "line": 479,
+        "line": 486,
         "group": "module",
         "kind": "WebSocket"
       },
@@ -46108,26 +46124,38 @@
       },
       {
         "file": "src/client/app/pages/FrameworkSkills.tsx",
-        "line": 93,
+        "line": 95,
         "group": "origin",
         "kind": "apiGet"
       },
       {
         "file": "src/client/app/pages/PluginMcpSharing.tsx",
-        "line": 29,
+        "line": 30,
         "group": "access",
         "kind": "apiGet"
       },
       {
         "file": "src/client/app/pages/PluginMcpSharing.tsx",
-        "line": 39,
+        "line": 40,
         "group": "create",
         "kind": "apiCommand"
       },
       {
         "file": "src/client/app/pages/PluginMcpSharing.tsx",
-        "line": 48,
+        "line": 49,
         "group": "revoke",
+        "kind": "apiCommand"
+      },
+      {
+        "file": "src/client/app/pages/PluginMemberList.tsx",
+        "line": 107,
+        "group": "response",
+        "kind": "apiResponse"
+      },
+      {
+        "file": "src/client/app/plugins/catalog/KnowledgeSubscriptionPlans.tsx",
+        "line": 108,
+        "group": "plan",
         "kind": "apiCommand"
       },
       {

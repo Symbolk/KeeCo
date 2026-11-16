@@ -8,6 +8,13 @@
   border-bottom: 1px solid var(--ant-color-border-secondary);
   background: var(--ant-color-fill-quaternary);
 }
+.keeco-editor-tab-list-shell {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  gap: 2px;
+}
 .keeco-editor-tab-list {
   container: tabstrip / inline-size;
   display: flex;
@@ -16,7 +23,6 @@
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  align-self: stretch;
   gap: 2px;
 }
 .keeco-editor-tab {
@@ -81,6 +87,13 @@
   width: 32px;
   min-width: 32px;
   padding: 0;
+}
+.keeco-editor-tab-scroll.ant-btn {
+  align-self: center;
+}
+.keeco-editor-tab-scroll[data-hidden='true'] {
+  visibility: hidden;
+  pointer-events: none;
 }
 .keeco-editor-tab .keeco-editor-tab-close {
   flex-basis: 28px;
@@ -176,9 +189,14 @@
   border-bottom: 1px solid var(--keeco-color-split);
   pointer-events: none;
 }
-.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list {
+/* A positioned shell keeps the tabs painting above the header's ::before
+   split line once they overflow it. */
+.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list-shell {
   position: relative;
   flex: 0 1 auto;
+  gap: var(--keeco-space-1);
+}
+.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list {
   container-type: normal;
   align-items: stretch;
   gap: var(--keeco-space-1);

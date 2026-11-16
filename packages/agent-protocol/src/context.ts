@@ -58,9 +58,16 @@ export interface RunSessionContext {
   /** Claimed input's turn identity, independent of the history visibility floor. */
   answeringInputSeq?: number;
   parentRunId?: string;
+  /** Event ranges whose generated history relied on an obsolete source. Human inputs
+   * remain in the snapshot. Only the admitting host writes these boundaries. */
+  sourceRefreshes?: readonly { fromSeq: number; throughSeq: number }[];
+  /** Source revision changes discovered while preparing this particular input. */
+  sourceRevisionChanged?: boolean;
   /** Exact predecessor sealed by the Session question-continuation admission lane. */
   continuationRunId?: string;
   questionResponseMode?: 'continue' | 'respond';
+  /** Names recovered from the prior task’s sealed discovery receipts. Visibility only. */
+  continuedToolNames?: readonly string[];
   /** Server-sealed budget deadline inherited from the entire delegation ancestry. */
   budgetDeadlineAt?: number;
   /** Submission options captured from the durable Session/delegation ceiling. */

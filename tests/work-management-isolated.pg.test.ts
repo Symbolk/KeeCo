@@ -24,10 +24,14 @@ import { sessionManagementTools } from '@keeco/plugins/builtin/session-managemen
 import { PgRunStore, createCallApproval, type RunRecord } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
 
-const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const suite = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 suite('project/session management through real permissions and MCP in an isolated database', () => {
   it('discovers registered operations, enforces account and resource boundaries, persists management, and reports location', async () => {
-    const test = await loadConfig('.local/test-database.yaml');
+    const test = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!test.database) throw Error('Independent TEST database required');
     const daily = existsSync('config/local.yaml') ? await loadConfig('config/local.yaml') : null;
     const endpoint = (connection: string) => {
@@ -126,12 +130,14 @@ suite('project/session management through real permissions and MCP in an isolate
         run,
         workManagementSpecs.map((spec) => spec.id)
       );
-      await allowWebApplication(pool, api, owner.account_id, 'projects', [
+      await allowWebApplication(pool, api.app, owner.cookie, owner.account_id, 'projects', [
         'projects.create',
         'projects.read',
         'projects.manage'
       ]);
-      await allowWebApplication(pool, api, owner.account_id, 'sessions', ['sessions.read']);
+      await allowWebApplication(pool, api.app, owner.cookie, owner.account_id, 'sessions', [
+        'sessions.read'
+      ]);
       const permissions = new CapabilityPermissions(
         pool,
         api.runtime.harness.capabilityCatalog.list

@@ -1,0 +1,23 @@
+export const officeThemeLayoutNames: Record<string, string> = {
+  cover: '封面',
+  agenda: '目录',
+  section: '章节',
+  bullets: '正文',
+  columns: '两栏',
+  comparison: '对比',
+  picture: '图片',
+  data: '数据',
+  quote: '引用',
+  end: '结束',
+  steps: '步骤',
+  'case-study': '案例对照',
+  decision: '决策与下一步',
+  exhibit: '图文证据',
+  architecture: '分层架构',
+  pipeline: '输入到交付',
+  cycle: '反馈循环',
+  swimlane: '跨角色泳道',
+  canvas: '自由画布',
+  figure: '单个数字',
+  branch: '条件分支'
+};

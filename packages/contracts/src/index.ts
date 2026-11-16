@@ -1,10 +1,10 @@
-export * from './app-mcp.js';
 import { z } from 'zod';
 export * from './mcp-profile.js';
 export * from './app-store.js';
-export * from './app-definition.js';
-export * from './app-instance.js';
+export * from './retired-application.js';
 export * from './plugin-display.js';
+export type { PluginDeliveryAttachment } from './plugin-delivery.js';
+export * from './plugin-definition.js';
 export type {
   NativeToolDispatchReference,
   NativeToolPreparationReference
@@ -499,6 +499,7 @@ export * from './session.js';
 export * from './session-inputs.js';
 export * from './session-goals.js';
 export * from './session-plugins.js';
+export * from './knowledge-subscription.js';
 export * from './session-connectors.js';
 export * from './session-events.js';
 export * from './session-resources.js';
@@ -511,6 +512,7 @@ export * from './session-document.js';
 export * from './session-feedback.js';
 export * from './scoped-memory.js';
 export * from './model-routing.js';
+export * from './language-protocol.js';
 export * from './projects.js';
 export * from './project-git.js';
 export * from './session-creations.js';
@@ -599,3 +601,4 @@ export * from './personal-agenda.js';
 export * from './todo-sharing.js';
 
 export * from './device-model-conversation.js';
+export * from './feishu-permissions.js';

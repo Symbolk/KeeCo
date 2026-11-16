@@ -21,7 +21,7 @@ import {
   type Harness
 } from './fixtures/mcp-installed/helpers.js';
 
-// WRITTEN, NOT RUN (未运行) — B06/V89 static suite for the stdio half of the
+// Regression suite for the stdio half of the
 // installed-MCP owner: approval of an operator-vouched executable identity
 // (endpoint fields must be empty, the sealed material is the child's ENTIRE
 // environment), fail-closed activation without a composed process host, a
@@ -46,6 +46,7 @@ const code = async (work: Promise<unknown>): Promise<string> => {
 
 /** The composition root's approved executable: node running the stdio fixture server. */
 const stdioServerEntry = fileURLToPath(new URL('./fixtures/mcp-host/server.mjs', import.meta.url));
+const advertisedTools = ['echo/a:b.c', 'confirm', 'progress', 'hang', 'error'];
 const composeHost = (): NodeProcessHostHandle =>
   createNodeProcessHost({
     executables: { 'mcp-fixture': { entry: execPath, args: [stdioServerEntry, 'stdio'] } },
@@ -66,7 +67,6 @@ const approveStdio = async (
     allowPrivateNetwork: false,
     headers: {},
     environment: { MCP_STDIO_LEASED: 'sealed-environment-value' },
-    tools: ['echo/a:b.c'],
     ...overrides
   });
   return { revision, row };
@@ -153,19 +153,21 @@ describe('installed MCP owner: stdio approvals (B06/V89)', () => {
     expect(JSON.stringify(approved)).not.toContain('sealed-environment-value');
   });
 
-  it('refuses a malformed stdio declaration in the verified bytes', async () => {
-    const { revision, row } = await installPackage(
-      h,
-      buildSupply('', { transport: 'stdio', executableId: '' }),
-      { delivery: 'stdio-malformed', install: 'stdio-malformed' }
-    );
+  it('does not import a malformed standard stdio command as an executable component', async () => {
+    const supply = buildSupply('', { transport: 'stdio', command: '' });
+    expect(supply.components).toEqual([]);
+    const { revision, row } = await installPackage(h, supply, {
+      delivery: 'stdio-malformed',
+      install: 'stdio-malformed'
+    });
     await expect(
       approveConnection(h, row, revision, '', {
         addresses: [],
         allowPrivateNetwork: false,
         headers: {}
       })
-    ).rejects.toMatchObject({ code: 'invalid_mcp_artifact' });
+    ).rejects.toMatchObject({ code: 'component_missing' });
+    expect(host.stats().spawned).toBe(0);
   });
 
   it('fails closed with stdio_host_missing when no process host is composed', async () => {
@@ -183,17 +185,19 @@ describe('installed MCP owner: stdio approvals (B06/V89)', () => {
         environment: { MCP_STDIO_LEASED: 'x' },
         tools: ['echo/a:b.c']
       });
-      await expect(bare.service.enable(actor, row.id, row.controlVersion)).rejects.toMatchObject({
-        code: 'activation_failed',
-        reason: 'host_unavailable'
+      expect(await bare.service.enable(actor, row.id, row.controlVersion)).toMatchObject({
+        observedState: 'failed',
+        lastError: 'component_failed'
       });
       const snapshot = await bare.service.inspect(actor, row.id);
       expect(snapshot.installation.observedState).toBe('failed');
-      expect(snapshot.control.phase).toBe('activation_failed');
-      expect(snapshot.installation.lastError).toBe('host_unavailable');
+      expect(snapshot.control.phase).toBe('idle');
+      expect(snapshot.control.acquisitions).toEqual([
+        expect.objectContaining({ failure: 'host_unavailable', released: true })
+      ]);
       expect(bare.owner.readyComponents()).toEqual([]);
       expect(snapshotOf(bare).bindings[0]).toMatchObject({
-        state: 'failed',
+        state: 'released',
         failure: 'stdio_host_missing'
       });
     } finally {
@@ -209,10 +213,8 @@ describe('installed MCP owner: stdio approvals (B06/V89)', () => {
     expect(host.stats().spawned).toBe(1);
     const served = h.owner.readyComponents();
     expect(served).toHaveLength(1);
-    expect(served[0]).toMatchObject({
-      componentId: COMPONENT_ID,
-      tools: [expect.objectContaining({ name: 'echo/a:b.c' })]
-    });
+    expect(served[0]?.componentId).toBe(COMPONENT_ID);
+    expect(served[0]?.tools.map((tool) => tool.name)).toEqual(advertisedTools);
     // The enable transition advanced the control version; the invocation
     // must pin the CURRENT one (the CAS contract authorizeComponent enforces).
     const invocation = invocationFor(row, revision, {
@@ -224,8 +226,10 @@ describe('installed MCP owner: stdio approvals (B06/V89)', () => {
     });
     expect(outcome.record.state).toBe('succeeded');
     expect(text(outcome.record.result)).toContain('stdio-served');
-    // A tool outside the approval never reaches the child.
-    expect(await code(h.owner.call(invocation, COMPONENT_ID, 'hang', {}))).not.toBe('fulfilled');
+    // A discovered tool outside this invocation's explicit selection is refused before dispatch.
+    expect(await code(h.owner.call(invocation, COMPONENT_ID, 'hang', {}))).toBe(
+      'tool_not_approved'
+    );
   });
 
   it('revocation releases the binding, confirms the child exited and drops the advertised tool immediately', async () => {
@@ -253,7 +257,10 @@ describe('installed MCP owner: stdio approvals (B06/V89)', () => {
       // notifications drive the sync — the kick, not a poll.
       catalogHook = () => sync.resync();
       sync.resync();
-      expect(registered).toEqual([`mcp.installed-sample.${COMPONENT_ID}.echo/a:b.c`]);
+      const expectedNames = advertisedTools.map(
+        (name) => `mcp.installed-sample.${COMPONENT_ID}.${name}`
+      );
+      expect(registered).toEqual(expectedNames);
       const before = catalogChanges;
       const revoked = await h.owner.revokeApproval({
         principal,
@@ -269,7 +276,7 @@ describe('installed MCP owner: stdio approvals (B06/V89)', () => {
       expect(snapshotOf(h).bindings[0]).toMatchObject({ state: 'released' });
       expect(h.owner.readyComponents()).toEqual([]);
       // The kick re-synced: the tool registration was disposed, not re-registered.
-      expect(disposed).toEqual([`mcp.installed-sample.${COMPONENT_ID}.echo/a:b.c`]);
+      expect(disposed).toEqual(expectedNames);
       expect(sync.registeredCount).toBe(0);
       // The child is gone and its exit was CONFIRMED — no orphan stdio process.
       expect(host.stats()).toEqual({ spawned: 1, exited: 1 });

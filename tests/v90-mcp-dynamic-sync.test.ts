@@ -46,7 +46,8 @@ const stubResolver: ModuleResolver = new Proxy(new ModuleResolver({ mode: 'relea
   }
 }) as ModuleResolver;
 
-/** The fixture peer's approved catalog with an override for one tool. */
+const advertisedTools = ['confirm', 'echo', 'error', 'hang', 'unapproved', 'whoami'];
+/** The peer can change or withdraw tools independently of the installation. */
 const catalogWith = (echoOverride?: unknown): unknown[] => [
   echoOverride ?? {
     name: 'echo',
@@ -97,8 +98,10 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       pollMs: 0
     });
     try {
-      // Initial mirror: the four operator-approved tools of the live catalog.
-      expect(sync.registeredCount).toBe(4);
+      // Installation exposes the advertised catalog; execution still requires a sealed operation.
+      expect(registrations.flatMap(({ defs }) => defs.map(({ name }) => name)).sort()).toEqual(
+        advertisedTools.map((name) => `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.${name}`)
+      );
       const echoName = `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.echo`;
       const readyTool = () =>
         h.owner.readyComponents()[0]!.tools.find((tool) => tool.name === 'echo')!;
@@ -146,7 +149,7 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       peer.catalog = null;
       await h.owner.listTools(invocationFor(row, revision), COMPONENT_ID);
       sync.resync();
-      expect(sync.registeredCount).toBe(4);
+      expect(sync.registeredCount).toBe(advertisedTools.length);
       const reborn = registrations.filter((r) => !r.disposed && r.defs[0]!.name === echoName);
       expect(reborn).toHaveLength(1);
       // The original schema identity is back (deterministic identity).
@@ -229,7 +232,7 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       });
     try {
       expect(h.owner.readyComponents()).toHaveLength(2);
-      expect(sync.registeredCount).toBe(4);
+      expect(sync.registeredCount).toBe(advertisedTools.length);
       const outcome = await execute('whoami');
       expect(outcome.isError).toBe(false);
       expect(peer.authorizations.at(-1)).toBe('Bearer second-connection-fixture');
@@ -239,7 +242,7 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       expect(peer.calls).toHaveLength(before);
       await h.service.disable(actor, second.id, second.controlVersion);
       sync.resync();
-      expect(sync.registeredCount).toBe(4); // first installation remains discoverable
+      expect(sync.registeredCount).toBe(advertisedTools.length); // first installation remains discoverable
       expect((await execute('whoami')).isError).toBe(true); // second cannot fall back to first
       expect(peer.calls).toHaveLength(before);
       run = makeRun(first.row);

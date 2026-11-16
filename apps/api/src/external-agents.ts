@@ -12,7 +12,7 @@ import type {
   NativeAgentCatalogLinks
 } from '@keeco/plugins/builtin/external-agents';
 import { z } from 'zod';
-import { authorizationCoversDefinition, type CapabilityPermissions } from '@keeco/execution-plane';
+import type { CapabilityPermissions } from '@keeco/execution-plane';
 
 export async function externalAgentAuthorized(
   permissions: CapabilityPermissions,
@@ -28,7 +28,6 @@ export async function externalAgentAuthorized(
   return !!(
     definition?.registered &&
     current?.enabled &&
-    authorizationCoversDefinition(current.authorizationScope, definition) &&
     current.contexts.some((context) => current.authorizationScope?.contextIds.includes(context.id))
   );
 }
@@ -41,6 +40,50 @@ export function registerExternalAgentRoutes(
   library?: Pick<DesktopExternalAgentLibrary, 'read'>,
   links?: Pick<NativeAgentCatalogLinks, 'sync'>
 ) {
+  const enabledPath = '/api/v1/external-agents/:provider/enabled';
+  app.route({
+    method: ['GET', 'POST'],
+    url: enabledPath,
+    handler: async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const actor = request.localActor;
+      if (!actor?.ownerId)
+        return reply.code(401).send({ error: { code: 'authentication_required' } });
+      const params = z.object({ provider: externalAgentProviderSchema }).safeParse(request.params);
+      if (!params.success) return reply.code(400).send({ error: { code: 'invalid_provider' } });
+      const provider = params.data.provider;
+      const capability = `external.${provider}.run`;
+      const context = await permissions.contexts(actor.userId, capability, `external:${provider}`);
+      if (request.method === 'GET')
+        return { enabled: context.enabled, revision: context.settingsRevision };
+      if (request.headers.origin !== `${request.protocol}://${request.host}`)
+        return reply.code(403).send({ error: { code: 'origin_required' } });
+      const body = z
+        .strictObject({ enabled: z.boolean(), revision: z.number().int().nonnegative() })
+        .safeParse(request.body);
+      if (!body.success) return reply.code(400).send({ error: { code: 'invalid_agent_setting' } });
+      try {
+        return await permissions.setEnabled(
+          actor.userId,
+          capability,
+          body.data.enabled,
+          body.data.revision,
+          context.settingsExecutorKey
+        );
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          [
+            'capability_setting_conflict',
+            'capability_authorization_unavailable',
+            'capability_definition_changed'
+          ].includes(error.message)
+        )
+          return reply.code(409).send({ error: { code: 'agent_availability_changed' } });
+        throw error;
+      }
+    }
+  });
   if (links) {
     app.post('/api/v1/external-agents/:provider/catalog/sync', async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
@@ -169,7 +212,7 @@ export function registerExternalAgentRoutes(
             ...agent,
             available: false,
             state: 'authorization-required',
-            message: '请在设置 → 能力与授权中允许委托执行任务'
+            message: '请在智能体设置中启用此智能体'
           };
         })
       )

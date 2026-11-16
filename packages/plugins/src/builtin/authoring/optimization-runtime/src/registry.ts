@@ -1,3 +1,4 @@
+import { sessionCapabilityModule, type PluginObject } from '@keeco/plugin-metadata';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import {
   OptimizationError,
@@ -50,16 +51,39 @@ declare module '@keeco/cordis' {
 export class OptimizationRegistryHost extends Service {
   constructor(
     ctx: Context,
-    readonly registry: OptimizationRegistry
+    readonly registry: OptimizationRegistry,
+    readonly register: OptimizationRegistry['register'] = registry.register.bind(registry)
   ) {
     super(ctx, 'optimizationRegistry');
   }
 }
-export function createOptimizationRegistryPlugin(registry: OptimizationRegistry): Plugin.Object {
+export function createOptimizationRegistryPlugin(
+  registry: OptimizationRegistry,
+  register?: OptimizationRegistry['register']
+): Plugin.Object {
   return {
     name: 'keeco-optimization-registry',
     apply(ctx) {
-      new OptimizationRegistryHost(ctx, registry);
+      new OptimizationRegistryHost(ctx, registry, register);
+    }
+  };
+}
+
+export function createOptimizationContributionPlugin(
+  key: string,
+  contribution: OptimizationStrategy
+): PluginObject {
+  const prefix = contribution.command.replaceAll('-', '_');
+  return {
+    name: 'keeco-' + key,
+    session: sessionCapabilityModule(
+      key + '-session',
+      ['catalog', 'read', 'record_requirements', 'configure'].map((op) => prefix + '_' + op),
+      [prefix + '_catalog', prefix + '_configure']
+    ),
+    inject: ['optimizationRegistry'],
+    apply(ctx) {
+      ctx.effect(() => ctx.optimizationRegistry.register(contribution), key + '-contribution');
     }
   };
 }

@@ -11,10 +11,13 @@ export interface CapabilityDiscoveryCatalog {
 
 /** Shared discovery surface; only declared and currently discoverable capabilities are returned. */
 export function capabilityDiscoveryTool(
-  authority: CapabilityDiscoveryCatalog
+  authority: CapabilityDiscoveryCatalog,
+  previouslyLoaded?: (runId: string) => Promise<string[]> | undefined
 ): BuiltinToolContribution {
   return {
     id: 'agent.capabilities',
+    sideEffect: 'none',
+    streamingRead: true,
     description:
       'Search currently available tools by Chinese or English purpose keywords in names, descriptions and parameters using query, or discover exact tool names using names. When names is supplied, load only those exact names; query may provide context but does not expand that selection. Matching full definitions become available on the next model turn; no separate load call is needed. Search for the capabilities needed for the task together. No arguments lists the available names and versions without loading all definitions. Ordinary conversation needs no tools. Discovery covers KeeCo built-in capabilities and installed plugins through the same tool registry. Choose operations by the task, not by whether they are built-in or supplied by a plugin. If a plugin is enabled, updated or withdrawn during a task, discover its current operations again before retrying an unavailable tool. Do not ask users to remove and reselect a plugin to refresh its version. When multiple installations expose the same operation, KeeCo selects the instance and parameters from the current task binding and user authority. Do not supply an installation ID in business arguments or switch instances to bypass a denial; started tasks retain their binding. Discovery does not execute work or grant permission. An allowed operation still obeys resource access and plugin installation restrictions; do not try another tool to bypass a denial.',
     schema: z.strictObject({
@@ -50,7 +53,7 @@ export function capabilityDiscoveryTool(
             if (reason) throw new Error(`Tool unavailable: ${name}. ${reason}`);
           }
         }
-        return searchToolCatalog(
+        const found = searchToolCatalog(
           available ? catalog.filter((tool) => available.has(tool.id)) : catalog,
           {
             ...(typeof input['query'] === 'string' ? { query: input['query'] } : {}),
@@ -58,6 +61,30 @@ export function capabilityDiscoveryTool(
             ...(typeof input['limit'] === 'number' ? { limit: input['limit'] } : {})
           }
         );
+        if (!found.loadedTools.length)
+          return {
+            ...found,
+            nextAction:
+              'No matching authorized tool. Use a different purpose or exact name only when a specific capability is missing.'
+          };
+        const driver = run.driverState;
+        const known =
+          run.executionKind === 'harness'
+            ? await previouslyLoaded?.(run.id)?.catch(() => undefined)
+            : driver &&
+                typeof driver === 'object' &&
+                'discoveredTools' in driver &&
+                Array.isArray(driver.discoveredTools)
+              ? driver.discoveredTools
+              : undefined;
+        _signal?.throwIfAborted();
+        if (known && found.loadedTools.every((name) => known.includes(name)))
+          return {
+            ...found,
+            nextAction:
+              'These definitions were already loaded. Use the matching operation now. Search again only for a specific missing capability.'
+          };
+        return found;
       }
       const available = await authority.filterDiscoverable?.(
         run,

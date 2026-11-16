@@ -1,8 +1,9 @@
+import { registerModelVideoManagementRoutes } from './model-video-management.js';
 import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
-import { z, type ZodType } from 'zod';
+import type { ZodType } from 'zod';
 import type { ModelGraphStore } from './storage/model-graph-store.js';
-import { KNOWN_PROTOCOLS, LANGUAGE_PROTOCOLS, CHAT_COMPAT_PROTOCOLS } from '@keeco/model-adapters';
+import { protocolRouteGraphSchema } from '@keeco/model-gateway';
 import type {
   CatalogActor,
   DiscoveredModel,
@@ -13,6 +14,7 @@ import type {
 } from '@keeco/model-gateway';
 import {
   CatalogError,
+  modelCheckResult,
   discoverModelsSchema,
   grantCreateSchema,
   modelCreateSchema,
@@ -26,47 +28,11 @@ import {
   providerUpdateSchema
 } from '@keeco/model-gateway';
 
-const graphProtocol = z.enum(KNOWN_PROTOCOLS);
-const languageLanes = new Set<string>([...LANGUAGE_PROTOCOLS, ...CHAT_COMPAT_PROTOCOLS]);
-const graphBody = z
-  .object({
-    modelId: z.string().min(1),
-    protocols: z.array(graphProtocol).min(1).max(KNOWN_PROTOCOLS.length),
-    edges: z
-      .array(
-        z.object({
-          ingressProtocol: graphProtocol,
-          upstreamProtocol: graphProtocol,
-          strategy: z.enum(['native', 'pass', 'reject'])
-        })
-      )
-      .max(KNOWN_PROTOCOLS.length ** 2)
-  })
-  .refine(({ protocols, edges }) => {
-    const declared = new Set(protocols);
-    const pairs = new Set<string>();
-    return (
-      declared.size === protocols.length &&
-      edges.length === declared.size ** 2 &&
-      edges.every(({ ingressProtocol, upstreamProtocol, strategy }) => {
-        const pair = ingressProtocol + '/' + upstreamProtocol;
-        if (!declared.has(ingressProtocol) || !declared.has(upstreamProtocol) || pairs.has(pair))
-          return false;
-        pairs.add(pair);
-        return (
-          strategy === 'reject' ||
-          (strategy === 'native'
-            ? ingressProtocol === upstreamProtocol
-            : ingressProtocol !== upstreamProtocol &&
-              languageLanes.has(ingressProtocol) &&
-              languageLanes.has(upstreamProtocol))
-        );
-      })
-    );
-  });
+const graphBody = protocolRouteGraphSchema;
 
 export interface ModelCatalogRouteOptions {
   service: ModelCatalogService;
+  videoGateway?: import('@keeco/model-gateway').VideoGateway | null;
   graphs?: ModelGraphStore;
   sourceAuthor?: (
     request: FastifyRequest,
@@ -301,6 +267,7 @@ export function registerModelCatalogRoutes(
   options: ModelCatalogRouteOptions
 ): void {
   const { service, resolveActor } = options;
+  registerModelVideoManagementRoutes(app, options);
   const sourceAuthors = new WeakMap<
     FastifyRequest,
     import('@keeco/model-gateway').ModelSourceAuthor
@@ -623,6 +590,46 @@ export function registerModelCatalogRoutes(
       };
     app.get('/api/v1/models/protocol-route-graph', readGraph(false));
     app.get('/api/self/v1/models/protocol-route-graph', readGraph(true));
+    app.post('/api/v1/models/protocol-route-graph/verify', async (request, reply) => {
+      const who = await actor(request);
+      if (!requireAdmin(who, request, reply)) return reply;
+      const graph = parseBody(graphBody, request, reply);
+      if (!graph) return reply;
+      return handle(request, reply, async () => {
+        const model = await service.getModel(
+          { ...who, managementScope: 'platform' },
+          graph.modelId
+        );
+        const routes = await service.listRoutes({ ...who, managementScope: 'platform' }, model.id);
+        const edges = graph.edges
+          .filter((edge) => edge.strategy !== 'reject')
+          .map((edge) => {
+            const available = routes.some(
+              (route) =>
+                route.status === 'enabled' &&
+                route.protocol === edge.upstreamProtocol &&
+                (graph.routing?.requiredTags ?? []).every((tag) =>
+                  route.complianceTags.includes(tag)
+                )
+            );
+            return {
+              ...edge,
+              status: available ? 'ok' : 'failed',
+              code: available ? 'configuration_valid' : 'route_unavailable',
+              message: available ? '配置有效；尚未进行供应商实调用验证' : '缺少符合条件的启用通道'
+            };
+          });
+        const failedCount = edges.filter((edge) => edge.status === 'failed').length;
+        return {
+          modelId: model.id,
+          status: failedCount ? 'failed' : 'ok',
+          openEdgeCount: edges.length,
+          okCount: edges.length - failedCount,
+          failedCount,
+          edges
+        };
+      });
+    });
     app.post('/api/v1/models/protocol-route-graph/upsert', async (request, reply) => {
       const who = await actor(request);
       if (!requireAdmin(who, request, reply)) return reply;
@@ -633,9 +640,26 @@ export function registerModelCatalogRoutes(
       if (graph.modelId !== id) return invalidBody(request, reply);
       return handle(request, reply, async () => {
         const model = await service.getModel({ ...who, managementScope: 'platform' }, id);
-        if (!(await graphs.set(who.tenantId, model.id, graph)))
+        const persisted = {
+          ...graph,
+          routing: graph.routing ?? {
+            version: 1 as const,
+            strategy: 'priority' as const,
+            maxAttempts: 1,
+            retryStatuses: [429, 503],
+            requiredTags: [],
+            cooldownMs: 30_000
+          }
+        };
+        if (!who.userId)
+          throw new CatalogError(
+            'model_not_authorized',
+            403,
+            'A user identity is required to change model routing'
+          );
+        if (!(await graphs.set(model.tenantId, model.id, persisted, who.userId)))
           throw new CatalogError('modelhub_not_found', 404, 'Model not found');
-        return graph;
+        return persisted;
       });
     });
   }
@@ -950,7 +974,7 @@ export function registerModelCatalogRoutes(
   app.get('/api/self/v1/models/detail', { preValidation: mapCatalogQuery() }, onGETModelsDetail);
 
   // Account default; legacy runtime preference routes below are compatibility aliases.
-  const checking = new Map<string, Promise<boolean>>();
+  const checking = new Map<string, ReturnType<typeof modelCheckResult>>();
   app.post('/api/v1/models/check', async (request, reply) => {
     const who = await actor(request);
     const body = request.body as { modelId?: unknown } | null;
@@ -967,7 +991,8 @@ export function registerModelCatalogRoutes(
         const configured = defaults.defaultModelId && defaults.defaultModelId !== 'auto';
         return { ...defaults, status: configured ? 'unavailable' : 'empty' };
       }
-      if (!options.checkModel)
+      const check = options.checkModel;
+      if (!check)
         return reply.code(503).send({
           error: { code: 'model_check_unavailable', message: '模型检查暂不可用，请重试。' }
         });
@@ -979,20 +1004,15 @@ export function registerModelCatalogRoutes(
       ]);
       let pending = checking.get(key);
       if (!pending) {
-        pending = options
-          .checkModel(who, identifier, AbortSignal.timeout(30_000))
-          .then(
-            () => true,
-            () => false
-          )
-          .finally(() => checking.delete(key));
+        pending = modelCheckResult(() =>
+          check(who, identifier, AbortSignal.timeout(30_000))
+        ).finally(() => checking.delete(key));
         checking.set(key, pending);
       }
-      const passed = await pending;
       return {
         ...defaults,
         checkedModelId: identifier,
-        status: passed ? 'available' : 'unavailable'
+        ...(await pending)
       };
     });
   });

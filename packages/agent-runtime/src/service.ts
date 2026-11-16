@@ -876,7 +876,6 @@ export class AgentRunService {
         ...(context.includeConnectionTools === undefined
           ? {}
           : { includeConnectionTools: context.includeConnectionTools }),
-        ...(context.applications ? { applications: context.applications } : {}),
         ...(context.plugins ? { plugins: context.plugins } : {}),
         ...(context.connectors?.length ? { connectors: context.connectors } : {}),
         ...(context.skills?.length ? { skills: context.skills } : {}),
@@ -1041,9 +1040,12 @@ export class AgentRunService {
       // and normal dispatch revalidation still own permission and versions.
       const context = run.input.sessionContext;
       const initiallyVisible = context?.executionOptions?.initialTools ?? [];
-      let discoveredTools: string[] = initiallyVisible.filter((name) =>
-        run.binding?.tools.some((tool) => tool.capability === name)
+      const selectedTools = run.binding?.tools.filter(
+        (tool) =>
+          initiallyVisible.includes(tool.capability) ||
+          (tool.sessionPlugin && !('cordis' in tool.sessionPlugin) && tool.plugin)
       );
+      let discoveredTools = selectedTools?.map((tool) => tool.capability) ?? [];
       if (
         discoverable &&
         context?.continuationRunId &&

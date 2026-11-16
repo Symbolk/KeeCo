@@ -2,7 +2,7 @@
 // Isolated personal-local host. Does not touch the daily database.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -23,6 +23,8 @@ let host;
 let browser;
 let page;
 try {
+  const staticRoot = resolve('dist/client');
+  await access(join(staticRoot, 'index.html'));
   await mkdir(evidence, { recursive: true });
   const socket = createServer();
   await new Promise((done) => socket.listen(0, '127.0.0.1', done));
@@ -40,10 +42,10 @@ try {
       },
       personal: { dataRoot: join(root, 'data') },
       artifacts: { directory: join(root, 'attachments') },
-      logging: { level: 'silent' },
-      dev: { ui: { upstream: 'http://127.0.0.1:5173' } }
+      logging: { level: 'silent' }
     }),
     {
+      staticRoot,
       admissionRuns: true,
       hostKey: {
         id: 'office-templates-browser',
@@ -56,6 +58,10 @@ try {
   );
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // Never follow a development frontend redirect into another host during acceptance.
+  await context.route(/^https?:/, (route) =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
+  );
   const bootstrap = await context.request.post(`${origin}/api/v1/auth/local-host`, {
     headers: {
       origin,
@@ -76,17 +82,34 @@ try {
   await page.getByRole('heading', { name: '商务汇报' }).waitFor();
   report.checks.push('keyboard opens the theme detail');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: '用此模板新建' }).waitFor();
+  await page.getByRole('button', { name: '使用模板' }).waitFor();
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth <= globalThis.innerWidth + 1),
     true
   );
   report.checks.push('narrow detail does not overflow');
+  const back = await page.getByRole('button', { name: '返回模板' }).boundingBox();
+  const use = page.getByRole('button', { name: '使用模板' });
+  const action = await use.boundingBox();
+  assert.ok(
+    back &&
+      action &&
+      Math.max(back.y, action.y) < Math.min(back.y + back.height, action.y + action.height)
+  );
+  await use.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: '交给助手起草' }).click();
+  const draft = page.getByRole('dialog', { name: '交给助手起草' });
+  await draft.waitFor();
+  await page.keyboard.press('Escape');
+  await draft.waitFor({ state: 'hidden' });
+  report.checks.push('assistant draft opens from the compact detail header');
   await page.setViewportSize({ width: 1440, height: 900 });
   const createResponse = page.waitForResponse(
     (response) => response.url().includes('/tools/create') && response.request().method() === 'POST'
   );
-  await page.getByRole('button', { name: '用此模板新建' }).click();
+  await page.getByRole('button', { name: '使用模板' }).click();
+  await page.getByRole('menuitem', { name: '用此模板新建' }).click();
   const created = await createResponse;
   assert.equal(created.status(), 200);
   const createdBody = await created.json();
@@ -163,6 +186,7 @@ try {
   await writeFile(gifPath, Buffer.from('GIF89a'));
   await page.goto(`${origin}/market/templates`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '品牌' }).click();
+  await page.getByRole('button', { name: '新建品牌' }).click();
   await page.getByRole('textbox', { name: '名称' }).fill('星河');
   await page.getByRole('textbox', { name: '强调色' }).fill('8C3A2F');
   await page.getByRole('textbox', { name: '字体' }).fill('Source Han Sans SC');
@@ -197,19 +221,31 @@ try {
   );
   report.checks.push('narrow brand form does not overflow');
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${origin}/market/plugins?manage=runtime`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: /办公 keeco\.office/ }).click();
-  await page.getByRole('button', { name: '停用', exact: true }).click();
-  await page.getByRole('button', { name: '确认停用' }).click();
-  await page.getByRole('status').filter({ hasText: '已停用' }).waitFor();
+  async function changeOfficeState(enable) {
+    await page.goto(`${origin}/market/plugins?view=installed`, { waitUntil: 'domcontentloaded' });
+    await page
+      .getByRole('link')
+      .filter({ hasText: '创建、检查和修改 Word、Excel 与 PowerPoint 文件。' })
+      .click();
+    await page.getByRole('button', { name: '管理', exact: true }).click();
+    const toggle = page.getByRole('switch', { name: '启用插件' });
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute('aria-checked'), String(!enable));
+    const changed = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        response.url().endsWith(enable ? '/enable' : '/disable')
+    );
+    await toggle.click();
+    assert.equal((await changed).ok(), true);
+    await page.getByRole('switch', { name: '启用插件', checked: enable }).waitFor();
+  }
+  await changeOfficeState(false);
   report.checks.push('office plugin disabled');
   await page.goto(`${origin}/market/templates`, { waitUntil: 'domcontentloaded' });
   await page.getByText('插件已停用或暂不可用').waitFor();
   report.checks.push('templates section hidden while disabled');
-  await page.goto(`${origin}/market/plugins?manage=runtime`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: /办公 keeco\.office/ }).click();
-  await page.getByRole('button', { name: '启用', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: '已启用' }).waitFor();
+  await changeOfficeState(true);
   await page.goto(`${origin}/market/templates`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: '查看商务汇报 PPT' }).waitFor();
   report.checks.push('templates return after re-enable');

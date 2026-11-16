@@ -86,7 +86,7 @@ it('plain Skill authoring stays private until an explicit authenticated store pu
     expect(unsupported.statusCode, unsupported.body).toBe(201);
     const refused = await world.app.inject({
       method: 'POST',
-      url: '/api/v1/skill/revisions/' + unsupported.json().id + '/store-publications',
+      url: '/api/v1/skill/revisions/' + unsupported.json().id + '/plugin-publications',
       headers,
       payload: { idempotencyKey: 'unsupported' }
     });
@@ -102,12 +102,12 @@ it('plain Skill authoring stays private until an explicit authenticated store pu
     expect(pin.json().revisionDigest).toMatch(/^sha256:/);
     const before = await world.app.inject({
       method: 'GET',
-      url: '/api/v1/app-store/management/items',
+      url: '/api/v1/plugin-resources/management/items',
       headers
     });
     expect(before.statusCode, before.body).toBe(200);
     expect(JSON.stringify(before.json())).not.toContain('Local review');
-    const url = `/api/v1/skill/revisions/${skill.latestRevisionId}/store-publications`;
+    const url = `/api/v1/skill/revisions/${skill.latestRevisionId}/plugin-publications`;
     const payload = { idempotencyKey: 'first-publication' };
     const response = await world.app.inject({ method: 'POST', url, headers, payload });
     expect(response.statusCode, response.body).toBe(200);
@@ -284,7 +284,7 @@ it('keeps enterprise source ownership after creator departure while requiring cu
       url:
         '/api/v1/skill/revisions/' +
         edited.json().id +
-        '/store-publications?enterpriseId=' +
+        '/plugin-publications?enterpriseId=' +
         tenantId,
       headers: administrator.headers,
       payload: { idempotencyKey: 'edited-by-new-administrator' }
@@ -319,7 +319,7 @@ it('keeps enterprise source ownership after creator departure while requiring cu
     }
     const plan = await world.app.inject({
       method: 'POST',
-      url: `/api/v1/app-store/plans?enterpriseId=${tenantId}`,
+      url: `/api/v1/plugin-resources/plans?enterpriseId=${tenantId}`,
       headers: administrator.headers,
       payload: {
         itemId: receipt.item.id,
@@ -331,7 +331,9 @@ it('keeps enterprise source ownership after creator departure while requiring cu
     });
     expect(plan.statusCode, plan.body).toBe(503);
     expect(plan.json().error.code).toBe('app_store_host_unavailable');
-    expect((await world.pool.query('SELECT id FROM store_install_plans')).rows).toEqual([]);
+    expect((await world.pool.query('SELECT id FROM plugin_resource_install_plans')).rows).toEqual(
+      []
+    );
     await world.pool.query(
       "UPDATE identity_management_sessions SET expires_at=now()-interval '1 second'"
     );

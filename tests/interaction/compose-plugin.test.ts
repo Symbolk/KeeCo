@@ -157,11 +157,9 @@ describe.skipIf(!chromiumReady)('WP07 slice A: production composition over a rea
     // authority boundary — the browser stays owned by the store, and the
     // refusal is the domain answer, not an executor crash.
     ledger.setStatus('succeeded');
-    const refused = (await invoker('browser.observe', { modes: ['dom'] }, ledger.run)) as Record<
-      string,
-      unknown
-    >;
-    expect(refused['error']).toMatchObject({ code: 'authorization_revoked' });
+    await expect(invoker('browser.observe', { modes: ['dom'] }, ledger.run)).rejects.toMatchObject({
+      code: 'authorization_revoked'
+    });
 
     // Close still works through the store owner path (stop is store-driven,
     // not run-driven): pointer cleared, launch root cleaned.

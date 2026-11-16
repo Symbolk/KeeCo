@@ -1,7 +1,11 @@
+import { migratePluginResources } from './plugin-resource-migrations.js';
 import type { AppStoreDatabase as SqliteDatabase } from './portable-database.js';
-import { sourceVersionQuery, readSourceVersion } from './source-version-read.js';
 import {
-  sourceSchema,
+  installedResourceQuery,
+  sourceVersionQuery,
+  readSourceVersion
+} from './source-version-read.js';
+import {
   sourceReservation,
   assertSourcePublicationHead,
   validateSource,
@@ -10,7 +14,6 @@ import {
   type AppStoreSourceReservation
 } from './sources.js';
 import { writeAppStoreSqliteStatements } from './sqlite-statements.js';
-import { appStoreAdmissionSchema } from './admission-schema.js';
 import {
   publicationBinding,
   requiresInfrastructureAdmission,
@@ -34,25 +37,20 @@ import {
   type AppStoreVersionInput
 } from '@keeco/contracts';
 import { AppStoreError, type AppStoreCatalog } from './catalog.js';
-import { appStoreCatalogSchema } from './sqlite-schema.js';
-import { appStoreOsKindSchema } from './sqlite-os-kind-schema.js';
 
-const itemQuery = `SELECT i.*,h.version_id,h.revision FROM store_items i
-  JOIN store_item_heads h ON h.item_id=i.id`;
+const itemQuery = `SELECT i.*,h.version_id,h.revision FROM plugin_resource_items i
+  JOIN plugin_resource_item_heads h ON h.item_id=i.id`;
 // Public discovery includes only a published, non-revoked head. Owner drafts
 // remain visible for management. Neither visibility condition grants use.
 const visibleTo = `((i.owner_kind=? AND i.owner_id=?) OR
-  (i.visibility='public' AND EXISTS(SELECT 1 FROM store_versions v
+  (i.visibility='public' AND EXISTS(SELECT 1 FROM plugin_resource_versions v
    WHERE v.id=h.version_id AND v.item_id=i.id AND v.published_at IS NOT NULL AND v.revoked_at IS NULL)))`;
 
 export class SqliteAppStoreCatalog implements AppStoreCatalog {
   private constructor(private readonly db: SqliteDatabase) {}
 
   static async open(db: SqliteDatabase): Promise<SqliteAppStoreCatalog> {
-    await db.migrate('app-store-catalog', 1, appStoreCatalogSchema);
-    await db.migrate('app-store-admission', 1, appStoreAdmissionSchema);
-    await db.migrate('app-store-sources', 1, sourceSchema);
-    await db.migrate('app-store-os-kind', 1, appStoreOsKindSchema);
+    await migratePluginResources(db);
     return new SqliteAppStoreCatalog(db);
   }
 
@@ -61,10 +59,10 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
     const row = (
       await this.db.query(
         `SELECT i.*,h.version_id,h.revision,r.version_id AS source_version_id,r.definition_json
-        FROM store_source_items s
-        LEFT JOIN store_items i ON i.id=s.item_id
-        LEFT JOIN store_item_heads h ON h.item_id=i.id
-        LEFT JOIN store_source_revisions r ON r.item_id=s.item_id AND r.source_revision=?
+        FROM plugin_resource_source_items s
+        LEFT JOIN plugin_resource_items i ON i.id=s.item_id
+        LEFT JOIN plugin_resource_item_heads h ON h.item_id=i.id
+        LEFT JOIN plugin_resource_source_revisions r ON r.item_id=s.item_id AND r.source_revision=?
         WHERE s.owner_kind=? AND s.owner_id=? AND s.source_identity=? AND s.source_key=?`,
         [revision, owner.kind, owner.id, identity, key]
       )
@@ -91,9 +89,10 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
   async getSourceOwner(itemId: string): Promise<AppStoreOwner | null> {
     requireId(itemId);
     const row = (
-      await this.db.query('SELECT owner_kind,owner_id FROM store_source_items WHERE item_id=?', [
-        itemId
-      ])
+      await this.db.query(
+        'SELECT owner_kind,owner_id FROM plugin_resource_source_items WHERE item_id=?',
+        [itemId]
+      )
     ).rows[0];
     return row ? appStoreOwnerSchema.parse({ kind: row['owner_kind'], id: row['owner_id'] }) : null;
   }
@@ -107,7 +106,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
     requireId(versionId);
     const row = (
       await this.db.query(
-        'SELECT r.definition_json,r.item_id,r.version_id FROM store_source_revisions r JOIN store_source_items s ON s.item_id=r.item_id WHERE s.owner_kind=? AND s.owner_id=? AND r.item_id=? AND r.version_id=?',
+        'SELECT r.definition_json,r.item_id,r.version_id FROM plugin_resource_source_revisions r JOIN plugin_resource_source_items s ON s.item_id=r.item_id WHERE s.owner_kind=? AND s.owner_id=? AND r.item_id=? AND r.version_id=?',
         [owner.kind, owner.id, itemId, versionId]
       )
     ).rows[0];
@@ -137,7 +136,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
     return this.db.coordinate('app-store:catalog', async () => {
       const mapped = (
         await this.db.query(
-          'SELECT item_id FROM store_source_items WHERE owner_kind=? AND owner_id=? AND source_identity=? AND source_key=?',
+          'SELECT item_id FROM plugin_resource_source_items WHERE owner_kind=? AND owner_id=? AND source_identity=? AND source_key=?',
           [owner.kind, owner.id, input.sourceIdentity, input.sourceKey]
         )
       ).rows[0];
@@ -145,7 +144,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
       const row = itemId
         ? (
             await this.db.query(
-              'SELECT version_id FROM store_source_revisions WHERE item_id=? AND source_revision=?',
+              'SELECT version_id FROM plugin_resource_source_revisions WHERE item_id=? AND source_revision=?',
               [itemId, input.revision]
             )
           ).rows[0]
@@ -169,7 +168,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
     const createdAt = new Date().toISOString();
     await writeAppStoreSqliteStatements(this.db, [
       {
-        sql: `INSERT INTO store_items
+        sql: `INSERT INTO plugin_resource_items
         (id,owner_kind,owner_id,kind,name,summary,publisher_name,visibility,created_at)
         VALUES(?,?,?,?,?,?,?,?,?)`,
         params: [
@@ -185,7 +184,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
         ]
       },
       {
-        sql: 'INSERT INTO store_item_heads(item_id,version_id,revision) VALUES(?,NULL,0)',
+        sql: 'INSERT INTO plugin_resource_item_heads(item_id,version_id,revision) VALUES(?,NULL,0)',
         params: [id]
       }
     ]);
@@ -205,6 +204,23 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
     return row ? readItem(row) : null;
   }
 
+  async installedResource(owner: AppStoreOwner, installationId: string) {
+    const actor = validate(appStoreOwnerSchema, owner);
+    requireId(installationId);
+    const row = (
+      await this.db.query(installedResourceQuery('sqlite'), [installationId, actor.kind, actor.id])
+    ).rows[0];
+    if (!row) return null;
+    const item = readItem(row);
+    const version = readVersion({
+      ...row,
+      id: row['pinned_id']!,
+      item_id: item.id,
+      created_at: row['version_created_at']!
+    });
+    return { item, version };
+  }
+
   async listItems(owner: AppStoreOwner, kind?: AppStoreKind): Promise<AppStoreItem[]> {
     const actor = validate(appStoreOwnerSchema, owner);
     if (kind !== undefined) validate(appStoreKindSchema, kind);
@@ -220,9 +236,10 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
   async listVersions(owner: AppStoreOwner, itemId: string): Promise<AppStoreVersion[]> {
     await this.requireOwner(owner, itemId);
     return (
-      await this.db.query('SELECT * FROM store_versions WHERE item_id=? ORDER BY created_at,id', [
-        itemId
-      ])
+      await this.db.query(
+        'SELECT * FROM plugin_resource_versions WHERE item_id=? ORDER BY created_at,id',
+        [itemId]
+      )
     ).rows.map(readVersion);
   }
   async appendVersion(
@@ -237,7 +254,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
       if (rejectNative && (await this.hasNativeProvenance(owner, itemId)))
         throw new AppStoreError('app_store_forbidden');
       const existing = (
-        await this.db.query('SELECT * FROM store_versions WHERE item_id=? AND label=?', [
+        await this.db.query('SELECT * FROM plugin_resource_versions WHERE item_id=? AND label=?', [
           itemId,
           data.label
         ])
@@ -261,7 +278,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
       };
       await writeAppStoreSqliteStatements(this.db, [
         {
-          sql: `INSERT INTO store_versions(id,item_id,label,artifact_digest,manifest_json,created_at) VALUES(?,?,?,?,?,?)`,
+          sql: `INSERT INTO plugin_resource_versions(id,item_id,label,artifact_digest,manifest_json,created_at) VALUES(?,?,?,?,?,?)`,
           params: [version.id, itemId, data.label, data.artifactDigest, manifest, version.createdAt]
         }
       ]);
@@ -279,13 +296,13 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
     requireId(versionId);
     const row = (
       await this.db.query(
-        `SELECT v.* FROM store_versions v
-      JOIN store_items i ON i.id=v.item_id JOIN store_item_heads h ON h.item_id=i.id
+        `SELECT v.* FROM plugin_resource_versions v
+      JOIN plugin_resource_items i ON i.id=v.item_id JOIN plugin_resource_item_heads h ON h.item_id=i.id
       WHERE v.item_id=? AND v.id=? AND
       ((i.owner_kind=? AND i.owner_id=?) OR
        (i.visibility='public' AND v.published_at IS NOT NULL AND v.revoked_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM store_source_revisions sr WHERE sr.version_id=v.id AND json_extract(sr.definition_json,'$.item.visibility') <> 'public')
-        AND EXISTS(SELECT 1 FROM store_versions current WHERE current.id=h.version_id
+        AND NOT EXISTS(SELECT 1 FROM plugin_resource_source_revisions sr WHERE sr.version_id=v.id AND json_extract(sr.definition_json,'$.item.visibility') <> 'public')
+        AND EXISTS(SELECT 1 FROM plugin_resource_versions current WHERE current.id=h.version_id
           AND current.published_at IS NOT NULL AND current.revoked_at IS NULL)))`,
         [itemId, versionId, actor.kind, actor.id]
       )
@@ -301,7 +318,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
     if (!(await this.getVersion(owner, itemId, versionId))) return false;
     const row = (
       await this.db.query(
-        'SELECT id FROM store_versions WHERE item_id=? AND id=? AND published_at IS NOT NULL AND revoked_at IS NULL',
+        'SELECT id FROM plugin_resource_versions WHERE item_id=? AND id=? AND published_at IS NOT NULL AND revoked_at IS NULL',
         [itemId, versionId]
       )
     ).rows[0];
@@ -311,9 +328,10 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
   async hasNativeProvenance(owner: AppStoreOwner, itemId: string): Promise<boolean> {
     await this.requireOwner(owner, itemId);
     const mappings = (
-      await this.db.query('SELECT definition_json FROM store_source_revisions WHERE item_id=?', [
-        itemId
-      ])
+      await this.db.query(
+        'SELECT definition_json FROM plugin_resource_source_revisions WHERE item_id=?',
+        [itemId]
+      )
     ).rows;
     if (
       mappings.some((row) => JSON.parse(String(row['definition_json'])).sourceClass === undefined)
@@ -321,7 +339,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
       return true;
     const rows = (
       await this.db.query(
-        'SELECT decision_json FROM store_publication_admissions WHERE item_id=?',
+        'SELECT decision_json FROM plugin_resource_publication_admissions WHERE item_id=?',
         [itemId]
       )
     ).rows;
@@ -349,7 +367,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
     await this.requireOwner(owner, itemId);
     const row = (
       await this.db.query(
-        'SELECT decision_json FROM store_publication_admissions WHERE item_id=? AND head_revision=?',
+        'SELECT decision_json FROM plugin_resource_publication_admissions WHERE item_id=? AND head_revision=?',
         [itemId, revision]
       )
     ).rows[0];
@@ -393,7 +411,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
         ...(presentation
           ? [
               {
-                sql: 'UPDATE store_items SET name=?,summary=?,publisher_name=?,visibility=? WHERE id=?',
+                sql: 'UPDATE plugin_resource_items SET name=?,summary=?,publisher_name=?,visibility=? WHERE id=?',
                 params: [
                   presentation.name,
                   presentation.summary,
@@ -417,25 +435,25 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
           ? decision.evidence.binding.graph
               .filter((n) => n.itemId !== itemId)
               .map((n) => ({
-                sql: `SELECT v.id FROM store_versions v JOIN store_item_heads h ON h.item_id=v.item_id JOIN store_versions current ON current.id=h.version_id WHERE v.item_id=? AND v.id=? AND v.published_at IS NOT NULL AND v.revoked_at IS NULL AND current.revoked_at IS NULL AND current.published_at IS NOT NULL`,
+                sql: `SELECT v.id FROM plugin_resource_versions v JOIN plugin_resource_item_heads h ON h.item_id=v.item_id JOIN plugin_resource_versions current ON current.id=h.version_id WHERE v.item_id=? AND v.id=? AND v.published_at IS NOT NULL AND v.revoked_at IS NULL AND current.revoked_at IS NULL AND current.published_at IS NOT NULL`,
                 params: [n.itemId, n.versionId],
                 expectRows: 1
               }))
           : []),
         {
-          sql: `UPDATE store_item_heads SET version_id=?,revision=revision+1 WHERE item_id=? AND revision=? RETURNING item_id`,
+          sql: `UPDATE plugin_resource_item_heads SET version_id=?,revision=revision+1 WHERE item_id=? AND revision=? RETURNING item_id`,
           params: [versionId, itemId, expectedRevision],
           expectRows: 1
         },
         {
-          sql: 'UPDATE store_versions SET published_at=COALESCE(published_at,?) WHERE item_id=? AND id=? AND revoked_at IS NULL RETURNING id',
+          sql: 'UPDATE plugin_resource_versions SET published_at=COALESCE(published_at,?) WHERE item_id=? AND id=? AND revoked_at IS NULL RETURNING id',
           params: [new Date().toISOString(), itemId, versionId],
           expectRows: 1
         },
         ...(decision
           ? [
               {
-                sql: 'INSERT INTO store_publication_admissions(id,item_id,version_id,head_revision,decision_json) VALUES(?,?,?,?,?)',
+                sql: 'INSERT INTO plugin_resource_publication_admissions(id,item_id,version_id,head_revision,decision_json) VALUES(?,?,?,?,?)',
                 params: [
                   decision.id,
                   itemId,
@@ -468,7 +486,7 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
       requireRevision(item, expectedRevision);
       await writeAppStoreSqliteStatements(this.db, [
         {
-          sql: 'UPDATE store_item_heads SET version_id=NULL,revision=revision+1 WHERE item_id=? AND revision=? RETURNING item_id',
+          sql: 'UPDATE plugin_resource_item_heads SET version_id=NULL,revision=revision+1 WHERE item_id=? AND revision=? RETURNING item_id',
           params: [itemId, expectedRevision],
           expectRows: 1
         }
@@ -493,12 +511,12 @@ export class SqliteAppStoreCatalog implements AppStoreCatalog {
       const nextVersion = item.head.versionId === versionId ? null : item.head.versionId;
       await writeAppStoreSqliteStatements(this.db, [
         {
-          sql: 'UPDATE store_item_heads SET version_id=?,revision=revision+1 WHERE item_id=? AND revision=? RETURNING item_id',
+          sql: 'UPDATE plugin_resource_item_heads SET version_id=?,revision=revision+1 WHERE item_id=? AND revision=? RETURNING item_id',
           params: [nextVersion, itemId, expectedRevision],
           expectRows: 1
         },
         {
-          sql: 'UPDATE store_versions SET revoked_at=COALESCE(revoked_at,?) WHERE item_id=? AND id=? RETURNING id',
+          sql: 'UPDATE plugin_resource_versions SET revoked_at=COALESCE(revoked_at,?) WHERE item_id=? AND id=? RETURNING id',
           params: [new Date().toISOString(), itemId, versionId],
           expectRows: 1
         }

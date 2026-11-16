@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-system-calendar
+      name: '@keeco/plugins/builtin/system-calendar'

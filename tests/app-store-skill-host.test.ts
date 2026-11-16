@@ -669,7 +669,7 @@ it.each(['renewal', 'receipt-write'] as const)(
         // A write inside the original completion transaction must also roll back
         // readiness, its receipt, and the source mutation together.
         await f.db
-          .query(`CREATE TRIGGER change_skill_at_receipt BEFORE INSERT ON store_install_receipts
+          .query(`CREATE TRIGGER change_skill_at_receipt BEFORE INSERT ON plugin_resource_install_receipts
           BEGIN UPDATE skill_owner_state SET revision=revision+1; END`);
       }
       await f.host.tick();

@@ -415,4 +415,41 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
     });
     expect(answer).toMatchObject({ refused: { code: 'not_controller' } });
   });
+  it('borrows an idle tab for one plugin call and fences input during human control', async () => {
+    const run = runContext();
+    const opened = await service.open({
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      context: run,
+      url: site.baseUrl
+    });
+    if (!opened.opened) throw Error(opened.error.message);
+    const resourceId = opened.resourceId;
+    const input = { resourceId, subjectId: ACCOUNT_HUMAN, runId: run.runId, readOnly: false };
+    const active = async () =>
+      (await store.listActiveLeases()).find((l) => l.resourceId === resourceId);
+    const first = (await active())!;
+    await leases.release({ leaseId: first.id, expectedFence: first.fence });
+    await expect(
+      service.withApplicationRunLease(input, async (expectedLeaseId) => {
+        const admission = await service.applicationResourceAdmission({ ...input, expectedLeaseId });
+        await port.takeover(resourceId);
+        await expect(admission.assertCurrent()).rejects.toThrow();
+        throw Error('interrupted');
+      })
+    ).rejects.toThrow('interrupted');
+    expect((await active())?.holder.kind).toBe('controller');
+    await expect(service.withApplicationRunLease(input, async () => true)).rejects.toThrow(
+      'resource_busy'
+    );
+    await port.resume(resourceId);
+    const resumed = (await active())!;
+    await leases.release({ leaseId: resumed.id, expectedFence: resumed.fence });
+    await expect(
+      service.withApplicationRunLease({ ...input, subjectId: newEntityId() }, async () => true)
+    ).rejects.toThrow('authorization_revoked');
+    await service.withApplicationRunLease(input, async (leaseId) => {
+      expect((await active())?.id).toBe(leaseId);
+    });
+    expect(await active()).toBeUndefined();
+  });
 });

@@ -28,7 +28,7 @@ export function ProjectMemory({
         memory: input.memory,
         enabled: input.enabled
       }),
-    [projectId]
+    [projectId, projectMemoryApi]
   );
   return (
     <MemoryDocument

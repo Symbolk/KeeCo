@@ -1,3 +1,5 @@
+import type { PluginComponentBinding } from '@keeco/contracts';
+import type { DeviceBundleAdmission } from './trusted-device-bundles.js';
 import { newEntityId } from '@keeco/ids';
 import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
 import {
@@ -26,6 +28,7 @@ type Job = {
   action: MobileDeviceAction;
   result?: MobileDeviceResult;
   busy: boolean;
+  plugin: () => Promise<void>;
 };
 /** Account isolation and artifact access live here; native only presents bounded system UI. */
 export function openTrustedDevice(
@@ -38,7 +41,8 @@ export function openTrustedDevice(
     tool: string,
     input: Record<string, unknown>,
     callId?: string
-  ) => Promise<void>
+  ) => Promise<void>,
+  admitPlugin?: DeviceBundleAdmission
 ) {
   const jobs = new Map<string, Job>();
   let closed = false;
@@ -76,7 +80,11 @@ export function openTrustedDevice(
   const prune = () => {
     for (const [id, job] of jobs) if (!job.busy && now() - job.created > TTL) release(id, job);
   };
-  const start = async (action: MobileDeviceAction, raw: unknown) => {
+  const start = async (
+    action: MobileDeviceAction,
+    raw: unknown,
+    expected?: PluginComponentBinding
+  ) => {
     const input = mobileDeviceActions[action].parse(raw);
     const nativeInput = action.startsWith('calendar.')
       ? {
@@ -86,11 +94,15 @@ export function openTrustedDevice(
         }
       : input;
     const owner = await actor();
+    if (!admitPlugin) throw new Error('device_plugin_unavailable');
+    const plugin = await admitPlugin(action, expected);
+    await plugin();
     prune();
     if (jobs.size >= 4) throw new Error('device_busy');
     // Reserve the owner slot before asynchronous attachment reads.
     const id = newEntityId();
     const job: Job = {
+      plugin,
       native: native<number>('start', { action, input: nativeInput }),
       actor: owner,
       created: now(),
@@ -114,12 +126,14 @@ export function openTrustedDevice(
             const chunk = await reader.next();
             if (chunk.done) break;
             await check(owner);
+            await job.plugin();
             if (offset + chunk.value.length > LIMIT) throw new Error('device_too_large');
             native('append', { id: job.native, offset, data: encodeBase64Text(chunk.value) });
             offset += chunk.value.length;
           }
           if (offset !== metadata.sizeBytes) throw new Error('device_incomplete');
           await check(owner);
+          await job.plugin();
           native('present', {
             id: job.native,
             mediaType: metadata.mediaType,
@@ -142,12 +156,13 @@ export function openTrustedDevice(
       job.busy = false;
     }
   };
-  const owned = async (id: string) => {
+  const owned = async (id: string, cleanup = false) => {
     prune();
     const job = jobs.get(id);
     if (!job) throw new Error('device_expired');
     try {
       await check(job.actor);
+      if (!cleanup) await job.plugin();
     } catch (error) {
       release(id, job);
       throw error;
@@ -189,6 +204,7 @@ export function openTrustedDevice(
           offset += chunk.length;
         }
         await check(job.actor);
+        await job.plugin();
         const published = await attachments.publish(job.actor, {
           id,
           name: (result.name || 'media').slice(0, 255),
@@ -196,6 +212,7 @@ export function openTrustedDevice(
           content: bytes
         });
         await check(job.actor);
+        await job.plugin();
         job.result = { status: 'completed', attachmentId: published.artifactId! };
       } else {
         if (!['completed', 'opened', 'cancelled', 'failed'].includes(result.status))
@@ -208,6 +225,7 @@ export function openTrustedDevice(
           job.result.truncated = result.truncated === true;
         }
       }
+      await job.plugin();
       native('release', { id: job.native });
       return job.result;
     } catch {
@@ -219,7 +237,7 @@ export function openTrustedDevice(
     }
   };
   const cancel = async (id: string) => {
-    const job = await owned(id);
+    const job = await owned(id, true);
     if (job.busy) throw new Error('device_busy');
     release(id, job);
     return { status: 'cancelled' as const };
@@ -272,7 +290,11 @@ export function openTrustedDevice(
           run.input.principal.subject.id !== current.userId
         )
           throw new Error('device_account_changed');
-        const { id } = await start(action, input);
+        const component = run.binding?.tools.find(
+          (tool) => tool.capability === `device.${action}`
+        )?.component;
+        if (!component) throw new Error('device_plugin_binding_required');
+        const { id } = await start(action, input, component);
         const abort = () => {
           const job = jobs.get(id);
           if (job) release(id, job);

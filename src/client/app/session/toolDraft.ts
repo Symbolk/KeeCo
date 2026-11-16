@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 /** Reads a tool call's arguments while the model is still writing them. The
  * text is provisional: the recorded call replaces it, so nothing here is
  * treated as a fact about what the tool did. */
@@ -168,7 +169,7 @@ export function formatBytes(bytes: number): string {
 }
 
 export interface ToolDraftView {
-  /** e.g. 正在写入 / 正在创建文档 / 正在搜索网页 */
+  /** The operation being prepared before a durable dispatch exists. */
   headline: string;
   /** Same icon category as the recorded call. */
   category: string;
@@ -185,6 +186,10 @@ export function describeToolDraft(
   raw: string,
   nameOf?: (documentId: string) => string | undefined
 ): ToolDraftView {
+  if (!raw) {
+    const { label, category } = presentCall({ tool });
+    return { headline: interfaceCopy('正在准备{{v0}}', { v0: label }), category };
+  }
   const facts = readToolDraft(raw);
   const { label, category } = presentCall({
     tool,
@@ -214,8 +219,8 @@ export function describeToolDraft(
   const writing = fileWrite && facts.body !== undefined && facts.body.length > 0;
   return {
     headline: writing
-      ? '正在写入'
-      : `正在${/^[\u3400-\u9fff]/u.test(label) ? '' : '使用 '}${label}`,
+      ? interfaceCopy('正在准备写入')
+      : interfaceCopy('正在准备{{v0}}', { v0: label }),
     category: writing ? 'edit' : category,
     ...(target ? { target } : {}),
     ...(writing

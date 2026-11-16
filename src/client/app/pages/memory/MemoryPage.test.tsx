@@ -18,7 +18,7 @@ const kindLabels = {
   project: '项目记忆'
 } as const;
 
-function page(section = 'personal', scope = '') {
+function page(section = 'personal', scope = section + '-scope') {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -49,29 +49,29 @@ beforeEach(() => {
   api.save.mockResolvedValue({ revision: 4, replayed: false });
 });
 it.each(kinds)(
-  '%s lists one Markdown document as rows and keeps the single editor',
+  '%s opens the scoped Markdown directly and respects the write grant',
   async (kind) => {
     page(kind);
-    fireEvent.click(await screen.findByRole('button', { name: '查看全文' }));
     await screen.findByRole('heading', { name: '正文' });
     expect(api.read).toHaveBeenCalledWith(
       { kind, id: kind + '-scope' },
       { signal: expect.any(AbortSignal) }
     );
-    expect(screen.getByRole('heading', { name: kindLabels[kind] })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: '记忆范围' })).toBeTruthy();
-    expect(screen.getByText('最近更新')).toBeTruthy();
-    expect(screen.getByText('状态')).toBeTruthy();
+    expect(
+      screen.getByRole('heading', {
+        name: ['personal', 'global'].includes(kind) ? kindLabels[kind] : kind
+      })
+    ).toBeTruthy();
     expect(screen.getAllByText('先写结论').length).toBeGreaterThan(0);
-    expect(screen.getByText('已记录')).toBeTruthy();
+    expect(screen.getByText(/用于会话/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '添加记忆' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: '记忆标题' })).toBeNull();
-    const edit = screen.getByRole('button', { name: '编辑记忆' }) as HTMLButtonElement;
     if (kind === 'global') {
-      expect(edit.disabled).toBe(true);
+      expect(screen.queryByRole('button', { name: '编辑记忆' })).toBeNull();
+      expect(screen.getByRole('button', { name: '版本历史' }).hasAttribute('disabled')).toBe(false);
       return;
     }
-    fireEvent.click(edit);
+    fireEvent.click(screen.getByRole('button', { name: '编辑记忆' }));
     fireEvent.change(screen.getByLabelText('记忆正文'), {
       target: { value: '# 正文\n\n更新同一份 Markdown' }
     });
@@ -88,10 +88,10 @@ it.each(kinds)(
     );
   }
 );
-it('shows an empty table and the add action when the document has no text', async () => {
+it('offers only the first write when the scope has never stored a revision', async () => {
   api.read.mockResolvedValue({
     memory: { text: '' },
-    revision: 1,
+    revision: 0,
     enabled: true,
     private: false,
     updatedAt: null
@@ -99,29 +99,35 @@ it('shows an empty table and the add action when the document has no text', asyn
   page();
   expect(await screen.findByRole('button', { name: '添加记忆' })).toBeTruthy();
   expect(screen.queryByRole('list', { name: '文件列表' })).toBeNull();
+  expect(screen.queryByText('更多操作')).toBeNull();
+  expect(screen.queryByRole('button', { name: '版本历史' })).toBeNull();
+  expect(screen.queryByRole('searchbox')).toBeNull();
   expect(screen.getByRole('button', { name: '添加记忆' })).toBeTruthy();
 });
-it('keeps the document out of the listing and opens it without losing the search', async () => {
+it('searches the open document, keeping the matching heading and clearing the query in place', async () => {
   page();
-  await screen.findByRole('button', { name: '先写结论' });
-  expect(screen.queryByRole('heading', { name: '正文' })).toBeNull();
-  fireEvent.change(screen.getByRole('searchbox', { name: '搜索记忆' }), {
-    target: { value: '不存在的词' }
-  });
-  expect(await screen.findByText('没有匹配的记忆')).toBeTruthy();
+  await screen.findByRole('heading', { name: '正文' });
+  const search = screen.getByRole('searchbox', { name: '搜索记忆' });
+  fireEvent.change(search, { target: { value: '结论' } });
+  expect(screen.getByRole('heading', { name: '正文' })).toBeTruthy();
+  expect(screen.getByText('先写结论')).toBeTruthy();
+  fireEvent.change(search, { target: { value: '不存在的词' } });
+  expect(screen.getByText('没有匹配的记忆')).toBeTruthy();
   expect(screen.queryByText('先写结论')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '查看全文' }));
-  expect(await screen.findByRole('heading', { name: '正文' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '返回记忆列表' }));
-  expect(screen.queryByRole('heading', { name: '正文' })).toBeNull();
-  expect((screen.getByRole('searchbox', { name: '搜索记忆' }) as HTMLInputElement).value).toBe(
-    '不存在的词'
-  );
+  fireEvent.click(screen.getByRole('button', { name: '清除搜索' }));
+  expect(screen.getByText('先写结论')).toBeTruthy();
+});
+it('never substitutes a different project for an unavailable concrete link', async () => {
+  page('project', 'unavailable');
+  expect(await screen.findByText('当前记忆范围不可用')).toBeTruthy();
+  expect(api.read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '返回列表' }));
+  expect(await screen.findByRole('link', { name: 'project' })).toBeTruthy();
+  expect(api.read).not.toHaveBeenCalled();
 });
 it('retains a draft on failure and sends the revision that the user edited', async () => {
   api.save.mockRejectedValue(new Error('保存失败'));
   page();
-  fireEvent.click(await screen.findByRole('button', { name: '查看全文' }));
   await screen.findByRole('heading', { name: '正文' });
   fireEvent.click(screen.getByRole('button', { name: '编辑记忆' }));
   fireEvent.change(screen.getByLabelText('记忆正文'), { target: { value: '保留草稿' } });
@@ -134,13 +140,12 @@ it('explains an absent team without requiring organization membership', async ()
   api.scopes.mockResolvedValue([
     { kind: 'personal', id: 'own', label: '个人记忆', writable: true }
   ]);
-  page('team');
+  page('team', '');
   expect(await screen.findByText('尚未加入团队')).toBeTruthy();
 });
 it('lets the user compare the latest revision and merge without losing a conflicting draft', async () => {
   api.save.mockRejectedValueOnce(new Error('版本冲突'));
   page();
-  fireEvent.click(await screen.findByRole('button', { name: '查看全文' }));
   await screen.findByRole('heading', { name: '正文' });
   fireEvent.click(screen.getByRole('button', { name: '编辑记忆' }));
   fireEvent.change(screen.getByLabelText('记忆正文'), { target: { value: '我的草稿' } });
@@ -172,25 +177,38 @@ it('restores the selected resource from the URL after remounting the page', asyn
     { kind: 'project', id: 'first', label: '项目甲', writable: true },
     { kind: 'project', id: 'second', label: '项目乙', writable: true }
   ]);
-  const view = page('project');
-  fireEvent.click(await screen.findByRole('button', { name: '查看全文' }));
-  await screen.findByRole('heading', { name: '正文' });
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '所属项目' }));
-  fireEvent.click(await screen.findByText('项目乙'));
+  const view = page('project', '');
+  const card = await screen.findByRole('link', { name: '项目乙' });
+  expect(api.read).not.toHaveBeenCalled();
+  fireEvent.click(card);
   await waitFor(() =>
     expect(api.read).toHaveBeenLastCalledWith(
       { kind: 'project', id: 'second' },
       { signal: expect.any(AbortSignal) }
     )
   );
+  fireEvent.click(await screen.findByRole('button', { name: '返回列表' }));
+  expect(await screen.findByRole('link', { name: '项目乙' })).toBe(document.activeElement);
   view.unmount();
   api.read.mockClear();
   page('project', 'second');
-  fireEvent.click(await screen.findByRole('button', { name: '查看全文' }));
   await screen.findByRole('heading', { name: '正文' });
   expect(api.read).toHaveBeenCalledWith(
     { kind: 'project', id: 'second' },
     { signal: expect.any(AbortSignal) }
   );
   expect(api.read).not.toHaveBeenCalledWith({ kind: 'project', id: 'first' }, expect.anything());
+});
+
+it('keeps a cleared document’s history reachable without offering an empty recall preview', async () => {
+  api.read.mockResolvedValue({
+    memory: { text: '' },
+    revision: 4,
+    enabled: false,
+    private: true,
+    updatedAt: null
+  });
+  page();
+  expect(await screen.findByRole('button', { name: '版本历史' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '使用预览' })).toBeNull();
 });

@@ -1,3 +1,4 @@
+import { NotebookText } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
@@ -53,9 +54,15 @@ export default function MemoryCallRecords({
       className="sess-memory-event"
       data-kind="memory"
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+        if (!event.currentTarget.open) setLoaded(undefined);
+      }}
     >
-      <Disclosure.Summary>{interfaceCopy('已载入记忆')}</Disclosure.Summary>
+      <Disclosure.Summary>
+        <NotebookText size={16} aria-hidden />
+        {interfaceCopy('已载入记忆')}
+      </Disclosure.Summary>
       {open ? (
         error ? (
           <p role="alert">
@@ -73,6 +80,9 @@ export default function MemoryCallRecords({
             ) : null}
             {record.restricted ? (
               <p role="status">{interfaceCopy('部分记忆当前不可查看。')}</p>
+            ) : null}
+            {record.state === 'entered' && !record.restricted && !record.materials.length ? (
+              <p>{interfaceCopy('本次没有载入记忆')}</p>
             ) : null}
             {record.state === 'entered'
               ? record.materials.map((material) => (

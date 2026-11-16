@@ -6,7 +6,7 @@ import { readResourceUserAccount } from '@keeco/identity';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'actual Web composition migrates only the authenticated account historical HTTP grant and can reauthorize it under the same ID',
   async () => {
     const cleanup: (() => Promise<unknown>)[] = [];

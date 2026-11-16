@@ -34,7 +34,7 @@ export interface SessionPreviewState {
   streamEpoch: string;
   attemptId: string;
   chunks: Record<number, string>;
-  chunkKinds?: Record<number, 'text' | 'reasoning' | 'tool'>;
+  chunkKinds?: Record<number, 'text' | 'reasoning' | 'reasoning_summary' | 'tool'>;
   /** A tool call whose arguments are still being written, with its name. */
   tool?: { name?: string | undefined };
 }
@@ -363,9 +363,8 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
       const chunkKinds =
         current?.streamEpoch === frame.streamEpoch ? { ...current.chunkKinds } : {};
       chunkKinds[frame.chunkIndex] = frame.contentKind ?? 'text';
-      const processRole =
-        frame.processRole ??
-        (current?.streamEpoch === frame.streamEpoch ? current.processRole : undefined);
+      const previous = current?.streamEpoch === frame.streamEpoch ? current : undefined;
+      const processRole = frame.processRole ?? previous?.processRole;
       return {
         ...state,
         previews: {
@@ -382,8 +381,8 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
             attemptId: frame.attemptId,
             chunks,
             chunkKinds,
-            ...(frame.contentKind === 'tool' || current?.tool
-              ? { tool: { name: frame.toolName ?? current?.tool?.name } }
+            ...(frame.contentKind === 'tool' || previous?.tool
+              ? { tool: { name: frame.toolName ?? previous?.tool?.name } }
               : {})
           }
         }
@@ -406,7 +405,7 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
 export function previewText(
   state: SessionViewState,
   itemId: string,
-  kind: 'text' | 'reasoning' | 'tool' = 'text'
+  kind: 'text' | 'reasoning' | 'reasoning_summary' | 'tool' = 'text'
 ): string {
   const preview = state.previews[itemId];
   if (!preview) return '';
@@ -489,7 +488,8 @@ export function visibleConversationPreviews(state: SessionViewState) {
       ['failed', 'cancelled', 'canceled', 'rejected'].includes(payload.status ?? '')
     )
       return false;
-    return !preview.tool || toolDraftActive(state, itemId);
+    if (preview.tool) return toolDraftActive(state, itemId);
+    return Object.values(preview.chunks).some(Boolean);
   });
 }
 
@@ -579,10 +579,12 @@ export function inputQueuePresentation(state: SessionViewState): {
     })
   );
   const pending = queuedInputs(state);
+  const isAnswer = (input: SessionInputView) =>
+    !!input.questionContinuation || answerInputIds.has(input.id);
   const queued = pending.filter(
-    (input) => !input.questionContinuation && !answerInputIds.has(input.id)
+    (input) => !isAnswer(input) && (input.status === 'queued' || state.session?.dispatchPaused)
   );
-  return { queued, continuationPending: pending.length > queued.length };
+  return { queued, continuationPending: pending.some(isAnswer) };
 }
 
 /** Steer inputs durably stored but not yet adopted by their run. */

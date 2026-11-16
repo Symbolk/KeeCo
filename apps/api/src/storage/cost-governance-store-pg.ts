@@ -24,8 +24,20 @@ export class PgCostGovernanceStore implements CostGovernanceStore {
           r.rate_date ASC LIMIT 1) fx ON true
       WHERE e.tenant_id=$1 AND e.created_at >= $2 AND e.created_at < $3
         AND NOT coalesce(e.legacy_quota_exempt,false)
+    ), dimensions AS (
+      SELECT facts.*,d.dimension,d.id AS group_id,d.label FROM facts CROSS JOIN LATERAL (VALUES
+        ('summary',NULL::text,NULL::text),('trend',bucket,bucket),
+        ('agent',agent,CASE WHEN agent IS NOT NULL THEN agent_label END),
+        ('model',model,model_label)) AS d(dimension,id,label)
+    ), logical AS (
+      SELECT dimension,group_id AS id,coalesce(logical_request_id,request_id) AS logical_id,
+        (array_agg(status ORDER BY attempt_index DESC NULLS LAST,created_at DESC))[1] AS status
+      FROM dimensions GROUP BY dimension,group_id,coalesce(logical_request_id,request_id)
+    ), request_counts AS (
+      SELECT dimension,id,count(*) AS requests,count(*) FILTER (WHERE status='succeeded') AS success,
+        count(*) FILTER (WHERE status='failed') AS failure FROM logical GROUP BY dimension,id
     ), by_currency AS (
-      SELECT d.dimension,d.id,max(d.label) AS label,unit,
+      SELECT dimension,group_id AS id,max(label) AS label,unit,
         count(*) AS requests, count(*) FILTER (WHERE status='succeeded') AS success,
         count(*) FILTER (WHERE status='failed') AS failure,
         sum(prompt_tokens) FILTER (WHERE has_tokens) AS input,
@@ -47,13 +59,8 @@ export class PgCostGovernanceStore implements CostGovernanceStore {
           AND unit<>'CNY' AND fx_rate IS NULL) AS missing_rate,
         count(*) FILTER (WHERE billing_mode='provider-direct') AS direct_billing,
         sum(amount) FILTER (WHERE billing_mode<>'provider-direct') AS known_amount
-      FROM facts CROSS JOIN LATERAL (VALUES
-        ('summary',NULL::text,NULL::text),('trend',bucket,bucket),
-        ('agent',agent,CASE WHEN agent IS NOT NULL THEN agent_label END),
-        ('model',model,model_label)) AS d(dimension,id,label)
-      GROUP BY d.dimension,d.id,unit
-    ) SELECT dimension,id,max(label) AS label,sum(requests)::float8 AS requests,
-        sum(success)::float8 AS success,sum(failure)::float8 AS failure,
+      FROM dimensions GROUP BY dimension,group_id,unit
+    ), amounts AS (SELECT dimension,id,max(label) AS label,sum(requests)::float8 AS attempts,
         sum(input)::float8 AS input,sum(output)::float8 AS output,sum(tokens)::float8 AS tokens,
         sum(implicit_read)::float8 AS "implicitRead",sum(explicit_read)::float8 AS "explicitRead",
         sum(cache_write)::float8 AS "cacheWrite",sum(missing_tokens)::float8 AS "missingTokens",
@@ -62,7 +69,10 @@ export class PgCostGovernanceStore implements CostGovernanceStore {
         sum(direct_billing)::float8 AS "directBilling",
         coalesce(jsonb_agg(jsonb_build_object('currency',unit,'amount',known_amount::text) ORDER BY unit)
           FILTER (WHERE unit IS NOT NULL AND known_amount IS NOT NULL),'[]'::jsonb) AS costs
-      FROM by_currency GROUP BY dimension,id ORDER BY dimension, requests DESC,id`,
+      FROM by_currency GROUP BY dimension,id)
+      SELECT amounts.*,r.requests::float8 AS requests,r.success::float8 AS success,r.failure::float8 AS failure
+      FROM amounts JOIN request_counts r ON r.dimension=amounts.dimension AND r.id IS NOT DISTINCT FROM amounts.id
+      ORDER BY amounts.dimension,r.requests DESC,amounts.id`,
         [tenantId, from, to, interval === 'hour' ? 'YYYY-MM-DD HH24:00' : 'YYYY-MM-DD']
       )
     ).rows;

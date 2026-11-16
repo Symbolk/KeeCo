@@ -1,3 +1,4 @@
+import { nativeToolParameters } from './tool-parameters.js';
 import { SYSTEM_PERMISSION_KEY } from '../capability-permissions-core.js';
 import { parseInvocation } from '@keeco/office/portable';
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
@@ -55,7 +56,15 @@ export function createRunToolApprovalPolicyCore(
       return {
         kind: 'deny',
         reason: 'session_authorization_revoked',
-        info: { name: 'CapabilityPolicyError', code: 'SESSION_AUTHORIZATION_REVOKED' }
+        info: {
+          name: 'CapabilityPolicyError',
+          code: 'SESSION_AUTHORIZATION_REVOKED',
+          denialBoundary: permissionDigest([
+            'session',
+            run.input.sessionContext.sessionId,
+            run.input.sessionContext.policyRevision
+          ])
+        }
       };
     const operation = run.binding?.goalOperation;
     const chosenOperation =
@@ -85,11 +94,24 @@ export function createRunToolApprovalPolicyCore(
     });
     if (permissions?.definition && input.toolName && input.capabilityId && !definition)
       return { kind: 'deny', reason: 'capability_unavailable' };
+    // Session Bundle tools expose only the operations sealed for this Run. Compare
+    // the registered definition through the same projection used to register that tool.
+    const bundleTool = run.binding?.tools.find(
+      (tool) =>
+        tool.plugin &&
+        tool.sessionPlugin &&
+        !('cordis' in tool.sessionPlugin) &&
+        tool.capability === `plugin.native-${tool.plugin.installationId}` &&
+        tool.capability === input.toolName &&
+        tool.capability === input.capabilityId
+    );
     if (
       definition &&
       input.toolSchema !== undefined &&
       (('schema' in definition &&
-        permissionDigest(definition.schema) !== permissionDigest(input.toolSchema)) ||
+        permissionDigest(
+          bundleTool ? nativeToolParameters(definition.schema, bundleTool) : definition.schema
+        ) !== permissionDigest(input.toolSchema)) ||
         ('operation' in definition ? definition.operation : undefined) !== input.toolOperation ||
         ('sideEffect' in definition && definition.sideEffect !== input.sideEffect))
     )
@@ -166,7 +188,13 @@ export function createRunToolApprovalPolicyCore(
         return {
           kind: 'deny',
           reason: denial?.message ?? '当前授权或资源策略不允许此操作。',
-          info: { name: 'CapabilityPolicyError', code: denial?.code ?? 'CAPABILITY_POLICY_DENIED' }
+          info: {
+            name: 'CapabilityPolicyError',
+            code: denial?.code ?? 'CAPABILITY_POLICY_DENIED',
+            ...(denial && 'boundary' in denial && typeof denial.boundary === 'string'
+              ? { denialBoundary: denial.boundary }
+              : {})
+          }
         };
       }
       try {
@@ -180,7 +208,9 @@ export function createRunToolApprovalPolicyCore(
       } catch {
         return { kind: 'deny', reason: 'application_call_declaration_required' };
       }
-      mandatory ||= offer.requiresConfirmation === true;
+      mandatory ||=
+        offer.requiresConfirmation === true ||
+        (offer.providerEnabled === true && offer.confirmationRequired === true);
       if (
         !(await permissions.allows(
           permissionSource(run.input.principal),
@@ -190,7 +220,8 @@ export function createRunToolApprovalPolicyCore(
           undefined,
           input.callId
         ))
-      )
+      ) {
+        if (offer.providerEnabled) return { kind: 'deny', reason: 'provider_disabled' };
         return {
           kind: 'ask',
           operationRisk: risk,
@@ -202,6 +233,11 @@ export function createRunToolApprovalPolicyCore(
               ? `尚未授权 KeeCo 使用「${offer.title}」。`
               : `「${offer.title}」尚未授权给当前智能体。`
         };
+      }
+      if (offer.providerEnabled && !mandatory) {
+        input.signal.throwIfAborted();
+        return { kind: 'allow', approvalRevision: run.approvalPolicy?.revision ?? 0 };
+      }
       if (input.callId)
         await permissions.recordDelegation?.(
           run,

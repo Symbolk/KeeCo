@@ -8,7 +8,7 @@ const request: AgentApprovalRequest = {
   interactionId: 'approval-1',
   scope: 'operation',
   title: '授权创建 PPTX？',
-  description: '由 KeeCo Office 执行',
+  description: '由 KeeCo-Office 执行',
   risk: '此操作可能修改外部数据。',
   details: [{ label: '风险级别', value: '高' }],
   expectedVersion: 2,

@@ -1,6 +1,7 @@
+import { migratePluginResources } from './plugin-resource-migrations.js';
 import { guardedAppStoreDatabase } from './portable-database.js';
 import type { AppStoreDatabase as SqliteDatabase } from './portable-database.js';
-import { appStoreLegacySchema, manageLegacyStatements } from './legacy-inventory.js';
+import { manageLegacyStatements } from './legacy-inventory.js';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteStatement } from '@keeco/storage';
 import {
@@ -37,8 +38,6 @@ import type { AppStoreInstallations, AppStoreInstallationResult } from './instal
 import { InstallationPlanning, digest, requireId, validate } from './installation-planning.js';
 import { InstallationRecords } from './installation-records.js';
 import { InstallationPreparation } from './installation-preparation.js';
-import { appStoreInstallationSchema as migration } from './sqlite-installation-schema.js';
-import { appStoreInstallationInstancesSchema } from './sqlite-installation-instances-schema.js';
 
 export class SqliteAppStoreInstallations implements AppStoreInstallations {
   private readonly records: InstallationRecords;
@@ -56,9 +55,7 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
     db: SqliteDatabase,
     options?: { now?: () => Date }
   ): Promise<SqliteAppStoreInstallations> {
-    await db.migrate('app-store-installations', 1, migration);
-    await db.migrate('app-store-legacy', 1, appStoreLegacySchema);
-    await db.migrate('app-store-installation-instances', 1, appStoreInstallationInstancesSchema);
+    await migratePluginResources(db);
     return new SqliteAppStoreInstallations(db, options?.now ?? (() => new Date()));
   }
 
@@ -106,7 +103,8 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
   async createPlan(
     owner: AppStoreOwner,
     input: AppStorePlanInput,
-    target: AppStorePreparationTarget
+    target: AppStorePreparationTarget,
+    excludeItemId?: string
   ): Promise<AppStorePlan> {
     const actor = validate(appStoreOwnerSchema, owner),
       data = validate(appStorePlanInputSchema, input);
@@ -119,6 +117,8 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
         ...data,
         installationId: installation?.id ?? null
       });
+      if (excludeItemId && graph.some((node) => node.itemId === excludeItemId))
+        throw new AppStoreError('app_store_not_found');
       const plan = await this.makePlan(actor, data, graph, installation, boundTarget);
       await this.db.transaction([...this.planning.guards(plan), this.planWrite(plan)]);
       return plan;
@@ -147,7 +147,7 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
       await this.db.query(
         `SELECT COUNT(*) AS n, COUNT(DISTINCT control_revision) AS revisions,
       SUM(CASE WHEN phase='succeeded' AND json_extract(record_json,'$.action')='enable' THEN 1 ELSE 0 END) AS prepared
-      FROM store_install_operations WHERE owner_kind=? AND owner_id=? AND installation_id=?
+      FROM plugin_resource_install_operations WHERE owner_kind=? AND owner_id=? AND installation_id=?
       AND control_revision>? AND control_revision<=?`,
         [owner.kind, owner.id, id, after, through]
       )
@@ -160,12 +160,15 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
   getRevision(owner: AppStoreOwner, id: string): Promise<AppStoreInstallationRevision | null> {
     return this.records.revision(owner, id);
   }
-  async list(owner: AppStoreOwner): Promise<AppStoreInstallation[]> {
+  async list(owner: AppStoreOwner, kind?: 'skill' | 'agent'): Promise<AppStoreInstallation[]> {
     const actor = validate(appStoreOwnerSchema, owner);
     return (
       await this.db.query(
-        'SELECT record_json FROM store_installations WHERE owner_kind=? AND owner_id=? ORDER BY rowid',
-        [actor.kind, actor.id]
+        `SELECT ins.record_json FROM plugin_resource_installations ins
+          JOIN plugin_resource_items item ON item.id=ins.item_id
+          WHERE ins.owner_kind=? AND ins.owner_id=?${kind ? ' AND item.kind=?' : ''}
+          ORDER BY ins.rowid`,
+        [actor.kind, actor.id, ...(kind ? [kind] : [])]
       )
     ).rows.map((row) => appStoreInstallationSchema.parse(JSON.parse(String(row['record_json']))));
   }
@@ -187,8 +190,11 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
       if (Date.parse(plan.expiresAt) <= this.now().getTime())
         throw new AppStoreError('app_store_plan_expired');
       if (
-        (await this.db.query('SELECT id FROM store_install_operations WHERE plan_id=?', [plan.id]))
-          .rows.length
+        (
+          await this.db.query('SELECT id FROM plugin_resource_install_operations WHERE plan_id=?', [
+            plan.id
+          ])
+        ).rows.length
       )
         throw new AppStoreError('app_store_revision_conflict');
       const previous = await this.selectInstallation(actor, {
@@ -243,7 +249,7 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
           : null;
       await this.db.transaction([
         {
-          sql: `SELECT id FROM store_install_plans WHERE id=? AND json_extract(record_json,'$.expiresAt')>?`,
+          sql: `SELECT id FROM plugin_resource_install_plans WHERE id=? AND json_extract(record_json,'$.expiresAt')>?`,
           params: [plan.id, timestamp],
           expectRows: 1
         },
@@ -479,14 +485,14 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
     const plan = await this.records.requirePlan(expected.owner, revision.planId);
     return [
       {
-        sql: 'SELECT id FROM store_installations WHERE id=? AND owner_kind=? AND owner_id=? AND record_json=?',
+        sql: 'SELECT id FROM plugin_resource_installations WHERE id=? AND owner_kind=? AND owner_id=? AND record_json=?',
         repeatableRead: true,
         beforeCommit: true,
         params: [expected.id, expected.owner.kind, expected.owner.id, JSON.stringify(expected)],
         expectRows: 1
       },
       {
-        sql: 'SELECT r.id FROM store_install_revisions r JOIN store_installations i ON i.id=r.installation_id WHERE r.id=? AND r.installation_id=? AND i.owner_kind=? AND i.owner_id=? AND r.record_json=?',
+        sql: 'SELECT r.id FROM plugin_resource_install_revisions r JOIN plugin_resource_installations i ON i.id=r.installation_id WHERE r.id=? AND r.installation_id=? AND i.owner_kind=? AND i.owner_id=? AND r.record_json=?',
         params: [
           revision.id,
           expected.id,
@@ -558,8 +564,9 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
   ) {
     const selected = await this.records.byItem(owner, input.itemId, input.installationId);
     if (input.installationId === null) {
-      const item = (await this.db.query('SELECT kind FROM store_items WHERE id=?', [input.itemId]))
-        .rows[0];
+      const item = (
+        await this.db.query('SELECT kind FROM plugin_resource_items WHERE id=?', [input.itemId])
+      ).rows[0];
       if (item?.['kind'] === 'system-app' && (await this.records.byItem(owner, input.itemId)))
         throw new AppStoreError('app_store_product_managed');
     }
@@ -600,7 +607,7 @@ export class SqliteAppStoreInstallations implements AppStoreInstallations {
   }
   private planWrite(plan: AppStorePlan): SqliteStatement {
     return {
-      sql: 'INSERT INTO store_install_plans(id,owner_kind,owner_id,item_id,record_json) VALUES(?,?,?,?,?)',
+      sql: 'INSERT INTO plugin_resource_install_plans(id,owner_kind,owner_id,item_id,record_json) VALUES(?,?,?,?,?)',
       params: [plan.id, plan.owner.kind, plan.owner.id, plan.itemId, JSON.stringify(plan)],
       expectRows: 1
     };

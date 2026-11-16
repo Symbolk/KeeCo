@@ -1,3 +1,4 @@
+import { PluginUnavailableError } from './plugin-errors.js';
 import type { DocumentContentStore, DocumentContentReference } from '@keeco/document';
 import { FileError } from '@keeco/plugins/builtin/files';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -6,6 +7,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { listedPublication } from './file-publications.js';
 import { fileOperation, runFileOperation } from './file-operations.js';
 
 type Actor = { tenantId: string; userId: string };
@@ -47,12 +49,12 @@ export const fileSources = `WITH latest_documents AS (
   ORDER BY document_id, version DESC
 ), sources AS (
   SELECT 'attachment'::text AS kind,
-    substring(idempotency_key from length('document-host:' || $2 || ':') + 1) AS id,
+    substring(idempotency_key from length('document-host:' || $2 || ':') + 1) AS id, id AS artifact_id,
     name, media_type, size_bytes, NULL::bigint AS version, created_at AS updated_at
   FROM artifacts WHERE tenant_id=$1 AND created_by=$2 AND status='available'
     AND starts_with(idempotency_key, 'document-host:' || $2 || ':')
   UNION ALL
-  SELECT 'document', document_id,
+  SELECT 'document', document_id, NULL::text AS artifact_id,
     COALESCE(NULLIF(source_name, ''), document_id || CASE WHEN format='' THEN '' ELSE '.' || format END),
     CASE format WHEN 'docx' THEN 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       WHEN 'xlsx' THEN 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -183,13 +185,16 @@ export class PgFileCatalog {
       "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
     );
     const directoriesReady = readiness.rows[0]?.ready === true;
-    const sources = visibleSources(readiness.rows[0]?.trash_ready === true);
+    const sources =
+      visibleSources(readiness.rows[0]?.trash_ready === true) +
+      `, listed AS (SELECT * FROM sources WHERE kind='document' OR ${listedPublication('id')})`;
     if (!directoriesReady && input.parentId) throw new FileError(503, '文件夹管理等待服务升级');
     const ancestors = await this.ancestors(actor, input.parentId);
     const result = await this.db.query<{
       id: string;
       name: string;
       kind: 'folder' | 'attachment' | 'document';
+      artifact_id: string | null;
       media_type: string;
       size_bytes: string;
       version: string | null;
@@ -197,18 +202,18 @@ export class PgFileCatalog {
     }>(
       directoriesReady
         ? `${sources}, entries AS (
-      SELECT d.id, d.name, 'folder'::text AS kind, ''::text AS media_type,
+      SELECT d.id, NULL::text AS artifact_id, d.name, 'folder'::text AS kind, ''::text AS media_type,
         0::bigint AS size_bytes, NULL::bigint AS version, d.created_at AS updated_at
       FROM file_directories d WHERE d.tenant_id=$1 AND d.owner_user_id=$2
         AND ($7 OR d.parent_id IS NOT DISTINCT FROM $3::text)
       UNION ALL
-      SELECT s.id, COALESCE(p.name, s.name), s.kind, s.media_type, s.size_bytes, s.version, s.updated_at
-      FROM sources s LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
+      SELECT s.id, s.artifact_id, COALESCE(p.name, s.name), s.kind, s.media_type, s.size_bytes, s.version, s.updated_at
+      FROM listed s LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
         AND p.source_kind=s.kind AND p.source_id=s.id
       WHERE ($7 OR p.parent_id IS NOT DISTINCT FROM $3::text) AND ($4='all' OR s.kind=$4)
     ) SELECT * FROM entries WHERE strpos(lower(name), lower($5)) > 0
       ORDER BY CASE WHEN $7 THEN updated_at END DESC, (kind='folder') DESC, lower(name), kind, id LIMIT 101 OFFSET $6`
-        : `${sources} SELECT * FROM sources WHERE $3::text IS NULL AND ($4='all' OR kind=$4)
+        : `${sources} SELECT * FROM listed WHERE $3::text IS NULL AND ($4='all' OR kind=$4)
         AND strpos(lower(name),lower($5)) > 0 ORDER BY CASE WHEN $7 THEN updated_at END DESC, lower(name),kind,id LIMIT 101 OFFSET $6`,
       [
         actor.tenantId,
@@ -226,6 +231,7 @@ export class PgFileCatalog {
       hasMore: result.rows.length > 100,
       data: result.rows.slice(0, 100).map((row) => ({
         id: row.id,
+        ...(row.artifact_id ? { artifactId: row.artifact_id } : {}),
         name: row.name,
         kind: row.kind,
         mediaType: row.media_type,
@@ -245,6 +251,7 @@ export class PgFileCatalog {
       id: string;
       name: string;
       kind: 'attachment' | 'document';
+      artifact_id: string | null;
       media_type: string;
       size_bytes: string;
       version: string | null;
@@ -253,7 +260,7 @@ export class PgFileCatalog {
     }>(
       readiness.rows[0]?.ready
         ? `${sources}
-          SELECT s.id, COALESCE(p.name,s.name) AS name, s.kind, s.media_type,
+          SELECT s.id, s.artifact_id, COALESCE(p.name,s.name) AS name, s.kind, s.media_type,
             s.size_bytes, s.version, s.updated_at, p.parent_id
           FROM sources s LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
             AND p.source_kind=s.kind AND p.source_id=s.id
@@ -291,6 +298,7 @@ export class PgFileCatalog {
       id: found.id,
       name: found.name,
       kind: found.kind,
+      ...(found.artifact_id ? { artifactId: found.artifact_id } : {}),
       mediaType: found.media_type,
       sizeBytes: Number(found.size_bytes),
       version: found.version === null ? null : Number(found.version),
@@ -376,6 +384,10 @@ export function registerFileRoutes(
   };
   app.register(async (routes) => {
     routes.setErrorHandler((error: unknown, request, reply) => {
+      if (error instanceof PluginUnavailableError)
+        return reply.code(error.statusCode).send({
+          error: { code: error.code, message: error.pluginPublicMessage, requestId: request.id }
+        });
       const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
       const publicError =
         error instanceof Error && 'statusCode' in error && 'applicationPublicMessage' in error

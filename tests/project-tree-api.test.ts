@@ -1,3 +1,4 @@
+import { hostPluginBinding } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -266,9 +267,7 @@ it('uses the same conditional tree API for real directories and persisted projec
     expect(protectedNode.statusCode).toBe(400);
     await runtime.close();
     runtime = await startPersonalLocal(config, options);
-    await expect
-      .poll(() => runtime!.runtime.context.appStore.projectsHost?.admitted())
-      .toBeTruthy();
+    await expect.poll(() => hostPluginBinding(runtime!, 'projects')).toBeTruthy();
     const again = await get(
       `/api/v1/projects/${persisted.json().project.id}/files/entry?path=src/a.ts`
     );

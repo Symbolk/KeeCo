@@ -94,7 +94,7 @@ export function CatalogViewControls<Sort extends string>({
         <div
           role="group"
           aria-label={interfaceCopy('{{v0}}展示方式', { v0: label })}
-          className="catalog-view-controls__layout tm-option-switch"
+          className="catalog-view-controls__layout tm-option-tags"
         >
           {(['list', 'grid'] as const).map((value) => (
             <TextButton

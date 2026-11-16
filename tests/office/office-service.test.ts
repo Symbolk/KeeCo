@@ -2169,6 +2169,65 @@ describe('input budgets and authorized image assets', () => {
     ).rejects.toMatchObject({ code: 'invalid_request' });
   });
 
+  test('generatepage resolves each photograph and screenshot in the same native canvas', async () => {
+    const context = await createdDeck();
+    const { service, documentId, attachments } = context;
+    await attachments.publish(actor, 'photo', 'photo.png', tinyPng(30, 10));
+    await attachments.publish(actor, 'screen', 'screen.png', tinyPng(10, 30));
+    const started = (await service.invoke(
+      actor,
+      'startgeneration',
+      JSON.stringify({
+        documentId,
+        outline: {
+          title: 'Gallery',
+          designMode: 'newTheme',
+          theme: 'plain',
+          replaceExisting: true,
+          pages: [{ title: 'Gallery', purpose: 'Show both assets', layout: 'canvas' }]
+        }
+      }),
+      'gallery-start'
+    )) as { metadata: { generation: { id: string } } };
+    const page = (screen: string) =>
+      JSON.stringify({
+        documentId,
+        generationId: started.metadata.generation.id,
+        pageIndex: 1,
+        plan: {
+          title: 'Gallery',
+          images: [
+            {
+              assetId: 'photo',
+              name: 'Hero',
+              frame: { x: 0, y: 0, w: 100, h: 100 },
+              picture: { fit: 'cover', behindText: true }
+            },
+            {
+              assetId: screen,
+              name: 'Screen',
+              frame: { x: 60, y: 20, w: 35, h: 70 },
+              picture: { fit: 'contain' }
+            }
+          ]
+        }
+      });
+    const before = await inspectView(context);
+    await expect(
+      service.invoke(actor, 'generatepage', page('missing'), 'gallery-denied')
+    ).rejects.toThrow();
+    expect((await inspectView(context)).digest).toBe(before.digest);
+    await service.invoke(actor, 'generatepage', page('screen'), 'gallery-save');
+    const saved = await inspectView(context);
+    expect(saved.metadata.slides).toHaveLength(1);
+    expect(saved.metadata.slides[0]?.elements).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Hero' }),
+        expect.objectContaining({ name: 'Screen' })
+      ])
+    );
+  });
+
   test('insertImage resolves an authorized attachment; a corrupt PNG is rejected by full decode', async () => {
     const context = await createdDeck();
     const slideId = await firstSlideId(context);
@@ -2436,7 +2495,9 @@ describe('generation state machine', () => {
           'generatepage',
           {
             pageIndex: 1,
-            plan: { slides: [{ bullets: ['第一段', '第二段', '第三段'] }] }
+            plan: {
+              slides: [{ bullets: Array.from({ length: 10 }, (_, index) => `第${index + 1}段`) }]
+            }
           },
           'overflow-page'
         )
@@ -2491,10 +2552,28 @@ describe('generation state machine', () => {
           { pageIndex: 1, plan: { slides: [{ bullets: ['这段不能塞进标题页'] }] } },
           'title-only-body'
         )
-      ).rejects.toThrow(/正文占位符不够/);
+      ).rejects.toThrow(/只有标题.*选用有正文框的版式.*保留原文/);
       const after = await inspectView(context);
       expect(after.version).toBe(before.version);
       expect(after.digest).toBe(before.digest);
+      await invoke(
+        'updateoutline',
+        {
+          outline: {
+            title: '只有标题',
+            pages: [{ title: '分隔', purpose: '保留结论', layout: 'bullets' }]
+          }
+        },
+        'choose-body-layout'
+      );
+      await invoke(
+        'generatepage',
+        { pageIndex: 1, plan: { slides: [{ bullets: ['这段不能塞进标题页'] }] } },
+        'retry-with-body'
+      );
+      const saved = await inspectView(context);
+      expect(saved.metadata.slides).toHaveLength(1);
+      expect(JSON.stringify(saved.metadata.slides)).toContain('这段不能塞进标题页');
     }
   );
 

@@ -176,12 +176,37 @@ function paintSlot(xml: string, slot: string, hex: string): string {
   return xml.replace(new RegExp(`(<a:${slot}><a:srgbClr val=")[0-9A-Fa-f]{6}("/>)`), `$1${hex}$2`);
 }
 
+export function presentationAccentSlots({
+  accent,
+  ink,
+  paper
+}: ThemeColors): Record<string, string> {
+  const mix = (a: string, b: string, t: number) =>
+    [0, 2, 4]
+      .map((i) =>
+        Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t)
+          .toString(16)
+          .padStart(2, '0')
+      )
+      .join('')
+      .toUpperCase();
+  return {
+    accent1: accent,
+    accent2: mix(accent, paper, 0.48),
+    accent3: ink,
+    accent4: mix(ink, paper, 0.52),
+    accent5: mix(accent, ink, 0.46),
+    accent6: mix(ink, paper, 0.29)
+  };
+}
+
 export function paintThemeXml(xml: string, colors: ThemeColors): string {
   let next = xml;
   for (const slot of ['dk1', 'dk2']) next = paintSlot(next, slot, colors.ink);
   next = paintSlot(next, 'lt2', colors.paper);
-  for (const slot of ['accent1', 'accent2', 'accent4', 'hlink'])
-    next = paintSlot(next, slot, colors.accent);
+  for (const [slot, color] of Object.entries(presentationAccentSlots(colors)))
+    next = paintSlot(next, slot, color);
+  next = paintSlot(next, 'hlink', colors.accent);
   return next;
 }
 

@@ -5,6 +5,8 @@ import { readResourceIdentity, type AccountAuthentication } from '@keeco/identit
 import type { Pool } from 'pg';
 import {
   CoreMemory,
+  openLinKeeMem,
+  type CoreMemoryPort,
   memoryMaterialDigest,
   type MemoryCommandReceipt,
   type MemoryCommands,
@@ -19,7 +21,7 @@ import { PgMemoryScopeAuthority, type ScopedMemoryActor } from './scoped-memory-
 /** The same records used by the editor, returned as untrusted reference material.
  * Session/identity remain the authorities for the destination and its audience. */
 export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryCommands {
-  core: CoreMemory<ScopedMemoryActor>;
+  core: CoreMemoryPort<ScopedMemoryActor>;
   constructor(private readonly pool: Pool) {
     this.core = this.createCore();
   }
@@ -31,7 +33,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     this.core.authorityHandoff.bindAccess(check);
   }
   private createCore() {
-    const core = new CoreMemory(this.pool, new PgMemoryScopeAuthority());
+    const core = openLinKeeMem(new CoreMemory(this.pool, new PgMemoryScopeAuthority()));
     if (this.handoffAccess) core.authorityHandoff.bindAccess(this.handoffAccess);
     return core;
   }

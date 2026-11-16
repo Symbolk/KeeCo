@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { pluginOwnerKey, type PluginOwner } from '@keeco/contracts';
 import type { StandardState } from './standard-types.js';
 import { StandardPluginError, emptyStandardState } from './standard-types.js';
 
@@ -6,6 +7,7 @@ import { StandardPluginError, emptyStandardState } from './standard-types.js';
 export async function standardPgTransaction<T>(
   pool: Pool,
   tenantId: string,
+  owner: PluginOwner,
   mutate: (state: StandardState) => T
 ): Promise<T> {
   const client = await pool.connect();
@@ -34,17 +36,39 @@ export async function standardPgTransaction<T>(
       Object.assign(state, { [field]: result.rows.map((row) => row.record) });
     }
     const base = await client.query<{ record: StandardState['packages'][number] }>(
-      `SELECT jsonb_build_object('id',id,'tenantId',tenant_id,'sourceNamespace',source_namespace,'packageKey',package_key,'version',version,'digest',digest,'kind',kind,'trust',trust,'manifest',manifest,'dependencies',dependencies,'status',status,'createdAt',to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS record FROM plugin_packages WHERE tenant_id=$1 AND source_namespace='agent-plugins'`,
+      `SELECT jsonb_build_object('id',id,'tenantId',tenant_id,'sourceNamespace',source_namespace,'packageKey',package_key,'version',version,'digest',digest,'kind',kind,'trust',trust,'manifest',manifest,'dependencies',dependencies,'status',status,'createdAt',to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS record FROM plugin_packages WHERE tenant_id=$1 AND source_namespace IN ('agent-plugins','bundle')`,
       [tenantId]
     );
-    state.packages = base.rows.map((row) => row.record);
+    const packageOwner = (packageId: string) => {
+      const revision = state.revisions.find((row) => row.packageId === packageId);
+      if (!revision || pluginOwnerKey(revision.owner) !== pluginOwnerKey(owner))
+        throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+      return structuredClone(revision.owner);
+    };
+    state.packages = base.rows.map((row) => ({
+      ...row.record,
+      owner: packageOwner(row.record.id)
+    }));
     const installs = await client.query<{ record: StandardState['installations'][number] }>(
-      `SELECT jsonb_build_object('id',i.id,'tenantId',i.tenant_id,'packageId',i.package_id,'scopeKind',i.scope_kind,'scopeId',i.scope_id,'desiredState',i.desired_state,'observedState',i.observed_state,'controlVersion',i.control_version,'idempotencyKey',i.idempotency_key,'activatedAt',i.activated_at,'revokedAt',i.revoked_at,'revokeReason',i.revoke_reason,'lastError',i.last_error,'createdAt',i.created_at,'updatedAt',i.updated_at) AS record FROM plugin_installations i JOIN plugin_packages p ON p.id=i.package_id WHERE i.tenant_id=$1 AND p.tenant_id=$1 AND p.source_namespace='agent-plugins'`,
+      `SELECT jsonb_build_object('id',i.id,'tenantId',i.tenant_id,'packageId',i.package_id,'scopeKind',i.scope_kind,'scopeId',i.scope_id,'desiredState',i.desired_state,'observedState',i.observed_state,'controlVersion',i.control_version,'idempotencyKey',i.idempotency_key,'activatedAt',i.activated_at,'revokedAt',i.revoked_at,'revokeReason',i.revoke_reason,'lastError',i.last_error,'createdAt',i.created_at,'updatedAt',i.updated_at) AS record FROM plugin_installations i JOIN plugin_packages p ON p.id=i.package_id WHERE i.tenant_id=$1 AND p.tenant_id=$1 AND p.source_namespace IN ('agent-plugins','bundle')`,
       [tenantId]
     );
-    state.installations = installs.rows.map((row) => row.record);
+    state.installations = installs.rows.map((row) => ({
+      ...row.record,
+      owner: packageOwner(row.record.packageId)
+    }));
     const before = structuredClone(state);
     const output = mutate(state);
+    for (const records of Object.values(state))
+      if (records.some((record: { tenantId: string }) => record.tenantId !== tenantId))
+        throw new StandardPluginError('conflict', 'Cross-partition standard state');
+    for (const field of ['packages', 'installations', 'revisions'] as const)
+      if (
+        state[field].some(
+          (record) => !record.owner || pluginOwnerKey(record.owner) !== pluginOwnerKey(owner)
+        )
+      )
+        throw new StandardPluginError('conflict', 'Cross-owner plugin record');
     for (const pkg of state.packages) {
       if (before.packages.some((row) => row.id === pkg.id)) continue;
       await client.query(

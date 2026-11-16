@@ -7,10 +7,10 @@ import { Button, ContentState, Modal, Tabs } from '@keeco/components/basic';
 import type { AppStoreVersion } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
-  appStoreManagementApi,
+  pluginResourceManagementApi,
   type ExternalPublication,
   type PublicationAction
-} from '@keeco/shared/api/appStoreManagement';
+} from '@keeco/shared/api/pluginResourceManagement';
 import {
   AppStorePublicationUpload,
   type PublicationUploadSource
@@ -189,13 +189,13 @@ function ManagedItems({ queryScope, enabled, enterpriseId }: ManagementProps) {
   const running = useRef(false);
   const items = useQuery({
     queryKey: [...queryScope, 'management', 'items'],
-    queryFn: ({ signal }) => appStoreManagementApi.items(signal, enterpriseId),
+    queryFn: ({ signal }) => pluginResourceManagementApi.items(signal, enterpriseId),
     enabled,
     retry: false
   });
   const detail = useQuery({
     queryKey: [...queryScope, 'management', 'item', selected],
-    queryFn: ({ signal }) => appStoreManagementApi.detail(selected!, signal, enterpriseId),
+    queryFn: ({ signal }) => pluginResourceManagementApi.detail(selected!, signal, enterpriseId),
     enabled: enabled && !!selected,
     retry: false
   });
@@ -205,16 +205,20 @@ function ManagedItems({ queryScope, enabled, enterpriseId }: ManagementProps) {
       running.current = true;
       try {
         if (value.action === 'withdraw')
-          return await appStoreManagementApi.withdraw(value.itemId, value.revision, enterpriseId);
+          return await pluginResourceManagementApi.withdraw(
+            value.itemId,
+            value.revision,
+            enterpriseId
+          );
         if (!value.version) throw new Error(copy('请重新选择版本。'));
         return value.action === 'publish'
-          ? await appStoreManagementApi.publish(
+          ? await pluginResourceManagementApi.publish(
               value.itemId,
               value.version.id,
               value.revision,
               enterpriseId
             )
-          : await appStoreManagementApi.revoke(
+          : await pluginResourceManagementApi.revoke(
               value.itemId,
               value.version.id,
               value.revision,
@@ -464,7 +468,7 @@ function Publications({ queryScope, enabled, enterpriseId, onDirtyChange }: Mana
     queryKey: [...queryScope, 'management', 'publications', 'pages'],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) =>
-      appStoreManagementApi.publications(signal, enterpriseId, { after: pageParam }),
+      pluginResourceManagementApi.publications(signal, enterpriseId, { after: pageParam }),
     getNextPageParam: (page) => (page.length === 100 ? page.at(-1)?.id : undefined),
     enabled,
     retry: false,
@@ -480,7 +484,8 @@ function Publications({ queryScope, enabled, enterpriseId, onDirtyChange }: Mana
   ];
   const detail = useQuery({
     queryKey: [...queryScope, 'management', 'publication', selected],
-    queryFn: ({ signal }) => appStoreManagementApi.publication(selected!, signal, enterpriseId),
+    queryFn: ({ signal }) =>
+      pluginResourceManagementApi.publication(selected!, signal, enterpriseId),
     enabled: enabled && !!selected,
     retry: false,
     refetchInterval: (query) =>
@@ -491,7 +496,7 @@ function Publications({ queryScope, enabled, enterpriseId, onDirtyChange }: Mana
       if (!enabled || !selected || running.current) throw new Error(copy('操作正在进行。'));
       running.current = true;
       try {
-        return await appStoreManagementApi.controlPublication(selected, action, enterpriseId);
+        return await pluginResourceManagementApi.controlPublication(selected, action, enterpriseId);
       } finally {
         running.current = false;
       }

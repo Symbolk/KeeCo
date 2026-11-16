@@ -3,12 +3,30 @@ import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
 import { z } from 'zod';
 
-export const customMcpSchema = z.strictObject({
+const common = {
   name: z.string().trim().min(1).max(100),
-  url: z.string().trim().url().max(2048),
-  transport: z.literal('streamable-http'),
   idempotencyKey: z.string().min(1).max(160)
-});
+};
+export const customMcpSchema = z.discriminatedUnion('transport', [
+  z.strictObject({
+    ...common,
+    url: z.string().trim().url().max(2048),
+    transport: z.literal('streamable-http')
+  }),
+  z.strictObject({
+    ...common,
+    command: z.string().min(1).max(200),
+    args: z
+      .array(
+        z
+          .string()
+          .max(1024)
+          .refine((value) => !value.includes('\0'))
+      )
+      .max(64),
+    transport: z.literal('stdio')
+  })
+]);
 
 /** A content namespace, never an entity ID. All durable IDs remain service-assigned UUID v7. */
 export function customMcpSupply(actor: StandardActor, input: z.infer<typeof customMcpSchema>) {
@@ -38,7 +56,12 @@ export function customMcpSupply(actor: StandardActor, input: z.infer<typeof cust
         content: Buffer.from(
           JSON.stringify({
             $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
-            mcpServers: { service: { type: input.transport, url: input.url } }
+            mcpServers: {
+              service:
+                input.transport === 'stdio'
+                  ? { type: 'stdio', command: input.command, args: input.args }
+                  : { type: input.transport, url: input.url }
+            }
           })
         )
       }

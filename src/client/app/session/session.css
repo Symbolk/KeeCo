@@ -210,7 +210,14 @@
   display: flex;
   position: relative;
 }
+.sess-conversation,
+.workspace-home-content[data-session-home] {
+  /* Measure the transcript and composer against the same conversation pane. */
+  --keeco-conversation-width: clamp(680px, 64cqw, 920px);
+  --sess-column: calc(var(--keeco-conversation-width) + 2 * var(--keeco-conversation-gutter, 24px));
+}
 .sess-conversation {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -233,6 +240,9 @@
   width: min(100%, var(--sess-column));
   margin: 0 auto;
   padding: var(--keeco-space-8, 32px) var(--keeco-conversation-gutter, 24px);
+}
+.sess-column,
+.sess-chat-projection {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-6, 24px);
@@ -580,20 +590,31 @@
 }
 .sess-message[data-role='user'] {
   align-items: flex-end;
+  gap: 6px;
 }
-.sess-message[data-role='user'] .sess-message-role {
-  display: none;
+.sess-user-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);
 }
-.sess-message[data-role='user'] .sess-message-bubble,
 .sess-round-pin-card {
   border-radius: 13px;
   padding: 10px 16px;
 }
-.sess-message[data-role='user'] .sess-message-bubble {
-  max-width: 88%;
+/* The shared DSH bubble owns its reading metrics inside the right-aligned stack. */
+.sess-user-stack .sess-message-bubble {
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+}
+/* DSH AssistantMarkdown's 14/24 body axis and 16px spacing between blocks. */
+.sess-message[data-role='agent'] {
+  gap: 16px;
 }
 .sess-message[data-role='agent'] .sess-message-bubble {
   width: 100%;
+  line-height: calc(1em + 10px);
 }
 .sess-message-markdown {
   white-space: normal;
@@ -606,6 +627,12 @@
 }
 .sess-message-markdown p {
   margin: 10px 0;
+}
+.sess-message[data-role='agent'] .sess-message-bubble > .sess-message-markdown > * {
+  margin-block: 0;
+}
+.sess-message[data-role='agent'] .sess-message-bubble > .sess-message-markdown > * + * {
+  margin-block-start: 16px;
 }
 .sess-message-markdown ul,
 .sess-message-markdown ol {
@@ -810,9 +837,10 @@
 
 /* A round: one question and everything that answers it. */
 .sess-round {
+  --sess-round-gap: var(--keeco-space-4, 16px);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--sess-round-gap);
   min-width: 0;
 }
 .sess-round-question {
@@ -824,7 +852,7 @@
   top: 0;
   z-index: 3;
   height: 0;
-  margin-bottom: -24px;
+  margin-bottom: calc(-1 * var(--sess-round-gap));
 }
 .sess-round-pin-frame {
   position: absolute;
@@ -833,8 +861,11 @@
   background: linear-gradient(var(--sess-surface) 72%, #ffffff00);
 }
 .sess-round-pin-card {
+  --sess-text: var(--keeco-color-on-primary);
+  --sess-accent: var(--keeco-color-on-primary);
   position: relative;
   width: 100%;
+  background: var(--keeco-color-primary);
   color: var(--sess-text);
   box-shadow: 0 4px 12px -6px #22252b24;
 }
@@ -874,18 +905,21 @@
   bottom: 6px;
   display: flex;
 }
+.sess-round-pin-undo .keeco-message-action {
+  --ant-color-text-secondary: var(--keeco-color-on-primary);
+  --ant-color-text: var(--keeco-color-on-primary);
+  --ant-color-primary: var(--keeco-color-on-primary);
+}
 .sess-round-pin-card:not([data-overflow]) .sess-round-pin-undo {
   top: 50%;
   bottom: auto;
   transform: translateY(-50%);
 }
-/* User actions appear on hover/focus; reply actions and usage remain visible. */
 .sess-message-actions,
 .sess-turn-actions {
   display: flex;
   align-items: center;
   gap: 2px;
-  opacity: 0;
   transition: opacity 150ms ease;
 }
 .sess-message-actions {
@@ -894,7 +928,6 @@
 .sess-turn-actions {
   margin-top: -4px;
   flex-wrap: wrap;
-  opacity: 1;
 }
 .sess-turn-usage {
   display: inline-flex;
@@ -905,22 +938,22 @@
   margin-left: var(--keeco-space-2);
   color: var(--sess-muted);
 }
+.sess-turn-actions > .sess-live-tokens:not(:first-child) {
+  margin-inline-start: var(--keeco-space-2);
+}
+.sess-turn > .sess-live-tokens,
+.sess-turn-actions > .sess-live-tokens {
+  color: var(--sess-muted);
+}
 .sess-turn-usage:first-child {
   margin-left: 0;
 }
-.sess-message[data-role='user']:hover .sess-message-actions,
-.sess-message-actions:focus-within,
-.sess-turn:hover .sess-turn-actions,
-.sess-turn[data-latest] .sess-turn-actions,
-.sess-turn-actions:focus-within,
-.sess-message-actions:has([aria-busy]),
-.sess-turn-actions:has([aria-busy]) {
-  opacity: 1;
-}
-@media (hover: none) {
-  .sess-message-actions,
-  .sess-turn-actions {
-    opacity: 1;
+@media (hover: hover) {
+  .sess-message:not(:hover) > .sess-message-actions:not(:has(:focus-visible)),
+  .sess-turn:not(:hover) > .sess-turn-actions:not(:focus-visible, :has(:focus-visible)),
+  .sess-inherited-reply:not(:hover) > .sess-turn-actions:not(:has(:focus-visible)) {
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
@@ -1270,7 +1303,7 @@
 .sess-turn {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
 }
 .sess-turn-head {
@@ -1408,74 +1441,12 @@
   min-width: 0;
   animation: sess-rise 220ms ease-out;
 }
-.sess-draft-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 24px;
-  font-size: var(--keeco-font-body);
-  color: #898b8e;
-}
-.sess-draft-head > svg {
-  flex-shrink: 0;
-}
-.sess-draft-head .sess-tool-subject {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.sess-draft-headline {
-  flex-shrink: 0;
-}
 .sess-draft-meta {
   flex-shrink: 0;
   margin-left: auto;
   font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
   color: var(--sess-muted);
-}
-.sess-draft-body {
-  position: relative;
-  margin: 0;
-  max-height: calc(12 * 1.6em + 20px);
-  padding: 10px 12px;
-  overflow: hidden;
-  border: 1px solid var(--sess-border);
-  border-radius: 10px;
-  background: var(--sess-subtle);
-  color: var(--sess-muted);
-  font:
-    12px/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  mask-image: linear-gradient(to bottom, transparent 0, #000 36px);
-}
-.sess-draft-body > code {
-  font: inherit;
-}
-.sess-draft-body > code::after {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 1.15em;
-  margin-left: 2px;
-  vertical-align: text-bottom;
-  border-radius: 1px;
-  background: var(--sess-accent);
-  animation: sess-caret 1s steps(1) infinite;
-}
-@keyframes sess-caret {
-  50% {
-    opacity: 0;
-  }
 }
 @keyframes sess-rise {
   from {
@@ -1504,7 +1475,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--sess-accent);
+  background: var(--keeco-brand-theme-color, var(--sess-accent));
 }
 .sess-live-dot::after {
   content: '';
@@ -1515,7 +1486,10 @@
   animation: sess-live-breathe 1.8s ease-in-out infinite;
 }
 .sess-live[data-task-status='waiting'] .sess-live-dot {
-  background: #c8932c;
+  background: var(--keeco-color-warning);
+}
+.sess-live[data-task-status='waiting'] .sess-live-dot::after {
+  animation: none;
 }
 @keyframes sess-live-breathe {
   0%,
@@ -1584,7 +1558,6 @@
   .sess-live,
   .sess-live-dot::after,
   .sess-live-label,
-  .sess-draft-body > code::after,
   .sess-plan-bar > span,
   .sess-plan-steps li,
   .sess-plan-mark {
@@ -2580,7 +2553,7 @@
   padding: 0;
 }
 .sess-timeline-frame[data-presentation='assistant'] .sess-round {
-  gap: 18px;
+  --sess-round-gap: 18px;
   padding-bottom: 12px;
 }
 .sess-timeline-frame[data-presentation='assistant'] .sess-message[data-role='user'] {
@@ -2590,9 +2563,8 @@
 .sess-timeline-frame[data-presentation='assistant']
   .sess-message[data-role='user']
   .sess-message-bubble {
-  padding: 8px 0;
+  padding-block: 8px;
   font-size: 13px;
-  color: var(--sess-muted);
 }
 .sess-timeline-frame[data-presentation='assistant'] .sess-turn {
   gap: 10px;
@@ -2608,8 +2580,19 @@
   cursor: pointer;
   min-height: 36px;
 }
+.sess-memory-event > summary > svg {
+  vertical-align: text-bottom;
+  margin-inline-end: var(--keeco-space-2);
+  color: var(--keeco-color-primary);
+}
 .sess-memory-event section {
-  margin: 8px 0;
+  margin-block: var(--keeco-space-2);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+}
+.sess-memory-text {
+  margin-block: var(--keeco-space-1) 0;
 }
 .sess-memory-text {
   white-space: pre-wrap;

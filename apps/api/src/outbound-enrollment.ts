@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   CONNECTION_TRANSPORT_PROTOCOL_VERSION,
@@ -206,6 +206,7 @@ const rotateRequestSchema = z
   .strict();
 
 export interface OutboundEnrollmentDeps {
+  requireActive?(request: FastifyRequest): Promise<void> | void;
   /** The host's durable outbound registry (A02's sealed store). */
   readonly credentials: Pick<
     OutboundCredentialPort,
@@ -304,6 +305,7 @@ export function registerOutboundEnrollmentRoutes(
   };
 
   app.post('/api/v1/connectors/devices/enrollments', async (request, reply) => {
+    await deps.requireActive?.(request);
     const parsed = enrollRequestSchema.safeParse(request.body);
     if (!parsed.success)
       return reply
@@ -382,6 +384,7 @@ export function registerOutboundEnrollmentRoutes(
   });
 
   app.post('/api/v1/connectors/devices/enrollments/rotate', async (request, reply) => {
+    await deps.requireActive?.(request);
     const parsed = rotateRequestSchema.safeParse(request.body);
     if (!parsed.success)
       return reply.code(400).send(invalid(request.id, 'INVALID_REQUEST', 'Invalid rotation body'));
@@ -464,6 +467,7 @@ export function registerOutboundEnrollmentRoutes(
   });
 
   app.post('/api/v1/connectors/devices/enrollments/revoke', async (request, reply) => {
+    await deps.requireActive?.(request);
     const parsed = rotateRequestSchema.safeParse(request.body);
     if (!parsed.success)
       return reply

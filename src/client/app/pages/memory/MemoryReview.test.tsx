@@ -183,3 +183,11 @@ it('keeps the selected revision on a read failure and never fetches erased bodie
     true
   );
 });
+
+it('opens historical text with read access and offers no write action', async () => {
+  render(<MemoryReview scope={scope} document={document} active={false} review={review} />);
+  expect(screen.queryByRole('button', { name: '整理记忆' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '版本历史' }));
+  expect(await screen.findByText('版本 3 的原文')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '恢复到编辑器' })).toBeNull();
+});

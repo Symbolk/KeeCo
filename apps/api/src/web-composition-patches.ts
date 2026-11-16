@@ -5,9 +5,6 @@ import type { CompositionPatch } from '@keeco/plugins/composition';
  * An explicit operator override still has to match a live Fiber at admission. */
 export function webCompositionPatches(config: AppConfig): CompositionPatch[] {
   const inactive = [
-    // These implementations are only mounted by the personal-local host.
-    'keeco-personal-files',
-    'keeco-notifications',
     // The Web host registers the provider modules for these external applications.
     'keeco-connector-http-request',
     'keeco-connector-github',

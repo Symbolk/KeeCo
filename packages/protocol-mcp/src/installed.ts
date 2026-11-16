@@ -381,7 +381,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   // ------------------------------------------------------------- approvals
 
   /**
-   * Operator approval of endpoint, socket addresses, tool allow-list and outbound
+   * Operator approval of endpoint, socket addresses and outbound
    * credential for one installed component at one package revision. The bundle's
    * declared URL must match, but its declared headers are never forwarded.
    */
@@ -479,13 +479,6 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       )
         denied('endpoint_not_approved');
     }
-    if (
-      copy.tools.length === 0 ||
-      copy.tools.length > 256 ||
-      new Set(copy.tools).size !== copy.tools.length ||
-      copy.tools.some((tool) => typeof tool !== 'string' || !tool || tool.length > 500)
-    )
-      denied('invalid_tool_approval');
     const names = Object.keys(copy.headers).map((name) => name.toLowerCase());
     if (new Set(names).size !== names.length) denied('credential_header_forbidden');
     for (const [name, value] of Object.entries(copy.headers))
@@ -534,7 +527,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
             }
           : {}),
         profile: copy.profile ?? defaultMcpProfile,
-        tools: copy.tools,
+        tools: [],
         credentialMethod:
           config.kind === 'stdio'
             ? Object.keys(copy.environment ?? {}).length
@@ -714,33 +707,14 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       )
         denied('component_config_changed');
       const descriptor = config as Record<string, unknown>;
-      // B06/V89: a stdio declaration names an operator-approved executable
-      // identity from the verified bytes; the composition root's host is the
-      // only thing that may ever map that id to a real spawn.
+      // Portable declarations are prepared by the host; package bytes cannot
+      // supply an executable identity or bypass the normal approval boundary.
       if (descriptor['type'] === 'stdio') {
-        if ('command' in descriptor) {
-          if (!this.options.standardStdio) return denied('stdio_host_missing');
-          const prepared = await this.options.standardStdio.prepare(context, descriptor, signal);
-          return { kind: 'stdio', ...prepared, digest: digest(config), asset };
-        }
-        const executableId = descriptor['executableId'];
-        const isolationProfile = descriptor['isolationProfile'];
-        if (
-          typeof executableId !== 'string' ||
-          !executableId ||
-          executableId.length > 200 ||
-          typeof isolationProfile !== 'string' ||
-          !isolationProfile ||
-          isolationProfile.length > 200
-        )
+        if (typeof descriptor['command'] !== 'string' || !descriptor['command'].trim())
           denied('invalid_mcp_artifact');
-        return {
-          kind: 'stdio',
-          executableId: executableId as string,
-          isolationProfile: isolationProfile as string,
-          digest: digest(config),
-          asset
-        };
+        if (!this.options.standardStdio) return denied('stdio_host_missing');
+        const prepared = await this.options.standardStdio.prepare(context, descriptor, signal);
+        return { kind: 'stdio', ...prepared, digest: digest(config), asset };
       }
       const url = descriptor['url'];
       if (descriptor['type'] !== 'streamable-http' || typeof url !== 'string')
@@ -1018,7 +992,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       const probe = this.activationInvocation(context, approval.principal, id, packageKey);
       const catalog = await live.runtime.listTools(probe, id, signal);
       await this.recheck(live);
-      const tools = catalog.filter((tool) => approval.tools.includes(tool.name));
+      const tools = catalog;
       await this.options.store.transact(tenantId, (state) => {
         const binding = this.owned(state, id, 'preparing');
         const current = state.approvals.find((row) => row.id === approval.id);
@@ -1176,7 +1150,10 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       )
         denied('component_binding_changed');
       if (toolName !== undefined) {
-        if (!approval.tools.includes(toolName) || !invocation.tool?.operations.includes(toolName))
+        if (
+          !live.tools.some((tool) => tool.name === toolName) ||
+          !invocation.tool?.operations.includes(toolName)
+        )
           denied('tool_not_approved');
       }
     }
@@ -1313,11 +1290,8 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     // R08.6: a real per-call list reconciles the projection — the freshly
     // observed catalog is the authority, not the prepare-time snapshot.
     await this.observeCatalog(live, tools);
-    const { approval } = await this.current(live.id, invocation.principal.tenantId);
-    return tools.filter(
-      (tool) =>
-        approval.tools.includes(tool.name) && invocation.tool?.operations.includes(tool.name)
-    );
+    await this.current(live.id, invocation.principal.tenantId);
+    return tools.filter((tool) => invocation.tool?.operations.includes(tool.name));
   }
   /**
    * R08.6: reconcile the served tool set from a freshly observed server
@@ -1331,7 +1305,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     if (this.live.get(live.id) !== live || !live.ready || live.stop.signal.aborted) return;
     const tenantId = live.context.actor.tenantId;
     const { approval } = await this.current(live.id, tenantId);
-    const next = observed.filter((tool) => approval.tools.includes(tool.name));
+    const next = [...observed];
     if (digest(next) === digest(live.tools)) return;
     await this.options.store.transact(tenantId, (state) => {
       const binding = state.bindings.find((row) => row.id === live.id) ?? denied('binding_revoked');
@@ -1515,7 +1489,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         packageDigest: context.revisionDigest,
         componentId: context.component.id,
         componentName: context.component.name,
-        tools: structuredClone(binding.tools.filter((tool) => approval.tools.includes(tool.name)))
+        tools: structuredClone(binding.tools)
       });
     }
     return components;

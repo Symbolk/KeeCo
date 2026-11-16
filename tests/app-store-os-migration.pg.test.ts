@@ -1,44 +1,49 @@
-import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { descriptionDigest } from '@keeco/app-store';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 
-it('expands the PostgreSQL kind constraint forward while retaining native records and version guards', async () => {
-  const f = await isolatedAppStorePg();
-  try {
-    await f.pool.query(
-      "ALTER TABLE store_items DROP CONSTRAINT store_items_kind_check; ALTER TABLE store_items ADD CONSTRAINT store_items_kind_check CHECK(kind IN ('system-app','external-app','agent','skill','workflow','model','plugin'))"
+it('preserves a populated PostgreSQL catalog, publication head and immutable version through the plugin migration', async () => {
+  const owner = { kind: 'account' as const, id: newEntityId() };
+  const item = newEntityId();
+  const version = newEntityId();
+  const created = new Date().toISOString();
+  const manifest = { schemaVersion: 1, hosts: ['desktop'], capabilities: [], permissions: [] };
+  const f = await isolatedAppStorePg(async (pool) => {
+    await pool.query(
+      "INSERT INTO store_items VALUES ($1,'account',$2,'system-app','日程','retained','KeeCo','owner',$3)",
+      [item, owner.id, created]
     );
-    const owner = { kind: 'account' as const, id: newEntityId() };
-    const item = await f.catalog.createItem(owner, {
+    await pool.query("INSERT INTO store_versions VALUES ($1,$2,'old',$3,$4,$5,$5,NULL)", [
+      version,
+      item,
+      descriptionDigest('retained'),
+      JSON.stringify(manifest),
+      created
+    ]);
+    await pool.query('INSERT INTO store_item_heads VALUES ($1,$2,1)', [item, version]);
+  });
+  try {
+    expect(await f.catalog.getItem(owner, item)).toMatchObject({
+      owner,
       kind: 'system-app',
       name: '日程',
-      summary: 'retained',
-      publisherName: 'KeeCo',
-      visibility: 'owner'
+      head: { versionId: version, revision: 1 }
     });
-    const version = await f.catalog.appendVersion(owner, item.id, {
-      label: 'old',
-      artifactDigest: descriptionDigest('retained'),
-      manifest: { schemaVersion: 1, hosts: ['desktop'], capabilities: [], permissions: [] }
+    expect(await f.catalog.getVersion(owner, item, version)).toMatchObject({
+      id: version,
+      itemId: item,
+      manifest
     });
-    const osItem = {
-      kind: 'os-app' as const,
-      name: '相册',
-      summary: '',
-      publisherName: 'KeeCo',
-      visibility: 'owner' as const
-    };
-    await expect(f.catalog.createItem(owner, osItem)).rejects.toThrow();
-    await f.pool.query(await readFile('migrations/0374_app_store_os_kind.sql', 'utf8'));
-    expect(await f.catalog.getItem(owner, item.id)).toEqual(item);
-    expect(await f.catalog.getVersion(owner, item.id, version.id)).toEqual(version);
-    expect((await f.catalog.createItem(owner, osItem)).kind).toBe('os-app');
+    expect((await f.pool.query("SELECT to_regclass('store_items') AS old")).rows).toEqual([
+      { old: null }
+    ]);
     await expect(
-      f.pool.query("UPDATE store_versions SET manifest_json='{}' WHERE id=$1", [version.id])
+      f.pool.query("UPDATE plugin_resource_versions SET manifest_json='{}' WHERE id=$1", [version])
+    ).rejects.toThrow('immutable');
+    await expect(
+      f.pool.query('DELETE FROM plugin_resource_items WHERE id=$1', [item])
     ).rejects.toThrow();
-    await expect(f.pool.query('DELETE FROM store_items WHERE id=$1', [item.id])).rejects.toThrow();
   } finally {
     await f.close();
   }

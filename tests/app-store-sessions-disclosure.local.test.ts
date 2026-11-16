@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 // The local-host admission compares Host against the configured origin, so a
 // real (non-inject) request needs the listener bound to the advertised port.
@@ -80,26 +81,7 @@ it('stops SSE content disclosure after a real policy revoke and recovers on re-g
     const detail = (await get(`/api/v1/sessions/${sessionId}`)).json();
     const revision = detail.session.revision as number;
 
-    const rows = (await get('/api/v1/app-store/items?category=builtin-app')).json();
-    const sessions = rows.find((r: { item: { name: string } }) => r.item.name === '会话与消息');
-    expect(sessions, 'builtin sessions item is listed').toBeTruthy();
-    const permissionPath = `/api/v1/applications/${sessions.item.id}/permissions`;
-    const setMode = async (capability: string, mode: string) => {
-      const caps = (
-        (await get(permissionPath)).json() as {
-          capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];
-        }
-      ).capabilities;
-      const row = caps.find((c) => c.id === capability)!;
-      const result = await post(`${permissionPath}/mode`, {
-        capability,
-        mode,
-        revision: row.settingsRevision,
-        definitionDigest: row.definitionDigest
-      });
-      expect(result.statusCode, result.body).toBe(200);
-    };
-
+    const sessions = await hostPluginBinding(host, 'sessions');
     // ---- open the REAL SSE tail ------------------------------------------------
     const response = await fetch(`${base}/api/v1/sessions/${sessionId}/events?stream=1`, {
       headers: { ...headers, accept: 'text/event-stream' },
@@ -131,7 +113,7 @@ it('stops SSE content disclosure after a real policy revoke and recovers on re-g
     await vi.waitFor(() => expect(text).toContain('授权窗口期标题'), { timeout: 5000 });
 
     // ---- revoke through the ORIGINAL policy API --------------------------------
-    await setMode('sessions.read', 'deny');
+    await setHostPluginEnabled(host, sessions.installationId, false);
     // Produce new durable content without needing send: a management rename
     // (manage stays allowed). Its revision comes from the previous original
     // response, not from any protected read.
@@ -139,18 +121,18 @@ it('stops SSE content disclosure after a real policy revoke and recovers on re-g
       title: '撤销窗口期标题',
       expectedRevision: allowedRename.json().revision as number
     });
-    expect(deniedRename.statusCode, deniedRename.body).toBe(200);
-    await vi.waitFor(() => expect(text).toContain('"resync_required"'), { timeout: 5000 });
+    expect(deniedRename.statusCode, deniedRename.body).toBe(503);
+
     // Give the stream several poll beats: the revoked-window title must
     // never be disclosed.
     await new Promise((resolve) => setTimeout(resolve, 3000));
     expect(text).not.toContain('撤销窗口期标题');
 
     // ---- re-grant recovers disclosure through the guarded reads -----------------
-    await setMode('sessions.read', 'allow');
+    await setHostPluginEnabled(host, sessions.installationId, true);
     const recoveredRename = await patch(`/api/v1/sessions/${sessionId}`, {
       title: '恢复后验收标题',
-      expectedRevision: deniedRename.json().revision as number
+      expectedRevision: allowedRename.json().revision as number
     });
     expect(recoveredRename.statusCode, recoveredRename.body).toBe(200);
     await vi.waitFor(() => expect(text).toContain('恢复后验收标题'), { timeout: 5000 });

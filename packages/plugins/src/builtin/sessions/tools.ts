@@ -1,7 +1,9 @@
 import { meetingToolContributions } from '../meeting/tools.js';
 import { z } from 'zod';
+import { delegationSourceSchema, type RevisionTasks } from './revision-tasks.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
+  DriverState,
   RunHistorySource,
   RunRecord,
   RunToolEvidence,
@@ -28,8 +30,9 @@ import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { capabilityDiscoveryTool } from './capability-discovery.js';
 import { goalCompletionEvidence } from './goal-completion-evidence.js';
+import { defaultEvidenceCharacters, evidencePage } from './evidence-page.js';
 import { validateAgentResultIndex } from './result-index.js';
-import { toolFailureReadbackSupported } from './failure-readback.js';
+import { toolEvidenceOwner, toolFailureReadbackSupported } from './failure-readback.js';
 import { type MeetingEvidencePage, type MeetingEvidenceQuery } from '../meeting/service.js';
 
 /**
@@ -47,6 +50,7 @@ export interface SessionMediaRequest {
     | 'openai.audio.speech'
     | 'openai.audio.transcriptions'
     | 'openai.audio.translations'
+    | 'video.generations'
     | 'cohere.rerank';
   parameters: Record<string, unknown>;
   files?: Array<{
@@ -68,6 +72,7 @@ export interface SessionAttachmentRequest {
 
 /** The run ledger surface `agent.plan` and `agent.result` read. */
 export interface SessionLedgerPort {
+  listNativeDiscoveredTools?(runId: string): Promise<string[]>;
   listCalls(
     runId: string,
     statuses?: string[],
@@ -96,6 +101,7 @@ export interface SessionLedgerPort {
 }
 
 export interface SessionRuntimeHost {
+  revisionTasks?: RevisionTasks;
   meetingTask?: {
     next(
       run: RunRecord,
@@ -291,7 +297,7 @@ export function sessionRuntimeTools(options: {
       id: 'session.model.media',
       sideEffect: 'external-unknown',
       description:
-        'Call an explicitly selected authorized media model: image generation/editing, speech, transcription/translation, or rerank. Use provider-native JSON parameters and owned attachment references for multipart file/image/mask fields. Generated binary media returns durable attachment references. Never replaces the conversation model. A failed uncertain generation must not be blindly repeated.',
+        'Call an explicitly selected authorized media model: image generation/editing, speech, transcription/translation, rerank, or durable video jobs. For video.generations use parameters.action=create with prompt, seconds, size and a stable requestKey; action=get or cancel uses jobId. Keep the returned job ID and poll it; do not resubmit pending/unknown jobs. Use provider-native JSON parameters and owned attachment references for multipart file/image/mask fields. Generated binary media returns durable attachment references. Never replaces the conversation model. A failed uncertain generation must not be blindly repeated.',
       schema: z.strictObject({
         model: z.string().min(1),
         protocol: z.enum([
@@ -301,7 +307,8 @@ export function sessionRuntimeTools(options: {
           'openai.audio.speech',
           'openai.audio.transcriptions',
           'openai.audio.translations',
-          'cohere.rerank'
+          'cohere.rerank',
+          'video.generations'
         ]),
         parameters: z.record(z.string(), z.unknown()),
         files: z
@@ -325,15 +332,47 @@ export function sessionRuntimeTools(options: {
       id: 'session.model.embed',
       sideEffect: 'none',
       description:
-        'Generate embeddings with an explicitly selected, authorized embedding model for indexing, retrieval or vector comparison. Requires a separate embedding route; never replaces the agent conversation model. Returns indexed vectors and provider-reported usage.',
+        'Generate text or multimodal embeddings with an explicitly selected, authorized embedding model. Structured input is an array of text/media items; a multimodal item with content fuses its parts into one vector. Media sources use HTTPS URLs or bounded base64 for indexing, retrieval or vector comparison. Requires a separate embedding route; never replaces the agent conversation model. Returns indexed vectors and provider-reported usage.',
       schema: z.strictObject({
         model: z.string().min(1),
         input: z.union([
           z.string().min(1),
           z.array(z.string().min(1)).min(1),
           z.array(z.number().int().nonnegative()).min(1),
-          z.array(z.array(z.number().int().nonnegative()).min(1)).min(1)
+          z.array(z.array(z.number().int().nonnegative()).min(1)).min(1),
+          z
+            .array(
+              z.union([
+                z.strictObject({ type: z.literal('text'), text: z.string() }),
+                z.strictObject({
+                  type: z.enum(['image', 'audio', 'video', 'document']),
+                  source: z.union([
+                    z.strictObject({ type: z.literal('url'), url: z.string().url() }),
+                    z.strictObject({
+                      type: z.literal('base64'),
+                      media_type: z.string(),
+                      data: z.string()
+                    })
+                  ])
+                }),
+                z.strictObject({
+                  type: z.literal('multimodal'),
+                  content: z.array(z.record(z.string(), z.unknown())).min(1).max(32)
+                })
+              ])
+            )
+            .min(1)
+            .max(32)
         ]),
+        task: z
+          .enum([
+            'retrieval.query',
+            'retrieval.passage',
+            'classification',
+            'clustering',
+            'semantic_similarity'
+          ])
+          .optional(),
         dimensions: z.number().int().positive().optional(),
         encodingFormat: z.enum(['float', 'base64']).optional()
       }),
@@ -367,7 +406,7 @@ export function sessionRuntimeTools(options: {
       id: 'session.evidence.read',
       sideEffect: 'none',
       description:
-        'Read the exact original historical Office or core-memory receipt (default) or invocation arguments (part=arguments). Reference and digest identify the original receipt; contentDigest optionally verifies the selected complete part. Use values from the history projection. Rechecks current Session and source access; memory must still match currently authorized materials and revisions. Optional offset/maxCharacters select a UTF-16 range; omit them to read the complete selected part.',
+        'Read the exact original historical Office or core-memory receipt (default) or invocation arguments (part=arguments). Reference and digest identify the original receipt; contentDigest optionally verifies the selected complete part. Use values from the history projection. Rechecks current Session and source access; memory must still match currently authorized materials and revisions. Read 4096 UTF-16 code units by default. Use nextOffset and contentDigest for the next page, or supply maxCharacters.',
       schema: z.strictObject({
         reference: z.string().min(1),
         part: z.enum(['receipt', 'arguments']).default('receipt'),
@@ -377,7 +416,12 @@ export function sessionRuntimeTools(options: {
           .optional(),
         digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
         offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-        maxCharacters: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
+        maxCharacters: z
+          .number()
+          .int()
+          .positive()
+          .max(Number.MAX_SAFE_INTEGER)
+          .default(defaultEvidenceCharacters)
       }),
       async run(input, run, signal, dispatch) {
         const { owners } = contextOf(resolve, run, dispatch);
@@ -393,22 +437,17 @@ export function sessionRuntimeTools(options: {
         const contentDigest = historyContentDigest(original);
         if (input['contentDigest'] !== undefined && input['contentDigest'] !== contentDigest)
           throw new Error('session_evidence_part_digest_mismatch');
-        const offset = input['offset'] as number;
-        const maximum = input['maxCharacters'] as number | undefined;
-        const content = original.slice(
-          offset,
-          maximum === undefined ? undefined : offset + maximum
-        );
+        const page = evidencePage(original, input);
         return {
           reference: evidence.reference,
           digest: evidence.digest,
           part,
           contentDigest,
-          content,
-          offset,
+          content: page.content,
+          offset: page.offset,
           offsetUnit: 'utf16-code-units',
-          totalCharacters: original.length,
-          nextOffset: offset + content.length < original.length ? offset + content.length : null
+          totalCharacters: page.totalCharacters,
+          nextOffset: page.nextOffset
         };
       }
     },
@@ -540,9 +579,11 @@ export function sessionRuntimeTools(options: {
       id: 'session.delegate',
       sideEffect: 'idempotent',
       description:
-        'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions. Optional target names a registered remote target (cloud:<tenantId> or device:<id>); omit it to run the child locally.',
+        'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions. Optional target names a registered remote target (cloud:<tenantId> or device:<id>); omit it to run the child locally. For local collaborative analysis of project files or Office documents, always declare sources (project-file path or office-document documentId) and/or dependsOn (logical delegation IDs). Read each original first with project.files.read or office.inspect. Put the role in task or context.role. Pass source contents through sources and dependsOn. This creates a read-only agent step with the exact source contents and upstream results as its inputs. Omit version to follow updates, or pin an exact version. For a long source, select an excerpt with range {offset,length} in UTF-16 characters per step. Reuse those IDs in session.delegations before writing the final deliverable; the host refreshes affected steps automatically.',
       schema: z.strictObject({
         task: z.string().min(1).max(20_000),
+        sources: z.array(delegationSourceSchema).min(1).max(16).optional(),
+        dependsOn: z.array(z.uuidv7()).min(1).max(16).optional(),
         context: z.record(z.string(), z.unknown()).optional(),
         resourceKeys: z.array(z.string().min(1).max(200)).max(32).optional(),
         // Opaque by contract: the tool forwards the string unchanged and never
@@ -556,6 +597,28 @@ export function sessionRuntimeTools(options: {
       }),
       async run(input, run, _signal, dispatch) {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
+        if (input.sources || input.dependsOn) {
+          if (!owners.revisionTasks) throw new Error('当前宿主尚未提供本机资料版本跟踪。');
+          const context = z
+            .strictObject({ role: z.string().max(1000).optional() })
+            .safeParse(input.context ?? {});
+          if (
+            !context.success ||
+            input.target ||
+            (Array.isArray(input.materials) && input.materials.length) ||
+            (Array.isArray(input.resourceKeys) && input.resourceKeys.length)
+          )
+            throw new Error(
+              '请把职责写在 task，用 sources 或 dependsOn 传递资料，省略 context、target、resourceKeys 和 materials。'
+            );
+          return owners.revisionTasks.submit(run, ctx.callId, {
+            task: context.data.role
+              ? context.data.role + '\n' + String(input.task)
+              : String(input.task),
+            sources: z.array(delegationSourceSchema).parse(input.sources ?? []),
+            dependsOn: z.array(z.uuidv7()).parse(input.dependsOn ?? [])
+          });
+        }
         // W5-N2: a remote order must carry a sealed hard deadline. Inherit
         // THIS run's own deadline — the same bound local child budgets already
         // get (`planChildBudget` uses min(parent, requested)). Never invent
@@ -609,19 +672,25 @@ export function sessionRuntimeTools(options: {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
         await owners.remoteDelegation?.reconcile(run);
         const records = await owners.delegations.listForActor(ctx.scope, ctx.actor, ctx.sessionId);
+        const revisions = await owners.revisionTasks?.results(run);
         return {
-          delegations: (records ?? [])
-            .filter(
-              (record) =>
-                record.createdByType === ctx.actor.type && record.createdById === ctx.actor.id
-            )
-            .map((record) => ({
-              id: record.id,
-              state: record.state,
-              result: record.result,
-              resultValid: record.resultValid,
-              failure: record.failure
-            }))
+          delegations: [
+            ...(revisions?.tasks ?? []),
+            ...(records ?? [])
+              .filter(
+                (record) =>
+                  record.createdByType === ctx.actor.type &&
+                  record.createdById === ctx.actor.id &&
+                  !revisions?.attempts.has(record.id)
+              )
+              .map((record) => ({
+                id: record.id,
+                state: record.state,
+                result: record.result,
+                resultValid: record.resultValid,
+                failure: record.failure
+              }))
+          ]
         };
       }
     },
@@ -783,6 +852,7 @@ export function sessionRuntimeTools(options: {
 
 /** `agent.capabilities`, `agent.plan`, `agent.finish`, `agent.result`. */
 export function agentRuntimeTools(options: {
+  beforeFinish?(run: RunRecord): Promise<void>;
   store: SessionLedgerPort;
   catalog: CapabilityCatalogPort;
   goalCompletionPreflight?: (
@@ -845,27 +915,24 @@ export function agentRuntimeTools(options: {
     evidence: RunToolEvidence,
     signal?: AbortSignal
   ) => {
-    if (evidence.tool === 'session.office') {
+    const owner = toolEvidenceOwner(evidence.tool);
+    if (owner === 'office') {
       const authorizer = options.officeRunEvidence?.();
       if (!authorizer) throw new Error('office_run_evidence_unavailable');
       await authorizer.authorize(run, evidence, signal);
     }
-    if (evidence.tool === 'memory.read') {
+    if (owner === 'memory') {
       if (!options.memoryEvidence) throw new Error('core_memory_evidence_unavailable');
       await options.memoryEvidence(run, evidence, signal);
     }
-    if (
-      ['session.meeting.read', 'session.meeting.next', 'session.meeting.update'].includes(
-        evidence.tool
-      )
-    ) {
+    if (owner === 'meeting') {
       if (!options.meetingEvidence) throw new Error('meeting_evidence_unavailable');
       await options.meetingEvidence(run, evidence, signal);
     }
     signal?.throwIfAborted();
   };
   return [
-    capabilityDiscoveryTool(options.catalog),
+    capabilityDiscoveryTool(options.catalog, (runId) => store.listNativeDiscoveredTools?.(runId)),
     {
       id: 'agent.plan',
       description:
@@ -904,10 +971,11 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.finish',
       description:
-        "Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; put that update before agent.finish so it is recorded first. Never batch finalization with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. Ordinary chat and simple answers without a plan may end directly without this tool. If you already gave that reply, reuse it without expansion; preserve the user's requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite original work call IDs from this run for each requirement. Discover actual source call IDs with agent.result part=index; execution record IDs, file IDs and invented IDs are not call IDs. Copy the exact objective without shortening it. Each criterion defaults to purpose=verification and requires successful results. Use purpose=observation only for a recorded historical fact, such as a reproduced failure or canceled command; it does not prove a fix. A fix-and-test goal needs separate verification criteria citing current passing results. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues within its original budget.",
+        'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; put that update before agent.finish so it is recorded first. Never batch finalization with actual work. Write the final answer once, in summary, without an accompanying assistant reply. Ordinary chat and simple answers without a plan may end directly without this tool. Preserve the requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite original work call IDs from this run for each requirement. Discover actual source call IDs with agent.result part=index; execution record IDs, file IDs and invented IDs are not call IDs. Copy the exact objective without shortening it. For a whole-file review proved by attachment tool receipts, set wholeAttachment on that criterion and cite the covering reads. Each criterion defaults to purpose=verification and requires successful results. Use purpose=observation only for a recorded historical fact, such as a reproduced failure or canceled command; it does not prove a fix. A fix-and-test goal needs separate verification criteria citing current passing results. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues within its original budget.',
       schema: z.strictObject({
         status: z.enum(['completed', 'blocked']),
-        summary: z.string().min(1),
+        summary: z.string().min(1).optional(),
+        reuseCheckpointReply: z.literal(true).optional(),
         completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional(),
         goalCompletion: sessionGoalCompletionReportSchema
           .describe(
@@ -916,6 +984,7 @@ export function agentRuntimeTools(options: {
           .optional()
       }),
       async run(input, run, signal) {
+        if (input.status === 'completed') await options.beforeFinish?.(run);
         const state = run.driverState as {
           plan?: { text: string; status: string }[];
           pendingTools?: { name: string; arguments?: string }[];
@@ -962,6 +1031,31 @@ export function agentRuntimeTools(options: {
           throw new Error(
             'Complete and verify the remaining plan steps before finalizing. If the user explicitly deferred those steps, update the plan to the current requested scope and preserve the deferred work in your final reply without marking it completed. Otherwise use blocked for concrete unresolved work.'
           );
+        let summary = input['summary'];
+        if (input['reuseCheckpointReply'] === true) {
+          const driver = run.driverState as DriverState | null;
+          const index = driver?.checkpointReplyIndex;
+          // The only admissible suffix is [public answer, host checkpoint, finish call].
+          // New inputs, tool receipts, other calls and reasoning-only replies cannot match.
+          const reply = index === undefined ? undefined : driver?.transcript?.[index];
+          if (
+            summary !== undefined ||
+            input['status'] !== 'completed' ||
+            typeof index !== 'number' ||
+            index !== (driver?.transcript?.length ?? 0) - 3 ||
+            driver?.phase !== 'tools' ||
+            !!driver.pendingSteers?.length ||
+            driver.transcript.at(-1)?.toolCalls?.length !== 1 ||
+            driver.transcript.at(-1)?.toolCalls?.[0]?.name !== 'agent.finish' ||
+            reply?.role !== 'assistant' ||
+            reply.toolCalls?.length ||
+            reply.contentParts?.some((part) => part.type !== 'text')
+          )
+            throw new Error('finish_checkpoint_reply_unavailable');
+          summary = reply.content;
+        }
+        if (typeof summary !== 'string' || !summary.trim())
+          throw new Error('finish_summary_required');
         const report =
           input['goalCompletion'] === undefined
             ? undefined
@@ -978,7 +1072,7 @@ export function agentRuntimeTools(options: {
           : undefined;
         return {
           status: input['status'],
-          summary: input['summary'],
+          summary,
           ...(report ? { goalCompletion: { report, evidence } } : {}),
           ...(indexes?.length ? { steps } : {})
         };
@@ -987,7 +1081,7 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.result',
       description:
-        'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges; stored-json denotes serialized ledger JSON, not original provider bytes.',
+        'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges (default 4096, continue using nextOffset); stored-json denotes serialized ledger JSON, not original provider bytes.',
       schema: z
         .strictObject({
           callId: z.string().min(1).optional(),
@@ -1135,7 +1229,11 @@ export function agentRuntimeTools(options: {
                 return call ? legacyToolEvidence(call) : null;
               })();
         if (!evidence && !failure && options.historicalResult) {
-          const historical = await options.historicalResult(run, input, signal);
+          const historical = await options.historicalResult(
+            run,
+            { ...input, maxCharacters: input['maxCharacters'] ?? defaultEvidenceCharacters },
+            signal
+          );
           signal?.throwIfAborted();
           if (historical) return historical;
         }
@@ -1161,9 +1259,6 @@ export function agentRuntimeTools(options: {
         const contentDigest = historyContentDigest(text);
         if (input['expectedDigest'] !== undefined && input['expectedDigest'] !== contentDigest)
           throw new Error('tool_evidence_digest_mismatch');
-        const offset = input['offset'] as number;
-        const maximum = input['maxCharacters'] as number | undefined;
-        const content = text.slice(offset, maximum === undefined ? undefined : offset + maximum);
         return {
           callId: evidence.callId,
           tool: evidence.tool,
@@ -1172,10 +1267,7 @@ export function agentRuntimeTools(options: {
           contentDigest,
           encoding: material.encoding,
           rangeUnit: 'utf16-code-units',
-          offset,
-          content,
-          totalCharacters: text.length,
-          nextOffset: offset + content.length < text.length ? offset + content.length : null
+          ...evidencePage(text, input)
         };
       }
     }

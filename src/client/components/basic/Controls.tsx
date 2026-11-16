@@ -7,6 +7,7 @@ import { copyTextToClipboard } from './copyText';
 import { UnifiedSearchInput } from './UnifiedSearchInput';
 import './Controls.css';
 import './TabControls.css';
+import './optionControls.css';
 
 /** Text by default; `type="primary"` is the single solid action of its view region. */
 export const Button = forwardRef<

@@ -1,3 +1,4 @@
+import { catalogCapabilityLabels } from '@keeco/shared/modelConfiguration';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { assetLocalization, localizedAsset } from '@keeco/contracts';
 import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
@@ -1205,10 +1206,7 @@ function ProviderOptionLabel({ name, logo }: { name: string; logo?: BrandLogoRec
 }
 
 function modelCapabilityText(record: CatalogView) {
-  return (
-    [...(record.modelTypes ?? []), ...(record.modelFeatures ?? [])].filter(Boolean).join(' · ') ||
-    '—'
-  );
+  return catalogCapabilityLabels(record).join(' · ');
 }
 
 function tenantGrantLabel(

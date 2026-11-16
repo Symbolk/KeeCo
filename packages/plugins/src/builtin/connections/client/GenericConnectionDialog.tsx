@@ -1,3 +1,4 @@
+import { ConnectionDialogTitle } from '@keeco/components/basic/ConnectionDialogTitle';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   Alert,
@@ -453,10 +454,14 @@ export function GenericConnectionDialog({
   const content = (
     <div className="generic-connection-content">
       {appRecovery === null && !completedFacts && displayedScopes.length > 0 ? (
-        <div className="generic-connection-scopes">
-          <span>{interfaceCopy('授权范围')}：</span>
-          <span>{displayedScopes.map((scope) => scopeTitles?.[scope] ?? scope).join('、')}</span>
-        </div>
+        <section className="generic-connection-scopes" aria-label={interfaceCopy('授权范围')}>
+          <span>{interfaceCopy('授权范围')}</span>
+          <ul>
+            {displayedScopes.map((scope) => (
+              <li key={scope}>{scopeTitles?.[scope] ?? scope}</li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {open && appRecovery !== null ? (
         <ProviderAppRecovery
@@ -477,15 +482,14 @@ export function GenericConnectionDialog({
         />
       ) : completedFacts ? (
         <div className="generic-connection-dialog">
-          <p role="status">
+          <p className="generic-connection-result" role="status">
             {interfaceCopy(completionPending ? '授权已完成，暂时无法读取账号。' : '已连接')}
           </p>
-          <p>
-            {interfaceCopy('提供方')} {completedFacts.providerId}
-            {completedFacts.expiresAt
-              ? ` · ${interfaceCopy('有效期至')} ${new Date(completedFacts.expiresAt).toLocaleString()}`
-              : ''}
-          </p>
+          {completedFacts.expiresAt ? (
+            <p className="generic-connection-meta">
+              {interfaceCopy('有效期至')} {new Date(completedFacts.expiresAt).toLocaleString()}
+            </p>
+          ) : null}
           <div className="generic-connection-dialog-actions">
             {completionPending ? (
               <>
@@ -519,7 +523,9 @@ export function GenericConnectionDialog({
           attempt.status === 'expired') ? (
         <div className="generic-connection-dialog">
           <Alert type="error" title={failureCopy[attempt.status] ?? interfaceCopy('连接未完成')} />
-          {attempt.failureCode ? <p>{attempt.failureCode}</p> : null}
+          {attempt.failureCode ? (
+            <p className="generic-connection-meta">{attempt.failureCode}</p>
+          ) : null}
           <div className="generic-connection-dialog-actions">
             <Button
               type="text"
@@ -707,7 +713,7 @@ export function GenericConnectionDialog({
   return (
     <Modal
       forceRender
-      title={title}
+      title={<ConnectionDialogTitle>{title}</ConnectionDialogTitle>}
       open={open}
       overlaySize="compact"
       footer={null}

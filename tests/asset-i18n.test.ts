@@ -113,6 +113,7 @@ it('keeps standard plugin fields intact through installed component display', as
     extensions: { [ASSET_I18N_NAMESPACE]: { i18n: asset.i18n } }
   };
   const revision = {
+    owner: { kind: 'enterprise' as const, id: 'owner' },
     packageId: 'package',
     tenantId: 'owner',
     packageKey: asset.name,

@@ -1,4 +1,8 @@
-import { enterpriseAuthoringOperation, workflowManagementOperation } from '@keeco/contracts';
+import {
+  connectionSetupOperation,
+  enterpriseAuthoringOperation,
+  workflowManagementOperation
+} from '@keeco/contracts';
 export { agentManagementOperation } from '@keeco/contracts';
 import {
   ManagementSessionError,
@@ -26,7 +30,7 @@ const skillManagementOperation = (path: string, method: string): boolean =>
     '/api/v1/skill/delete',
     '/api/v1/skill/revisions/revocations'
   ].includes(path) ||
-    /^\/api\/v1\/skill\/revisions\/[^/]+\/store-publications$/.test(path));
+    /^\/api\/v1\/skill\/revisions\/[^/]+\/plugin-publications$/.test(path));
 
 const modelDescriptorManagementOperation = (path: string, method: string): boolean =>
   method === 'POST' &&
@@ -94,8 +98,9 @@ export function registerManagementCredentials<A>(
         if (
           request.headers['x-keeco-credential-audience'] === 'management' &&
           (managementOperation(path) ||
+            connectionSetupOperation(path) ||
             path.startsWith('/api/v1/system/') ||
-            ((/^\/api\/v1\/app-store(?:\/|$)/.test(path) ||
+            ((/^\/api\/v1\/plugin-resources(?:\/|$)/.test(path) ||
               enterpriseAuthoringOperation(path) ||
               skillManagementOperation(path, request.method) ||
               modelDescriptorManagementOperation(path, request.method)) &&

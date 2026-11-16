@@ -246,6 +246,7 @@ export interface PdfRegion {
 }
 
 export interface OfficeDocument {
+  sourceName?: string;
   generation?: import('../office-generation').OfficeGeneration;
   nextPageIndex?: number;
   documentId: string;

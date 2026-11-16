@@ -15,6 +15,8 @@ export type ProjectActor = { tenantId: string; userId: string };
 export interface ProjectRepository {
   list(actor: ProjectActor): Promise<ProjectCatalogView>;
   get(actor: ProjectActor, id: string): Promise<ProjectView>;
+  /** Hold the project's active ownership through the consumer's resource commits. */
+  withActiveProject<T>(actor: ProjectActor, id: string, work: () => Promise<T>): Promise<T>;
   create(
     actor: ProjectActor,
     input: ReturnType<typeof projectCreateSchema.parse>

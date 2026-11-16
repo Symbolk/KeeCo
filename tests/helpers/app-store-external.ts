@@ -29,7 +29,7 @@ export async function externalStatus(
   for (let i = 0; i < 400; i++) {
     const response = await app.inject({
       method: 'GET',
-      url: `/api/v1/app-store/external-publications/${id}${query}`,
+      url: `/api/v1/plugin-resources/external-publications/${id}${query}`,
       headers
     });
     expect(response.statusCode, response.body).toBe(200);

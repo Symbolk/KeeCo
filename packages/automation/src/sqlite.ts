@@ -292,15 +292,16 @@ export class SqliteAutomationStore implements AutomationStore {
       ]);
     });
   }
-  async listRuns(actor: AutomationActor, taskId?: string, limit = 50) {
+  async listRuns(actor: AutomationActor, taskId?: string, limit = 50, runId?: string) {
     actor = actorSchema.parse(actor);
-    const rows = (await this.runs())
-      .filter(
-        (r) =>
-          r.run.tenantId === actor.tenantId &&
-          r.run.ownerUserId === actor.userId &&
-          (!taskId || r.run.taskId === taskId)
+    const rows = (
+      await this.db.query(
+        'SELECT facts FROM automation_runs WHERE tenant_id=? AND owner_user_id=? AND (? IS NULL OR id=?)',
+        [actor.tenantId, actor.userId, runId ?? null, runId ?? null]
       )
+    ).rows
+      .map((row) => JSON.parse(String(row.facts)) as StoredRun)
+      .filter((r) => !taskId || r.run.taskId === taskId)
       .sort(
         (a, b) => b.run.createdAt.localeCompare(a.run.createdAt) || b.run.id.localeCompare(a.run.id)
       )
@@ -309,6 +310,8 @@ export class SqliteAutomationStore implements AutomationStore {
       rows.map(async (row) => ({
         ...row.run,
         taskName: row.input.name,
+        agentId: row.input.agentId,
+        schedule: row.input.schedule,
         ...(await this.project?.(row.run))
       }))
     );

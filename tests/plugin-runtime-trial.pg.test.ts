@@ -19,14 +19,18 @@ import {
 import { createHarnessTextToolInvoker } from '../apps/api/src/harness-text-invoker.js';
 import { registerPluginRuntimeLifecycleRoutes } from '../apps/api/src/plugin-runtime-lifecycle.js';
 
-const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const suite = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const fn of close.splice(0).reverse()) await fn();
 });
 suite('native first-party plugin trial (real module bytes, PG gate and Host)', () => {
   async function setup() {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(
+      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+    );
     if (!config.database) throw new Error('Test PostgreSQL required');
     const schema = `native_trial_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});

@@ -18,3 +18,8 @@ export { SqliteRunLedgerPort, sqliteRunCoordinateKey } from './run-ledger-sqlite
 export type { SqliteRunLedgerOptions } from './run-ledger-sqlite.js';
 export { SqliteHumanDecisions } from './human-decisions-sqlite.js';
 export { SqliteRunToolApprovalPort } from './run-tool-approvals-sqlite.js';
+
+// One installation service and state store on desktop and native mobile hosts.
+export { StandardPluginService } from './standard-service.js';
+export { SqliteStandardPluginStore } from './standard-sqlite.js';
+export * from './standard-types.js';

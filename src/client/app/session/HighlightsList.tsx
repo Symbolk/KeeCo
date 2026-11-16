@@ -176,11 +176,7 @@ export function HighlightsList({
           />
         )}
         {!fixedOrigin && (
-          <div
-            className="tm-option-switch"
-            role="group"
-            aria-label={interfaceCopy('收藏夹来源筛选')}
-          >
+          <div className="tm-option-tags" role="group" aria-label={interfaceCopy('收藏夹来源筛选')}>
             {(
               [
                 ['all', '全部'],

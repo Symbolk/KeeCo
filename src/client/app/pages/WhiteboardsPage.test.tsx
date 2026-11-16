@@ -26,7 +26,7 @@ it('opens the original library without creating content and returns to the origi
       initialEntries={[
         {
           pathname: '/whiteboards',
-          state: { returnTo: '/market?category=builtin-app&search=board' }
+          state: { returnTo: '/market/plugins?q=board' }
         }
       ]}
     >
@@ -36,11 +36,9 @@ it('opens the original library without creating content and returns to the origi
   );
   await screen.findByRole('region', { name: '白板目录' });
   expect(api.command).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '返回应用商店' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   await waitFor(() =>
-    expect(screen.getByLabelText('location').textContent).toBe(
-      '/market?category=builtin-app&search=board'
-    )
+    expect(screen.getByLabelText('location').textContent).toBe('/market/plugins?q=board')
   );
 });
 it('opens the persisted board after creation completes under the navigation guard', async () => {
@@ -69,7 +67,7 @@ it('opens the persisted board after creation completes under the navigation guar
   render(<RouterProvider router={router} />);
   fireEvent.click(await screen.findByRole('button', { name: '新建白板' }));
   await waitFor(() => expect(api.command).toHaveBeenCalled());
-  fireEvent.click(screen.getByRole('button', { name: '返回应用商店' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   expect(router.state.location.pathname).toBe('/whiteboards');
   await act(async () => finish(board));
   await waitFor(() => expect(router.state.location.search).toBe('?board=new-board'));

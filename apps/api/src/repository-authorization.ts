@@ -2,7 +2,19 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { DNSAddressResolver } from '@keeco/websearch';
 import type { ConnectionsService, ConnectionView } from '@keeco/connections';
+
+export function repositoryDnsOptions(servers: readonly string[] | undefined) {
+  if (!servers?.length) return {};
+  const resolver = new DNSAddressResolver(servers);
+  return {
+    async resolveAddresses(hostname: string) {
+      const addresses = await resolver.resolve(hostname, AbortSignal.timeout(5000));
+      return addresses.map((address) => ({ address }));
+    }
+  };
+}
 
 const providers = ['github', 'gitee'] as const;
 type Provider = (typeof providers)[number];

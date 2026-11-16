@@ -1,3 +1,5 @@
+import { PDFDocument } from 'pdf-lib';
+import { PdfFormatEngine } from '../packages/plugins/src/builtin/office/service/src/pdf-format.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { prepareAttachmentInput } from '../packages/execution-plane/src/attachment-understanding.js';
@@ -29,6 +31,7 @@ describe('attachment preparation uses native media and Document structure', () =
   );
   it('keeps native PDFs and partial spreadsheet structure without claiming complete reading', async () => {
     const pdf = await prepareAttachmentInput({ attachment, protocol: 'openai.responses' });
+    expect(pdf.partial).toBeUndefined();
     expect(pdf.contentParts[1]).toMatchObject({ type: 'file' });
     const structure = {
       sheets: [
@@ -55,6 +58,7 @@ describe('attachment preparation uses native media and Document structure', () =
       protocol: 'openai.chat',
       understand: async () => understood
     });
+    expect(result.partial).toBe(true);
     expect(JSON.parse(result.text)).toMatchObject({
       coverage: 'partial',
       structure,
@@ -81,6 +85,37 @@ describe('attachment preparation uses native media and Document structure', () =
         metadata: { text: '', pages: [{ page: 1 }] }
       }).coverage
     ).toBe('no-extractable-text');
+  });
+  it('reports missing visual pages and retains text returned by a targeted PDF inspection', async () => {
+    const read = (metadata: unknown, target?: Record<string, unknown>) =>
+      understandingFromInspection({
+        attachmentId: attachment.id,
+        name: attachment.name,
+        contentDigest,
+        format: 'pdf',
+        metadata,
+        ...(target ? { target } : {})
+      });
+    const pdf = await PDFDocument.create();
+    pdf.addPage().drawText('first page');
+    const engine = new PdfFormatEngine();
+    expect(read((await engine.inspect(await pdf.save())).metadata).coverage).toBe('complete');
+    pdf.addPage();
+    const bytes = await pdf.save();
+    expect(read((await engine.inspect(bytes)).metadata)).toMatchObject({
+      coverage: 'partial',
+      structure: {
+        pages: [
+          { page: 1, hasExtractableText: true },
+          { page: 2, hasExtractableText: false }
+        ]
+      }
+    });
+    const target = { page: 1 };
+    expect(read((await engine.inspect(bytes, target)).metadata, target)).toMatchObject({
+      coverage: 'partial',
+      text: 'first page'
+    });
   });
   it('range reader rechecks owner/version and returns durable page media for the tool loop', async () => {
     const attachments = {

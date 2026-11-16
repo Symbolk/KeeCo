@@ -21,14 +21,21 @@ it('memory owns its call, project and preview surfaces and unload cancels an ope
   });
   try {
     await runtime.ready;
-    expect(runtime.registry.snapshot().map((entry) => entry.id)).toEqual([
-      'memory.calls',
-      'memory.project',
-      'memory.preview',
-      'model-routing.settings',
-      'automation.directory',
-      'automation.preview'
-    ]);
+    expect(
+      runtime.registry
+        .snapshot()
+        .map((entry) => entry.id)
+        .sort()
+    ).toEqual(
+      [
+        'memory.calls',
+        'memory.project',
+        'memory.preview',
+        'model-routing.settings',
+        'automation.directory',
+        'automation.preview'
+      ].sort()
+    );
     let options: { signal: AbortSignal } | undefined;
     api.mockImplementation((_path, requestOptions) => {
       options = requestOptions;

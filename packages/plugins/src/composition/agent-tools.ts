@@ -45,8 +45,11 @@ export function createCoreToolContributions(options: {
         ProjectProcessToolHost & { management?: WorkManagement })
     | null;
 }): BuiltinToolContribution[] {
+  const beforePublish = async (run: import('@keeco/agent-runtime').RunRecord) => {
+    await options.session()?.revisionTasks?.beforePublish(run);
+  };
   return [
-    ...agentRuntimeTools(options.runtime),
+    ...agentRuntimeTools({ ...options.runtime, beforeFinish: beforePublish }),
     ...memoryTools(options.memory),
     ...(options.web ? websearchTools(options.web) : []),
     ...skillTools(options.skills),
@@ -58,7 +61,7 @@ export function createCoreToolContributions(options: {
     ...projectManagementTools(() => options.session()?.management),
     ...projectContextTools(options.session),
     ...projectGitTools(options.session),
-    ...projectFileNativeTools(options.session),
+    ...projectFileNativeTools(options.session, beforePublish),
     ...projectProcessNativeTools(options.session)
   ];
 }

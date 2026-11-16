@@ -62,7 +62,8 @@ export interface AppStoreInstallations {
   createPlan(
     owner: AppStoreOwner,
     input: AppStorePlanInput,
-    target: AppStorePreparationTarget
+    target: AppStorePreparationTarget,
+    excludeItemId?: string
   ): Promise<AppStorePlan>;
   getPlan(owner: AppStoreOwner, id: string): Promise<AppStorePlan | null>;
   commit(
@@ -71,7 +72,7 @@ export interface AppStoreInstallations {
     idempotencyKey: string
   ): Promise<AppStoreInstallationResult>;
   get(owner: AppStoreOwner, id: string): Promise<AppStoreInstallation | null>;
-  list(owner: AppStoreOwner): Promise<AppStoreInstallation[]>;
+  list(owner: AppStoreOwner, kind?: 'skill' | 'agent'): Promise<AppStoreInstallation[]>;
   getOperation(owner: AppStoreOwner, id: string): Promise<AppStoreOperation | null>;
   /** Every intervening control revision must have successfully re-prepared the saved graph. */
   onlyReprepared?(

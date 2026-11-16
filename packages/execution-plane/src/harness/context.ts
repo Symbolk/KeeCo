@@ -184,8 +184,8 @@ export function nativeSessionHistoryContext(
   }
   return {
     ...(compact ? { compact } : {}),
-    assemble: (input) =>
-      bounded(input.signal, async (signal) => {
+    assemble: async (input) => {
+      const assembly = await bounded(input.signal, async (signal) => {
         const snapshot = structuredClone(input.snapshot);
         // The sealed identity rides the return value instead of closure
         // assignment — control-flow analysis cannot narrow closure-written
@@ -275,7 +275,6 @@ export function nativeSessionHistoryContext(
             );
             active.throwIfAborted();
           });
-        await validate(signal);
         return {
           text,
           validate,
@@ -291,7 +290,12 @@ export function nativeSessionHistoryContext(
               }
             : {})
         };
-      })
+      });
+      // Projection and the final re-read each have a bounded, cancellable window.
+      // A slow projection must not consume the deadline for rechecking live authority.
+      await assembly.validate(input.signal);
+      return assembly;
+    }
   };
 }
 

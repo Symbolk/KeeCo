@@ -2,7 +2,7 @@
 name: coding-development
 description: 按文件版本实现和修复代码，使用真实测试及执行回执验证结果。
 metadata:
-  version: 1.0.6
+  version: 1.0.7
   cn.ac.tlaic.keeco.i18n:
     '{"defaultLocale":"zh-CN","translations":{"zh-CN":{"name":"代码开发与验证","description":"按文件版本实现和修复代码，使用真实测试及执行回执验证结果。","tags.0":"开发"},"en":{"name":"Code
     development and verification","description":"Implement and repair versioned
@@ -18,11 +18,13 @@ metadata:
 
 文件夹操作使用当前可用的 project.files.mkdir、observe、move、copy、remove_node。移动、复制或删除前取得源节点的 revision，使用同一修订执行；移动或删除文件夹会影响所有后代，必须符合用户范围。复制仅复制已保存内容，原文件和编辑器草稿保持独立；目标已存在时调整方案，不能先删除目标来绕过冲突。原生目录操作可能留下部分目标，失败或结果未知时先核对源与目标，不自动重放。不要用进程命令绕过文件工具、路径权限或版本约束。
 
+在已绑定的本机项目需要保存脚本产生的文件或克隆公开仓库时，发现 project.shell.run。核对脚本、项目内相对目录和需要访问的 HTTPS 主机；本机目录中的改动会保留。running 回执带有 executionId，用 project.shell.wait 跟进同一命令，用户要求停止时使用 project.shell.stop。完成后读取项目中的目标文件核对结果。
+
 执行必须指定当前项目和受控工作目录，使用真实可用的进程工具及其环境。依据项目现有命令运行针对性检查，读取持久化执行记录、退出码、输出与源码版本。超时、取消或输出截断都需要说明；返回任务句柄时继续查询该句柄，不能把“已启动”或等待超时说成成功。重启后先查询执行记录，不能盲目重放有副作用的命令。
 
 带 npm 依赖的项目先发现当前可用的 project.environment.review 和 project.environment.prepare。读取项目已有清单与锁文件，review 返回当前依赖摘要；项目根省略 root，子项目使用项目内相对路径。准备操作必须将最近 review 返回的 digest 原样传入 expectedDigest，不自行猜测或计算；清单变化后重新 review。准备需要独立下载授权，工具不可用或授权被拒绝时说明缺少的前置能力，不通过命令联网安装或改锁文件绕过。prepared 只表示已校验的归档缓存；后续 project.process.run 才在断网快照中离线安装并执行命令，每次执行仍须核对实际安装输出和测试结果。不要把上次容器中的 node_modules、dist 或其他构建产物当作下一次仍然存在；需要构建产物的验证应在同次命令中重新构建。当前准备能力只支持锁定的公开 npm 依赖，其他包管理器、私有源及安装脚本需求必须按实际支持范围处理。
 
-本地文件夹的进程工具运行源码快照，快照不包含 .git；不要在该快照中执行 git diff、git status 或重新初始化仓库来获取项目的真实变更。使用 project.git.diff 检查实际增删行，默认读取未暂存修改，staged=true 读取已暂存修改；project.git.review 的 view=index 只提供暂存操作预览，不是代码差异正文。不要为了查看差异而反复读取预览或擅自暂存文件。读取能力被拒绝时，核对授权并查找已获允许的只读入口，不重复同一拒绝调用，也不通过进程或宿主路径绕过限制；没有可用入口时如实保留“Git 差异未核验”，不能把文件回读或手写对比当作仓库差异已审查。
+本地文件夹的 project.process.run 运行源码快照，快照不包含 .git；不要在该快照中执行 git diff、git status 或重新初始化仓库来获取项目的真实变更。使用 project.git.diff 检查实际增删行，默认读取未暂存修改，staged=true 读取已暂存修改；project.git.review 的 view=index 只提供暂存操作预览，不是代码差异正文。不要为了查看差异而反复读取预览或擅自暂存文件。读取能力被拒绝时，核对授权并查找已获允许的只读入口，不重复同一拒绝调用，也不通过进程或宿主路径绕过限制；没有可用入口时如实保留“Git 差异未核验”，不能把文件回读或手写对比当作仓库差异已审查。
 
 使用 project.process.review 回读当前项目最近的持久执行记录；这是读取操作，不启动或重放命令。核对记录对应的命令、目录、sessionId、源码摘要、sourceCurrent、实际退出码和同步结果。running／interrupted、空结果、取消、超时、同步冲突或未完整扫描均不能当作验证通过。sourceCurrent 为 false 或 null 时，不能把历史通过结果当作当前代码已验证；先读取当前文件和变化，再决定是否需要新的验证。历史记录属于证据，不替代当前资源授权，也不作为自动重跑未知副作用的许可。
 

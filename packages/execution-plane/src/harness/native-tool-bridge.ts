@@ -40,6 +40,8 @@ import type { SqliteDatabase } from '@keeco/storage';
 
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
+  /** Only set by the owner of a non-interactive, read-only native implementation. */
+  readonly streamingRead?: true;
   readonly display?: ToolDefinition['display'];
   readonly id: string;
   readonly description: string;
@@ -247,16 +249,23 @@ export function defineNativeToolDefinitions(
       ...(display ? { display } : {}),
       executionPin: { capability: spec.id },
       sideEffect: spec.sideEffect,
+      ...(spec.streamingRead && spec.sideEffect === 'none'
+        ? { streamingRead: true, isConcurrencySafe: () => true }
+        : {}),
       // Discovery searches this same registry description. Include the owned
       // product vocabulary so Chinese queries can find English-described tools.
       description: describeToolForModel(
         [
-          spec.description,
-          ...['zh-CN', 'en'].flatMap((language) => [
-            localizedAssetField(localized, 'name', language),
-            localizedAssetField(localized, 'description', language)
-          ]),
-          ...(copy.title === '扩展工具' ? [] : [copy.title, copy.description])
+          ...new Set(
+            [
+              spec.description,
+              ...['zh-CN', 'en'].flatMap((language) => [
+                localizedAssetField(localized, 'name', language),
+                localizedAssetField(localized, 'description', language)
+              ]),
+              ...(copy.title === '扩展工具' ? [] : [copy.title, copy.description])
+            ].filter(Boolean)
+          )
         ].join('\n'),
         spec.display
       ),
@@ -291,8 +300,8 @@ export function defineNativeToolDefinitions(
             : exec.signal;
           const toolCatalog =
             spec.id === 'agent.capabilities'
-              ? exec.agent?.ctx.tools.schemas().flatMap((schema) => {
-                  const definition = exec.agent?.ctx.tools.get(schema.name);
+              ? exec.agent?.ctx.tools.schemas(exec.agent).flatMap((schema) => {
+                  const definition = exec.agent?.ctx.tools.get(schema.name, exec.agent);
                   const pin = definition?.executionPin;
                   const sealed = run.binding?.tools.find(
                     (tool) =>

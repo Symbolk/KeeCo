@@ -22,7 +22,7 @@ export const agentStateLabels: Record<ExternalAgentAvailability['state'], string
   'connection-required': '待连接',
   'configuration-required': '待配置',
   'login-required': '待登录',
-  'authorization-required': '待授权',
+  'authorization-required': '未启用',
   available: '可委托'
 };
 
@@ -46,7 +46,7 @@ export function externalAgentOptions(
     ],
     description: agentDescriptions[agent.provider],
     disabled: !agent.available,
-    actionLabel: agent.state === 'authorization-required' ? '授权' : '连接',
+    actionLabel: agent.state === 'authorization-required' ? '启用' : '连接',
     onUnavailable: () => onUnavailable(agent)
   }));
 }

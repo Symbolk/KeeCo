@@ -34,21 +34,6 @@ export const sqliteCredentialReferenceSchema = [
     BEGIN SELECT RAISE(ABORT, 'credential_reference_immutable'); END`
   }
 ];
-/** DDL proposal only. Production migration numbering and application belong to the root. */
-export const appStoreCredentialReferencesPgDdl = `
-CREATE TABLE store_credential_references (${columns});
-${unique};
-CREATE FUNCTION store_credential_references_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'credential_reference_immutable'; END IF;
-  IF ${changed} OR NEW.revoked_at IS NULL OR (OLD.revoked_at IS NOT NULL AND OLD.revoked_at<>NEW.revoked_at)
-    THEN RAISE EXCEPTION 'credential_reference_immutable'; END IF;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER store_credential_references_immutable BEFORE UPDATE OR DELETE ON store_credential_references
-  FOR EACH ROW EXECUTE FUNCTION store_credential_references_immutable();
-`;
-
 /** Forward-only extension. Existing references retain their unbound legacy meaning. */
 export const sqliteCredentialReferenceIdentitySchema = [
   { sql: 'ALTER TABLE store_credential_references ADD COLUMN external_identity_json TEXT' },

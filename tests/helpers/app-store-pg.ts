@@ -4,7 +4,9 @@ import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { PgAppStoreCatalog, PgAppStoreInstallations } from '../../packages/app-store/dist/index.js';
 import { boundedTestDatabase, dropTestSchema } from './bounded-test-database.js';
-export async function isolatedAppStorePg() {
+export async function isolatedAppStorePg(
+  beforeCutover?: (pool: import('pg').Pool) => Promise<void>
+) {
   const config = await loadConfig('.local/test-database.yaml');
   if (!config.database) throw new Error('Real isolated PostgreSQL required');
   const schema = `app_store_${randomBytes(6).toString('hex')}`;
@@ -21,6 +23,16 @@ export async function isolatedAppStorePg() {
     await pool.query(
       await readFile('migrations/0380_app_store_installation_instances.sql', 'utf8')
     );
+    for (const name of [
+      '0363_app_store_external_publication',
+      '0376_external_app_data',
+      '0377_app_store_credential_references',
+      '0379_app_store_credential_identity'
+    ]) {
+      await pool.query(await readFile(`migrations/${name}.sql`, 'utf8'));
+    }
+    await beforeCutover?.(pool);
+    await pool.query(await readFile('migrations/0410_plugin_resources.sql', 'utf8'));
     let now = new Date('2026-10-31T08:00:00Z');
     const options = { now: () => now };
     return {

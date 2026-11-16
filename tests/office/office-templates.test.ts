@@ -71,6 +71,32 @@ it('keeps a personal template pin after revoke and remembers the created documen
   );
 });
 
+it('lists a still-visible historical revision and excludes revoked or unrelated revisions', async () => {
+  const catalog = memoryOfficeTemplateCatalog({});
+  const person = actor(newEntityId());
+  const input = {
+    actor: person,
+    key: 'quarter',
+    name: 'Quarter',
+    format: 'pptx' as const,
+    kind: 'theme' as const,
+    tags: ['quarter'],
+    bytes: officeThemePackage('briefing')
+  };
+  const old = await catalog.save(input);
+  const latest = await catalog.save({ ...input, bytes: officeThemePackage('launch') });
+  const pins = new Map([[old.templateId, old.revisionId]]);
+  const filter = { tag: 'quarter' };
+  expect(await catalog.list(person, filter)).toEqual([latest]);
+  expect(await catalog.list(person, filter, pins)).toEqual([old]);
+  expect(await catalog.list(actor(person.tenantId), filter, pins)).toEqual([]);
+  expect(await catalog.list(person, filter, new Map([[old.templateId, newEntityId()]]))).toEqual(
+    []
+  );
+  await catalog.revoke(person, old.revisionId);
+  expect(await catalog.list(person, filter, pins)).toEqual([]);
+});
+
 it('hides an enterprise template after the member leaves and keeps the document source', async () => {
   const personal = newEntityId();
   const enterprise = newEntityId();

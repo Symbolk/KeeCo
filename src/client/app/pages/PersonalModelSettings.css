@@ -65,8 +65,9 @@
 .personal-model-list > li + li {
   border-top: 1px solid var(--app-border);
 }
-.personal-model-service-row {
+.personal-model-list .personal-model-service-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 16px;
   width: 100%;
@@ -110,7 +111,7 @@
   padding-block: 24px;
 }
 @media (max-width: 480px) {
-  .personal-model-service-row {
+  .personal-model-list .personal-model-service-row {
     gap: 10px;
   }
   .personal-model-status {
@@ -125,4 +126,18 @@
 .personal-model-source-actions > input {
   flex: 1;
   min-width: 180px;
+}
+
+.personal-model-list button.personal-model-service-row {
+  height: auto;
+  white-space: normal;
+}
+.personal-model-row-copy small,
+.personal-model-service-heading small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.personal-model-transcript {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

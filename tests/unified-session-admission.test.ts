@@ -505,6 +505,47 @@ it('edits queued text atomically, preserves its place and configuration, and fen
   ).toMatchObject({ ok: false, code: 'not_queued' });
 });
 
+it('returns the durable HTTP receipt while dispatch is still waiting', async () => {
+  const h = harness();
+  let release!: () => void;
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  const submitRun = h.port.submitRun.bind(h.port);
+  h.port.submitRun = async (input) => {
+    await gate;
+    return submitRun(input);
+  };
+  const app = Fastify();
+  registerSessionRoutes(app, {
+    application: allowedSessionApplication,
+    ...h,
+    workspaceId: WORKSPACE,
+    resolveActor: () => ({ tenantId: TENANT, userId: actor.id })
+  });
+  const payload = { submissionToken: await draft(h), kind: 'advance', text: '首条消息' };
+  try {
+    const send = () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/session-inputs',
+        headers: { prefer: 'respond-async' },
+        payload
+      });
+    const response = await send();
+    expect(response.statusCode).toBe(202);
+    const { sessionId, inputId } = response.json();
+    expect(await h.admission.getInput({ tenantId: TENANT }, sessionId, inputId)).toBeTruthy();
+    expect((await send()).json()).toMatchObject({ sessionId, inputId });
+    expect(h.port.submitted).toHaveLength(0);
+    release();
+    await expect.poll(() => h.port.submitted.length).toBe(1);
+  } finally {
+    release();
+    await app.close();
+  }
+});
+
 it('forwards edited text through the HTTP route and resumes object content as user text', async () => {
   const h = harness();
   const accepted = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {

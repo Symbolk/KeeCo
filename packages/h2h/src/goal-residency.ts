@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   companionSettingsSchema,
-  sessionGoalExecutionSchema,
+  storedSessionGoalExecutionSchema,
   type CompanionSettings
 } from '@keeco/contracts';
 import type { SessionGoalRecord } from '@keeco/session';
@@ -26,7 +26,7 @@ export const companionGoalMigrationSchema = z.strictObject({
   intervalMs: z.number().int().min(1000).max(86_400_000).nullable(),
   nextWake: z.iso.datetime().nullable(),
   delegatedTools: companionSettingsSchema.shape.delegatedTools,
-  execution: sessionGoalExecutionSchema.nullable(),
+  execution: storedSessionGoalExecutionSchema.nullable(),
   /** Authorized text is context only, never imported as executable inputs or credentials. */
   history: z.string().max(maxHistoryLength)
 });

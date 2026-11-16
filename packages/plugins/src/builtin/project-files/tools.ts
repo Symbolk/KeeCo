@@ -105,7 +105,8 @@ export const projectFileReadSchema = z.strictObject({
 });
 
 export function projectFileNativeTools(
-  resolve: () => ProjectFileToolHost | null
+  resolve: () => ProjectFileToolHost | null,
+  beforeWrite?: (run: RunRecord) => Promise<void>
 ): BuiltinToolContribution[] {
   const port = (
     run: RunRecord,
@@ -185,6 +186,7 @@ export function projectFileNativeTools(
       schema: projectFileWriteSchema,
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
+        await beforeWrite?.(run);
         return files.write({
           actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
           sessionId: ctx.sessionId,
@@ -210,6 +212,7 @@ export function projectFileNativeTools(
       }),
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
+        await beforeWrite?.(run);
         return {
           ...(await files.edit({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },

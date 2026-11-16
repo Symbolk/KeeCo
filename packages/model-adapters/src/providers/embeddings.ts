@@ -2,6 +2,7 @@ import type { EmbeddingClient, EmbeddingResponse, NativeModelCall } from '@keeco
 import { decodeBase64Text } from '@keeco/contracts/base64';
 import { ProviderHttpError } from './errors.js';
 import { asRecord } from './parse.js';
+import { multimodalEmbeddingItems } from './multimodal-embeddings.js';
 
 function invalid(message: string): never {
   throw new ProviderHttpError('provider_invalid_response', 400, message);
@@ -9,6 +10,11 @@ function invalid(message: string): never {
 
 export function validateEmbeddingInput(body: Record<string, unknown>): number {
   const input = body['input'];
+  if (
+    Array.isArray(input) &&
+    input.some((item) => item && typeof item === 'object' && !Array.isArray(item))
+  )
+    return multimodalEmbeddingItems(body).length;
   const text = (value: unknown) => typeof value === 'string' && value.length > 0;
   const tokens = (value: unknown) =>
     Array.isArray(value) &&
@@ -135,13 +141,19 @@ export function createEmbeddingClient(
       const body = {
         input: request.input,
         ...(request.dimensions !== undefined ? { dimensions: request.dimensions } : {}),
-        ...(request.encodingFormat ? { encoding_format: request.encodingFormat } : {})
+        ...(request.encodingFormat ? { encoding_format: request.encodingFormat } : {}),
+        ...(request.task ? { task: request.task } : {})
       };
       validateEmbeddingInput(body);
       const response = await call({
         ...binding,
         request: {
-          protocol: 'openai.embeddings',
+          protocol:
+            request.protocol ??
+            (Array.isArray(request.input) &&
+            request.input.some((item) => item && typeof item === 'object' && !Array.isArray(item))
+              ? 'multimodal.embeddings'
+              : 'openai.embeddings'),
           body,
           ...(request.signal ? { signal: request.signal } : {})
         }

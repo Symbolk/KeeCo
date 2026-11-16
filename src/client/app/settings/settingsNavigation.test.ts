@@ -13,7 +13,7 @@ it.each([
   ['/market/models/detail', 'models'],
   ['/market/agents/detail', 'agents'],
   ['/market/workflows/detail', 'workflows'],
-  ['/profile/connections', 'connections']
+  ['/settings/capabilities/plugins', 'capability-plugins']
 ])('retains the settings category for nested destination %s', (path, section) => {
   expect(settingsSectionFor(path)).toBe(section);
 });
@@ -23,13 +23,13 @@ it.each(['appearance', 'preferences', 'voice', 'performance', 'collaboration', '
   (section) => expect(settingsSectionFor('/settings', `?section=${section}`)).toBe('general')
 );
 
-it('keeps service connections in settings on desktop and native mobile', () => {
+it('removes the separate service connection entry on desktop and native mobile', () => {
   expect(isSettingsManagedPath('/profile/connections')).toBe(true);
   expect(
     translatedSettingsGroups({ native: true, local: true })
       .flatMap((g) => g.items)
-      .some((i) => i.id === 'connections')
-  ).toBe(true);
+      .some((i) => String(i.id) === 'connections')
+  ).toBe(false);
 });
 
 it.each([{ local: true }, { native: true }, { native: true, local: true }])(
@@ -42,7 +42,7 @@ it.each([{ local: true }, { native: true }, { native: true, local: true }])(
     expect(destinations).not.toContain('/profile/token');
     expect(destinations).not.toContain('/profile/billing');
     expect(destinations).toContain('/profile/devices');
-    expect(destinations).toContain('/profile/connections');
+    expect(destinations).not.toContain('/profile/connections');
   }
 );
 
@@ -69,7 +69,7 @@ it('exposes a dedicated model destination on Web, desktop and native hosts', () 
   expect(settingsSectionFor('/profile/model-access')).toBe('models');
 });
 
-it.each(['agents', 'plugins', 'skills', 'mcp', 'applications'])(
+it.each(['agents', 'plugins', 'skills', 'mcp'])(
   'exposes %s management on all hosts without conflating discovery',
   (category) => {
     const path = `/settings/capabilities/${category}`;
@@ -89,6 +89,6 @@ it('keeps permissions within each capability and exposes no authorization overvi
   for (const options of [{}, { local: true }, { native: true }]) {
     const items = translatedSettingsGroups(options).flatMap((group) => group.items);
     expect(items.some((item) => item.id === 'authorizations')).toBe(false);
-    expect(items.some((item) => item.href === '/settings/capabilities/applications')).toBe(true);
+    expect(items.some((item) => item.href === '/settings/capabilities/applications')).toBe(false);
   }
 });

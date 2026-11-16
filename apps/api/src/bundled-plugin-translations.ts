@@ -1,6 +1,33 @@
 /** Maintained alongside the bundled Chinese catalog; keys are stable package aliases. */
 export const bundledPluginEnglish: Readonly<Record<string, readonly [string, string]>> = {
-  'app-store': ['App Store', 'Manage application listings, versions and installations.'],
+  'system-calendar': [
+    'System calendar',
+    'Read and update system calendars through authorized device interfaces.'
+  ],
+  'knowledge-subscription': [
+    'Knowledge subscriptions',
+    'Deliver sourced news briefs and videos to the current session.'
+  ],
+  appweave: [
+    'Lingji AppWeave',
+    'Model business workflows from authorized websites or database schemas and build skills from evidence.'
+  ],
+  klein: [
+    'Lingji Klein',
+    'Compile authorized frontend source into a website plugin with its own Klein Runtime.'
+  ],
+  sessions: [
+    'Shared sessions',
+    'Maintain sessions, input queues and execution records for authorized session plugins.'
+  ],
+  projects: [
+    'Project resources',
+    'Maintain shared project, file and workspace storage with resource authorization.'
+  ],
+  'app-store': [
+    'Resource publishing and installation',
+    'Manage resource releases, installations and access.'
+  ],
   'model-routing': ['Model routing', 'Select available models using saved routing preferences.'],
   'personal-todos': ['To-dos', 'Maintain to-do items, due dates and completion status.'],
   notifications: ['Notifications', 'Read and update notification state for the current owner.'],
@@ -66,10 +93,7 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
     'Gitee service adapter',
     'Provide server-side operations for the Gitee application.'
   ],
-  'connectors-feishu': [
-    'Feishu service adapter',
-    'Provide server-side operations for the Feishu application.'
-  ],
+
   'data-chat': ['Data analysis', 'Query authorized data sources from a session.'],
   'personal-contacts': [
     'Personal contacts',
@@ -79,7 +103,7 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
     'External application data',
     'Isolate external application data by installation.'
   ],
-  'connector-feishu': ['Feishu Calendar', 'Read authorized calendars and events.'],
+  feishu: ['Feishu', 'Connect Feishu calendars, messages and your organization directory.'],
   'connector-tencent-meeting': [
     'Tencent Meeting',
     'Read authorized meetings using browser authorization or a calendar sync account.'
@@ -238,7 +262,6 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
     'Encrypt credentials for plugins and service connections and provide authorized access.'
   ],
   'channel-registry': ['Channel registry', 'Register, replace and revoke channel adapters.'],
-  'feishu-channel': ['Feishu channel', 'Receive and send authorized Feishu messages.'],
   'wecom-channel': ['WeCom channel', 'Receive and send authorized WeCom messages.'],
   'wechat-channel': ['WeChat channel', 'Adapt messages for configured WeChat official accounts.'],
   'dingtalk-channel': ['DingTalk channel', 'Send authorized DingTalk messages.'],
@@ -275,8 +298,14 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
 };
 
 export const bundledPluginTagEnglish: Readonly<Record<string, string>> = {
+  项目: 'Projects',
+  文件: 'Files',
   会议: 'Meetings',
   技能: 'Skills',
+  新闻: 'News',
+  数据库: 'Databases',
+  源码编译: 'Source compilation',
+  开发: 'Development',
   代码: 'Code',
   评测: 'Evaluation',
   目录: 'Catalog',

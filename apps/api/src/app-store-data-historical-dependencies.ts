@@ -3,6 +3,7 @@ import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import { isBindingIntact, type RunRecord, type RunToolEvidence } from '@keeco/agent-runtime';
 import {
   applicationCallDependencies,
+  isSessionMaintenancePurpose,
   permissionDigest,
   type ApplicationDependencyResolver,
   type ApplicationHistoricalDependencyResolution,
@@ -18,7 +19,7 @@ import {
 } from '@keeco/plugins/builtin/data';
 import type { AppStoreDataDependencyOptions } from './app-store-data-dependencies.js';
 import { selectAppStoreDataDirectoryDependencies } from './app-store-data-directory-dependencies.js';
-import { dataApplicationContextOf } from './local-data-application-binding.js';
+import { dataPluginContextOf } from './local-data-plugin-binding.js';
 import { recordedDataResultSources } from './local-data-model-sources.js';
 import { dataSourceScope, validateDataDirectoryEvidence } from './local-data-source-evidence.js';
 
@@ -87,7 +88,7 @@ async function selectRetainedDataDependencies(
       !sessionId ||
       (access.kind === 'run' && access.run.id === source.id) ||
       (access.kind === 'maintenance' &&
-        (access.request.purpose !== 'session-compaction' ||
+        (!isSessionMaintenancePurpose(access.request.purpose) ||
           scope.kind !== 'session-maintenance-evidence-scope')) ||
       !source.binding ||
       !isBindingIntact(source.binding) ||
@@ -154,7 +155,7 @@ async function selectRetainedDataDependencies(
     const entry = source.binding.pluginComposition?.find((item) => isDataSelection(item.selection));
     if (!entry || !entry.selection.operations.includes(tool))
       throw new Error('application_dependency_source_unavailable');
-    const originalBinding = dataApplicationContextOf(entry);
+    const originalBinding = dataPluginContextOf(entry);
     if (!originalBinding) throw new Error('data_application_binding_required');
     const binding = await observed(() =>
       options.application.resolveHistorical(actor, originalBinding)
@@ -166,7 +167,7 @@ async function selectRetainedDataDependencies(
       sessionId,
       operationId: source.id,
       installationId: binding.installationId,
-      releaseDigest: binding.artifactDigest,
+      releaseDigest: binding.packageDigest,
       signal: controller.signal
     };
     const expected = dataSourceScope(invocation);

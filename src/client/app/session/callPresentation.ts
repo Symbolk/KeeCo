@@ -1,6 +1,10 @@
+import { z } from 'zod';
+import { entityIdSchema } from '@keeco/contracts/interaction/identity';
+import { officeActions } from '@keeco/shared/domain/officeActions';
 import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { authoringOperationLabel } from '@keeco/shared/authoringOperationLabel';
 import { migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
 
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
@@ -98,6 +102,40 @@ export function officeCallReceipt(
   };
 }
 
+/** Index page narration by its producing model call, only after a confirmed page save. */
+export function savedPageMessages(items: readonly SessionItemView[]): Map<string, string> {
+  const pages = new Map<string, string>();
+  for (const item of items) {
+    const payload = record(item.payload);
+    if (item.kind !== 'call' || !payload?.sourceModelCallId || payload.status !== 'succeeded')
+      continue;
+    if (
+      payload.tool !== 'office.generatepage' &&
+      payload.tool !== 'session.office' &&
+      payload.tool !== 'plugin.keeco-office'
+    )
+      continue;
+    const receipt = officeCallReceipt(payload);
+    if (receipt?.operation !== 'generatepage') continue;
+    const metadata = record(record(receipt.output)?.metadata);
+    const pageIndex = metadata?.generatedPage;
+    const outline = record(metadata?.generation)?.pages;
+    if (
+      typeof pageIndex !== 'number' ||
+      !Number.isSafeInteger(pageIndex) ||
+      !Array.isArray(outline)
+    )
+      continue;
+    const page = record(outline[pageIndex - 1]);
+    if (page?.status !== 'completed' || typeof page.title !== 'string') continue;
+    pages.set(
+      JSON.stringify([payload.runId, payload.sourceModelCallId]),
+      interfaceCopy('第 {{v0}} 页 · {{v1}}', { v0: pageIndex, v1: page.title })
+    );
+  }
+  return pages;
+}
+
 /** Match only a committed mutation receipt, never a requested document id or prose. */
 export function officeArtifactReceipt(
   item: SessionItemView
@@ -156,6 +194,11 @@ export function officeTargetName(
   if (typeof documentId !== 'string') return;
   return officeDocumentName(documentId, item.sessionId, items);
 }
+export function officeFileName(output: RecordValue | undefined): string | undefined {
+  if (typeof output?.sourceName === 'string' && output.sourceName) return output.sourceName;
+  if (typeof output?.documentId === 'string' && typeof output.name === 'string') return output.name;
+}
+
 /** File name of an Office document from its confirmed receipts in this session. */
 export function officeDocumentName(
   documentId: string,
@@ -172,8 +215,8 @@ export function officeDocumentName(
     )
       continue;
     const output = record(officeCallReceipt(facts)?.output);
-    if (output?.documentId === documentId && typeof output.sourceName === 'string')
-      return output.sourceName;
+    const name = officeFileName(output);
+    if (output?.documentId === documentId && name) return name;
   }
 }
 /** Context preparation has no tool dispatch. Keep its durable receipt while
@@ -372,29 +415,15 @@ const names: Record<string, string> = {
   exec_command: '运行命令',
   'shell.execute': '运行命令'
 };
-const officeActions: Record<string, string> = {
-  create: '创建文档',
-  edit: '编辑文档',
-  compose: '编写文档',
-  inspect: '查看文档',
-  read: '读取文档',
-  export: '导出文档',
-  capabilities: '查看文档处理能力',
-  render: '预览文档',
-  open: '打开文档',
-  transact: '编辑文档',
-  undo: '撤销文档修改',
-  propose: '提出文档修改',
-  listproposals: '查看待确认修改',
-  confirm: '确认文档修改',
-  reject: '拒绝文档修改',
-  startgeneration: '开始生成文档',
-  updateoutline: '更新文档大纲',
-  generatepage: '生成页面'
-};
 function readableToolName(name: string | undefined, language: string): string | undefined {
   if (name && names[name]) return interfaceCopy(names[name], {}, language);
-  if (name === 'keeco-office' || name === 'plugin.keeco-office') return 'KeeCo Office';
+  if (
+    name === 'keeco-office' ||
+    name === 'plugin.keeco-office' ||
+    name === 'KeeCo-Office' ||
+    name === 'KeeCo Office'
+  )
+    return 'KeeCo-Office';
   if (!name || /^(?:plugin\.|[\w-]+:)|^[a-z0-9]+(?:[._-][a-z0-9]+)+$/i.test(name)) return undefined;
   return name;
 }
@@ -490,20 +519,17 @@ function toolDisplayLabel(
       'Automation Creator'
     ].includes(display.provider)
   ) {
-    const operations: Record<string, string> = {
-      catalog: interfaceCopy('查看可用资源', {}, language),
-      create: interfaceCopy('保存草稿', {}, language),
-      read: interfaceCopy('读取进度', {}, language),
-      'record requirements': interfaceCopy('记录需求', {}, language),
-      revise: interfaceCopy('修订草稿', {}, language),
-      test: interfaceCopy('测试草稿', {}, language),
-      prepare_publication: interfaceCopy('准备发布确认', {}, language),
-      configure: interfaceCopy('配置优化', {}, language)
-    };
-    return `${provider} · ${operations[display.operation] ?? display.operation}`;
+    return `${provider} · ${authoringOperationLabel(display.operation, language) ?? display.operation}`;
   }
   return provider ? `${provider} · ${display.operation}` : display.operation;
 }
+const officeRenderPreview = z.object({
+  attachmentId: entityIdSchema,
+  mediaType: z.enum(['image/svg+xml', 'image/png', 'image/jpeg', 'application/pdf']),
+  sizeBytes: z.number().int().positive(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/)
+});
+
 export function presentCall(value: unknown, language = i18n.language) {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
@@ -597,7 +623,13 @@ export function presentCall(value: unknown, language = i18n.language) {
                         ? 'read'
                         : ['files.write', 'write_file', 'apply_patch'].includes(identity)
                           ? 'edit'
-                          : ['exec_command', 'shell.execute'].includes(identity)
+                          : [
+                                'exec_command',
+                                'shell.execute',
+                                'project.shell.run',
+                                'project.shell.wait',
+                                'project.shell.stop'
+                              ].includes(identity)
                             ? 'command'
                             : identity === 'session.question'
                               ? 'question'
@@ -765,10 +797,16 @@ export function presentCall(value: unknown, language = i18n.language) {
         ])
       );
   }
+  const renderResult = operation === 'render' ? record(record(output)?.result) : undefined;
+  const renderPreview =
+    office && operation === 'render' && status === 'succeeded'
+      ? officeRenderPreview.safeParse(record(output)?.preview ?? renderResult?.preview).data
+      : undefined;
   if (office && record(output)) {
     const file = record(output)!;
     const details: Record<string, string | number> = {};
-    if (typeof file.sourceName === 'string') details['文件名'] = file.sourceName;
+    const filename = officeFileName(file);
+    if (filename) details['文件名'] = filename;
     if (typeof file.format === 'string') details['格式'] = file.format.toUpperCase();
     if (typeof file.version === 'number') details['版本'] = file.version;
     const metadata = record(file.metadata);
@@ -809,11 +847,17 @@ export function presentCall(value: unknown, language = i18n.language) {
     if (Object.keys(details).length) {
       documentFacts = details;
     }
-    const visible = Object.fromEntries(
-      Object.entries(record(officeContent(file)) ?? {}).filter(
-        ([key]) => !['sourceName', 'format', 'version'].includes(key)
-      )
-    );
+    // A published render occupies DSH's media seat. The retained SVG or byte
+    // payload represents the same media and has no text-result presentation.
+    const visible = renderPreview
+      ? {}
+      : Object.fromEntries(
+          Object.entries(record(officeContent(file)) ?? {}).filter(
+            ([key]) =>
+              !['sourceName', 'format', 'version'].includes(key) &&
+              !(key === 'name' && file.name === filename)
+          )
+        );
     if (record(visible.metadata)) {
       // Preserve separately returned body content alongside prose. The
       // remaining Office layout/style/editability metadata is diagnostic,
@@ -846,7 +890,11 @@ export function presentCall(value: unknown, language = i18n.language) {
   }
   const inputFields = record(input);
   const target =
-    inputFields?.path ?? inputFields?.filePath ?? inputFields?.command ?? inputFields?.query;
+    inputFields?.path ??
+    inputFields?.filePath ??
+    inputFields?.command ??
+    inputFields?.script ??
+    inputFields?.query;
   const resultFields = record(output);
   const shortResult =
     typeof output === 'string'
@@ -868,6 +916,9 @@ export function presentCall(value: unknown, language = i18n.language) {
         ? toolProviderName(toolDisplay, language, identity.startsWith('app.'))
         : undefined,
     category,
+    officeOperation: office ? operation : undefined,
+    dedicatedToolRow: office || (category === 'tool' && !!toolDisplay),
+    renderPreview,
     activity,
     subject: office
       ? (documentFacts?.['文件名'] as string | undefined)
@@ -928,6 +979,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     hasOutput: output !== null && output !== undefined,
     // Translate known refusals; keep the raw receipt for diagnostics and do
     // not infer a failure from the requested tool name or its arguments.
+    failureCode: typeof errorCode === 'string' ? errorCode : undefined,
     error: toolUnavailable
       ? interfaceCopy('本次调用未匹配到可执行工具，未执行该操作。', {}, language)
       : office && receipt?.error === 'invalid_request'

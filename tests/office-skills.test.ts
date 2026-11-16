@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { InMemoryDocumentStore } from '@keeco/document';
@@ -6,6 +7,8 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import { artifactsSkillAccess } from '@keeco/execution-plane';
 import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
+import { searchToolCatalog } from '../packages/plugins/src/builtin/sessions/discovery.js';
+import { memoryOfficeTemplateCatalog } from '../packages/plugins/src/builtin/office/template-catalog.js';
 import {
   OFFICE_SKILL_ACTOR,
   createOfficePlugin,
@@ -132,6 +135,92 @@ it('keeps Office tool descriptions on parameter contracts', () => {
   expect(listthemes?.description).toContain('content template');
   const create = OFFICE_TOOLS.find((tool) => tool.name === 'create');
   expect(create?.description).toContain('Optional variant recolors a shipped theme');
+});
+
+it('surfaces template lookup in initial presentation tool discovery', () => {
+  const tools = OFFICE_TOOLS.map((tool) => ({
+    id: 'office.' + tool.name,
+    description: tool.description,
+    inputSchema: {}
+  }));
+  const discovery = searchToolCatalog(tools, { query: '创建 PPT 演示文稿 幻灯片 文档生成' });
+  expect(discovery.loadedTools).toContain('office.listtemplates');
+});
+
+it('supplies the packaged PPT authoring and final-check instructions during ordinary model calls', async () => {
+  const ctx = new Context();
+  const templates = memoryOfficeTemplateCatalog();
+  const plugin = ctx.plugin(createOfficePlugin({ ...officePluginOptions, templates }));
+  await plugin;
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const invoke = (operation: string, args: object) => {
+    const callId = newEntityId();
+    return ctx.office.invokeWithContext(
+      { actor, installationId: 'local', callId, turnId: 'test', source: 'model' },
+      operation,
+      JSON.stringify(args),
+      callId
+    );
+  };
+  try {
+    const created = (await invoke('create', { title: '试点方案', format: 'pptx' })) as {
+      documentId: string;
+      authoringGuide: unknown;
+    };
+    const expectedGuide = (key: string) => {
+      const { instruction, version } = officeSkillDefinitions.find((entry) => entry.key === key)!;
+      return { key, version, instruction };
+    };
+    expect(created.authoringGuide).toEqual(expectedGuide('builtin.office.report-pptx'));
+    const { documentId } = created;
+    const started = (await invoke('startgeneration', {
+      documentId,
+      outline: {
+        title: '试点方案',
+        designMode: 'newTheme',
+        theme: 'briefing',
+        replaceExisting: true,
+        pages: [{ title: '先核对退款凭证', purpose: '说明下一步', layout: 'bullets' }]
+      }
+    })) as { metadata: { generation: { id: string } } };
+    const saved = await invoke('generatepage', {
+      documentId,
+      generationId: started.metadata.generation.id,
+      pageIndex: 1,
+      plan: { slides: [{ bullets: ['由专员确认退款。'] }] }
+    });
+    expect(saved).toMatchObject({ authoringGuide: expectedGuide('builtin.office.finished-check') });
+    const inspected = await invoke('inspect', { documentId });
+    expect(inspected).not.toHaveProperty('authoringGuide');
+    const weekly = await templates.save({
+      actor,
+      key: 'weekly',
+      name: '周报',
+      format: 'pptx',
+      kind: 'template',
+      bytes: readFileSync(
+        new URL(
+          '../packages/plugins/src/builtin/office/kernel/templates/weekly.pptx',
+          import.meta.url
+        )
+      ),
+      manifestStatus: 'confirmed'
+    });
+    const listed = await invoke('listtemplates', { format: 'pptx', kind: 'template' });
+    // Catalog history revalidates these exact rows when a user answers a follow-up question.
+    expect(listed).toHaveProperty('templates');
+    expect(listed).not.toHaveProperty('authoringGuide');
+    const templated = await invoke('create', {
+      title: '本周进展',
+      format: 'pptx',
+      template: { templateId: weekly.templateId }
+    });
+    expect(templated).toMatchObject({
+      authoringGuide: expectedGuide('builtin.office.template-pptx')
+    });
+  } finally {
+    await plugin.dispose();
+  }
 });
 
 it('defines evaluation tasks for three formats with and without templates', () => {

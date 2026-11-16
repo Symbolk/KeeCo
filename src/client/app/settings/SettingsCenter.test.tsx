@@ -136,8 +136,9 @@ function setup(initial = '/memory/personal') {
 
 it('edits memory in resources and reads the saved value after remount', async () => {
   const view = setup();
+  fireEvent.click(await screen.findByRole('link', { name: '个人记忆' }));
   fireEvent.click(await screen.findByRole('button', { name: '添加记忆' }));
-  const dialog = await screen.findByRole('dialog', { name: '编辑个人记忆' });
+  const dialog = await screen.findByRole('dialog', { name: '添加个人记忆' });
   fireEvent.change(within(dialog).getByRole('textbox', { name: '记忆正文' }), {
     target: { value: '保留的长期偏好' }
   });
@@ -153,10 +154,11 @@ it('edits memory in resources and reads the saved value after remount', async ()
     )
   );
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(await screen.findByText('保留的长期偏好')).toBeTruthy();
+  expect(await screen.findByText('保留的长期偏好', { selector: 'p' })).toBeTruthy();
   view.unmount();
   setup();
-  expect(await screen.findByText('保留的长期偏好')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('link', { name: '个人记忆' }));
+  expect(await screen.findByText('保留的长期偏好', { selector: 'p' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '记忆' }).getAttribute('aria-current')).toBe('page');
   expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
   expect(screen.queryByRole('tab', { name: '团队记忆' })).toBeNull();
@@ -224,12 +226,6 @@ it('uses the same settings groups on mobile and enters device connections direct
   );
 });
 
-it('opens service connections within settings', () => {
-  setup('/profile/connections');
-  expect(screen.getByRole('navigation', { name: '设置分类' })).toBeTruthy();
-  expect(screen.getByLabelText('当前分类地址').textContent).toBe('/profile/connections');
-});
-
 it.each([false, true])(
   'local settings use the owner contract without requesting connection state (compact=%s)',
   (compact) => {
@@ -244,8 +240,7 @@ it.each([false, true])(
     expect(screen.getByRole('link', { name: '我的设备' }).getAttribute('href')).toBe(
       '/profile/devices'
     );
-    fireEvent.click(screen.getByRole('link', { name: '服务连接' }));
-    expect(screen.getByLabelText('当前分类地址').textContent).toBe('/profile/connections');
+    expect(screen.queryByRole('link', { name: '服务连接' })).toBeNull();
   }
 );
 
@@ -260,7 +255,7 @@ it.each(['loading', 'unauthenticated', 'authenticated'])(
     expect(screen.queryByText('我的账号')).toBeNull();
     expect(screen.queryByRole('button', { name: '登录 KeeCo' })).toBeNull();
     expect(screen.queryByRole('link', { name: '账号' })).toBeNull();
-    expect(screen.getByRole('region', { name: '设备与连接' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '设备' })).toBeTruthy();
   }
 );
 
@@ -295,7 +290,7 @@ it.each([
         </Routes>
       </MemoryRouter>
     );
-    const destination = ['/profile', '/profile/card'].includes(path) ? 'devices' : 'connections';
+    const destination = 'devices';
     expect(screen.getByLabelText('返回上下文').textContent).toBe(
       `/profile/${destination}:/session/original`
     );
@@ -304,8 +299,8 @@ it.each([
 );
 
 it('keeps permission management in each capability without a separate overview entry', () => {
-  setup('/settings/capabilities/applications');
+  setup('/settings/capabilities/plugins');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: '授权管理' })).toBeNull();
-  expect(within(nav).getByRole('link', { name: '应用' }).getAttribute('aria-current')).toBe('page');
+  expect(within(nav).getByRole('link', { name: '插件' }).getAttribute('aria-current')).toBe('page');
 });

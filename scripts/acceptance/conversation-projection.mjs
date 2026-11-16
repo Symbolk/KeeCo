@@ -214,7 +214,7 @@ try {
   await assert.rejects(publish(reviewId, completed), { code: 'permission_denied' });
   report.checks.push('bound_publisher_conflict_late_delivery_and_disposal');
   await page.reload();
-  await page.getByRole('button', { name: /操作组/ }).click();
+  await page.getByRole('button', { name: /操作组/, expanded: true }).waitFor();
   await page
     .locator(`[data-process-item-id="${reviewId}"]`)
     .getByText('已完成', { exact: true })

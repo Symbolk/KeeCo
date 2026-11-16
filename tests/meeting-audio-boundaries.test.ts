@@ -1,3 +1,9 @@
+import {
+  hostPluginAuthority,
+  hostPluginBinding,
+  stopHostPluginDuring,
+  setHostPluginEnabled
+} from './helpers/host-plugin.js';
 import { expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -46,12 +52,11 @@ it('fences late audio publication and receipt, stream reads and every original l
   );
   try {
     const owner = (await host.owners.current())!,
-      db = host.runtime.context.sqliteDatabase,
-      apps = host.runtime.context.appStore;
+      db = host.runtime.context.sqliteDatabase;
     const runs = await SqliteRunStore.open(db, {
       sessions: new PgMirroringSessionLedgerQueries(db)
     });
-    const ready = (await apps.meetingHost!.admitted())!;
+    const ready = await hostPluginBinding(host, 'meeting');
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, runs),
       () =>
@@ -69,29 +74,16 @@ it('fences late audio publication and receipt, stream reads and every original l
     permissions.attachApplications(
       await SqliteApplicationPermissionDeclarations.open(db, runs, async () => null, {
         ownerId: owner.ownerId,
-        itemId: ready.plan.itemId,
+        itemId: ready.installationId,
         domain: 'meeting'
       })
     );
-    const mode = async (capability: string, enabled: boolean) => {
-      const policyKey = `application:${ready.plan.itemId}`;
-      const row = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
-        (row) => row.id === capability
-      )!;
-      await permissions.setEnabled(
-        owner.userId,
-        capability,
-        enabled,
-        row.settingsRevision,
-        policyKey
-      );
-    };
     const meta = new SqliteArtifactMetaStore(db),
       blobs = new FsBlobStore(resolvePersonalDataRoot(join(root, 'data')).objectsDir),
       artifacts = new ArtifactService(meta, blobs),
       attachmentOwner = new DocumentHostAttachments(artifacts, meta);
     const authority = localMeetingAuthority({
-      appStore: apps,
+      plugin: () => hostPluginAuthority(host, 'meeting'),
       owner: () => host.owners.current(),
       policy: (_id, permission, work) =>
         permissions.withApplicationPolicy(owner.userId, permission, work),
@@ -162,15 +154,14 @@ it('fences late audio publication and receipt, stream reads and every original l
       (error) => ({ error })
     );
     await enteredPromise;
-    await mode('meeting.capture', false);
-    release();
+    await stopHostPluginDuring(host, ready.installationId, release);
     expect(await outcome).toHaveProperty('error');
     const firstKey = `meeting-audio-v1:${owner.ownerId}:${scope.meetingSessionId}:${scope.meetingCaptureId}:${owner.userId}:${first.id}`;
     expect((await meta.findByIdempotencyKey(owner.tenantId, firstKey))?.status).not.toBe(
       'available'
     );
     blobs.commit = originalCommit;
-    await mode('meeting.capture', true);
+    await setHostPluginEnabled(host, ready.installationId, true);
     const second = attachment();
     const saved = await audio.publish(
       owner,
@@ -181,10 +172,10 @@ it('fences late audio publication and receipt, stream reads and every original l
     );
     const id = saved.artifactId!;
     const stream = await audio.read(owner, id, () => attachmentOwner.openReader(owner, id));
-    await mode('meeting.read', false);
+    await setHostPluginEnabled(host, ready.installationId, false);
     await expect(audio.read(owner, id, () => stream.reader.next())).rejects.toThrow();
     await stream.reader.close();
-    await mode('meeting.read', true);
+    await setHostPluginEnabled(host, ready.installationId, true);
     const other = await create();
     await host.runtime.context.meeting.command(owner, other.meetingSessionId, {
       action: 'audio',
@@ -227,8 +218,7 @@ it('fences late audio publication and receipt, stream reads and every original l
         (error) => ({ error })
       );
     await receiptReady;
-    await mode('meeting.capture', false);
-    receiptRelease();
+    await stopHostPluginDuring(host, ready.installationId, receiptRelease);
     expect(await receipt).toHaveProperty('error');
   } finally {
     await host.close();

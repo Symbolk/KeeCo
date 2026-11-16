@@ -1,3 +1,4 @@
+import { officeThemeLayoutNames } from './officeThemeLayoutNames';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Button, Input, Modal, Select } from '@keeco/components/basic';
@@ -15,18 +16,7 @@ type PageDraft = Pick<
 > & {
   originalIndex?: number;
 };
-const SHIPPED_SLIDE_LAYOUTS = [
-  'cover',
-  'agenda',
-  'section',
-  'bullets',
-  'columns',
-  'comparison',
-  'picture',
-  'data',
-  'quote',
-  'end'
-];
+const SHIPPED_SLIDE_LAYOUTS = Object.keys(officeThemeLayoutNames);
 
 export function outlineLayouts(
   available: readonly string[],
@@ -65,7 +55,7 @@ export function OfficeOutlineEditor({
   const [error, setError] = useState('');
   const slides = session.document?.result?.inspect?.slides ?? [];
   const sheets = session.document?.result?.inspect?.sheets ?? [];
-  const layouts = session.capabilities?.layouts ?? [];
+  const layouts = session.document?.result?.inspect?.layouts ?? session.capabilities?.layouts ?? [];
   const renderSlide = useMemo(
     () => createOfficeSlideRenderer(session.document),
     [session.document]

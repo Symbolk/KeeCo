@@ -1,10 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { HarnessBootstrap, AgentRunOrchestrator } from '@keeco/execution-plane';
-import { foldInputProcessing } from '@keeco/harness';
+import { nativeToolRecoveryPlan } from '../packages/execution-plane/src/harness/native-tool-recovery.js';
+import { cancelledStreamedReadReceipt, foldInputProcessing } from '@keeco/harness';
 import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
-import type { ToolRuntime } from '@keeco/harness/runtime/tools';
+import type { ToolRuntime, ToolRunContext, ApprovalService } from '@keeco/harness/runtime/tools';
 import { LlmDispatchBlockedError } from '@keeco/harness/runtime/models';
 import {
   FixtureSessionTable,
@@ -87,7 +88,7 @@ it.each(['input-record', 'input-accept', 'model-receipt', 'tool-receipt'] as con
   }
 );
 
-async function fixture() {
+async function fixture(approval?: ApprovalService) {
   const table = new FixtureSessionTable();
   const ledger = new MemoryRunLedger({ table });
   Object.defineProperty(ledger, 'toolReceiptRecoveryProtocol', { value: 'native-tool-receipt-v1' });
@@ -111,15 +112,18 @@ async function fixture() {
       ])
     )
   });
-  generation.internalContext().provide('approval', {
-    check: async (execution) =>
-      execution.name === 'write_once'
-        ? { kind: 'allow' as const }
-        : { kind: 'deny' as const, reason: 'outside continuation fixture grant' },
-    request: async () => {
-      throw new Error('No approval interaction expected');
+  generation.internalContext().provide(
+    'approval',
+    approval ?? {
+      check: async (execution) =>
+        execution.name === 'write_once'
+          ? { kind: 'allow' as const }
+          : { kind: 'deny' as const, reason: 'outside continuation fixture grant' },
+      request: async () => {
+        throw new Error('No approval interaction expected');
+      }
     }
-  });
+  );
   const effect = vi.fn(async () => null);
   (generation.internalContext().get('tools') as ToolRuntime).register({
     name: 'write_once',
@@ -768,3 +772,208 @@ it.each([false, true])(
     }
   }
 );
+
+// The provider withholds its final receipt until the test releases it. This
+// exercises the live model bridge, scheduler, authority and durable tool ledger.
+it.each([
+  'read',
+  'read-pair',
+  'write-first',
+  'ask',
+  'unconfirmed',
+  'disconnect',
+  'changed-id',
+  'duplicate-id',
+  'cancel',
+  'revoke'
+] as const)('runs confirmed reads during inference with ordered settlement (%s)', async (mode) => {
+  const readId = 'streamed-read';
+  const read = { id: readId, name: 'read_catalog', arguments: '{}' };
+  const write = { id: 'streamed-write', name: 'write_once', arguments: '{}' };
+  const calls =
+    mode === 'write-first'
+      ? [write, read]
+      : mode === 'read-pair'
+        ? [read, { ...read, id: 'other-read' }, write]
+        : [read, write];
+  const readCount = mode === 'read-pair' ? 2 : 1;
+  const declared = gate();
+  const finish = gate();
+  let revoked = false;
+  const ask = vi.fn(async () => 'rejected' as const);
+  const f = await fixture({
+    check: async (exec) =>
+      revoked && exec.name === read.name
+        ? { kind: 'deny', reason: 'read revoked' }
+        : mode === 'ask' && exec.name === read.name
+          ? { kind: 'ask' }
+          : { kind: 'allow' },
+    request: ask
+  });
+  const laterRead = gate();
+  const finishedReads: string[] = [];
+  const body = vi.fn(async (_args: unknown, exec: ToolRunContext) => {
+    if (mode === 'read-pair') {
+      if (exec.callId === readId) await laterRead.promise;
+      else laterRead.release();
+    }
+    if (mode === 'cancel' && !exec.signal.aborted)
+      await new Promise<void>((resolve) =>
+        exec.signal.addEventListener('abort', () => resolve(), { once: true })
+      );
+    finishedReads.push(exec.callId);
+    return 'available';
+  });
+  const ctx = f.generation.internalContext();
+  let observed = 0;
+  ctx.on('agent/assistant-stream', ({ frame }) => {
+    if (frame.type === 'chunk') observed++;
+  });
+  ctx.tools.register({
+    name: read.name,
+    description: 'Read catalog',
+    parameters: { type: 'object' },
+    sideEffect: 'none',
+    streamingRead: true,
+    isConcurrencySafe: () => true,
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: String(value) }]
+    },
+    execute: body
+  });
+  vi.mocked(f.client.generate)
+    .mockImplementationOnce(async (request) => {
+      for (const [index, call] of calls.entries()) {
+        request.onDelta?.({ toolCall: { index, ...call } });
+        if (mode !== 'unconfirmed') request.onDelta?.({ toolCallComplete: { index, ...call } });
+      }
+      declared.release();
+      await finish.promise;
+      if (mode === 'disconnect') throw new Error('fixture stream disconnected');
+      return {
+        content: null,
+        toolCalls:
+          mode === 'changed-id'
+            ? [{ ...read, id: 'other' }, write]
+            : mode === 'duplicate-id'
+              ? [read, { ...write, id: readId }]
+              : calls
+      };
+    })
+    .mockResolvedValue({ content: 'all done', toolCalls: [] });
+  const orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
+  try {
+    const selected = await orchestrator.selectOrCreate(f.start);
+    if (selected.path !== 'bridge') throw Error('bridge expected');
+    await orchestrator.deliver(f.runId, newEntityId(), 'Read tools and write');
+    await declared.promise;
+    const early = !['ask', 'write-first', 'unconfirmed'].includes(mode);
+    if (early) {
+      await until(() => body.mock.calls.length === readCount);
+      expect(
+        (await f.ledger.loadCorrelations(f.runId)).find((row) => row.callId === 'tool:' + readId)
+          ?.receipt
+      ).toBeUndefined();
+      expect(
+        (await f.ledger.loadCorrelations(f.runId)).find((row) => row.kind === 'model')?.receipt
+      ).toBeUndefined();
+      expect(body).toHaveBeenCalledTimes(readCount);
+    } else {
+      // Wait until the actual reader has consumed all published chunks;
+      // empty queues or delayed delivery cannot make these assertions pass.
+      await until(() => observed >= (mode === 'unconfirmed' ? 4 : 6));
+      expect(body).not.toHaveBeenCalled();
+    }
+    expect(ask).not.toHaveBeenCalled();
+    expect(f.effect).not.toHaveBeenCalled();
+    expect(selected.run.agent.session.workingEvents().some((e) => e.type === 'tool/result')).toBe(
+      false
+    );
+    if (mode === 'read-pair') expect(finishedReads).toEqual(['other-read', readId]);
+    if (mode === 'cancel') {
+      expect(finishedReads).toEqual([]);
+      selected.run.agent.cancel({ kind: 'user' });
+    }
+    revoked = mode === 'revoke';
+    finish.release();
+    await selected.run.whenIdle();
+    const committed = selected.run.agent.session
+      .workingEvents()
+      .filter((e) => e.type === 'tool/result');
+    if (
+      mode === 'disconnect' ||
+      mode === 'changed-id' ||
+      mode === 'duplicate-id' ||
+      mode === 'cancel'
+    ) {
+      expect(f.effect).not.toHaveBeenCalled();
+      expect(committed).toHaveLength(0);
+      expect(finishedReads).toEqual([readId]);
+      const receipt = (await f.ledger.loadCorrelations(f.runId)).find(
+        (row) => row.callId === 'tool:' + readId
+      )?.receipt;
+      expect(receipt?.outcome).toBe('cancelled');
+      expect(JSON.stringify(receipt)).not.toContain('available');
+      return;
+    }
+    if (mode === 'revoke') {
+      expect(committed[0]?.data.message.isError).toBe(true);
+      expect(JSON.stringify(committed[0]?.data)).not.toContain('available');
+    }
+    if (mode === 'read') {
+      // Recover after both receipts committed but before the Session
+      // result was consumed. The later write is still unstarted here.
+      const rows = await f.ledger.loadCorrelations(f.runId);
+      const model = rows.find((row) => row.kind === 'model')!;
+      const tool = rows.find((row) => row.callId === 'tool:' + readId)!;
+      const events = selected.run.agent.session.workingEvents();
+      const beforeResult = events.slice(
+        0,
+        events.findIndex((event) => event.type === 'tool/result')
+      );
+      const inputs = (await f.ledger.loadRunInputs(f.runId)).map(
+        ({ processedAt: _at, ...input }) => input
+      );
+      const ownership = (await f.ledger.resolveRunForSession(f.sessionId))!;
+      const recovered = nativeToolRecoveryPlan(
+        ownership,
+        beforeResult,
+        inputs,
+        [model, tool],
+        true
+      );
+      expect(recovered?.pending.map((item) => item.kind)).toEqual(['receipt', 'unstarted']);
+      const beforeCall = beforeResult.slice(
+        0,
+        beforeResult.findIndex((event) => event.type === 'tool/call')
+      );
+      const discardedRead = { ...tool, receipt: cancelledStreamedReadReceipt() };
+      expect(
+        nativeToolRecoveryPlan(
+          ownership,
+          beforeCall,
+          inputs,
+          [model, discardedRead],
+          true
+        )?.pending.map((item) => item.kind)
+      ).toEqual(['cancelled-read', 'unstarted']);
+      expect(
+        nativeToolRecoveryPlan(ownership, beforeCall, inputs, [model, tool], true)
+      ).toBeUndefined();
+      const { receipt: _receipt, ...missingModelReceipt } = model;
+      expect(
+        nativeToolRecoveryPlan(ownership, beforeResult, inputs, [missingModelReceipt, tool], true)
+      ).toBeUndefined();
+    }
+    expect(body).toHaveBeenCalledTimes(mode === 'ask' ? 0 : readCount);
+    expect(ask).toHaveBeenCalledTimes(mode === 'ask' ? 1 : 0);
+    expect(f.effect).toHaveBeenCalledOnce();
+    expect(committed.map((e) => e.data.message.source.callId)).toEqual(calls.map((c) => c.id));
+  } finally {
+    laterRead.release();
+    finish.release();
+    await orchestrator.dispose();
+    await f.host.close();
+  }
+});

@@ -5,6 +5,8 @@ import type { PluginDisplayDocument } from './display';
 import { executionItemToDisplay } from './display';
 import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
 import { PluginProductDetail } from './PluginProductDetail';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { PluginDetailPanel } from '../../pages/PluginDetailDrawer';
 
 afterEach(cleanup);
 const document: PluginDisplayDocument = {
@@ -26,6 +28,32 @@ const document: PluginDisplayDocument = {
   context: { kind: 'enterprise', installation: 'installed', health: 'available' },
   actions: []
 };
+
+it('opens a bundled optimizer example as a session draft using its real slash command', () => {
+  const item = {
+    id: 'test-row',
+    name: '技能优化',
+    selectable: true,
+    availability: 'ready',
+    cordisDocument: {
+      ...document,
+      product: { ...document.product, packageKey: 'skill-optimizer', name: '技能优化' }
+    }
+  } as ExecutionPluginCatalogItemView;
+  function Draft() {
+    return <output>{useLocation().state?.launchPrompt}</output>;
+  }
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route path="/" element={<PluginDetailPanel plugin={item} onClose={() => {}} />} />
+        <Route path="/session" element={<Draft />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByRole('button', { name: /在会话中使用/ }));
+  expect(screen.getByRole('status').textContent).toMatch(/^\/skill-optimize 比较待办提取技能/);
+});
 
 it('starts a generic plugin trial without choosing a task; only an explicit example supplies draft text', () => {
   const onTry = vi.fn();

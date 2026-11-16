@@ -17,6 +17,7 @@ function group(overrides: Partial<CostGroup> = {}): CostGroup {
     id: null,
     label: null,
     requests: 4,
+    attempts: 5,
     success: 3,
     failure: 1,
     input: 1_200_000,
@@ -79,8 +80,9 @@ it('keeps original usage visible when the exchange rate and metering are missing
   open();
   expect((await screen.findAllByText('¥148.20 · US$4.00（部分）')).length).toBeGreaterThan(1);
   expect(screen.getByText('输入 1,200,000 · 输出 未返回（部分）')).toBeTruthy();
-  expect(screen.getByText(/1 条请求缺少结算汇率/)).toBeTruthy();
-  expect(screen.getByText(/1 条请求的 Token 未返回/)).toBeTruthy();
+  expect(screen.getByText(/1 次调用缺少结算汇率/)).toBeTruthy();
+  expect(screen.getByText(/1 次调用的 Token 未返回/)).toBeTruthy();
+  expect(screen.getByText(/调用 5 次/)).toBeTruthy();
   expect(screen.getByText('Tokens · 千').textContent).toBe('Tokens · 千');
 
   fireEvent.click(screen.getByRole('tab', { name: '费用' }));
@@ -95,7 +97,7 @@ it('keeps original usage visible when the exchange rate and metering are missing
   expect(screen.getByText('当前计量记录未提供 API Key 归因。')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: '查看明细' }));
-  expect(screen.getByText('1 条请求 · USD')).toBeTruthy();
+  expect(screen.getByText('1 次调用 · USD')).toBeTruthy();
   expect(screen.getByText('¥148.20 · US$4.00（部分）')).toBeTruthy();
   expect(screen.getByText('1,500,000（部分）')).toBeTruthy();
   expect(screen.getByText('Tokens；费用按原币种')).toBeTruthy();

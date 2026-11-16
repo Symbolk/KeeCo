@@ -1,6 +1,7 @@
 import './MemoryRecallPreview.css';
+import { Eye } from 'lucide-react';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Input, Modal, ContentState } from '@keeco/components/basic';
 import type { MemoryScopeView } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api/client';
@@ -24,27 +25,42 @@ export function MemoryRecallPreview({ scopes }: { scopes: MemoryScopeView[] }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [preview, setPreview] = useState<Preview>();
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  function close() {
+    request.current?.abort();
+    request.current = null;
+    setOpen(false);
+    setBusy(false);
+    setPreview(undefined);
+    setError('');
+  }
   async function run() {
-    if (busy) return;
+    if (request.current || !query.trim()) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     setBusy(true);
     setError('');
     setPreview(undefined);
     try {
-      setPreview(
-        await apiCommand<Preview>(
-          '/api/v1/memory/recall-preview',
-          {
-            query,
-            scopes: scopes.slice(0, 32).map(({ kind, id }) => ({ kind, id })),
-            maxBytes: 16384
-          },
-          { signal }
-        )
+      const result = await apiCommand<Preview>(
+        '/api/v1/memory/recall-preview',
+        {
+          query,
+          scopes: scopes.slice(0, 32).map(({ kind, id }) => ({ kind, id })),
+          maxBytes: 16384
+        },
+        { signal: requestSignal }
       );
+      if (!requestSignal.aborted) setPreview(result);
     } catch (cause) {
-      setError(projectMessage(cause));
+      if (!requestSignal.aborted) setError(projectMessage(cause));
     } finally {
-      setBusy(false);
+      if (request.current === controller) {
+        setBusy(false);
+        request.current = null;
+      }
     }
   }
   const labels: Record<string, string> = {
@@ -55,20 +71,20 @@ export function MemoryRecallPreview({ scopes }: { scopes: MemoryScopeView[] }) {
   };
   return (
     <>
-      <Button type="text" disabled={!scopes.length} onClick={() => setOpen(true)}>
-        {interfaceCopy('记忆使用预览')}
+      <Button
+        type="link"
+        icon={<Eye size={16} />}
+        disabled={!scopes.length}
+        onClick={() => setOpen(true)}
+      >
+        {interfaceCopy('使用预览')}
       </Button>
       <Modal
         open={open}
         title={interfaceCopy('记忆使用预览')}
         overlaySize="standard"
         footer={null}
-        onCancel={() => {
-          if (!busy) setOpen(false);
-        }}
-        closable={!busy}
-        mask={{ closable: !busy }}
-        keyboard={!busy}
+        onCancel={close}
       >
         <form
           className="memory-recall-form"
@@ -77,9 +93,12 @@ export function MemoryRecallPreview({ scopes }: { scopes: MemoryScopeView[] }) {
             void run();
           }}
         >
+          <p className="memory-recall-hint">{scopes.map((scope) => scope.label).join(' · ')}</p>
           <label htmlFor={questionId}>{interfaceCopy('想问什么？')}</label>
           <div className="memory-recall-controls">
             <Input
+              autoFocus
+              maxLength={8192}
               id={questionId}
               placeholder={interfaceCopy('例如：帮我准备下周的工作计划')}
               aria-label={interfaceCopy('预览问题')}
@@ -88,6 +107,7 @@ export function MemoryRecallPreview({ scopes }: { scopes: MemoryScopeView[] }) {
               onChange={(e) => {
                 setQuery(e.target.value);
                 setPreview(undefined);
+                setError('');
               }}
             />
             <Button type="primary" htmlType="submit" loading={busy} disabled={!query.trim()}>

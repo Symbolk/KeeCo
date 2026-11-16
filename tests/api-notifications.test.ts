@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { accountWorld } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -33,7 +34,9 @@ describe('notification wiring without a database', () => {
   });
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('notification wiring (PostgreSQL + session identity)', () => {
@@ -45,14 +48,24 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
     pool: import('pg').Pool;
     cookie: () => Promise<string>;
     userId: string;
+    tenantId: string;
   }> {
-    const { app, identity, accounts, config, pool } = await accountWorld(cleanup, 'api_contract');
-    const built = { app };
-    const created = await identity.createUser({
-      email,
-      displayName: 'Member',
-      password: 'member-password-1'
+    const { app, accounts, config, pool } = await accountWorld(cleanup, 'api_contract', {
+      secrets: { masterKey: randomBytes(32).toString('base64') }
     });
+    const built = { app };
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email, displayName: 'Member', password: 'member-password-1' }
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const owner = (
+      await pool.query(
+        'SELECT u.id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=$1',
+        [created.json().accountId]
+      )
+    ).rows[0];
 
     return {
       pool,
@@ -67,7 +80,8 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
         if (!login) throw new Error('test login failed');
         return `${config.identity.cookieName}=${login.token}`;
       },
-      userId: created.id
+      userId: owner.id,
+      tenantId: owner.tenant_id
     };
   }
 
@@ -82,7 +96,7 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
   });
 
   it('shares account ownership between standard and legacy URLs with minimal read receipts', async () => {
-    const { server, cookie, userId, pool: seed } = await appWithNotifications();
+    const { server, cookie, userId, tenantId, pool: seed } = await appWithNotifications();
     const session = await cookie();
     const empty = await server.inject({
       url: '/api/self/v1/notifications',
@@ -93,14 +107,14 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
 
     // The authentication fixture already mirrors the owner and account link.
     // Seed only the notifications belonging to that persisted subject.
-    const firstId = `n${randomBytes(5).toString('hex')}1`.slice(0, 12);
-    const secondId = `n${randomBytes(5).toString('hex')}2`.slice(0, 12);
+    const firstId = newEntityId();
+    const secondId = newEntityId();
     await seed.query(
       `INSERT INTO app_notifications
          (id, tenant_id, user_id, title, body, level, action_label, action_route, created_at)
-       VALUES ($2, 'local', $1, 'Run finished', '', 'success', '查看', '/runs', now() - interval '1 minute'),
-              ($3, 'local', $1, 'Older', '', 'info', '', '', now())`,
-      [userId, firstId, secondId]
+       VALUES ($2, $4, $1, 'Run finished', '', 'success', '查看', '/runs', now() - interval '1 minute'),
+              ($3, $4, $1, 'Older', '', 'info', '', '', now())`,
+      [userId, firstId, secondId, tenantId]
     );
 
     const listed = await server.inject({

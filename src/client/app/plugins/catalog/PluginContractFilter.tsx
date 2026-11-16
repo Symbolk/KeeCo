@@ -44,7 +44,7 @@ export function PluginContractFilter({
       aria-label={interfaceCopy('按合同筛选插件')}
     >
       <span className="plugin-contract-filter__label">{interfaceCopy('合同')}</span>
-      <div className="plugin-contract-filter__options tm-option-switch">
+      <div className="plugin-contract-filter__options tm-option-tags">
         <ControlButton htmlType="button" aria-pressed={!value} onClick={() => onChange('')}>
           {interfaceCopy('全部')}
         </ControlButton>

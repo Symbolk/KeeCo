@@ -274,11 +274,11 @@ for (const engine of ['memory', 'sqlite', 'postgresql'] as const) {
       );
       expect(window).toHaveLength(expected.size);
       for (const event of window) {
-        expect(event.process).toMatchObject({
-          ...expected.get(event.itemId),
-          runId: 'producer-run',
-          inputSeq: 1
-        });
+        const domain = expected.get(event.itemId)!;
+        expect(event.process).toMatchObject({ ...domain, runId: 'producer-run' });
+        // An answered question carries its history visibility floor. A turn
+        // association requires an explicit answering input from the Run.
+        expect(event.process?.inputSeq).toBe(domain.kind === 'question' ? undefined : 1);
         expect(loaded.find((item) => item.itemId === event.itemId)?.process).toMatchObject(
           event.process
         );

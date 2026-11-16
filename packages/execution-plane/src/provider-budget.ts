@@ -1,9 +1,17 @@
 import { newEntityId } from '@keeco/ids';
 import { QuotaExceededError, type QuotaGuard } from '@keeco/quota';
-import { computeCostPicos, decimalToPicos, resolvePricingAt, type TokenUsage } from '@keeco/usage';
+import {
+  computeCostPicos,
+  computeUnitCostPicos,
+  decimalToPicos,
+  resolvePricingAt,
+  type TokenUsage
+} from '@keeco/usage';
+import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
 import type { AuthorizedNativeBinding } from '@keeco/model-gateway';
 import type { ModelGenerateRequest } from '@keeco/agent-protocol';
 import type { NativeModelRequest } from '@keeco/agent-protocol';
+import { lookupProtocol } from '@keeco/model-adapters';
 
 export function boundNativeProviderRequest(
   binding: AuthorizedNativeBinding,
@@ -17,8 +25,8 @@ export function boundNativeProviderRequest(
   if (request.body instanceof FormData || !binding.model.contextLength)
     throw new ProviderBudgetError('provider_budget_operation_unverifiable');
   const body = request.body;
-  if (request.protocol === 'openai.embeddings') {
-    const value = body['input'];
+  if (lookupProtocol(request.protocol)?.role === 'embeddings') {
+    const value = body['requests'] ?? body['input'];
     const count = Array.isArray(value) && typeof value[0] !== 'number' ? value.length : 1;
     return { input: binding.model.contextLength * count, output: 0 };
   }
@@ -48,7 +56,17 @@ export function boundNativeProviderRequest(
           typeof tool === 'object' &&
           ('type' in tool
             ? !['function', 'custom'].includes(String(tool.type))
-            : !('input_schema' in tool))
+            : !('input_schema' in tool) &&
+              !(
+                request.protocol === 'gemini.generate_content' &&
+                'functionDeclarations' in tool &&
+                Object.keys(tool).every((key) => key === 'functionDeclarations') &&
+                Array.isArray(tool.functionDeclarations) &&
+                tool.functionDeclarations.every(
+                  (fn: unknown) =>
+                    fn && typeof fn === 'object' && 'name' in fn && typeof fn.name === 'string'
+                )
+              ))
       ))
   )
     throw new ProviderBudgetError('provider_budget_operation_unverifiable');
@@ -206,4 +224,58 @@ class ProviderBudgetError extends Error {
   constructor(readonly code: string) {
     super(code);
   }
+}
+
+/** Unit operations use the same durable provider spend bucket, without inventing token counts. */
+export async function reserveProviderUnitBudget(
+  quota: QuotaGuard,
+  binding: AuthorizedNativeBinding,
+  estimate: readonly ModelUnitUsage[],
+  requestId: string,
+  reservationId?: string,
+  restoreOnly = false
+): Promise<(actual: readonly ModelUnitUsage[] | null) => Promise<void>> {
+  if (binding.provider.tpmLimit && !restoreOnly)
+    throw new ProviderBudgetError('provider_budget_operation_unverifiable');
+  const limit = binding.provider.spendLimitMicros ?? 0;
+  if (limit < 1) return async () => {};
+  if (!quota.reservations) throw new ProviderBudgetError('provider_budget_reservation_unavailable');
+  const store = quota.reservations;
+  if (restoreOnly) {
+    const maintenance = store as typeof store & { findPending?: (id: string) => Promise<unknown> };
+    if (!reservationId || !maintenance.findPending)
+      throw new ProviderBudgetError('provider_budget_recovery_unavailable');
+    if (!(await maintenance.findPending(reservationId))) return async () => {};
+  }
+  const pricing = resolvePricingAt(binding.model.pricing, new Date());
+  const price = computeUnitCostPicos(pricing, estimate, binding.route.protocol);
+  if (!price) throw new ProviderBudgetError('provider_budget_pricing_unavailable');
+  const amount = Number((price.picos + 999_999n) / 1_000_000n);
+  if (!Number.isSafeInteger(amount)) throw new ProviderBudgetError('provider_budget_cost_overflow');
+  if (amount === 0) return async () => {};
+  const id = reservationId ?? newEntityId(),
+    bucket = `provider:${binding.provider.id}:cost`;
+  if (
+    !restoreOnly &&
+    !(await store.reserve({
+      id,
+      tenantId: binding.provider.tenantId,
+      requestId,
+      bucket,
+      amount,
+      limit,
+      windowMs: 86_400_000
+    }))
+  )
+    throw new QuotaExceededError(bucket, 86_400_000);
+  let settled = false;
+  return async (actual) => {
+    if (settled) return;
+    const cost = actual ? computeUnitCostPicos(pricing, actual, binding.route.protocol) : null;
+    const micros = cost ? Number((cost.picos + 999_999n) / 1_000_000n) : null;
+    if (micros !== null && !Number.isSafeInteger(micros))
+      throw new ProviderBudgetError('provider_budget_cost_overflow');
+    await store.settle(id, micros);
+    settled = true;
+  };
 }

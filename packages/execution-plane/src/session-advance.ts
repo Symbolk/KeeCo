@@ -147,7 +147,7 @@ export interface SteerAttachmentPorts {
 
 /** The sealed binding a steer input carries in its authority ceiling. */
 interface SealedSteerBinding {
-  model?: { routeProtocol?: unknown } | null;
+  model?: { routeProtocol?: unknown; routing?: { version?: unknown; protocol?: unknown } } | null;
 }
 
 /**
@@ -167,7 +167,8 @@ async function prepareSteerAttachments(input: {
   // The steer's authority ceiling seals the target run's binding (the same
   // fact submitRun refuses without); the route protocol decides PDF handling.
   const ceiling = input.authorityCeiling as { executionBinding?: SealedSteerBinding } | undefined;
-  const protocol = ceiling?.executionBinding?.model?.routeProtocol;
+  const model = ceiling?.executionBinding?.model;
+  const protocol = model?.routing?.version === 1 ? model.routing.protocol : model?.routeProtocol;
   if (typeof protocol !== 'string' || protocol.length === 0) return undefined;
   // Human consent surface: attachments on a steer are the submitting human's
   // own files, read under their own account — no lane widens this.

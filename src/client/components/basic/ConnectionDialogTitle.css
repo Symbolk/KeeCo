@@ -1,0 +1,29 @@
+.connection-dialog-title {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding-inline-end: var(--keeco-space-6);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-content);
+  overflow-wrap: anywhere;
+}
+.connection-dialog-symbol {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+.connection-dialog-title[data-disconnect] .connection-dialog-symbol {
+  background: var(--keeco-color-error-soft);
+  color: var(--keeco-color-error-on-soft);
+}
+.connection-dialog-impact {
+  margin-block: var(--keeco-space-4) var(--keeco-space-5);
+  color: var(--keeco-color-text-secondary);
+  line-height: var(--keeco-leading-body);
+}

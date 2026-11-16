@@ -1521,39 +1521,38 @@ describe('AgentWorkbenchPage', () => {
   it('renders create-capable conversational studio without guided/canvas radio cards', () => {
     renderWorkbench('/tenant/agent/studio?tid=tenant-1');
 
-    expect(screen.getByRole('region', { name: '配置智能体' })).toBeTruthy();
+    const config = within(screen.getByRole('region', { name: '配置智能体' }));
+    const showDebug = config.getByRole('button', { name: '调试' });
+    const header = within(showDebug.closest('header')!);
     expect(screen.getByTestId('session-conversation')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '调试' }));
-    expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '返回配置' }));
+    fireEvent.click(showDebug);
+    const debug = within(screen.getByRole('region', { name: '调试会话' }));
+    fireEvent.click(debug.getByRole('button', { name: '返回配置' }));
     expect(screen.queryByText('调试预览')).toBeNull();
-    expect(screen.getByRole('button', { name: '保存草稿' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: '名称' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '能力与权限' }));
-    expect(screen.getByRole('region', { name: '插件配置' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: '运行配置' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /高级设置|添加能力|高级插件组合/ })).toBeNull();
-    expect(screen.getByRole('switch', { name: '沙箱安全运行' })).toBeTruthy();
-    expect(screen.getByRole('switch', { name: '允许 A2A 发现与调用' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '添加工作流' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '选择已安装插件' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '自建插件' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '插件市场' })).toBeNull();
-    expect(screen.getByRole('button', { name: '自建技能' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '技能市场' })).toBeTruthy();
+    expect(header.getByRole('button', { name: '保存草稿' })).toBeTruthy();
+    expect(header.getByRole('button', { name: '发布' })).toBeTruthy();
+    expect(config.getByRole('textbox', { name: '名称' })).toBeTruthy();
+    fireEvent.click(config.getByRole('tab', { name: '能力与权限' }));
+    const plugins = within(config.getByRole('region', { name: '插件配置' }));
+    const runtime = within(config.getByRole('region', { name: '运行配置' }));
+    expect(runtime.getByRole('switch', { name: '沙箱安全运行' })).toBeTruthy();
+    expect(runtime.getByRole('switch', { name: '允许 A2A 发现与调用' })).toBeTruthy();
+    for (const name of ['添加工作流', '选择已安装插件', '自建技能', '技能市场']) {
+      expect(plugins.getByRole('button', { name })).toBeTruthy();
+    }
+    expect(
+      screen.queryAllByRole('button', {
+        name: /高级设置|添加能力|高级插件组合|^(自建插件|插件市场|添加定时|空白画布|高级编排|创建并进入工作台)$/
+      })
+    ).toHaveLength(0);
     expect(screen.queryByText('定时运行')).toBeNull();
-    expect(screen.queryByRole('button', { name: '添加定时' })).toBeNull();
     expect(screen.queryByText('IM 渠道')).toBeNull();
     expect(screen.getByText('沙箱安全运行')).toBeTruthy();
     expect(screen.queryByText('独立沙箱')).toBeNull();
-    expect(screen.queryByRole('button', { name: '空白画布' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '高级编排' })).toBeNull();
     expect(screen.queryByLabelText('返回智能体库')).toBeNull();
     expect(screen.queryByText('温度')).toBeNull();
     expect(screen.queryByText('开场与建议')).toBeNull();
     expect(screen.queryByRole('radio', { name: /智能引导/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: '创建并进入工作台' })).toBeNull();
     expect(screen.queryByRole('tab', { name: '导入智能体' })).toBeNull();
   }, 30_000);
 
@@ -1763,15 +1762,16 @@ describe('AgentWorkbenchPage', () => {
 
     expect(screen.getByTestId('session-conversation')).toBeTruthy();
     expect(screen.queryByText('调试预览')).toBeNull();
-    expect(screen.getByRole('region', { name: '配置智能体' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '调试' }));
-    expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '返回配置' }));
-    expect(screen.getByRole('button', { name: '保存草稿' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: '名称' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '高级编排' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '空白画布' })).toBeNull();
+    const config = within(screen.getByRole('region', { name: '配置智能体' }));
+    const showDebug = config.getByRole('button', { name: '调试' });
+    const header = within(showDebug.closest('header')!);
+    fireEvent.click(showDebug);
+    const debug = within(screen.getByRole('region', { name: '调试会话' }));
+    fireEvent.click(debug.getByRole('button', { name: '返回配置' }));
+    expect(header.getByRole('button', { name: '保存草稿' })).toBeTruthy();
+    expect(header.getByRole('button', { name: '发布' })).toBeTruthy();
+    expect(config.getByRole('textbox', { name: '名称' })).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: /^(高级编排|空白画布)$/ })).toHaveLength(0);
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
   }, 15_000);
 

@@ -334,7 +334,10 @@ export function CollaborationWorkspaceHeader({
           </Dropdown>
         </div>
       </div>
-      <nav className="agent-home-collaboration-header-tabs" aria-label={interfaceCopy('会话视图')}>
+      <nav
+        className="agent-home-collaboration-header-tabs tm-option-switch"
+        aria-label={interfaceCopy('会话视图')}
+      >
         <WorkspaceTab
           active={workspace === 'messages' && conversationMode === 'chat'}
           label={interfaceCopy('聊天')}

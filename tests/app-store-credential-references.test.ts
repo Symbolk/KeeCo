@@ -1,4 +1,4 @@
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +21,6 @@ import {
   SqliteAppStoreCredentialReferences,
   PgAppStoreCredentialReferences
 } from '../packages/app-store/src/credential-reference-store.js';
-import { appStoreCredentialReferencesPgDdl } from '../packages/app-store/src/credential-reference-schema.js';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 
 // Original-domain callbacks are deterministic protocol checks, not production root wiring.
@@ -46,10 +45,6 @@ for (const engine of ['sqlite', 'postgres'] as const)
         query = (sql, params = []) => db!.query(sql, params);
       } else {
         pg = await isolatedAppStorePg();
-        await pg.pool.query(appStoreCredentialReferencesPgDdl);
-        await pg.pool.query(
-          await readFile('migrations/0379_app_store_credential_identity.sql', 'utf8')
-        );
         await pg.pool
           .query(`CREATE TABLE credential_records (tenant_id TEXT NOT NULL, scope TEXT NOT NULL,
         record_id TEXT NOT NULL, sealed_payload TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
@@ -147,7 +142,7 @@ for (const engine of ['sqlite', 'postgres'] as const)
         ).rejects.toMatchObject({ code: 'app_store_operation_stale' });
       await expect(
         query(
-          'UPDATE store_credential_references SET external_identity_json=?,revoked_at=? WHERE id=?',
+          'UPDATE plugin_resource_credential_references SET external_identity_json=?,revoked_at=? WHERE id=?',
           [
             JSON.stringify({ ...externalIdentity, externalAccountId: newEntityId() }),
             new Date().toISOString(),
@@ -335,17 +330,19 @@ for (const engine of ['sqlite', 'postgres'] as const)
         'configuration_key'
       ])
         await expect(
-          query(`UPDATE store_credential_references SET ${column}=? WHERE id=?`, [
+          query(`UPDATE plugin_resource_credential_references SET ${column}=? WHERE id=?`, [
             newEntityId(),
             ref.id
           ])
         ).rejects.toThrow();
       await expect(
-        query('DELETE FROM store_credential_references WHERE id=?', [ref.id])
+        query('DELETE FROM plugin_resource_credential_references WHERE id=?', [ref.id])
       ).rejects.toThrow();
       await service.revoke(input.owner, ref.id);
       await expect(
-        query('UPDATE store_credential_references SET revoked_at=NULL WHERE id=?', [ref.id])
+        query('UPDATE plugin_resource_credential_references SET revoked_at=NULL WHERE id=?', [
+          ref.id
+        ])
       ).rejects.toThrow();
     });
   });

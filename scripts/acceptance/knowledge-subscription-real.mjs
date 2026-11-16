@@ -1,11 +1,11 @@
+import { knowledgeRegistration } from '../../integrations/knowledge-subscription/engine/registration.mjs';
 // Explicit real-model acceptance in disposable SQLite, attachments and cookies.
 // The configured desktop host is only read for the existing connected provider.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, writeFile, rm, cp, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.ts';
@@ -46,12 +46,6 @@ try {
     maxOutputTokens: 8192
   });
   report.model = provider.model.name;
-  const frozen = join(root, 'integration');
-  await cp(resolve('integrations/knowledge-subscription'), frozen, { recursive: true });
-  await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
-  const { knowledgeRegistration } = await import(
-    pathToFileURL(join(frozen, 'engine/registration.mjs')).href
-  );
   const registration = await knowledgeRegistration({
     python: values.python,
     crawlerRoot: values.crawler,
@@ -95,7 +89,7 @@ try {
       artifacts: { directory: join(root, 'attachments') },
       logging: { level: values.diagnostics ? 'info' : 'warn' },
       ...(values.proxy ? { websearch: { proxyMode: 'proxy', proxyUrl: values.proxy } } : {}),
-      mcp: { executables: [registration] }
+      knowledgeSubscription: registration
     }),
     {
       admissionRuns: true,
@@ -160,45 +154,15 @@ try {
     }
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.id });
-  const yaml = await readFile('integrations/knowledge-subscription/app/app.yaml', 'utf8');
-  const created = await api('/api/v1/applications', {
-    visibility: 'owner',
-    package: {
-      files: [{ path: 'app.yaml', base64: Buffer.from(yaml).toString('base64') }]
-    }
-  });
-  await api(`/api/v1/applications/${created.app.id}/publish`, {
-    versionId: created.version.id,
-    expectedRevision: created.app.publication.revision
-  });
-  const installation = await api('/api/v1/applications/installations', {
-    requestKey: 'knowledge-real',
-    appId: created.app.id,
-    versionId: created.version.id,
-    configuration: {}
-  });
-  const path = `/api/v1/applications/installations/${installation.id}`;
-  const approval = await api(path + '/mcp/engine', {
-    expectedInstallationRevision: installation.controlRevision,
-    expectedRevision: null,
-    transport: {
-      kind: 'stdio',
-      executableId: registration.id,
-      isolationProfile: 'operator-approved'
-    },
-    profile: '2026-07-28',
-    tools: values['video-root'] ? ['knowledge.brief', 'knowledge.video'] : ['knowledge.brief'],
-    credentials: {}
-  });
-  const bound = await api(path + '/connections', {
-    expectedRevision: installation.controlRevision,
-    key: 'knowledge-engine',
-    authority: { service: 'keeco.mcp', reference: approval.id },
-    configuration: {}
-  });
-  assert.equal(bound.observedState, 'ready', JSON.stringify(bound.failure));
-  report.stages.push('app.yaml installed; MCP discovery ready');
-  const capabilities = await api(path + '/capabilities');
+  const inventory = await api('/api/v1/session-plugins');
+  const plugin = inventory.items.find(
+    (row) => row.packageKey === 'knowledge-subscription'
+  )?.selection;
+  assert.ok(
+    plugin?.operations.includes('knowledge.brief'),
+    'Knowledge subscription plugin is unavailable'
+  );
+  report.stages.push('knowledge-subscription Bundle installed and selected');
   const draft = await api('/api/v1/session-drafts', {});
   // Exercise the product with an ordinary user request. Tool discovery, crawl
   // budgets and delivery formatting belong to the application, not this prompt.
@@ -210,13 +174,7 @@ try {
     submissionToken: draft.submissionToken,
     kind: 'advance',
     executionOptions: { approvalMode: 'full_access' },
-    applications: [
-      {
-        installationId: installation.id,
-        revisionId: bound.effective.revisionId,
-        capabilityIds: capabilities.map((c) => c.id)
-      }
-    ],
+    plugins: [plugin],
     text: userRequest
   });
   report.sessionId = submitted.sessionId;
@@ -237,7 +195,7 @@ try {
     await save();
     const failedApp = window.items.find(
       (i) =>
-        String(i.payload?.tool ?? '').startsWith('app.') &&
+        String(i.payload?.tool ?? '').startsWith('knowledge.') &&
         ['external-unknown', 'canceled'].includes(i.payload?.status)
     );
     if (failedApp) throw Error('Knowledge engine failed: ' + failedApp.payload.detail);
@@ -289,13 +247,27 @@ try {
   const delivery = window.items.find(
     (i) =>
       i.kind === 'agent_message' &&
-      i.payload?.lastEventType === 'application.delivery' &&
-      i.payload.applicationDelivery?.partial === false &&
-      i.payload.applicationDelivery?.artifactId === rows.find((row) => row.name === 'brief.md').id
+      i.payload?.lastEventType === 'plugin.delivery' &&
+      i.payload.pluginDelivery?.installationId === plugin.installationId &&
+      i.payload.pluginDelivery?.packageKey === 'knowledge-subscription' &&
+      i.payload.pluginDelivery?.operation === 'knowledge.brief' &&
+      i.payload.pluginDelivery?.partial === false &&
+      i.payload.pluginDelivery?.artifactId === rows.find((row) => row.name === 'brief.md').id
   );
   assert(
     delivery?.process?.role === 'result',
     'Host delivery must remain visible as a result, not hidden in model reasoning'
+  );
+  assert(
+    window.items.some(
+      (item) =>
+        item.payload?.lastEventType === 'plugin.progress' &&
+        item.payload.pluginProgress?.installationId === plugin.installationId &&
+        item.payload.pluginProgress?.operation === 'knowledge.brief' &&
+        item.payload.runId === delivery.payload.runId &&
+        item.payload.callId === delivery.payload.callId
+    ),
+    'Brief delivery and progress must refer to the same installed plugin call'
   );
   const answer = delivery.payload.text ?? '';
   report.deliveryItemId = delivery.itemId;
@@ -324,13 +296,7 @@ try {
       submissionToken: videoDraft.submissionToken,
       kind: 'advance',
       executionOptions: { approvalMode: 'full_access' },
-      applications: [
-        {
-          installationId: installation.id,
-          revisionId: bound.effective.revisionId,
-          capabilityIds: capabilities.map((c) => c.id)
-        }
-      ],
+      plugins: [plugin],
       text: request
     });
     report.videoRequest = request;
@@ -346,8 +312,11 @@ try {
       );
       delivery = videoWindow.items.find(
         (i) =>
-          i.payload?.lastEventType === 'application.delivery' &&
-          i.payload.applicationDelivery?.mediaType === 'video/mp4'
+          i.payload?.lastEventType === 'plugin.delivery' &&
+          i.payload.pluginDelivery?.installationId === plugin.installationId &&
+          i.payload.pluginDelivery?.packageKey === 'knowledge-subscription' &&
+          i.payload.pluginDelivery?.operation === 'knowledge.video' &&
+          i.payload.pluginDelivery?.mediaType === 'video/mp4'
       );
       settled = videoWindow.items.find(
         (item) =>
@@ -362,7 +331,7 @@ try {
     }
     assert(delivery?.process?.role === 'result', 'A playable host video result must be delivered');
     assert.equal(settled?.process.status, 'succeeded', 'Video run must finish successfully');
-    const data = delivery.payload.applicationDelivery;
+    const data = delivery.payload.pluginDelivery;
     for (const [id, name] of [
       [data.artifactId, 'brief.mp4'],
       [data.evidenceId, 'video-evidence.json']

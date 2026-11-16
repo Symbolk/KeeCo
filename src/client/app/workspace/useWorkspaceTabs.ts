@@ -275,7 +275,7 @@ export function useWorkspaceTabs(
     [update]
   );
   const attach = useCallback(
-    (tab: SessionTab, options?: { background?: boolean }) => {
+    (tab: SessionTab, presentation?: 'foreground' | 'background', replacesKey?: string) => {
       update((previous) => {
         if (
           previous.tabs.some((item) => item.key === tab.key) ||
@@ -283,11 +283,30 @@ export function useWorkspaceTabs(
           previous.dismissed.includes(tab.key)
         )
           return previous;
+        if (replacesKey) {
+          if (
+            previous.dismissed.includes(replacesKey) ||
+            previous.closed.some((item) => item.tab.key === replacesKey)
+          )
+            return previous;
+          const idx = previous.tabs.findIndex((item) => item.key === replacesKey);
+          if (idx >= 0)
+            return {
+              ...previous,
+              tabs: previous.tabs.map((item, i) =>
+                i === idx ? { ...tab, title: item.title } : item
+              ),
+              active: previous.active === replacesKey ? tab.key : previous.active,
+              lastActive: previous.lastActive === replacesKey ? tab.key : previous.lastActive
+            };
+        }
+        let active = previous.active;
+        if (presentation === 'foreground' || (!presentation && !active)) active = tab.key;
         return {
           ...previous,
           tabs: [...previous.tabs, tab],
-          active: options?.background ? previous.active : (previous.active ?? tab.key),
-          lastActive: previous.lastActive ?? tab.key
+          active,
+          lastActive: active ?? previous.lastActive ?? tab.key
         };
       });
     },
@@ -319,7 +338,7 @@ export function useWorkspaceTabs(
   );
   const updateBrowserLocation = useCallback(
     (key: string, url: string) => {
-      if (!/^https?:\/\//i.test(url)) return;
+      if (url !== '' && !/^https?:\/\//i.test(url)) return;
       update((previous) => ({
         ...previous,
         tabs: previous.tabs.map((tab) =>

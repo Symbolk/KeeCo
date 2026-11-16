@@ -12,13 +12,21 @@ export function createOfficeUIPlugin(): Plugin.Object {
         pluginKey: 'keeco.office',
         version: '0.1.0',
         contractVersion: 1,
+        id: 'office-template-preview',
+        slot: 'plugin.detail',
+        load: async () => (await import('./TemplatesSection')).OfficeTemplateLibraryPreview
+      });
+      ctx.uiSurfaces.register(ctx, {
+        pluginKey: 'keeco.office',
+        version: '0.1.0',
+        contractVersion: 1,
         id: 'templates',
         slot: 'market.section',
         title: '模板',
         order: 60,
         load: async () => {
           const { TemplatesSection } = await import('./TemplatesSection');
-          return () => <TemplatesSection />;
+          return (props) => <TemplatesSection project={props.project} />;
         }
       });
     }

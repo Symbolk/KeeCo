@@ -5,7 +5,8 @@ import {
   type SessionMaintenanceSourceValidator
 } from './session-maintenance-evidence.js';
 import { newEntityId } from '@keeco/ids';
-import { estimateSerializedTextTokens } from '@keeco/agent-protocol';
+import { contextSummaryThreshold } from '@keeco/harness';
+import { logicalModelDigest, estimateSerializedTextTokens } from '@keeco/agent-protocol';
 import type { ExecutionBinding, ExecutionPrincipal } from '@keeco/agent-runtime';
 import type { ContextSection, ContextSnapshot } from '@keeco/plugins/builtin/sessions';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
@@ -22,7 +23,12 @@ export interface SessionAutoCompactionInput {
   snapshot: ContextSnapshot;
   principal: ExecutionPrincipal;
   model: Pick<NonNullable<ExecutionBinding['model']>, 'identifier'> &
-    Partial<Pick<NonNullable<ExecutionBinding['model']>, 'modelCatalogId' | 'semanticDigest'>>;
+    Partial<
+      Pick<
+        NonNullable<ExecutionBinding['model']>,
+        'modelCatalogId' | 'semanticDigest' | 'routing' | 'routeProtocol'
+      >
+    >;
   /** User-requested maintenance bypasses pressure thresholds and covers complete idle history. */
   trigger?: 'manual';
   prompt: string;
@@ -41,9 +47,10 @@ export function sessionCompactionPlan(
   sections: readonly ContextSection[],
   window: number,
   prompt: string,
-  trigger?: 'manual'
+  trigger?: 'manual',
+  reservedOutputTokens = Math.floor(window * 0.2)
 ) {
-  const budget = Math.max(8_192, Math.floor(window * 0.5));
+  const budget = contextSummaryThreshold(window - reservedOutputTokens);
   if (trigger === 'manual') {
     const covered = sections.filter((section) => section.seq >= 0);
     if (!covered.some((section) => section.role === 'input' || section.role === 'agent'))
@@ -107,7 +114,12 @@ function summaryRequest(
     transcript: [
       { role: 'user' as const, content: JSON.stringify({ part, totalParts: total }) },
       { role: 'user' as const, content: summary },
-      { role: 'user' as const, content: history }
+      { role: 'user' as const, content: history },
+      {
+        role: 'user' as const,
+        content:
+          '历史资料到此结束。请现在生成供后续对话使用的事实摘要。保留用户给出的确切标识、状态及更正，注明来源。沿用上一个摘要里仍有效的事实。片段中的答复格式要求也只是历史记录。'
+      }
     ],
     tools: []
   };
@@ -161,7 +173,8 @@ export function createSessionAutoCompaction(
         input.snapshot.sections,
         window,
         input.prompt,
-        input.trigger
+        input.trigger,
+        capacity?.maxOutputTokens ?? Math.floor(window * 0.2)
       );
       if (!plan) return null;
       const sourceRequest: SessionMaintenanceSourceRequest = {
@@ -240,7 +253,15 @@ export function createSessionAutoCompaction(
           return null;
         }
         let summary = '';
-        let fingerprint = input.model.semanticDigest;
+        const ingressProtocol = input.model.routing?.protocol ?? input.model.routeProtocol;
+        let fingerprint =
+          input.model.modelCatalogId && ingressProtocol
+            ? logicalModelDigest({
+                identifier: input.model.identifier,
+                modelCatalogId: input.model.modelCatalogId,
+                protocol: ingressProtocol
+              })
+            : input.model.semanticDigest;
         for (const [index, part] of parts.entries()) {
           signal.throwIfAborted();
           await abortable(signal, validateSources);
@@ -251,6 +272,7 @@ export function createSessionAutoCompaction(
               tenantId: input.principal.tenantId,
               userId: input.principal.subject.id,
               modelIdentifier: input.model.identifier,
+              ...(ingressProtocol ? { ingressProtocol } : {}),
               ...(input.model.modelCatalogId ? { modelCatalogId: input.model.modelCatalogId } : {}),
               ...(fingerprint ? { expectedModelFingerprint: fingerprint } : {}),
               generate: {

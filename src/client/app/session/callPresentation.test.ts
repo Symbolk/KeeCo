@@ -456,7 +456,7 @@ it('presents the real Office operation and filename without exposing internal id
         name: 'keeco-office'
       }
     }).subject
-  ).toBe('KeeCo Office');
+  ).toBe('KeeCo-Office');
 });
 
 it('keeps inspected body alongside file facts and removes nested Office addressing fields', () => {
@@ -745,4 +745,40 @@ it('uses the declared operation instead of a callable identifier as the user-fac
   expect(view.label).toContain('生成新闻简报');
   expect(view.label).not.toContain('knowledge.brief');
   expect(view.identity).toBe('knowledge.brief');
+});
+
+it('projects only a successful Office render receipt as a preview attachment', () => {
+  const preview = {
+    attachmentId: '01900000-0000-7000-8000-000000000012',
+    mediaType: 'image/png',
+    digest: 'a'.repeat(64),
+    sizeBytes: 48
+  };
+  const receipt = { output: { isError: false, value: { preview } } };
+  const editorView = presentCall({
+    tool: 'session.office',
+    status: 'succeeded',
+    receipt: {
+      parameters: { operation: 'render' },
+      output: { result: { preview, svg: '<svg />' } }
+    }
+  });
+  expect(editorView.renderPreview).toEqual(preview);
+  expect(editorView.output).toBeUndefined();
+  expect(
+    presentCall({ tool: 'office.render', status: 'succeeded', receipt }).renderPreview
+  ).toEqual(preview);
+  expect(
+    presentCall({ tool: 'office.render', status: 'failed', receipt }).renderPreview
+  ).toBeUndefined();
+  expect(
+    presentCall({ tool: 'other.render', status: 'succeeded', receipt }).renderPreview
+  ).toBeUndefined();
+  expect(
+    presentCall({
+      tool: 'office.render',
+      status: 'succeeded',
+      receipt: { output: { preview: { ...preview, attachmentId: 'invalid' } } }
+    }).renderPreview
+  ).toBeUndefined();
 });

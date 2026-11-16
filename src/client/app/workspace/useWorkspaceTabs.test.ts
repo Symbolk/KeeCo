@@ -475,3 +475,22 @@ it('does not offer a terminated terminal as a reopenable tab', () => {
   expect(result.current.lastClosed).toBeUndefined();
   expect(result.current.tabs).toEqual([]);
 });
+
+it('restores a browser in place and preserves subsequent tab and dismissal choices', () => {
+  const browser = (id: string): SessionTab => ({
+    key: 'interaction:' + id,
+    kind: 'interaction-resource',
+    resourceKind: 'browser',
+    resourceId: id,
+    title: '新闻'
+  });
+  const { result } = renderHook(() => useWorkspaceTabs('restore-browser'));
+  act(() => result.current.open(browser('old')));
+  act(() => result.current.open(file('analysis')));
+  act(() => result.current.attach(browser('next'), 'foreground', 'interaction:old'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:next', 'analysis']);
+  expect(result.current.active).toBe('analysis');
+  act(() => result.current.close('interaction:next'));
+  act(() => result.current.attach(browser('last'), 'foreground', 'interaction:next'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['analysis']);
+});

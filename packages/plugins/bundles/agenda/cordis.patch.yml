@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-meeting-agenda
+      name: '@keeco/plugins/builtin/meeting-agenda'

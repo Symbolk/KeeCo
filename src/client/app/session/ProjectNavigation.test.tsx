@@ -55,7 +55,14 @@ const project = {
 };
 
 function entry(id: string, title: string) {
-  return { id, projectId: 'proj-1', title, lifecycle: 'open', revision: 1, updatedAt: '2026-11-01' };
+  return {
+    id,
+    projectId: 'proj-1',
+    title,
+    lifecycle: 'open',
+    revision: 1,
+    updatedAt: '2026-11-01'
+  };
 }
 
 function page(sessions: unknown[], nextCursor?: string) {

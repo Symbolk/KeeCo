@@ -36,7 +36,7 @@ declare module '@keeco/cordis' {
      * @param next - continue context refresh and Loader's config update.
      * @mode waterfall
      */
-    'loader/patch-context'(entry: Entry, next: () => void): void;
+    'loader/patch-context'(entry: Entry, next: () => void | Promise<void>): void | Promise<void>;
   }
 
   interface Context {
@@ -134,8 +134,14 @@ export class Loader extends EntryTree {
         if (!self.owns(this.entry) || noSave || this.parent.fiber?.entry === this.entry)
           return next();
         const unparse = this.runtime?.Config?.['simplify'];
+        const legacy = { ...this.entry.options };
         this.entry.options.config = unparse ? unparse.call(this.runtime!.Config, config) : config;
-        this.entry.parent.tree.write();
+        this.entry.parent.tree.commit({
+          id: this.entry.options.id,
+          group: this.entry.parent,
+          legacy,
+          options: this.entry.options
+        });
         return next();
       },
       { global: true, prepend: true }
@@ -186,10 +192,16 @@ export class Loader extends EntryTree {
 
       // case 6: fiber is disposed by loader behavior
       // such as inject checker, config file update, ancestor group disable
-      if (fiber.entry.disabled) return;
+      if (fiber.entry.isRemoving || fiber.entry.disabled) return;
 
+      const legacy = { ...fiber.entry.options };
       fiber.entry.options.disabled = true;
-      fiber.entry.parent.tree.write();
+      fiber.entry.parent.tree.commit({
+        id: fiber.entry.options.id,
+        group: fiber.entry.parent,
+        legacy,
+        options: fiber.entry.options
+      });
     });
 
     ctx.plugin({ name: 'loader-isolation', inject: ['loader'], apply: isolate });

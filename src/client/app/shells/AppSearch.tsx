@@ -2,7 +2,16 @@ import type { InputRef } from '@keeco/components/basic';
 import { Button, Modal } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { apiGet } from '@keeco/shared/api/client';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import {
+  pluginCatalog,
+  pluginName,
+  localText,
+  type PluginPackage,
+  type BuiltinOffer
+} from '../pages/pluginLibraryPresentation';
 import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
 import { useSelfSkills } from '@keeco/plugins/builtin/skills/client/hooks/skills';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -18,6 +27,7 @@ import { listSessions } from '../session/sessionApi';
 import './AppSearch.css';
 import {
   appSearchLimits,
+  appPluginSearchHref,
   appSkillSearchHref,
   groupAppSearchItems,
   selectAppSearchItems,
@@ -42,7 +52,7 @@ export function AppSearch({
   onClose: () => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  const { user } = useAuth();
   const navigate = useNavigate();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
@@ -60,8 +70,14 @@ export function AppSearch({
   const agentsQuery = useAgentCatalog(query, { enabled: marketplaceEnabled });
   const skillsQuery = useSelfSkills({ enabled: marketplaceEnabled });
   const pluginsQuery = useQuery({
-    queryKey: ['app-store', 'search', query],
-    queryFn: ({ signal }) => appStoreApi.browse(query, 'plugin', signal),
+    queryKey: ['search-plugin-catalog', authSubjectId(user), user?.tenantId],
+    queryFn: async ({ signal }) => {
+      const { packages, builtins } = await apiGet<{
+        packages: PluginPackage[];
+        builtins?: BuiltinOffer[];
+      }>('/api/v1/standard-plugins/packages', { signal });
+      return pluginCatalog(packages, builtins ?? []);
+    },
     enabled: marketplaceEnabled
   });
 
@@ -137,13 +153,18 @@ export function AppSearch({
     const plugins = selectAppSearchItems(
       pluginsQuery.data ?? [],
       query,
-      (plugin) => [plugin.item.name, plugin.item.summary, plugin.item.publisherName],
+      (plugin) => [
+        pluginName(plugin, interfaceLanguage),
+        localText(plugin.summary, interfaceLanguage),
+        plugin.publisher,
+        plugin.packageKey
+      ],
       (plugin) => ({
         kind: 'plugin',
-        id: plugin.item.id,
-        title: plugin.item.name,
-        description: plugin.item.summary,
-        href: `/market?category=plugin&item=${encodeURIComponent(plugin.item.id)}`
+        id: plugin.packageId || plugin.packageKey,
+        title: pluginName(plugin, interfaceLanguage),
+        description: localText(plugin.summary, interfaceLanguage),
+        href: appPluginSearchHref(plugin.packageKey)
       }),
       appSearchLimits.marketplace
     );
@@ -257,8 +278,7 @@ export function AppSearchButton({
   onClick: () => void;
   children?: ReactNode;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  useInterfaceLanguage();
   return (
     <Button
       className="app-app-sidebar-search"

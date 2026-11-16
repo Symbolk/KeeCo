@@ -5,7 +5,7 @@ import {
   type AuthoringComputerDriver
 } from './local-authoring-computer.js';
 import { join } from 'node:path';
-import { toolUserArguments } from '@keeco/agent-runtime';
+import { toolUserArguments, type ExecutionPrincipal } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -16,15 +16,24 @@ import {
   PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
 import type { SessionStore } from '@keeco/plugins/builtin/sessions';
-import { CreatorRegistry, CreatorError, type CreatorPin } from '@keeco/creator-runtime';
-import { OptimizationRegistry, OptimizationError } from '@keeco/optimization-runtime';
-import { agentOptimizerContribution } from '@keeco/agent-optimizer';
-import { skillOptimizerContribution } from '@keeco/skill-optimizer';
+import {
+  createCreatorRegistryPlugin,
+  CreatorRegistry,
+  CreatorError,
+  type CreatorPin
+} from '@keeco/creator-runtime';
+import {
+  createOptimizationRegistryPlugin,
+  OptimizationRegistry,
+  OptimizationError
+} from '@keeco/optimization-runtime';
+import { createAgentOptimizerPlugin, agentOptimizerContribution } from '@keeco/agent-optimizer';
+import { createSkillOptimizerPlugin, skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { SqliteOptimizationStore } from './local-optimization-store.js';
 import { SqliteAkoStore } from './local-ako-store.js';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
-import { agentCreatorContribution } from '@keeco/agent-creator';
-import { skillCreatorContribution } from '@keeco/skill-creator';
+import { createAgentCreatorPlugin, agentCreatorContribution } from '@keeco/agent-creator';
+import { createSkillCreatorPlugin, skillCreatorContribution } from '@keeco/skill-creator';
 import {
   createCreatorNativeTools,
   creatorSessionOwnedTools,
@@ -47,8 +56,11 @@ import { SqliteSkillPublicationStore } from '@keeco/plugins/builtin/skills';
 import { SqliteCreatorStore, SqliteCreatorTestLedger } from './local-creator-store.js';
 import { registerSessionCreatorRoutes } from './session-creators.js';
 import { workflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
+import type { Composition } from '@keeco/plugins';
+import { retainedAuthoringMounts } from './local-authoring-mounts.js';
 
 export async function openLocalAuthoring(options: {
+  composition: Composition;
   app: FastifyInstance;
   db: SqliteDatabase;
   artifacts: ArtifactService;
@@ -107,20 +119,44 @@ export async function openLocalAuthoring(options: {
   };
   const registry = new CreatorRegistry();
   const optimizers = new OptimizationRegistry();
-  const releases = [
-    registry.register(skillCreatorContribution()),
-    registry.register(agentCreatorContribution()),
-    optimizers.register(skillOptimizerContribution()),
-    optimizers.register(agentOptimizerContribution())
-  ];
-  app.addHook('onClose', () => {
-    for (const release of releases.reverse()) release();
+  const creators = retainedAuthoringMounts(registry);
+  const strategies = retainedAuthoringMounts(optimizers);
+  await options.composition.mountAll([
+    {
+      name: '@keeco/creator-runtime',
+      plugin: createCreatorRegistryPlugin(registry, creators.mount)
+    },
+    {
+      name: '@keeco/optimization-runtime',
+      plugin: createOptimizationRegistryPlugin(optimizers, strategies.mount)
+    },
+    { name: '@keeco/skill-creator', plugin: createSkillCreatorPlugin() },
+    { name: '@keeco/agent-creator', plugin: createAgentCreatorPlugin() },
+    { name: '@keeco/skill-optimizer', plugin: createSkillOptimizerPlugin() },
+    { name: '@keeco/agent-optimizer', plugin: createAgentOptimizerPlugin() }
+  ]);
+  let closed = false;
+  const recoveries = new Set<Promise<unknown>>();
+  const recovering = async <T>(task: () => Promise<T>): Promise<T> => {
+    if (closed) throw new CreatorError('creator_code_binding_required');
+    const pending = task();
+    recoveries.add(pending);
+    try {
+      return await pending;
+    } finally {
+      recoveries.delete(pending);
+    }
+  };
+  app.addHook('onClose', async () => {
+    closed = true;
+    await Promise.allSettled([...archives.values(), ...recoveries]);
   });
   const archives = new Map<
     string,
     Promise<{ creator: CreatorCodeArchive; optimization: OptimizationCodeArchive }>
   >();
   const archiveFor = (actor: { tenantId: string; userId: string }) => {
+    if (closed) throw new CreatorError('creator_code_binding_required');
     const key = JSON.stringify([actor.tenantId, actor.userId]);
     let pending = archives.get(key);
     if (!pending) {
@@ -141,12 +177,10 @@ export async function openLocalAuthoring(options: {
         });
         const skillOptimizer = await optimizer.retain(skillOptimizerContribution());
         const agentOptimizer = await optimizer.retain(agentOptimizerContribution());
-        releases.push(
-          registry.register(skill),
-          registry.register(agent),
-          optimizers.register(skillOptimizer),
-          optimizers.register(agentOptimizer)
-        );
+        creators.retain(skill);
+        creators.retain(agent);
+        strategies.retain(skillOptimizer);
+        strategies.retain(agentOptimizer);
         return { creator: archive, optimization: optimizer };
       });
       archives.set(key, pending);
@@ -163,13 +197,13 @@ export async function openLocalAuthoring(options: {
     return true;
   };
   // The API host retains the builtin creator/optimizer code under its startup
-  // lock; this host has no such phase, and without a warmup the whole
-  // retention (closure build over the deployment tree, staged install and
-  // module import of every pinned package) runs lazily INSIDE the first
-  // send's delivery — tens of seconds on a personal host. Warm it in the
-  // background once the owner actor exists: the same archiveFor cache the
-  // request path joins, so a send that arrives early waits only for the
-  // remaining warmup, and every later send finds it complete.
+  // lock. The personal host can only start retention once the owner exists.
+  // Preparing a cold archive builds its deployment closure, stages the install
+  // and imports the pinned code, so warm it outside the message delivery path.
+  //
+  // A creator command or a session with an existing job can join the same
+  // verified archive load if the warmup is still running. Ordinary messages
+  // with no authoring state can proceed while the archives are warming.
   const warmup = setInterval(() => {
     void options
       .actor()
@@ -178,7 +212,7 @@ export async function openLocalAuthoring(options: {
         if (pending) clearInterval(warmup);
       })
       .catch(() => {
-        /* retry on the next tick; a failed retain stays a per-send failure too */
+        /* retry on the next tick; authoring requests also retry a failed retain */
       });
   }, 2000);
   warmup.unref();
@@ -280,10 +314,12 @@ export async function openLocalAuthoring(options: {
     skills: options.skills.service,
     code: {
       async load(pin: CreatorPin) {
-        const actor = await options.actor();
-        if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
-          throw new CreatorError('creator_code_binding_required');
-        return (await archiveFor(actor)).creator.load(pin);
+        return recovering(async () => {
+          const actor = await options.actor();
+          if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
+            throw new CreatorError('creator_code_binding_required');
+          return (await archiveFor(actor)).creator.load(pin);
+        });
       }
     },
     storage: {
@@ -321,12 +357,14 @@ export async function openLocalAuthoring(options: {
         ).rows.length > 0
     }
   });
-  optimizers.setRecovery(async (pin) => {
-    const actor = await options.actor();
-    if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
-      throw new OptimizationError('optimization_code_binding_required');
-    return (await (await archiveFor(actor)).optimization.load(pin)).contribution;
-  });
+  optimizers.setRecovery((pin) =>
+    recovering(async () => {
+      const actor = await options.actor();
+      if (!actor || !pin.code || pin.code.artifacts.some((a) => a.tenantId !== actor.tenantId))
+        throw new OptimizationError('optimization_code_binding_required');
+      return (await (await archiveFor(actor)).optimization.load(pin)).contribution;
+    })
+  );
   const ako = await SqliteAkoStore.open(db);
   const optimization = createPersonalOptimizationServices({
     execution,
@@ -441,9 +479,24 @@ export async function openLocalAuthoring(options: {
       return { tenantId: run.tenantId, actor: principal.subject.id };
     }
   });
+  const development = combineDevelopmentServices(host, optimization);
   return {
     ...host,
-    ...combineDevelopmentServices(host, optimization),
+    ...development,
+    async contextNotices(principal: ExecutionPrincipal, sessionId: string) {
+      if (principal.subject.kind !== 'user') return [];
+      // An ordinary chat has no authoring context. Check existence before opening
+      // the verified code archives. The owning services still authorize every notice.
+      const scope = [principal.tenantId, principal.subject.id, sessionId];
+      const tasks = await db.query(
+        `SELECT 1 FROM session_creations WHERE tenant_id=? AND owner_user_id=? AND session_id=?
+         UNION ALL
+         SELECT 1 FROM session_optimizations WHERE tenant_id=? AND owner_user_id=? AND session_id=?
+         LIMIT 1`,
+        [...scope, ...scope]
+      );
+      return tasks.rows.length ? development.contextNotices(principal, sessionId) : [];
+    },
     registry,
     optimization,
     tools: [

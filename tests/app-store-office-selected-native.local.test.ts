@@ -28,6 +28,8 @@ import {
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { verifySessionDocumentReferences } from '../packages/execution-plane/src/session-document-context.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 
 // Original local host tools, approval, cropper, receipts and maintenance consumer.
 // Trusted admission/dispatch are driven explicitly, without a model or HTTP preflight.
@@ -150,15 +152,7 @@ it.each([
       expect(authorities.size).toBe(1);
       const native = [...natives][0]!;
       const permissions = [...authorities][0]!;
-      await expect
-        .poll(
-          async () =>
-            !!(await host!.runtime.context.appStore.applications.admitted(
-              { kind: 'local-owner', id: (await host!.owners.current())!.ownerId },
-              'keeco.documents'
-            ))
-        )
-        .toBe(true);
+      const documentComponent = await hostPluginBinding(host, 'documents');
       const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
       const owner = boot.owner;
       const headers = {
@@ -166,45 +160,18 @@ it.each([
         origin: 'http://127.0.0.1',
         cookie: `isolated_office_selected_native=${boot.token}`
       };
-      const catalog = await host.app.inject({
-        url: '/api/v1/applications',
-        headers
-      });
-      expect(catalog.statusCode).toBe(200);
-      const grant = async (
+      const setAvailable = (
         enabled: boolean,
         capability: 'documents.read' | 'files.read' = 'documents.read'
-      ) => {
-        const row = catalog
-          .json()
-          .find(
-            (entry: { app: { key: string } }) =>
-              entry.app.key === (capability === 'files.read' ? 'keeco.files' : 'keeco.documents')
-          );
-        expect(row).toBeTruthy();
-        const endpoint = `/api/v1/applications/${row.app.id}/permissions`;
-        const response = await host!.app.inject({ url: endpoint, headers });
-        expect(response.statusCode, response.body).toBe(200);
-        const setting = response
-          .json()
-          .capabilities.find((entry: { id: string }) => entry.id === capability);
-        const saved = await host!.app.inject({
-          method: 'POST',
-          url: `${endpoint}/batch`,
+      ) =>
+        setLocalPluginAvailability(
+          host!,
           headers,
-          payload: {
-            enabled,
-            items: [
-              {
-                capability: setting.id,
-                revision: setting.settingsRevision,
-                definitionDigest: setting.definitionDigest
-              }
-            ]
-          }
-        });
-        expect(saved.statusCode, saved.body).toBe(200);
-      };
+          owner.ownerId,
+          capability === 'files.read' ? 'files' : 'documents',
+          [capability],
+          enabled
+        );
       const db = host.runtime.context.sqliteDatabase;
       const sessions = host.runtime.context.personalLocalSessions;
       const store = await SqliteRunStore.open(db, {
@@ -239,6 +206,7 @@ it.each([
             capability,
             capabilityVersion: '1.0.0',
             plugin: null,
+            ...(capability === 'session.office' ? { component: documentComponent } : {}),
             operations: []
           })),
           targetRequirements: {
@@ -584,7 +552,7 @@ it.each([
         return edited;
       };
       await creation.finish();
-      await grant(true);
+      await setAvailable(true);
       if (sourceOperation !== 'inspect') {
         let origin = creation;
         let callId =
@@ -731,7 +699,11 @@ it.each([
         const readOriginal = () =>
           native.invokeTool(
             'session.evidence.read',
-            { reference: evidence.reference, digest: evidence.digest },
+            {
+              reference: evidence.reference,
+              digest: evidence.digest,
+              maxCharacters: evidence.content.length
+            },
             next.run,
             undefined,
             { callId: 'read-original-operation' }
@@ -763,7 +735,7 @@ it.each([
         await reader.validateMaintenance(request);
         await assembled.validate();
         expect((await assemble()).text).toBe(assembled.text);
-        await grant(false);
+        await setAvailable(false);
         await expect(readWorking()).rejects.toThrow();
         await expect(
           host.runtime.agentContext.validateReferences(workingRequest, latestWorking)
@@ -772,13 +744,13 @@ it.each([
         await expect(assembled.validate()).rejects.toThrow();
         await expect(readOriginal()).rejects.toThrow();
         await expect(reader.validateMaintenance(request)).rejects.toThrow();
-        await grant(true);
+        await setAvailable(true);
         await readWorking();
         expect((await assemble()).text).toBe(assembled.text);
         await assembled.validate();
         expect(await readOriginal()).toMatchObject({ content: evidence.content });
         await reader.validateMaintenance(request);
-        await grant(false, 'files.read');
+        await setAvailable(false, 'files.read');
         if (sourceOperation === 'open' || sourceOperation === 'export') {
           await expect(readWorking()).rejects.toThrow();
           await expect(assemble()).rejects.toThrow();
@@ -794,7 +766,7 @@ it.each([
           expect(await readOriginal()).toMatchObject({ content: evidence.content });
           await reader.validateMaintenance(request);
         }
-        await grant(true, 'files.read');
+        await setAvailable(true, 'files.read');
         await readWorking();
         expect((await assemble()).text).toBe(assembled.text);
         await assembled.validate();
@@ -1045,7 +1017,11 @@ it.each([
         const wider = await openRun(widerReferences, execution.accepted.sessionId, sections);
         const historical = await native.invokeTool(
           'session.evidence.read',
-          { reference: evidence.reference, digest: evidence.digest },
+          {
+            reference: evidence.reference,
+            digest: evidence.digest,
+            maxCharacters: evidence.content.length
+          },
           wider.run,
           undefined,
           { callId: 'read-contained-selection' }
@@ -1087,7 +1063,8 @@ it.each([
           'session.evidence.read',
           {
             reference: evidence.reference,
-            digest: evidence.digest
+            digest: evidence.digest,
+            maxCharacters: evidence.content.length
           },
           next.run,
           undefined,
@@ -1150,12 +1127,12 @@ it.each([
       expect(await readOriginal()).toMatchObject({ content: evidence.content });
       await assembled.validate();
       expect((await assemble()).text).toBe(assembled.text);
-      await grant(false);
+      await setAvailable(false);
       await expect(reader.validateMaintenance(request)).rejects.toThrow();
       await expect(readOriginal()).rejects.toThrow();
       await expect.soft(assembled.validate()).rejects.toThrow();
       await expect.soft(assemble()).rejects.toThrow();
-      await grant(true);
+      await setAvailable(true);
       await reader.validateMaintenance(request);
       expect(await readOriginal()).toMatchObject({ content: evidence.content });
       await assembled.validate();

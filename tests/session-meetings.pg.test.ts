@@ -11,6 +11,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { createMeetingPlugin, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
 import { PgSessionStore } from '@keeco/session';
+import { createModelProviderFetch } from '@keeco/model-gateway';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -111,7 +112,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     {
       secrets: { masterKey: randomBytes(32).toString('base64') }
     },
-    { uiDirectory: assets }
+    { uiDirectory: assets, modelProviderFetch: createModelProviderFetch({ allowPrivate: true }) }
   );
   const origin = await world.app.listen({ host: '127.0.0.1', port: 0 });
   const register = (email: string) =>

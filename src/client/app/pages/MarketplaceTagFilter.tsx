@@ -21,7 +21,7 @@ export function MarketplaceTagFilter<Value extends string>({
 }) {
   return (
     <div
-      className="marketplace-tag-filter tm-option-switch"
+      className="marketplace-tag-filter tm-option-tags"
       role="listbox"
       aria-label={ariaLabel}
       aria-orientation="horizontal"

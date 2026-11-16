@@ -62,6 +62,27 @@ class KeecoNativeBridgeTest {
     }
 
     @Test
+    fun pluginLifecycleUsesStrictOwnerIssuedReferences() {
+        val id = "019a0245-3b42-7000-8000-000000000001"
+        val command = mapOf("id" to id, "action" to "disable", "expectedControlVersion" to 3L)
+        for ((operation, payload) in listOf(
+            "plugin.packages.list" to null,
+            "plugin.installations.list" to null,
+            "plugin.installations.inspect" to mapOf("id" to id),
+            "plugin.installations.control" to command,
+            "plugin.packages.code-approval" to mapOf("id" to id, "digest" to "sha256:${"a".repeat(64)}", "approved" to false)
+        )) assertEquals("mobile_bridge_operation_unavailable", failureCode(exchange(envelope("nb-0123abcd", operation, payload))))
+        for (payload in listOf(
+            command + mapOf("ownerId" to id),
+            command + mapOf("expectedControlVersion" to 0),
+            command + mapOf("expectedControlVersion" to 1.5),
+            command + mapOf("action" to "execute"),
+            command + mapOf("id" to "foreign"),
+            command + mapOf("reason" to null)
+        )) assertEquals("mobile_bridge_malformed_envelope", failureCode(exchange(envelope("nb-0123abcd", "plugin.installations.control", payload))))
+    }
+
+    @Test
     fun projectSessionPagesValidateBeforeTrustedDispatch() {
         val id = "019a0245-3b42-7000-8000-000000000001"
         val query = mapOf("projectIds" to listOf(id))

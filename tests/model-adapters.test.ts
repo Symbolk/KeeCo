@@ -112,33 +112,43 @@ const OPENAI_BODY = {
   usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 }
 };
 
-it('retries a provider-declared output range once and rechecks authorization for both transmissions', async () => {
-  const mock = await mockServer((request, response) => {
-    if (Number(request.body?.max_tokens) > 131072)
-      respondJson(
-        response,
-        { error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,131072]' } },
-        400
-      );
-    else respondJson(response, OPENAI_BODY);
-  });
-  const adapter = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'key' });
-  let authorized = 0,
-    accounted = 0;
-  await adapter.generate({
-    transcript: [{ role: 'user', content: 'hello' }],
-    tools: [],
-    beforeDispatch: async () => {
-      authorized++;
-    },
-    beforeInferenceDispatch: async () => {
-      accounted++;
-    }
-  });
-  expect(mock.requests.map((request) => request.body?.max_tokens)).toEqual([256000, 131072]);
-  expect(authorized).toBe(4);
-  expect(accounted).toBe(2);
-});
+it.each(['openai.chat', 'anthropic.messages'])(
+  'retries a %s provider-declared output range once and rechecks authorization',
+  async (protocol) => {
+    const mock = await mockServer((request, response) => {
+      if (Number(request.body?.max_tokens) > 131072)
+        respondJson(
+          response,
+          { error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,131072]' } },
+          400
+        );
+      else respondJson(response, protocol === 'anthropic.messages' ? ANTHROPIC_BODY : OPENAI_BODY);
+    });
+    const Adapter =
+      protocol === 'anthropic.messages' ? AnthropicMessagesModelAdapter : OpenAIChatModelAdapter;
+    const adapter = new Adapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'key',
+      modelOutputCapacity: 256000
+    });
+    let authorized = 0,
+      accounted = 0;
+    await adapter.generate({
+      transcript: [{ role: 'user', content: 'hello' }],
+      tools: [],
+      beforeDispatch: async () => {
+        authorized++;
+      },
+      beforeInferenceDispatch: async () => {
+        accounted++;
+      }
+    });
+    expect(mock.requests.map((request) => request.body?.max_tokens)).toEqual([256000, 131072]);
+    expect(authorized).toBe(4);
+    expect(accounted).toBe(2);
+  }
+);
 
 it.each([
   ['1210', 'max_tokens参数非法：限制数值范围[1,0]'],
@@ -608,6 +618,74 @@ describe('openai chat adapter', () => {
 });
 
 describe('anthropic messages adapter', () => {
+  it.each([false, true])(
+    'reads displayable thinking independently of the answer (stream=%s)',
+    async (stream) => {
+      const mock = await mockServer((_request, res) => {
+        if (!stream)
+          return respondJson(res, {
+            content: [
+              { type: 'redacted_thinking', data: 'opaque' },
+              { type: 'thinking', thinking: '核对条件。', signature: 'signature' },
+              { type: 'text', text: '答复' }
+            ],
+            stop_reason: 'end_turn'
+          });
+        const frame = (type: string, fields: Record<string, unknown>) =>
+          'data: ' + JSON.stringify({ type, ...fields }) + '\n\n';
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(
+          [
+            frame('content_block_start', {
+              index: 0,
+              content_block: { type: 'redacted_thinking', data: 'opaque' }
+            }),
+            frame('content_block_delta', {
+              index: 0,
+              delta: { type: 'thinking_delta', thinking: '隐藏内容' }
+            }),
+            frame('content_block_start', {
+              index: 1,
+              content_block: { type: 'thinking', thinking: '核对' }
+            }),
+            frame('content_block_delta', {
+              index: 1,
+              delta: { type: 'thinking_delta', thinking: '条件。' }
+            }),
+            frame('content_block_delta', {
+              index: 1,
+              delta: { type: 'signature_delta', signature: 'signature' }
+            }),
+            frame('content_block_start', {
+              index: 2,
+              content_block: { type: 'text', text: '答复' }
+            }),
+            frame('message_delta', { delta: { stop_reason: 'end_turn' } }),
+            frame('message_stop', {})
+          ].join('')
+        );
+      });
+      const deltas: ModelStreamDelta[] = [];
+      const result = await new AnthropicMessagesModelAdapter({
+        baseUrl: mock.baseUrl,
+        apiKey: 'k',
+        model: 'm'
+      }).generate({
+        transcript: [{ role: 'user', content: '检查条件' }],
+        tools: [],
+        stream,
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(result).toMatchObject({ content: '答复', reasoningSummary: '核对条件。' });
+      expect(deltas).toEqual(
+        stream
+          ? [{ reasoningSummary: '核对' }, { reasoningSummary: '条件。' }, { text: '答复' }]
+          : []
+      );
+      expect(JSON.stringify(result)).not.toMatch(/signature|隐藏内容|opaque/);
+    }
+  );
+
   it('uses 256000 when metadata is unavailable and ignores legacy small caps', async () => {
     const mock = await mockServer(
       (_request, response) => respondJson(response, ANTHROPIC_BODY),
@@ -1350,6 +1428,181 @@ function respondSse(
 }
 
 describe('streaming SSE per protocol', () => {
+  it.each([
+    'completed',
+    'wrong-item',
+    'wrong-arguments',
+    'unfinished',
+    'missing-prefix',
+    'no-opt-in'
+  ])(
+    'recognizes only an explicit, matching Responses function item completion (%s)',
+    async (variant) => {
+      const index = variant === 'missing-prefix' ? 1 : 0;
+      const item = {
+        type: 'function_call',
+        id: 'item',
+        call_id: 'call',
+        name: 'lookup',
+        arguments: '{}',
+        status: 'completed'
+      };
+      const events = [
+        {
+          type: 'response.output_item.added',
+          output_index: index,
+          item: { ...item, status: 'in_progress', arguments: '' }
+        },
+        {
+          type: 'response.function_call_arguments.delta',
+          output_index: index,
+          item_id: 'item',
+          delta: '{}'
+        },
+        {
+          type: 'response.function_call_arguments.done',
+          output_index: index,
+          item_id: 'item',
+          arguments: '{}'
+        },
+        {
+          type: 'response.output_item.done',
+          output_index: index,
+          item: {
+            ...item,
+            id: variant === 'wrong-item' ? 'other' : item.id,
+            arguments: variant === 'wrong-arguments' ? '{"x":1}' : item.arguments,
+            status: variant === 'unfinished' ? 'incomplete' : item.status
+          }
+        },
+        { type: 'response.completed', response: { status: 'completed', output: [item] } }
+      ];
+      const mock = await mockServer((_req, res) =>
+        respondSse(
+          res,
+          events.map((event) => JSON.stringify(event))
+        )
+      );
+      const adapter = new OpenAIResponsesModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'm',
+        apiKey: 'k'
+      });
+      const deltas: ModelStreamDelta[] = [];
+      await adapter.generate({
+        transcript: [{ role: 'user', content: 'hi' }],
+        tools: [],
+        stream: true,
+        streamToolDeclarations: variant !== 'no-opt-in',
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(deltas.flatMap((delta) => delta.toolCallComplete ?? [])).toEqual(
+        variant === 'completed' ? [{ index: 0, id: 'call', name: 'lookup', arguments: '{}' }] : []
+      );
+    }
+  );
+
+  it('keeps a completed item provisional when the enclosing response is incomplete', async () => {
+    const item = {
+      type: 'function_call',
+      id: 'item',
+      call_id: 'call',
+      name: 'lookup',
+      arguments: '{}',
+      status: 'completed'
+    };
+    const events = [
+      {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { ...item, status: 'in_progress', arguments: '' }
+      },
+      { type: 'response.output_item.done', output_index: 0, item },
+      {
+        type: 'response.incomplete',
+        response: {
+          status: 'incomplete',
+          incomplete_details: { reason: 'tool_stream_interrupted' },
+          output: [item]
+        }
+      }
+    ];
+    const mock = await mockServer((_request, res) =>
+      respondSse(
+        res,
+        events.map((event) => JSON.stringify(event))
+      )
+    );
+    const adapter = new OpenAIResponsesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    await expect(
+      adapter.generate({
+        transcript: [{ role: 'user', content: 'hi' }],
+        tools: [],
+        stream: true,
+        streamToolDeclarations: true,
+        onDelta: (delta) => deltas.push(delta)
+      })
+    ).rejects.toMatchObject({ code: 'provider_stream_interrupted' });
+    expect(deltas.filter((delta) => delta.toolCallComplete)).toHaveLength(1);
+  });
+
+  it('delivers a named final-answer fragment while a data-only Messages stream is still open', async () => {
+    let finish: (() => void) | undefined;
+    const mock = await mockServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const write = (data: unknown) => res.write(`data: ${JSON.stringify(data)}\n\n`);
+      write({
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'tool_use', id: 'final', name: 'agent.finish', input: {} }
+      });
+      write({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"summary":"第一段' }
+      });
+      finish = () => {
+        write({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'input_json_delta', partial_json: '第二段"}' }
+        });
+        write({ type: 'message_delta', delta: { stop_reason: 'tool_use' } });
+        write({ type: 'message_stop' });
+        res.end();
+      };
+    });
+    const model = new AnthropicMessagesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const completed = model.generate({
+      transcript: [{ role: 'user', content: 'test' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    try {
+      await expect
+        .poll(() => deltas.map((delta) => delta.toolCall))
+        .toEqual([
+          { index: 0, id: 'final', name: 'agent.finish' },
+          { index: 0, id: 'final', arguments: '{"summary":"第一段' }
+        ]);
+    } finally {
+      finish?.();
+      await completed;
+    }
+    expect((await completed).toolCalls[0]?.arguments).toBe('{"summary":"第一段第二段"}');
+  });
+
   it('assembles Anthropic deltas, tool_use input_json and merged usage', async () => {
     const mock = await mockServer((_request, response) =>
       respondSse(response, [

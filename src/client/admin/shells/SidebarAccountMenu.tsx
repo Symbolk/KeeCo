@@ -1,29 +1,20 @@
 import { ManagementShellButton as ControlButton } from '@keeco/components/advanced/ManagementShellButton';
 import { Dropdown, Modal, type MenuProps } from '@keeco/components/basic';
-import { ChevronDown, LogOut, UserRound } from 'lucide-react';
+import { ChevronDown, House, LogOut, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { UNIFIED_LOGIN_PATH, type AuthUser } from '@keeco/shared/auth';
 import { NameAvatar } from '@keeco/components/basic';
-export interface SidebarAccountSurfaceNavigation {
-  /** Console this menu lives in; that surface's own entry is omitted. */
-  current: 'admin' | 'platform';
-  showAdmin: boolean;
-  showPlatform: boolean;
-  docsHref: string;
-}
 
 export interface SidebarAccountMenuProps {
   user: AuthUser | null;
   onLogout: () => void;
-  surfaceNavigation: SidebarAccountSurfaceNavigation;
-  onLeaveManagement?: () => void;
-  leaveManagementBusy?: boolean;
 }
 
-/** Account actions stay separate from management scope and application navigation. */
 export function SidebarAccountMenu({ user, onLogout }: SidebarAccountMenuProps) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const localOwner = user?.kind === 'local-owner';
   const userName =
@@ -36,6 +27,12 @@ export function SidebarAccountMenu({ user, onLogout }: SidebarAccountMenuProps) 
   };
 
   const menuItems: MenuProps['items'] = [
+    {
+      key: 'app',
+      icon: <House size={16} />,
+      label: t('settings.common.backToApp'),
+      onClick: () => navigate('/')
+    },
     {
       key: 'account',
       icon: <UserRound size={16} />,

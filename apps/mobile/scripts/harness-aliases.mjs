@@ -3,6 +3,10 @@ import { resolve } from 'node:path';
 /** Closed runtime services; Node package loaders and Node platform defaults stay outside. */
 export function harnessAliases(repoRoot) {
   const aliases = {
+    '@keeco/cordis-plugin-include/portable': resolve(
+      repoRoot,
+      'packages/cordis-plugin-include/src/portable.ts'
+    ),
     '@keeco/automation/creator': resolve(repoRoot, 'packages/automation/src/creator.ts'),
     '@keeco/contracts/mobile-capability': resolve(
       repoRoot,

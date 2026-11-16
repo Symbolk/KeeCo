@@ -4,6 +4,26 @@ import { isNonNullable, type Dict } from '@keeco/cosmokit';
 import { Entry, type EntryOptions } from './entry.js';
 import { EntryGroup } from './group.js';
 
+function members(entry: Entry): Entry[] {
+  const { tree } = entry.parent;
+  const result = [entry];
+  const group = entry.subgroup;
+  if (group?.tree !== tree) return result;
+  for (const options of group.data) {
+    const member = tree.store[options.id];
+    if (member?.parent === group) result.push(...members(member));
+  }
+  return result;
+}
+
+export interface EntryChange {
+  id: string;
+  group: EntryGroup;
+  from?: EntryGroup;
+  options?: EntryOptions;
+  legacy?: EntryOptions;
+}
+
 /** Mutable tree of loader entries. Persistence is supplied by subclasses. */
 export abstract class EntryTree {
   static readonly sep = ':';
@@ -36,7 +56,7 @@ export abstract class EntryTree {
   /** Return pending import and lifecycle tasks owned by this tree. */
   getTasks() {
     return [...this.entries()]
-      .map((entry) => entry._initTask || entry.fiber?.inertia)
+      .map((entry) => entry._task || entry._initTask || entry.fiber?.inertia)
       .filter(isNonNullable);
   }
 
@@ -44,9 +64,23 @@ export abstract class EntryTree {
   async await() {
     while (true) {
       const tasks = this.getTasks();
-      if (!tasks.length) return;
+      if (!tasks.length) break;
       await Promise.allSettled(tasks);
     }
+    const entries = [...this.entries()];
+    const errors = entries.flatMap((entry) =>
+      entry._operationError ? [entry._operationError] : []
+    );
+    const results = await Promise.allSettled(entries.map((entry) => entry.fiber?.await()));
+    errors.push(
+      ...results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []))
+    );
+    if (errors.length)
+      throw new AggregateError(
+        errors,
+        `Loader lifecycle failed: ${errors[0] instanceof Error ? errors[0].message : String(errors[0])}`,
+        { cause: errors[0] }
+      );
   }
 
   ensureId(options: Partial<EntryOptions>) {
@@ -81,21 +115,22 @@ export abstract class EntryTree {
 
   /** Create an entry in the root group or a nested group. */
   async create(
-    options: Omit<EntryOptions, 'id'>,
+    options: Omit<EntryOptions, 'id'> & { id?: string },
     parent: string | null = null,
     position = Infinity
   ) {
     const group = this.resolveGroup(parent);
     group.data.splice(position, 0, options as EntryOptions);
-    group.tree.write();
-    return group.create(options);
+    const task = group.create(options);
+    group.tree.commit({ id: options.id!, group, options: options as EntryOptions });
+    return task;
   }
 
   /** Stop and remove an entry from its parent group. */
-  remove(id: string) {
+  async remove(id: string) {
     const entry = this.resolve(id);
-    entry.parent.remove(id);
-    entry.parent.tree.write();
+    await entry.parent.remove(entry.options.id);
+    entry.parent.tree.commit({ id: entry.options.id, group: entry.parent, legacy: entry.options });
   }
 
   /** Update an entry and optionally move it to another group. */
@@ -106,16 +141,43 @@ export abstract class EntryTree {
     position?: number
   ) {
     const entry = this.resolve(id);
+    if (entry.isRemoving) throw new Error(`Entry ${entry.id} is being removed`);
     const source = entry.parent;
+    const legacy = { ...entry.options };
     if (parent !== undefined) {
       const target = this.resolveGroup(parent);
+      for (let owner = target.ctx.fiber.entry; owner; owner = owner.parent.ctx.fiber.entry) {
+        if (owner === entry) throw new Error('Cannot move an entry into its own subtree');
+      }
+      const moved = target.tree === source.tree ? [] : members(entry);
+      for (const member of moved) {
+        if (target.tree.store[member.options.id])
+          throw new Error(`entry ${member.options.id} already exists in the target tree`);
+      }
       source.unlink(entry.options);
       target.data.splice(position ?? Infinity, 0, entry.options);
-      target.tree.write();
       entry.parent = target;
+      for (const member of moved) {
+        delete source.tree.store[member.options.id];
+        target.tree.store[member.options.id] = member;
+        if (member.subgroup?.tree === source.tree) member.subgroup.tree = target.tree;
+      }
     }
-    source.tree.write();
-    return entry.update(options, false, true);
+    const task = entry.update(options, false, true);
+    const group = entry.parent;
+    if (source.tree !== group.tree) {
+      source.tree.commit({ id: legacy.id, group: source, legacy });
+      group.tree.commit({ id: entry.options.id, group, options: entry.options });
+    } else {
+      group.tree.commit({
+        id: entry.options.id,
+        group,
+        from: parent === undefined ? undefined : source,
+        legacy,
+        options: entry.options
+      });
+    }
+    return task;
   }
 
   /** Import a plugin module from a specifier or `cordis:` builtin. */
@@ -136,6 +198,10 @@ export abstract class EntryTree {
         return await loaderPlatform().importModule(name);
       }
     }, getOuterStack);
+  }
+
+  commit(_change: EntryChange) {
+    this.write();
   }
 
   /** Persist current tree state. In-memory trees may implement this as a no-op. */

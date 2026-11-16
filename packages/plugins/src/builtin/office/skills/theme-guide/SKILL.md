@@ -2,7 +2,7 @@
 name: theme-guide
 description: 采用明确选择或已有默认；需要选择时先预览，再生成；换整套主题前先预览，单页改版式直接应用。
 metadata:
-  version: 1.1.2
+  version: 1.3.0
 ---
 
 # 主题与模板引导

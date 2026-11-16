@@ -1,4 +1,4 @@
-import { installationPredicates } from './helpers/local-application-permissions.js';
+import { hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,6 +24,14 @@ import { installFeishuTestSource } from './helpers/installed-feishu.js';
 it('persists a builtin application declaration only for the original live preparation and actual installed scope', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agenda-declarations-'));
   const key = randomBytes(32);
+  // This dispatch protocol fixture controls reads explicitly. Keep periodic calendar
+  // synchronization outside its window; concurrent observation rejection has its own tests.
+  const schedule = globalThis.setInterval;
+  const interval = vi
+    .spyOn(globalThis, 'setInterval')
+    .mockImplementation((callback, delay, ...args) =>
+      schedule(callback, delay === 60_000 ? 3_600_000 : delay, ...args)
+    );
   const host = await startPersonalLocal(
     configSchema.parse({
       identity: {
@@ -47,6 +55,7 @@ it('persists a builtin application declaration only for the original live prepar
       }
     }
   );
+  interval.mockRestore();
   try {
     const owner = (await host.owners.current())!;
     const db = host.runtime.context.sqliteDatabase;
@@ -58,6 +67,8 @@ it('persists a builtin application declaration only for the original live prepar
         'calendar:calendar.event:delete'
       ]
     });
+    const sendRead = feishu.send.getMockImplementation()!;
+    const writes = () => feishu.send.mock.calls.filter(([request]) => request.method !== 'GET');
     const store = await SqliteRunStore.open(db);
     const proof = await (
       await SqliteAuthorityCeilingSource.open(db)
@@ -75,7 +86,8 @@ it('persists a builtin application declaration only for the original live prepar
       localOwnerAuthentication: proof.facts.localOwnerAuthentication
     };
     const capability = 'agenda.events.read';
-    const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+    const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 180_000 };
+    const component = await hostPluginBinding(host, 'agenda');
     const binding = buildExecutionBinding({
       principal,
       agent: null,
@@ -91,6 +103,7 @@ it('persists a builtin application declaration only for the original live prepar
         capability,
         capabilityVersion: '1.0.0',
         plugin: null,
+        component,
         operations: [],
         applicationSources: capability === 'agenda.events.create' ? [] : [feishu.pin]
       })),
@@ -118,7 +131,7 @@ it('persists a builtin application declaration only for the original live prepar
     });
     // This protocol test drives dispatch directly, without Harness's heartbeat.
     // Keep its real writer lease long enough for several guarded source calls.
-    const ledger = new SqliteRunLedgerPort(db, { leaseMs: 120_000 }),
+    const ledger = new SqliteRunLedgerPort(db, { leaseMs: 180_000 }),
       runtimeSessionId = newEntityId();
     expect(
       (
@@ -145,15 +158,13 @@ it('persists a builtin application declaration only for the original live prepar
       generation: run.leaseGeneration,
       bindingDigest: binding.closureDigest
     };
-    const apps = host.runtime.context.appStore;
+    const apps = host.runtime.context.pluginResources;
     const actor = { kind: 'local-owner' as const, id: owner.ownerId };
-    // Use the real management catalog projection to retain immutable source/version evidence.
-    const catalog = await apps.management.browse(actor, { category: 'builtin-app' });
-    const row = catalog.find((row) => row.item.name === '日程')!;
-    await expect.poll(async () => !!(await apps.agendaHost!.admitted())).toBe(true);
-    const ready = (await apps.agendaHost!.admitted())!;
-    const installed = { installation: ready.installation };
-    const policyKey = `application:${row.item.id}`;
+    const scope = hostPluginScope(host, 'agenda', (capability) =>
+      ['agenda.events.update', 'agenda.events.delete'].includes(capability)
+        ? '已授权的外部日历'
+        : '本机个人日程'
+    );
     const definition = host.runtime.harness.capabilityCatalog
       .list()
       .find((item) => item.id === capability)!;
@@ -164,23 +175,11 @@ it('persists a builtin application declaration only for the original live prepar
       store,
       async (_run, capability) => {
         liveScopeReads++;
-        const current = await apps.agendaHost!.admitted();
-        return current
-          ? {
-              ownerId: owner.ownerId,
-              installationId: current.installation.id,
-              revisionId: current.revision.id,
-              versionId: current.plan.versionId,
-              controlRevision: current.installation.controlRevision,
-              destination: ['agenda.events.update', 'agenda.events.delete'].includes(capability)
-                ? '已授权的外部日历'
-                : '本机个人日程'
-            }
-          : null;
+        return scope.current(owner.ownerId, capability);
       },
-      { ownerId: owner.ownerId, itemId: row.item.id }
+      { ownerId: owner.ownerId, itemId: component.installationId, domain: 'agenda' }
     );
-    declarations.bindInstallationPredicates(installationPredicates(apps.installations));
+    declarations.bindInstallationPredicates(scope.predicates);
     const args = { from: '2026-12-01T00:00:00+08:00', until: '2026-12-02T00:00:00+08:00' };
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
@@ -220,21 +219,15 @@ it('persists a builtin application declaration only for the original live prepar
         'SELECT run_id,call_id,executor_key,basis FROM capability_authorization_records WHERE run_id=?',
         [runId]
       );
-    expect((await basis()).rows).toEqual([
-      {
-        run_id: runId,
-        call_id: 'agenda-bridge',
-        executor_key: 'builtin:assistant',
-        basis: 'task-full-access'
-      }
-    ]);
+    // The installed provider authorizes this call without creating a task-wide grant.
+    expect((await basis()).rows).toEqual([]);
     await permissions.recordDelegation(run, offer, 'agenda-bridge', args);
     await permissions.recordDelegation(run, offer, 'undeclared', args);
     await permissions.recordDelegation(run, offer, 'agenda-bridge', {
       ...args,
       until: '2026-12-03T00:00:00+08:00'
     });
-    expect((await basis()).rows).toHaveLength(1);
+    expect((await basis()).rows).toEqual([]);
     const display = applicationDeclarationOf(bridgeReference);
     expect(display).toMatchObject({ capability, destination: '本机个人日程' });
     const saved = await declarations.declare(reference, run, definition, args, offer);
@@ -342,7 +335,8 @@ it('persists a builtin application declaration only for the original live prepar
     expect(remote.events).toEqual(
       expect.arrayContaining([expect.objectContaining({ title: 'Native source event' })])
     );
-    expect(feishu.send).toHaveBeenCalledOnce();
+    expect(feishu.send.mock.calls.some(([request]) => request.method === 'GET')).toBe(true);
+    expect(writes()).toHaveLength(0);
     const egress = await db.query(
       'SELECT payload FROM connection_egress_audit WHERE connection_id=?',
       [feishu.connection.connectionId]
@@ -404,8 +398,10 @@ it('persists a builtin application declaration only for the original live prepar
           changes: { title: 'not the approved input' }
         })
     ).rejects.toThrow();
-    expect(feishu.send).toHaveBeenCalledOnce();
-    feishu.send.mockImplementationOnce(async (request) => {
+    expect(feishu.send.mock.calls.some(([request]) => request.method === 'GET')).toBe(true);
+    expect(writes()).toHaveLength(0);
+    feishu.send.mockImplementation(async (request) => {
+      if (request.method === 'GET') return sendRead(request);
       expect(request.method).toBe('PATCH');
       expect(request.url).toContain('/calendars/native-calendar/events/native-external-event');
       expect(await request.json()).toMatchObject({
@@ -424,7 +420,7 @@ it('persists a builtin application declaration only for the original live prepar
       receipt: { runId, callId: 'tool:update-external', outcome: 'updated' },
       synchronization: 'required'
     });
-    expect(feishu.send).toHaveBeenCalledTimes(2);
+    expect(writes()).toHaveLength(1);
     // A successful response does not forge a synchronized cache observation.
     expect(
       (
@@ -433,13 +429,19 @@ it('persists a builtin application declaration only for the original live prepar
           .snapshot(owner.ownerId)
       ).events.find((event) => event.id === observedEvent.id)?.title
     ).toBe('Native source event');
+    const deletionObservation = (
+      await host.runtime.context.meetingAgenda
+        .forInvocation(access.invocation)
+        .snapshot(owner.ownerId)
+    ).events.find((event) => event.id === observedEvent.id)!;
     const deletionArgs = {
       sourceId: observedEvent.sourceId,
       eventId: observedEvent.id,
-      expectedRevisionAt: observedEvent.revisionAt
+      expectedRevisionAt: deletionObservation.revisionAt
     };
     const deletion = await prepareWrite('agenda.events.delete', deletionArgs, 'delete-external');
-    feishu.send.mockImplementationOnce(async (request) => {
+    feishu.send.mockImplementation(async (request) => {
+      if (request.method === 'GET') return sendRead(request);
       expect(request.method).toBe('DELETE');
       throw new Error('protocol fixture: response lost after send');
     });
@@ -449,27 +451,11 @@ it('persists a builtin application declaration only for the original live prepar
         .mutateEvent(owner.ownerId, observedEvent.sourceId, observedEvent.id, {
           kind: 'delete',
           commandKey: `${run.id}:delete-external`,
-          expectedRevisionAt: observedEvent.revisionAt
+          expectedRevisionAt: deletionObservation.revisionAt
         })
     ).rejects.toMatchObject({ code: 'agenda_write_unconfirmed' });
-    expect(feishu.send).toHaveBeenCalledTimes(3);
+    expect(writes()).toHaveLength(2);
     feishu.restore();
-    const setting = (await permissions.snapshot(owner.userId, policyKey)).capabilities.find(
-      (entry) => entry.id === capability
-    )!;
-    await permissions.setMode(
-      owner.userId,
-      {
-        capability,
-        revision: setting.settingsRevision,
-        definitionDigest: setting.definitionDigest
-      },
-      'deny',
-      policyKey
-    );
-    await expect(
-      host.runtime.context.meetingAgenda.forInvocation(access.invocation).snapshot(access.ownerId)
-    ).rejects.toThrow();
     const createCapability = 'agenda.events.create';
     const createArgs = {
       title: '真实派发日程',
@@ -532,20 +518,28 @@ it('persists a builtin application declaration only for the original live prepar
       );
     try {
       await expect.poll(() => paused).toBe(true);
-      const currentSetting = (
-        await permissions.snapshot(owner.userId, policyKey)
-      ).capabilities.find((entry) => entry.id === createCapability)!;
-      await permissions.setMode(
-        owner.userId,
-        {
-          capability: createCapability,
-          revision: currentSetting.settingsRevision,
-          definitionDigest: currentSetting.definitionDigest
-        },
-        'deny',
-        policyKey
+      const actor = {
+        tenantId: owner.tenantId,
+        subjectId: owner.userId,
+        subjectKind: 'user' as const
+      };
+      const stopping = host.pluginPlatform!.service.disable(
+        actor,
+        component.installationId,
+        component.controlVersion
       );
-      resume();
+      try {
+        await expect
+          .poll(
+            async () =>
+              (await host.pluginPlatform!.service.inspect(actor, component.installationId))
+                .installation.desiredState
+          )
+          .toBe('disabled');
+      } finally {
+        resume();
+        await stopping;
+      }
       expect(await pending).toHaveProperty('error');
       expect((await query('SELECT id FROM meeting_agenda_events')).rows).toHaveLength(1);
     } finally {
@@ -553,11 +547,6 @@ it('persists a builtin application declaration only for the original live prepar
       await pending;
       intercepted.mockRestore();
     }
-    await apps.installations.control(actor, installed.installation.id, {
-      action: 'disable',
-      expectedRevision: installed.installation.controlRevision,
-      idempotencyKey: 'declaration-stop'
-    });
     expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(false);
     expect(
       (await declarations.list(owner.ownerId, 'builtin:assistant')).find(

@@ -11,12 +11,16 @@ export async function cloudCredentialWorld(
   options: {
     uiUpstream?: string;
     executionAuthority?: string;
+    artifacts?: false;
+    modelProviderFetch?: typeof fetch;
     appStoreScanner?: { toolDirectory: string; tempDirectory: string };
   } = {}
 ) {
   if (options.uiUpstream && !/^http:\/\/127\.0\.0\.1:\d+$/.test(options.uiUpstream))
     throw new Error('Isolated UI upstream must be local');
-  const loaded = await loadConfig('.local/test-database.yaml');
+  const loaded = await loadConfig(
+    process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml'
+  );
   if (!loaded.database) throw new Error('Independent TEST database required');
   const schema = `management_credentials_${randomBytes(8).toString('hex')}`;
   const root = await mkdtemp(join(tmpdir(), 'keeco-management-test-'));
@@ -54,13 +58,16 @@ export async function cloudCredentialWorld(
       database,
       ...(options.executionAuthority ? { runtime: { authority: options.executionAuthority } } : {}),
       ...(options.appStoreScanner ? { appStoreScanner: options.appStoreScanner } : {}),
-      artifacts: { directory: root },
+      ...(options.artifacts === false ? {} : { artifacts: { directory: root } }),
       identity: { cookieName },
       logging: { level: 'silent' },
       secrets: { masterKey: generateMasterKey() },
       ...(options.uiUpstream ? { dev: { ui: { upstream: options.uiUpstream } } } : {})
     });
-    let { app, runtime, runStore } = await buildApp(config);
+    const appOptions = options.modelProviderFetch
+      ? { modelProviderFetch: options.modelProviderFetch }
+      : {};
+    let { app, runtime, runStore } = await buildApp(config, appOptions);
     const cookieOf = (response: { headers: Record<string, unknown> }, management = false) => {
       const value = response.headers['set-cookie'];
       const name = management ? `${cookieName}_management` : cookieName;
@@ -83,7 +90,7 @@ export async function cloudCredentialWorld(
       async restart(whileClosed?: () => Promise<void>) {
         await app.close();
         await whileClosed?.();
-        ({ app, runtime, runStore } = await buildApp(config));
+        ({ app, runtime, runStore } = await buildApp(config, appOptions));
       },
       pool,
       cookieName,

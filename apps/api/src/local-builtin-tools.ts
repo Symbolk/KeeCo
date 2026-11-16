@@ -1,6 +1,7 @@
 import type { ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
 import type { SessionApplicationGuard } from './session-application-policy.js';
 import { createHash } from 'node:crypto';
+import { openLocalBrowserPages } from './local-browser-pages.js';
 import { newEntityId } from '@keeco/ids';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { join } from 'node:path';
@@ -18,6 +19,7 @@ import {
   type ProjectFileStore
 } from '@keeco/plugins/builtin/sessions';
 import {
+  projectShellTools,
   projectFileNativeTools,
   projectProcessNativeTools,
   projectEnvironmentNativeTools,
@@ -30,10 +32,16 @@ import {
   ProviderRegistry
 } from '@keeco/plugins/builtin/browser';
 import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
-import { openSqliteInteractionStore, RecoveryService } from '@keeco/interaction-runtime';
+import {
+  openSqliteInteractionStore,
+  RecoveryService,
+  ResourceManager
+} from '@keeco/interaction-runtime';
 import {
   createProjectFileToolsAccess,
   createLocalCodeSandbox,
+  createProjectShellPlugin,
+  hasProjectShellSandbox,
   createNpmDependencyRuntime,
   createProjectToolsAccess,
   SqliteCapabilityPermissionStorage,
@@ -101,6 +109,77 @@ export async function mountLocalBuiltinTools(input: {
     : undefined;
   if (codingFiber) await codingFiber;
   const localCoding = context.localCoding;
+  const shellFiber =
+    localFolders && hasProjectShellSandbox()
+      ? context.plugin(
+          createProjectShellPlugin(
+            db,
+            {
+              proxyMode: config.websearch.proxyMode,
+              proxyUrl: config.websearch.proxyUrl,
+              noProxy: config.websearch.noProxy,
+              dnsServers: config.websearch.dnsServers,
+              ...(input.resolveSystemProxy
+                ? {
+                    systemProxy: async (url: string) =>
+                      (await input.resolveSystemProxy!(url)).proxyUrl
+                  }
+                : {})
+            },
+            async (capability, native) => {
+              const run = await runs.getRun(native.runId);
+              const intent = await runs.readNativeToolDispatch(native);
+              const principal = run?.input.principal;
+              const sessionId = run?.input.sessionContext?.sessionId;
+              if (
+                !run ||
+                principal?.subject.kind !== 'user' ||
+                !sessionId ||
+                !intent ||
+                intent.capabilityId !== capability ||
+                intent.capabilityVersion !== '1.0.0' ||
+                !native.callId.startsWith('tool:')
+              )
+                throw Error('project_shell_dispatch_invalid');
+              const args = intent.arguments;
+              const callId = native.callId.slice(5);
+              const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
+              const target = await files.target(actor, sessionId);
+              const access = await localFolders.access(actor, target.projectId, 'projects.execute');
+              const validate = async () => {
+                if (!(await runs.revalidateSessionRun?.(run.id))?.ok)
+                  throw Error('session_authorization_revoked');
+                await permissions.assertCall(run, capability, args, callId);
+                const current = await files.target(actor, sessionId);
+                if (current.projectId !== target.projectId || current.lifecycle !== 'active')
+                  throw Error('project_shell_target_changed');
+                for (const permission of [
+                  'projects.files.read',
+                  'projects.files.write',
+                  'projects.git'
+                ] as const)
+                  await localFolders.assertApplicationPermission(actor, permission);
+                await access.validate();
+              };
+              return {
+                args,
+                scope: {
+                  actor,
+                  sessionId,
+                  projectId: target.projectId,
+                  runId: run.id,
+                  callId,
+                  root: access.path,
+                  folderRevision: access.revision,
+                  validate
+                }
+              };
+            }
+          )
+        )
+      : undefined;
+  if (shellFiber) await shellFiber;
+  const shellTools = shellFiber ? projectShellTools(context.shell) : [];
   const environmentTools = localCoding?.environments
     ? projectEnvironmentNativeTools(() => ({
         async review(input) {
@@ -424,6 +503,7 @@ export async function mountLocalBuiltinTools(input: {
     }
   };
   const interactionStore = await openSqliteInteractionStore(db);
+  const browserPages = await openLocalBrowserPages(db, interactionStore, runs);
   // Drivers cannot survive restart. Fence their old resources and preserve
   // uncertain effects through the shared recovery policy; never replay them.
   const recovery = new RecoveryService({
@@ -445,12 +525,14 @@ export async function mountLocalBuiltinTools(input: {
       now
     });
     for (const lease of await interactionStore.listActiveLeases())
-      if (lease.resourceId === r.id)
+      if (lease.resourceId === r.id) {
+        if (lease.holder.kind === 'run') await browserPages.interrupted(r, lease.holder.runId);
         await interactionStore.revokeLease({
           leaseId: lease.id,
           reason: 'local_host_restarted',
           now
         });
+      }
     for (const operation of await interactionStore.listOperations({
       resourceId: r.id,
       states: ['accepted', 'dispatched', 'executing', 'awaiting_verification']
@@ -537,6 +619,13 @@ export async function mountLocalBuiltinTools(input: {
   const invoke = boundary.invoker(
     createBrowserToolInvoker({
       permissions,
+      recordPage: browserPages.record,
+      discardPage: async (resourceId) => {
+        await new ResourceManager({ store: interactionStore, provider: browser.provider }).close({
+          resourceId,
+          reason: 'user_stop'
+        });
+      },
       invocationIdFor,
       invoke: browser.invoke,
       activeResources: new ActiveBrowserResources(),
@@ -569,6 +658,7 @@ export async function mountLocalBuiltinTools(input: {
     run: async (args, run, signal, dispatch) => invoke(spec.id, args, run, signal, dispatch)
   }));
   return {
+    browserPages,
     browser,
     attachments,
     nodeId: String(hostRow.id),
@@ -576,6 +666,18 @@ export async function mountLocalBuiltinTools(input: {
     documents,
     files: routedFiles,
     projectFileTarget: files.target.bind(files),
+    revisionProjectFiles: {
+      readBytes: async (...args: Parameters<typeof files.readBytes>) =>
+        (localFolders && (await localFolders.has(args[0], args[1]))
+          ? localCoding.files
+          : files
+        ).readBytes(...args),
+      sourcePath: async (...args: Parameters<typeof files.sourcePath>) =>
+        (localFolders && (await localFolders.has(args[0], args[1]))
+          ? localCoding.files
+          : files
+        ).sourcePath(...args)
+    },
     localCoding,
     sandboxReadiness: codeSandbox?.readiness,
     materials,
@@ -586,6 +688,7 @@ export async function mountLocalBuiltinTools(input: {
       ...projectContextTools(() => ({ projects })),
       ...localGitTools,
       ...codeProcessTools,
+      ...shellTools,
       ...environmentTools,
       ...browserTools
     ],
@@ -593,6 +696,7 @@ export async function mountLocalBuiltinTools(input: {
       codeSandbox?.readiness.close();
       await browser.close();
       await browserFiber.dispose();
+      await shellFiber?.dispose();
       await codingFiber?.dispose();
       await documentFiber.dispose();
     }

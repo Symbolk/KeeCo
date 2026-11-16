@@ -30,6 +30,9 @@ export function registerWebDeviceAuthorization(
     pool: Pool;
     accounts: Pick<AccountIdentityStorePort, 'resolve'>;
     access: PgDeviceAccess;
+    admitDevicePlugin?(
+      proof: import('@keeco/identity').AccountAuthentication
+    ): Promise<(client: import('pg').PoolClient) => Promise<void>>;
     readCookie(request: FastifyRequest): string | null;
   }
 ) {
@@ -92,6 +95,7 @@ export function registerWebDeviceAuthorization(
       if (!admit(request, 20)) return reply.code(429).send(failure);
       const principal = await deps.accounts.resolve(deps.readCookie(request) ?? '');
       if (!principal) return reply.code(401).send({ error: { message: '请先登录 KeeCo。' } });
+      const checkPairing = await deps.admitDevicePlugin?.(principal.authentication);
       const body = (
         action === 'approve'
           ? codeInput.extend({ confirmAccountId: z.string().min(1).max(200) })
@@ -119,6 +123,7 @@ export function registerWebDeviceAuthorization(
           return reply.code(409).send(failure);
         }
         if (action === 'approve') {
+          await checkPairing?.(client);
           // Recheck the exact Web session and its device inside the grant transaction.
           const session = (
             await client.query(

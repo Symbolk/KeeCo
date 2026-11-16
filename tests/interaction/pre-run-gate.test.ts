@@ -452,14 +452,11 @@ describe('createBrowserToolInvoker pre-run gate (A24)', () => {
       }),
       runBudget: async () => ({ ok: true })
     });
-    const result = await invoker('browser.open', { url: 'https://example.test/' }, run);
-    expect(result).toEqual({
-      opened: false,
-      error: {
-        code: 'precondition_node_offline',
-        message: 'node down (同时: login expired)',
-        recovery: 'retry'
-      }
+    await expect(
+      invoker('browser.open', { url: 'https://example.test/' }, run)
+    ).rejects.toMatchObject({
+      code: 'DISPATCH_REFUSED',
+      message: expect.stringContaining('node down (同时: login expired)')
     });
     // The tool layer never ran: no resource, no pointer (不伪报后台执行).
     expect(calls).toEqual([]);

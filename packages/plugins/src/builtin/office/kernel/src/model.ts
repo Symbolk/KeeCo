@@ -17,6 +17,7 @@ export interface TextRun {
 }
 
 export interface Paragraph {
+  fontSizePt?: number;
   paragraphId: string;
   runs: TextRun[];
   text: string;
@@ -203,7 +204,13 @@ function paragraphsFrom(host: KernelHost, txBody: XmlElement, elementId: string)
         });
         paragraphText += text;
       });
+    const sizes = elementsByNs(paragraph, NS.drawing, 'rPr')
+      .map((run) => Number(attr(run, 'sz')) / 100)
+      .filter((size) => Number.isFinite(size) && size > 0);
     paragraphs.push({
+      ...(sizes.length
+        ? { fontSizePt: sizes.reduce((largest, size) => Math.max(largest, size), 0) }
+        : {}),
       paragraphId: stableId(host, 'para', `${elementId}:${paragraphIndex}`),
       runs,
       text: paragraphText
@@ -471,15 +478,22 @@ export function textOccupancy(
     estimatedHeightPt += visualLines * fontSize * 1.24 + Math.min(8, fontSize * 0.28);
     estimatedLines += visualLines;
   }
+  // Mixed-size paragraphs have a different capacity from a box filled with its first run.
+  const mixedSizes = paragraphs.some(
+    (p) => p.fontSizePt !== undefined && p.fontSizePt !== inheritedSize
+  );
+  const lineCapacity =
+    mixedSizes && estimatedHeightPt > 0
+      ? Math.floor((estimatedLines * availableHeightPt) / estimatedHeightPt)
+      : Math.floor(
+          (availableHeightPt - Math.min(8, inheritedSize * 0.28)) / (inheritedSize * 1.24)
+        );
   return {
     ratio: estimatedHeightPt / availableHeightPt,
     estimatedHeightPt,
     availableHeightPt,
     estimatedLines,
-    estimatedMaxLines: Math.max(
-      0,
-      Math.floor((availableHeightPt - Math.min(8, inheritedSize * 0.28)) / (inheritedSize * 1.24))
-    ),
+    estimatedMaxLines: Math.max(0, lineCapacity),
     approximateCJKPerLine: Math.max(0, Math.floor(availableWidthPt / inheritedSize))
   };
 }

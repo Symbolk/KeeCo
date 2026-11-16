@@ -189,7 +189,6 @@ function ImportForm({ onClose }: { onClose: () => void }) {
           <div style={{ marginTop: 8 }}>
             <Radio.Group
               aria-label={interfaceCopy('技能来源市场')}
-              className="tm-option-switch"
               disabled={importMutation.isPending}
               value={market}
               onChange={(event) => {

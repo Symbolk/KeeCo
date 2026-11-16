@@ -48,6 +48,7 @@ import { fileURLToPath } from 'node:url';
 import {
   BackendSupervisor,
   buildBackendEnvironment,
+  installedBrowserEnvironment,
   type BackendExitReport
 } from './backend-supervisor.js';
 import type { ControlFileSelectionPort } from './control-core.js';
@@ -555,11 +556,10 @@ class DesktopHost {
     // ingress (`index.js`): the ingress refuses a personal config outright
     // (persistent identity storage is required) and would never mount the
     // SQLite owner. One entry, one composition.
-    const backendEntry =
-      this.args.backendEntry ??
-      (app.isPackaged
-        ? join(process.resourcesPath, 'backend', 'apps', 'api', 'dist', 'local-entry.js')
-        : join(runtimeRoot, 'apps', 'api', 'dist', 'local-entry.js'));
+    const bundledEntry = app.isPackaged
+      ? join(process.resourcesPath, 'backend', 'apps', 'api', 'dist', 'local-entry.js')
+      : join(runtimeRoot, 'apps', 'api', 'dist', 'local-entry.js');
+    const backendEntry = this.args.backendEntry ?? bundledEntry;
     if (!existsSync(backendEntry)) {
       throw new DesktopBootstrapError(
         'desktop_backend_missing',
@@ -579,6 +579,7 @@ class DesktopHost {
       platform,
       homeDir: layout.data,
       tmpDir: layout.tmp,
+      extra: installedBrowserEnvironment(bundledEntry),
       ...(platform === 'win32' ? { systemRoot: this.windowsSystemRoot() } : {})
     });
 

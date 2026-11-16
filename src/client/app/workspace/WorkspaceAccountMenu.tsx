@@ -135,12 +135,6 @@ export function WorkspaceAccountMenu({
             <spectrumIcons.settings size={24} />
             <span>{interfaceCopy('设置')}</span>
           </SidebarLink>
-          {localOwner && (
-            <SidebarLink kind="menu" to="/profile/connections" role="menuitem">
-              <spectrumIcons.connection size={24} />
-              <span>{interfaceCopy('连接')}</span>
-            </SidebarLink>
-          )}
           {hasConsole && (
             <SidebarLink kind="menu" to="/console" role="menuitem">
               <spectrumIcons.workspace size={24} />

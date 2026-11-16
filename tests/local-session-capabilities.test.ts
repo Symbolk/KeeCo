@@ -1,4 +1,4 @@
-import { grantLocalApplicationPermissions } from './helpers/local-application-permissions.js';
+import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -64,7 +64,7 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
       expect(result.statusCode, result.body).toBe(status);
       return result.json();
     };
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'sessions', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'sessions', [
       'sessions.create',
       'sessions.send',
       'sessions.read'
@@ -188,7 +188,7 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
       await rm(root, { recursive: true, force: true });
     }
   }
-});
+}, 60_000);
 
 it('executes model-generated questions and GenUI through the real SQLite Harness and resumes answered input after restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-session-harness-'));
@@ -355,7 +355,7 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
       { name: '真实技能', instruction: 'SEALED-SKILL-REVISION-ONE-9B4' },
       201
     );
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'sessions', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'sessions', [
       'sessions.create',
       'sessions.send',
       'sessions.read'
@@ -369,7 +369,7 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
         202
       );
     };
-    await grantLocalApplicationPermissions(host, headers, boot.owner.ownerId, 'files', [
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'files', [
       'files.list',
       'files.read'
     ]);

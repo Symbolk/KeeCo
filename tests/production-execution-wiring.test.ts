@@ -4,8 +4,10 @@ import { Context } from '@keeco/cordis';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -28,11 +30,17 @@ import {
   SessionService,
   SessionDelegation
 } from '@keeco/session';
-import { GatewaySecurityPolicyService, type ContextBudgetPolicy } from '@keeco/model-gateway';
+import {
+  GatewaySecurityPolicyService,
+  createModelProviderFetch,
+  type ContextBudgetPolicy
+} from '@keeco/model-gateway';
 import { PgRunStore, referenceOfRun } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
+  ? describe
+  : describe.skip;
 const digest = `sha256:${'a'.repeat(64)}`;
 async function until(check: () => Promise<boolean>) {
   for (let attempt = 0; attempt < 300; attempt++) {
@@ -50,9 +58,12 @@ describePg('production API and worker execution composition', () => {
   ])(
     'runs personal API and worker assemblies with $strategy, counting=$countingEnabled, provider=$providerCounting',
     async ({ countingEnabled, strategy, providerCounting }) => {
-      const loaded = await loadConfig('.local/test-database.yaml');
+      const loaded = await loadConfig(
+        process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+      );
       if (!loaded.database) throw new Error('Integration database required');
       const schema = `wiring_${randomBytes(8).toString('hex')}`;
+      const directory = await mkdtemp(join(tmpdir(), 'keeco-production-wiring-'));
       const database = boundedTestDatabase(loaded.database, schema);
       const pool = createPool(database, () => {}, configSchema.parse({}).runtime.authority);
       const requests: string[] = [];
@@ -168,6 +179,7 @@ describePg('production API and worker execution composition', () => {
         await migrate(pool, resolve('migrations'), schema);
         const config = configSchema.parse({
           database,
+          artifacts: { directory },
           runtime: { context: { strategy } },
           ...(providerCounting
             ? {
@@ -183,7 +195,10 @@ describePg('production API and worker execution composition', () => {
           logging: { level: 'silent' },
           secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
         });
-        built = await buildApp(config, budgetOptions);
+        built = await buildApp(config, {
+          ...budgetOptions,
+          modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
+        });
         const registered = await built.app.inject({
           method: 'POST',
           url: '/api/v1/auth/register',
@@ -331,15 +346,18 @@ describePg('production API and worker execution composition', () => {
           payload: { idempotencyKey: 'personal-production', prompt: 'personal native execution' }
         });
         expect(native.statusCode, native.body).toBe(202);
-        await until(
-          async () =>
-            (
-              await pool.query(
-                "SELECT 1 FROM agent_runs WHERE tenant_id=$1 AND status='succeeded'",
-                [tenantId]
-              )
-            ).rowCount === 1
-        );
+        await until(async () => {
+          const rows = await pool.query<{ status: string; failure: unknown }>(
+            'SELECT status, failure FROM agent_runs WHERE tenant_id=$1',
+            [tenantId]
+          );
+          const failed = rows.rows.find((run) => ['failed', 'cancelled'].includes(run.status));
+          if (failed)
+            throw new Error(
+              `Production execution failed: ${JSON.stringify({ ...failed, events: built!.runtime.context.monitor.snapshot().events.filter((event) => event.level === 'error') })}`
+            );
+          return rows.rows.filter((run) => run.status === 'succeeded').length === 1;
+        });
         const checkpoint = await pool.query<{ data: { version: string; prompt: string } }>(
           'SELECT data FROM agent_working_checkpoints WHERE tenant_id=$1',
           [tenantId]
@@ -643,6 +661,7 @@ describePg('production API and worker execution composition', () => {
         let submitWorkerSelection = false;
         let workerSessionId: string | null = null;
         worker = await composeExecutionWorker({
+          modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
           mountOffice: cordisOfficeMount(),
           ...budgetOptions,
           context: new Context(),
@@ -758,7 +777,10 @@ describePg('production API and worker execution composition', () => {
           )
         ).rows;
         expect(usage.length).toBe(requests.length);
-        expect(traces.map((trace) => trace.request_id)).toEqual(
+        const inferenceTraces = traces.filter(
+          (trace) => trace.request_snapshot.operation !== 'count_tokens'
+        );
+        expect(inferenceTraces.map((trace) => trace.request_id)).toEqual(
           usage.map((event) => event.request_id)
         );
         for (const event of usage)
@@ -767,9 +789,7 @@ describePg('production API and worker execution composition', () => {
             prompt_tokens: 10,
             completion_tokens: 2
           });
-        const nativeTraces = traces.filter(
-          (trace) => trace.request_snapshot.operation === 'inference'
-        );
+        const nativeTraces = inferenceTraces.filter((trace) => !trace.request_snapshot.inputSize);
         expect(nativeTraces).toHaveLength(1);
         expect(nativeTraces[0]).toMatchObject({
           status: 'succeeded',
@@ -779,7 +799,7 @@ describePg('production API and worker execution composition', () => {
             encoding: 'json'
           }
         });
-        for (const trace of traces.filter((row) => row !== nativeTraces[0])) {
+        for (const trace of inferenceTraces.filter((row) => row !== nativeTraces[0])) {
           expect(trace.status).toBe('succeeded');
           expect(trace.request_snapshot.inputSize?.version).toBe('runtime-model-input-size-v1');
           expect(trace.request_snapshot.inputSize?.totalBytes).toBeGreaterThan(0);
@@ -878,6 +898,7 @@ describePg('production API and worker execution composition', () => {
           await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
+          await rm(directory, { recursive: true, force: true });
         }
       }
     },

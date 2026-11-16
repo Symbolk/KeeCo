@@ -1,7 +1,7 @@
 import { meetingModelReply, sendMeetingModelReply } from './meeting-model.mjs';
 // Isolated desktop UI -> microphone/worklet -> local SQLite ASR -> provider.
 // Default: deterministic provider, synthetic microphone; --real: user configures provider.
-/* global document, window, getComputedStyle, innerWidth, HTMLAnchorElement, location, performance, navigator */
+/* global document, window, innerWidth, HTMLAnchorElement, location, performance, navigator */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -769,17 +769,14 @@ try {
       await input.fill('保留的会议聊天草稿');
       const recordingBeforeTabs = await readMeeting();
       const bytesBeforeTabs = audioBytes;
-      const flatTabs = await page.locator('.sess-meeting-tabs').evaluate((el) => {
-        const selected = el.querySelector('[aria-selected="true"]');
-        return {
-          background: getComputedStyle(el).backgroundColor,
-          radius: getComputedStyle(selected).borderRadius,
-          shadow: getComputedStyle(selected).boxShadow
-        };
-      });
-      assert.equal(flatTabs.background, 'rgba(0, 0, 0, 0)');
-      assert.equal(flatTabs.radius, '0px');
-      assert.equal(flatTabs.shadow, 'none');
+      const meetingPane = page.locator('.sess-meeting-pane');
+      const notesTab = meetingPane.getByRole('tab', { name: 'AI 整理', selected: true });
+      const notesPanel = meetingPane.getByRole('tabpanel', { name: 'AI 整理' });
+      assert.equal(await notesPanel.isVisible(), true);
+      assert.equal(
+        await notesTab.getAttribute('aria-controls'),
+        await notesPanel.getAttribute('id')
+      );
       await page.getByRole('button', { name: '新建标签页', exact: true }).click();
       await page.getByRole('tab', { name: '新标签页', exact: true }).waitFor();
       assert.equal(await page.locator('.sess-meeting-pane').isVisible(), false);
@@ -806,7 +803,7 @@ try {
       assert.equal((await readMeeting()).status, recordingBeforeTabs.status);
       await page.getByRole('button', { name: '会议记录', exact: true }).click();
       await page.locator('.sess-meeting-pane').waitFor();
-      await check('meeting_workspace_tabs_keep_capture_and_chat_draft_with_flat_navigation');
+      await check('meeting_workspace_tabs_keep_capture_and_chat_draft');
 
       await page.screenshot({ path: join(evidence, 'live.png'), scale: 'css' });
     } else await pause(9000);

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { CaldavConnectionDialog } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/caldav-connection';
 
@@ -71,7 +71,9 @@ it.each(['tencent-meeting'] as const)(
       connectionId: 'backend-connection',
       calendarId: 'https://provider.example/calendars/work/'
     });
-    fireEvent.click(screen.getByRole('button', { name: '断开' }));
+    fireEvent.click(screen.getByRole('button', { name: '断开连接' }));
+    const confirm = await screen.findByRole('dialog', { name: '断开「calendar-user」的连接？' });
+    fireEvent.click(within(confirm).getByRole('button', { name: '断开连接' }));
     await waitFor(() =>
       expect(state.command).toHaveBeenLastCalledWith('/api/v1/connectors/tencent-meeting', {
         action: 'disconnect-calendar',

@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./package.json": "./package.json",
+    "./compatibility/dsh": {
+      "types": "./dist/compatibility/dsh/client-target.d.ts",
+      "import": "./dist/compatibility/dsh/client-target.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -27,10 +32,6 @@
     "./builtin/personal-todos/portable": {
       "types": "./dist/builtin/personal-todos/repository.d.ts",
       "import": "./dist/builtin/personal-todos/repository.js"
-    },
-    "./composition/todo-application": {
-      "types": "./dist/composition/todo-application.d.ts",
-      "import": "./dist/composition/todo-application.js"
     },
     "./builtin/whiteboard/client": {
       "types": "./src/builtin/whiteboard/client/index.tsx",
@@ -130,10 +131,6 @@
       "types": "./dist/builtin/office/portable.d.ts",
       "import": "./dist/builtin/office/portable.js"
     },
-    "./composition/device-application": {
-      "types": "./dist/composition/device-application.d.ts",
-      "import": "./dist/composition/device-application.js"
-    },
     "./builtin/directory/personal-repository": {
       "types": "./dist/builtin/directory/personal-repository.d.ts",
       "default": "./dist/builtin/directory/personal-repository.js"
@@ -222,6 +219,16 @@
       "types": "./src/builtin/office/client/OfficeDocumentEditor.tsx",
       "browser": "./src/builtin/office/client/OfficeDocumentEditor.tsx",
       "import": "./src/builtin/office/client/OfficeDocumentEditor.tsx"
+    },
+    "./builtin/office/client/TemplateDraftDialog": {
+      "types": "./src/builtin/office/client/TemplateDraftDialog.tsx",
+      "browser": "./src/builtin/office/client/TemplateDraftDialog.tsx",
+      "import": "./src/builtin/office/client/TemplateDraftDialog.tsx"
+    },
+    "./builtin/office/client/materialDraft": {
+      "types": "./src/builtin/office/client/materialDraft.ts",
+      "browser": "./src/builtin/office/client/materialDraft.ts",
+      "import": "./src/builtin/office/client/materialDraft.ts"
     },
     "./builtin/office/client/officeAgentContext": {
       "types": "./src/builtin/office/client/officeAgentContext.ts",
@@ -628,10 +635,10 @@
       "browser": "./src/builtin/projects/client/projectApi.ts",
       "import": "./src/builtin/projects/client/projectApi.ts"
     },
-    "./builtin/automation/client/AutomationEditorModal": {
-      "types": "./src/builtin/automation/client/AutomationEditorModal.tsx",
-      "browser": "./src/builtin/automation/client/AutomationEditorModal.tsx",
-      "import": "./src/builtin/automation/client/AutomationEditorModal.tsx"
+    "./builtin/automation/client/AutomationEditorPage": {
+      "types": "./src/builtin/automation/client/AutomationEditorPage.tsx",
+      "browser": "./src/builtin/automation/client/AutomationEditorPage.tsx",
+      "import": "./src/builtin/automation/client/AutomationEditorPage.tsx"
     },
     "./builtin/automation/client/automationTaskModel": {
       "types": "./src/builtin/automation/client/automationTaskModel.ts",
@@ -797,11 +804,6 @@
       "types": "./src/builtin/meeting-agenda/client/AppStoreSystemCalendarAccess.tsx",
       "browser": "./src/builtin/meeting-agenda/client/AppStoreSystemCalendarAccess.tsx",
       "import": "./src/builtin/meeting-agenda/client/AppStoreSystemCalendarAccess.tsx"
-    },
-    "./builtin/meeting-agenda/client/AppStoreAgendaActions": {
-      "types": "./src/builtin/meeting-agenda/client/AppStoreAgendaActions.tsx",
-      "browser": "./src/builtin/meeting-agenda/client/AppStoreAgendaActions.tsx",
-      "import": "./src/builtin/meeting-agenda/client/AppStoreAgendaActions.tsx"
     },
     "./builtin/connections/client/AppStoreFeishuPermissions": {
       "types": "./src/builtin/connections/client/AppStoreFeishuPermissions.tsx",
@@ -1101,11 +1103,11 @@
     "src/builtin/user-terminal/client"
   ],
   "dependencies": {
-    "@keeco/app-store": "0.1.0",
     "@excalidraw/excalidraw": "0.18.1",
     "@keeco/agent-context": "0.1.0",
     "@keeco/agent-platform": "0.1.0",
     "@keeco/agent-runtime": "0.1.0",
+    "@keeco/app-store": "0.1.0",
     "@keeco/artifacts": "0.1.0",
     "@keeco/asr": "0.1.0",
     "@keeco/authoring-guidance": "0.1.0",
@@ -1135,8 +1137,10 @@
     "@keeco/memory": "0.1.0",
     "@keeco/model-gateway": "0.1.0",
     "@keeco/monitor": "0.1.0",
+    "@keeco/notifications": "0.1.0",
     "@keeco/office": "0.1.0",
     "@keeco/optimization-runtime": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0",
     "@keeco/plugin-platform": "0.1.0",
     "@keeco/protocol-acp": "0.1.0",
     "@keeco/session": "0.1.0",
@@ -1152,14 +1156,14 @@
     "fflate": "0.8.3",
     "ical.js": "2.2.1",
     "node-pty": "1.1.0",
-    "perfect-freehand": "1.2.3",
     "parse5": "7.3.0",
-    "postcss": "8.5.28",
+    "perfect-freehand": "1.2.3",
     "pg": "8.23.0",
+    "postcss": "8.5.28",
+    "semver": "7.8.5",
     "typescript": "5.9.3",
     "ws": "8.21.3",
     "zod": "4.6.6",
-    "@keeco/plugin-metadata": "0.1.0",
-    "@keeco/notifications": "0.1.0"
+    "@keeco/imports": "0.1.0"
   }
 }

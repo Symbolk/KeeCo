@@ -30,12 +30,6 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
       }
     });
 
-  app.post('/api/v1/models/protocol-route-graph/verify', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    return unavailable(reply);
-  });
-
   // ==================== org import ====================
   app.get('/api/v1/org/import/template', async (request, reply) => {
     await requireActor(request, reply);

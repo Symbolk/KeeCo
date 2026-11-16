@@ -18,11 +18,6 @@ import {
 } from '../../packages/plugins/dist/composition/app-store-todos-history.js';
 import { NativeAppStoreSource } from '../../packages/plugins/dist/composition/app-store-native.js';
 import {
-  AppStoreBuiltinHost,
-  findNativeTodosApplication,
-  projectsHostDefinition
-} from '../../packages/plugins/dist/composition/app-store-agenda-host.js';
-import {
   nativeAppStoreDescriptions,
   nativeAppStoreDescriptionHistory
 } from '../../packages/plugins/dist/composition/app-store-native-definitions.js';
@@ -91,9 +86,16 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         acceptedAt: new Date().toISOString(),
         evidence: evidence!
       });
-      expect((await findNativeTodosApplication(f.catalog, owner))?.source?.versionId).toBe(
-        version.id
-      );
+      expect(
+        (
+          await f.catalog.findSource(
+            owner,
+            previous.sourceIdentity,
+            previous.sourceKey,
+            previous.revision
+          )
+        )?.source?.versionId
+      ).toBe(version.id);
       const current = await source.initializeKey(owner, 'todos');
       expect(current.item.id).toBe(item.id);
       expect(current.version.id).not.toBe(version.id);
@@ -133,7 +135,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         for (const read of reads) expect(read).not.toHaveBeenCalled();
         expect(atomic).toHaveBeenCalledTimes(1);
         await f.sql(
-          `UPDATE store_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${version.id}'`
+          `UPDATE plugin_resource_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${version.id}'`
         );
         await expect(
           source.verifyHostVersion(owner, item.id, version.id, true)
@@ -165,12 +167,14 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
       expect(await f.catalog.getSourceVersion(owner, newEntityId(), version.id)).toBeNull();
       expect(await f.catalog.getSourceVersion(owner, item.id, newEntityId())).toBeNull();
       await f.sql(
-        `UPDATE store_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${version.id}'`
+        `UPDATE plugin_resource_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${version.id}'`
       );
       expect(await f.catalog.getSourceVersion(owner, item.id, version.id)).toEqual(
         await expected()
       );
-      await f.sql(`UPDATE store_items SET owner_id='${newEntityId()}' WHERE id='${item.id}'`);
+      await f.sql(
+        `UPDATE plugin_resource_items SET owner_id='${newEntityId()}' WHERE id='${item.id}'`
+      );
       expect(await f.catalog.getSourceVersion(owner, item.id, version.id)).toEqual(
         await expected()
       );
@@ -218,13 +222,13 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
           manifest: version.manifest
         });
         await f.sql(
-          `UPDATE store_versions SET published_at='2026-11-02T00:00:00Z' WHERE item_id='${item.id}'`
+          `UPDATE plugin_resource_versions SET published_at='2026-11-02T00:00:00Z' WHERE item_id='${item.id}'`
         );
         await f.sql(
-          `UPDATE store_item_heads SET version_id='${next.id}',revision=1 WHERE item_id='${item.id}'`
+          `UPDATE plugin_resource_item_heads SET version_id='${next.id}',revision=1 WHERE item_id='${item.id}'`
         );
         await f.sql(
-          `UPDATE store_items SET owner_id='${newEntityId()}',visibility='public' WHERE id='${item.id}'`
+          `UPDATE plugin_resource_items SET owner_id='${newEntityId()}',visibility='public' WHERE id='${item.id}'`
         );
         const sameAsOriginal = async () => {
           const expected = {
@@ -240,12 +244,12 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         expect(visible.item?.id).toBe(item.id);
         expect(visible.version?.id ?? null).toBe(visibility === 'public' ? version.id : null);
         await f.sql(
-          `UPDATE store_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${version.id}'`
+          `UPDATE plugin_resource_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${version.id}'`
         );
         expect((await sameAsOriginal()).version).toBeNull();
         expect((await sameAsOriginal()).item?.id).toBe(item.id);
         await f.sql(
-          `UPDATE store_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${next.id}'`
+          `UPDATE plugin_resource_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${next.id}'`
         );
         expect(await sameAsOriginal()).toMatchObject({ item: null, version: null });
       })
@@ -260,11 +264,11 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         const { item, version } = await f.catalog.reserveSource(owner, definition);
         expect(await source.verifyHostVersion(owner, item.id, version.id, true)).toEqual(version);
         const statement = {
-          owner: `UPDATE store_items SET owner_id='${newEntityId()}' WHERE id='${item.id}'`,
-          source: `UPDATE store_source_revisions SET definition_json='{}' WHERE version_id='${version.id}'`,
-          label: `UPDATE store_versions SET label='changed' WHERE id='${version.id}'`,
-          artifact: `UPDATE store_versions SET artifact_digest='sha256:${'0'.repeat(64)}' WHERE id='${version.id}'`,
-          manifest: `UPDATE store_versions SET manifest_json='${JSON.stringify({ ...version.manifest, permissions: [] }).replaceAll("'", "''")}' WHERE id='${version.id}'`
+          owner: `UPDATE plugin_resource_items SET owner_id='${newEntityId()}' WHERE id='${item.id}'`,
+          source: `UPDATE plugin_resource_source_revisions SET definition_json='{}' WHERE version_id='${version.id}'`,
+          label: `UPDATE plugin_resource_versions SET label='changed' WHERE id='${version.id}'`,
+          artifact: `UPDATE plugin_resource_versions SET artifact_digest='sha256:${'0'.repeat(64)}' WHERE id='${version.id}'`,
+          manifest: `UPDATE plugin_resource_versions SET manifest_json='${JSON.stringify({ ...version.manifest, permissions: [] }).replaceAll("'", "''")}' WHERE id='${version.id}'`
         }[change];
         if (change !== 'owner') await f.allowCorruption();
         await f.sql(statement);
@@ -281,20 +285,6 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         (entry) => entry.sourceKey === 'projects'
       )!;
       const { item, version } = await f.catalog.reserveSource(owner, definition);
-      const host = new AppStoreBuiltinHost(
-        f.catalog,
-        f.installations,
-        source,
-        {
-          owner,
-          target: testHost,
-          probe: async () => {
-            throw new Error('must reject before host probing');
-          }
-        },
-        projectsHostDefinition
-      );
-      const input = { itemId: item.id, versionId: version.id, host: testHost.host };
       // An incomplete catalog adapter must retain the original missing-record contract.
       const originalSnapshot = f.catalog.getSourceVersion.bind(f.catalog);
       const missing = vi
@@ -304,19 +294,20 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
           version: null
         }));
       try {
-        await expect(host.requireSupported(owner, input, testHost)).rejects.toMatchObject({
+        await expect(source.verifyHostVersion(owner, item.id, version.id)).rejects.toMatchObject({
           code: 'app_store_not_found'
         });
       } finally {
         missing.mockRestore();
       }
       await f.sql(
-        `UPDATE store_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${version.id}'`
+        `UPDATE plugin_resource_versions SET revoked_at='2026-11-02T00:00:00Z' WHERE id='${version.id}'`
       );
-      await expect(host.requireSupported(owner, input, testHost, true)).rejects.toMatchObject({
+      await expect(
+        source.verifyHostVersion(owner, item.id, version.id, true)
+      ).rejects.toMatchObject({
         code: 'app_store_version_revoked'
       });
-      await host.dispose();
     }));
   it('keeps installed native bytes independent of current presentation while publication still verifies it', () =>
     world(async (f, owner, source) => {
@@ -324,7 +315,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         (entry) => entry.sourceKey === 'projects'
       )!;
       const { item, version } = await f.catalog.reserveSource(owner, definition);
-      await f.sql(`UPDATE store_items SET name='New presentation' WHERE id='${item.id}'`);
+      await f.sql(`UPDATE plugin_resource_items SET name='New presentation' WHERE id='${item.id}'`);
       expect(await source.verifyHostVersion(owner, item.id, version.id)).toBeNull();
       expect(await source.verifyHostVersion(owner, item.id, version.id, true)).toEqual(version);
     }));
@@ -425,21 +416,16 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
         management.browse(owner, { category: 'os-app', kind: 'system-app' })
       ).rejects.toMatchObject({ code: 'app_store_invalid' });
       const external = await management.browse(owner, { category: 'external-app' });
-      expect(external.map(({ item }) => item.name)).toEqual(['飞书']);
-      expect(external[0]).toMatchObject({ brandKey: 'feishu' });
-      expect(await management.detail(owner, external[0]!.item.id)).toMatchObject({
-        brandKey: 'feishu'
-      });
-      const http = retained.find((entry) => entry.source?.sourceKey === 'http-service')!;
-      expect(await management.detail(owner, http.item.id)).toMatchObject({
-        item: http.item,
-        version: http.version,
+      expect(external).toEqual([]);
+      const feishu = await source.initializeKey(owner, 'feishu');
+      expect(await management.detail(owner, feishu.item.id)).toMatchObject({
+        brandKey: 'feishu',
         catalogListed: false
       });
+      expect(retained.some((entry) => entry.source?.sourceKey === 'http-service')).toBe(false);
       expect(await management.browse(owner, { search: 'HTTP' })).toEqual([]);
       const page = await management.browse(owner, { limit: 16 });
-      expect(page).toHaveLength(13);
-      expect(page.some((entry) => entry.item.id === http.item.id)).toBe(false);
+      expect(page).toHaveLength(12);
       expect(await management.browse(owner, { after: page.at(-1)!.item.id })).toEqual([]);
       expect(await source.initialize(owner)).toEqual(initialized);
       for (const before of retained) {
@@ -457,10 +443,10 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
       }
       expect(await f.installations.list(owner)).toEqual([]);
     }));
-  it('publishes eight remaining domains, four OS sources and two external applications with exact immutable data proof and no installations', () =>
+  it('publishes eight remaining domains, four OS sources and one external application with exact immutable data proof and no installations', () =>
     world(async (f, owner, source) => {
       const result = await source.initialize(owner);
-      expect(result.items).toHaveLength(14);
+      expect(result.items).toHaveLength(13);
       expect(
         result.items.filter((r) => r.item.kind === 'system-app').map((r) => r.item.name)
       ).toEqual([
@@ -548,7 +534,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
       expect(ids(await new NativeAppStoreSource(f.peer).initialize(owner))).toEqual(
         ids(results[0]!)
       );
-      expect((await f.catalog.listItems(owner)).length).toBe(14);
+      expect((await f.catalog.listItems(owner)).length).toBe(13);
       for (const { item } of results[0]!.items)
         expect((await f.catalog.getItem(owner, item.id))?.head.revision).toBe(1);
     }));
@@ -650,7 +636,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
           status: 'withdrawn'
         }
       ]);
-      expect(withdrawn.items).toHaveLength(13);
+      expect(withdrawn.items).toHaveLength(12);
       expect((await f.catalog.getItem(owner, first.item.id))?.head.versionId).toBeNull();
       const other = { kind: 'account' as const, id: newEntityId() },
         initialized = await source.initialize(other),
@@ -669,7 +655,7 @@ export function nativeSourceContract(open: () => Promise<NativeFixture>) {
           status: 'revoked'
         }
       ]);
-      expect(revoked.items).toHaveLength(13);
+      expect(revoked.items).toHaveLength(12);
       expect(
         (await f.catalog.getVersion(other, target.item.id, target.version.id))?.revokedAt
       ).not.toBeNull();

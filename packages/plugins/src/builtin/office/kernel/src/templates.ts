@@ -1,3 +1,11 @@
+import type { CanvasHeadline } from './drawing.js';
+import { swimlaneShapes, swimlaneFrame } from './swimlane.js';
+import {
+  isRelationshipDiagram,
+  relationshipShapes,
+  relationshipLayouts
+} from './relationship-diagrams.js';
+import { branchConnector } from './branch-connector.js';
 import { utf8Encode } from './bytes.js';
 import { OfficeError } from './protocol.js';
 import { wrapParagraph } from './render-tree.js';
@@ -386,7 +394,17 @@ export const SLIDE_LAYOUTS = [
   'table',
   'picture',
   'data',
-  'end'
+  'end',
+  'case-study',
+  'decision',
+  'branch',
+  'architecture',
+  'pipeline',
+  'cycle',
+  'exhibit',
+  'swimlane',
+  'canvas',
+  'figure'
 ] as const;
 export type SlideLayout = (typeof SLIDE_LAYOUTS)[number];
 export const isDeckTheme = (value: unknown): value is DeckTheme =>
@@ -481,10 +499,16 @@ export function themedSlideXml(
   theme: DeckTheme,
   layout: SlideLayout,
   width = 9144000,
-  height = 5143500
+  height = 5143500,
+  headline?: CanvasHeadline
 ): Uint8Array {
   if (!isDeckTheme(theme) || !isSlideLayout(layout))
     throw new OfficeError('operationInvalid', 'Unknown presentation theme or layout.');
+  if (layout === 'exhibit')
+    throw new OfficeError(
+      'operationInvalid',
+      '图文证据页需要带图片与图表占位符的主题。请查看当前文稿实际版式。'
+    );
   const preferred = PREFERRED_LAYOUT_ITEMS[layout];
   const p = DECK_THEMES[theme];
   const slotColor = (slot: string) => `<a:schemeClr val="${slot}"/>`;
@@ -588,6 +612,9 @@ export function themedSlideXml(
     shape('Rule', 64, 398, 832, 3, [], 'accent1', 18, 'accent1');
     if (!(bullets.length === 1 && /^\d{1,2}$/.test(bullets[0]!)))
       shape('Body 2', 64, 420, 832, 84, bullets, 'dk2', 16);
+  } else if (layout === 'figure') {
+    shape('Title 1', 56, 175, 450, 162, [title], 'dk1', 64, undefined, true, 'major');
+    shape('Body 2', 545, 198, 350, 176, bullets, 'dk2', 19);
   } else if (quote) {
     // Title text stays exactly as provided; quote marks are a decoration.
     shape('Title 1', 96, 150, 768, 240, [title], 'dk1', 28, undefined, false, 'major');
@@ -599,18 +626,32 @@ export function themedSlideXml(
     shape('Rule', 64, 344, 832, 3, [], 'accent1', 18, 'accent1');
     shape('Body 2', 64, 368, 832, 60, bullets.length ? bullets : [''], 'dk2', 16);
   } else {
-    shape(
-      'Title 1',
-      64,
-      cover ? 94 : hero ? 94 : 42,
-      hero ? 470 : 832,
-      cover ? 226 : hero ? 188 : 94,
-      [title],
-      cover ? 'lt1' : 'dk1',
-      cover ? 36 : hero ? 34 : 29,
-      undefined,
-      true
-    );
+    if (headline && layout === 'canvas') {
+      shape(
+        'Title 1',
+        headline.x * 9.6,
+        headline.y * 5.4,
+        headline.w * 9.6,
+        headline.h * 5.4,
+        [title],
+        'dk1',
+        headline.size,
+        undefined,
+        true
+      );
+    } else
+      shape(
+        'Title 1',
+        64,
+        cover ? 94 : hero ? 94 : 42,
+        hero ? 470 : 832,
+        cover ? 226 : hero ? 188 : 94,
+        [title],
+        cover ? 'lt1' : 'dk1',
+        cover ? 36 : hero ? 34 : 29,
+        undefined,
+        true
+      );
     if (cover) {
       shape('Body 2', 68, 338, 772, 156, bullets.length ? bullets : [''], 'lt1', 16);
       shape('Accent', 64, 61, 68, 5, [], 'accent1', 18, 'accent1');
@@ -626,6 +667,47 @@ export function themedSlideXml(
           90
         );
       else shape('Edge', 926, 0, 34, 540, [], 'accent1', 18, 'accent1');
+    } else if (layout === 'canvas') {
+      if (bullets.length) shape('Body 2', 50, 368, 860, 147, bullets, 'dk1', 15);
+    } else if (layout === 'swimlane') {
+      shapes.push(
+        swimlaneShapes(
+          {
+            x: Math.round((swimlaneFrame.x * width) / 9144000),
+            y: Math.round((swimlaneFrame.y * height) / 5143500),
+            cx: Math.round((swimlaneFrame.cx * width) / 9144000),
+            cy: Math.round((swimlaneFrame.cy * height) / 5143500)
+          },
+          bullets
+        )
+      );
+    } else if (isRelationshipDiagram(layout)) {
+      shapes.push(relationshipShapes(layout, width, height));
+      const geometry = relationshipLayouts[layout];
+      const place = (
+        box: typeof geometry.title,
+        name: string,
+        lines: string[],
+        size: number,
+        bold = false
+      ) =>
+        shape(
+          name,
+          box.x / 9525,
+          box.y / 9525,
+          box.cx / 9525,
+          box.cy / 9525,
+          lines,
+          'dk1',
+          size,
+          undefined,
+          bold
+        );
+      place(geometry.title, 'Title', [title], 31, true);
+      const count = Math.ceil(bullets.length / 3);
+      geometry.bodies.forEach((box, index) =>
+        place(box, 'Body ' + (index + 2), bullets.slice(index * count, (index + 1) * count), 17)
+      );
     } else if (hero) {
       gradientShape('Hero panel', 594, 0, 366, 540, 'accent1', 'dk1', 90);
       shape(
@@ -857,6 +939,35 @@ export function themedSlideXml(
             index === 0
           );
         });
+      } else if (layout === 'case-study' || layout === 'decision' || layout === 'branch') {
+        const frames: [number, number, number, number][] =
+          layout === 'case-study'
+            ? [
+                [64, 169, 388, 305],
+                [492, 169, 404, 305]
+              ]
+            : [
+                [64, 169, 388, 305],
+                [492, 169, 404, 140],
+                [492, 329, 404, 145]
+              ];
+        const perFrame = Math.max(1, Math.ceil(bullets.length / frames.length));
+        const nodes = frames.map(([x, y, w, h], index) => {
+          const lines = bullets.slice(index * perFrame, (index + 1) * perFrame);
+          if (layout === 'branch') {
+            shape(`Body ${index + 2}`, x, y, w, h, lines, 'dk1', 18, 'lt2');
+          } else {
+            shape(`Rule ${index + 1}`, x, y, w, 4, [], 'accent1', 18, 'accent1');
+            shape(`Body ${index + 2}`, x, y + 18, w, h - 18, lines, 'dk1', 18);
+          }
+          return { id, x: emuX(x), y: emuY(y), cx: emuX(w), cy: emuY(h) };
+        });
+        if (layout === 'branch') {
+          for (const target of nodes.slice(1)) {
+            const start = nodes[0]!;
+            shapes.push(branchConnector(start, target, start.id, target.id, ++id));
+          }
+        }
       } else if (layout === 'comparison') {
         const mid = Math.ceil(bullets.length / 2);
         [bullets.slice(0, mid), bullets.slice(mid)].forEach((items, col) => {

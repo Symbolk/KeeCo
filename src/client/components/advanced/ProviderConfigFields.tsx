@@ -1,3 +1,6 @@
+import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
+import { ProviderKeyField } from './ProviderConnectionFields';
+import type { ProviderView } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Form, Input, InputNumber, Select } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
@@ -29,9 +32,7 @@ export interface ProviderConfigFieldsProps {
   providerKeyPlaceholder?: string;
   namePlaceholder?: string;
   baseUrlPlaceholder?: string;
-  apiKeyPlaceholder?: string;
-  /** Override the API Key field label (e.g. "API Key · 已配置" in edit mode). */
-  apiKeyLabel?: ReactNode;
+  saved?: ProviderView;
   apiKeyExtra?: ReactNode;
   prefixFields?: ReactNode;
   suffixFields?: ReactNode;
@@ -39,14 +40,7 @@ export interface ProviderConfigFieldsProps {
 
 /** Accepts only http(s) absolute URLs; Ant Design `type: 'url'` also allows typo schemes like `hhhttps://`. */
 export function isHttpOrHttpsUrl(value: string): boolean {
-  const raw = value.trim();
-  if (!raw) return false;
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
+  return /^https?:\/\//i.test(value.trim()) && isProviderEndpoint(value);
 }
 
 export function nonnegativeInteger(value?: number) {
@@ -90,8 +84,7 @@ export function ProviderConfigFields({
   providerKeyPlaceholder = 'zai-official',
   namePlaceholder = '智谱官方',
   baseUrlPlaceholder = 'https://api.example.com/v1',
-  apiKeyPlaceholder,
-  apiKeyLabel,
+  saved,
   apiKeyExtra,
   prefixFields,
   suffixFields
@@ -146,7 +139,7 @@ export function ProviderConfigFields({
               {
                 validator: async (_, value) => {
                   if (!isHttpOrHttpsUrl(String(value ?? ''))) {
-                    throw new Error('请输入以http:// 或 https:// 开头的有效地址');
+                    throw new Error(interfaceCopy('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'));
                   }
                 }
               }
@@ -159,20 +152,7 @@ export function ProviderConfigFields({
           <FormHelpText>{interfaceCopy('包含 API 版本路径；变更后需重新检测。')}</FormHelpText>
         </FormFull>
         <FormFull>
-          <Form.Item
-            label={apiKeyLabel ?? 'API Key'}
-            name="apiKey"
-            rules={
-              requireApiKey ? [{ required: true, whitespace: true, message: '请输入 API Key' }] : []
-            }
-          >
-            <Input.Password
-              placeholder={
-                apiKeyPlaceholder ?? (editing ? interfaceCopy('留空保持不变') : 'sk-...')
-              }
-              autoComplete="new-password"
-            />
-          </Form.Item>
+          <ProviderKeyField saved={saved} required={requireApiKey} />
         </FormFull>
         {apiKeyExtra ? (
           <FormFull>
@@ -182,7 +162,7 @@ export function ProviderConfigFields({
       </FormSection>
 
       {/* RPM | TPM — two columns, with note below */}
-      <FormSection>
+      <FormSection title={interfaceCopy('调用限制')}>
         <Form.Item
           label={interfaceCopy('每分钟请求上限（RPM）')}
           name="rpmLimit"

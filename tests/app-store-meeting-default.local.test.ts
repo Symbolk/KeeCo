@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 
 it.each(['desktop', 'mobile'] as const)(
   'prepares the original meeting on Node %s and enforces persisted application policy',
@@ -45,10 +46,8 @@ it.each(['desktop', 'mobile'] as const)(
       const get = (url: string) => host.app.inject({ url, headers });
       const post = (url: string, payload: object) =>
         host.app.inject({ method: 'POST', url, headers, payload });
-      const item = (await get('/api/v1/app-store/items?category=builtin-app'))
-        .json()
-        .find((row: { item: { name: string } }) => row.item.name === '会议');
-      const path = `/api/v1/applications/${item.item.id}/permissions`;
+      const item = await hostPluginBinding(host, 'meeting');
+      const path = `/api/v1/plugins/installations/${item.installationId}/permissions`;
       const permissions = await get(path);
       expect(permissions.statusCode, permissions.body).toBe(200);
       expect(
@@ -70,18 +69,6 @@ it.each(['desktop', 'mobile'] as const)(
         now: new Date()
       });
       const meetingPath = `/api/v1/sessions/${sessionId}/meeting`;
-      const mode = async (capability: string, value: string) => {
-        const row = (await get(path))
-          .json()
-          .capabilities.find((entry: { id: string }) => entry.id === capability);
-        const result = await post(`${path}/mode`, {
-          capability,
-          mode: value,
-          revision: row.settingsRevision,
-          definitionDigest: row.definitionDigest
-        });
-        expect(result.statusCode, result.body).toBe(200);
-      };
       expect((await post(meetingPath, { action: 'start' })).statusCode).toBe(200);
       expect(
         (
@@ -120,26 +107,11 @@ it.each(['desktop', 'mobile'] as const)(
       const todo = await post(todoPath, { fromMeeting });
       expect(todo.statusCode, todo.body).toBe(200);
       expect((await post(todoPath, { fromMeeting })).json().todo.id).toBe(todo.json().todo.id);
-      const todoItem = (await get('/api/v1/applications'))
-        .json()
-        .find((entry: { app: { key: string } }) => entry.app.key === 'keeco.todos');
-      const todoPermissions = '/api/v1/applications/' + todoItem.app.id + '/permissions';
-      const setCreate = async (value: string) => {
-        const row = (await get(todoPermissions))
-          .json()
-          .capabilities.find((cap: { id: string }) => cap.id === 'todos.create');
-        const response = await post(todoPermissions + '/mode', {
-          capability: row.id,
-          mode: value,
-          revision: row.settingsRevision,
-          definitionDigest: row.definitionDigest
-        });
-        expect(response.statusCode, response.body).toBe(200);
-      };
-      await setCreate('deny');
-      expect((await post(todoPath, { fromMeeting })).statusCode).toBe(403);
-      await setCreate('allow');
-      await mode('meeting.capture', 'deny');
+      const todoItem = await hostPluginBinding(host, 'todos');
+      await setHostPluginEnabled(host, todoItem.installationId, false);
+      expect((await post(todoPath, { fromMeeting })).statusCode).toBe(409);
+      await setHostPluginEnabled(host, todoItem.installationId, true);
+      await setHostPluginEnabled(host, item.installationId, false);
       expect(
         (
           await post(meetingPath, {
@@ -149,21 +121,19 @@ it.each(['desktop', 'mobile'] as const)(
             text: '不可写入'
           })
         ).statusCode
-      ).toBe(403);
-      expect((await get(meetingPath)).json().meeting.sources).toHaveLength(1);
-      await mode('meeting.read', 'deny');
-      expect((await post(todoPath, { fromMeeting })).statusCode).toBe(403);
+      ).toBe(503);
+      expect((await post(todoPath, { fromMeeting })).statusCode).toBe(503);
       expect((await get(todoPath)).json().todos).toHaveLength(1);
-      expect((await get('/api/v1/meetings')).statusCode).toBe(403);
-      expect((await get(meetingPath)).statusCode).toBe(403);
+      expect((await get('/api/v1/meetings')).statusCode).toBe(503);
+      expect((await get(meetingPath)).statusCode).toBe(503);
       await host.close();
       host = await startPersonalLocal(config, options);
       const deniedAfterRestart = await get('/api/v1/meetings');
       // Startup may still be preparing the current host incarnation. A public
       // unavailable response must stay distinct from an internal error.
       expect([403, 409, 503], deniedAfterRestart.body).toContain(deniedAfterRestart.statusCode);
-      await expect.poll(async () => (await get('/api/v1/meetings')).statusCode).toBe(403);
-      await mode('meeting.read', 'allow');
+      await expect.poll(async () => (await get('/api/v1/meetings')).statusCode).toBe(503);
+      await setHostPluginEnabled(host, item.installationId, true);
       await expect.poll(async () => (await get(meetingPath)).statusCode).toBe(200);
       expect((await get(meetingPath)).json().meeting.sources[0].text).toBe('隔离会议内容');
     } finally {

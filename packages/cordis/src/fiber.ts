@@ -429,11 +429,16 @@ export class Fiber {
           // force async stack trace
           await Promise.resolve();
           info.error = new Error();
-          while (true) {
-            if (runner.epoch !== oldEpoch) return;
-            const result = await iter.next();
-            safeCollect(result.value);
-            if (result.done) return;
+          let done = false;
+          try {
+            while (runner.epoch === oldEpoch) {
+              const result = await iter.next();
+              done = !!result.done;
+              safeCollect(result.value);
+              if (done) return;
+            }
+          } finally {
+            if (!done) await iter.return?.();
           }
         })();
       } else {
@@ -683,7 +688,7 @@ export class Fiber {
 
   private _getState() {
     if (this.uid === null) return FiberState.DISPOSED;
-    if (this._error) return FiberState.FAILED;
+    if (this._error || this._cleanupError) return FiberState.FAILED;
     if (this._runner.epoch !== INACTIVE) return FiberState.ACTIVE;
     return FiberState.PENDING;
   }
@@ -699,7 +704,7 @@ export class Fiber {
     // only notify changes between ACTIVE and NON-ACTIVE states
     if (oldState !== FiberState.ACTIVE && this.state !== FiberState.ACTIVE) return;
     for (const impl of [...this._provided]) {
-      this.ctx.reflect.notify([impl.name]);
+      impl.ctx.reflect.notify([impl.name]);
     }
   }
 
@@ -732,6 +737,9 @@ export class Fiber {
   }
 
   private _setEpoch(epoch: string) {
+    // A dependency notification is not permission to overlap an activation
+    // with resources whose previous teardown failed. Recovery is explicit.
+    if (epoch !== INACTIVE && this._cleanupError) return;
     const oldEpoch = this._runner.epoch;
     if (epoch === oldEpoch) return;
     this._runner.epoch = epoch;
@@ -820,7 +828,8 @@ export class Fiber {
       ? new AggregateError(failures, 'Fiber cleanup failed')
       : undefined;
     if (failures.length) this._runner.epoch = INACTIVE;
-    this.store = undefined;
+    // A retrying disposer may still need its original injected services.
+    if (!failures.length) this.store = undefined;
     this._updateState(() => {
       if (this._runner.epoch === INACTIVE) {
         this.inertia = undefined;
@@ -846,6 +855,19 @@ export class Fiber {
     return this;
   }
 
+  /** Join dependency teardown, optionally retrying it without reactivating the plugin. */
+  async _awaitCleanup(retry = false) {
+    while (this.inertia) await this.inertia;
+    if (retry && this._cleanupError) {
+      this._updateState(() => {
+        this.inertia = this._unload();
+        return FiberState.UNLOADING;
+      });
+      while (this.inertia) await this.inertia;
+    }
+    if (this._cleanupError) throw this._cleanupError;
+  }
+
   /**
    * Dispose and immediately reload this plugin with its current config.
    *
@@ -855,8 +877,7 @@ export class Fiber {
   async restart() {
     this._assertRestartable();
     this._revision++;
-    if (this._cleanupError && !this.inertia) await this._unload();
-    if (this._cleanupError) throw this._cleanupError;
+    if (this._cleanupError) await this._awaitCleanup(true);
     this._setEpoch(INACTIVE);
     this._refresh();
     await this.await();

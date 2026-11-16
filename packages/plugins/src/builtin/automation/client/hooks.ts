@@ -1,3 +1,5 @@
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
 import {
   useMutation,
@@ -44,13 +46,17 @@ export function useAutomationTask(id?: string) {
   });
 }
 
-export function useAutomationRuns(taskId?: string, options?: QueryOptions<AutomationRun[]>) {
+export function useAutomationRuns(
+  taskId?: string,
+  options?: QueryOptions<AutomationRun[]>,
+  runId?: string
+) {
   const lifetime = useSurfaceSignal();
   return useQuery<AutomationRun[], ApiError>({
-    queryKey: queryKeys.automation.runs(taskId ?? 'all'),
+    queryKey: [...queryKeys.automation.runs(taskId ?? 'all'), ...(runId ? [runId] : [])],
     queryFn: ({ signal }) =>
       automationApi.listRuns(
-        { taskId },
+        { taskId, runId },
         { signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal }
       ),
     refetchInterval: 5000,
@@ -131,5 +137,17 @@ function useAutomationMutation<TVariables>(
       if (signal?.aborted) return;
       await options?.onSuccess?.(task, variables, context, mutationContext);
     }
+  });
+}
+
+export function useAutomationResourceChoices(enabled: boolean) {
+  const { user } = useAuth();
+  const lifetime = useSurfaceSignal();
+  return useQuery({
+    queryKey: ['automation-resource-choices', authSubjectId(user), user?.tenantId],
+    queryFn: ({ signal }) =>
+      automationApi.listResources(lifetime ? AbortSignal.any([signal, lifetime]) : signal),
+    enabled: enabled && Boolean(user),
+    retry: false
   });
 }

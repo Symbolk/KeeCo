@@ -28,6 +28,9 @@ export function understandingFromInspection(input: {
       : {};
   let text = '';
   let partial = Boolean(input.target);
+  if (input.format === 'pdf' && Array.isArray(structure['pages'])) {
+    partial ||= structure['pages'].some((page) => page?.hasExtractableText === false);
+  }
   try {
     const parsed = attachmentTextFromInspection(input.format, structure);
     text = parsed.text;

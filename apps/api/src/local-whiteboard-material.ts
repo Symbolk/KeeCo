@@ -275,7 +275,7 @@ export function localWhiteboardMaterial(options: {
         });
       } catch (error) {
         if (!lifecycle.active) {
-          const message = '白板插件暂不可用，请在应用商店重试。';
+          const message = '白板插件暂不可用，请在插件设置中重试。';
           throw Object.assign(new Error(message), {
             statusCode: 503,
             code: 'whiteboard_lifecycle_unavailable'

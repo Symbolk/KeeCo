@@ -7,7 +7,7 @@ import {
   sendSessionInput
 } from './submission';
 import type { SessionSubmitInputRequest } from './sessionApi';
-import type { AppSessionSelection } from './types';
+import type { SessionPluginSelection } from './types';
 
 export interface SessionHandoffResult {
   ok: boolean;
@@ -26,7 +26,7 @@ export async function submitSessionOneShot(
     files?: File[];
     /** Existing backend-owned attachments restored from the local draft. */
     attachmentVersionIds?: readonly string[];
-    applications?: AppSessionSelection[];
+    plugins?: SessionPluginSelection[];
     agentId?: string;
     externalAgent?: SessionSubmitInputRequest['externalAgent'];
     externalProjectGrantId?: string;
@@ -59,7 +59,7 @@ export async function submitSessionOneShot(
       text: text.trim(),
       kind: 'advance',
       attachmentVersionIds,
-      applications: options.applications ?? [],
+      plugins: options.plugins ?? [],
       ...(options.modelId ? { modelId: options.modelId } : {}),
       ...(options.agentId ? { agentId: options.agentId } : {}),
       ...(options.externalAgent ? { externalAgent: options.externalAgent } : {}),
@@ -76,7 +76,7 @@ export async function submitSessionOneShot(
       result.sessionId,
       {
         modelId: options.modelId ?? 'auto',
-        applications: options.applications ?? [],
+        plugins: options.plugins ?? [],
         knowledgeBaseIds: options.knowledgeBaseIds ?? [],
         executionOptions: options.executionOptions ?? {},
         runtimeMode: options.runtimeMode ?? null

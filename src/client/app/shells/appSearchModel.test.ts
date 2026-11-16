@@ -24,7 +24,7 @@ describe('appSearchModel', () => {
       '/agent?id=agent-9&cid=collaboration-1'
     );
     expect(appSkillSearchHref('skill-1')).toBe('/market/skills?search=skill-1');
-    expect(appPluginSearchHref('plugin-1')).toBe('/market?category=plugin&item=plugin-1');
+    expect(appPluginSearchHref('plugin-1')).toBe('/market/plugins?plugin=plugin-1');
   });
 
   it('filters, limits, and groups results by kind', () => {

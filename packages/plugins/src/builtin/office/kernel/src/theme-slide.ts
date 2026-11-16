@@ -1,3 +1,6 @@
+import { swimlaneShapes } from './swimlane.js';
+import { isRelationshipDiagram, relationshipShapes } from './relationship-diagrams.js';
+import { branchConnector } from './branch-connector.js';
 /** Fill a shipped layout. Geometry comes from the layout part, not from a generated shape. */
 import { utf8Encode } from './bytes.js';
 import type { KernelHost } from './host.js';
@@ -22,6 +25,7 @@ interface Box {
 }
 
 export interface LayoutGeometry {
+  name: string;
   part: string;
   title: Box;
   bodies: Box[];
@@ -94,6 +98,32 @@ function resolveRel(source: string, target: string): string {
     else components.push(item);
   }
   return components.join('/');
+}
+
+/** A data layout can offer chart and table as alternatives in the same rectangle.
+ * When composing both, materialize two editable frames so neither hides the other. */
+export function dataMediaSlot(
+  parts: Map<string, Uint8Array>,
+  slide: string,
+  kind: 'chart' | 'tbl',
+  share = false
+): LayoutMediaSlot | undefined {
+  const slot = slideLayoutMedia(parts, slide, kind);
+  if (!share || !slot) return slot;
+  const other = slideLayoutMedia(parts, slide, kind === 'chart' ? 'tbl' : 'chart');
+  if (
+    !other ||
+    slot.x !== other.x ||
+    slot.y !== other.y ||
+    slot.cx !== other.cx ||
+    slot.cy !== other.cy
+  )
+    return slot;
+  const chartWidth = Math.floor(slot.cx * 0.55);
+  const offset = chartWidth + Math.ceil(slot.cx * 0.04);
+  return kind === 'chart'
+    ? { ...slot, cx: chartWidth }
+    : { ...slot, x: slot.x + offset, cx: slot.cx - offset };
 }
 
 /** Picture, chart, or table placeholder of the layout this slide uses. */
@@ -190,15 +220,64 @@ export function adoptLayoutTypeSize(parts: Map<string, Uint8Array>, onlySlide?: 
             ? type.body
             : undefined;
       if (size === undefined) continue;
-      const hundredths = String(Math.round(size * 100));
       for (const run of [
         ...elementsByNs(shape, NS.drawing, 'rPr'),
         ...elementsByNs(shape, NS.drawing, 'endParaRPr')
-      ])
-        patchAttr(run, 'sz', hundredths, patches);
+      ]) {
+        const face = directChildren(run, NS.drawing, 'latin')[0];
+        const isBodyHeading =
+          mark.type === 'body' &&
+          attr(run, 'b') === '1' &&
+          face &&
+          attr(face, 'typeface') === '+mj-lt';
+        patchAttr(run, 'sz', String(Math.round((isBodyHeading ? size + 3 : size) * 100)), patches);
+      }
     }
     if (patches.length > 0) parts.set(name, applyBytePatches(source, patches));
   }
+}
+
+export function tableSizeAttributes(
+  table: XmlElement,
+  cx: number,
+  cy: number
+): Array<[XmlElement, string, number]> {
+  const pairs: Array<[XmlElement, string, number]> = [];
+  // Table row heights and grid widths are native dimensions, not children
+  // scaled by the graphic frame. Update both so preview and PowerPoint agree.
+  const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
+  if (!grid) throw new OfficeError('unsupportedFeature', 'Table has no explicit column grid.');
+  for (const [nodes, name, target] of [
+    [directChildren(table, NS.drawing, 'tr'), 'h', cy],
+    [directChildren(grid, NS.drawing, 'gridCol'), 'w', cx]
+  ] as const) {
+    const sizes = nodes.map((node) => Number(attr(node, name)));
+    const total = sizes.reduce((sum, value) => sum + value, 0);
+    if (
+      !nodes.length ||
+      !Number.isSafeInteger(total) ||
+      sizes.some((value) => !Number.isSafeInteger(value) || value <= 0)
+    ) {
+      throw new OfficeError('unsupportedFeature', 'Table has incomplete native dimensions.');
+    }
+    let cumulative = 0,
+      previous = 0;
+    for (let index = 0; index < nodes.length; index += 1) {
+      cumulative += sizes[index]!;
+      // Rounded cumulative boundaries avoid drift on non-divisible sizes.
+      const boundary =
+        index === nodes.length - 1 ? target : Math.round(target * (cumulative / total));
+      const size = boundary - previous;
+      if (size < 1)
+        throw new OfficeError(
+          'operationInvalid',
+          'Table is too small to retain all rows and columns.'
+        );
+      pairs.push([nodes[index]!, name, size]);
+      previous = boundary;
+    }
+  }
+  return pairs;
 }
 
 /** Move filled picture, chart and table placeholders onto the layout this slide now uses. */
@@ -211,13 +290,16 @@ export function realignSlideMedia(parts: Map<string, Uint8Array>, onlySlide?: st
     if (!source) continue;
     const root = parseXml(source);
     const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-    for (const shape of [
-      ...elementsByNs(root, NS.presentation, 'pic'),
-      ...elementsByNs(root, NS.presentation, 'graphicFrame')
-    ]) {
+    const frames = elementsByNs(root, NS.presentation, 'graphicFrame');
+    const mediaTypes = new Set(frames.map((frame) => placeholder(frame)?.type));
+    const hasPair = mediaTypes.has('chart') && mediaTypes.has('tbl');
+    for (const shape of [...elementsByNs(root, NS.presentation, 'pic'), ...frames]) {
       const mark = placeholder(shape);
       if (!mark || (mark.type !== 'pic' && mark.type !== 'chart' && mark.type !== 'tbl')) continue;
-      const slot = slideLayoutMedia(parts, name, mark.type);
+      const slot =
+        mark.type === 'pic'
+          ? slideLayoutMedia(parts, name, mark.type)
+          : dataMediaSlot(parts, name, mark.type, hasPair);
       const named = elementsByNs(shape, NS.presentation, 'cNvPr')[0];
       const label = (named && attr(named, 'name')) || `${mark.type}:${mark.idx}`;
       if (!slot || slot.idx !== mark.idx) {
@@ -230,6 +312,18 @@ export function realignSlideMedia(parts: Map<string, Uint8Array>, onlySlide?: st
       const off = xfrm && directChildren(xfrm, NS.drawing, 'off')[0];
       const ext = xfrm && directChildren(xfrm, NS.drawing, 'ext')[0];
       if (off && ext) {
+        if (
+          hasPair &&
+          mark.type === 'tbl' &&
+          (Number(attr(ext, 'cx')) !== slot.cx || Number(attr(ext, 'cy')) !== slot.cy)
+        ) {
+          const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
+          if (table) {
+            for (const [node, attribute, value] of tableSizeAttributes(table, slot.cx, slot.cy)) {
+              patchAttr(node, attribute, String(value), patches);
+            }
+          }
+        }
         patchAttr(off, 'x', String(slot.x), patches);
         patchAttr(off, 'y', String(slot.y), patches);
         patchAttr(ext, 'cx', String(slot.cx), patches);
@@ -283,20 +377,50 @@ export function layoutGeometry(
     }
     if (!title) return undefined;
     bodies.sort((a, b) => a.idx - b.idx);
-    return { part: name, title, titlePt, bodyPt, bodies: bodies.map((item) => item.box) };
+    return {
+      name: layoutName,
+      part: name,
+      title,
+      titlePt,
+      bodyPt,
+      bodies: bodies.map((item) => item.box)
+    };
   }
   return undefined;
 }
 
-function assertFits(box: Box, text: string, fontSizePt: number, layout: string): void {
-  if (!text) return;
-  const element = { cxEmu: box.cx, cyEmu: box.cy, fontSize: fontSizePt, text } as ElementModel;
-  const fit = textOccupancy(element, [{ text, fontSizePt }]);
-  if (fit.estimatedMaxLines > 0 && fit.estimatedLines > fit.estimatedMaxLines)
+function measurePlaceholder(box: Box, text: string, fontSizePt: number, labeled = false) {
+  const element = {
+    cxEmu: box.cx,
+    cyEmu: box.cy,
+    fontSize: (fontSizePt * 4) / 3,
+    text
+  } as ElementModel;
+  const paragraphs =
+    labeled && text.includes('\n')
+      ? text.split('\n').map((line, index) => ({
+          text: line,
+          fontSizePt: index === 0 ? fontSizePt + 3 : fontSizePt
+        }))
+      : [{ text, fontSizePt }];
+  return textOccupancy(element, paragraphs);
+}
+
+function spareHeightPt(
+  box: Box,
+  text: string,
+  fontSizePt: number,
+  layout: string,
+  labeled = false
+): number {
+  if (!text) return 0;
+  const fit = measurePlaceholder(box, text, fontSizePt, labeled);
+  if (fit.ratio > 1.02 && (labeled || fit.estimatedLines > fit.estimatedMaxLines))
     throw new OfficeError(
       'operationInvalid',
       `${layout} 的占位符放不下这段内容。请改版式或拆页，不要删掉内容。`
     );
+  return Math.max(0, fit.availableHeightPt - fit.estimatedHeightPt);
 }
 
 function esc(value: string): string {
@@ -309,19 +433,38 @@ function placeholderShape(
   type: string,
   idx: string | undefined,
   text: string,
-  size: number
+  size: number,
+  spareHeight = 0,
+  headingFirst = false,
+  box?: Box
 ): string {
   const mark = `<p:ph type="${type}"${idx ? ` idx="${idx}"` : ''}/>`;
+  const lines = text.split('\n');
+  // Space separate points within the available box. Keep tight layouts and titles intact.
+  const gap =
+    lines.length > 1 ? Math.floor(100 * Math.min(size * 0.4, spareHeight / (lines.length - 1))) : 0;
+  const separator = gap ? `<a:pPr><a:spcBef><a:spcPts val="${gap}"/></a:spcBef></a:pPr>` : '';
   const body = text
-    ? text
-        .split('\n')
-        .map(
-          (line) =>
-            `<a:p><a:r><a:rPr lang="zh-CN" sz="${size * 100}"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill><a:latin typeface="${type === 'title' ? '+mj-lt' : '+mn-lt'}"/><a:ea typeface="${type === 'title' ? '+mj-ea' : '+mn-ea'}"/></a:rPr><a:t>${esc(line)}</a:t></a:r></a:p>`
-        )
+    ? lines
+        .map((line, index) => {
+          const heading = headingFirst && lines.length > 1 && index === 0;
+          const bold = type === 'title' || heading;
+          const sizePt = heading ? size + 3 : size;
+          const font = bold ? '+mj' : '+mn';
+          const spacing = index ? separator : '';
+          return `<a:p>${spacing}<a:r><a:rPr lang="zh-CN" sz="${sizePt * 100}"${bold ? ' b="1"' : ''}><a:solidFill><a:schemeClr val="dk1"/></a:solidFill><a:latin typeface="${font}-lt"/><a:ea typeface="${font}-ea"/></a:rPr><a:t>${esc(line)}</a:t></a:r></a:p>`;
+        })
         .join('')
     : `<a:p><a:endParaRPr lang="zh-CN" sz="${size * 100}"/></a:p>`;
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${body}</p:txBody></p:sp>`;
+  // Branch nodes have slide-local geometry so PowerPoint can move them and reroute their connectors.
+  const paint =
+    type === 'title'
+      ? '<a:noFill/><a:ln><a:noFill/></a:ln>'
+      : '<a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln w="12700"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln>';
+  const properties = box
+    ? `<p:spPr><a:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${paint}</p:spPr>`
+    : '<p:spPr/>';
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr>${properties}<p:txBody><a:bodyPr wrap="square"${box && type !== 'title' ? ' anchor="ctr" lIns="146050" rIns="146050"' : ''}/><a:lstStyle/>${body}</p:txBody></p:sp>`;
 }
 
 /** Share extra lines across the body placeholders. A title-only layout cannot take a body. */
@@ -338,16 +481,72 @@ export function placeholderSlideXml(
   content: { title: string; bodies?: string[] }
 ): Uint8Array {
   const bodies = content.bodies ?? [];
-  const slots = geometry.bodies.length === 0 ? bodies : bodySlots(bodies, geometry.bodies.length);
+  const swimlane = geometry.name === 'swimlane' && geometry.bodies[0];
+  const slots = swimlane
+    ? []
+    : geometry.bodies.length === 0
+      ? bodies
+      : bodySlots(bodies, geometry.bodies.length);
   if (slots.length > geometry.bodies.length)
-    throw new OfficeError('operationInvalid', `${geometry.part} 的正文占位符不够。`);
-  const layout = geometry.part;
-  assertFits(geometry.title, content.title, geometry.titlePt, layout);
-  slots.forEach((text, index) =>
-    assertFits(geometry.bodies[index]!, text, geometry.bodyPt, layout)
+    throw new OfficeError(
+      'operationInvalid',
+      '当前版式只有标题，正文占位符不够。请为本页选用有正文框的版式并保留原文后重试。'
+    );
+  const layout = geometry.name;
+  const labeledBodies =
+    ['steps', 'case-study', 'decision', 'branch', 'columns', 'comparison'].includes(
+      geometry.name
+    ) || isRelationshipDiagram(layout);
+  // Keep a one-line conclusion in its title placeholder when it fits at a readable size.
+  let titlePt = geometry.titlePt;
+  const minimumTitle = Math.min(titlePt, layout === 'canvas' ? 14 : 24);
+  while (
+    titlePt > minimumTitle &&
+    measurePlaceholder(geometry.title, content.title, titlePt).ratio > 1.02
+  )
+    titlePt = Math.max(minimumTitle, titlePt - 1);
+  spareHeightPt(geometry.title, content.title, titlePt, `${layout} 标题「${content.title}」`);
+  const branch =
+    geometry.name === 'branch' &&
+    slots.length === 3 &&
+    geometry.bodies.length === 3 &&
+    geometry.bodies
+      .slice(1)
+      .every((box) => box.x >= geometry.bodies[0]!.x + geometry.bodies[0]!.cx);
+  const bodyBoxes = geometry.bodies.map((box) =>
+    branch ? { ...box, cx: box.cx - 11 * 12700 } : box
   );
+  let bodyPt = geometry.bodyPt;
+  if (labeledBodies) {
+    // Use one type scale across peer nodes. Keep a readable floor, then report the exact box.
+    const minimum = Math.min(geometry.bodyPt, 15);
+    while (
+      bodyPt > minimum &&
+      slots.some(
+        (text, index) => measurePlaceholder(bodyBoxes[index]!, text, bodyPt, true).ratio > 1
+      )
+    )
+      bodyPt = Math.max(minimum, bodyPt - 1);
+  }
   const shapes = [
-    placeholderShape(2, 'Title', 'title', undefined, content.title, geometry.titlePt),
+    placeholderShape(
+      2,
+      'Title',
+      'title',
+      undefined,
+      content.title,
+      titlePt,
+      0,
+      false,
+      layout === 'canvas' ? geometry.title : undefined
+    ),
+    ...(swimlane ? [swimlaneShapes(swimlane, bodies)] : []),
+    ...(isRelationshipDiagram(layout) ? [relationshipShapes(layout)] : []),
+    ...(branch
+      ? geometry.bodies
+          .slice(1)
+          .map((end, i) => branchConnector(geometry.bodies[0]!, end, 3, 4 + i, 6 + i))
+      : []),
     ...slots.map((text, index) =>
       placeholderShape(
         3 + index,
@@ -355,7 +554,16 @@ export function placeholderSlideXml(
         'body',
         String(index + 1),
         text,
-        geometry.bodyPt
+        bodyPt,
+        spareHeightPt(
+          bodyBoxes[index]!,
+          text,
+          bodyPt,
+          `${layout} 第 ${index + 1} 个正文框`,
+          labeledBodies
+        ),
+        labeledBodies,
+        branch ? geometry.bodies[index] : undefined
       )
     )
   ];
@@ -547,7 +755,7 @@ export function deckFromTheme(theme: Uint8Array, title: string): Uint8Array {
   return zipFromParts(Object.fromEntries(parts));
 }
 
-/** Ten content slides filled from a shipped theme file. Layout geometry stays in that file. */
+/** Content slides filled from a shipped theme file. Layout geometry stays in that file. */
 export function themeOverviewDeck(
   theme: Uint8Array,
   pages: Array<{ layout: string; title: string; bodies?: string[] }>

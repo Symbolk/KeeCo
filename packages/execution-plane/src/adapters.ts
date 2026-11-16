@@ -1,6 +1,7 @@
 import { assetLocalization } from '@keeco/contracts';
 import { readResourceIdentity, type UserRecord } from '@keeco/identity';
 import type { Pool } from 'pg';
+import type { StandardPluginService } from '@keeco/plugin-platform';
 import type {
   AgentLifecycleService,
   CandidateConfigurationService
@@ -220,6 +221,7 @@ export function agentPinAuthorityOf(
           );
           configuration = {
             models: row.models.map((model) => ({
+              ...(model.routing ? { routing: model.routing } : {}),
               dependencyId: model.dependencyId,
               modelId: model.modelId,
               revisionDigest: model.revisionDigest,
@@ -402,11 +404,28 @@ function pluginKeysOf(manifest: unknown): string[] {
   return Array.isArray(keys) && keys.every((key) => typeof key === 'string') ? keys : [];
 }
 
+const standardSkillKey = /^standard\.[0-9a-f]{64}$/;
+
 export function skillAuthorityOf(
   service: SkillService,
-  installations?: Pick<SkillAuthority, 'resolveInstallation' | 'assertInstallation'>
+  installations?: Pick<SkillAuthority, 'resolveInstallation' | 'assertInstallation'>,
+  standard?: StandardPluginService | null
 ): SkillAuthority {
   return {
+    ...(standard
+      ? {
+          assertStandardRevision: (principal, revisionId) =>
+            standard.authorizeSkillRevision(
+              {
+                tenantId: principal.tenantId,
+                subjectId: principal.subject.id,
+                subjectKind: principal.subject.kind
+              },
+              principal.workspaceId,
+              revisionId
+            )
+        }
+      : {}),
     ...(installations?.resolveInstallation
       ? {
           resolveInstallation: (principal, id, skillId, installationRevisionId) =>
@@ -441,9 +460,11 @@ export function skillAuthorityOf(
                 artifactDigest: revision.externalSource.artifactDigest
               }
             }
-          : skill.key.startsWith('linkee.')
-            ? { sourceTrust: 'hub' as const }
-            : {}),
+          : standardSkillKey.test(skill.key)
+            ? { sourceTrust: 'external' as const, standardPlugin: true as const }
+            : skill.key.startsWith('linkee.')
+              ? { sourceTrust: 'hub' as const }
+              : {}),
         sourceDigest: revision.sourceDigest,
         manifestDigest: revision.manifestDigest,
         entryContentDigest,
@@ -485,7 +506,7 @@ export function skillAuthorityOf(
       const revision = await service.getRevision(tenantId, revisionId);
       const skill = await service.getSkill(tenantId, { id: revision.skillId });
       return {
-        ...(revision.externalSource
+        ...(revision.externalSource || standardSkillKey.test(skill.key)
           ? { sourceTrust: 'external' as const }
           : skill.key.startsWith('linkee.')
             ? { sourceTrust: 'hub' as const }

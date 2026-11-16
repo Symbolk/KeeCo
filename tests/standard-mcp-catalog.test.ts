@@ -36,7 +36,7 @@ describe('standard MCP agent catalog projection', () => {
       packageKey: revision.packageKey,
       componentKey: 'mcp:remote',
       componentKind: 'mcp_server',
-      operations: ['echo', 'error', 'hang', 'whoami'],
+      operations: ['confirm', 'echo', 'error', 'hang', 'unapproved', 'whoami'],
       protocol: 'mcp'
     });
     expect(views[0]!.projectionDigest).toMatch(/^sha256:[a-f0-9]{64}$/);
@@ -64,11 +64,11 @@ describe('standard MCP agent catalog projection', () => {
       componentKey: 'mcp:remote',
       pluginKey: views[0]!.pluginKey,
       policyDigest: views[0]!.policyReceiptDigest,
-      operations: ['echo', 'error', 'hang', 'whoami'],
+      operations: ['confirm', 'echo', 'error', 'hang', 'unapproved', 'whoami'],
       protocol: 'mcp',
       mcp: {
         transport: 'streamable-http',
-        allowedMethods: ['echo', 'error', 'hang', 'whoami']
+        allowedMethods: ['confirm', 'echo', 'error', 'hang', 'unapproved', 'whoami']
       }
     });
     await expect(

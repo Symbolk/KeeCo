@@ -140,7 +140,7 @@ export function PluginCombinationModal({
           aria-label={interfaceCopy('会话插件目录')}
         >
           <div
-            className="plugin-combination-directory__tabs"
+            className="plugin-combination-directory__tabs tm-option-switch"
             role="tablist"
             aria-label={interfaceCopy('插件来源')}
           >
@@ -525,10 +525,10 @@ export function PluginCombinationPanel({
       >
         <Disclosure>
           <Disclosure.Summary>{interfaceCopy('按成员设置插件')}</Disclosure.Summary>
-          <nav className="plugin-combination-scopes tm-option-switch">
+          <nav className="plugin-combination-scopes tm-option-tags">
             <ControlButton
               htmlType="button"
-              className={scope === 'collaboration' ? 'is-active' : undefined}
+              aria-pressed={scope === 'collaboration'}
               onClick={() => setScope('collaboration')}
             >
               <UsersRound size={15} aria-hidden />
@@ -544,7 +544,7 @@ export function PluginCombinationPanel({
               <ControlButton
                 key={agent.id}
                 htmlType="button"
-                className={scope === agent.id ? 'is-active' : undefined}
+                aria-pressed={scope === agent.id}
                 onClick={() => setScope(agent.id)}
               >
                 <span className="plugin-combination-avatar" aria-hidden>

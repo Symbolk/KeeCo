@@ -387,7 +387,7 @@ describe('service resolution and lifecycle fast paths', () => {
     expect(ctx.logger.buffer.map((message) => message.name)).toEqual(['left', 'changed']);
   });
 
-  it('preserves prepend, filtering, dynamic this, and the listener snapshot during dispatch', () => {
+  it('preserves prepend, filtering and dynamic this while skipping removed listeners and deferring new ones', () => {
     const ctx = root();
     const seen: string[] = [];
     let removeSecond = () => {};
@@ -406,7 +406,7 @@ describe('service resolution and lifecycle fast paths', () => {
       seen.push('second');
     });
     ctx.events.emit({ tag: 'one' }, 'review/order');
-    expect(seen).toEqual(['first:one', 'second']);
+    expect(seen).toEqual(['first:one']);
     seen.length = 0;
     ctx.events.emit({ tag: 'two', [Context.filter]: () => false }, 'review/order');
     expect(seen).toEqual([]);

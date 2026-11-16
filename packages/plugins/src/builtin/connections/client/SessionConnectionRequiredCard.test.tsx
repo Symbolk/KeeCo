@@ -122,7 +122,11 @@ it('shows and requests authentication scopes without rewriting the tool scope or
     }
   };
   render(<Card respond={respond} value={value} />);
-  expect(screen.getByText('离线访问（刷新令牌）')).toBeTruthy();
+  expect(
+    within(screen.getByRole('list'))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  ).toEqual(['离线访问（刷新令牌）', '读取仓库']);
   fireEvent.click(screen.getByRole('radio', { name: '个人账号' }));
   fireEvent.click(screen.getByRole('button', { name: '重新授权' }));
   expect(await screen.findByLabelText('访问令牌')).toBeTruthy();

@@ -8,8 +8,9 @@ import { SqliteAuthorityCeilingSource } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { hostPluginBinding, stopHostPlugin } from './helpers/host-plugin.js';
 
-it('prepares builtin agenda without user installation and consumes one owner/application permission policy', async () => {
+it('prepares the current agenda Bundle automatically and preserves its owner permission policy', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agenda-default-')),
     key = randomBytes(32);
   const config = configSchema.parse({
@@ -44,38 +45,22 @@ it('prepares builtin agenda without user installation and consumes one owner/app
     const get = (url: string) => host.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host.app.inject({ method: 'POST', url, headers, payload });
-    const actor = { kind: 'local-owner' as const, id: boot.owner.ownerId };
-    const rows = (await get('/api/v1/app-store/items?category=builtin-app')).json();
-    const agenda = rows.find((row: { item: { name: string } }) => row.item.name === '日程');
+    const actor = {
+      tenantId: boot.owner.tenantId,
+      subjectId: boot.owner.userId,
+      subjectKind: 'user' as const
+    };
+    const installed = await hostPluginBinding(host, 'agenda');
     await expect
       .poll(async () => (await get('/api/v1/meeting-agenda')).statusCode, { timeout: 5000 })
       .toBe(200);
-    const installed = (await host.runtime.context.appStore.installations.list(actor)).find(
-      (item) => item.itemId === agenda.item.id
-    )!;
-    expect(installed.admissionOpen).toBe(true);
     expect(
-      (
-        await post('/api/v1/app-store/plans', {
-          itemId: agenda.item.id,
-          versionId: agenda.version.id,
-          host: 'desktop',
-          versionPolicy: 'fixed',
-          configuration: []
-        })
-      ).statusCode
-    ).toBe(409);
+      host.pluginPlatform!.hostBundles!.ready(installed.installationId, installed.resourceId)
+    ).toBe(true);
+    const permissions = `/api/v1/plugins/installations/${installed.installationId}/permissions`;
     expect(
-      (
-        await post(`/api/v1/app-store/installations/${installed.id}/control`, {
-          action: 'uninstall',
-          expectedRevision: installed.controlRevision,
-          idempotencyKey: 'no-user-uninstall'
-        })
-      ).statusCode
-    ).toBe(409);
-    const permissions = `/api/v1/applications/${agenda.item.id}/permissions`;
-    expect((await get(`/api/v1/applications/${newEntityId()}/permissions`)).statusCode).toBe(403);
+      (await get(`/api/v1/plugins/installations/${newEntityId()}/permissions`)).statusCode
+    ).toBe(403);
     const general = await get('/api/v1/account/capability-authorizations');
     expect(
       general.json().capabilities.some((item: { id: string }) => item.id.startsWith('agenda.'))
@@ -140,15 +125,18 @@ it('prepares builtin agenda without user installation and consumes one owner/app
       definitionDigest: read.definitionDigest,
       mode: 'deny'
     });
-    expect(deny.statusCode, deny.body).toBe(200);
-    const stale = await post(`${permissions}/mode`, {
-      capability: read.id,
-      revision: read.settingsRevision,
-      definitionDigest: read.definitionDigest,
-      mode: 'allow'
+    expect(deny.statusCode, deny.body).toBe(410);
+    expect(deny.json().error.code).toBe('use_installation_switch');
+    const endpoint = `/api/v1/standard-plugins/installations/${installed.installationId}`;
+    const paused = await post(endpoint + '/disable', {
+      expectedControlVersion: installed.controlVersion
+    });
+    expect(paused.statusCode, paused.body).toBe(200);
+    const stale = await post(endpoint + '/enable', {
+      expectedControlVersion: installed.controlVersion
     });
     expect(stale.statusCode, stale.body).toBe(409);
-    expect((await get('/api/v1/meeting-agenda')).statusCode).toBe(403);
+    expect((await get('/api/v1/meeting-agenda')).statusCode).toBe(503);
     const deniedPump = startPump();
     try {
       await deniedPump.tick();
@@ -156,31 +144,16 @@ it('prepares builtin agenda without user installation and consumes one owner/app
     } finally {
       await deniedPump.dispose();
     }
-    const persisted = (await get(permissions))
-      .json()
-      .capabilities.find((item: { id: string }) => item.id === read.id);
-    expect(persisted.mode).toBe('deny');
-    expect(
-      (
-        await post(`${permissions}/mode`, {
-          capability: 'files.read',
-          revision: 0,
-          definitionDigest: read.definitionDigest,
-          mode: 'allow'
-        })
-      ).statusCode
-    ).toBe(403);
     const stored = await host.runtime.context.sqliteDatabase.query(
       'SELECT executor_key FROM account_capability_settings WHERE capability=?',
       [read.id]
     );
-    expect(stored.rows).toEqual([{ executor_key: `application:${agenda.item.id}` }]);
-    await post(`${permissions}/mode`, {
-      capability: read.id,
-      revision: persisted.settingsRevision,
-      definitionDigest: persisted.definitionDigest,
-      mode: 'unset'
+    expect(stored.rows).toEqual([]);
+    const current = await host.pluginPlatform!.service.inspect(actor, installed.installationId);
+    const resumed = await post(endpoint + '/enable', {
+      expectedControlVersion: current.installation.controlVersion
     });
+    expect(resumed.statusCode, resumed.body).toBe(200);
     expect(
       (
         await post('/api/v1/meeting-agenda', {
@@ -230,23 +203,18 @@ it('prepares builtin agenda without user installation and consumes one owner/app
       }) + '\n'
     );
 
-    // A historical stop remains meaningful across startup; only explicit owner recovery reopens it.
-    await host.runtime.context.appStore.installations.control(actor, installed.id, {
-      action: 'disable',
-      expectedRevision: installed.controlRevision,
-      idempotencyKey: 'historical-stop'
-    });
+    // A stop survives startup; only an explicit owner action enables the Bundle again.
+    const stopped = await stopHostPlugin(host, 'agenda');
     await host.close();
     host = await startPersonalLocal(config, options);
-    expect((await get('/api/v1/meeting-agenda')).statusCode).toBe(409);
-    await expect
-      .poll(
-        async () =>
-          (await host.runtime.context.appStore.management.installation(actor, installed.id))
-            .operation.phase
-      )
-      .toBe('succeeded');
-    const recovered = await post(`${permissions}/recover`, {});
+    expect((await get('/api/v1/meeting-agenda')).statusCode).toBe(503);
+    const retained = await host.pluginPlatform!.service.inspect(actor, installed.installationId);
+    expect(retained.installation.observedState).toBe('installed_disabled');
+    expect(retained.installation.controlVersion).toBe(stopped.controlVersion);
+    const recovered = await post(
+      `/api/v1/standard-plugins/installations/${installed.installationId}/enable`,
+      { expectedControlVersion: retained.installation.controlVersion }
+    );
     expect(recovered.statusCode, recovered.body).toBe(200);
     await expect.poll(async () => (await get('/api/v1/meeting-agenda')).statusCode).toBe(200);
     expect((await get('/api/v1/meeting-agenda')).json().events).toHaveLength(1);

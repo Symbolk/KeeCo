@@ -66,7 +66,7 @@ export function inputInRecovery(recovery: ConversationRecovery | undefined, seq:
   );
 }
 
-/** Used by the memory reader and mirrored in the PG predicate, before pagination. */
+/** Used by the memory reader and mirrored by both SQL stores before pagination. */
 export function itemInRecovery(
   recovery: ConversationRecovery | undefined,
   payload: unknown,
@@ -74,16 +74,15 @@ export function itemInRecovery(
 ): boolean {
   const p = (payload ?? {}) as Record<string, unknown>;
   const first = Number(p.firstSeq ?? throughSeq);
+  // sourceInputSeq is the history visibility floor. Use it as a legacy
+  // fallback only when the item has no explicit input or answering turn.
+  const turns = [p.inputSeq, p.answeringInputSeq].filter((seq) => typeof seq === 'number');
+  if (!turns.length && typeof p.sourceInputSeq === 'number') turns.push(p.sourceInputSeq);
   return (
     recovery?.ranges.some(
       (range) =>
         (first > range.afterEventSeq && first <= range.throughEventSeq) ||
-        [p.inputSeq, p.sourceInputSeq, p.answeringInputSeq].some(
-          (value) =>
-            typeof value === 'number' &&
-            value >= range.fromInputSeq &&
-            value <= range.throughInputSeq
-        )
+        turns.some((seq) => seq >= range.fromInputSeq && seq <= range.throughInputSeq)
     ) ?? false
   );
 }
@@ -157,6 +156,9 @@ export const RECOVERY_ITEM_SQL = `NOT EXISTS (
     (to_jsonb(COALESCE((session_items.payload->>'firstSeq')::bigint, session_items.through_seq)) > recovery_range->'afterEventSeq'
       AND to_jsonb(COALESCE((session_items.payload->>'firstSeq')::bigint, session_items.through_seq)) <= recovery_range->'throughEventSeq')
     OR EXISTS (SELECT 1 FROM (VALUES (session_items.payload->'inputSeq'),
-      (session_items.payload->'sourceInputSeq'), (session_items.payload->'answeringInputSeq')) AS seq(value)
+      (session_items.payload->'answeringInputSeq'),
+      (CASE WHEN jsonb_typeof(session_items.payload->'inputSeq') IS DISTINCT FROM 'number'
+             AND jsonb_typeof(session_items.payload->'answeringInputSeq') IS DISTINCT FROM 'number'
+        THEN session_items.payload->'sourceInputSeq' END)) AS seq(value)
       WHERE jsonb_typeof(seq.value)='number' AND seq.value >= recovery_range->'fromInputSeq' AND seq.value <= recovery_range->'throughInputSeq')
   ))`;

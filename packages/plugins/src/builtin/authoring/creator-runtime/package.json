@@ -20,6 +20,7 @@
     "@keeco/optimization-runtime": "0.1.0",
     "@keeco/authoring-guidance": "0.1.0",
     "@keeco/evaluation": "0.1.0",
-    "@keeco/agent-protocol": "0.1.0"
+    "@keeco/agent-protocol": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0"
   }
 }

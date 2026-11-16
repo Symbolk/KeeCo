@@ -5,10 +5,10 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ApiError } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import {
-  appStoreManagementApi,
+  pluginResourceManagementApi,
   type ExternalPublication,
   type ExternalPublicationInput
-} from '@keeco/shared/api/appStoreManagement';
+} from '@keeco/shared/api/pluginResourceManagement';
 
 const copy = (value: string) => interfaceCopy(value);
 interface SelectedFile {
@@ -229,7 +229,7 @@ export function AppStorePublicationUpload({
       setFrozen(payload);
       setEditableFailure(false);
       sent = true;
-      const result = await appStoreManagementApi.submitPublication(
+      const result = await pluginResourceManagementApi.submitPublication(
         payload,
         preparation.enterpriseId
       );

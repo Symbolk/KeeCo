@@ -141,7 +141,11 @@ export type OpenResult =
       navigation: { url: string; revision: number } | null;
       observation: Observation;
     }
-  | { opened: false; error: { code: string; message: string; recovery: string } };
+  | {
+      opened: false;
+      dispatchRefused?: true;
+      error: { code: string; message: string; recovery: string };
+    };
 
 export interface RunContext {
   /** Authority facts resolved by the WP04 source at the call boundary. */
@@ -244,6 +248,7 @@ export class BrowserUseService {
     if (opener === null)
       return {
         opened: false,
+        dispatchRefused: true,
         error: {
           code: 'capability_unavailable',
           message: `provider alias not registered on this host: ${input.providerId}`,
@@ -254,6 +259,7 @@ export class BrowserUseService {
     if (!capabilities.available)
       return {
         opened: false,
+        dispatchRefused: true,
         error: {
           code: 'capability_unavailable',
           message: capabilities.availabilityReason ?? 'provider unavailable',
@@ -265,10 +271,12 @@ export class BrowserUseService {
       provider: capabilities,
       actionKind: 'activate'
     });
-    if ('refused' in admitted) return { opened: false, error: admitted.refused.error };
+    if ('refused' in admitted)
+      return { opened: false, dispatchRefused: true, error: admitted.refused.error };
     if (admitted.dispatch.subjectId !== input.context.subjectId)
       return {
         opened: false,
+        dispatchRefused: true,
         error: {
           code: 'authorization_revoked',
           message: 'Run account does not match the caller identity',
@@ -287,7 +295,8 @@ export class BrowserUseService {
       subjectId: input.context.subjectId,
       alias: capabilities.providerId
     });
-    if ('refused' in openGuard) return { opened: false, error: openGuard.refused };
+    if ('refused' in openGuard)
+      return { opened: false, dispatchRefused: true, error: openGuard.refused };
     // WP12 step 5 capacity limit — checked at the earliest zero-side-effect
     // point: before attach resolution, authority admission or any resource
     // row exists. The count is advisory under racing opens (documented on
@@ -301,6 +310,7 @@ export class BrowserUseService {
       if (live >= this.deps.capacity.maxLive)
         return {
           opened: false,
+          dispatchRefused: true,
           error: {
             code: 'capacity_exceeded',
             message: `this node's live interaction resources are at capacity (${live}/${this.deps.capacity.maxLive}); stop one resource and retry`,
@@ -327,6 +337,7 @@ export class BrowserUseService {
         if (resolved.ambiguous)
           return {
             opened: false,
+            dispatchRefused: true,
             error: {
               code: 'capability_unavailable',
               message: `attach endpoint ref is registered by more than one of your enterprises: ${input.attachRef}; an enterprise admin must rename one`,
@@ -340,6 +351,7 @@ export class BrowserUseService {
         if (!registered.includes(input.attachRef))
           return {
             opened: false,
+            dispatchRefused: true,
             error: {
               code: 'capability_unavailable',
               message: `attach endpoint ref not registered on this host: ${input.attachRef} (registered: ${
@@ -943,15 +955,51 @@ export class BrowserUseService {
     };
   }
 
+  /** A session-selected plugin may borrow an idle tab for the admitted run.
+   * Keep an existing human controller exclusive for input. A new temporary
+   * lease is fenced and released through the same store as browser.open. */
+  async withApplicationRunLease<T>(
+    input: { subjectId: string; resourceId: string; runId: string; readOnly: boolean },
+    work: (leaseId: string) => Promise<T>
+  ): Promise<T> {
+    const guard = await this.resourceUseGuard(input);
+    if ('refused' in guard) throw Error(guard.refused.code);
+    const active = (await this.deps.store.listActiveLeases()).find(
+      (lease) => lease.resourceId === input.resourceId
+    );
+    if (active) {
+      if (
+        active.mode === 'paused' ||
+        (!input.readOnly && (active.holder.kind !== 'run' || active.holder.runId !== input.runId))
+      )
+        throw Error('resource_busy');
+      return work(active.id);
+    }
+    const granted = await this.leases.acquire({
+      resourceId: input.resourceId,
+      holder: { kind: 'run', runId: input.runId },
+      ttlMs: this.leaseTtlMs
+    });
+    if ('refused' in granted) throw Error('resource_busy');
+    try {
+      return await work(granted.id);
+    } finally {
+      await this.leases.release({ leaseId: granted.id, expectedFence: granted.fence });
+    }
+  }
+
   /** Original App invocation and same-session association are attested by the
    * desktop composition before this port is used. No raw Page is returned. */
   async applicationResourceAdmission(input: {
     subjectId: string;
     resourceId: string;
     readOnly?: boolean;
+    expectedLeaseId?: string;
   }) {
     const initial = await this.requireLease(input.resourceId, { input: !input.readOnly });
     if ('error' in initial) throw new Error(initial.error.code);
+    if (input.expectedLeaseId && initial.leaseId !== input.expectedLeaseId)
+      throw Error('authorization_revoked');
     const assertCurrent = async () => {
       const guarded = await this.resourceUseGuard(input);
       if ('refused' in guarded) throw new Error(guarded.refused.code);

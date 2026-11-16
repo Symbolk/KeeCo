@@ -1,7 +1,8 @@
+import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Modal, Select } from '@keeco/components/basic';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { ConnectionIndexView } from '@keeco/contracts';
 
@@ -42,13 +43,14 @@ export function AppStoreCredentialReferenceField(props: Props) {
 }
 
 function CredentialField(props: Props) {
+  const api = usePluginResourceClient();
   const { itemId, configurationKey, queryScope, value, disabled, label, required } = props;
   const client = useQueryClient();
   const queryKey = [...queryScope, 'credential-options', itemId, configurationKey, value];
   const state = useQuery({
     queryKey,
     queryFn: ({ signal }) =>
-      appStoreApi.credentialOptions(itemId, configurationKey, value ?? undefined, signal),
+      api.credentialOptions(itemId, configurationKey, value ?? undefined, signal),
     enabled: !disabled,
     retry: false
   });
@@ -81,7 +83,9 @@ function CredentialField(props: Props) {
     live.current && !current.current.disabled && generation.current === saved;
   const optionAvailable = (id: string) => {
     const fresh =
-      client.getQueryState<Awaited<ReturnType<typeof appStoreApi.credentialOptions>>>(queryKey);
+      client.getQueryState<Awaited<ReturnType<typeof pluginResourcesApi.credentialOptions>>>(
+        queryKey
+      );
     return (
       fresh?.status === 'success' &&
       fresh.fetchStatus === 'idle' &&
@@ -95,11 +99,7 @@ function CredentialField(props: Props) {
         if (!valid(input.generation)) throw new Error(copy('应用状态已变化，请重新读取授权。'));
         if (input.kind === 'issue') {
           if (!optionAvailable(input.id)) throw new Error(copy('该授权暂不可用，请重新读取。'));
-          const result = await appStoreApi.issueCredentialReference(
-            itemId,
-            configurationKey,
-            input.id
-          );
+          const result = await api.issueCredentialReference(itemId, configurationKey, input.id);
           if (valid(input.generation)) {
             if (!optionAvailable(input.id)) throw new Error(copy('授权状态已变化，请重新读取。'));
             current.current.onChange(result.secretRef);
@@ -107,7 +107,7 @@ function CredentialField(props: Props) {
         } else {
           if (input.id !== current.current.value)
             throw new Error(copy('凭据引用已变化，请重新确认。'));
-          const result = await appStoreApi.revokeCredentialReference(input.id);
+          const result = await api.revokeCredentialReference(input.id);
           if (result.revoked !== true) throw new Error(copy('暂未确认撤销结果，请重试。'));
           if (valid(input.generation)) {
             current.current.onChange(null);

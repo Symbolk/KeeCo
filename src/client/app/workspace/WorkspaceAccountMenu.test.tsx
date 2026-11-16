@@ -63,7 +63,6 @@ it('offers device and connection entry points without an account or logout actio
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
     '我的电脑',
     '设置',
-    '连接',
     '通知',
     '帮助'
   ]);
@@ -72,8 +71,7 @@ it('offers device and connection entry points without an account or logout actio
   expect(screen.getByRole('menuitem', { name: '我的电脑' }).getAttribute('href')).toBe(
     '/profile/devices'
   );
-  fireEvent.click(screen.getByRole('menuitem', { name: '连接' }));
-  expect(screen.getByLabelText('当前位置').textContent).toBe('/profile/connections');
+  expect(screen.queryByRole('menuitem', { name: '连接' })).toBeNull();
   expect(state.logout).not.toHaveBeenCalled();
   expect(state.login).not.toHaveBeenCalled();
 });

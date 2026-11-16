@@ -55,7 +55,7 @@ async function fixture(backend: 'sqlite' | 'pg') {
     ({ catalog, store, close } = f);
     saveRetainedOperation = async (operation) => {
       await f.pool.query(
-        'UPDATE store_install_operations SET record_json=$1,event_id=$3 WHERE id=$2',
+        'UPDATE plugin_resource_install_operations SET record_json=$1,event_id=$3 WHERE id=$2',
         [JSON.stringify(operation), operation.id, newEntityId()]
       );
     };
@@ -68,11 +68,10 @@ async function fixture(backend: 'sqlite' | 'pg') {
     catalog = await SqliteAppStoreCatalog.open(db);
     store = await SqliteAppStoreInstallations.open(db);
     saveRetainedOperation = async (operation) => {
-      await db.query('UPDATE store_install_operations SET record_json=?,event_id=? WHERE id=?', [
-        JSON.stringify(operation),
-        newEntityId(),
-        operation.id
-      ]);
+      await db.query(
+        'UPDATE plugin_resource_install_operations SET record_json=?,event_id=? WHERE id=?',
+        [JSON.stringify(operation), newEntityId(), operation.id]
+      );
     };
     reopen = async () => {
       await db.close();

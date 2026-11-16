@@ -138,7 +138,15 @@ it('does not treat a template list or arbitrary document payload as a preference
 
 it('revalidates catalog rows through their current owner and rejects revocation', async () => {
   const f = await fixture();
-  const value = { templates: [{ templateId: 'template', revisionId: 'revision', digest: 'hash' }] };
+  const historical = {
+    templateId: 'template',
+    revisionId: 'original',
+    digest: 'hash',
+    origin: 'builtin',
+    kind: 'theme',
+    layouts: ['old layout']
+  };
+  const value = { templates: [historical] };
   const args = JSON.stringify({ operation: 'listthemes', arguments: { format: 'pptx' } });
   const entry = {
     ...f.entry,
@@ -150,9 +158,27 @@ it('revalidates catalog rows through their current owner and rejects revocation'
     arguments: { encoding: 'recorded-json', content: args },
     result: { encoding: 'stored-json', content: JSON.stringify(value) }
   });
-  const catalog = vi.fn(async () => value);
+  const catalog = vi.fn(
+    async (
+      _actor: unknown,
+      _op: string,
+      _args: unknown,
+      revisions?: ReadonlyMap<string, string>
+    ) => ({
+      templates: [
+        {
+          ...historical,
+          revisionId: revisions?.get('template') ?? 'latest',
+          layouts: ['updated layout']
+        }
+      ]
+    })
+  );
   const proof = await officePreferenceHistoryProof(f.run, entry, f.history, f.authorize, catalog);
   await proof!();
+  expect(catalog.mock.calls[0]?.[3]?.get('template')).toBe('original');
+  catalog.mockResolvedValue({ templates: [{ ...historical, digest: 'different' }] });
+  await expect(proof!()).rejects.toThrow('office_catalog_history_source_changed');
   catalog.mockResolvedValue({ templates: [] });
   await expect(proof!()).rejects.toThrow('office_catalog_history_source_changed');
 });

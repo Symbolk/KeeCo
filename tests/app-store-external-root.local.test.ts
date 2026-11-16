@@ -55,7 +55,7 @@ it('retains private bytes, scans real engines and publishes a skill through the 
     const authorized = { ...headers, cookie: String(boot.headers['set-cookie']).split(';')[0]! };
     const response = await host.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/external-publications',
+      url: '/api/v1/plugin-resources/external-publications',
       headers: authorized,
       payload: externalPackage()
     });
@@ -67,7 +67,7 @@ it('retains private bytes, scans real engines and publishes a skill through the 
       await new Promise((resolve) => setTimeout(resolve, 100));
       const current = await host.app.inject({
         method: 'GET',
-        url: '/api/v1/app-store/external-publications/' + id,
+        url: '/api/v1/plugin-resources/external-publications/' + id,
         headers: authorized
       });
       expect(current.statusCode, current.body).toBe(200);
@@ -80,7 +80,7 @@ it('retains private bytes, scans real engines and publishes a skill through the 
     host = await startPersonalLocal(config, options);
     const replay = await host.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/external-publications',
+      url: '/api/v1/plugin-resources/external-publications',
       headers: authorized,
       payload: externalPackage()
     });
@@ -88,7 +88,7 @@ it('retains private bytes, scans real engines and publishes a skill through the 
     expect(replay.json()).toEqual(done);
     const forged = await host.app.inject({
       method: 'POST',
-      url: '/api/v1/app-store/external-publications',
+      url: '/api/v1/plugin-resources/external-publications',
       headers: authorized,
       payload: { ...externalPackage(), scan: { status: 'passed' } }
     });

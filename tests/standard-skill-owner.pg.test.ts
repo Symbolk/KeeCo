@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -18,7 +19,9 @@ import { createPool, migrate } from '@keeco/storage';
 import { StandardSkillOwner } from '../apps/api/src/standard-skill-owner.js';
 import { registerSkillRoutes } from '../apps/api/src/skill.js';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(
+  process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml'
+);
 
 it.skipIf(!existsSync(configPath))(
   'publishes a standard skill from verified package bytes and fences late acquisition after release',
@@ -46,7 +49,7 @@ it.skipIf(!existsSync(configPath))(
         owners: { 'agent-skill': owner }
       });
       const actor = {
-        tenantId: `tenant-${randomUUID()}`,
+        tenantId: newEntityId(),
         subjectId: `user-${randomUUID()}`,
         subjectKind: 'user' as const
       };
@@ -315,15 +318,20 @@ it.skipIf(!existsSync(configPath))(
       });
       await expect(
         standard.enable(actor, unsupportedInstallation.id, unsupportedInstallation.controlVersion)
-      ).rejects.toMatchObject({ code: 'activation_failed' });
+      ).resolves.toMatchObject({ observedState: 'failed', lastError: 'component_failed' });
       const failed = await standard.inspect(actor, unsupportedInstallation.id);
-      expect(failed.control.phase).toBe('activation_failed');
+      expect(failed.control.phase).toBe('idle');
+      expect(
+        failed.control.acquisitions.some(
+          (row) => row.failure === 'component_failed' && row.released
+        )
+      ).toBe(true);
       expect(await resumedStandard.reconcileTransitions()).toMatchObject({
-        completed: 1,
+        completed: 0,
         failed: []
       });
       const recovered = (await standard.inspect(actor, unsupportedInstallation.id)).installation;
-      expect(recovered.observedState).toBe('installed_disabled');
+      expect(recovered.observedState).toBe('failed');
       expect(
         (
           await pool.query<{ state: string }>(

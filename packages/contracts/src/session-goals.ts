@@ -6,7 +6,6 @@ import { sessionSubmissionRequestSchema } from './session-inputs.js';
 export const sessionGoalExecutionSchema = z.strictObject({
   modelId: sessionSubmissionRequestSchema.shape.modelId,
   agentId: sessionSubmissionRequestSchema.shape.agentId,
-  applications: sessionSubmissionRequestSchema.shape.applications,
   plugins: sessionSubmissionRequestSchema.shape.plugins,
   connectors: sessionSubmissionRequestSchema.shape.connectors,
   skills: sessionSubmissionRequestSchema.shape.skills,
@@ -16,6 +15,19 @@ export const sessionGoalExecutionSchema = z.strictObject({
   runtimeMode: sessionSubmissionRequestSchema.shape.runtimeMode,
   executionOptions: sessionSubmissionRequestSchema.shape.executionOptions
 });
+export const storedSessionGoalExecutionSchema = z.preprocess((value) => {
+  if (
+    value &&
+    typeof value === 'object' &&
+    'applications' in value &&
+    Array.isArray(value.applications) &&
+    !value.applications.length
+  ) {
+    const { applications: _retired, ...execution } = value;
+    return execution;
+  }
+  return value;
+}, sessionGoalExecutionSchema);
 export type SessionGoalExecution = z.infer<typeof sessionGoalExecutionSchema>;
 
 export const sessionGoalSourceSchema = z.strictObject({
@@ -92,6 +104,15 @@ export const sessionGoalCompletionReportSchema = z.strictObject({
       z.strictObject({
         requirement: z.string().trim().min(1).max(2000),
         purpose: z.enum(['verification', 'observation']).optional(),
+        wholeAttachment: z
+          .strictObject({
+            attachmentId: z.string().min(1).max(200),
+            contentDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/)
+          })
+          .describe(
+            'When claiming that the entire attachment was read with tools, identify its original ID and digest. Cite all covering session.attachment.read receipts in this criterion.'
+          )
+          .optional(),
         callIds: z.array(z.string().min(1).max(200)).min(1).max(20)
       })
     )

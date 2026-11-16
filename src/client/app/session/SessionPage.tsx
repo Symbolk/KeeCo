@@ -61,7 +61,7 @@ import { useSessionProgressNotices } from './useSessionProgressNotices';
 import { SessionProgressCard } from './SessionProgressCard';
 import { approvedTabCloses } from '../workspace/workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { appSessionSelectionSchema, appEntityIdSchema } from '@keeco/contracts';
+import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import { readContinuationSummary } from './sessionContinuation';
 import { useSessionOptimizations } from './useSessionOptimizations';
 import { SessionOptimizationCards } from './SessionOptimizationCards';
@@ -147,7 +147,7 @@ import { SessionCreationCards } from './SessionCreationCards';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { ProjectOverview } from './ProjectViews';
-import { SessionProjectTitle } from './SessionProjectTitle';
+import { SessionConversationTitle } from './SessionProjectTitle';
 import { liveSessionActivity } from './SessionActivityIndicator';
 import {
   loadSessionDraftAgent,
@@ -223,6 +223,7 @@ function SessionPageContent() {
   const location = useLocation();
   const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
   const returnToTask = returnTo?.startsWith('/automations') === true;
+  const automationAuthoring = returnToTask && location.state?.purpose === 'automation';
   const office = useOfficePreview();
   const projectId = !sessionId ? new URLSearchParams(location.search).get('project') : null;
   const agendaProject = useMeetingAgendaProject(projectId, authSubjectId(user));
@@ -257,15 +258,10 @@ function SessionPageContent() {
     typeof launchState.launchPrompt === 'string'
       ? launchState.launchPrompt
       : readContinuationSummary(location.hash);
-  const launchApplicationParse = appSessionSelectionSchema
+  const launchPluginParse = sessionPluginSelectionSchema
     .array()
-    .safeParse((location.state as { sessionApplications?: unknown } | null)?.sessionApplications);
-  const launchApplications = launchApplicationParse.success
-    ? launchApplicationParse.data
-    : undefined;
-  const launchApplicationInstallation = appEntityIdSchema.safeParse(
-    (location.state as { applicationInstallationId?: unknown } | null)?.applicationInstallationId
-  );
+    .safeParse((location.state as { sessionPlugins?: unknown } | null)?.sessionPlugins);
+  const launchPlugins = launchPluginParse.success ? launchPluginParse.data : undefined;
   const launchAgent = useMemo(
     () => readAgentMentionNavigationState(sessionLaunchContext(location.search, location.state)),
     [location.search, location.state]
@@ -383,7 +379,7 @@ function SessionPageContent() {
     sessionId: sessionId ?? undefined,
     enabled: !remoteSession && session.state.connection !== 'revoked',
     isCurrent: tabs.isCurrent,
-    open: tabs.open,
+    showBrowser: !mobile,
     attach: tabs.attach
   });
   useEffect(() => {
@@ -423,22 +419,31 @@ function SessionPageContent() {
   const latestTabs = useRef(tabs);
   latestTabs.current = tabs;
   // Draft tabs move with the accepted conversation. Bind them to its real host ID.
+  const boundInteractions = useMemo(() => new Set<string>(), [workspaceScope]);
+  const [bindingError, setBindingError] = useState('');
   useEffect(() => {
-    if (!sessionId || remoteSession || session.state.connection === 'revoked') return;
+    setBindingError('');
+    if (!sessionId || remoteSession || session.state.connection !== 'live') return;
     let active = true;
     for (const tab of tabs.tabs) {
-      if (tab.kind !== 'interaction-resource') continue;
-      void interactionsApi.associateSession(tab.resourceId, sessionId).catch((error) => {
-        if (active)
-          setDocumentOpenError(
-            error instanceof Error ? error.message : interfaceCopy('会话网页绑定失败')
-          );
-      });
+      if (tab.kind !== 'interaction-resource' || boundInteractions.has(tab.resourceId)) continue;
+      const id = tab.resourceId;
+      void interactionsApi.associateSession(id, sessionId).then(
+        () => {
+          boundInteractions.add(id);
+        },
+        (error) => {
+          if (active)
+            setBindingError(
+              error instanceof Error ? error.message : interfaceCopy('会话网页绑定失败')
+            );
+        }
+      );
     }
     return () => {
       active = false;
     };
-  }, [sessionId, remoteSession, session.state.connection, tabs.tabs]);
+  }, [sessionId, remoteSession, session.state.connection, boundInteractions, tabs.tabs]);
 
   const latestOffice = useRef(office);
   latestOffice.current = office;
@@ -1010,7 +1015,12 @@ function SessionPageContent() {
     approvals.length ||
     questions.some((item) => (item.payload as { blocking?: string } | null)?.blocking === 'run')
       ? 'waiting'
-      : (liveSessionActivity(state.liveRun) ?? (hasPendingSessionInput(state) ? 'queued' : null));
+      : (liveSessionActivity(state.liveRun) ??
+        (queuePresentation.queued.length
+          ? 'queued'
+          : hasPendingSessionInput(state)
+            ? 'running'
+            : null));
   const reportActiveSession = layout?.reportActiveSession;
   useEffect(() => {
     reportActiveSession?.(
@@ -1375,23 +1385,21 @@ function SessionPageContent() {
             tab.resourceKind === 'browser'
               ? async (url) => {
                   const replaceTab = tabs.captureTarget(tab.key);
-                  try {
-                    const stopped = await interactionsApi.stop(
-                      tab.resourceId,
-                      'browser-tab-reopen'
-                    );
-                    if (!stopped.stopConfirmed)
-                      throw new Error(interfaceCopy('浏览器仍在关闭，请稍后重试。'));
-                  } catch (cause) {
-                    if (!(cause instanceof ApiError && cause.status === 404)) throw cause;
-                  }
                   if (!tabs.isTargetCurrent(replaceTab)) return;
                   const resource = await interactionsApi.launch({
                     kind: 'browser',
                     url,
-                    ...(sessionId ? { sessionId } : {})
+                    ...(sessionId ? { sessionId, replacesResourceId: tab.resourceId } : {})
                   });
                   if (!tabs.isTargetCurrent(replaceTab)) {
+                    if (
+                      latestTabs.current.tabs.some(
+                        (item) =>
+                          item.kind === 'interaction-resource' &&
+                          item.resourceId === resource.resourceId
+                      )
+                    )
+                      return;
                     await interactionsApi.stop(
                       resource.resourceId,
                       'browser-tab-closed-during-restore'
@@ -1480,14 +1488,16 @@ function SessionPageContent() {
       );
     return null;
   };
+  const headerSession = state.session?.id === sessionId ? state.session : undefined;
+  const headerTitle = headerSession ? sessionTitle(headerSession) : undefined;
   const conversationActions = (
     <div
       className="sess-conversation-actions"
       role="group"
-      aria-label={state.session ? sessionTitle(state.session) : interfaceCopy('会话操作')}
+      aria-label={headerTitle ?? interfaceCopy('会话操作')}
       onKeyDown={onWorkspaceKeyDown}
     >
-      {(mobile || returnToTask) && sessionId ? (
+      {((mobile || returnToTask) && sessionId) || automationAuthoring ? (
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
@@ -1507,7 +1517,10 @@ function SessionPageContent() {
           <ChevronLeft size={24} />
         </ControlButton>
       ) : null}
-      {layout && mobile && (remoteSession || !sessionId) ? (
+      {automationAuthoring && (
+        <strong className="sess-project-title">{interfaceCopy('对话创建')}</strong>
+      )}
+      {layout && mobile && !automationAuthoring && (remoteSession || !sessionId) ? (
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
@@ -1518,9 +1531,10 @@ function SessionPageContent() {
           <NavigationMenuIcon />
         </ControlButton>
       ) : null}
-      {!remoteSession && (state.session?.projectId ?? projectId) && (
-        <SessionProjectTitle projectId={(state.session?.projectId ?? projectId)!} />
-      )}
+      <SessionConversationTitle
+        projectId={remoteSession ? null : (headerSession?.projectId ?? projectId)}
+        title={headerTitle}
+      />
       {!remoteSession && mobile ? (
         <SessionViewSwitch
           workspaceActive={Boolean(tabs.active)}
@@ -1559,9 +1573,9 @@ function SessionPageContent() {
           .map((id) => <ProjectFileUpdates key={`${workspaceScope}:${id}`} projectId={id} />)}
       <FileOpenProvider openFile={openFileEntry} project={projectOpen}>
         <DocumentCollaborationSync documentId={workingDocumentId}>
-          {documentOpenError || office.officeOpenError ? (
+          {documentOpenError || office.officeOpenError || bindingError ? (
             <p role="alert" className="sess-notice">
-              {documentOpenError || office.officeOpenError}
+              {documentOpenError || office.officeOpenError || bindingError}
             </p>
           ) : null}
           {state.session?.agentDraftTarget &&
@@ -1614,9 +1628,7 @@ function SessionPageContent() {
               >
                 <div className="sess-workspace agent-document-conversation">
                   <div className="sess-conversation" data-start={showStart || undefined}>
-                    {(!user || state.status === 'error' || projectId || showStart) && (
-                      <div className="sess-conversation-header">{conversationActions}</div>
-                    )}
+                    <div className="sess-conversation-header">{conversationActions}</div>
                     {state.session?.nativeHistory?.state === 'unsupported' && (
                       <div className="sess-connection-banner" role="status">
                         {interfaceCopy('暂不支持读取原应用会话记录')}
@@ -1662,7 +1674,6 @@ function SessionPageContent() {
                       />
                     ) : showStart ? null : (
                       <SessionTimeline
-                        headerActions={conversationActions}
                         backgroundRunIds={contributionUI.backgroundRunIds}
                         agentProfile={
                           state.session?.externalAgent
@@ -1716,6 +1727,31 @@ function SessionPageContent() {
                         onLoadOlder={session.loadOlder}
                         onSurfaceApplied={() => void session.refresh()}
                         onOpenArtifact={remoteSession ? undefined : openArtifact}
+                        onContinueRead={
+                          !remoteSession &&
+                          user &&
+                          state.role === 'owner' &&
+                          state.connection !== 'revoked' &&
+                          state.session?.lifecycle === 'open' &&
+                          !state.liveRun &&
+                          !session.submitting
+                            ? async (callId) => {
+                                const result = await session.submit({
+                                  text: interfaceCopy(
+                                    '请基于之前读取的网页内容继续回答。可用 agent.result 读取本会话的回执 {{callId}}。',
+                                    { callId }
+                                  ),
+                                  attachments: [],
+                                  kind: 'advance'
+                                });
+                                if (!result.ok)
+                                  throw new Error(
+                                    result.error || interfaceCopy('发送失败，请重试。')
+                                  );
+                                setBottomRequest((request) => request + 1);
+                              }
+                            : undefined
+                        }
                         onBranch={
                           !remoteSession && user && state.connection !== 'revoked'
                             ? (from) => void branch(from)
@@ -1861,7 +1897,7 @@ function SessionPageContent() {
                       session={session}
                       onNavigationGuard={layout?.setDraftNavigationGuard}
                       onSubmitted={() => setBottomRequest((request) => request + 1)}
-                      showStart={showStart}
+                      showStart={showStart && !automationAuthoring}
                       focusRequest={
                         projectId && new URLSearchParams(location.search).get('compose') === '1'
                           ? location.key
@@ -1912,18 +1948,13 @@ function SessionPageContent() {
                                     ? {
                                         text: launchPrompt,
                                         key: location.key,
-                                        applications: launchApplications,
+                                        plugins: launchPlugins,
+                                        materialDraft: remoteSession
+                                          ? undefined
+                                          : launchState.materialDraft,
                                         oncePerNavigation: true
                                       }
-                                    : launchApplicationInstallation.success
-                                      ? {
-                                          text: '',
-                                          key: location.key,
-                                          applicationInstallationId:
-                                            launchApplicationInstallation.data,
-                                          oncePerNavigation: true
-                                        }
-                                      : undefined
+                                    : undefined
                       }
                       locked={
                         (!!projectId && readyProject !== projectId) ||

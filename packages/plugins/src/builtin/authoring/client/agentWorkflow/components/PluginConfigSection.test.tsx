@@ -145,7 +145,7 @@ const officePlugin: AgentPluginView = {
   installationHandle: 'office-installation',
   packageKey: 'keeco-office',
   packageVersion: '1.1.0',
-  displayName: 'KeeCo Office',
+  displayName: 'KeeCo-Office',
   componentKey: 'office',
   componentKind: 'builtin',
   pluginKey: 'keeco-office',
@@ -316,7 +316,7 @@ describe('PluginConfigSection', () => {
       { ...tenantPlugin, cordisIdentity: undefined }
     ]);
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
-    expect(screen.getByText('KeeCo Office')).toBeTruthy();
+    expect(screen.getByText('KeeCo-Office')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /天气查询/ })).toBeNull();
   });
 
@@ -340,9 +340,9 @@ describe('PluginConfigSection', () => {
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
-    expect(screen.getByText('KeeCo Office')).toBeTruthy();
+    expect(screen.getByText('KeeCo-Office')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /天气查询/ })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: /KeeCo Office/ }));
+    fireEvent.click(screen.getByRole('button', { name: /KeeCo-Office/ }));
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -664,7 +664,7 @@ describe('plugin binding revision safety', () => {
     const onChange = renderSection(vi.fn(), [], undefined, undefined, [tenantPlugin, officePlugin]);
     fireEvent.click(screen.getByRole('button', { name: '选择 MCP' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /天气查询/ })).toBeTruthy());
-    expect(screen.queryByRole('button', { name: /KeeCo Office/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /KeeCo-Office/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /天气查询/ }));
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({

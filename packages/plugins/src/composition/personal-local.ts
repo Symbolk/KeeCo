@@ -1,6 +1,6 @@
 import type { LocalOwnerStoreOptions } from '@keeco/identity';
 import type { SqliteDatabase } from '@keeco/storage/local';
-import { appStoreRegistration } from './app-store.js';
+import { pluginResourceRegistration } from './app-store.js';
 import { deviceOwnerRegistration } from './device-owner.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import {
@@ -271,7 +271,7 @@ export function personalLocalRegistrations(
       ...sqliteOwnerRegistration(filename, options.beforeDatabaseMigrations),
       id: 'personal-local-storage'
     },
-    { ...appStoreRegistration({ sqlite: true }), id: 'keeco-app-store' },
+    { ...pluginResourceRegistration({ sqlite: true }), id: 'keeco-app-store' },
     ...(options.localOwner
       ? [{ ...deviceOwnerRegistration(options.localOwner), id: 'keeco-identity-device' }]
       : []),

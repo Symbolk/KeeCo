@@ -62,6 +62,7 @@ export class ClientPortError extends Error {
 
 /** Ports the composition requires for facts outside the ledger. */
 export interface ClientPortContext {
+  browserPage?(resourceId: string): Promise<NonNullable<StateFacts['browserPage']>>;
   closeResource?(resourceId: string): Promise<{ confirmed: boolean; leftovers: string[] }>;
   resizeViewport?(resourceId: string, viewport: BrowserViewport): Promise<void>;
   navigate?(resourceId: string, url: string): Promise<void>;
@@ -176,9 +177,20 @@ export class ClientPortService implements ClientPort {
         : controlMode === 'agent' && inFlight.length > 0
           ? 'agent_step'
           : 'nothing';
+    const guarded = await this.deps.context.authorizeResourceUse?.({
+      subjectId: this.deps.subjectId,
+      resourceId
+    });
+    if (guarded && 'refused' in guarded)
+      throw new ClientPortError('resource_use_forbidden', guarded.refused.message);
     const events = await this.deps.store.listResourceEvents(resourceId, 1);
     return {
       resourceId,
+      status: resource.status,
+      hostRestarted: resource.statusReason === 'local_host_restarted',
+      ...(resource.kind === 'browser' && this.deps.context.browserPage
+        ? { browserPage: await this.deps.context.browserPage(resourceId) }
+        : {}),
       controlMode,
       controller:
         lease && lease.holder.kind === 'controller'
@@ -248,6 +260,8 @@ export class ClientPortService implements ClientPort {
       fence: number;
       createdAt: string;
       updatedAt: string;
+      replacesResourceId?: string;
+      url?: string;
     }>
   > {
     const discoveryStatuses = RESOURCE_ACTIVE_SET;
@@ -266,14 +280,34 @@ export class ClientPortService implements ClientPort {
             (row) =>
               discoveryStatuses.includes(row.status) && (kind === undefined || row.kind === kind)
           );
-    return rows.map((row) => ({
-      resourceId: row.id,
-      kind: row.kind,
-      status: row.status,
-      fence: Number(row.fence),
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt
-    }));
+    return Promise.all(
+      rows.map(async (row) => {
+        const guard =
+          sessionId && row.kind === 'browser' && this.deps.context.browserPage
+            ? await this.deps.context.authorizeResourceUse?.({
+                resourceId: row.id,
+                subjectId: this.deps.subjectId
+              })
+            : undefined;
+        const page =
+          sessionId &&
+          row.kind === 'browser' &&
+          this.deps.context.browserPage &&
+          !(guard && 'refused' in guard)
+            ? await this.deps.context.browserPage(row.id)
+            : undefined;
+        return {
+          ...(page?.replacesResourceId ? { replacesResourceId: page.replacesResourceId } : {}),
+          ...(page?.url ? { url: page.url } : {}),
+          resourceId: row.id,
+          kind: row.kind,
+          status: row.status,
+          fence: Number(row.fence),
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt
+        };
+      })
+    );
   }
 
   /**

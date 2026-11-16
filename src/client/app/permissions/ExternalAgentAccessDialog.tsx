@@ -11,13 +11,9 @@ import type { ExternalProjectGrant } from './ExternalProjectAccess';
 import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 import './ExternalAgentAccessDialog.css';
 
-interface ExecutionPermission {
-  id: string;
-  description: string;
-  registered?: boolean;
-  canAuthorize?: boolean;
-  settingsRevision?: number;
-  definitionDigest: string;
+interface AgentSetting {
+  enabled: boolean;
+  revision: number;
 }
 
 interface ProjectConsent {
@@ -65,7 +61,7 @@ export function ExternalAgentAccessDialog({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const [permission, setPermission] = useState<ExecutionPermission>();
+  const [permission, setPermission] = useState<AgentSetting>();
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [failure, setFailure] = useState('');
   const [revision, setRevision] = useState(0);
@@ -98,16 +94,9 @@ export function ExternalAgentAccessDialog({
     let active = true;
     setPermission(undefined);
     setPermissionLoading(true);
-    void apiGet<{ capabilities: ExecutionPermission[] }>(
-      '/api/v1/account/capability-authorizations',
-      { query: { executorKey: `external:${provider}` } }
-    )
+    void apiGet<AgentSetting>(`/api/v1/external-agents/${provider}/enabled`)
       .then((result) => {
-        if (!active) return;
-        const current = result.capabilities.find((item) => item.id === `external.${provider}.run`);
-        setPermission(current);
-        if (!current || current.registered === false || current.canAuthorize === false)
-          setFailure('当前无法授权这项能力，请检查能力与授权设置。');
+        if (active) setPermission(result);
       })
       .catch(() => {
         if (active) setFailure('授权信息读取失败，请重试。');
@@ -184,8 +173,7 @@ export function ExternalAgentAccessDialog({
       !ready ||
       directoryFailure ||
       (project && grant?.state !== 'pending' && grant?.state !== 'active') ||
-      (requiresAuthorization &&
-        (!permission || permission.registered === false || permission.canAuthorize === false))
+      (requiresAuthorization && !permission)
     )
       return;
     working.current = true;
@@ -209,16 +197,9 @@ export function ExternalAgentAccessDialog({
         }
       } else if (project && grant?.state === 'active') project.onChange(grant);
       if (requiresAuthorization && permission) {
-        await apiCommand('/api/v1/account/capability-settings/batch', {
-          executorKey: `external:${provider}`,
+        await apiCommand(`/api/v1/external-agents/${provider}/enabled`, {
           enabled: true,
-          items: [
-            {
-              capability: permission.id,
-              revision: permission.settingsRevision ?? 0,
-              definitionDigest: permission.definitionDigest
-            }
-          ]
+          revision: permission.revision
         });
         window.dispatchEvent(new Event('keeco:authorizations-changed'));
       }
@@ -269,7 +250,7 @@ export function ExternalAgentAccessDialog({
         <span className="agent-consent-title">
           <img src={externalAgentIcons[provider]} alt="" />
           {name}
-          {interfaceCopy(' 使用授权')}
+          {interfaceCopy(' 设置')}
         </span>
       }
       overlaySize="compact"
@@ -314,24 +295,23 @@ export function ExternalAgentAccessDialog({
                 !!failure ||
                 !!error ||
                 !!directoryFailure ||
-                (requiresAuthorization &&
-                  (!permission ||
-                    permission.canAuthorize === false ||
-                    permission.registered === false)) ||
+                (requiresAuthorization && !permission) ||
                 (!!project && grant?.state !== 'pending' && grant?.state !== 'active')
               }
               onClick={() => void authorize()}
             >
-              {alreadyAuthorized ? interfaceCopy('完成') : interfaceCopy('授权并继续')}
+              {alreadyAuthorized
+                ? interfaceCopy('完成')
+                : interfaceCopy(project ? '授权并继续' : '启用并继续')}
             </Button>
           )}
         </>
       }
     >
-      <section className="agent-consent-section" aria-label={interfaceCopy('智能体授权范围')}>
+      <section className="agent-consent-section" aria-label={interfaceCopy('智能体设置')}>
         <h3>
           {interfaceCopy('任务执行')}
-          {agent?.available ? interfaceCopy(' · 已授权') : ''}
+          {agent?.available ? interfaceCopy(' · 已启用') : ''}
         </h3>
         <p>
           {interfaceCopy('任务由 ')}

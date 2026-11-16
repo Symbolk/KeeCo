@@ -9,6 +9,7 @@ import { composeDeck } from '../../packages/plugins/src/builtin/office/kernel/sr
 import {
   DECK_THEMES,
   SLIDE_LAYOUTS,
+  themedSlideXml,
   themePaletteHex,
   type DeckTheme
 } from '../../packages/plugins/src/builtin/office/kernel/src/templates.js';
@@ -28,6 +29,16 @@ const LAYOUT_BULLETS: Record<string, string[]> = {
   bullets: ['主持人持续推进', '智能体按能力分工', '交付附带可核验证据'],
   columns: ['主持人持续推进', '智能体按能力分工'],
   comparison: ['方案 A 优势', '方案 A 风险', '方案 B 优势', '方案 B 风险'],
+  'case-study': ['输入与资料', '拟定答复'],
+  branch: ['材料齐全吗', '缺件', '可审'],
+  canvas: [],
+  figure: ['处理时长目标，尚未测量。'],
+  swimlane: ['客户\n申请退款', '客服\n审核材料', '客户\n补交照片'],
+  exhibit: ['图文证据'],
+  architecture: ['产品入口', '任务编排', '工具执行'],
+  pipeline: ['接收材料', '核对信息', '交付回复'],
+  cycle: ['记录', '复核', '改进'],
+  decision: ['拟定计划', '依据', '核验'],
   steps: ['准备', '核对', '确认', '签字'],
   timeline: ['立项', '验证', '扩展', '交付'],
   metrics: ['收入 | 120 万', '增长 | 32%', '客户 | 86'],
@@ -168,6 +179,10 @@ test('an oversized agenda is paginated only by bulk insertion and preserves read
   expect(text).toEqual(bullets);
 });
 
+const legacyLayouts = SLIDE_LAYOUTS.filter((layout) => layout !== 'exhibit');
+test('requires native media placeholders for a mixed image and chart layout', () => {
+  expect(() => themedSlideXml('图文证据', [], 'business', 'exhibit')).toThrow(/图片与图表占位符/);
+});
 test.each(Object.keys(DECK_THEMES) as DeckTheme[])(
   '%s: native layouts retain text, notes and editable styles',
   (theme) => {
@@ -179,7 +194,7 @@ test.each(Object.keys(DECK_THEMES) as DeckTheme[])(
       theme,
       designMode: 'newTheme' as const,
       replaceExisting: true,
-      slides: SLIDE_LAYOUTS.map((layout, index) => ({
+      slides: legacyLayouts.map((layout, index) => ({
         clientRef: `p${index}`,
         title: `${layout} 标题 < & >`,
         layout,
@@ -198,12 +213,12 @@ test.each(Object.keys(DECK_THEMES) as DeckTheme[])(
     );
     const next = openDocument(candidate.output, testHost);
     const view = inspectDocument(next);
-    expect(view.slides.length).toBe(SLIDE_LAYOUTS.length); // no extra blank create cover
+    expect(view.slides.length).toBe(legacyLayouts.length); // no extra blank create cover
     expect([...source]).toEqual([...original]); // replacement must not mutate the prior version
     expect(candidate.certificate.f2).toBe('pass');
     expect(candidate.certificate.f3).toBe('notRun');
     view.slides.forEach((slide, index) => {
-      const layout = SLIDE_LAYOUTS[index]!;
+      const layout = legacyLayouts[index]!;
       expect(slide.elements[0]?.text).toBe(plan.slides[index]?.title);
       expect(slide.notes).toBe(`备注 ${index}`);
       const text = slide.elements.map((element) => element.text).join('\n');
@@ -214,14 +229,16 @@ test.each(Object.keys(DECK_THEMES) as DeckTheme[])(
       for (const bullet of plan.slides[index]!.bullets) {
         const parts = ['table', 'metrics', 'dashboard'].includes(layout)
           ? bullet.split('|').map((cell) => cell.trim())
-          : [bullet];
+          : layout === 'swimlane'
+            ? bullet.split('\n')
+            : [bullet];
         for (const part of parts)
           expect(text.includes(part) || cells.includes(part), `${layout} must keep "${part}"`).toBe(
             true
           );
       }
       // ${layout} exposes a body alias:
-      if (!['section', 'table'].includes(layout))
+      if (!['section', 'table', 'canvas'].includes(layout))
         expect(candidate.allocatedIds[`p${index}:body`]).toBeTruthy();
       const nativeXml = new TextDecoder().decode(next.parts.get(slide.partName));
       expect(nativeXml).toMatch(/<a:solidFill>/);

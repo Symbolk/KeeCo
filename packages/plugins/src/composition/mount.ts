@@ -42,11 +42,14 @@ export interface Composition {
   mount(registration: PluginRegistration): Promise<Fiber>;
   /** Creates the batch before awaiting readiness, so Cordis resolves declared dependencies. */
   mountAll(registrations: readonly PluginRegistration[]): Promise<ReadonlyMap<string, Fiber>>;
+  /** Reconcile a registered host entry through the same Loader. Durable intent belongs to the plugin installation. */
+  setEnabled(id: string, enabled: boolean): Promise<void>;
   /** The live official Fiber state for each configured row; market is a projection. */
   snapshot(): readonly {
     id: string;
     name: string;
     active: boolean;
+    registered?: boolean;
     runtime?: RuntimePluginSnapshot;
     session?: SessionPluginDescription;
   }[];
@@ -152,16 +155,12 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
         if (projection) projections.set(entry.id, projection);
       }
     };
-    if (!enabled.length) {
-      retainProjections();
-      return result;
-    }
     const addedNames = [...additions.keys()].filter((name) => !modules.has(name));
     for (const [name, plugin] of additions) modules.set(name, plugin);
     const created: string[] = [];
     try {
       await ensureLoader();
-      for (const { registration, entry } of enabled) {
+      for (const { registration, entry } of selected) {
         const options: EntryOptions = {
           ...structuredClone(entry),
           ...(!('config' in entry) && registration.config !== undefined
@@ -182,9 +181,9 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
         result.set(entry.id, fiber);
       }
       for (const [id, fiber] of result) {
-        mounted.add(id);
         fibers.set(id, fiber);
       }
+      for (const { entry } of selected) mounted.add(entry.id);
       retainProjections();
       return result;
     } catch (cause) {
@@ -193,7 +192,7 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
         try {
           const entry = loader.resolve(id);
           await entry?.fiber?.dispose();
-          if (entry) loader.remove(id);
+          if (entry) await loader.remove(id);
         } catch (error) {
           cleanupErrors.push(error);
         }
@@ -266,6 +265,7 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
         return {
           id: entry.id,
           name: entry.name,
+          registered: mounted.has(entry.id),
           active,
           ...(projection
             ? {
@@ -318,6 +318,28 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
     },
     mountAll(registrations) {
       return enqueue(() => mountBatch(registrations));
+    },
+    setEnabled(id, enabled) {
+      return enqueue(async () => {
+        const index = profile.findIndex((entry) => entry.id === id);
+        if (index < 0 || !mounted.has(id)) throw new Error(`Host entry ${id} is not registered`);
+        const current = loader.resolve(id);
+        if (enabled && !current.disabled && current.fiber?.state === FiberState.ACTIVE) return;
+        // Await real disposal before reporting a disabled contribution. Loader's
+        // configuration mutation alone is not a resource-release confirmation.
+        if (!enabled) await current.fiber?.dispose();
+        profile[index] = { ...profile[index]!, disabled: !enabled };
+        await current.update({ disabled: !enabled });
+        await loader.await();
+        if (enabled) {
+          const fiber = current.fiber;
+          if (!fiber) throw new Error(`Host entry ${id} did not activate`);
+          await fiber;
+          if (fiber.state !== FiberState.ACTIVE)
+            throw new Error(`Host entry ${id} has missing services`);
+          fibers.set(id, fiber);
+        } else fibers.delete(id);
+      });
     },
     dispose() {
       if (closing) return closing;

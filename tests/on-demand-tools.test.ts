@@ -143,6 +143,25 @@ describe('ordinary run tool discovery and completion', () => {
     }
   );
 
+  it('settles an immediately preceding public checkpoint answer without generating the text twice', async () => {
+    let round = 0;
+    const fixture = setup({
+      id: 'checkpoint-reference',
+      async generate() {
+        return round++ === 0
+          ? answer('Verified public answer')
+          : toolCall('agent.finish', { status: 'completed', reuseCheckpointReply: true });
+      }
+    });
+    const id = await fixture.submit('reuse checkpoint', ['agent.finish']);
+    await fixture.service.dispatchAll();
+    expect(round).toBe(2);
+    expect(await fixture.store.getRun(id)).toMatchObject({
+      status: 'succeeded',
+      driverState: { finalOutput: 'Verified public answer' }
+    });
+  });
+
   it('answers a greeting once with a thin tool surface despite a large sealed catalog', async () => {
     const requests: ModelGenerateRequest[] = [];
     const external = Array.from({ length: 40 }, (_, i): ToolCapability => ({

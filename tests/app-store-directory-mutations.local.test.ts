@@ -1,3 +1,4 @@
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,7 @@ import { configSchema } from '@keeco/config';
 import { isEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
-it('keeps independent contact mutation permissions and original revisions across restart', async () => {
+it('enforces the directory installation switch for contact mutations and original revisions across restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-directory-mutations-'));
   const key = randomBytes(32);
   const config = configSchema.parse({
@@ -44,31 +45,11 @@ it('keeps independent contact mutation permissions and original revisions across
     const post = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
     const ready = () =>
-      expect
-        .poll(
-          async () =>
-            (await host!.runtime.context.appStore.directoryHost?.admitted())?.installation
-              .admissionOpen
-        )
-        .toBe(true);
+      expect.poll(async () => !!(await hostPluginBinding(host!, 'directory'))).toBe(true);
     await ready();
-    const rows = (await get('/api/v1/app-store/items?category=builtin-app')).json();
-    const directory = rows.find(
-      (entry: { item: { name: string } }) => entry.item.name === '成员与通讯录'
-    );
-    const permissions = `/api/v1/applications/${directory.item.id}/permissions`;
-    const set = async (capability: string, mode: 'deny' | 'allow') => {
-      const current = (await get(permissions))
-        .json()
-        .capabilities.find((value: { id: string }) => value.id === capability);
-      const result = await post(`${permissions}/mode`, {
-        capability,
-        mode,
-        revision: current.settingsRevision,
-        definitionDigest: current.definitionDigest
-      });
-      expect(result.statusCode, result.body).toBe(200);
-    };
+    const directory = await hostPluginBinding(host, 'directory');
+    const set = (enabled: boolean) =>
+      setHostPluginEnabled(host!, directory.installationId, enabled);
     const endpoint = '/api/v1/personal-contacts';
     const original = {
       commandKey: 'original-contact',
@@ -95,21 +76,16 @@ it('keeps independent contact mutation permissions and original revisions across
       expect(response.statusCode, response.body).toBe(200);
       expect(response.json().contacts).toEqual([contact]);
     };
-    await set('directory.update', 'deny');
-    await set('directory.delete', 'deny');
-    expect((await post(path, change)).statusCode).toBe(403);
-    expect((await post(`${path}/remove`, { expectedRevision: 1 })).statusCode).toBe(403);
-    await unchanged();
-
+    await set(false);
+    expect((await post(path, change)).statusCode).toBe(409);
+    expect((await post(`${path}/remove`, { expectedRevision: 1 })).statusCode).toBe(409);
     await host.close();
     host = await startPersonalLocal(config, options);
-    await ready();
     expect((await host.owners.current())?.ownerId).toBe(boot.owner.ownerId);
-    expect((await post(path, change)).statusCode).toBe(403);
-    expect((await post(`${path}/remove`, { expectedRevision: 1 })).statusCode).toBe(403);
+    expect((await get(endpoint)).statusCode).toBe(409);
+    expect((await post(path, change)).statusCode).toBe(409);
+    await set(true);
     await unchanged();
-
-    await set('directory.update', 'allow');
     const updated = await post(path, change);
     expect(updated.statusCode, updated.body).toBe(200);
     const current = updated.json().contact;
@@ -124,12 +100,10 @@ it('keeps independent contact mutation permissions and original revisions across
     });
     expect((await post(path, change)).json().contact).toEqual(current);
     expect((await post(path, { ...change, name: '过期更改' })).statusCode).toBe(409);
-    expect((await post(`${path}/remove`, { expectedRevision: 2 })).statusCode).toBe(403);
-    expect((await get(endpoint)).json().contacts).toEqual([current]);
-
-    await set('directory.update', 'deny');
-    await set('directory.delete', 'allow');
-    expect((await post(path, { ...change, expectedRevision: 2 })).statusCode).toBe(403);
+    await set(false);
+    expect((await post(`${path}/remove`, { expectedRevision: 2 })).statusCode).toBe(409);
+    expect((await post(path, { ...change, expectedRevision: 2 })).statusCode).toBe(409);
+    await set(true);
     expect((await post(`${path}/remove`, { expectedRevision: 1 })).statusCode).toBe(409);
     expect((await get(endpoint)).json().contacts).toEqual([current]);
     const removed = await post(`${path}/remove`, { expectedRevision: 2 });
@@ -142,7 +116,6 @@ it('keeps independent contact mutation permissions and original revisions across
     await host.close();
     host = await startPersonalLocal(config, options);
     await ready();
-    await set('directory.update', 'allow');
     expect((await get(endpoint)).json().contacts).toEqual([]);
     expect((await post(endpoint, original)).statusCode).toBe(409);
     expect((await post(path, { ...change, expectedRevision: 3 })).statusCode).toBe(404);

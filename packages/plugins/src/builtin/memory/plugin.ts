@@ -14,12 +14,12 @@ export const memoryConfigSchema = z.strictObject({});
 export type MemoryConfig = z.infer<typeof memoryConfigSchema>;
 
 export interface MemoryPluginDeps {
-  /** Shared four-scope engine. Ownership authority is injected at the composition root. */
+  /** Shared five-scope engine. Ownership authority is injected at the composition root. */
   core: CoreMemoryPort<unknown> | (() => Promise<CoreMemoryPort<unknown>>);
   start?(ctx: Context): Promise<void>;
 }
 
-/** Product name of the memory Cordis plugin, matching the 记忆（KeeCoMem） surface. */
+/** Persistent Loader entry ID used in published profiles and session bindings. */
 export const KEECO_MEM_PLUGIN_NAME = 'KeeCoMem';
 
 /** Cordis owns the engine lifetime; close admission before draining writes. */
@@ -47,7 +47,7 @@ export class CoreMemoryHost extends Service {
 
 export function createMemoryPlugin(deps: MemoryPluginDeps): PluginObject<MemoryConfig> {
   return {
-    name: KEECO_MEM_PLUGIN_NAME,
+    name: 'LinKeeMem',
     session: {
       capabilities: ['memory.read', 'memory.write'],
       plugin: {

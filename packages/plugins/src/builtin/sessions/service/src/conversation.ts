@@ -193,6 +193,7 @@ export class ConversationAssembler {
 
 // Chat adapters consume the same pinned grouping engine; no second implementation.
 export {
+  DEFAULT_TRANSCRIPT_VIEW_MODE as dshDefaultTranscriptMode,
   presentationPolicyFor as dshPresentationPolicyFor,
   processTitle as dshProcessTitle,
   ProcessState as DshProcessState,

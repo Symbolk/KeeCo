@@ -1,7 +1,8 @@
+import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Select } from '@keeco/components/basic';
-import { appStoreApi } from '@keeco/shared/api/appStore';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { AppStoreExternalAuthorization } from './AppStoreExternalAuthorization';
@@ -18,19 +19,20 @@ export function AppStoreFeishuCalendarField(props: {
   credentialChanged: boolean;
   onChange(value: string): void;
 }) {
+  const api = usePluginResourceClient();
   const [calendars, setCalendars] = useState<Awaited<
-    ReturnType<typeof appStoreApi.feishuCalendars>
+    ReturnType<typeof pluginResourcesApi.feishuCalendars>
   > | null>(null);
   const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
   const load = useMutation({
     mutationFn: async () => {
       const saved = generation.current;
-      const result = await appStoreApi.feishuCalendars(props.installationId);
+      const result = await api.feishuCalendars(props.installationId);
       if (generation.current === saved) setCalendars(result);
     }
   });
   const [authorization, setAuthorization] = useState<Awaited<
-    ReturnType<typeof appStoreApi.feishuAuthorization>
+    ReturnType<typeof pluginResourcesApi.feishuAuthorization>
   > | null>(null);
   const generation = useRef(0);
   useEffect(() => {
@@ -46,7 +48,7 @@ export function AppStoreFeishuCalendarField(props: {
   const authorize = useMutation({
     mutationFn: async () => {
       const saved = generation.current;
-      const requirement = await appStoreApi.feishuAuthorization(props.installationId);
+      const requirement = await api.feishuAuthorization(props.installationId);
       if (generation.current !== saved) return;
       if (
         requirement.status === 'active' &&

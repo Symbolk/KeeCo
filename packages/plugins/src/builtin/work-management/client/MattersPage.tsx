@@ -125,7 +125,7 @@ function MattersPage() {
         <>
           <div className="matters-toolbar">
             <nav
-              className="matters-relationship tm-option-switch"
+              className="matters-relationship tm-option-tags"
               aria-label={interfaceCopy('事项范围')}
             >
               {relationships.map((item) => (

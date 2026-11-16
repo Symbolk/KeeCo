@@ -24,6 +24,6 @@
   line-height: 1.7;
   color: var(--app-muted, #64748b);
 }
-.connections-result > button {
+.connections-result > a {
   margin-top: 8px;
 }

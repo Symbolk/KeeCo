@@ -1,4 +1,4 @@
-import { dshPresentationPolicyFor, dshProcessTitle } from '@keeco/session/conversation';
+import { dshProcessTitle } from '@keeco/session/conversation';
 import { useRef, type ReactNode } from 'react';
 import { ChatProcessGroup } from '@keeco/components/advanced/conversation/dsh/ChatProcessGroup';
 import '@keeco/components/advanced/conversation/dsh/host.css';
@@ -10,9 +10,21 @@ import {
   type ConversationProcessGroup
 } from './conversationProcessGroups';
 import { QuestionResultSequence } from './QuestionResultSequence';
+import { transcriptPolicy } from './sessionTranscriptPolicy';
 import './conversation.css';
 
-const policy = dshPresentationPolicyFor('standard');
+function groupsSteps(turnClosed: boolean) {
+  return (
+    transcriptPolicy.stepGrouping === 'collapsed' ||
+    (transcriptPolicy.stepGrouping === 'history' && turnClosed)
+  );
+}
+
+export interface GroupActivity {
+  itemId: string;
+  indicator: ReactNode;
+  fallback: ReactNode;
+}
 const activityLabels: Record<string, string> = {
   thinking: '思考',
   read: '读取文件',
@@ -40,13 +52,19 @@ function processTranslation(key: string, values?: Record<string, string>): strin
   });
 }
 function ProcessGroup({
+  sessionId,
   group,
+  grouped,
   visible,
+  indicator,
   renderEntry,
   parallelGroup
 }: {
+  sessionId: string | undefined;
   group: ConversationProcessGroup;
+  grouped: boolean;
   visible: boolean;
+  indicator?: ReactNode;
   renderEntry: (entry: TimelineEntry) => ReactNode;
   parallelGroup: (entry: TimelineEntry) => string | undefined;
 }) {
@@ -60,17 +78,29 @@ function ProcessGroup({
         v0: interfaceCopy(activityLabels[activity] ?? '处理')
       });
   const title =
-    policy.liveProcessDetail && !group.closed && summary.runningDetail
+    transcriptPolicy.liveProcessDetail && !group.closed && summary.runningDetail
       ? `${label} · ${summary.runningDetail}`
       : label;
   return (
     <ChatProcessGroup
+      grouped={grouped}
       groupKey={group.key}
+      disclosureKey={JSON.stringify([sessionId, 'group', group.key])}
       closed={group.closed}
       activity={activity}
       title={title}
+      trailing={
+        <>
+          {group.hasFailure && (
+            <span className="sess-process-failure">{interfaceCopy('· 含异常')}</span>
+          )}
+          {indicator}
+        </>
+      }
       visible={visible}
-      label={interfaceCopy('操作组：{{title}}', { title })}
+      label={interfaceCopy('操作组：{{title}}', {
+        title: group.hasFailure ? `${title} ${interfaceCopy('· 含异常')}` : title
+      })}
     >
       <QuestionResultSequence
         entries={group.entries}
@@ -89,7 +119,9 @@ function ProcessGroup({
  * Seats stay mounted across streaming, approval and settlement. Public messages
  * remain in sequence while process groups fold behind the Turn control. */
 export default function ConversationProcessFlow({
+  sessionId,
   entries,
+  groupActivity,
   settled,
   open,
   answer,
@@ -100,7 +132,9 @@ export default function ConversationProcessFlow({
   urgent,
   parallelGroup
 }: {
+  sessionId: string | undefined;
   entries: readonly TimelineEntry[];
+  groupActivity?: GroupActivity | undefined;
   settled: boolean;
   open: boolean;
   answer?: TimelineEntry;
@@ -121,6 +155,15 @@ export default function ConversationProcessFlow({
     runStates,
     urgent
   );
+  const activeGroup =
+    groupActivity &&
+    flow.find(
+      (seat) =>
+        seat.kind === 'group' &&
+        !seat.closed &&
+        (foldReplies || groupsSteps(seat.turnClosed)) &&
+        seat.entries.some((entry) => conversationEntryKey(entry) === groupActivity.itemId)
+    );
   const groups = new Map(
     flow.flatMap((seat) =>
       seat.kind === 'group' ? [[conversationEntryKey(seat.entries[0]!), seat] as const] : []
@@ -128,31 +171,40 @@ export default function ConversationProcessFlow({
   );
   const seats = flow.map((seat) => (seat.kind === 'group' ? seat.entries[0]! : seat.entry));
   return (
-    <QuestionResultSequence
-      entries={seats}
-      keyOf={(entry) => groups.get(conversationEntryKey(entry))?.key ?? conversationEntryKey(entry)}
-      renderEntry={(entry) => {
-        const key = conversationEntryKey(entry);
-        const group = groups.get(key);
-        return group ? (
-          <ProcessGroup
-            key={group.key}
-            group={group}
-            visible={open || group.entries.some(urgent)}
-            renderEntry={renderEntry}
-            parallelGroup={parallelGroup}
-          />
-        ) : (
-          <div
-            key={key}
-            data-process-item-id={key}
-            data-final-answer={entry === answer || undefined}
-            hidden={!open && entry !== answer && !urgent(entry)}
-          >
-            {renderEntry(entry)}
-          </div>
-        );
-      }}
-    />
+    <>
+      <QuestionResultSequence
+        entries={seats}
+        keyOf={(entry) =>
+          groups.get(conversationEntryKey(entry))?.key ?? conversationEntryKey(entry)
+        }
+        renderEntry={(entry) => {
+          const key = conversationEntryKey(entry);
+          const group = groups.get(key);
+          return group ? (
+            <ProcessGroup
+              sessionId={sessionId}
+              key={group.key}
+              group={group}
+              grouped={foldReplies || groupsSteps(group.turnClosed)}
+              indicator={activeGroup === group ? groupActivity?.indicator : undefined}
+              visible={open || group.entries.some(urgent)}
+              renderEntry={renderEntry}
+              parallelGroup={parallelGroup}
+            />
+          ) : (
+            <div
+              key={key}
+              data-process-item-id={key}
+              data-final-answer={entry === answer || undefined}
+              data-turn-process-answer={(!open && entry === answer) || undefined}
+              hidden={!open && entry !== answer && !urgent(entry)}
+            >
+              {renderEntry(entry)}
+            </div>
+          );
+        }}
+      />
+      {!activeGroup && groupActivity?.fallback}
+    </>
   );
 }

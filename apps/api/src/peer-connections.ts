@@ -10,6 +10,7 @@ export function registerPeerConnectionRoutes(
     actor(request: FastifyRequest): { ownerId?: string } | null;
     token(request: FastifyRequest): string;
     service(): PeerConnectionsService | undefined;
+    vaultAvailable(): boolean;
   }
 ) {
   for (const action of [
@@ -67,19 +68,23 @@ export function registerPeerConnectionRoutes(
         reply.header('cache-control', 'no-store');
         const service = deps.service();
         if (!service) {
+          const failure = deps.vaultAvailable()
+            ? {
+                code: 'plugin_unavailable',
+                message: '设备连接插件暂不可用，请在插件中心查看状态。'
+              }
+            : { code: 'peer_vault_unavailable', message: '本机密钥库不可用' };
           if (action === 'status')
             return {
               available: false,
               listener: 'off',
-              error: 'peer_vault_unavailable',
+              error: failure.code,
               endpoint: null,
               device: null,
               settings: null,
               pairs: []
             };
-          return reply
-            .code(503)
-            .send({ error: { code: 'peer_vault_unavailable', message: '本机密钥库不可用' } });
+          return reply.code(503).send({ error: failure });
         }
         try {
           return await service.command(deps.token(request), action, request.body ?? {});

@@ -2,10 +2,22 @@ import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { GithubOutlined } from '@ant-design/icons';
 import { Code2, GitBranch, Mic, type LucideIcon } from 'lucide-react';
 import feishuLogo from '../../../shared/assets/logos/communications/feishu.svg';
+import giteeLogo from '../../../shared/assets/logos/communications/gitee.svg';
 import tencentMeetingLogo from '../../../shared/assets/logos/communications/tencent-meeting.png';
 import type { PluginDisplayDocument } from './display';
+import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
+import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
 import { isLingjiPlugin } from './pluginCapabilities';
 import './PluginIdentityIcon.css';
+
+const bundledLogos: Record<string, string | undefined> = {
+  feishu: feishuLogo,
+  'connector-gitee': giteeLogo,
+  'connector-tencent-meeting': tencentMeetingLogo,
+  memory: capabilityMarks.memory,
+  appweave: capabilityMarks.appweave,
+  klein: capabilityMarks.klein
+};
 
 const identities: Record<string, { icon: LucideIcon; tone: string }> = {
   whiteboard: { icon: spectrumIcons.whiteboard, tone: 'violet' },
@@ -14,7 +26,7 @@ const identities: Record<string, { icon: LucideIcon; tone: string }> = {
   speech: { icon: Mic, tone: 'rose' },
   meeting: { icon: spectrumIcons.meeting, tone: 'blue' },
   'meeting-agenda': { icon: spectrumIcons.calendar, tone: 'amber' },
-  'connector-feishu': { icon: spectrumIcons.calendar, tone: 'blue' },
+  feishu: { icon: spectrumIcons.calendar, tone: 'blue' },
   'connector-tencent-meeting': { icon: spectrumIcons.meeting, tone: 'blue' },
   'connector-http-request': { icon: spectrumIcons.webpage, tone: 'teal' },
   'connector-github': { icon: GitBranch, tone: 'neutral' },
@@ -40,19 +52,16 @@ export function PluginIdentityIcon({ product }: { product: PluginDisplayDocument
     (product.sourceNamespace === 'agent-plugins'
       ? spectrumIcons.application
       : spectrumIcons.plugin);
-  const bundledLogo =
-    product.sourceNamespace === 'bundled'
-      ? product.packageKey === 'connector-feishu'
-        ? feishuLogo
-        : product.packageKey === 'connector-tencent-meeting'
-          ? tencentMeetingLogo
-          : undefined
-      : undefined;
-  const image = product.icon || bundledLogo;
+  const authoring = authoringIdentity(product);
+  const image =
+    authoring?.mark ||
+    product.icon ||
+    (product.sourceNamespace === 'bundled' ? bundledLogos[product.packageKey] : undefined);
   return (
     <span
       className="plugin-identity-icon"
       data-tone={identity?.tone ?? 'neutral'}
+      data-authoring={authoring ? true : undefined}
       aria-hidden="true"
     >
       {image ? (

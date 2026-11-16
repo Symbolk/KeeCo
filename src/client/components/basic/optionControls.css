@@ -1,193 +1,71 @@
-/* 视图切换和短选项组统一使用透明底板、文字和选中细线。
-   自定义组使用 tm-option-switch；Segmented 自动接入，按钮式 Radio 按需接入。
-   卡片、普通单选框、开关和数据选中态保持各自的语义样式。 */
-:is(.tm-option-switch, .ant-segmented) {
-  --option-control-accent: var(
-    --tm-option-accent,
-    var(--ant-color-primary, var(--keeco-color-primary, var(--app-primary)))
-  );
-  --option-control-muted: var(
-    --tm-option-muted,
-    var(
-      --ant-color-text-secondary,
-      var(--app-text-secondary, var(--admin-color-text-secondary, #80798f))
-    )
-  );
-}
-/* 原生按钮跟随所在页面；Ant Design 控件跟随自身 ConfigProvider 的主题。 */
-.tm-option-switch:not(.ant-radio-group) {
-  --option-control-accent: var(
-    --tm-option-accent,
-    var(--app-primary, var(--ant-color-primary, var(--keeco-color-primary)))
-  );
-  --option-control-muted: var(
-    --tm-option-muted,
-    var(
-      --app-text-secondary,
-      var(--ant-color-text-secondary, var(--admin-color-text-secondary, #80798f))
-    )
-  );
-}
-html .tm-option-switch,
-html .ant-segmented {
-  padding: 0;
-  background: transparent !important;
-  border: 0;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-:where(.tm-option-switch) {
-  display: inline-flex;
-  align-items: stretch;
-  gap: 4px;
-  min-width: 0;
-}
-.tm-option-switch.ant-radio-group {
-  display: inline-flex;
-  flex-wrap: wrap;
-}
-.tm-option-switch--vertical {
-  flex-direction: column;
-}
-.tm-option-switch > button,
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper,
-html .ant-segmented .ant-segmented-item {
-  position: relative;
-  color: var(--option-control-muted);
-  background: transparent !important;
-  border: 0;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  transition: color 140ms ease;
-}
-/* antd Button 只在 hover/active 才写 border 简写（1px 宽），静止态的 border: 0
-   会让两个状态的盒尺寸差 2px，图标在鼠标扫过时左右抖动。这里常驻同宽透明边框，
-   让 hover/active 只改颜色不改布局。 */
-.tm-option-switch > button {
-  border: 1px solid transparent;
-}
-.tm-option-switch > button {
+/* Opt-in treatments for groups of shared buttons. Tabs, Segmented and Radio
+   otherwise use the presentation chosen by their component or caller. */
+:where(.tm-option-switch, .tm-option-tags) {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 6px 10px;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.tm-option-switch > button.keeco-button {
+  border-width: 1px;
+  border-style: solid;
+}
+:where(.tm-option-switch, .tm-option-tags) > button:not(.keeco-button) {
+  appearance: none;
+  min-height: var(--keeco-space-8);
+  padding-inline: var(--keeco-space-2);
   font: inherit;
-  font-size: 12px;
-  line-height: 20px;
-  white-space: nowrap;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--keeco-radius-md);
   cursor: pointer;
 }
-.tm-option-switch > button:not(:disabled):not([aria-disabled='true']):hover,
-.tm-option-switch
-  > button:is([aria-selected='true'], [aria-pressed='true'], .is-active, .active, .is-selected),
-.tm-option-switch.ant-radio-group
-  > .ant-radio-button-wrapper:not(.ant-radio-button-wrapper-disabled):hover,
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper.ant-radio-button-wrapper-checked,
-html .ant-segmented .ant-segmented-item:not(.ant-segmented-item-disabled):hover,
-html .ant-segmented .ant-segmented-item:has(input:checked) {
-  color: var(--option-control-accent);
-  background: transparent !important;
-  box-shadow: none !important;
-}
-.tm-option-switch
-  > button:is([aria-selected='true'], [aria-pressed='true'], .is-active, .active, .is-selected),
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper-checked,
-html .ant-segmented .ant-segmented-item:has(input:checked) {
-  font-weight: 600;
-}
-.tm-option-switch > button::after,
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper::after,
-html .ant-segmented .ant-segmented-item::before {
-  content: none;
-}
-.tm-option-switch
-  > button:is([aria-selected='true'], [aria-pressed='true'], .is-active, .active, .is-selected),
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper-checked,
-html .ant-segmented .ant-segmented-item:has(input:checked) {
-  --keeco-tab-decoration: underline;
-}
-.tm-option-switch > button,
-.tm-option-switch > button span:not([aria-hidden]):not(.ant-btn-icon),
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper > span:last-child,
-html .ant-segmented .ant-segmented-item-label,
-html .ant-segmented .ant-segmented-item-label > span:not(.ant-segmented-item-icon) {
-  text-decoration-line: var(--keeco-tab-decoration, none);
-  text-decoration-color: var(--option-control-accent);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 6px;
-  text-decoration-skip-ink: none;
-}
-/* Icon-only view switches retain a compact indicator. */
-.tm-option-switch > button:is(.ant-btn-icon-only, :has(> svg:only-child))::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  margin-inline: auto;
-  width: 1em;
-  height: 2px;
-  background: var(--option-control-accent);
-  pointer-events: none;
-  opacity: 0;
-}
-.tm-option-switch
-  > button:is(.ant-btn-icon-only, :has(> svg:only-child)):is(
-    [aria-selected='true'],
-    [aria-pressed='true'],
-    .is-active,
-    .active,
-    .is-selected
-  )::after {
-  opacity: 1;
-}
-.tm-option-switch > button:focus-visible,
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper:has(input:focus-visible),
-html .ant-segmented .ant-segmented-item:has(input:focus-visible),
-html .ant-segmented .ant-segmented-item-focused {
-  outline: 2px solid var(--option-control-accent);
-  outline-offset: -2px;
-}
-.tm-option-switch > button:disabled,
-.tm-option-switch > button[aria-disabled='true'],
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper-disabled,
-html .ant-segmented.ant-segmented-disabled .ant-segmented-item,
-html .ant-segmented .ant-segmented-item-disabled {
-  color: var(--option-control-muted);
-  opacity: 0.45;
+:where(.tm-option-switch, .tm-option-tags) > button:not(.keeco-button):disabled {
+  color: var(--keeco-color-text-tertiary);
   cursor: not-allowed;
 }
-.tm-option-switch .tm-option-count {
-  min-width: 0;
-  padding: 0;
-  color: inherit;
-  background: transparent !important;
-  border: 0;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  font-size: 11px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.65;
+.tm-option-switch
+  > button:is([aria-selected='true'], [aria-pressed='true'], [aria-current='page'], .is-active) {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-strong);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
 }
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper::before,
-.tm-option-switch .ant-wave,
-html .ant-segmented .ant-segmented-item::after {
-  display: none;
+.tm-option-tags > button:is([aria-selected='true'], [aria-pressed='true']):not(:disabled) {
+  background-color: var(--keeco-color-bg-fill);
+  border-color: var(--keeco-color-border);
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
 }
-html .ant-segmented .ant-segmented-thumb {
-  background: transparent !important;
-  box-shadow: none !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tm-option-switch > button,
-  html .ant-segmented .ant-segmented-item {
-    transition: none;
-  }
+:where(.tm-option-switch, .tm-option-tags) > button:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
 }
 
-/* Leave room below the text even at large font sizes; the label clips overflow. */
-html .ant-segmented .ant-segmented-item-label {
-  padding-bottom: 8px;
-  margin-bottom: -8px;
+.tm-option-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.tm-option-pills > .keeco-button {
+  min-height: var(--keeco-space-8);
+  padding-inline: var(--keeco-space-4);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-pill);
+  color: var(--keeco-color-text-secondary);
+}
+.tm-option-pills > .keeco-button[aria-pressed='true'] {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  font-weight: var(--keeco-weight-medium);
+}
+@container (max-width: 480px) {
+  .tm-option-pills {
+    gap: var(--keeco-space-1);
+  }
+  .tm-option-pills > .keeco-button {
+    padding-inline: var(--keeco-space-2);
+  }
 }

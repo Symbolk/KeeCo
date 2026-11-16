@@ -79,3 +79,45 @@ it('publishes the individual instructions of the four shipped meeting skills', a
   );
   expect(entry.contents?.skills).toHaveLength(4);
 });
+
+async function compiledEntry(web: boolean, catalog?: unknown) {
+  const { bundleLayout } = await import(
+    new URL('../packages/plugins/bundles/klein/compiler/bundle-layout.mjs', import.meta.url).href
+  );
+  const manifest = bundleLayout(
+    { key: 'example', name: 'Example', version: '0.1.0' },
+    web,
+    catalog
+  )['package.json'];
+  return standardPluginCatalogEntry(
+    { packageKey: 'example', digest: 'compiled', originalManifest: manifest, components: [] },
+    []
+  );
+}
+
+it('publishes searchable fields only for pages with a supported search action', async () => {
+  const fields = [
+    { page_id: 'users', kind: 'input', semantic_name: '登录名称' },
+    { page_id: 'editor', kind: 'input', semantic_name: '新密码' },
+    { page_id: 'editor', kind: 'button', semantic_name: '修改' }
+  ];
+  const withoutSearch = await compiledEntry(true, { elements: fields });
+  expect(withoutSearch.features.map((f) => f.key)).toEqual(['web_inspect', 'web_menu']);
+  const entry = await compiledEntry(true, {
+    elements: [...fields, { page_id: 'users', kind: 'button', semantic_name: '搜索' }]
+  });
+  const search = entry.features.find((f) => f.key === 'web_search');
+  expect(search?.name['zh-CN']).toBe('按条件查询表格');
+  expect(search?.summary['zh-CN']).toContain('登录名称');
+  expect(JSON.stringify(entry.features)).not.toMatch(/新密码|修改/);
+});
+
+it('lists compiled GET endpoints and accepts packages predating feature declarations', async () => {
+  const entry = await compiledEntry(false, {
+    tools: [{ name: 'users', request: { path: '/users' } }]
+  });
+  expect(entry.features).toMatchObject([
+    { key: 'users', name: { 'zh-CN': '读取 /users', en: 'Read /users' } }
+  ]);
+  expect((await compiledEntry(false)).features).toEqual([]);
+});

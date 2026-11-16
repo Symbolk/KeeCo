@@ -124,7 +124,10 @@ export function repeatedToolFailureSteps(
     number,
     {
       calls: Set<string>;
-      results: Map<string, { isError: boolean; content: unknown; authorizationCode?: string }>;
+      results: Map<
+        string,
+        { isError: boolean; content: unknown; authorizationCode?: string; denialBoundary?: string }
+      >;
     }
   >();
   for (const event of session
@@ -151,7 +154,12 @@ export function repeatedToolFailureSteps(
         isError: !!message.isError,
         content: message.content,
         ...(authorizationFailure(event.data.error)
-          ? { authorizationCode: event.data.error!.code }
+          ? {
+              authorizationCode: event.data.error!.code,
+              ...(event.data.error!.denialBoundary
+                ? { denialBoundary: event.data.error!.denialBoundary }
+                : {})
+            }
           : {})
       });
       steps.set(event.data.step, step);
@@ -159,13 +167,28 @@ export function repeatedToolFailureSteps(
   }
   let last: string | undefined,
     count = 0;
+  let scopedDenial = false;
   for (const [, step] of [...steps].sort(([a], [b]) => a - b)) {
+    // A catalog lookup or receipt inspection cannot change a host permission.
+    // A successful work step still breaks the streak, even after a denial.
+    if (
+      scopedDenial &&
+      step.calls.size > 0 &&
+      step.calls.size === step.results.size &&
+      [...step.calls].every(
+        (id) =>
+          step.results.get(id)?.isError === false &&
+          ['agent.capabilities', 'agent.result'].includes(calls.get(id)?.name ?? '')
+      )
+    )
+      continue;
     if (
       !step.calls.size ||
       step.calls.size !== step.results.size ||
       [...step.calls].some((id) => !calls.has(id) || !step.results.get(id)?.isError)
     ) {
       last = undefined;
+      scopedDenial = false;
       count = 0;
       continue;
     }
@@ -175,13 +198,14 @@ export function repeatedToolFailureSteps(
           sealModelDispatchInput(
             step.results.get(id)?.authorizationCode
               ? {
-                  tool: calls.get(id)!.name,
+                  boundary: step.results.get(id)!.denialBoundary ?? calls.get(id)!.name,
                   authorization: step.results.get(id)!.authorizationCode
                 }
               : { call: calls.get(id), result: step.results.get(id) }
           ).requestDigest
       )
       .sort();
+    scopedDenial = [...step.results.values()].every((result) => !!result.denialBoundary);
     const fingerprint = signatures.join(':');
     count = last === fingerprint ? count + 1 : 1;
     last = fingerprint;

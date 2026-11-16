@@ -1490,7 +1490,9 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /操作组/ }).getAttribute('aria-expanded')).toBe(
+      'false'
+    );
     expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
     expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('1/2');
     items.push(
@@ -1602,14 +1604,16 @@ describe('SessionTimeline', () => {
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     const process = within(turn).getByRole('region', { name: '处理过程' });
-    expect(within(turn).queryByRole('button', { name: /操作组/ })).toBeNull();
+    const groups = within(turn).getAllByRole('button', { name: /操作组/ });
+    expect(groups).toHaveLength(2);
+    expect(groups.every((group) => group.getAttribute('aria-expanded') === 'false')).toBe(true);
     const plan = within(turn).getByRole('region', { name: '计划' });
     expect(process.contains(plan)).toBe(true);
     expect(plan.getAttribute('data-live')).toBe('true');
     fireEvent.click(within(plan).getByRole('button', { name: '计划' }));
     expect(plan.querySelector('li[data-status="in_progress"] .sess-spinner')).toBeTruthy();
     expect(process.querySelector('.sess-process-toggle')).toBeNull();
-    expect(turn.querySelectorAll('.sess-live')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live-dot')).toHaveLength(1);
     expect(turn.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     expect(
       [...process.querySelectorAll('[data-process-item-id]')].map((node) =>
@@ -1663,13 +1667,15 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+    const group = screen.getByRole('button', { name: /操作组/ });
+    expect(group.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(group);
     const card = screen.getByRole('region', { name: /正在准备写入/ });
     expect(card.textContent).not.toContain('<h1>上海三日游');
     expect(card.textContent).toMatch(/\d+ B · 3 行/);
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(within(turn).getByRole('region', { name: '处理过程' }).contains(card)).toBe(true);
-    expect(turn.querySelectorAll('.sess-live')).toHaveLength(1);
+    expect(turn.querySelectorAll('.sess-live-dot')).toHaveLength(1);
     expect(turn.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     const recorded = sessionViewReducer(state, {
       type: 'itemsLoaded',

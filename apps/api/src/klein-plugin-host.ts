@@ -1,6 +1,7 @@
 import { webOperations, webPageCatalog } from './klein-web-mcp.js';
 import { mkdir, readFile, writeFile, lstat, realpath } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { join, dirname, delimiter } from 'node:path';
+import { userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -38,7 +39,11 @@ export class KleinPluginHost {
     templates: Map<string, string>;
   };
   private upstream?: { compiler: string; runtime: string; patch: string };
-  private layout?: (profile: Record<string, unknown>, web?: boolean) => Record<string, unknown>;
+  private layout?: (
+    profile: Record<string, unknown>,
+    web?: boolean,
+    catalog?: unknown
+  ) => Record<string, unknown>;
   readonly toolchain: KleinToolchain;
   constructor(
     private readonly options: {
@@ -88,7 +93,16 @@ export class KleinPluginHost {
     this.layout = (
       await import(pathToFileURL(join(directory, 'compiler/bundle-layout.mjs')).href)
     ).bundleLayout;
-    return { directory, configuration: { ...this.toolchain, path: process.env.PATH ?? '' } };
+    // A desktop-launched backend may have a minimal PATH even when its own Node has npm.
+    const path = [
+      dirname(process.execPath),
+      process.env.PATH,
+      join(userInfo().homedir, '.local', 'bin'),
+      ...(process.platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'] : [])
+    ]
+      .filter(Boolean)
+      .join(delimiter);
+    return { directory, configuration: { ...this.toolchain, path } };
   }
   private parse(upload: unknown) {
     const supply = toBundlePackageSupply(decodePluginFiles(uploadSchema.parse(upload).files));
@@ -137,7 +151,15 @@ export class KleinPluginHost {
         '728c4423988356f72625973fc1423cc62bafa48c699b556fc9af488f31f05cb5'
     )
       throw Error('klein_plugin_profile_changed');
-    const layout = this.layout({ ...profile, version: supply.originalVersion }, web);
+    const catalog = text('contracts/catalog.json');
+    const document = JSON.parse(catalog);
+    const manifest = JSON.parse(text('package.json'));
+    const declared = manifest.keeco && Object.hasOwn(manifest.keeco, 'features');
+    const layout = this.layout(
+      { ...profile, version: supply.originalVersion },
+      web,
+      declared ? document : undefined
+    );
     for (const [path, value] of Object.entries(layout))
       if (!isDeepStrictEqual(JSON.parse(text(path)), value))
         throw Error('klein_plugin_layout_changed');
@@ -150,6 +172,11 @@ export class KleinPluginHost {
     ]);
     if (supply.files.some((file) => !allowed.has(file.path)))
       throw Error('klein_plugin_unexpected_asset');
+    // Receipts compiled before adjacent form labels were supported use the earlier reviewed pair.
+    const previousWeb =
+      web &&
+      provenance.compilerPatchSha256 ===
+        'fa2327467985d417756d8fb008b698970283105cd57d6eb0df878066450bdf74';
     for (const [path, digest] of trusted) {
       const actual = supply.files.find((file) => file.path === path)?.digest;
       // Older v2 receipts required an explicit tab and an input object for every call.
@@ -160,11 +187,13 @@ export class KleinPluginHost {
           actual === 'sha256:bb3168aec7310c69b3499fc3bba2b1a9f7413cc1feb11a22897be2362f350d23') ||
           (path === 'skills/use-compiled-plugin/SKILL.md' &&
             actual === 'sha256:8cb7d0ba171dcb9917a8aa60bead9744866722a244440e84435a14d49ed65f35'));
-      if (!previousEntry && actual !== 'sha256:' + digest)
+      const expected =
+        previousWeb && path === 'index.mjs'
+          ? '32a1891e9d679859bb52cd209d15896c216587a11779adc78d5dd07ecbb8fb22'
+          : digest;
+      if (!previousEntry && actual !== 'sha256:' + expected)
         throw Error('klein_plugin_runtime_not_trusted');
     }
-    const catalog = text('contracts/catalog.json');
-    const document = JSON.parse(catalog);
     if (web) {
       const graph = webPageCatalog.parse(document);
       if (
@@ -172,7 +201,7 @@ export class KleinPluginHost {
         graph.schema !== 'fcompiler.ui-graph/1' ||
         provenance.commits.compiler !== this.webTrust.compiler ||
         provenance.commits.runtime !== this.webTrust.runtime ||
-        provenance.compilerPatchSha256 !== this.webTrust.patch ||
+        (!previousWeb && provenance.compilerPatchSha256 !== this.webTrust.patch) ||
         provenance.runtimeSha256 !== trusted.get('runtime/ui-graph.mjs') ||
         provenance.catalogSha256 !== hash(Buffer.from(catalog)) ||
         !isDeepStrictEqual(provenance.exports, webOperations)

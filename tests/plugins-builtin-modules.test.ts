@@ -656,6 +656,53 @@ describe('builtin session runtime tools', () => {
     expect(store.listNativeToolResults.mock.calls).toHaveLength(before);
   });
 
+  it('guides the next action after an empty search or rediscovery in an authorized run', async () => {
+    const store = {
+      listCalls: async () => [],
+      listNativeDiscoveredTools: vi.fn(async (_runId: string): Promise<string[]> => [])
+    };
+    const search = agentRuntimeTools({ store, catalog: { describeCapability: () => null } }).find(
+      (tool) => tool.id === 'agent.capabilities'
+    )!;
+    const run = {
+      ...runRecord(),
+      executionKind: 'harness',
+      binding: { tools: [{ capability: 'office.listthemes' }] }
+    } as unknown as RunRecord;
+    const invoke = (query: string) => search.run(search.schema.parse({ query }), run);
+    await expect(invoke('listthemes')).resolves.not.toHaveProperty('nextAction');
+    store.listNativeDiscoveredTools.mockResolvedValue(['office.listthemes']);
+    await expect(invoke('listthemes')).resolves.toMatchObject({
+      loadedTools: ['office.listthemes'],
+      nextAction: expect.stringContaining('already loaded')
+    });
+    await expect(invoke('missing')).resolves.toMatchObject({
+      loadedTools: [],
+      nextAction: expect.stringContaining('No matching authorized tool')
+    });
+  });
+
+  it('keeps incidental schema matches out of default purpose discovery, with explicit broader search available', () => {
+    const catalog = [
+      { id: 'session.attachment.read', description: 'Read attachment pages' },
+      {
+        id: 'example.create',
+        description: 'Create an example',
+        inputSchema: { properties: { attachment: {} } }
+      }
+    ];
+    expect(searchToolCatalog(catalog, { query: 'attachment' })).toMatchObject({
+      loadedTools: ['session.attachment.read'],
+      hasMore: true
+    });
+    expect(searchToolCatalog(catalog, { query: 'attachment', limit: 5 }).loadedTools).toHaveLength(
+      2
+    );
+    expect(searchToolCatalog(catalog.slice(1), { query: 'attachment' }).loadedTools).toEqual([
+      'example.create'
+    ]);
+  });
+
   it('loads a uniquely named operation and still offers related tools on an explicit search', () => {
     const catalog = [
       { id: 'office.listthemes', description: 'List Office themes' },

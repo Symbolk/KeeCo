@@ -275,6 +275,7 @@ export class LocalProjectFolders {
     await this.assertApplicationPermission(actor, permission);
     return {
       path: access.path,
+      revision: access.revision,
       validate: async () => {
         await this.assertApplicationPermission(actor, permission);
         await access.validate();
@@ -289,6 +290,7 @@ export class LocalProjectFolders {
     await this.validate(folder);
     return {
       path: folder.path,
+      revision: folder.revision,
       validate: async () => {
         const current = await this.projects.localFolder(actor, id);
         if (

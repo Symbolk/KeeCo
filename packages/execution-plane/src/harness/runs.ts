@@ -1,4 +1,4 @@
-import { sessionContextDisplaySections } from '@keeco/agent-runtime';
+import { SESSION_TOOL_USE_GUIDANCE, sessionContextDisplaySections } from '@keeco/agent-runtime';
 import {
   applicationDeclarationOf,
   rememberApplicationDeclaration
@@ -900,8 +900,9 @@ export class AgentRunBridge {
               String(assembly.agent.id) === ownership.runtimeSessionId
                 ? [
                     taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
+                    SESSION_TOOL_USE_GUIDANCE,
                     'When the next action is clear, answer directly or call the tool with the information already available. Group independent reads in one step. Use their results to decide dependent actions, and ask the user only for information you need. After a task question, use the answer and the tools already available to continue.',
-                    'For work with agent.plan, keep one step in_progress at a time. Review actual receipts and update the plan when a step changes or new evidence changes the work. Continue authorized work within the active step without repeating an unchanged plan. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Do not defer progress updates until the final answer. A new request has its own plan; historical plans belong to their original requests.'
+                    'For work with agent.plan, keep one step in_progress at a time. Review actual receipts and update the plan when a step changes or new evidence changes the work. Continue authorized work within the active step without repeating an unchanged plan. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Record verified changes in agent.plan as work progresses. A new request has its own plan; historical plans belong to their original requests.'
                   ]
                     .filter(Boolean)
                     .join('\n\n')

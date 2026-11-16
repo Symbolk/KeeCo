@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, mkdtemp, readFile, rename, rm, access } from 'node:fs/promises';
@@ -49,9 +50,22 @@ export async function ensureToolchain(configuration, signal, web = false) {
     const exec = (file, args, cwd) =>
       run(file, args, { cwd, env, signal, timeout: 180000, maxBuffer: 2 * 1024 * 1024 });
     const compiler = web ? lock.webCompiler : lock.compiler;
+    const patch = fileURLToPath(
+      new URL(
+        '../compiler/patches/' + (compiler.patch ?? 'compiler-service-classes.patch'),
+        import.meta.url
+      )
+    );
+    const patchBytes = await readFile(patch, 'utf8');
     const root = web
       ? (configuration.webCompilerRoot ??
-        join(dirname(configuration.compilerRoot), 'ui-' + compiler.commit))
+        join(
+          dirname(configuration.compilerRoot),
+          'ui-' +
+            compiler.commit +
+            '-' +
+            createHash('sha256').update(patchBytes).digest('hex').slice(0, 12)
+        ))
       : configuration.compilerRoot;
     await mkdir(dirname(root), { recursive: true });
     try {
@@ -61,16 +75,9 @@ export async function ensureToolchain(configuration, signal, web = false) {
     }
     if ((await exec('git', ['rev-parse', 'HEAD'], root)).stdout.trim() !== compiler.commit)
       throw Error('Klein compiler revision mismatch');
-    const patch = fileURLToPath(
-      new URL(
-        '../compiler/patches/' + (compiler.patch ?? 'compiler-service-classes.patch'),
-        import.meta.url
-      )
-    );
     const diff = (await exec('git', ['diff', '--no-ext-diff', '--binary', 'HEAD'], root)).stdout;
     if (!diff) await exec('git', ['apply', patch], root);
-    else if (diff !== (await readFile(patch, 'utf8')))
-      throw Error('Compiler compatibility patch changed');
+    else if (diff !== patchBytes) throw Error('Compiler compatibility patch changed');
     const analyzer = join(root, 'analyzer');
     try {
       await access(join(analyzer, 'node_modules'));

@@ -37,6 +37,7 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
             source: source.root,
             compiler: toolchain.compilerRoot,
             python: toolchain.python,
+            path: configuration.path,
             options,
             signal
           });
@@ -55,6 +56,7 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
           source: source.root,
           compiler: toolchain.compilerRoot,
           python: toolchain.python,
+          path: configuration.path,
           profile,
           options,
           runtime: await toolchain.loadRuntime(),
@@ -84,6 +86,7 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
           version: profile.version,
           artifactDigest: compiled.artifactDigest,
           tools: compiled.tools,
+          features: compiled.features,
           coverage: compiled.coverage,
           next: 'klein.install',
           writes: 'not_published'

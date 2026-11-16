@@ -11,7 +11,8 @@ export interface CapabilityDiscoveryCatalog {
 
 /** Shared discovery surface; only declared and currently discoverable capabilities are returned. */
 export function capabilityDiscoveryTool(
-  authority: CapabilityDiscoveryCatalog
+  authority: CapabilityDiscoveryCatalog,
+  previouslyLoaded?: (runId: string) => Promise<string[]> | undefined
 ): BuiltinToolContribution {
   return {
     id: 'agent.capabilities',
@@ -52,7 +53,7 @@ export function capabilityDiscoveryTool(
             if (reason) throw new Error(`Tool unavailable: ${name}. ${reason}`);
           }
         }
-        return searchToolCatalog(
+        const found = searchToolCatalog(
           available ? catalog.filter((tool) => available.has(tool.id)) : catalog,
           {
             ...(typeof input['query'] === 'string' ? { query: input['query'] } : {}),
@@ -60,6 +61,30 @@ export function capabilityDiscoveryTool(
             ...(typeof input['limit'] === 'number' ? { limit: input['limit'] } : {})
           }
         );
+        if (!found.loadedTools.length)
+          return {
+            ...found,
+            nextAction:
+              'No matching authorized tool. Use a different purpose or exact name only when a specific capability is missing.'
+          };
+        const driver = run.driverState;
+        const known =
+          run.executionKind === 'harness'
+            ? await previouslyLoaded?.(run.id)?.catch(() => undefined)
+            : driver &&
+                typeof driver === 'object' &&
+                'discoveredTools' in driver &&
+                Array.isArray(driver.discoveredTools)
+              ? driver.discoveredTools
+              : undefined;
+        _signal?.throwIfAborted();
+        if (known && found.loadedTools.every((name) => known.includes(name)))
+          return {
+            ...found,
+            nextAction:
+              'These definitions were already loaded. Use the matching operation now. Search again only for a specific missing capability.'
+          };
+        return found;
       }
       const available = await authority.filterDiscoverable?.(
         run,

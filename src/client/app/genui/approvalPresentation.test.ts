@@ -76,6 +76,25 @@ describe('describeApproval', () => {
     }
   );
 
+  it('shows the entire script, working directory and exact allowed hosts for project shell approvals', () => {
+    const script = 'echo first\n' + '# padding\n'.repeat(25) + 'echo last';
+    const pending = item('shell', {
+      tool: 'project.shell.run',
+      status: 'intended',
+      runId: 'run',
+      callId: 'shell',
+      approval: { status: 'pending', requestDigest: digest },
+      receipt: {
+        parameters: { projectId: 'project', cwd: 'src', httpsHosts: ['github.com'], script }
+      }
+    });
+    expect(describeApproval(pending, [])).toMatchObject({
+      target: 'src',
+      fileContent: script,
+      changes: ['项目 · project', '网络 · github.com'],
+      more: 0
+    });
+  });
   it('preserves mandatory confirmation reason after durable projection', () => {
     const request = describeApproval(
       item('mandatory', {

@@ -638,7 +638,7 @@ type EgressAdmission =
  * additionally requires a fresh proxy credential and admits only its fixed
  * virtual endpoint/model; it injects the upstream key in host memory.
  */
-class EgressProxy {
+export class EgressProxy {
   private readonly sockets = new Set<Socket | Duplex>();
   private closing: Promise<void> | null = null;
   readonly authorization: string | undefined;
@@ -648,7 +648,8 @@ class EgressProxy {
     readonly port: number,
     private readonly targets: readonly EgressTarget[],
     private readonly onEvent: (event: EgressEvent) => void,
-    private readonly modelRelay?: IsolatedModelRelay
+    private readonly modelRelay?: IsolatedModelRelay,
+    private readonly openHttpsTunnel?: (host: string) => Promise<Socket>
   ) {
     this.authorization = modelRelay ? randomBytes(32).toString('hex') : undefined;
   }
@@ -656,7 +657,8 @@ class EgressProxy {
   static async start(
     targets: readonly EgressTarget[],
     onEvent: (event: EgressEvent) => void,
-    modelRelay?: IsolatedModelRelay
+    modelRelay?: IsolatedModelRelay,
+    openHttpsTunnel?: (host: string) => Promise<Socket>
   ): Promise<EgressProxy> {
     const server = createServer();
     server.maxConnections = PROXY_MAX_CONNECTIONS;
@@ -675,7 +677,14 @@ class EgressProxy {
       server.close();
       throw new IsolationPolicyError('spawn_failed', 'egress proxy did not bind a TCP port');
     }
-    const proxy = new EgressProxy(server, address.port, targets, onEvent, modelRelay);
+    const proxy = new EgressProxy(
+      server,
+      address.port,
+      targets,
+      onEvent,
+      modelRelay,
+      openHttpsTunnel
+    );
     proxy.attach();
     return proxy;
   }
@@ -737,6 +746,8 @@ class EgressProxy {
           kind === 'connect' ? 'connect_requires_https_target' : 'forward_requires_http_target'
       };
     }
+    // Optional trusted transport resolves the already allowlisted HTTPS target.
+    if (this.openHttpsTunnel && kind === 'connect') return { ok: true, address: host, target };
     if (isIP(host) !== 0) return { ok: true, address: host, target };
     let addresses: Array<{ address: string; family: number }>;
     try {
@@ -1022,14 +1033,28 @@ class EgressProxy {
       port: parsed.port,
       reason: null
     });
-    const upstream = netConnect({ host: admission.address, port: parsed.port });
+    let upstream: Socket;
+    try {
+      upstream = this.openHttpsTunnel
+        ? await this.openHttpsTunnel(admission.target.host)
+        : netConnect({ host: admission.address, port: parsed.port });
+    } catch {
+      this.refuseRaw(socket, 'upstream_unreachable', 502);
+      return;
+    }
+    if (socket.destroyed || this.closing) {
+      upstream.destroy();
+      return;
+    }
     this.track(upstream);
-    upstream.once('connect', () => {
+    const connected = () => {
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head.length > 0) upstream.write(head);
       upstream.pipe(socket);
       socket.pipe(upstream);
-    });
+    };
+    if (this.openHttpsTunnel) connected();
+    else upstream.once('connect', connected);
     upstream.once('error', () => {
       if (!upstream.connecting) {
         socket.destroy();

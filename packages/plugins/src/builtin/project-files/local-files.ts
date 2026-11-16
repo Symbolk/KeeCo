@@ -50,7 +50,7 @@ const textOf = (bytes: Buffer) => {
 };
 export { allowedCodePath } from '../sessions/index.js';
 import { allowedCodePath } from '../sessions/index.js';
-type Access = Awaited<ReturnType<LocalProjectFolders['access']>>;
+type Access = Pick<Awaited<ReturnType<LocalProjectFolders['access']>>, 'path' | 'validate'>;
 export type CodeSnapshot = {
   version: 'code-tree-v2';
   digest: string;

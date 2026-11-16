@@ -6,6 +6,8 @@ import {
 } from './session-maintenance-evidence.js';
 import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
 import {
+  evidencePage,
+  recordedEvidenceParameters,
   validateAgentResultIndex,
   toolFailureReadbackSupported
 } from '@keeco/plugins/builtin/sessions';
@@ -74,29 +76,6 @@ export interface SessionEvidenceLineagePorts {
 }
 export type MemoryEvidenceLineagePorts = SessionEvidenceLineagePorts;
 
-function range(parameters: Record<string, unknown>, original: string) {
-  const offset = parameters.offset ?? 0;
-  const maximum = parameters.maxCharacters;
-  if (
-    typeof offset !== 'number' ||
-    !Number.isSafeInteger(offset) ||
-    offset < 0 ||
-    (maximum !== undefined &&
-      (typeof maximum !== 'number' || !Number.isSafeInteger(maximum) || maximum < 1))
-  )
-    throw new Error('memory_lineage_range_invalid');
-  const content = original.slice(
-    offset,
-    maximum === undefined ? undefined : offset + (maximum as number)
-  );
-  return {
-    offset,
-    content,
-    totalCharacters: original.length,
-    nextOffset: offset + content.length < original.length ? offset + content.length : null
-  };
-}
-
 /** The same page proof applies to current and historical Session readback copies. */
 export function validateMemorySessionCopy(
   parameters: Record<string, unknown>,
@@ -117,7 +96,11 @@ export function validateMemorySessionCopy(
       part,
       contentDigest: digest,
       offsetUnit: 'utf16-code-units',
-      ...range(parameters, original)
+      ...evidencePage(
+        original,
+        recordedEvidenceParameters(parameters, value),
+        'memory_lineage_range_invalid'
+      )
     })
   )
     throw new Error('memory_lineage_copy_mismatch');
@@ -269,10 +252,11 @@ async function authorizeEvidenceCopy(
   if (copy.tool === 'agent.result' && value.historical === true) {
     // Cross-run readbacks retain the original Session/source policy. Rebuild the
     // exact page from the origin's sealed history, under today's reading floor.
+    const replay = recordedEvidenceParameters(parameters, value);
     const checked = await observe(async () =>
       access.kind === 'run'
-        ? reader.readCallResult?.(origin, parameters, signal, access.run)
-        : reader.readMaintenanceCallResult?.(access.request, origin, parameters, signal, [
+        ? reader.readCallResult?.(origin, replay, signal, access.run)
+        : reader.readMaintenanceCallResult?.(access.request, origin, replay, signal, [
             ...ancestry,
             key
           ])
@@ -340,7 +324,11 @@ async function authorizeEvidenceCopy(
       contentDigest: digest,
       encoding: material.encoding,
       rangeUnit: 'utf16-code-units',
-      ...range(parameters, material.content)
+      ...evidencePage(
+        material.content,
+        recordedEvidenceParameters(parameters, value),
+        'memory_lineage_range_invalid'
+      )
     };
     if (!isDeepStrictEqual(value, expected)) throw new Error('memory_lineage_copy_mismatch');
     supported = acceptsSource(original.tool);

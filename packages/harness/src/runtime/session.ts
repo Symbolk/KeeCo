@@ -473,7 +473,7 @@ export interface SessionEventMap {
      * Optional failure identity and raw user-facing reason, outside model content;
      * allowed only when the message has `isError: true`.
      */
-    error?: { name: string; code: string; reason?: string };
+    error?: { name: string; code: string; reason?: string; denialBoundary?: string };
     meta?: JsonValue;
     /** Final policy outcome, outside model content. A continuation is safe only
      * after all listed contexts have also reached the durable inbox/history. */

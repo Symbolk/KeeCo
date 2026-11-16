@@ -27,8 +27,13 @@ export function attachmentTextFromInspection(
   const view = object(metadata);
   const lines: string[] = [];
   let truncated = view['textTruncated'] === true;
-  if (format === 'pdf') lines.push(typeof view['text'] === 'string' ? view['text'] : '');
-  else if (format === 'docx') {
+  if (format === 'pdf') {
+    if (typeof view['text'] === 'string') lines.push(view['text']);
+    else
+      for (const page of rows(view['pages'])) {
+        if (typeof page['text'] === 'string') lines.push(page['text']);
+      }
+  } else if (format === 'docx') {
     for (const block of rows(view['blocks'])) {
       if (typeof block['text'] === 'string') lines.push(block['text']);
     }

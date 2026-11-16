@@ -67,26 +67,34 @@ export class GlobalRealm extends Realm {
   }
 }
 
+/**
+ * Whether `table` resolves `name` through `boundary`, that is, `boundary` is
+ * in the prototype chain of `table` and no table between them maps `name`.
+ */
+function within(table: Dict<symbol> | null, boundary: Dict<symbol>, name: string) {
+  while (table) {
+    if (table === boundary) return true;
+    if (Object.hasOwn(table, name)) return false;
+    table = Object.getPrototypeOf(table);
+  }
+  return false;
+}
+
 /** Install loader hooks that apply `intercept` and `isolate` entry options. */
 export default function isolate(ctx: Context) {
   const loader = ctx.loader;
   const realms: Dict<GlobalRealm> = Object.create(null);
-  const delims: Dict<symbol> = Object.create(null);
 
-  function access(entry: Entry, name: string, create: true): symbol;
-  function access(entry: Entry, name: string, create?: boolean): symbol | undefined;
-  function access(entry: Entry, name: string, create = false) {
-    let realm: Realm | undefined;
+  // A provision or consumer can retain a named isolate after its entry moves.
+  // Keep the name stable for the lifetime of this loader.
+  function access(entry: Entry, name: string) {
     const label = entry.options.isolate?.[name];
-    if (!label) return;
-    if (label === true) {
-      realm = entry.realm ??= new LocalRealm(entry);
-    } else if (create) {
-      realm = realms[label] ??= new GlobalRealm(label);
-    } else {
-      realm = realms[label];
-    }
-    return realm?.access(name, create);
+    if (label === undefined) return;
+    const realm =
+      label === true
+        ? (entry.realm ??= new LocalRealm(entry))
+        : (realms[label] ??= new GlobalRealm(label));
+    return realm.access(name, true);
   }
 
   ctx.on('loader/entry-init', (entry) => {
@@ -95,30 +103,31 @@ export default function isolate(ctx: Context) {
     entry.ctx[Context.isolate] = Object.create(entry.ctx[Context.isolate]);
   });
 
-  ctx.on('loader/patch-context', (entry, next) => {
+  ctx.on('loader/patch-context', async (entry, next) => {
     if (!loader.owns(entry)) return next();
     // step 1: generate new isolate map
     const newMap: Dict<symbol> = Object.create(entry.parent.ctx[Context.isolate]);
     for (const name of Object.keys(entry.options.isolate ?? {})) {
-      newMap[name] = access(entry, name, true);
+      newMap[name] = access(entry, name);
     }
 
     // step 2: generate service diff
-    const diff: Dict<[symbol, symbol, symbol, symbol]> = Object.create(null);
+    // `inside`: whether the provider resolves the name through the entry
+    const diff: Dict<[symbol, symbol, boolean]> = Object.create(null);
     const oldMap = entry.ctx[Context.isolate];
-    for (const name in { ...newMap, ...delims }) {
+    // `for...in` includes the names inherited from the old and new parents
+    const names = new Set<string>();
+    for (const name in oldMap) names.add(name);
+    for (const name in newMap) names.add(name);
+    for (const name of names) {
       if (newMap[name] === oldMap[name]) continue;
-      const delim = (delims[name] ??= Symbol(`delim:${name}`));
-      entry.ctx[delim] = Symbol(`${name}#${entry.id}`);
       for (const symbol of [oldMap[name], newMap[name]]) {
         const impl = symbol && entry.ctx.reflect.store[symbol];
         if (!impl) continue;
-        if (!impl.fiber) {
-          entry.ctx.logger.warn(new Error(`expected service ${name} to be implemented`));
-          continue;
-        }
-        diff[name] = [oldMap[name], newMap[name], entry.ctx[delim], impl.fiber.ctx[delim]];
-        if (entry.ctx[delim] !== impl.fiber.ctx[delim]) break;
+        // the provision context, which may isolate the name apart from its fiber
+        const inside = within(impl.ctx[Context.isolate], oldMap, name);
+        diff[name] = [oldMap[name], newMap[name], inside];
+        if (!inside) break;
       }
     }
 
@@ -129,55 +138,37 @@ export default function isolate(ctx: Context) {
     swap(entry.ctx[Context.intercept], entry.options.intercept);
 
     // step 4: reload fiber
-    next();
+    await next();
 
     // step 5: replace service impl
-    for (const [symbol1, symbol2, flag1, flag2] of Object.values(diff)) {
-      if (
-        flag1 === flag2 &&
-        entry.ctx.reflect.store[symbol1] &&
-        !entry.ctx.reflect.store[symbol2]
-      ) {
-        entry.ctx.reflect.store[symbol2] = entry.ctx.reflect.store[symbol1];
+    for (const [symbol1, symbol2, inside] of Object.values(diff)) {
+      const impl = entry.ctx.reflect.store[symbol1];
+      if (inside && impl && !entry.ctx.reflect.store[symbol2]) {
+        entry.ctx.reflect.store[symbol2] = impl;
         delete entry.ctx.reflect.store[symbol1];
+        impl.isolate = symbol2;
       }
     }
 
     // step 6: reflect notify
-    ctx.reflect.notify(Object.keys(diff), (ctx, name) => {
-      const [symbol1, symbol2, flag1, flag2] = diff[name];
-      const symbol3 = ctx[Context.isolate][name];
-      const flag3 = ctx[delims[name]];
-      return (
-        (symbol1 === symbol3 || symbol2 === symbol3) && (flag1 === flag3) !== (flag1 === flag2)
-      );
-    });
-
-    // step 7: clean up delimiters
-    for (const name in delims) {
-      if (!Reflect.ownKeys(newMap).includes(name)) {
-        delete entry.ctx[delims[name]];
+    // The fibers on each side of the move are notified from a context that
+    // resolves the names to that side, which reports the service of that side.
+    // The entry's isolate map is swapped in place, so `oldMap` is still the
+    // boundary; a context is affected if it lies on the other side of it.
+    for (const side of [0, 1] as const) {
+      let notifier = entry.ctx;
+      for (const [name, symbols] of Object.entries(diff)) {
+        if (symbols[side]) notifier = notifier.isolate(name, symbols[side]);
       }
-    }
-  });
-
-  ctx.on('loader/partial-dispose', (entry, legacy, active) => {
-    if (!loader.owns(entry)) return;
-    for (const [name, label] of Object.entries(legacy.isolate ?? {})) {
-      if (label === true) continue;
-      if (active && entry.options.isolate?.[name] === label) continue;
-      const realm = realms[label];
-      if (!realm) continue;
-
-      // realm garbage collection
-      for (const entry of loader.entries()) {
-        // has reference to this realm
-        if (entry.options.isolate?.[name] === realm.label) return;
-      }
-      realm.delete(name);
-      if (!realm.size) {
-        delete realms[realm.label];
-      }
+      notifier.reflect.notify(Object.keys(diff), (ctx, name) => {
+        const [, , inside] = diff[name];
+        const symbol = diff[name][side];
+        return (
+          !!symbol &&
+          ctx[Context.isolate][name] === symbol &&
+          within(ctx[Context.isolate], oldMap, name) !== inside
+        );
+      });
     }
   });
 }

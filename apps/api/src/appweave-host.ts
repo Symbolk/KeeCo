@@ -332,7 +332,8 @@ export class AppWeaveHost {
     );
     const link = join(directory, 'node_modules');
     try {
-      await symlink(dependencies, link, 'dir');
+      // Windows directory symlinks require privileges; junctions work for local dependencies.
+      await symlink(dependencies, link, process.platform === 'win32' ? 'junction' : 'dir');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }

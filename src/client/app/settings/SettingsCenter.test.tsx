@@ -153,10 +153,10 @@ it('edits memory in resources and reads the saved value after remount', async ()
     )
   );
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(await screen.findByText('保留的长期偏好')).toBeTruthy();
+  expect(await screen.findByText('保留的长期偏好', { selector: 'p' })).toBeTruthy();
   view.unmount();
   setup();
-  expect(await screen.findByText('保留的长期偏好')).toBeTruthy();
+  expect(await screen.findByText('保留的长期偏好', { selector: 'p' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '记忆' }).getAttribute('aria-current')).toBe('page');
   expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
   expect(screen.queryByRole('tab', { name: '团队记忆' })).toBeNull();

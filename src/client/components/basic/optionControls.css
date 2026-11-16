@@ -6,6 +6,10 @@
   gap: var(--keeco-space-1);
   min-width: 0;
 }
+.tm-option-switch > button.keeco-button {
+  border-width: 1px;
+  border-style: solid;
+}
 :where(.tm-option-switch, .tm-option-tags) > button:not(.keeco-button) {
   appearance: none;
   min-height: var(--keeco-space-8);

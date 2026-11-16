@@ -155,19 +155,19 @@ function MetricCard({
   return (
     <Tooltip title="点击放大查看">
       <ActionSurface
-        className="instances-monitor-card"
+        className="services-monitor-card"
         aria-label={`放大查看 ${metric.title}`}
         onActivate={onEnlarge}
       >
-        <div className="instances-monitor-card-head">
-          <span className="instances-monitor-card-title">{metric.title}</span>
-          <Maximize2 size={14} className="instances-monitor-zoom" />
+        <div className="services-monitor-card-head">
+          <span className="services-monitor-card-title">{metric.title}</span>
+          <Maximize2 size={14} className="services-monitor-zoom" />
         </div>
-        <div className="instances-monitor-value">
+        <div className="services-monitor-value">
           {average === null ? '—' : formatMetricValue(average, metric.unit)}
         </div>
-        <div className="instances-monitor-sub">所选时段均值</div>
-        <div className="instances-monitor-chart">
+        <div className="services-monitor-sub">所选时段均值</div>
+        <div className="services-monitor-chart">
           {loading && !points ? (
             <Skeleton active paragraph={{ rows: 2 }} title={false} />
           ) : option ? (
@@ -214,7 +214,7 @@ export function ChartModal({
       footer={null}
       destroyOnClose
     >
-      <div className="instances-monitor-modal-toolbar">
+      <div className="services-monitor-modal-toolbar">
         <span className="services-modal-time">{rangeLabel}</span>
         {latestAt !== null && (
           <span className="services-modal-time services-modal-time-custom">
@@ -222,10 +222,10 @@ export function ChartModal({
           </span>
         )}
       </div>
-      <div className="instances-monitor-modal-value">
+      <div className="services-monitor-modal-value">
         {latest === null ? '—' : formatMetricValue(latest, metric?.unit ?? 'count')}
       </div>
-      {latest !== null && <div className="instances-monitor-sub">最新采样</div>}
+      {latest !== null && <div className="services-monitor-sub">最新采样</div>}
       <div style={{ height: 320, marginTop: 12 }}>
         {option ? (
           <SharedChartCanvas option={option} height={320} ariaLabel={metric?.title ?? ''} />
@@ -250,7 +250,7 @@ export function MetricCardGroup({
   onEnlarge: (metric: MetricDefinition) => void;
 }) {
   return (
-    <div className="instances-monitor-grid">
+    <div className="services-monitor-grid">
       {metrics.map((metric, index) => (
         <MetricCard
           key={metric.key}

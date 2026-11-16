@@ -16,6 +16,14 @@
   overflow: hidden;
   background: var(--keeco-color-bg-container);
 }
+/* The frame is exactly one viewport tall and scrolls only in its inner panes,
+   so the document itself must never scroll. Portaled popups (antd tooltips,
+   dropdowns) position in document coordinates; while they realign to a moving
+   trigger during fast inner scrolling they can transiently overshoot past the
+   viewport bottom, which would flash a document scrollbar over the header. */
+html:has(.console-frame) {
+  overflow: hidden;
+}
 .console-frame[data-sidebar='collapsed'] {
   grid-template-columns: calc(var(--keeco-space-8) * 2) minmax(0, 1fr);
 }

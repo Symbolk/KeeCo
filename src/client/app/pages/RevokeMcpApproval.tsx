@@ -21,6 +21,7 @@ export function RevokeMcpApproval({
   const client = useQueryClient();
   return (
     <ConfirmActionButton
+      type="primary"
       disabled={disabled}
       confirmTitle={
         <ConnectionDialogTitle disconnect>

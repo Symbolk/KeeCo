@@ -31,7 +31,9 @@ export function ResourceExplorer<T extends string>({
   path,
   footer,
   className = '',
-  presentation
+  presentation,
+  inlineToolbar = false,
+  sidebarTitle
 }: {
   title: string;
   section: T;
@@ -45,6 +47,10 @@ export function ResourceExplorer<T extends string>({
   footer?: ReactNode;
   className?: string;
   presentation?: 'catalog';
+  /** Keep the page header inside the content column instead of the host titlebar. */
+  inlineToolbar?: boolean;
+  /** The sidebar column heading; defaults to `title`. */
+  sidebarTitle?: string;
 }) {
   useInterfaceLanguage();
   const settings = useSettingsLayout();
@@ -70,11 +76,13 @@ export function ResourceExplorer<T extends string>({
   return (
     <div
       data-presentation={presentation}
-      className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'}${sidebar ? '' : ' without-sidebar'}${settings ? ' settings-resource-explorer' : ''}${materials ? ' materials-resource-explorer' : ''} ${className}`}
+      className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'}${sidebar ? '' : ' without-sidebar'}${settings ? ' settings-resource-explorer' : ''}${materials ? ' materials-resource-explorer' : ''}${inlineToolbar ? ' with-inline-toolbar' : ''} ${className}`}
     >
       {sidebar && (
         <aside className="resource-sidebar">
-          {!embedded && <div className="resource-sidebar-title">{title}</div>}
+          {(!embedded || inlineToolbar) && (
+            <div className="resource-sidebar-title">{sidebarTitle ?? title}</div>
+          )}
           <nav aria-label={interfaceCopy('{{v0}}分类', { v0: title })}>
             {sections.map((item) => (
               <ControlButton
@@ -98,12 +106,12 @@ export function ResourceExplorer<T extends string>({
           <WindowToolbar
             as="header"
             className="resource-toolbar"
-            disabled={compact || materials || presentation === 'catalog'}
+            disabled={compact || materials || presentation === 'catalog' || inlineToolbar}
           >
-            {(embedded || presentation === 'catalog') && !inlineScopes && !path && (
-              <h1>{active?.label ?? title}</h1>
-            )}
-            {((!embedded && presentation !== 'catalog') || path) && (
+            {(embedded || presentation === 'catalog' || inlineToolbar) &&
+              !inlineScopes &&
+              !path && <h1>{inlineToolbar ? title : (active?.label ?? title)}</h1>}
+            {((!embedded && presentation !== 'catalog') || path) && !inlineToolbar && (
               <nav
                 className="resource-path"
                 aria-label={interfaceCopy('{{v0}}路径', { v0: title })}

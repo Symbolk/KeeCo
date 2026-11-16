@@ -216,6 +216,8 @@ export function StandardPluginManagement({
           );
           const remove = !row.revision.components.some((c) => c.kind === 'session-command') && (
             <ConfirmActionButton
+              type={connectionOnly ? 'primary' : 'text'}
+              className={connectionOnly ? 'mcp-remove-connector-button' : undefined}
               title={active ? interfaceCopy('请先停用插件，再卸载。') : undefined}
               disabled={busy || state.isError || active || transitioning}
               confirmTitle={removeLabel}
@@ -542,7 +544,11 @@ function McpApprovalForm({
                   disabled={busy}
                 />
               </label>
-              <Button type="text" disabled={busy} onClick={() => void run('resolve')}>
+              <Button
+                type={connectionOnly ? 'primary' : 'text'}
+                disabled={busy}
+                onClick={() => void run('resolve')}
+              >
                 {interfaceCopy('解析地址')}
               </Button>
               <ChoiceInput

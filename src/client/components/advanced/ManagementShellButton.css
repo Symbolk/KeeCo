@@ -111,8 +111,11 @@
   box-shadow: none;
 }
 
+/* antd Button 只在 hover/active 才写 border 简写（1px 宽），静止态压成 border-width: 0
+   会让两个状态的盒宽相差 2px，鼠标扫过周期按钮时整组控件被推移抖动（同 #36 的
+   图标抖动）。改为常驻同宽透明边框占位，状态切换只改颜色不改布局。 */
 .keeco-management-range-preset[aria-pressed='false'] {
-  border-width: 0;
+  border: 1px solid transparent;
 }
 
 .keeco-management-range-preset[aria-pressed='false']:not(:disabled):not(:hover):not(

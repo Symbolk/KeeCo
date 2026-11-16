@@ -27,20 +27,6 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--keeco-space-3);
 }
-.keeco-usage-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--keeco-space-1);
-  padding: var(--keeco-space-3);
-  border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-md);
-}
-.keeco-usage-choice[data-selected='true'] {
-  border-color: var(--keeco-color-primary);
-}
-.keeco-usage-choice .keeco-usage-choice-main {
-  padding: 0;
-}
 .keeco-usage-choice strong {
   font-size: var(--keeco-font-title);
   font-weight: var(--keeco-weight-strong);

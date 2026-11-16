@@ -13,6 +13,10 @@ export interface AutomationUIHost {
     path?: ReactNode;
     actions?: ReactNode;
     className?: string;
+    /** 页头保留在内容列内（不并入宿主窗口标题栏），侧栏以完整高度出现。 */
+    inlineToolbar?: boolean;
+    /** 侧栏顶部的列标题；缺省复用 title。 */
+    sidebarTitle?: string;
   }>;
   QueryMessage: ComponentType<{
     signedIn: boolean;

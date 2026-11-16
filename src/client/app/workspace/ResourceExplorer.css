@@ -310,6 +310,23 @@
 .memory-explorer .memory-document-heading {
   margin-top: 0;
 }
+/* 应用页外层为左右结构：侧栏通栏到顶，页头（标题 + 操作）保留在内容列内。 */
+.resource-explorer.with-inline-toolbar .resource-sidebar-title {
+  padding: 4px 12px 16px;
+  color: var(--os-ink);
+  font-size: 16px;
+}
+.resource-explorer.with-inline-toolbar .resource-toolbar h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+@media (max-width: 640px) {
+  .resource-explorer.with-inline-toolbar .resource-sidebar-title {
+    display: none;
+  }
+}
 .market-page.workspace-market-page.workspace-market-shell {
   padding: 0;
   overflow: hidden;

@@ -67,6 +67,7 @@ apps/mobile/dist-ui/
 !/docs/plans/2026-11-14-materials-office-agent-design.md
 !/docs/plans/2026-11-15-harness-step-execution.md
 !/docs/plans/2026-11-16-model-output-budgets.md
+!/docs/plans/2026-11-17-session-coding-and-project-groups.md
 /docs/**/.build-*/
 /docs/**/output/
 /docs/**/*.pptx

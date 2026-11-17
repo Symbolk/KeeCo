@@ -1,3 +1,5 @@
+import { useAuth } from '@keeco/shared/auth';
+import { FrameworkSkillDisclosure } from './FrameworkSkills';
 import { Link } from 'react-router-dom';
 import { Button } from '@keeco/components/basic';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
@@ -5,6 +7,8 @@ import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { CapabilitySourceTag } from './CapabilitySourceTag';
 import { PluginMemberContent } from './PluginMemberList';
+import { ServiceRoles, packageServiceMark } from './McpServiceDrawer';
+import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import { PluginMcpAccessSummary } from './PluginMcpAccessSummary';
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
@@ -38,6 +42,19 @@ export function CapabilityMemberRecord({
   onInstall(): void;
 }) {
   const { member, pkg, installationId } = row;
+  const { user } = useAuth();
+  const component =
+    category === 'skills' &&
+    member &&
+    pkg.components.find(
+      (entry) =>
+        entry.kind === 'agent-skill' && (entry.id === member.key || entry.name === member.key)
+    );
+  const linkedComponent =
+    component ||
+    (category === 'skills' && member?.linkComponent
+      ? { id: member.linkComponent, name: member.key, kind: 'agent-skill' }
+      : undefined);
   return (
     <div className="plugin-record">
       <PluginDetailLayout
@@ -52,11 +69,29 @@ export function CapabilityMemberRecord({
             <CapabilitySourceTag source={row.source} to={row.sourceHref} />
           </>
         }
-        icon={<CapabilityMemberMark category={category} />}
+        icon={
+          category === 'mcp' ? (
+            <img
+              className="capability-mark"
+              alt=""
+              src={
+                capabilityMarks[pkg.hostKey ?? pkg.builtin ?? packageServiceMark(pkg.packageKey)] ??
+                capabilityMarks.mcp
+              }
+            />
+          ) : (
+            <CapabilityMemberMark category={category} />
+          )
+        }
         onBack={onBack}
         backLabel={copy(catalogCopy[category].back)}
         backInlineLabel={copy(catalogCopy[category].name)}
-        titleTags={<PluginCatalogStatus state={row.state} />}
+        titleTags={
+          <>
+            {category === 'mcp' && <ServiceRoles role={member ? 'client' : 'server'} />}
+            <PluginCatalogStatus state={row.state} />
+          </>
+        }
         facts={pkg.originalVersion ? [{ label: copy('插件版本'), value: pkg.originalVersion }] : []}
         actions={
           installationId ? (
@@ -88,7 +123,21 @@ export function CapabilityMemberRecord({
                   />
                 )
               )
-          }
+          },
+          ...(linkedComponent && pkg.packageId && user?.kind === 'local-owner'
+            ? [
+                {
+                  key: 'frameworks',
+                  children: (
+                    <FrameworkSkillDisclosure
+                      owner={`local-owner:${user.ownerId}`}
+                      initiallyOpen={false}
+                      detail={{ packageId: pkg.packageId, components: [linkedComponent] }}
+                    />
+                  )
+                }
+              ]
+            : [])
         ]}
       />
     </div>

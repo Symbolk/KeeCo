@@ -453,6 +453,19 @@ export const configSchema = z.strictObject({
         })
         .nullable()
         .default(null),
+      /** Optional local entry pages keyed by the installed plugin's ID. */
+      pluginStartUrls: z
+        .record(
+          z.uuidv7(),
+          z
+            .url({ protocol: /^https?$/ })
+            .max(2048)
+            .refine((value) => {
+              const url = new URL(value);
+              return !url.username && !url.password && !url.search && !url.hash.includes('?');
+            })
+        )
+        .optional(),
       /** Explicit dev-service ports the egress policy may admit on loopback
        *  (§10.1). Hosts are loopback literals; the egress policy re-checks. */
       devServices: z
@@ -659,6 +672,44 @@ export const configSchema = z.strictObject({
    *  undeclared (the binding authority refuses them, fail-closed). */
   mcp: z
     .strictObject({
+      // Public connection targets declared by this deployment. Headers and tokens belong
+      // to an actor's sealed MCP approval, never to the discovery response.
+      discovery: z
+        .array(
+          z.strictObject({
+            name: z.string().trim().min(1).max(100),
+            url: z
+              .string()
+              .max(2048)
+              .url()
+              .refine((value) => {
+                if (!URL.canParse(value)) return false;
+                const target = new URL(value);
+                const loopback =
+                  target.hostname === 'localhost' ||
+                  target.hostname === '[::1]' ||
+                  (isIP(target.hostname) === 4 && target.hostname.startsWith('127.'));
+                return (
+                  /^https?:\/\//.test(value) &&
+                  !target.username &&
+                  !target.password &&
+                  !/[?#]/.test(value) &&
+                  (target.protocol === 'https:' || loopback)
+                );
+              }, 'Expected a public HTTPS endpoint or a loopback HTTP endpoint')
+          })
+        )
+        .max(128)
+        .refine(
+          (entries) =>
+            new Set(
+              entries.map((entry) =>
+                URL.canParse(entry.url) ? new URL(entry.url).href : entry.url
+              )
+            ).size === entries.length,
+          'MCP discovery endpoints must be unique'
+        )
+        .optional(),
       servedPackages: z.array(z.string().trim().min(1).max(200)).max(64).default([]),
       /** Operator-approved stdio executables (B06/V89): a stdio MCP
        *  component's declared executableId must name one of these entries —
@@ -1137,6 +1188,7 @@ export const configSchema = z.strictObject({
    *  land the authority database inside a working directory. */
   personal: z
     .strictObject({
+      codingSandbox: z.enum(['auto', 'native', 'docker']).optional(),
       dataRoot: z
         .string()
         .trim()

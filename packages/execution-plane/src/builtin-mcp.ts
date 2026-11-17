@@ -16,7 +16,12 @@ export function createBuiltinMcpServer(
   definitions: readonly BuiltinToolContribution[],
   dispatch: BuiltinToolDispatch
 ): McpServer {
-  const server = new McpServer({ name: 'keeco-system', version: '1.0.0' });
+  const service = definitions[0]?.mcpServer;
+  const server = new McpServer(
+    service && definitions.every((tool) => tool.mcpServer?.key === service.key)
+      ? { name: service.key, title: service.name, version: service.version }
+      : { name: 'keeco-system', version: '1.0.0' }
+  );
   for (const tool of definitions)
     server.registerTool(
       tool.id,

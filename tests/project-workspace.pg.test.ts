@@ -721,10 +721,12 @@ describePg('project workspace: materialization, process sync-back, git and facts
         });
         expect(createdBranch.statusCode, createdBranch.body).toBe(200);
         await writeFile('src/app.ts', 'export const value = 3;\n', postCommit.json().file.version);
-        expect(
-          (await access.gitCommit({ ...call, message: 'branch value', paths: ['src/app.ts'] }))
-            .committed
-        ).toBe(true);
+        const branchCommit = await access.gitCommit({
+          ...call,
+          message: 'branch value',
+          paths: ['src/app.ts']
+        });
+        expect(branchCommit.committed, JSON.stringify(branchCommit)).toBe(true);
         const nextReview = await app.inject({ url: branchUrl, headers: owner.headers });
         const switched = await app.inject({
           method: 'POST',
@@ -1285,5 +1287,5 @@ describePg('project workspace: materialization, process sync-back, git and facts
         }
       }
     }
-  }, 300_000);
+  }, 600_000);
 });

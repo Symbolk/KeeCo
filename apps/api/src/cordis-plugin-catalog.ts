@@ -62,7 +62,12 @@ export interface CordisPluginDocument {
   };
   /** Server-owned executable projection; never part of the public display schema. */
   sessionExecution?:
-    | { selection: SessionPluginSelection; version?: string; defaultForSession?: boolean }
+    | {
+        selection: SessionPluginSelection;
+        version?: string;
+        defaultForSession?: boolean;
+        browserStartUrl?: string;
+      }
     | undefined;
   /** Standard installations retain their identity without claiming a Cordis module. */
   sessionInstallation?: {

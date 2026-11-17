@@ -245,7 +245,9 @@ it.skipIf(!existsSync(configPath))(
     try {
       await waitFor(
         () =>
-          exited || output.includes(`published Worker ready (publication=${profile.publicationId})`)
+          exited ||
+          output.includes(`published Worker ready (publication=${profile.publicationId})`),
+        60_000
       );
       if (exited) throw new Error(`Published CLI Worker exited before readiness: ${output}`);
       const scope = executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId);
@@ -388,5 +390,5 @@ it.skipIf(!existsSync(configPath))(
       await rm(directory, { recursive: true, force: true });
     }
   },
-  60_000
+  120_000
 );

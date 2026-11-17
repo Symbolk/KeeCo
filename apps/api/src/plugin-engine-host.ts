@@ -23,8 +23,12 @@ export interface PluginEngineCall {
   assertCurrent(): Promise<void>;
   /** Trusted in-process Bundle dispatch, never accepted from model arguments. */
   bundleGuard?<T>(task: () => Promise<T>): Promise<T>;
+  browserBinding?: { resourceId: string; fence: number };
   readOnlyBrowser?: boolean;
   useUniqueBrowser?: boolean;
+  browserOrigin?: string;
+  /** Compiled site tools require the browser to be returned by its human controller. */
+  requireAgentControl?: boolean;
 }
 export interface PluginEngine {
   dispose?(): Promise<void> | void;

@@ -57,6 +57,10 @@ export function startSite(): Promise<SyntheticSite> {
     if (url === '/' || url.startsWith('/?')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(MAIN_HTML);
+    } else if (url === '/native-dialog') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<div id="headlessui-dialog-panel-:r11:"><input placeholder="Title" value="keep"></div>
+        <div id="headlessui-dialog-panel-:r12:"><input placeholder="Title"></div>`);
     } else if (url === '/inner') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(INNER_HTML);

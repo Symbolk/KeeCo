@@ -68,6 +68,7 @@ const copy: Record<string, readonly [string, string]> = {
     '列出当前项目的文件列表与目录结构，逐层浏览目录，找到需要读取的文件。'
   ],
   'project.files.read': ['读取项目文件', '读取当前项目内有权访问的文件内容。'],
+  'project.files.glob': ['按模式查找项目文件', '按文件名或相对路径模式查找当前项目中的文件。'],
   'project.files.search': ['搜索项目内容', '按关键词查找项目中的文件和内容。'],
   'project.files.observe': [
     '检查项目目录版本',
@@ -223,6 +224,10 @@ const english: Record<string, readonly [string, string]> = {
     'List the current project files and directory structure before selecting files to read.'
   ],
   'project.files.read': ['Read a project file', 'Read an authorized file in the current project.'],
+  'project.files.glob': [
+    'Find project files by pattern',
+    'Match file names or path patterns in the current project.'
+  ],
   'project.files.search': ['Search project content', 'Find project files and content by keyword.'],
   'project.files.observe': [
     'Inspect project path version',

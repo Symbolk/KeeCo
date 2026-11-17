@@ -7,6 +7,16 @@ function feature(key, zhName, enName, zhSummary, enSummary) {
 }
 
 function catalogFeatures(catalog, web) {
+  if (catalog.schema === 'keeco.plane-handoff/1')
+    return [
+      feature(
+        'plane_workflow',
+        '创建项目、任务和迭代',
+        'Create a project, work item and cycle',
+        '通过原生表单依次创建，交还后核对人工保存的记录。',
+        'Create records in Plane and verify changes after handback.'
+      )
+    ];
   if (!web)
     return catalog.tools.map(({ name, request }) =>
       feature(
@@ -74,9 +84,12 @@ export function bundleLayout(profile, web = false, catalog) {
       keywords: ['灵玑', 'Klein'],
       type: 'module',
       exports: './index.mjs',
-      description: web
-        ? `在已登录的 ${profile.name} 网页中浏览菜单、筛选并读取表格。`
-        : `从当前会话已授权的网站标签读取 ${profile.name} 数据。`,
+      description:
+        catalog?.schema === 'keeco.plane-handoff/1'
+          ? '通过 Plane 原生表单创建项目、任务和迭代，支持人工接管与交还。'
+          : web
+            ? `在已登录的 ${profile.name} 网页中浏览菜单、筛选并读取表格。`
+            : `从当前会话已授权的网站标签读取 ${profile.name} 数据。`,
       i18n: {
         defaultLocale: 'zh-CN',
         translations: { 'zh-CN': { name: profile.name }, en: { name: profile.name } }

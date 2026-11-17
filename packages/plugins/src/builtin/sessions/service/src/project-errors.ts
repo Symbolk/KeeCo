@@ -37,3 +37,10 @@ export class ProjectGitPreconditionError extends ProjectError {
     super('project_conflict', message);
   }
 }
+
+/** Version check before staging a local file mutation. A later disk conflict can have effects. */
+export class ProjectFilePreconditionError extends ProjectError {
+  constructor() {
+    super('project_file_version_conflict', '文件已被其他操作修改，请重新读取后再编辑。');
+  }
+}

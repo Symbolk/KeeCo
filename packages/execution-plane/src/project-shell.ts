@@ -242,7 +242,7 @@ export function createProjectShellPlugin(
             case 'project.shell.run': {
               const request = shellRunSchema.parse(args);
               if (
-                request.projectId !== scope.projectId ||
+                (request.fileRootId ?? request.projectId) !== scope.projectId ||
                 request.folderRevision !== scope.folderRevision
               )
                 throw Error('项目或绑定目录已变化，请读取当前项目上下文后重新确认命令。');

@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 
 /** Package archives are supplied by the trusted environment owner, never model argv. */
@@ -125,4 +127,20 @@ export function createNpmDependencySnapshot(input: {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export async function validateSandboxDependencies(
+  directory: string,
+  dependencies: NpmDependencySnapshot,
+  signal: AbortSignal
+) {
+  validateNpmDependencyRoot(dependencies.root);
+  const root = join(directory, dependencies.root);
+  const actual = createNpmDependencySnapshot({
+    root: dependencies.root,
+    packageJson: await readFile(join(root, 'package.json'), { signal: signal }),
+    lockfile: await readFile(join(root, 'package-lock.json'), { signal: signal }),
+    archives: dependencies.archives
+  });
+  if (actual.digest !== dependencies.digest) throw new Error('npm_dependency_source_changed');
 }

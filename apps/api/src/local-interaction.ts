@@ -1,11 +1,13 @@
 import { registerLocalWebsocket } from './local-websocket.js';
 import type { FastifyInstance } from 'fastify';
 import type { LocalOwnerSession } from '@keeco/identity';
+import type { RunStore } from '@keeco/agent-runtime';
+import { canResumeInteractionRun } from './interaction-compose.js';
 import { BrowserHumanPort, BrowserFrameSource } from '@keeco/plugins/builtin/browser';
 import { LeaseManager, ResourceManager, activationBinding } from '@keeco/interaction-runtime';
 import { ClientPortService, ViewGateway, FrameHub, ControlChannel } from '@keeco/interaction-view';
 import type { mountLocalBuiltinTools } from './local-builtin-tools.js';
-import { registerInteractionRoutes } from './interaction-routes.js';
+import { registerInteractionRoutes, type InteractionRouteOptions } from './interaction-routes.js';
 import {
   registerInteractionViewRoute,
   INTERACTION_VIEW_PATH,
@@ -25,7 +27,9 @@ export function mountLocalInteraction(
   workspaceId: string,
   resolve: (token: string) => Promise<LocalOwnerSession | null>,
   cookieName: string,
-  assertSession?: (principal: HumanInteractionPrincipal, sessionId: string) => Promise<void>
+  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
+  assertSession?: (principal: HumanInteractionPrincipal, sessionId: string) => Promise<void>,
+  afterHandback?: InteractionRouteOptions['afterHandback']
 ) {
   const { interactionStore: store, browser, attachments } = local,
     provider = browser.provider;
@@ -53,6 +57,7 @@ export function mountLocalInteraction(
   const launch = createHumanInteractionLauncher({
     ...(assertSession ? { assertSession } : {}),
     store,
+    recordBrowserPage: (resourceId, url) => local.browserPages.record(resourceId, null, url),
     directory: local.directory,
     workspaceId,
     browser: { provider, nodeId: local.nodeId, maxLive: local.maxLive },
@@ -60,6 +65,7 @@ export function mountLocalInteraction(
   });
   registerInteractionRoutes(app, {
     protocolVersion: { major: 1, minor: 0 },
+    ...(afterHandback ? { afterHandback } : {}),
     associateSession: async (principal, resourceId, sessionId) => {
       if (!assertSession || !('ownerId' in principal))
         throw new ClientPortError('resource_use_forbidden', '会话资源绑定不可用。');
@@ -105,6 +111,7 @@ export function mountLocalInteraction(
         control,
         subjectId,
         context: {
+          canResumeRun: (runId) => canResumeInteractionRun(runs, local.directory, runId, subjectId),
           authorizeResourceUse: guard,
           browserPage: local.browserPages.presentation,
           closeResource: async (resourceId) => {

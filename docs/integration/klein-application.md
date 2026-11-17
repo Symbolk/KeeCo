@@ -1,14 +1,14 @@
-# 灵玑•Klein 应用设计
+# Klein 应用设计
 
-灵玑•Klein 是桌面端的网页能力开发与运行应用：从获准的项目源码理解业务，通过当前会话已有浏览器标签验证绑定，将能力交给智能体执行，并允许用户在原页面接管和交还。
+Klein 让用户在项目会话中 `@Klein` 编译网站，在该会话的浏览器标签试跑候选插件，安装同一份产物后，在新会话 `@业务插件` 处理网页任务。桌面作者工具已提供 `klein.inspect`、`klein.compile`、`klein.trial` 和 `klein.install`。编译回执为 `compiledPluginId`，内容摘要为 `artifactDigest`。当前网页产物支持检查页面、打开菜单和搜索表格，API 产物支持已提取的同源 GET。
 
-**核心引擎由 App 提供，KeeCo 提供通用装载、调度和授权。** 编译和运行逻辑优先直接使用上游 GitHub 代码；App 增加薄适配、工具协议和任务调度，KeeCo 不再维护一套业务网页编译器。
+例如，编译联系人目录后，作者可以在已登录标签上搜索「Ali」，核对返回表头与「Alice Tan」单元格，修正后重新试跑，再安装这份摘要对应的插件。新会话只需选中联系人插件，打开对应站点并按需登录。完整示例与两项验收入口见 [Klein 接入说明](../../integrations/klein/README.md)。
 
-产品目标是在 KeeCo 内完成 `@Klein → 授权源码 → 编译 → 独立 App → 安装 → @业务 App → 已有网站标签`。目前已实现源码 App 打包器、应用提供的读取引擎和桌面宿主单次调用桥，并在本地源码运行的 Plane 上验证了三个读取能力；会话中的编译入口、安装回执和真实模型全链路仍未完成。实现与验证边界见 [Klein 接入目录](../../integrations/klein/README.md)。
+上游 Runtime 的业务 `.mjs` 文件包含为具体站点编写的步骤、原生表单适配与人工接力逻辑。当前打包器依据模式随包交付 `catalog-executor.mjs` 或 `ui-graph.mjs`。真实 Plane 验收通过上游工作流和确定性决策夹具创建项目、关联工作项，在迭代表单发起人工接管；交还后，已安装的 Plane 插件在同一会话、同一标签调用正式工具读回新项目。要让用户直接 `@Plane` 启动整个写入任务，还需要将该站点工作流和适配器封装为业务操作，并把步骤、等待与恢复接入会话。下文保留完整工作流的设计目标以及早期原型的记录。
 
 ## 1. 产品构成和入口
 
-应用名为「灵玑•Klein」，包键为 `keeco.klein`。只在可信桌面会话中执行，必须绑定一个获准项目和一个现有浏览器标签。网页端、移动端及仅有 URL 的任务不具备 Klein 的执行条件。
+制作插件名为「Klein」，预置包名为 `@keeco/bundle-klein`。桌面上的编译操作使用会话已授权的本地项目。试跑额外使用当前会话的网站标签，使用端独立安装生成的业务插件。
 
 用户在应用管理页查看依赖、安装版本和能力，在共享 Session 中选用 Klein。开始时选择项目、源码版本、现有标签和业务目标；缺失项逐项显示具体修复入口。项目与标签不是凭 URL 或本机路径自动匹配的：部署版本与源码对应关系需要证据。
 
@@ -33,15 +33,15 @@
 | 安装版本、子进程、会话、授权、项目、浏览器、模型、审计 | KeeCo         | 提供受限宿主端口，逐次校验，不理解站点业务字段              |
 | 站点与任务适配、复用指引                               | Klein 产物    | 跟随应用版本、源代码摘要和验证范围管理，不写进宿主          |
 
-上游来源固定为 Runtime `master@db3452be30ae1f0c6036cedf71ec08c4bebba04b` 与 Compiler `main@db0c293f214592c4125111b3088311885c97fd6f`。固定信息见 [upstream.lock.json](../../integrations/klein/upstream.lock.json)。分支用于追踪更新，执行时使用固定提交，不动态追踪 HEAD。
+当前打包使用 API 编译器 `db0c293`、网页编译器 `0605093` 和 Runtime `02ee9c9`，两个编译模式分别核对提交和补丁。完整版本与文件摘要见 [插件内的 upstream.lock.json](../../packages/plugins/bundles/klein/compiler/upstream.lock.json)。
 
-Runtime 自带的 compiler 子模块 pin 是 `be3b34ec5b6eb4395940ca35b68e8fe83e946fb1`，与本轮指定 main 不同。App 构建只选一份 compiler，并执行兼容测试，不能同时初始化两份版本又混用产物。保留上游出处与补丁清单；首次发布前确认分发许可和构建材料。
+早期 App 原型使用 Runtime `master@db3452be` 和 Compiler `main@db0c293f`，当时 Runtime 的 compiler 子模块固定在 `be3b34ec`。以下原型记录中的引擎和清单格式属于该阶段。
 
 ## 3. 应用提供引擎，宿主负责调度
 
-首轮选用标准 App 的 `mcp + skill` 构成。App 提供本地 Node 引擎进程，通过 MCP tools 暴露能力；Python 编译器由该引擎按需调用。连接使用经批准的 stdio 进程，安装、连接及执行授权分别管理。已有 MCP 与 Skills 准入可作为起点，App 内 Skills 仅组合本安装修订明确选用的工具。
+当前制作插件与生成产物均使用标准 Bundle 清单 `package.json` 和 Cordis patch。网页工具在宿主已授权的会话浏览器上通过页面 MCP 执行。工具契约见 [当前制作端目录](../../packages/plugins/bundles/klein/contracts/catalog.json)。
 
-应用定义采用唯一的根 [app.yaml](../../integrations/klein/app/app.yaml)，通过共享 `parseAppPackage` 解析。原型描述了预期工具出口和四个 Skill；MCP 服务尚未实现，工具名字不等于已有可执行能力。准备时必须发现并核对真实服务的 schema，缺失工具不得标为 ready。
+早期标准 App 原型设计了 `app.yaml`、本地 Node 引擎进程、stdio MCP 连接与四个 Skill，用来探索跨引擎调度。后续协议、工具出口和视图列出完整业务工作流要满足的条件。
 
 引擎可执行文件、上游代码和依赖由 App 的构建流程提供。宿主安装阶段核验来源与摘要，依赖安装在该应用版本的私有目录。Node 24/npm 11；Compiler 需要 Python 3.11+ 和 Node analyzer。普通 App 字节包有 64 MiB 上限，不能将浏览器、Python 或全部 node_modules 塞进声明包；原生运行依赖由宿主的受控依赖安装流程管理。若尚无对应能力，应报告不可安装，不能让 Skill 临时执行任意下载脚本。
 
@@ -62,7 +62,7 @@ MCP 自身不提供这些宿主权限。需要在现有 `ApplicationMcpRuntime` 
 
 App 的任务引擎不替换 KeeCo 全局 Harness。若以后需要替换全局 agent-loop 等基础设施，应沿用单独的 runtime module 准入。
 
-### App 对智能体开放的能力
+### 完整业务工作流拟开放的能力
 
 | 出口                             | 作用                                         | 主要结果                 |
 | -------------------------------- | -------------------------------------------- | ------------------------ |

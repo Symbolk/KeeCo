@@ -1,3 +1,5 @@
+import { ProjectFilePreconditionError } from '@keeco/session/portable';
+import { initializeCodingRoots } from '../projects/session-folders.js';
 import type { ProjectApplicationPermission } from '../projects/application-policy.js';
 import {
   initializeLocalWriteEvidence,
@@ -19,6 +21,8 @@ import {
 import type { SqliteDatabase } from '@keeco/storage/local';
 import {
   ProjectError,
+  projectTextWindow,
+  normalizePrefix,
   type ProjectActor,
   type ProjectFileStore,
   type FileSearch,
@@ -72,6 +76,10 @@ export class LocalCodeFiles implements ProjectFileStore {
   ) {
     if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
     const access = await this.folders.access(actor, id, permission);
+    await this.db.query(
+      'INSERT INTO local_coding_roots(id,project_id) SELECT id,id FROM projects WHERE id=? ON CONFLICT(id) DO NOTHING',
+      [id]
+    );
     return {
       path: access.path,
       validate: async () => {
@@ -79,6 +87,21 @@ export class LocalCodeFiles implements ProjectFileStore {
         await access.validate();
       }
     };
+  }
+  private withDirectory<T>(
+    actor: ProjectActor,
+    id: string,
+    permission: ProjectApplicationPermission,
+    work: (access: Access) => Promise<T>
+  ) {
+    return this.db.coordinate(`local-code:${id}`, async () => {
+      const access = await this.access(actor, id, permission);
+      // A legacy project and a Session can independently select the same directory.
+      return this.db.coordinate('local-code-directory:' + access.path, async () => {
+        await access.validate();
+        return work(access);
+      });
+    });
   }
   constructor(
     readonly db: SqliteDatabase,
@@ -90,6 +113,16 @@ export class LocalCodeFiles implements ProjectFileStore {
         sql: `CREATE TABLE local_code_files(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),path TEXT NOT NULL,
         digest TEXT NOT NULL,version INTEGER NOT NULL,lifecycle TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(project_id,path))`
       }
+    ]);
+    await initializeCodingRoots(this.db);
+    await this.db.migrate('local-code-file-root-references', 1, [
+      {
+        sql: `CREATE TABLE local_code_files_next(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES local_coding_roots(id),path TEXT NOT NULL,
+        digest TEXT NOT NULL,version INTEGER NOT NULL,lifecycle TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(project_id,path))`
+      },
+      { sql: 'INSERT INTO local_code_files_next SELECT * FROM local_code_files' },
+      { sql: 'DROP TABLE local_code_files' },
+      { sql: 'ALTER TABLE local_code_files_next RENAME TO local_code_files' }
     ]);
     await initializeLocalWriteEvidence(this.db);
   }
@@ -209,8 +242,7 @@ export class LocalCodeFiles implements ProjectFileStore {
     operation: (tree: LocalCodeTree) => Promise<T>
   ) {
     return this.folders.withApplicationPermission(actor, permission, () =>
-      this.db.coordinate(`local-code:${id}`, async () => {
-        const access = await this.access(actor, id, permission);
+      this.withDirectory(actor, id, permission, async (access) => {
         return operation(
           new LocalCodeTree(access, {
             path: (owner, path, parents) => this.path(owner, path, parents),
@@ -320,7 +352,8 @@ export class LocalCodeFiles implements ProjectFileStore {
     id: string,
     path: string,
     offset = 0,
-    expectedVersion?: number
+    expectedVersion?: number,
+    lines?: import('@keeco/contracts').ProjectFileLineRange
   ): Promise<
     ProjectFileRead & {
       fileId: string;
@@ -328,8 +361,7 @@ export class LocalCodeFiles implements ProjectFileStore {
       instructions: { path: string; text: string }[];
     }
   > {
-    return this.db.coordinate(`local-code:${id}`, async () => {
-      const access = await this.access(actor, id);
+    return this.withDirectory(actor, id, 'projects.files.read', async (access) => {
       const found = await this.bytes(access, path);
       if (!found) throw new ProjectError('project_file_not_found', '本地文件不存在。');
       const file = await this.observe(id, path, found.bytes);
@@ -369,23 +401,18 @@ export class LocalCodeFiles implements ProjectFileStore {
           note: '非 UTF-8 文本，仅展示文件信息。',
           instructions
         };
-      const at = Math.max(0, Math.min(offset, text.length));
       return {
         file,
         ...source,
         formatClass: 'text',
-        offset: at,
-        text: text.slice(at, at + 20000),
-        totalCharacters: text.length,
-        nextOffset: at + 20000 < text.length ? at + 20000 : null,
+        ...projectTextWindow(text, offset, lines),
         instructions
       };
     });
   }
   /** Same path/identity/revision owner, without reading parent instruction files. */
   async readBytes(actor: ProjectActor, id: string, path: string, expectedVersion?: number) {
-    return this.db.coordinate(`local-code:${id}`, async () => {
-      const access = await this.access(actor, id);
+    return this.withDirectory(actor, id, 'projects.files.read', async (access) => {
       const found = await this.bytes(access, path, 32 * 1024 * 1024);
       if (!found) throw new ProjectError('project_file_not_found', '文件不存在。');
       const file = await this.observe(id, path, found.bytes);
@@ -414,53 +441,70 @@ export class LocalCodeFiles implements ProjectFileStore {
     await this.validateAccess(actor, projectId);
     return String(row.path);
   }
+  private async *walkEntries(
+    access: Access,
+    prefix: string,
+    allowMissing = false
+  ): AsyncGenerator<{
+    path: string;
+    kind: 'excluded' | 'directory' | 'file' | 'other';
+  }> {
+    let entries;
+    try {
+      const absolute = prefix ? dirname(await this.path(access, `${prefix}/_`)) : access.path;
+      entries = await readdir(absolute, { withFileTypes: true });
+    } catch (error) {
+      if (allowMissing && missing(error)) return;
+      throw error;
+    }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (!allowedCodePath(path) || entry.isSymbolicLink()) {
+        yield { path, kind: 'excluded' };
+      } else if (entry.isDirectory()) {
+        yield { path, kind: 'directory' };
+        yield* this.walkEntries(access, path);
+      } else {
+        yield { path, kind: entry.isFile() ? 'file' : 'other' };
+      }
+    }
+  }
+
   async snapshot(actor: ProjectActor, id: string): Promise<CodeSnapshot> {
-    return this.db.coordinate(`local-code:${id}`, async () => {
-      const access = await this.access(actor, id);
+    return this.withDirectory(actor, id, 'projects.files.read', async (access) => {
       const files: CodeSnapshot['files'] = [],
         directories: string[] = [],
         excluded: string[] = [];
       let total = 0,
         visited = 0;
-      const walk = async (prefix: string) => {
-        const absolute = prefix ? dirname(await this.path(access, `${prefix}/_`)) : access.path;
-        for (const entry of (await readdir(absolute, { withFileTypes: true })).sort((a, b) =>
-          a.name.localeCompare(b.name)
-        )) {
-          if (++visited > 10_000)
+      for await (const { path, kind } of this.walkEntries(access, '')) {
+        if (++visited > 10_000)
+          throw new ProjectError(
+            'project_file_quota',
+            '项目条目超过快照限制，请选择更具体的项目目录。'
+          );
+        if (kind === 'excluded') {
+          if (excluded.length < 100) excluded.push(path);
+        } else if (kind === 'directory') directories.push(path);
+        else if (kind === 'file') {
+          const found = await this.bytes(access, path);
+          if (!found) throw conflict();
+          total += found.bytes.length;
+          if (files.length >= MAX_FILES || total > MAX_TOTAL)
             throw new ProjectError(
               'project_file_quota',
-              '项目条目超过快照限制，请选择更具体的项目目录。'
+              '项目超过 2000 文件 / 32 MiB 快照限制，不执行不完整快照。'
             );
-          const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-          if (!allowedCodePath(path) || entry.isSymbolicLink()) {
-            if (excluded.length < 100) excluded.push(path);
-            continue;
-          }
-          if (entry.isDirectory()) {
-            directories.push(path);
-            await walk(path);
-          } else if (entry.isFile()) {
-            const found = await this.bytes(access, path);
-            if (!found) throw conflict();
-            total += found.bytes.length;
-            if (files.length >= MAX_FILES || total > MAX_TOTAL)
-              throw new ProjectError(
-                'project_file_quota',
-                '项目超过 2000 文件 / 32 MiB 快照限制，不执行不完整快照。'
-              );
-            const file = await this.observe(id, path, found.bytes);
-            files.push({
-              path,
-              digest: file.digest,
-              version: file.version,
-              mode: found.mode,
-              bytes: found.bytes
-            });
-          } else throw denied();
-        }
-      };
-      await walk('');
+          const file = await this.observe(id, path, found.bytes);
+          files.push({
+            path,
+            digest: file.digest,
+            version: file.version,
+            mode: found.mode,
+            bytes: found.bytes
+          });
+        } else throw denied();
+      }
       await access.validate();
       return {
         version: 'code-tree-v2',
@@ -480,32 +524,60 @@ export class LocalCodeFiles implements ProjectFileStore {
     });
   }
   async search(actor: ProjectActor, id: string, input: FileSearch) {
-    const snapshot = await this.snapshot(actor, id);
+    const access = await this.access(actor, id);
     const hits: ProjectFileSearchHit[] = [];
     const limit = Math.min(input.limit ?? 20, 50);
+    const query = input.query.toLocaleLowerCase();
     let scannedFiles = 0,
+      visited = 0,
+      files = 0,
+      total = 0,
       truncated = false;
-    for (const file of snapshot.files) {
-      if (input.prefix && !file.path.startsWith(`${input.prefix}/`)) continue;
-      const text = textOf(file.bytes);
+    const prefix = normalizePrefix(input.prefix).replace(/\/$/u, '');
+    search: for await (const entry of this.walkEntries(access, prefix, !!prefix)) {
+      if (++visited > 10_000) {
+        truncated = true;
+        break;
+      }
+      if (entry.kind !== 'file') continue;
+      if (++files > MAX_FILES) {
+        truncated = true;
+        break;
+      }
+      let found;
+      try {
+        found = await this.bytes(access, entry.path);
+      } catch (error) {
+        if (!(error instanceof ProjectError && error.code === 'project_file_too_large'))
+          throw error;
+        truncated = true;
+        continue;
+      }
+      if (!found) throw conflict();
+      total += found.bytes.length;
+      if (total > MAX_TOTAL) {
+        truncated = true;
+        break;
+      }
+      const text = textOf(found.bytes);
       if (text === null) continue;
       scannedFiles++;
       for (const [index, line] of text.split('\n').entries()) {
-        const column = line.toLocaleLowerCase().indexOf(input.query.toLocaleLowerCase());
+        const column = line.toLocaleLowerCase().indexOf(query);
         if (column < 0) continue;
         if (hits.length === limit) {
           truncated = true;
-          break;
+          break search;
         }
         hits.push({
-          path: file.path,
+          path: entry.path,
           line: index + 1,
           column: column + 1,
           excerpt: line.slice(Math.max(0, column - 80), column + 240)
         });
       }
-      if (truncated) break;
     }
+    await access.validate();
     return { hits, scannedFiles, truncated };
   }
   private async mutate(
@@ -516,12 +588,11 @@ export class LocalCodeFiles implements ProjectFileStore {
     update: (text: string | null) => string | null
   ) {
     return this.folders.withApplicationPermission(actor, 'projects.files.write', () =>
-      this.db.coordinate(`local-code:${id}`, async () => {
-        const access = await this.access(actor, id, 'projects.files.write');
+      this.withDirectory(actor, id, 'projects.files.write', async (access) => {
         const found = await this.bytes(access, path);
         const previous = await this.observe(id, path, found?.bytes ?? null);
         if ((found && (version === 0 || version !== previous.version)) || (!found && version !== 0))
-          throw conflict();
+          throw new ProjectFilePreconditionError();
         const text = found ? textOf(found.bytes) : null;
         if (found && text === null)
           throw new ProjectError('project_file_invalid_path', '二进制文件不能通过文本工具修改。');
@@ -586,8 +657,7 @@ export class LocalCodeFiles implements ProjectFileStore {
     if (Buffer.byteLength(input.content) > MAX_FILE)
       throw new ProjectError('project_file_too_large', '文件超过 1 MiB 写入上限。');
     return this.folders.withApplicationPermission(actor, 'projects.files.write', () =>
-      this.db.coordinate(`local-code:${id}`, async () => {
-        const access = await this.access(actor, id, 'projects.files.write');
+      this.withDirectory(actor, id, 'projects.files.write', async (access) => {
         await dispatch.validate();
         const pending =
           (

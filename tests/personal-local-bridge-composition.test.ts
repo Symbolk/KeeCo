@@ -2,14 +2,15 @@ import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 describe('personal-local bridge composition (A04 request 18)', () => {
   let directory: string;
-  const runtimes: PersonalLocalRuntime[] = [];
+  let active: PersonalLocalRuntime | undefined;
+  let hostCount = 0;
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-bridge-comp-'));
@@ -32,8 +33,12 @@ describe('personal-local bridge composition (A04 request 18)', () => {
     );
   });
 
+  afterEach(async () => {
+    if (active) await active.close();
+    active = undefined;
+  });
+
   afterAll(async () => {
-    for (const runtime of runtimes) await runtime.close().catch(() => undefined);
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
@@ -43,12 +48,12 @@ describe('personal-local bridge composition (A04 request 18)', () => {
     // so each gets its own root (the same pattern the model-binding suite
     // uses). Two live hosts on one root are refused by the storage owner —
     // that refusal is the product's, not this fixture's subject.
-    config.personal!.dataRoot = join(directory, `data-${runtimes.length}`);
+    config.personal!.dataRoot = join(directory, `data-${++hostCount}`);
     const runtime = await startPersonalLocal(config, {
       admissionRuns: true,
       hostKey: isolatedHostKey()
     });
-    runtimes.push(runtime);
+    active = runtime;
     return runtime;
   };
 
@@ -127,5 +132,6 @@ describe('personal-local bridge composition (A04 request 18)', () => {
   it('closes cleanly with the orchestrator disposed between HTTP and composition (B01)', async () => {
     const runtime = await start();
     await expect(runtime.close()).resolves.toBeUndefined();
+    active = undefined;
   });
 });

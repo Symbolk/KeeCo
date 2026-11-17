@@ -23,6 +23,7 @@ const VERSION = 'coding-current-run-v1';
 const TOOLS = new Set([
   'project.files.list',
   'project.files.read',
+  'project.files.glob',
   'project.files.search',
   'project.git.status',
   'project.git.diff',
@@ -84,6 +85,7 @@ export function codingResultView(evidence: RunToolEvidence): string | null {
   // truncation, conflict, timeout or cancellation evidence from an arbitrary tool.
   if (evidence.tool === 'project.files.read') shrink(receipt, 'text');
   if (evidence.tool === 'project.files.list') shrink(receipt, 'entries');
+  if (evidence.tool === 'project.files.glob') shrink(receipt, 'paths');
   if (evidence.tool === 'project.files.search') shrink(receipt, 'hits');
   if (evidence.tool === 'project.git.diff') shrink(receipt, 'patch');
   if (['project.git.log', 'project.git.status'].includes(evidence.tool)) shrink(receipt, 'entries');

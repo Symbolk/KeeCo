@@ -235,6 +235,10 @@ it('guards native managed-file writes before the original SQL mutation', async (
     expect((await files.list(w.actor, project.id)).entries).toHaveLength(0);
     w.denied.clear();
     await tools.write(input);
+    w.denied.add('projects.files.read');
+    await expect(
+      tools.glob({ actor: input.actor, sessionId: input.sessionId, pattern: '*.txt' })
+    ).rejects.toThrow('application denied');
     expect(await files.read(w.actor, project.id, 'private.txt')).toMatchObject({
       text: 'protected'
     });

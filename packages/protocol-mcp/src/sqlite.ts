@@ -1,3 +1,4 @@
+import type { McpOutboundCall } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { InstalledMcpState, InstalledMcpStore } from './installed-store.js';
@@ -91,6 +92,16 @@ export class SqliteMcpIntentStore implements McpIntentStore {
   static async open(db: SqliteDatabase) {
     await initialize(db);
     return new SqliteMcpIntentStore(db);
+  }
+  async recent(scope: readonly string[]) {
+    const rows = await this.db.query(
+      `SELECT id, json_extract(facts,'$.sessionId') AS sessionId, json_extract(facts,'$.agentId') AS agentId, json_extract(facts,'$.callerSource') AS callerSource,
+         json_extract(facts,'$.connectionId') AS connectionId,json_extract(facts,'$.runId') AS runId,json_extract(facts,'$.callId') AS callId,json_extract(facts,'$.toolName') AS tool,
+         json_extract(facts,'$.state') AS state,json_extract(facts,'$.createdAt') AS at
+         FROM mcp_intents WHERE json_extract(facts,'$.scope')=? ORDER BY id DESC LIMIT 100`,
+      [JSON.stringify(scope)]
+    );
+    return rows.rows as unknown as McpOutboundCall[];
   }
   async admit(input: NewIntent) {
     const record: McpIntent = {

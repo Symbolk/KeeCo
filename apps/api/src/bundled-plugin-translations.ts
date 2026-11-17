@@ -13,7 +13,7 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
     'Model business workflows from authorized websites or database schemas and build skills from evidence.'
   ],
   klein: [
-    'Lingji Klein',
+    'Klein',
     'Compile authorized frontend source into a website plugin with its own Klein Runtime.'
   ],
   sessions: [

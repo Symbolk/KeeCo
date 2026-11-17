@@ -30,6 +30,14 @@ export default function ProcessDisclosure({
 }) {
   const entries = [...(process?.entries ?? inline), ...(answer ? [answer] : [])].filter((entry) => {
     if (entry.kind !== 'item') return true;
+    // A completed model dispatch has no visible row. It must not split adjacent file operations.
+    if (
+      entry.item.kind === 'call' &&
+      entry.item.process?.kind === 'model' &&
+      entry.item.process.status === 'succeeded' &&
+      !hasPendingApproval(entry.item.payload)
+    )
+      return false;
     const decision = (
       entry.item.payload as { decision?: { providerKind: string; status: string } } | null
     )?.decision;

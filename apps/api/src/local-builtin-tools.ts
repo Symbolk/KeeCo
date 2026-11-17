@@ -39,7 +39,7 @@ import {
 } from '@keeco/interaction-runtime';
 import {
   createProjectFileToolsAccess,
-  createLocalCodeSandbox,
+  createLocalCodeSandboxPlugin,
   createProjectShellPlugin,
   hasProjectShellSandbox,
   createNpmDependencyRuntime,
@@ -80,9 +80,17 @@ export async function mountLocalBuiltinTools(input: {
   const files = await SqliteProjectFiles.open(db);
   const materials = await SqliteProjectMaterials.open(db, documents);
   const localFolders = context.localProjectFolders;
-  const codeSandbox = localFolders
-    ? createLocalCodeSandbox(config.projects?.sandboxImage)
+  const codingTarget = async (...args: Parameters<typeof files.target>) => {
+    const folder = await localFolders?.sessionFolder(...args);
+    return folder ? { projectId: folder.id, lifecycle: 'active' as const } : files.target(...args);
+  };
+  const sandboxFiber = localFolders
+    ? context.plugin(
+        createLocalCodeSandboxPlugin(config.projects?.sandboxImage, config.personal?.codingSandbox)
+      )
     : undefined;
+  if (sandboxFiber) await sandboxFiber;
+  const codeSandbox = localFolders ? context.codingSandbox : undefined;
   const codingFiber = localFolders
     ? context.plugin(
         createLocalCodingPlugin({
@@ -144,13 +152,13 @@ export async function mountLocalBuiltinTools(input: {
               const args = intent.arguments;
               const callId = native.callId.slice(5);
               const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
-              const target = await files.target(actor, sessionId);
+              const target = await codingTarget(actor, sessionId);
               const access = await localFolders.access(actor, target.projectId, 'projects.execute');
               const validate = async () => {
                 if (!(await runs.revalidateSessionRun?.(run.id))?.ok)
                   throw Error('session_authorization_revoked');
                 await permissions.assertCall(run, capability, args, callId);
-                const current = await files.target(actor, sessionId);
+                const current = await codingTarget(actor, sessionId);
                 if (current.projectId !== target.projectId || current.lifecycle !== 'active')
                   throw Error('project_shell_target_changed');
                 for (const permission of [
@@ -184,7 +192,7 @@ export async function mountLocalBuiltinTools(input: {
     ? projectEnvironmentNativeTools(() => ({
         async review(input) {
           input.signal?.throwIfAborted();
-          const target = await files.target(input.actor, input.sessionId);
+          const target = await codingTarget(input.actor, input.sessionId);
           const result = await localCoding.environments!.review(input.actor, target.projectId, {
             ...(input.root ? { root: input.root } : {})
           });
@@ -192,7 +200,7 @@ export async function mountLocalBuiltinTools(input: {
           return result;
         },
         async prepare(input) {
-          const target = await files.target(input.actor, input.sessionId);
+          const target = await codingTarget(input.actor, input.sessionId);
           if (!input.runId || !input.callId) throw Error('trusted_execution_identity_required');
           const args = {
             expectedDigest: input.expectedDigest,
@@ -212,7 +220,7 @@ export async function mountLocalBuiltinTools(input: {
                 !(await permissions.offer(run, 'project.environment.prepare', args))
               )
                 throw Error('project_environment_authorization_revoked');
-              const current = await files.target(input.actor, input.sessionId);
+              const current = await codingTarget(input.actor, input.sessionId);
               if (current.projectId !== target.projectId || current.lifecycle !== 'active')
                 throw Error('project_environment_target_changed');
               await localFolders.access(input.actor, target.projectId);
@@ -237,8 +245,8 @@ export async function mountLocalBuiltinTools(input: {
       (await source(actor, id)).importTree(actor, id, snapshot, destination),
     removeNode: async (actor, id, input) => (await source(actor, id)).removeNode(actor, id, input),
     list: async (actor, id, prefix) => (await source(actor, id)).list(actor, id, prefix),
-    read: async (actor, id, path, offset, version) =>
-      (await source(actor, id)).read(actor, id, path, offset, version),
+    read: async (actor, id, path, offset, version, lines) =>
+      (await source(actor, id)).read(actor, id, path, offset, version, lines),
     search: async (actor, id, input) => (await source(actor, id)).search(actor, id, input),
     write: async (actor, id, input) => (await source(actor, id)).write(actor, id, input),
     edit: async (actor, id, input) => (await source(actor, id)).edit(actor, id, input),
@@ -267,7 +275,7 @@ export async function mountLocalBuiltinTools(input: {
           )
             throw new Error('project_write_dispatch_invalid');
           await permissions.assertCall(run, 'project.files.write', args, native.callId.slice(5));
-          const current = await files.target(actor, sessionId);
+          const current = await codingTarget(actor, sessionId);
           if (current.projectId !== projectId || current.lifecycle !== 'active')
             throw new Error('project_execution_target_changed');
           if (!(await runs.readNativeToolDispatch(native)))
@@ -299,7 +307,7 @@ export async function mountLocalBuiltinTools(input: {
           )
         );
       },
-      target: (actor, id) => files.target(actor, id)
+      target: (actor, id) => codingTarget(actor, id)
     },
     input.projectApplication
   );
@@ -308,7 +316,7 @@ export async function mountLocalBuiltinTools(input: {
         projectProcess: {
           async review(input) {
             input.signal?.throwIfAborted();
-            const target = await files.target(input.actor, input.sessionId);
+            const target = await codingTarget(input.actor, input.sessionId);
             const result = await localCoding.execution.review(input.actor, target.projectId, {
               ...(input.before ? { before: input.before } : {}),
               ...(input.executionId ? { executionId: input.executionId } : {})
@@ -317,7 +325,7 @@ export async function mountLocalBuiltinTools(input: {
             return result;
           },
           async run(input) {
-            const target = await files.target(input.actor, input.sessionId);
+            const target = await codingTarget(input.actor, input.sessionId);
             if (!input.runId || !input.callId)
               throw new Error('trusted_execution_identity_required');
             const args = {
@@ -339,7 +347,7 @@ export async function mountLocalBuiltinTools(input: {
                   !(await permissions.offer(run, 'project.process.run', args))
                 )
                   throw new Error('project_execution_authorization_revoked');
-                const current = await files.target(input.actor, input.sessionId);
+                const current = await codingTarget(input.actor, input.sessionId);
                 if (current.projectId !== target.projectId || current.lifecycle !== 'active')
                   throw new Error('project_execution_target_changed');
                 await localFolders.access(input.actor, target.projectId);
@@ -370,7 +378,7 @@ export async function mountLocalBuiltinTools(input: {
                 gitWorkbench: {
                   async review(input) {
                     input.signal?.throwIfAborted();
-                    const target = await files.target(input.actor, input.sessionId);
+                    const target = await codingTarget(input.actor, input.sessionId);
                     switch (input.view) {
                       case 'index':
                         return localCoding.git.indexReview(
@@ -406,23 +414,23 @@ export async function mountLocalBuiltinTools(input: {
                     }
                   },
                   async updateIndex({ actor, sessionId, signal, ...change }) {
-                    const target = await files.target(actor, sessionId);
+                    const target = await codingTarget(actor, sessionId);
                     return localCoding.git.updateIndex(actor, target.projectId, change, signal);
                   },
                   async commitStaged({ actor, sessionId, signal, ...change }) {
-                    const target = await files.target(actor, sessionId);
+                    const target = await codingTarget(actor, sessionId);
                     return localCoding.git.commit(actor, target.projectId, change, signal);
                   },
                   async changeBranch({ actor, sessionId, signal, ...change }) {
-                    const target = await files.target(actor, sessionId);
+                    const target = await codingTarget(actor, sessionId);
                     return localCoding.git.changeBranch(actor, target.projectId, change, signal);
                   },
                   async resolveConflict({ actor, sessionId, signal, ...change }) {
-                    const target = await files.target(actor, sessionId);
+                    const target = await codingTarget(actor, sessionId);
                     return localCoding.git.resolveConflict(actor, target.projectId, change, signal);
                   },
                   async operate({ actor, sessionId, signal, ...change }) {
-                    const target = await files.target(actor, sessionId);
+                    const target = await codingTarget(actor, sessionId);
                     return localCoding.git.operate(actor, target.projectId, change, signal);
                   }
                 } satisfies import('@keeco/plugins/builtin/projects').ProjectGitWorkbenchPort
@@ -430,12 +438,12 @@ export async function mountLocalBuiltinTools(input: {
             : {}),
           async gitStatus(input) {
             input.signal?.throwIfAborted();
-            const target = await files.target(input.actor, input.sessionId);
+            const target = await codingTarget(input.actor, input.sessionId);
             return (await localFolders.status(input.actor, target.projectId, input.signal)).status;
           },
           async gitDiff(input) {
             input.signal?.throwIfAborted();
-            const target = await files.target(input.actor, input.sessionId);
+            const target = await codingTarget(input.actor, input.sessionId);
             return (localCoding?.git ?? localFolders).diff(
               input.actor,
               target.projectId,
@@ -446,7 +454,7 @@ export async function mountLocalBuiltinTools(input: {
           },
           async gitLog(input) {
             input.signal?.throwIfAborted();
-            const target = await files.target(input.actor, input.sessionId);
+            const target = await codingTarget(input.actor, input.sessionId);
             return localFolders.log(
               input.actor,
               target.projectId,
@@ -693,11 +701,11 @@ export async function mountLocalBuiltinTools(input: {
       ...browserTools
     ],
     async close() {
-      codeSandbox?.readiness.close();
       await browser.close();
       await browserFiber.dispose();
       await shellFiber?.dispose();
       await codingFiber?.dispose();
+      await sandboxFiber?.dispose();
       await documentFiber.dispose();
     }
   };

@@ -6,7 +6,7 @@ import type { Page } from 'playwright';
 import { z } from 'zod';
 type Resource = { resourceId: string };
 import { randomBytes } from 'node:crypto';
-import { cp, mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, realpath, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -16,6 +16,7 @@ import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
 
+const workflowUi = process.env.KLEIN_PLANE_WORKFLOW_UI === '1';
 const evidence = resolve(process.argv[2] ?? '.local/klein-plane/session-acceptance');
 const root = await mkdtemp(join(tmpdir(), 'keeco-klein-real-'));
 const required = (key: string) => {
@@ -31,8 +32,8 @@ await mkdir(evidence, { recursive: true });
 const report: Record<string, unknown> = { passed: false, isolated: true, root };
 let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
 let provider: Awaited<ReturnType<typeof openConnectedCodingModel>> | undefined;
-try {
-  const repository = join(root, 'plane');
+async function runAcceptance() {
+  const repository = join(await realpath(root), 'plane');
   await cp(source, repository, {
     recursive: true,
     filter: (path) => !path.endsWith('/.git') && !path.endsWith('/node_modules')
@@ -42,6 +43,7 @@ try {
     process.env.ACCEPTANCE_MODEL_ID,
     {
       maxOutputTokens: 4096,
+      ...(workflowUi ? { requireContextLength: false } : {}),
       ...(process.env.ACCEPTANCE_CONTROL_ROOT
         ? { controlRoot: required('ACCEPTANCE_CONTROL_ROOT') }
         : {})
@@ -50,8 +52,23 @@ try {
   report.model = provider.model.name;
   report.calls = provider.calls;
   const key = randomBytes(32);
+  let localOrigin = 'http://127.0.0.1';
+  let port;
+  if (workflowUi) {
+    const server = (await import('node:net')).createServer();
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    assert(address && typeof address === 'object');
+    port = address.port;
+    localOrigin += ':' + port;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
   host = await startPersonalLocal(
     configSchema.parse({
+      ...(port ? { server: { host: '127.0.0.1', port } } : {}),
       personal: { dataRoot: join(root, 'data') },
       artifacts: { directory: join(root, 'attachments') },
       browserUse: {
@@ -63,17 +80,18 @@ try {
       },
       identity: {
         mode: 'local-default',
-        localOrigin: 'http://127.0.0.1',
+        localOrigin,
         cookieName: 'isolated_klein'
       },
       logging: { level: 'info' }
     }),
     {
       admissionRuns: true,
+      ...(workflowUi ? { uiDirectory: resolve('dist/client') } : {}),
       userTerminalHome: join(root, 'home'),
       kleinToolchain: {
         compilerRoot: required('KLEIN_COMPILER_ROOT'),
-        python: required('KLEIN_PYTHON'),
+        ...(workflowUi ? {} : { python: required('KLEIN_PYTHON') }),
         ...(process.env.KLEIN_RUNTIME_ROOT ? { runtimeRoot: process.env.KLEIN_RUNTIME_ROOT } : {})
       },
       hostKey: {
@@ -96,8 +114,8 @@ try {
     userAgent: 'isolated-klein-acceptance'
   });
   const headers = {
-    host: '127.0.0.1',
-    origin: 'http://127.0.0.1',
+    host: new URL(localOrigin).host,
+    origin: localOrigin,
     cookie: `isolated_klein=${boot.token}`
   };
   const api = async <T = unknown>(url: string, payload?: object, expected = 200): Promise<T> => {
@@ -131,7 +149,7 @@ try {
     201
   );
   await api(`/api/v1/models/update?scope=own&id=${model.data.id}`, {
-    contextLength: provider.model.contextLength,
+    contextLength: provider.model.contextLength ?? 65536,
     maxOutputTokens: 4096,
     protocolCapabilities: {
       'openai.chat': {
@@ -163,6 +181,21 @@ try {
       commandKey: 'klein-plane-acceptance'
     }
   );
+  if (workflowUi) {
+    const { runPlaneWorkflowUi } = await import('./klein-plane-workflow-ui.js');
+    report.workflow = await runPlaneWorkflowUi({
+      host,
+      api,
+      origin: localOrigin,
+      site: origin,
+      projectId: project.id,
+      cookie: boot.token,
+      state,
+      evidence
+    });
+    assert(provider.calls.some((call) => (call.billingReceipts ?? 0) > 0));
+    return;
+  }
   const selection = async (key: string) => {
     const { items } = await api<{
       items: { packageKey: string; selection?: SessionPluginSelection }[];
@@ -258,7 +291,7 @@ try {
     return JSON.stringify(items);
   };
   console.log('KLEIN_ACCEPTANCE compiling through real model');
-  await run('@灵玑•Klein 把这个项目编译成插件，我想在新会话里查工作区和项目。', [
+  await run('@Klein 把这个项目编译成插件，我想在新会话里查工作区和项目。', [
     { ...klein, operations: ['klein.inspect', 'klein.compile'] }
   ]);
   assert(lastRunId);
@@ -402,6 +435,9 @@ try {
   );
   assert(provider.calls.some((call) => (call.billingReceipts ?? 0) > 0));
   report.reusedExistingTab = true;
+}
+try {
+  await runAcceptance();
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? error.stack : String(error);

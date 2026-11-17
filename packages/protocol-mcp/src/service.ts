@@ -605,6 +605,10 @@ export class McpClientRuntime {
     const admitted = await this.deps.store.admit({
       identity,
       scope: scopeOf(invocation),
+      toolName,
+      callerSource: invocation.principal.source,
+      ...(invocation.sessionId ? { sessionId: invocation.sessionId } : {}),
+      ...(invocation.agentId ? { agentId: invocation.agentId } : {}),
       connectionId: approved.id,
       connectionRevision: approved.revision,
       runId: invocation.runId,

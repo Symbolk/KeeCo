@@ -288,6 +288,53 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
     expect(stopped.close.leftovers).toEqual([]);
   }, 120_000);
 
+  it('fills only the observed textbox in dialogs with the same placeholder and punctuation in their IDs', async () => {
+    const context = runContext();
+    const opened = await service.open({
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      context,
+      url: site.baseUrl + '/native-dialog'
+    });
+    expect(opened.opened).toBe(true);
+    if (!opened.opened) return;
+    try {
+      const boxes = (observation: Observation) =>
+        observation.parts
+          .flatMap((part) => (part.mode === 'dom' ? part.nodes : []))
+          .filter((node) => node.role === 'textbox' && node.name === 'Title');
+      const fields = boxes(opened.observation);
+      expect(fields.map((node) => node.valuePreview)).toEqual(['keep', '']);
+      const result = await service.act({
+        context,
+        resourceId: opened.resourceId,
+        invocationId: newEntityId(),
+        action: {
+          kind: 'set_text',
+          mode: 'replace',
+          text: 'Confirmed title',
+          target: {
+            targetRef: fields[1]!.ref,
+            revision: opened.observation.revision,
+            observationId: opened.observation.observationId
+          }
+        }
+      });
+      expect(result).toMatchObject({ receipt: { execution: 'completed', verification: 'passed' } });
+      const read = await service.observe({
+        context,
+        resourceId: opened.resourceId,
+        request: { modes: ['dom'] }
+      });
+      if ('error' in read) throw Error(read.error.message);
+      expect(boxes(read.observation).map((node) => node.valuePreview)).toEqual([
+        'keep',
+        'Confirmed title'
+      ]);
+    } finally {
+      await provider.close(opened.binding, 'test_complete');
+    }
+  });
+
   it('A06: a newer observation makes old refs observation_stale, never guessed', async () => {
     const context = runContext();
     const opened = await service.open({

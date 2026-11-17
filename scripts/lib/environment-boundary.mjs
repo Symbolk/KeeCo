@@ -20,6 +20,7 @@ const HOST_PROCESS_KEYS = new Set([
   'USERPROFILE',
   'APPDATA',
   'LOCALAPPDATA',
+  'ProgramFiles',
   'COMSPEC',
   'PATHEXT',
   'XDG_CONFIG_HOME',
@@ -35,7 +36,7 @@ const member = (node) =>
       ? node.argumentExpression.text
       : null;
 
-export function hasServiceEnvironmentAccess(source) {
+export function hasServiceEnvironmentAccess(source, relativeFile) {
   const processes = new Set(['process']);
   let violation = false;
   for (const statement of source.statements) {
@@ -75,7 +76,16 @@ export function hasServiceEnvironmentAccess(source) {
         ts.isDeleteExpression(parent) ||
         ts.isPostfixUnaryExpression(parent) ||
         ts.isPrefixUnaryExpression(parent);
-      if (!isProcess(node.expression) || !key || !HOST_PROCESS_KEYS.has(key) || writing)
+      // Claude Desktop launches this standalone stdio client with its per-grant credential.
+      // Service processes must never accept that credential from their environment.
+      const desktopClientToken =
+        relativeFile === 'apps/api/src/mcp-desktop-stdio.ts' && key === 'KEECO_MCP_TOKEN';
+      if (
+        !isProcess(node.expression) ||
+        !key ||
+        (!HOST_PROCESS_KEYS.has(key) && !desktopClientToken) ||
+        writing
+      )
         violation = true;
     }
     if (

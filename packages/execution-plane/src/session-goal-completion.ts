@@ -29,6 +29,13 @@ import type { RunFacts } from './session-advance.js';
 export async function reconcileSessionGoalCompletion(options: {
   store: SessionStore;
   goals: SessionGoalStore;
+  currentCodingSource?: (
+    actor: { tenantId: string; userId: string },
+    session: string,
+    root: string,
+    execution: string,
+    digest: string
+  ) => Promise<boolean>;
   admission: SessionAdmissionStore;
   delegations?: Pick<SessionDelegationStore, 'listDelegations'>;
   scope: { tenantId: string };
@@ -312,12 +319,25 @@ export async function reconcileSessionGoalCompletion(options: {
   if (!parsed.success || parsed.data.objective !== goal.objective) return;
   let evidence;
   try {
-    evidence = await goalCompletionEvidence(parsed.data, async (id) => {
-      if (receipts.has(id)) return receipts.get(id) ?? null;
-      return run.executionKind === 'harness'
-        ? (receipts.get(`tool:${id}`) ?? null)
-        : (aliases.get(id) ?? null);
-    });
+    evidence = await goalCompletionEvidence(
+      parsed.data,
+      async (id) => {
+        if (receipts.has(id)) return receipts.get(id) ?? null;
+        return run.executionKind === 'harness'
+          ? (receipts.get(`tool:${id}`) ?? null)
+          : (aliases.get(id) ?? null);
+      },
+      options.currentCodingSource
+        ? (root, id, digest) =>
+            options.currentCodingSource!(
+              { tenantId: scope.tenantId, userId: owner },
+              sessionId,
+              root,
+              id,
+              digest
+            )
+        : undefined
+    );
   } catch {
     return;
   }

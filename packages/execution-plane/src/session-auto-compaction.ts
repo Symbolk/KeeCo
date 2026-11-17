@@ -8,7 +8,11 @@ import { newEntityId } from '@keeco/ids';
 import { contextSummaryThreshold } from '@keeco/harness';
 import { logicalModelDigest, estimateSerializedTextTokens } from '@keeco/agent-protocol';
 import type { ExecutionBinding, ExecutionPrincipal } from '@keeco/agent-runtime';
-import type { ContextSection, ContextSnapshot } from '@keeco/plugins/builtin/sessions';
+import {
+  codingReceiptForCompaction,
+  type ContextSection,
+  type ContextSnapshot
+} from '@keeco/plugins/builtin/sessions';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
 import type { NativeCapacityResolver } from './harness/context.js';
 import type { Pool, PoolClient } from 'pg';
@@ -177,13 +181,14 @@ export function createSessionAutoCompaction(
         capacity?.maxOutputTokens ?? Math.floor(window * 0.2)
       );
       if (!plan) return null;
+      const covered = plan.covered.map(codingReceiptForCompaction);
       const sourceRequest: SessionMaintenanceSourceRequest = {
         purpose: 'session-compaction',
         principal: structuredClone(input.principal),
         sessionId: input.sessionId,
         audience: input.trigger === 'manual' ? 'owner' : 'members',
         snapshotDigest: input.snapshot.digest,
-        sections: structuredClone(plan.covered)
+        sections: structuredClone(covered)
       };
       const validateSources = async () => {
         signal.throwIfAborted();
@@ -244,7 +249,7 @@ export function createSessionAutoCompaction(
           if (input.trigger === 'manual') throw new Error('session_compaction_window_too_small');
           return null;
         }
-        const parts = chunks(plan.covered, historyLimit);
+        const parts = chunks(covered, historyLimit);
         // Same planning-stage skip as the window gate above: exceeding the
         // compaction pass's own cost bound (64 chunks) is a property of the
         // history size, not a retriable fault, and must not kill the input.
@@ -280,7 +285,10 @@ export function createSessionAutoCompaction(
                 stream: true,
                 signal,
                 auditRequestId: newEntityId(),
-                ...(capacity || input.trigger !== 'manual'
+                // An explicitly requested summary can use the normal metered call when
+                // the catalog has no context ceiling. A partial model record gives
+                // no more input-reservation proof than an absent capacity record.
+                ...(capacity?.contextWindowTokens || input.trigger !== 'manual'
                   ? {
                       callBudget: {
                         maxInputTokens: window,
@@ -312,7 +320,7 @@ export function createSessionAutoCompaction(
         }
         await abortable(signal, validateSources);
         signal.throwIfAborted();
-        if (bytes(summary) >= bytes(plan.covered)) {
+        if (bytes(summary) >= bytes(covered)) {
           if (input.trigger === 'manual') throw new Error('session_compaction_summary_not_smaller');
           return null;
         }

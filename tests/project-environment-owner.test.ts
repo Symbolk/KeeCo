@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,11 @@ import {
   LocalProjectEnvironments,
   type ProjectDependencyRuntimePort
 } from '@keeco/plugins/builtin/project-files';
-import { createLocalCodeSandbox, createNpmDependencyRuntime } from '@keeco/execution-plane';
+import {
+  createLocalCodeSandbox,
+  createNativeCodeSandbox,
+  createNpmDependencyRuntime
+} from '@keeco/execution-plane';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 const exec = promisify(execFile);
@@ -375,40 +380,49 @@ describe('durable project dependency owner', () => {
     expect(f.requests).toHaveBeenCalledTimes(1);
   });
 
-  it.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
-    'runs the normal durable execution service using prepared dependencies without network',
-    async () => {
-      const f = await fixture();
-      const prepared = await owner!.prepare(f.input);
-      const service = new LocalCodeExecution(
-        f.files.db,
-        f.files,
-        join(root, 'executions'),
-        createLocalCodeSandbox(),
-        owner
-      );
-      await service.initialize();
-      try {
-        const result = await service.run({
-          actor,
-          projectId: f.projectId,
-          sessionId: newEntityId(),
-          runId: newEntityId(),
-          callId: 'execute',
-          command: ['node', '-e', 'console.log(require("keeco-env-fixture").answer)'],
-          validate: async () => {}
-        });
-        expect(result, result.error ?? result.result?.stderr.text).toMatchObject({
-          status: 'completed',
-          sourceCurrent: true,
-          result: { exitCode: 0, dependencySnapshot: { digest: prepared.digest } }
-        });
-        expect(result.result?.stdout.text).toContain('42');
-        expect(f.requests).toHaveBeenCalledTimes(1);
-      } finally {
-        await service.dispose();
-      }
-    },
-    45000
-  );
+  for (const [name, available, provider] of [
+    ['Docker', process.env.KEECO_TEST_PROJECT_RUNTIME === '1', createLocalCodeSandbox],
+    [
+      'native',
+      process.platform === 'darwin' ||
+        (process.platform === 'linux' && existsSync('/usr/bin/bwrap')),
+      createNativeCodeSandbox
+    ]
+  ] as const)
+    it.runIf(available)(
+      'runs the normal durable execution service using prepared dependencies offline on ' + name,
+      async () => {
+        const f = await fixture();
+        const prepared = await owner!.prepare(f.input);
+        const service = new LocalCodeExecution(
+          f.files.db,
+          f.files,
+          join(root, 'executions'),
+          provider(),
+          owner
+        );
+        await service.initialize();
+        try {
+          const result = await service.run({
+            actor,
+            projectId: f.projectId,
+            sessionId: newEntityId(),
+            runId: newEntityId(),
+            callId: 'execute',
+            command: ['node', '-e', 'console.log(require("keeco-env-fixture").answer)'],
+            validate: async () => {}
+          });
+          expect(result, result.error ?? result.result?.stderr.text).toMatchObject({
+            status: 'completed',
+            sourceCurrent: true,
+            result: { exitCode: 0, dependencySnapshot: { digest: prepared.digest } }
+          });
+          expect(result.result?.stdout.text).toContain('42');
+          expect(f.requests).toHaveBeenCalledTimes(1);
+        } finally {
+          await service.dispose();
+        }
+      },
+      45000
+    );
 });

@@ -24,6 +24,18 @@ export const nativeInvocation = new AsyncLocalStorage<{
   signal: AbortSignal;
 }>();
 
+const websiteRefusals = {
+  select: '请在当前会话选择这个插件的目标网站标签，并用它的 resourceId 调用。',
+  human: '目标网站标签正在人工接管中，请交还代理后再试。',
+  busy: '目标网站标签正在运行其他任务，请等待当前任务结束后再试。'
+} as const;
+
+export class WebsiteAdmissionError extends Error {
+  constructor(reason: keyof typeof websiteRefusals) {
+    super(websiteRefusals[reason]);
+  }
+}
+
 // The outer operation executor has already verified the installation pin and acquired its lease.
 const admittedTool = new AsyncLocalStorage<{
   tenantId: string;

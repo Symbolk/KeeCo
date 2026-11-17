@@ -289,7 +289,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     }
     if (/^(?:apps|packages)\//.test(rel)) {
       const source = await readFile(file, 'utf8');
-      if (hasServiceEnvironmentAccess(parseSource(file, source)))
+      if (hasServiceEnvironmentAccess(parseSource(file, source), rel))
         push(rel, 0, 'yaml-config', 'services read YAML configuration, not environment variables');
     }
   }

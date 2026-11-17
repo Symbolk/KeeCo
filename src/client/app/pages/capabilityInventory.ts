@@ -97,7 +97,7 @@ export function capabilityMembers(
       ...base,
       key: row?.installation.id ?? pkg.packageKey,
       name: copy('{{name}} MCP 服务', { name: parent }),
-      summary: copy('MCP 工具')
+      summary: localText(pkg.summary, language) || copy('MCP 工具')
     });
   return entries;
 }

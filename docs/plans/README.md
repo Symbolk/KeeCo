@@ -1,5 +1,6 @@
 # 设计规范
 
+- [普通 Session 的 Coding 与项目逻辑分组](2026-11-17-session-coding-and-project-groups.md)
 - [模型输出预算与协议适配](2026-11-16-model-output-budgets.md)
 - [共享 Harness 的分步执行](2026-11-15-harness-step-execution.md)
 - [资料空间中的文档协作：从人选资料到智能体交付](2026-11-14-materials-office-agent-design.md)

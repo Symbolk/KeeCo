@@ -15,7 +15,8 @@ export function createProducerPlugin(
   capabilities: readonly string[],
   instructions: string,
   activate: () => () => Promise<void>,
-  sessionConfig?: PluginObject['Config']
+  sessionConfig?: PluginObject['Config'],
+  initiallyVisible: readonly string[] = []
 ): PluginObject {
   return {
     name: `keeco-${name}`,
@@ -37,9 +38,13 @@ export function createProducerPlugin(
         inject: ['sessionCapabilities', 'systemPrompt'],
         apply(ctx) {
           const host = ctx.get('sessionCapabilities') as {
-            register(ctx: Context, ids: readonly string[]): void;
+            register(
+              ctx: Context,
+              ids: readonly string[],
+              options: { initiallyVisible: readonly string[] }
+            ): void;
           };
-          host.register(ctx, capabilities);
+          host.register(ctx, capabilities, { initiallyVisible });
           ctx.systemPrompt.section({
             name: `${name}:workflow`,
             order: ctx.systemPrompt.getSectionOrder('MCP_SERVERS'),

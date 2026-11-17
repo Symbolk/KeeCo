@@ -46,6 +46,7 @@ export function createCoreToolContributions(options: {
     | null;
 }): BuiltinToolContribution[] {
   const beforePublish = async (run: import('@keeco/agent-runtime').RunRecord) => {
+    await options.runtime.beforeFinish?.(run);
     await options.session()?.revisionTasks?.beforePublish(run);
   };
   return [

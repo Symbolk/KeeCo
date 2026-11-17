@@ -135,6 +135,7 @@ export function createPluginHostCapabilities(options: {
     data: Buffer;
   }): Promise<{ id: string; mime: string }>;
   projectSource?(value: unknown): Promise<unknown>;
+  trialPlugin?(value: unknown): Promise<unknown>;
   installPlugin?(value: unknown): Promise<unknown>;
   validatePlugin?(value: unknown): Promise<unknown>;
 }) {
@@ -273,6 +274,8 @@ export function createPluginHostCapabilities(options: {
               return options.projectSource(value);
             if (operation === 'plugins.validate' && options.validatePlugin)
               return options.validatePlugin(value);
+            if (operation === 'plugins.trial' && options.trialPlugin)
+              return options.trialPlugin(value);
             if (operation === 'plugins.install' && options.installPlugin)
               return options.installPlugin(value);
             if (operation === 'model.chat') {

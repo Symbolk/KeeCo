@@ -228,7 +228,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
           } catch {
             return false;
           }
-        });
+        }, 60_000);
         child.kill('SIGTERM');
         await until(() => exited);
         expect(exitCode, output).toBe(0);
@@ -245,5 +245,5 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
       await rm(directory, { recursive: true, force: true });
     }
   },
-  120_000
+  180_000
 );

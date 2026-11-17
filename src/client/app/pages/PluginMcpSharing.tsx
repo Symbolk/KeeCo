@@ -1,59 +1,168 @@
+import './McpRegistry.css';
+import { Cable, ListChecks, Plus, QrCode, ShieldOff, UserRound } from 'lucide-react';
+import { McpConnectionField, McpGrantReceipt } from './McpGrantReceipt';
+import { mcpFrameworkNames, mcpFrameworkForClient } from '@keeco/contracts';
+import { McpFrameworkPicker } from './McpFrameworkPicker';
+import { installMcpClient, McpClientInstall } from './McpClientInstall';
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Checkbox, Input, QRCode } from '@keeco/components/basic';
+import { Button, Checkbox, ContentState, QRCode, Tag } from '@keeco/components/basic';
 import { DisconnectAccountButton } from '@keeco/components/basic/ConnectionDialogTitle';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
-type Access = { id: string; client: string; active: boolean; tools: string[]; url: string | null };
+type ScopeGrant = { kind: string; id: string; read: boolean; write: boolean };
+type Access = {
+  installedAt?: string;
+  lastHandshake?: string | null;
+  scopes?: ScopeGrant[];
+  id: string;
+  client: string;
+  active: boolean;
+  tools: string[];
+  url: string | null;
+};
 type Created = { id: string; url: string; token: string };
 export function PluginMcpSharing({
   installationId,
   packageKey,
+  ownerKey,
+  drawer = false,
+  onIssuing,
+  onComplete,
   readOnly = false
 }: {
   installationId: string;
   packageKey: string;
   readOnly?: boolean;
+  drawer?: boolean;
+  onIssuing?(busy: boolean): void;
+  onComplete?(): void;
+  ownerKey?: string;
 }) {
   const clientInput = useId();
+  const [copyFailed, setCopyFailed] = useState(false);
   const [name, setName] = useState('Codex');
   const [selected, setSelected] = useState<string[]>([]);
-  const [created, setCreated] = useState<Created | null>(null);
+  const [created, setCreated] = useState<
+    | (Created & {
+        client: string;
+        permissions: string[];
+        installed?: boolean;
+        installError?: string;
+      })
+    | null
+  >(null);
+  const [adding, setAdding] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<Access | null>(null);
+  const [rights, setRights] = useState<ScopeGrant[]>([]);
   const client = useQueryClient();
-  const key = ['plugin-mcp-sharing', installationId, packageKey];
+  const key = ['plugin-mcp-sharing', installationId, packageKey, ownerKey];
   const path = '/api/v1/plugin-mcp/installations/' + encodeURIComponent(installationId);
   const access = useQuery({
     queryKey: key,
     queryFn: ({ signal }) =>
       apiGet<{
         tools: { name: string; title: string }[];
+        scopes?: { kind: string; id: string; label: string; writable: boolean }[];
         clients: Access[];
         listenerError: string;
       }>(path, { signal, query: { key: packageKey } }),
     retry: false
   });
+  const isMemory = packageKey === 'keeco.memory';
+  const tools = isMemory
+    ? [
+        ...(rights.some((s) => s.read) ? ['memory.read'] : []),
+        ...(rights.some((s) => s.write) ? ['memory.write'] : [])
+      ]
+    : selected;
+  const changeRight = (kind: string, id: string, right: 'read' | 'write', checked: boolean) =>
+    setRights((previous) => {
+      const before = previous.find((s) => s.id === id && s.kind === kind) ?? {
+        kind,
+        id,
+        read: false,
+        write: false
+      };
+      return [...previous.filter((s) => s !== before), { ...before, [right]: checked }].filter(
+        (s) => s.read || s.write
+      );
+    });
   const create = useMutation({
     gcTime: 0,
-    mutationFn: () =>
-      apiCommand<Created>(path, { client: name.trim(), key: packageKey, tools: selected }),
+    mutationFn: async (install: boolean) => {
+      const grant = await apiCommand<Created>(path, {
+        client: name.trim(),
+        key: packageKey,
+        tools,
+        ...(isMemory ? { scopes: rights } : {})
+      });
+      if (!install) return grant;
+      try {
+        await installMcpClient(grant.id);
+        return { ...grant, installed: true };
+      } catch (error) {
+        return {
+          ...grant,
+          installError: error instanceof Error ? error.message : copy('添加失败，请重试。')
+        };
+      }
+    },
+    onMutate: () => onIssuing?.(true),
+    onSettled: () => onIssuing?.(false),
     onSuccess: async (result) => {
-      setCreated(result);
+      const permissions = isMemory
+        ? rights.map((grant) => {
+            const scope = access.data?.scopes?.find(
+              (row) => row.id === grant.id && row.kind === grant.kind
+            );
+            return [
+              scope?.label ?? grant.id,
+              grant.read && copy('读取'),
+              grant.write && copy('写入')
+            ]
+              .filter(Boolean)
+              .join(' · ');
+          })
+        : tools.map((tool) =>
+            copy(access.data?.tools.find((row) => row.name === tool)?.title ?? tool)
+          );
+      setCreated({ ...result, client: name.trim(), permissions });
+      setAdding(false);
+      setCopyFailed(false);
       setSelected([]);
+      setRights([]);
       await client.invalidateQueries({ queryKey: key });
     }
   });
   const revoke = useMutation({
     mutationFn: (id: string) =>
       apiCommand('/api/v1/plugin-mcp/clients/' + encodeURIComponent(id) + '/revoke', {}),
+    onMutate: () => onIssuing?.(true),
+    onSettled: () => onIssuing?.(false),
     onSuccess: async (_, id) => {
+      setRevokeTarget(null);
       if (created?.id === id) setCreated(null);
       await client.invalidateQueries({ queryKey: key });
     }
   });
-  if (access.isLoading || (access.data && !access.data.tools.length && !access.data.clients.length))
-    return null;
+  if (access.isLoading)
+    return drawer ? <ContentState busy title={copy('正在读取连接配置…')} /> : null;
+  if (
+    !created &&
+    !access.isError &&
+    access.data &&
+    !access.data.tools.length &&
+    !access.data.clients.length
+  )
+    return drawer ? (
+      <ContentState
+        title={copy('暂无可授权的工具')}
+        description={copy('启用服务后可在此授权客户端。')}
+      />
+    ) : null;
   const disconnect = (c: Access) => (
     <DisconnectAccountButton
       name={c.client}
@@ -72,17 +181,21 @@ export function PluginMcpSharing({
       );
     if (!access.data) return null;
     return (
-      <section>
+      <section className="mcp-provider-summary">
         <h2>{copy('MCP 工具')}</h2>
-        <ul className="plugin-tool-list">
+        <ul className="mcp-provider-tools">
           {access.data.tools.map((tool) => (
             <li key={tool.name}>
-              {copy(tool.title)} <code>{tool.name}</code>
+              <ListChecks size={16} aria-hidden />
+              <span>{copy(tool.title)}</span>
+              <code>{tool.name}</code>
             </li>
           ))}
         </ul>
+        {!!access.data.clients.length && <h2>{copy('已授权客户端')}</h2>}
         {access.data.clients.map((c) => (
-          <div className="plugin-service-account-heading" key={c.id}>
+          <div className="mcp-client-heading mcp-provider-client" key={c.id}>
+            <UserRound size={16} aria-hidden />
             <strong>{c.client}</strong>
             {disconnect(c)}
           </div>
@@ -90,97 +203,322 @@ export function PluginMcpSharing({
       </section>
     );
   }
+  if (drawer && revokeTarget)
+    return (
+      <section className="mcp-sharing mcp-drawer-sharing">
+        <div className="mcp-sharing-content">
+          <div className="mcp-revoke-heading">
+            <ShieldOff size={22} aria-hidden />
+            <h2>{copy('撤销 {{name}} 的授权？', { name: revokeTarget.client })}</h2>
+          </div>
+          <p className="mcp-help">{copy('此客户端将无法继续调用已授权的 MCP 工具。')}</p>
+          {revoke.isError && <p role="alert">{revoke.error.message}</p>}
+        </div>
+        <footer className="mcp-grant-footer mcp-revoke-actions">
+          <Button
+            disabled={revoke.isPending}
+            onClick={() => {
+              setRevokeTarget(null);
+              revoke.reset();
+            }}
+          >
+            {copy('保留授权')}
+          </Button>
+          <Button
+            type="primary"
+            danger
+            loading={revoke.isPending}
+            onClick={() => revoke.mutate(revokeTarget.id)}
+          >
+            {copy('撤销授权')}
+          </Button>
+        </footer>
+      </section>
+    );
+  const clientList = drawer && !adding && Boolean(access.data?.clients.length);
+  const showForm = !created && !clientList && Boolean(access.data?.tools.length);
+  function hideReceipt() {
+    setCreated(null);
+    create.reset();
+  }
+  if (created)
+    return (
+      <McpGrantReceipt
+        key={created.id}
+        grant={created}
+        drawer={drawer}
+        onIssuing={onIssuing}
+        onDismiss={hideReceipt}
+        onComplete={onComplete}
+      />
+    );
+  const grantButton = (
+    <>
+      <Button
+        type="text"
+        disabled={!tools.length || create.isPending}
+        onClick={() => create.mutate(false)}
+      >
+        {copy('仅授权')}
+      </Button>
+      <Button
+        type="primary"
+        disabled={!tools.length || create.isPending}
+        loading={create.isPending}
+        onClick={() => create.mutate(true)}
+      >
+        {copy('授权并添加到 {{name}}', { name })}
+      </Button>
+    </>
+  );
   const error = access.error ?? create.error ?? revoke.error;
   return (
-    <section className="plugin-setting-section">
-      <h2>{copy('通过 MCP 共享工具')}</h2>
-      {access.data && (
-        <div className="application-form">
-          {access.data.listenerError && <p role="alert">{access.data.listenerError}</p>}
-          {access.data.tools.length > 0 && (
-            <>
-              <label htmlFor={clientInput}>{copy('客户端名称')}</label>
-              <Input
-                id={clientInput}
-                value={name}
-                maxLength={80}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <fieldset>
-                <legend>{copy('授权工具')}</legend>
-                {access.data.tools.map((t) => (
-                  <Checkbox
-                    key={t.name}
-                    checked={selected.includes(t.name)}
-                    onChange={(e) =>
-                      setSelected((prev) =>
-                        e.target.checked ? [...prev, t.name] : prev.filter((n) => n !== t.name)
-                      )
-                    }
-                  >
-                    {copy(t.title)}
-                  </Checkbox>
-                ))}
-              </fieldset>
-              <Button
-                disabled={!name.trim() || !selected.length || create.isPending}
-                loading={create.isPending}
-                onClick={() => create.mutate()}
-              >
-                {copy('授权本机客户端')}
-              </Button>
-            </>
+    <section
+      className={drawer ? 'mcp-sharing mcp-drawer-sharing' : 'plugin-setting-section mcp-sharing'}
+    >
+      <div className="mcp-sharing-content">
+        <header className="mcp-sharing-intro">
+          <h2 className="mcp-sharing-heading">
+            {drawer
+              ? clientList
+                ? copy('已授权客户端')
+                : copy(isMemory ? '按记忆范围授权' : '授权本机客户端')
+              : copy('通过 MCP 共享工具')}
+          </h2>
+          {clientList && !!access.data?.tools.length && (
+            <Button
+              size="small"
+              variant="outlined"
+              icon={<Plus size={14} />}
+              onClick={() => setAdding(true)}
+            >
+              {copy('添加客户端')}
+            </Button>
           )}
-          {created && (
-            <div role="status">
-              <p>{copy('连接令牌仅显示一次。请在启动客户端的环境中设置以下变量。')}</p>
-              <pre>
-                {'export KEECO_MCP_' + created.id.replaceAll('-', '_') + '=' + created.token}
-              </pre>
-              <pre>
-                {'codex mcp add keeco-' +
-                  created.id +
-                  ' --url ' +
-                  created.url +
-                  ' --bearer-token-env-var KEECO_MCP_' +
-                  created.id.replaceAll('-', '_')}
-              </pre>
+        </header>
+        {drawer && showForm && (
+          <p className="mcp-help">
+            {copy(
+              isMemory ? '为每个范围单独选择读取和写入权限。' : '选择这个客户端可以调用的工具。'
+            )}
+          </p>
+        )}
+        {access.data && (
+          <div className="mcp-share-form">
+            {access.data.listenerError && <p role="alert">{access.data.listenerError}</p>}
+            {showForm && (
+              <>
+                <div className="mcp-client-field" role="group" aria-labelledby={clientInput}>
+                  <strong id={clientInput}>
+                    <Cable size={15} aria-hidden />
+                    {copy('智能体客户端')}
+                  </strong>
+                  <McpFrameworkPicker
+                    framework={mcpFrameworkForClient(name) ?? 'codex'}
+                    disabled={create.isPending}
+                    onChange={(next) => setName(mcpFrameworkNames[next])}
+                  />
+                  <p className="mcp-help">
+                    {copy('将服务地址和访问凭证写入本机 {{name}} 的用户配置。', { name })}
+                  </p>
+                </div>
+                {isMemory ? (
+                  <fieldset disabled={create.isPending} className="mcp-permissions">
+                    <legend className={drawer ? 'mcp-visually-hidden' : undefined}>
+                      {copy('按记忆范围授权')}
+                    </legend>
+                    <div className="mcp-rights-frame">
+                      <table className="mcp-rights">
+                        <thead>
+                          <tr>
+                            <th scope="col">{copy('记忆范围')}</th>
+                            <th scope="col">{copy('读取')}</th>
+                            <th scope="col">{copy('写入')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {access.data.scopes?.map((s) => (
+                            <tr key={s.kind + '/' + s.id}>
+                              <th scope="row" title={s.kind + ' · ' + s.id}>
+                                {s.label}
+                                {drawer && (
+                                  <small>
+                                    {copy(
+                                      s.kind === 'personal'
+                                        ? '个人'
+                                        : s.kind === 'project'
+                                          ? '项目'
+                                          : s.kind
+                                    )}
+                                  </small>
+                                )}
+                              </th>
+                              {(['read', 'write'] as const).map((right) => (
+                                <td key={right}>
+                                  <Checkbox
+                                    disabled={right === 'write' && !s.writable}
+                                    aria-label={
+                                      s.label + ' ' + copy(right === 'read' ? '读取' : '写入')
+                                    }
+                                    checked={
+                                      rights.find((r) => r.kind === s.kind && r.id === s.id)?.[
+                                        right
+                                      ] ?? false
+                                    }
+                                    onChange={(e) =>
+                                      changeRight(s.kind, s.id, right, e.target.checked)
+                                    }
+                                  />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </fieldset>
+                ) : (
+                  <fieldset disabled={create.isPending} className="mcp-tool-grants">
+                    <legend>{copy('授权工具')}</legend>
+                    <div className="mcp-tool-options">
+                      {access.data.tools.map((t) => (
+                        <Checkbox
+                          key={t.name}
+                          checked={selected.includes(t.name)}
+                          onChange={(e) =>
+                            setSelected((prev) =>
+                              e.target.checked
+                                ? [...prev, t.name]
+                                : prev.filter((n) => n !== t.name)
+                            )
+                          }
+                        >
+                          <strong>{copy(t.title)}</strong>
+                          {drawer && <small>{t.name}</small>}
+                        </Checkbox>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
+                {!drawer && <div className="mcp-grant-actions">{grantButton}</div>}
+              </>
+            )}
+            {(!drawer || clientList) &&
+              access.data.clients.map((c) => (
+                <div className="mcp-granted-client" key={c.id}>
+                  <div className="mcp-client-heading">
+                    <span className="mcp-client-mark">
+                      <UserRound size={18} aria-hidden />
+                    </span>
+                    <strong>{c.client}</strong>
+                    <Tag variant="filled" color={c.active ? 'success' : 'default'}>
+                      {copy(c.active ? '已授权' : '插件授权已失效')}
+                    </Tag>
+                    {drawer ? (
+                      <Button type="text" danger onClick={() => setRevokeTarget(c)}>
+                        {copy('撤销授权')}
+                      </Button>
+                    ) : (
+                      disconnect(c)
+                    )}
+                  </div>
+                  <div className="mcp-client-rights">
+                    <span className="mcp-client-rights-label">{copy('授权范围')}</span>
+                    {c.scopes?.length ? (
+                      c.scopes.map((s) => (
+                        <div className="mcp-scope-line" key={s.kind + '/' + s.id}>
+                          <strong>
+                            {access.data.scopes?.find(
+                              (scope) => scope.id === s.id && scope.kind === s.kind
+                            )?.label ?? s.id}
+                          </strong>
+                          {s.read && <Tag variant="filled">{copy('读取')}</Tag>}
+                          {s.write && <Tag variant="filled">{copy('写入')}</Tag>}
+                        </div>
+                      ))
+                    ) : (
+                      <ul>
+                        {c.tools.map((n) => (
+                          <li key={n}>
+                            <ListChecks size={14} aria-hidden />
+                            {copy(access.data.tools.find((t) => t.name === n)?.title ?? n)}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  {c.active && (
+                    <McpClientInstall
+                      id={c.id}
+                      name={c.client}
+                      installed={!!c.installedAt}
+                      handshake={c.lastHandshake}
+                      onIssuing={onIssuing}
+                    />
+                  )}
+                  {c.url && (
+                    <Disclosure className="mcp-client-details">
+                      <Disclosure.Summary>
+                        <QrCode size={15} aria-hidden />
+                        {copy('连接地址二维码')}
+                      </Disclosure.Summary>
+                      <div className="mcp-client-endpoint">
+                        <McpConnectionField
+                          label={copy('服务地址')}
+                          value={c.url}
+                          copyLabel={copy('复制地址')}
+                          onCopyError={() => setCopyFailed(true)}
+                        />
+                        <div className="mcp-qr-code">
+                          <QRCode value={c.url} size={112} />
+                        </div>
+                      </div>
+                    </Disclosure>
+                  )}
+                </div>
+              ))}
+            {copyFailed && <p role="alert">{copy('复制失败，请手动复制')}</p>}
+          </div>
+        )}
+        {error && (
+          <p role="alert">
+            {error.message}{' '}
+            {access.isError && (
+              <Button onClick={() => void access.refetch()}>{copy('重试')}</Button>
+            )}
+          </p>
+        )}
+      </div>
+      {drawer && showForm && (
+        <footer className="mcp-grant-footer">
+          <span aria-live="polite">
+            {isMemory
+              ? [
+                  copy('已选 {{count}} 个记忆范围', { count: rights.length }),
+                  tools.includes('memory.read') && copy('读取'),
+                  tools.includes('memory.write') && copy('写入')
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : copy('已选 {{count}} 项工具', { count: tools.length })}
+          </span>
+          <div className="mcp-grant-actions">
+            {adding && (
               <Button
+                type="text"
                 onClick={() => {
-                  setCreated(null);
-                  create.reset();
+                  setSelected([]);
+                  setRights([]);
+                  setAdding(false);
                 }}
+                disabled={create.isPending}
               >
-                {copy('隐藏令牌')}
+                {copy('取消')}
               </Button>
-            </div>
-          )}
-          {access.data.clients.map((c) => (
-            <div key={c.id}>
-              <strong>{c.client}</strong>
-              {!c.active && <span>{copy('插件授权已失效')}</span>}
-              <p>
-                {c.tools
-                  .map((n) => access.data.tools.find((t) => t.name === n)?.title ?? n)
-                  .join('、')}
-              </p>
-              <code>{c.url}</code>
-              {c.url && (
-                <Disclosure>
-                  <Disclosure.Summary>{copy('连接地址二维码')}</Disclosure.Summary>
-                  <QRCode value={c.url} size={128} />
-                </Disclosure>
-              )}
-              {disconnect(c)}
-            </div>
-          ))}
-        </div>
-      )}
-      {error && (
-        <p role="alert">
-          {error.message}{' '}
-          {access.isError && <Button onClick={() => void access.refetch()}>{copy('重试')}</Button>}
-        </p>
+            )}
+            {grantButton}
+          </div>
+        </footer>
       )}
     </section>
   );

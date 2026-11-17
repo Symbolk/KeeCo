@@ -17,11 +17,12 @@ import { createPool } from '@keeco/storage';
  * tests prove is the exact DDL production will get. Nothing in the shared
  * keeco schema, the co-tenant legacy database or public is touched; no
  * migration bookkeeping rows are written. Skipped entirely unless
- * .local/test-database.yaml exists — database coordinates always come from
- * that file, never from the environment.
+ * a dedicated test database config exists. Connection details come from that file.
  */
 
-export const INTERACTION_TEST_DATABASE = resolve('.local/test-database.yaml');
+export const INTERACTION_TEST_DATABASE = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 export const interactionDatabaseConfigured = existsSync(INTERACTION_TEST_DATABASE);
 
 export const describeInteractionPg: typeof describe = (
@@ -64,7 +65,8 @@ export async function openInteractionPgDatabase(): Promise<InteractionPgDatabase
         'migrations/0267_interaction_node_pairing.sql',
         'migrations/0268_interaction_session_resources.sql',
         'migrations/0269_interaction_enterprise_attach.sql',
-        'migrations/0270_interaction_enterprise_devices.sql'
+        'migrations/0270_interaction_enterprise_devices.sql',
+        'migrations/0413_interaction_lease_handback.sql'
       ]) {
         const ddl = await readFile(resolve(file), 'utf8');
         await client.query(ddl);

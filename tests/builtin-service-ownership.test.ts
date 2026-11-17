@@ -140,6 +140,7 @@ describe('builtin business service ownership', () => {
         'project.git.operation',
         'project.files.list',
         'project.files.read',
+        'project.files.glob',
         'project.files.search',
         'project.files.write',
         'project.files.edit',

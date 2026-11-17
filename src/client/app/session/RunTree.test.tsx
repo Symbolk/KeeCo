@@ -13,12 +13,75 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as OfficePreview from '@keeco/plugins/builtin/office/client/OfficePreview';
 import RunTree, { CallActivity } from './RunTree';
 import type { SessionItemView } from './types';
+import toolRowCss from '@keeco/components/advanced/conversation/dsh/ToolRow.module.css';
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
+it('shows the recorded project-relative path and actual lines in a conversation row', () => {
+  render(
+    <RunTree
+      executionRelation
+      item={callItem({
+        tool: 'project.files.read',
+        status: 'succeeded',
+        activity: {
+          version: 1,
+          action: 'fileRead',
+          identity: 'project.files.read',
+          source: 'call',
+          target: 'test/acceptance.js'
+        },
+        receipt: {
+          parameters: { path: 'test/acceptance.js', lines: { start: 188, count: 50 } },
+          output: { isError: false, value: { lineRange: { start: 188, end: 190 } } }
+        }
+      })}
+    />
+  );
+  expect(screen.getByText('test/acceptance.js:188–190')).toBeTruthy();
+});
+it.each([
+  {
+    value: {
+      status: 'failed',
+      observation: { path: '/contacts' },
+      checks: [{ header: 'Contact', matched: false }]
+    },
+    status: '未满足预期',
+    summary: '未找到表头“Contact”',
+    tone: toolRowCss.errorSummary
+  },
+  {
+    value: { status: 'needs_input', reason: 'resource_busy' },
+    status: '需要输入或核实',
+    summary: '标签页正在被控制。交还后先核对原页，再继续试跑。',
+    tone: toolRowCss.stoppedSummary
+  }
+])(
+  'shows $status on the collapsed trial row after transport success',
+  ({ value, status, summary, tone }) => {
+    render(
+      <RunTree
+        executionRelation
+        item={callItem({
+          tool: 'klein.trial',
+          status: 'succeeded',
+          toolDisplay: { provider: 'Klein', operation: '试跑网页产物' },
+          detail: JSON.stringify({ output: JSON.stringify({ isError: false, value, content: [] }) })
+        })}
+      />
+    );
+    const row = screen.getByRole('button', { name: new RegExp(status) });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(row.textContent).toContain(summary);
+    expect(row.textContent).not.toContain('已完成');
+    expect(screen.getByText(status).closest('.' + tone)).toBeTruthy();
+    expect(screen.getByText(summary).closest('.' + tone)).toBeTruthy();
+  }
+);
 it('leads with the action and keeps the internal provider in expanded details', () => {
   render(
     <RunTree

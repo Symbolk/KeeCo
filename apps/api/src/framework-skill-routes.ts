@@ -11,9 +11,12 @@ export function registerFrameworkSkillRoutes(
 ) {
   const root = '/api/v1/standard-plugins/frameworks';
   if (!skills) {
-    app.get(root, (request, reply) =>
-      request.localActor ? [] : reply.code(401).send({ error: { code: 'authentication_required' } })
-    );
+    for (const path of [root, root + '/links'])
+      app.get(path, (request, reply) =>
+        request.localActor
+          ? []
+          : reply.code(401).send({ error: { code: 'authentication_required' } })
+      );
     return;
   }
   const route = (
@@ -59,6 +62,11 @@ export function registerFrameworkSkillRoutes(
   });
   const source = target.extend({ key: z.string().regex(/^[a-f0-9]{64}$/) });
   route('GET', '', () => skills.targets);
+  route('GET', '/links', (owner) => skills.links(owner));
+  route('POST', '/links/remove', (owner, req) => {
+    const { key } = z.strictObject({ key: z.string().regex(/^[a-f0-9]{64}$/) }).parse(req.body);
+    return skills.unlinkRecorded(owner, key);
+  });
   route('POST', '/project', (owner, req) => {
     z.strictObject({}).parse(req.body);
     return skills.pick(owner);
@@ -82,6 +90,16 @@ export function registerFrameworkSkillRoutes(
   route('GET', '/origin/:id', async (owner, req) => ({
     origin: await skills.origin(owner, z.strictObject({ id: z.uuid() }).parse(req.params).id)
   }));
+  route('POST', '/authored/link', (owner, req) => {
+    const t = target
+      .extend({
+        skillId: z.uuid(),
+        revisionId: z.uuid(),
+        action: z.enum(['status', 'install', 'remove'])
+      })
+      .parse(req.body);
+    return skills.linkAuthored(owner, t.framework, t.skillId, t.revisionId, t.action, t.projectId);
+  });
   route('POST', '/link', (owner, req) => {
     const t = target
       .extend({

@@ -216,8 +216,7 @@ export class InteractionClient {
         controlMode: z.literal('agent'),
         fence: z.number().int().min(0),
         observationId: z.string().min(1).max(128),
-        // §12.2 continuation: handback re-grants the interrupted agent lease;
-        // null when no agent holder existed to return the surface to.
+        // Null leaves the tab available for the next authorized run.
         regrantedLeaseId: z.string().min(1).max(128).nullable()
       })
       .safeParse(raw);

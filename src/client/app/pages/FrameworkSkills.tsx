@@ -6,7 +6,14 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import type { PluginPackage } from './pluginLibraryPresentation';
 
-type SkillPackage = Pick<PluginPackage, 'packageId' | 'components'>;
+type SkillPackage =
+  Pick<PluginPackage, 'packageId' | 'components'> | { skillId: string; revisionId: string };
+const revisionKey = (detail?: SkillPackage) =>
+  detail && ('packageId' in detail ? detail.packageId : detail.revisionId);
+const skillComponents = (detail?: SkillPackage) =>
+  detail && 'components' in detail
+    ? detail.components.filter((c) => c.kind === 'agent-skill')
+    : undefined;
 
 const root = '/api/v1/standard-plugins/frameworks';
 type Target = { key: string; label: string; projects: boolean };
@@ -39,6 +46,7 @@ const stateLabel = (state: string) =>
         conflict: '同名位置已占用',
         previous: '已链接历史安装包',
         disabled: '已链接 · 框架中已停用',
+        'keeco-only': '此版本依赖 KeeCo 运行环境，可在 KeeCo 会话中使用。',
         'other-version': '已链接其他版本'
       } as Record<string, string>
     )[state] ?? state
@@ -60,10 +68,21 @@ export function FrameworkSkillDisclosure({
   }, [initiallyOpen]);
   return (
     <Disclosure open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <Disclosure.Summary ref={summary}>{copy('外部框架')}</Disclosure.Summary>
+      <Disclosure.Summary ref={summary}>
+        {copy(detail ? '链接到外部智能体' : '从外部智能体发现')}
+      </Disclosure.Summary>
       {open && <FrameworkSkills owner={owner} detail={detail} />}
     </Disclosure>
   );
+}
+
+export function useSkillFrameworkTargets(owner?: string) {
+  return useQuery({
+    queryKey: ['skill-frameworks', owner],
+    queryFn: ({ signal }) => apiGet<Target[]>(root, { signal }),
+    enabled: !!owner?.startsWith('local-owner:'),
+    retry: false
+  });
 }
 
 export function FrameworkSkills({
@@ -73,13 +92,8 @@ export function FrameworkSkills({
   owner: string;
   detail?: SkillPackage | undefined;
 }) {
-  const targets = useQuery({
-    queryKey: ['skill-frameworks', owner],
-    queryFn: ({ signal }) => apiGet<Target[]>(root, { signal }),
-    enabled: owner.startsWith('local-owner:'),
-    retry: false
-  });
-  const components = detail?.components.filter((c) => c.kind === 'agent-skill');
+  const targets = useSkillFrameworkTargets(owner);
+  const components = skillComponents(detail);
   if (components && !components.length) return null;
   if (targets.isError)
     return (
@@ -93,7 +107,7 @@ export function FrameworkSkills({
   return (
     targets.data?.map((target) => (
       <FrameworkTarget
-        key={JSON.stringify([target.key, detail?.packageId])}
+        key={JSON.stringify([target.key, revisionKey(detail)])}
         target={target}
         owner={owner}
         detail={detail}
@@ -117,9 +131,10 @@ function FrameworkTarget({
       if (value) setProject(value);
     }
   });
+  const packageId = detail && 'packageId' in detail ? detail.packageId : undefined;
   const origin = useQuery({
-    queryKey: ['skill-origin', owner, detail?.packageId],
-    enabled: !!detail,
+    queryKey: ['skill-origin', owner, packageId],
+    enabled: !!packageId,
     queryFn: () =>
       apiGet<{
         origin: {
@@ -128,7 +143,7 @@ function FrameworkTarget({
           plugin: string | null;
           path: string | null;
         } | null;
-      }>(root + '/origin/' + detail!.packageId)
+      }>(root + '/origin/' + packageId)
   });
   const source = origin.data?.origin;
   return (
@@ -176,16 +191,24 @@ function FrameworkActions({
 }) {
   const client = useQueryClient();
   const props = { framework: target.key, ...(project ? { projectId: project.id } : {}) };
-  const components = detail?.components.filter((c) => c.kind === 'agent-skill') ?? [];
+  const components = skillComponents(detail) ?? [];
   const [component, setComponent] = useState(components[0]?.id ?? '');
-  const link = (action: string) =>
-    apiCommand<{ state: string }>(root + '/link', {
+  const link = (action: string) => {
+    if (!detail) throw new Error(copy('技能版本不可用。'));
+    if ('skillId' in detail)
+      return apiCommand<{ state: string }>(root + '/authored/link', {
+        ...props,
+        ...detail,
+        action
+      });
+    return apiCommand<{ state: string }>(root + '/link', {
       ...props,
-      packageId: detail!.packageId,
+      packageId: detail.packageId,
       component,
       action
     });
-  const statusKey = ['framework-link', owner, props, detail?.packageId, component];
+  };
+  const statusKey = ['framework-link', owner, props, revisionKey(detail), component];
   const status = useQuery({
     queryKey: statusKey,
     enabled: !!detail,
@@ -194,7 +217,10 @@ function FrameworkActions({
   });
   const action = useMutation({
     mutationFn: (operation: string) => link(operation),
-    onSuccess: (result) => client.setQueryData(statusKey, result),
+    onSuccess: (result) => {
+      client.setQueryData(statusKey, result);
+      void client.invalidateQueries({ queryKey: ['registered-skill-links', owner] });
+    },
     onError: () => status.refetch()
   });
   const scan = useMutation({ mutationFn: () => apiCommand<Candidate[]>(root + '/scan', props) });
@@ -239,7 +265,11 @@ function FrameworkActions({
             />
           )}
           <div>
-            {state && state !== 'available' && <span role="status">{stateLabel(state)} </span>}
+            {state && state !== 'available' && (
+              <span role="status">
+                {state === 'installed' ? copy('已链接') : stateLabel(state)}{' '}
+              </span>
+            )}
             {['installed', 'disabled', 'other-version', 'previous', 'unconfirmed'].includes(
               state ?? ''
             ) ? (
@@ -248,11 +278,11 @@ function FrameworkActions({
               </Button>
             ) : (
               <Button
-                disabled={!state || state === 'conflict'}
+                disabled={state !== 'available'}
                 loading={action.isPending}
                 onClick={() => action.mutate('install')}
               >
-                {copy('安装到 {{name}}', { name: target.label })}
+                {copy('链接到 {{name}}', { name: target.label })}
               </Button>
             )}
             {(status.isError || state === 'unconfirmed') && (

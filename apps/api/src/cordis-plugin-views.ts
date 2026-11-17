@@ -140,6 +140,9 @@ export function cordisSessionItems(
       ...(document.lifecycle ? { lifecycle: document.lifecycle } : {}),
       ...(document.documentationFiles ? { documentationFiles: document.documentationFiles } : {}),
       selection,
+      ...(document.sessionExecution?.browserStartUrl
+        ? { browserStartUrl: document.sessionExecution.browserStartUrl }
+        : {}),
       ...(document.sessionExecution?.defaultForSession ? { defaultForSession: true } : {}),
       composition: document.sessionModule
         ? {

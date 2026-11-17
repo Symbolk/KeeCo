@@ -29,6 +29,7 @@ function skillPresentation(
     );
   return {
     key: skill.key,
+    linkComponent: skill.key,
     slug: skill.slug,
     name: field('name'),
     summary: field('description'),
@@ -60,7 +61,13 @@ function bundledContents(host: HostBundle, hostKey: string | undefined) {
           ['zh-CN', 'en'].map((lang) => [lang, localizedAssetField(skill, name, lang)])
         );
       return [
-        { key, name: field('name'), summary: field('description'), instruction: parsed.body }
+        {
+          key,
+          name: field('name'),
+          summary: field('description'),
+          instruction: parsed.body,
+          linkComponent: 'skill:' + key
+        }
       ];
     } catch {
       // A documentation file with the same name need not be an Agent Skill.

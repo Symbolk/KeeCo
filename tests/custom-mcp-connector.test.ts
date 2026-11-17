@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
@@ -39,6 +40,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
   registerStandardPluginRoutes(app, {
     service,
     resolveActor: () => actor,
+    mcpRegistry: { discovery: [{ name: 'LinKeeMem', url: 'https://example.com/mcp' }] },
     customMcpPrograms: () => ['reports']
   });
   const url = '/api/v1/standard-plugins/mcp-registrations';
@@ -50,10 +52,13 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
   };
   const create = (body = payload) => app.inject({ method: 'POST', url, payload: body });
   try {
+    const registry = () => app.inject({ url: '/api/v1/standard-plugins/mcp-registry' });
     actor = null;
+    expect((await registry()).statusCode).toBe(401);
     expect((await create()).statusCode).toBe(401);
     actor = original;
     allowed = false;
+    expect((await registry()).statusCode).toBe(403);
     expect((await create()).statusCode).toBe(403);
     allowed = true;
     for (const endpoint of [
@@ -71,6 +76,9 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     // A failed install leaves a recoverable import; retry completes the same package.
     expect((await create()).statusCode).toBe(403);
     expect((await app.inject({ url })).json()).toEqual({ stdioPrograms: ['reports'] });
+    expect((await registry()).json().entries).toEqual([
+      { kind: 'discovered', role: 'client', name: 'LinKeeMem', url: payload.url }
+    ]);
     installAllowed = true;
     const first = await create();
     expect(first.statusCode, first.body).toBe(200);
@@ -80,6 +88,19 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(catalog.json().packages).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: payload.name })])
     );
+    expect((await registry()).json().entries).toEqual([
+      {
+        kind: 'connection',
+        role: 'client',
+        name: payload.name,
+        installationId: connector.installationId,
+        packageKey: connector.packageKey,
+        packageSource: expect.objectContaining({ digest: expect.stringMatching(/^sha256:/) }),
+        componentId: expect.any(String),
+        serverOrigin: 'https://example.com',
+        connected: false
+      }
+    ]);
     expect(connector.installationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect((await create()).json().plugin).toEqual(connector);
     expect((await create({ ...payload, url: 'https://other.example/mcp' })).statusCode).toBe(409);
@@ -148,4 +169,21 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     await db.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it('accepts public discovery metadata and rejects malformed endpoints, secrets and duplicates', () => {
+  const parse = (urls: string[]) =>
+    configSchema.safeParse({
+      mcp: { discovery: urls.map((url) => ({ name: 'LinKeeMem', url })) }
+    }).success;
+  expect(parse(['http://127.0.0.1:8080/mcp', 'https://memory.example.org/mcp'])).toBe(true);
+  for (const url of [
+    'invalid',
+    'http://remote.example/mcp',
+    'https://user:pass@memory.example/mcp',
+    'https://memory.example/mcp?token=test',
+    'https://memory.example/mcp#fragment'
+  ])
+    expect(parse([url])).toBe(false);
+  expect(parse(['https://memory.example', 'https://memory.example/'])).toBe(false);
 });

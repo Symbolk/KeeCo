@@ -13,7 +13,13 @@ import {
   writeFile
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { mcpFrameworkNames, mcpFrameworks } from '@keeco/contracts';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import {
+  frameworkMcpConfigPath,
+  parseFrameworkMcpConfig
+} from '../apps/api/src/local-mcp-discovery.js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
 import { configSchema } from '@keeco/config';
@@ -47,6 +53,7 @@ async function fixture() {
   const options = {
     admissionRuns: true,
     userTerminalHome: home,
+    localMcpListeners: async () => [],
     hostKey: {
       id: 'test',
       state: async () => 'available' as const,
@@ -172,11 +179,85 @@ it.skipIf(!codex)(
         )
       ).toMatchObject({ state: 'exported' });
       const target = await realpath(exported);
-      expect(await post('/link', { ...projectLink, action: 'remove' })).toEqual({
-        state: 'available'
-      });
+      await f.restart();
+      const listed = (await f.get(root + '/links')).json();
+      expect(listed).toEqual([
+        {
+          key: expect.any(String),
+          name: 'shared-example',
+          framework: 'Codex',
+          destination: join(picked.path, '.agents', 'skills', 'shared-example')
+        }
+      ]);
+      await unlink(exported);
+      await symlink(f.home, exported, 'dir');
+      expect((await f.post(root + '/links/remove', { key: listed[0].key })).statusCode).toBe(409);
+      expect((await f.get(root + '/links')).json()).toEqual([]);
+      await unlink(exported);
+      await symlink(target, exported, 'dir');
+      expect(await post('/links/remove', { key: listed[0].key })).toEqual({ removed: true });
+      expect((await f.get(root + '/links')).json()).toEqual([]);
       await expect(lstat(exported)).rejects.toMatchObject({ code: 'ENOENT' });
       expect(await readFile(join(target, 'SKILL.md'), 'utf8')).toBe(manifest);
+      const created = await f.post('/api/v1/skill', {
+        name: 'Meeting notes',
+        description: 'Summarize a meeting',
+        instruction: 'Keep each decision and its owner.'
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      const { id: skillId, latestRevisionId: revisionId } = created.json();
+      const authored = { framework: 'codex', skillId, revisionId };
+      expect(
+        (
+          await f.post(root + '/authored/link', {
+            ...authored,
+            revisionId: newEntityId(),
+            action: 'install'
+          })
+        ).statusCode
+      ).toBe(404);
+      expect(await post('/authored/link', { ...authored, action: 'install' })).toEqual({
+        state: 'installed'
+      });
+      const named = (await f.get(root + '/links')).json()[0];
+      expect(await readFile(join(named.destination, 'SKILL.md'), 'utf8')).toContain(
+        'Keep each decision and its owner.'
+      );
+      expect(await post('/links/remove', { key: named.key })).toEqual({ removed: true });
+      await expect(lstat(named.destination)).rejects.toMatchObject({ code: 'ENOENT' });
+      const { packages } = (await f.get('/api/v1/standard-plugins/packages')).json();
+      for (const [plugin, slug] of [
+        ['appweave', 'appweave'],
+        ['documents', 'word-report'],
+        ['meeting', 'meeting-review']
+      ] as const) {
+        const pkg = packages.find(
+          (pkg: { packageKey: string }) => pkg.packageKey === '@keeco/bundle-' + plugin
+        );
+        const member = pkg.contents.skills.find(
+          (member: { key: string; slug?: string }) => (member.slug ?? member.key) === slug
+        );
+        const bundled = {
+          framework: 'codex',
+          packageId: pkg.packageId,
+          component: member.linkComponent
+        };
+        expect(await post('/link', { ...bundled, action: 'install' })).toEqual({
+          state: 'installed'
+        });
+        const bytes = await readFile(join(f.home, '.agents', 'skills', slug, 'SKILL.md'), 'utf8');
+        expect(bytes).toContain('name: ' + slug);
+        if (slug === 'word-report')
+          expect(
+            await readFile(
+              join(f.home, '.agents', 'skills', slug, 'references', 'sections.md'),
+              'utf8'
+            )
+          ).toBeTruthy();
+        expect(await post('/link', { ...bundled, action: 'remove' })).toEqual({
+          state: 'available'
+        });
+      }
     } finally {
       await f.close();
     }
@@ -381,7 +462,9 @@ async function verifyCodexClient(
   home: string,
   url: string,
   token: string,
-  title: string
+  title: string,
+  tool = 'todos_read',
+  args: Record<string, unknown> = {}
 ) {
   const profile = join(home, '.codex');
   const env = { PATH: process.env.PATH, HOME: home, CODEX_HOME: profile, KEECO_TEST_MCP: token };
@@ -423,15 +506,346 @@ async function verifyCodexClient(
           ),
         { timeout: 20000 }
       )
-      .toContain('todos_read');
+      .toContain(tool);
     const call = await rpc.request('mcpServer/tool/call', {
       threadId,
       server: 'keeco_test',
-      tool: 'todos_read',
-      arguments: {}
+      tool,
+      arguments: args
     });
     expect(JSON.stringify(call)).toContain(title);
   } finally {
     await rpc.close();
   }
 }
+
+it('grants LinKeeMem per client, operation and concrete scope, and attributes real MCP calls after restart', async () => {
+  const f = await fixture();
+  const clients: Client[] = [];
+  const registry = '/api/v1/standard-plugins/mcp-registry';
+  const sharing = '/api/v1/plugin-mcp/installations/keeco.memory';
+  const grant = async (
+    name: string,
+    rights: { read: boolean; write: boolean },
+    scope: { kind: string; id: string }
+  ) => {
+    const response = await f.post(sharing, {
+      key: 'keeco.memory',
+      client: name,
+      tools: [...(rights.read ? ['memory.read'] : []), ...(rights.write ? ['memory.write'] : [])],
+      scopes: [{ ...scope, ...rights }]
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const { id, url, token } = response.json();
+    const client = new Client({ name, version: '1' });
+    clients.push(client);
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: { authorization: 'Bearer ' + token } }
+      })
+    );
+    return { client, id, url, token };
+  };
+  try {
+    const available = await f.get(sharing + '?key=keeco.memory');
+    expect(available.statusCode, available.body).toBe(200);
+    const { id, kind } = available
+      .json()
+      .scopes.find((s: { kind: string }) => s.kind === 'personal');
+    const project = await f.post('/api/v1/projects', {
+      name: 'Scoped memory',
+      commandKey: 'scoped-memory-registry'
+    });
+    expect(project.statusCode, project.body).toBeLessThan(300);
+    const projectScope = { kind: 'project', id: project.json().project.id };
+    const scope = { id, kind };
+    const reader = await grant('Reader', { read: true, write: false }, scope);
+    const writer = await grant('Writer', { read: false, write: true }, scope);
+    expect((await writer.client.listTools()).tools.map((t) => t.name)).toEqual(['memory.write']);
+    const write = async (args: Record<string, unknown>) =>
+      writer.client.callTool({ name: 'memory.write', arguments: { scope, ...args } });
+    const metadata = await write({});
+    expect(metadata.isError, JSON.stringify(metadata)).toBeFalsy();
+    expect(JSON.parse((metadata.content as { text: string }[])[0]!.text)).toEqual({ revision: 0 });
+    const input = { commandId: 'retry', text: 'owned memory contents', expectedRevision: 0 };
+    expect((await write(input)).isError).toBeFalsy();
+    expect(JSON.parse(((await write(input)).content as { text: string }[])[0]!.text).replayed).toBe(
+      true
+    );
+    expect(
+      JSON.stringify(
+        (await reader.client.callTool({ name: 'memory.read', arguments: { scope } })).content
+      )
+    ).toContain(input.text);
+    expect(
+      (
+        await reader.client.callTool({
+          name: 'memory.read',
+          arguments: { scope: projectScope }
+        })
+      ).isError
+    ).toBe(true);
+    const projectWriter = await grant('Project writer', { read: false, write: true }, projectScope);
+    expect(
+      (
+        await projectWriter.client.callTool({
+          name: 'memory.write',
+          arguments: { scope, ...input }
+        })
+      ).isError
+    ).toBe(true);
+    expect(
+      (
+        await projectWriter.client.callTool({
+          name: 'memory.write',
+          arguments: { scope: projectScope, ...input }
+        })
+      ).isError
+    ).toBeFalsy();
+    if (codex) {
+      const real = await grant('Codex local', { read: true, write: false }, scope);
+      await verifyCodexClient(codex, f.home, real.url, real.token, input.text, 'memory.read', {
+        scope
+      });
+    }
+    const rejected = await f.post(sharing, {
+      key: 'keeco.memory',
+      client: 'forged',
+      tools: ['memory.read'],
+      scopes: [{ kind: 'project', id: newEntityId(), read: true, write: false }]
+    });
+    expect(rejected.statusCode).toBe(403);
+    expect(
+      (
+        await f.post('/api/v1/memory/document', {
+          scope,
+          memory: { text: 'private contents' },
+          private: true,
+          commandId: 'make-private',
+          expectedRevision: 1
+        })
+      ).statusCode
+    ).toBe(200);
+    expect(
+      (await reader.client.callTool({ name: 'memory.read', arguments: { scope } })).isError
+    ).toBe(true);
+    expect((await write({ ...input, commandId: 'overwrite', expectedRevision: 2 })).isError).toBe(
+      true
+    );
+    for (const c of clients.splice(0)) await c.close();
+    await f.restart();
+    const response = await f.get(registry);
+    const { calls } = response.json().local;
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          clientId: reader.id,
+          client: 'Reader',
+          tool: 'memory.read',
+          outcome: 'denied'
+        }),
+        expect.objectContaining({
+          clientId: writer.id,
+          client: 'Writer',
+          tool: 'memory.write',
+          server: 'keeco.memory',
+          scope: kind + '/' + id,
+          outcome: 'succeeded',
+          peer: '127.0.0.1'
+        })
+      ])
+    );
+    const attribution = calls.find(
+      (c: { clientId: string; outcome: string }) =>
+        c.clientId === reader.id && c.outcome === 'succeeded'
+    );
+    expect(attribution.reportedClient ?? attribution.lastHandshake).toBe('Reader 1');
+    for (const secret of [reader.token, writer.token, input.text, 'private contents'])
+      expect(response.body).not.toContain(secret);
+    expect(
+      (await f.post('/api/v1/plugin-mcp/clients/' + reader.id + '/revoke', {})).statusCode
+    ).toBe(200);
+    expect(
+      (await fetch(reader.url, { headers: { authorization: 'Bearer ' + reader.token } })).status
+    ).toBe(401);
+    const controls = '/api/v1/runtime-plugins/controls';
+    const control = (await f.get(controls))
+      .json()
+      .entries.find((e: { key: string }) => e.key === 'keeco.memory');
+    const stopped = (
+      await f.post(controls, {
+        key: control.key,
+        enabled: false,
+        expectedRevision: control.revision,
+        idempotencyKey: 'stop-sharing-test'
+      })
+    ).json();
+    expect(
+      (
+        await f.post(controls, {
+          key: control.key,
+          enabled: true,
+          expectedRevision: stopped.revision,
+          idempotencyKey: 'start-sharing-test'
+        })
+      ).statusCode
+    ).toBe(200);
+    expect(
+      (await fetch(writer.url, { headers: { authorization: 'Bearer ' + writer.token } })).status
+    ).toBe(403);
+    const scan = registry + '/framework';
+    await writeFile(
+      join(f.home, '.codex/config.toml'),
+      '[mcp_servers."private-tool"]\nurl="https://user:secret@example.org/hidden/token?q=secret"\nhttp_headers={ Authorization="secret" }\n'
+    );
+    expect((await f.post(scan, { framework: 'codex' })).statusCode).toBe(400);
+    const found = await f.post(scan, { framework: 'codex', consent: true });
+    expect(found.json()).toEqual({
+      found: true,
+      peers: [
+        {
+          framework: 'codex',
+          name: 'private-tool',
+          transport: 'http',
+          enabled: true,
+          origin: 'https://example.org'
+        }
+      ]
+    });
+    expect((await f.get(registry)).body).not.toContain('private-tool');
+  } finally {
+    for (const c of clients) await c.close();
+    await f.close();
+  }
+}, 120000);
+
+it('installs each supported client format, retries the same grant, and authenticates both native HTTP and Desktop stdio', async () => {
+  const f = await fixture();
+  try {
+    const configHome = join(f.home, '.codex');
+    const service = '/api/v1/plugin-mcp/installations/keeco.memory';
+    const summary = (await f.get(service + '?key=keeco.memory')).json();
+    const { kind, id: scopeId } = summary.scopes.find(
+      (scope: { kind: string }) => scope.kind === 'personal'
+    );
+    for (const framework of mcpFrameworks) {
+      const name = mcpFrameworkNames[framework];
+      const file = frameworkMcpConfigPath(f.home, configHome, framework);
+      await mkdir(dirname(file), { recursive: true });
+      const existing =
+        framework === 'codex'
+          ? '# existing user preference\n[features]\n'
+          : framework === 'cursor'
+            ? '{ // other tools\n "mcpServers": { "existing": {"command":"existing"}, },\n}\n'
+            : '{"otherSetting":true}\n';
+      await writeFile(file, existing);
+      const creation = await f.post(service, {
+        key: 'keeco.memory',
+        client: name,
+        tools: ['memory.read'],
+        scopes: [{ kind, id: scopeId, read: true, write: false }]
+      });
+      expect(creation.statusCode).toBe(200);
+      const { id, token, url } = creation.json();
+      const path = '/api/v1/plugin-mcp/clients/' + id;
+      expect((await f.post(path + '/install', {})).statusCode).toBe(400);
+      expect(await readFile(file, 'utf8')).toBe(existing);
+      for (const attempt of await Promise.all(
+        [1, 2].map(() => f.post(path + '/install', { consent: true }))
+      ))
+        expect(attempt.json()).toEqual({ installed: true, framework });
+      const written = await readFile(file, 'utf8');
+      expect(
+        written.includes(
+          framework === 'codex'
+            ? '# existing'
+            : framework === 'cursor'
+              ? '// other tools'
+              : 'otherSetting'
+        )
+      ).toBe(true);
+      expect(written.includes(token)).toBe(false);
+      const parsed = parseFrameworkMcpConfig(framework, written);
+      const alias = 'keeco-' + id;
+      const section = parsed[
+        framework === 'codex' ? 'mcp_servers' : framework === 'opencode' ? 'mcp' : 'mcpServers'
+      ] as Record<
+        string,
+        {
+          command: string;
+          args: string[];
+          env: Record<string, string>;
+          url?: string;
+          httpUrl?: string;
+          http_headers: Record<string, string>;
+          headers: Record<string, string>;
+        }
+      >;
+      const entry = section[alias]!;
+      const detected = await f.post('/api/v1/standard-plugins/mcp-registry/framework', {
+        framework,
+        consent: true
+      });
+      expect(detected.statusCode).toBe(200);
+      expect(detected.json().peers).toContainEqual({
+        name: alias,
+        framework,
+        enabled: true,
+        ...(framework === 'claude-desktop'
+          ? { transport: 'stdio' }
+          : { transport: 'http', origin: new URL(url).origin })
+      });
+      if (framework === 'copilot-cli') expect(entry).toMatchObject({ type: 'http', tools: ['*'] });
+      if (framework === 'opencode') expect(entry).toMatchObject({ type: 'remote', oauth: false });
+      if (codex && framework === 'codex') {
+        const result = await promisify(execFile)(codex, ['mcp', 'get', alias, '--json'], {
+          env: { PATH: process.env.PATH, HOME: f.home, CODEX_HOME: configHome },
+          cwd: f.home
+        });
+        expect(JSON.parse(result.stdout).transport.url).toBe(url);
+      }
+      const client = new Client({ name, version: '1' });
+      try {
+        const transport =
+          framework === 'claude-desktop'
+            ? new StdioClientTransport({ command: entry.command, args: entry.args, env: entry.env })
+            : new StreamableHTTPClientTransport(
+                new URL(
+                  (framework === 'gemini-cli' || framework === 'qwen-code'
+                    ? entry.httpUrl
+                    : entry.url)!
+                ),
+                {
+                  requestInit: { headers: entry.http_headers ?? entry.headers }
+                }
+              );
+        await client.connect(transport);
+        expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['memory.read']);
+      } finally {
+        await client.close();
+      }
+      const refreshed = (await f.get(service + '?key=keeco.memory')).json();
+      expect(refreshed.clients).toContainEqual(
+        expect.objectContaining({ id, installedAt: expect.any(String), lastHandshake: name + ' 1' })
+      );
+      if (framework === 'cursor') {
+        const edited = written.replace(url, 'http://127.0.0.1:1234/unrelated');
+        await writeFile(file, edited);
+        expect((await f.post(path + '/install', { consent: true })).statusCode).toBe(409);
+        expect((await readFile(file, 'utf8')) === edited).toBe(true);
+      }
+      const installedToken =
+        framework === 'claude-desktop'
+          ? entry.env.KEECO_MCP_TOKEN
+          : (entry.http_headers ?? entry.headers).Authorization?.slice(7);
+      expect((await f.post(path + '/revoke', {})).statusCode).toBe(200);
+      for (const bearer of [token, installedToken])
+        expect((await fetch(url, { headers: { Authorization: 'Bearer ' + bearer } })).status).toBe(
+          401
+        );
+      expect((await f.post(path + '/install', { consent: true })).statusCode).toBe(403);
+    }
+  } finally {
+    await f.close();
+  }
+}, 90000);

@@ -1,6 +1,7 @@
 import type {
   ActivationRecord,
   ActivationStatus,
+  AcquireLeaseInput,
   AcquireLeaseResult,
   DeliveryRecord,
   EnqueueResult,
@@ -8,7 +9,6 @@ import type {
   InteractionScope,
   InteractionStore,
   LeaseHolder,
-  LeaseMode,
   LeaseRecord,
   OpenResourceResult,
   OperationClaim,
@@ -91,6 +91,8 @@ export class PgInteractionStore implements InteractionStore {
         ? { kind: 'run', runId: row.holder_run_id }
         : { kind: 'controller', subjectId: row.controller_account_id };
     return {
+      ...(row.call_scoped ? { callScoped: true } : {}),
+      ...(row.interrupted_lease_id ? { interruptedLeaseId: row.interrupted_lease_id } : {}),
       id: row.id,
       resourceId: row.resource_id,
       activationId: row.activation_id,
@@ -412,14 +414,7 @@ export class PgInteractionStore implements InteractionStore {
 
   // -- leases ------------------------------------------------------------------
 
-  async acquireLease(input: {
-    leaseId: string;
-    resourceId: string;
-    holder: LeaseHolder;
-    mode: LeaseMode;
-    ttlMs: number;
-    now: Date;
-  }): Promise<AcquireLeaseResult> {
+  async acquireLease(input: AcquireLeaseInput): Promise<AcquireLeaseResult> {
     return this.withTransaction(async (client) => {
       const resourceResult = await client.query(
         'SELECT * FROM interaction_resources WHERE id = $1 FOR UPDATE',
@@ -443,6 +438,11 @@ export class PgInteractionStore implements InteractionStore {
       if (current.rows.length === 0)
         return { outcome: 'refused' as const, reason: 'activation-missing' as const };
       const activation = this.mapActivation(current.rows[0]);
+      if (
+        input.expected &&
+        (input.expected.activationId !== activation.id || input.expected.fence !== resource.fence)
+      )
+        return { outcome: 'refused' as const, reason: 'transfer-stale' as const };
 
       const clash = await client.query(
         `SELECT l.id, l.activation_id, r.exclusivity_key
@@ -481,8 +481,8 @@ export class PgInteractionStore implements InteractionStore {
       const inserted = await client.query(
         `INSERT INTO interaction_leases
            (id, resource_id, activation_id, holder_kind, holder_run_id,
-            controller_account_id, mode, fence, deadline_at, status, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'active',$10)
+            controller_account_id, mode, fence, deadline_at, status, created_at, call_scoped, interrupted_lease_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'active',$10,$11,$12)
          RETURNING *`,
         [
           input.leaseId,
@@ -494,7 +494,9 @@ export class PgInteractionStore implements InteractionStore {
           input.mode,
           resource.fence.toString(),
           new Date(input.now.getTime() + input.ttlMs),
-          input.now
+          input.now,
+          input.callScoped === true,
+          input.interruptedLeaseId ?? null
         ]
       );
       return { outcome: 'granted' as const, lease: this.mapLease(inserted.rows[0]) };
@@ -539,6 +541,7 @@ export class PgInteractionStore implements InteractionStore {
     leaseId: string;
     reason: string;
     now: Date;
+    onlyIfActive?: boolean;
   }): Promise<LeaseRecord | null> {
     return this.withTransaction(async (client) => {
       const leaseResult = await client.query(
@@ -547,6 +550,7 @@ export class PgInteractionStore implements InteractionStore {
       );
       if (leaseResult.rows.length === 0) return null;
       const lease = this.mapLease(leaseResult.rows[0]);
+      if (input.onlyIfActive && lease.status !== 'active') return null;
       if (lease.status === 'active') {
         await client.query(
           `UPDATE interaction_leases SET status = 'revoked', revoked_reason = $2, revoked_at = $3

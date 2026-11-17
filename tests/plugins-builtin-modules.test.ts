@@ -1313,6 +1313,7 @@ describe('builtin project workspace tools', () => {
     expect(tools.map((entry) => entry.id)).toEqual([
       'project.files.list',
       'project.files.read',
+      'project.files.glob',
       'project.files.search',
       'project.files.write',
       'project.files.edit',
@@ -1328,6 +1329,7 @@ describe('builtin project workspace tools', () => {
     expect(tools.map((entry) => entry.sideEffect)).toEqual([
       undefined,
       undefined,
+      'none',
       undefined,
       'external-unknown',
       'external-unknown',

@@ -1,5 +1,5 @@
 import { newEntityId } from '@keeco/ids';
-import type { InteractionStore, LeaseHolder, LeaseMode, LeaseRecord } from './store.js';
+import type { AcquireLeaseInput, InteractionStore, LeaseMode, LeaseRecord } from './store.js';
 
 /**
  * Lease manager (WP03, design §9.2) — one writable control lease per
@@ -25,18 +25,13 @@ export class LeaseManager {
     this.newId = deps.newId ?? newEntityId;
   }
 
-  async acquire(input: {
-    resourceId: string;
-    holder: LeaseHolder;
-    mode?: LeaseMode;
-    ttlMs: number;
-  }): Promise<LeaseRecord | { refused: string }> {
+  async acquire(
+    input: Omit<AcquireLeaseInput, 'leaseId' | 'now' | 'mode'> & { mode?: LeaseMode }
+  ): Promise<LeaseRecord | { refused: string }> {
     const result = await this.store.acquireLease({
+      ...input,
       leaseId: this.newId(),
-      resourceId: input.resourceId,
-      holder: input.holder,
       mode: input.mode ?? 'agent',
-      ttlMs: input.ttlMs,
       now: new Date()
     });
     if (result.outcome === 'refused') return { refused: result.reason };
@@ -85,7 +80,11 @@ export class LeaseManager {
    * Revoke (stop/takeover/close): tombstone first so queued input of this
    * lease dies even if the revoke races an enqueue, then revoke + fence bump.
    */
-  async revoke(input: { leaseId: string; reason: string }): Promise<LeaseRecord | null> {
+  async revoke(input: {
+    leaseId: string;
+    reason: string;
+    onlyIfActive?: boolean;
+  }): Promise<LeaseRecord | null> {
     const lease = await this.store.getLease(input.leaseId);
     if (!lease) return null;
     await this.store.writeTombstone({
@@ -96,6 +95,7 @@ export class LeaseManager {
       now: new Date()
     });
     const revoked = await this.store.revokeLease({ ...input, now: new Date() });
+    if (!revoked) return null;
     await this.store.appendResourceEvent(
       lease.resourceId,
       { type: 'lease.revoked', payload: { leaseId: lease.id, reason: input.reason } },
@@ -145,13 +145,21 @@ export class LeaseManager {
       return { status: 'refused', reason: 'already-human-controlled' };
     let revokedLeaseId: string | null = null;
     if (active) {
-      const revoked = await this.revoke({ leaseId: active.id, reason: 'human-takeover' });
+      const revoked = await this.revoke({
+        leaseId: active.id,
+        reason: 'human-takeover',
+        onlyIfActive: true
+      });
       if (!revoked) return { status: 'refused', reason: 'revoke-raced' };
       revokedLeaseId = revoked.id;
     }
     const granted = await this.acquire({
       resourceId: input.resourceId,
       holder: { kind: 'controller', subjectId: input.subjectId },
+      ...(revokedLeaseId ? { interruptedLeaseId: revokedLeaseId } : {}),
+      ...(active
+        ? { expected: { activationId: active.activationId, fence: active.fence + 1n } }
+        : {}),
       mode: 'human',
       ttlMs: input.ttlMs
     });

@@ -60,7 +60,7 @@
     },
     {
       "name": "klein.compile",
-      "description": "Compile the selected frontend into a portable KeeCo plugin with its Klein Runtime. Use web mode for website navigation, forms and tables. Returns pluginDirectory, compiledPluginId and the exported tools.",
+      "description": "Compile the selected frontend into a portable KeeCo plugin with its Klein Runtime. Use web mode for website navigation, forms and tables. Returns pluginDirectory, compiledPluginId and the exported tools. Set workflow=plane_handoff for native Plane project, issue and cycle creation.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -117,6 +117,11 @@
             "type": "string",
             "enum": ["web", "api"],
             "description": "Choose web to operate the actual website menus, filters and tables through MCP and Skill. The default api mode exports supported GET requests."
+          },
+          "workflow": {
+            "type": "string",
+            "enum": ["plane_handoff"],
+            "description": "Package the native Plane CE 1.4.3 project, work item and cycle creation workflow with human handoff."
           }
         },
         "required": [],
@@ -127,13 +132,86 @@
       }
     },
     {
+      "name": "klein.trial",
+      "description": "Try one operation from a compiled web plugin against an existing browser tab in this project session before installation. Use exact visible text for optional header and row-cell assertions. The result covers this operation only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "compiledPluginId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Receipt ID returned by klein.compile."
+          },
+          "resourceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Existing website tab in this session."
+          },
+          "action": {
+            "type": "string",
+            "enum": ["web_inspect", "web_menu", "web_search"]
+          },
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "menu": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "field": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "button": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "additionalProperties": false,
+            "description": "Omit for inspect. For menu supply menu. For search supply field, value and button."
+          },
+          "expect": {
+            "type": "object",
+            "properties": {
+              "header": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "rowCell": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "additionalProperties": false,
+            "minProperties": 1,
+            "description": "Expected visible header or table cell text. Supply both to check both."
+          }
+        },
+        "required": ["compiledPluginId", "resourceId", "action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "klein.install",
-      "description": "Install the compiled plugin in the KeeCo plugin library for subsequent sessions. Optionally restrict it to a specific website using an existing browser tab.",
+      "description": "Install the candidate for subsequent sessions. A web candidate uses its single passed trial origin by default. Use bindCurrentWebsite=true when the user requests binding the website currently open in the session. Supply resourceId to choose among several tabs.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "compiledPluginId": {
             "type": "string"
+          },
+          "bindCurrentWebsite": {
+            "type": "boolean",
+            "description": "Bind the single open website in this session when requested by the user."
           },
           "resourceId": {
             "type": "string",

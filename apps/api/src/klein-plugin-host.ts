@@ -1,3 +1,6 @@
+import { planeWorkflowTrust, checkPlaneBundle } from './klein-plane-workflow.js';
+import type { Page } from 'playwright';
+import { pageTrialRequest, trialPageOperation } from './klein-page-trial.js';
 import { webOperations, webPageCatalog } from './klein-web-mcp.js';
 import { mkdir, readFile, writeFile, lstat, realpath } from 'node:fs/promises';
 import { join, dirname, delimiter } from 'node:path';
@@ -7,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { toBundlePackageSupply } from '@keeco/imports';
+import type { SqliteDatabase } from '@keeco/storage';
 import type { HostBundle } from '@keeco/plugins/composition';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
 import { browserReadCatalog, type PluginBrowserHost } from './plugin-browser-host.js';
@@ -27,8 +31,18 @@ const templates = {
   'skills/use-compiled-plugin/SKILL.md': 'compiler/engine/SKILL.md'
 };
 
+// Receipts from this release remain installable with their original reviewed bytes.
+const previousToolchain = {
+  runtime: '8bd738047e8da126e6efa2904fe495fc13735319',
+  catalogExecutor: 'fd9395a7470a8addc90c029ea30848c9210e4dced6003a52baaed37185a7054c',
+  webCompiler: '6bd0d8af1c8906ae1d1691b5cb1531617efd1212',
+  webPatch: '3b7df52c8086301b2aced0d6179b4c478232a496283bed44a6e2ae0c0dae1164',
+  webRuntime: 'a0813eeb3fa76fc4b9d2f68be1ada93606bee3aa675f6cce0e1e3c764e73f2e1'
+} as const;
+
 /** Generated code uses the standard Bundle owner. Only the desktop binding is host-local. */
 export class KleinPluginHost {
+  private planeTrust?: ReturnType<typeof planeWorkflowTrust>;
   private producerFiles = new Map<string, string>();
   private readonly templateHashes = new Map<string, string>();
 
@@ -48,6 +62,7 @@ export class KleinPluginHost {
   constructor(
     private readonly options: {
       browser: PluginBrowserHost;
+      database: SqliteDatabase;
       service(): StandardPluginService;
       directory: string;
       toolchain?: KleinToolchain;
@@ -58,6 +73,16 @@ export class KleinPluginHost {
     };
   }
   async initialize(bundle: HostBundle) {
+    await this.options.database.migrate('klein-web-trials', 1, [
+      {
+        sql: `CREATE TABLE klein_web_trial_origins (
+        tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, producer_id TEXT NOT NULL, project_id TEXT NOT NULL,
+        receipt_id TEXT NOT NULL, digest TEXT NOT NULL, origin TEXT NOT NULL,
+        PRIMARY KEY(tenant_id,user_id,producer_id,project_id,receipt_id,digest,origin)
+      )`
+      }
+    ]);
+    this.planeTrust = planeWorkflowTrust(bundle);
     const files = bundle.supply.files.map((file) => ({ path: file.path, bytes: file.content }));
     const directory = await this.materializeFiles(bundle.supply.digest, files);
     this.producerFiles = new Map(
@@ -131,9 +156,22 @@ export class KleinPluginHost {
       profile.key.startsWith('keeco-command-')
     )
       throw Error('klein_plugin_profile_invalid');
+    if (provenance.schema === 'keeco.plane-handoff/1') {
+      if (!this.planeTrust) throw Error('klein_host_unavailable');
+      const catalog = checkPlaneBundle(
+        supply.files.map((f) => ({ path: f.path, bytes: f.content })),
+        this.planeTrust
+      );
+      const layout = this.layout(profile, true, catalog);
+      for (const [path, value] of Object.entries(layout))
+        if (!isDeepStrictEqual(JSON.parse(text(path)), value))
+          throw Error('klein_plugin_layout_changed');
+      return { supply, operations: ['plane_workflow'] };
+    }
     // Pending v1 receipts can still install their original, approved templates.
     const web = provenance.schema === 'keeco.klein-web/1';
-    const trusted =
+    const previous = !legacy && provenance.commits?.runtime === previousToolchain.runtime;
+    const trusted = new Map(
       web && this.webTrust
         ? this.webTrust.templates
         : legacy
@@ -144,7 +182,12 @@ export class KleinPluginHost {
                 '05466c3895e841ff9ce980caabc50c21ab1dd2c40e6752cb9ddf5cb0742eb274'
               ]
             ])
-          : this.templateHashes;
+          : this.templateHashes
+    );
+    if (previous) {
+      if (web) trusted.set('runtime/ui-graph.mjs', previousToolchain.webRuntime);
+      else trusted.set('runtime/catalog-executor.mjs', previousToolchain.catalogExecutor);
+    }
     if (
       legacy &&
       hash(Buffer.from(JSON.stringify({ ...provenance.profile, version: '0.1.0' }))) !==
@@ -175,13 +218,21 @@ export class KleinPluginHost {
     // Receipts compiled before adjacent form labels were supported use the earlier reviewed pair.
     const previousWeb =
       web &&
+      previous &&
       provenance.compilerPatchSha256 ===
         'fa2327467985d417756d8fb008b698970283105cd57d6eb0df878066450bdf74';
     for (const [path, digest] of trusted) {
       const actual = supply.files.find((file) => file.path === path)?.digest;
+      // The earlier web guide described needs_input only for missing controls.
+      if (
+        web &&
+        path === 'skills/use-compiled-plugin/SKILL.md' &&
+        actual === 'sha256:95165e46ea4d38e7af4b5982254f4ecc23ce7d1f8281b3f7a2e64926d92882a2'
+      )
+        continue;
       // Older v2 receipts required an explicit tab and an input object for every call.
       const previousEntry =
-        !legacy &&
+        previous &&
         !web &&
         ((path === 'index.mjs' &&
           actual === 'sha256:bb3168aec7310c69b3499fc3bba2b1a9f7413cc1feb11a22897be2362f350d23') ||
@@ -199,16 +250,19 @@ export class KleinPluginHost {
       if (
         !this.webTrust ||
         graph.schema !== 'fcompiler.ui-graph/1' ||
-        provenance.commits.compiler !== this.webTrust.compiler ||
-        provenance.commits.runtime !== this.webTrust.runtime ||
-        (!previousWeb && provenance.compilerPatchSha256 !== this.webTrust.patch) ||
+        provenance.commits.compiler !==
+          (previous ? previousToolchain.webCompiler : this.webTrust.compiler) ||
+        (!previous && provenance.commits.runtime !== this.webTrust.runtime) ||
+        (!previousWeb &&
+          provenance.compilerPatchSha256 !==
+            (previous ? previousToolchain.webPatch : this.webTrust.patch)) ||
         provenance.runtimeSha256 !== trusted.get('runtime/ui-graph.mjs') ||
         provenance.catalogSha256 !== hash(Buffer.from(catalog)) ||
         !isDeepStrictEqual(provenance.exports, webOperations)
       ) {
         throw Error('klein_web_contract_invalid');
       }
-      return { supply, operations: [...webOperations] };
+      return { supply, operations: [...webOperations], graph };
     }
     const { tools } = browserReadCatalog.parse(document);
     z.array(
@@ -245,7 +299,7 @@ export class KleinPluginHost {
     } else if (
       provenance.schema !== 'keeco.klein-plugin/2' ||
       document.schema !== 'fcompiler.capabilities/1' ||
-      provenance.commits.runtime !== this.upstream.runtime ||
+      (!previous && provenance.commits.runtime !== this.upstream.runtime) ||
       provenance.runtimeSha256 !== trusted.get('runtime/catalog-executor.mjs') ||
       tools.length > 128
     ) {
@@ -277,23 +331,91 @@ export class KleinPluginHost {
     const { supply } = this.parse(upload);
     return { packageKey: supply.packageKey, artifactDigest: supply.digest };
   }
+  prepareWebTrial(
+    admitted: Record<string, unknown>,
+    value: unknown,
+    author: { tenantId: string; userId: string; producerId: string }
+  ) {
+    const request = pageTrialRequest.parse(admitted);
+    const command = z
+      .strictObject({
+        package: uploadSchema,
+        compiledPluginId: z.uuidv7(),
+        projectId: z.uuidv7(),
+        expectedArtifactDigest: z.string()
+      })
+      .parse(value);
+    if (command.compiledPluginId !== request.compiledPluginId) throw Error('klein_receipt_changed');
+    const { supply, graph } = this.parse(command.package);
+    if (supply.digest !== command.expectedArtifactDigest) throw Error('klein_plugin_changed');
+    if (!graph) throw Error('klein_web_trial_requires_web_package');
+    return {
+      projectId: command.projectId,
+      run: async (page: Page, check: () => Promise<void>) => {
+        const result = await trialPageOperation(page, request, supply.digest, graph, check);
+        if (result.status === 'passed') {
+          await check();
+          await this.options.database.query(
+            'INSERT INTO klein_web_trial_origins (tenant_id,user_id,producer_id,project_id,receipt_id,digest,origin) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
+            [
+              author.tenantId,
+              author.userId,
+              author.producerId,
+              command.projectId,
+              command.compiledPluginId,
+              supply.digest,
+              result.origin
+            ]
+          );
+        }
+        return result;
+      }
+    };
+  }
   async installGenerated(input: {
     actor: StandardActor;
+    producerId: string;
+    projectId: string;
     compiledPluginId: string;
     package: z.infer<typeof uploadSchema>;
     expectedArtifactDigest: string;
     origin: string | null;
     assertCurrent(): Promise<void>;
   }) {
-    const { supply, operations } = this.parse(input.package);
+    const { supply, operations, graph } = this.parse(input.package);
     if (supply.digest !== input.expectedArtifactDigest) throw Error('klein_plugin_changed');
+    let origin = input.origin;
+    if (graph && !origin) {
+      await input.assertCurrent();
+      const result = await this.options.database.query(
+        'SELECT origin FROM klein_web_trial_origins WHERE tenant_id=? AND user_id=? AND producer_id=? AND project_id=? AND receipt_id=? AND digest=? ORDER BY origin LIMIT 2',
+        [
+          input.actor.tenantId,
+          input.actor.subjectId,
+          input.producerId,
+          input.projectId,
+          input.compiledPluginId,
+          supply.digest
+        ]
+      );
+      if (result.rows.length > 1)
+        return {
+          state: 'needs_input',
+          reason: 'multiple_trial_origins',
+          artifactDigest: supply.digest,
+          message:
+            '此候选插件已在多个网站通过试跑。请指定目标网站在当前会话中的标签 resourceId，再安装。'
+        };
+      origin = result.rows[0] ? String(result.rows[0].origin) : null;
+    }
     const result = await installGeneratedBundle(this.options.service(), this.options.browser, {
       ...input,
+      origin,
       supply,
       producer: 'klein',
       receipt: input.compiledPluginId
     });
-    return { ...result, operations };
+    return { ...result, operations, ...(origin ? { websiteOrigin: origin } : {}) };
   }
   async validateProgram(id: string) {
     if (id !== 'bundle.klein') throw Error('klein_plugin_dispatch_required');

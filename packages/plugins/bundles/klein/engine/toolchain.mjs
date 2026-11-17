@@ -34,8 +34,8 @@ async function fetchCheckout(upstream, root, exec, signal, checkout) {
 }
 
 const preparing = new Map();
-export async function ensureToolchain(configuration, signal, web = false) {
-  const key = JSON.stringify([configuration, web]);
+export async function ensureToolchain(configuration, signal, web = false, plane = false) {
+  const key = JSON.stringify([configuration, web, plane]);
   if (preparing.has(key)) return preparing.get(key);
   const pending = (async () => {
     const lock = JSON.parse(
@@ -49,6 +49,26 @@ export async function ensureToolchain(configuration, signal, web = false) {
     };
     const exec = (file, args, cwd) =>
       run(file, args, { cwd, env, signal, timeout: 180000, maxBuffer: 2 * 1024 * 1024 });
+    const runtimeRoot =
+      configuration.runtimeRoot ??
+      join(dirname(configuration.compilerRoot), 'runtime-' + lock.runtime.commit);
+    async function loadRuntimeFile(file) {
+      await mkdir(dirname(runtimeRoot), { recursive: true });
+      try {
+        await access(join(runtimeRoot, '.git'));
+      } catch {
+        await fetchCheckout(lock.runtime, runtimeRoot, exec, signal, false);
+      }
+      return (await exec('git', ['show', lock.runtime.commit + ':' + file], runtimeRoot)).stdout;
+    }
+    if (plane)
+      return {
+        load: (file) => {
+          if (!Object.hasOwn(lock.planeWorkflow.runtimeFiles, file))
+            throw Error('Unknown Plane Runtime file');
+          return loadRuntimeFile('demo/runtime/' + file);
+        }
+      };
     const compiler = web ? lock.webCompiler : lock.compiler;
     const patch = fileURLToPath(
       new URL(
@@ -106,23 +126,7 @@ export async function ensureToolchain(configuration, signal, web = false) {
       }
     }
     await exec(python, ['-c', 'import sys; assert sys.version_info >= (3,11)']);
-    const runtimeRoot =
-      configuration.runtimeRoot ?? join(dirname(root), 'runtime-' + lock.runtime.commit);
-    async function loadRuntime() {
-      try {
-        await access(join(runtimeRoot, '.git'));
-      } catch {
-        await fetchCheckout(lock.runtime, runtimeRoot, exec, signal, false);
-      }
-      // Read the pinned Git object, independent of worktree modifications.
-      return (
-        await exec(
-          'git',
-          ['show', lock.runtime.commit + ':' + (web ? lock.webRuntime.entry : lock.runtime.entry)],
-          runtimeRoot
-        )
-      ).stdout;
-    }
+    const loadRuntime = () => loadRuntimeFile(web ? lock.webRuntime.entry : lock.runtime.entry);
     return { compilerRoot: root, python, loadRuntime };
   })();
   preparing.set(key, pending);

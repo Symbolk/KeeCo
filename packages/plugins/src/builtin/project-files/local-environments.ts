@@ -125,6 +125,26 @@ export class LocalProjectEnvironments {
       await migrateLocalOwnerTables(this.db, 'project_environments', [
         { table: 'local_project_environments', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
       ]);
+      await this.db.migrate('local-environment-root-references', 1, [
+        {
+          sql: `CREATE TABLE local_project_environments_next(
+          id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES local_coding_roots(id), tenant_id TEXT NOT NULL,
+          owner_id TEXT NOT NULL, root TEXT NOT NULL, run_id TEXT, call_id TEXT, command_key TEXT,
+          record TEXT NOT NULL, packages TEXT NOT NULL, cache_id TEXT,
+          CHECK ((run_id IS NOT NULL AND call_id IS NOT NULL AND command_key IS NULL) OR
+            (run_id IS NULL AND call_id IS NULL AND command_key IS NOT NULL)),
+          UNIQUE(tenant_id,owner_id,run_id,call_id), UNIQUE(tenant_id,owner_id,command_key))`
+        },
+        {
+          sql: `INSERT INTO local_project_environments_next(id,project_id,tenant_id,owner_id,root,run_id,call_id,command_key,record,packages,cache_id)
+          SELECT id,project_id,tenant_id,owner_id,root,run_id,call_id,command_key,record,packages,cache_id FROM local_project_environments`
+        },
+        { sql: 'DROP TABLE local_project_environments' },
+        { sql: 'ALTER TABLE local_project_environments_next RENAME TO local_project_environments' },
+        {
+          sql: 'CREATE INDEX local_project_environments_project ON local_project_environments(project_id,tenant_id,owner_id,root,id DESC)'
+        }
+      ]);
       const rows = await this.db.query(
         "SELECT id,record FROM local_project_environments WHERE json_extract(record,'$.status')='preparing'"
       );

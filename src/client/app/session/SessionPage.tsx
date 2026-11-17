@@ -129,6 +129,7 @@ import { readSkillLaunchSelectionsState } from '../skillLaunchNavigation';
 import { ApiError } from '@keeco/shared/api';
 
 import SessionComposerAdapter from './SessionComposerAdapter';
+import { usePluginWebsite } from './usePluginWebsite';
 import SessionTimeline, { type BranchFrom } from './SessionTimeline';
 import WorkflowSessionActions, { workflowExecutionOf } from './WorkflowSessionActions';
 import InputQueue from './InputQueue';
@@ -337,6 +338,7 @@ function SessionPageContent() {
     Boolean(!remoteSession && user && session.state.connection !== 'revoked'),
     continuation
   );
+  const openPluginWebsite = usePluginWebsite(tabs, sessionId ?? undefined);
   const [drawing, setDrawing] = useState<{ scope: string; id?: string }>();
   const whiteboard = useWhiteboardCommands({
     enabled: Boolean(!remoteSession && user && session.state.connection !== 'revoked'),
@@ -1380,6 +1382,26 @@ function SessionPageContent() {
           resourceKind={tab.resourceKind}
           onTitle={(title) => tabs.rename(tab.key, title)}
           initialAddress={tab.url}
+          onWorkflowHandback={async (continuation) => {
+            if (continuation.sessionId !== sessionId)
+              throw Error(interfaceCopy('当前会话无法继续该工作流。'));
+            const result = await session.submit({
+              text: interfaceCopy(
+                '我已交还原网页。请继续 Plane 工作流，核对我保存的记录后处理剩余步骤。'
+              ),
+              kind: state.liveRun ? 'queue' : 'advance',
+              attachments: [],
+              plugins: [
+                {
+                  installationId: continuation.installationId,
+                  controlVersion: continuation.controlVersion,
+                  versionPolicy: 'pinned',
+                  operations: ['plane_workflow']
+                }
+              ]
+            });
+            if (!result.ok) throw Error(result.error ?? interfaceCopy('发送失败，请重试。'));
+          }}
           onLocation={(url) => tabs.updateBrowserLocation(tab.key, url)}
           onReopen={
             tab.resourceKind === 'browser'
@@ -1858,6 +1880,7 @@ function SessionPageContent() {
                       ) : null}
                     </div>
                     <SessionComposerAdapter
+                      {...(!remoteSession ? { onPluginWebsite: openPluginWebsite } : {})}
                       questionPanel={
                         !remoteSession &&
                         user &&

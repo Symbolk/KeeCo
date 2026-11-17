@@ -1,4 +1,3 @@
-// WRITTEN, NOT RUN (未运行) — executed in the unified K07/F08 verification.
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
@@ -94,14 +93,14 @@ async function approvedRevision(h: PlatformHarness, tenantId = 't1') {
   const { agent } = await h.authoring.createAgent({
     tenantId,
     name: 'Support Bot',
-    actor: 'author-1',
+    actor: ALICE.id,
     spec: SPEC
   });
   const { candidate } = await h.lifecycle.createCandidate({
     tenantId,
     agentId: agent.id,
     requiredSuites: ['suite-smoke'],
-    actor: 'author-1'
+    actor: ALICE.id
   });
   const { revision } = await recordApprovalFixture(h.store, h.lifecycle, {
     tenantId,
@@ -128,13 +127,13 @@ async function approvedRevisionTwo(h: PlatformHarness, agentId: string, tenantId
       ...SPEC,
       metadata: { ...SPEC.metadata, name: 'Support Bot v2' }
     },
-    actor: 'author-1'
+    actor: ALICE.id
   });
   const { candidate } = await h.lifecycle.createCandidate({
     tenantId,
     agentId,
     requiredSuites: ['suite-smoke'],
-    actor: 'author-1'
+    actor: ALICE.id
   });
   const { revision } = await recordApprovalFixture(h.store, h.lifecycle, {
     tenantId,
@@ -200,7 +199,7 @@ describe('T7 lifecycle: audience separation and personal-use activation', () => 
       tenantId: 't1',
       agentId: agent.id,
       revisionId: revision.id,
-      actor: 'alice'
+      actor: ALICE.id
     });
     expect(replayed).toBe(false);
     expect(personalRelease.id).not.toBe(storeRelease.release.id);
@@ -227,6 +226,22 @@ describe('T7 lifecycle: audience separation and personal-use activation', () => 
     expect(resolved.canonicalSpec.metadata.name).toBe('Support Bot');
   });
 
+  it('refuses personal activation by another user before publishing or installing', async () => {
+    const h = await makePlatform();
+    const { agent, revision } = await approvedRevision(h);
+
+    await expect(
+      h.lifecycle.activateForPersonalUse({
+        tenantId: 't1',
+        agentId: agent.id,
+        revisionId: revision.id,
+        actor: BOB_SAME_SCOPE.id
+      })
+    ).rejects.toMatchObject({ code: 'agent_admission_forbidden' });
+    expect(await h.lifecycle.listReleases('t1', agent.id)).toEqual([]);
+    expect(await h.lifecycle.listInstallations('t1')).toEqual([]);
+  });
+
   it('replays activation of the SAME revision without burning an installation version', async () => {
     const h = await makePlatform();
     const { agent, revision } = await approvedRevision(h);
@@ -235,7 +250,7 @@ describe('T7 lifecycle: audience separation and personal-use activation', () => 
       tenantId: 't1',
       agentId: agent.id,
       revisionId: revision.id,
-      actor: 'alice'
+      actor: ALICE.id
     });
     expect(first.replayed).toBe(false);
     expect(first.installation.version).toBe(1);
@@ -244,7 +259,7 @@ describe('T7 lifecycle: audience separation and personal-use activation', () => 
       tenantId: 't1',
       agentId: agent.id,
       revisionId: revision.id,
-      actor: 'alice'
+      actor: ALICE.id
     });
     expect(retry.replayed).toBe(true);
     expect(retry.release.id).toBe(first.release.id);
@@ -257,7 +272,7 @@ describe('T7 lifecycle: audience separation and personal-use activation', () => 
       tenantId: 't1',
       agentId: agent.id,
       revisionId: revisionTwo.id,
-      actor: 'alice'
+      actor: ALICE.id
     });
     expect(updated.replayed).toBe(false);
     expect(updated.release.id).not.toBe(first.release.id);
@@ -279,7 +294,7 @@ describe('T7 lifecycle: audience separation and personal-use activation', () => 
       tenantId: 't1',
       agentId: agent.id,
       disabled: true,
-      actor: 'alice'
+      actor: ALICE.id
     });
     expect(off.a2aDisabled).toBe(true);
     expect(off.version).toBe(agent.version + 1);
@@ -290,7 +305,7 @@ describe('T7 lifecycle: audience separation and personal-use activation', () => 
       tenantId: 't1',
       agentId: agent.id,
       disabled: true,
-      actor: 'alice'
+      actor: ALICE.id
     });
     expect(again.version).toBe(off.version);
 
@@ -311,7 +326,7 @@ describe('T7 permissions: discovery, invocation, and result reading', () => {
       tenantId: 't1',
       agentId: agent.id,
       revisionId: revision.id,
-      actor: 'alice'
+      actor: ALICE.id
     });
     const listed = await cardSource.listPublishedAgents(ALICE);
     expect(listed.map((a) => a.agentKey)).toEqual([agent.id]);
@@ -321,7 +336,7 @@ describe('T7 permissions: discovery, invocation, and result reading', () => {
       tenantId: 't1',
       agentId: agent.id,
       disabled: true,
-      actor: 'alice'
+      actor: ALICE.id
     });
     expect(await cardSource.listPublishedAgents(ALICE)).toHaveLength(0); // next listing hides it
 
@@ -329,7 +344,7 @@ describe('T7 permissions: discovery, invocation, and result reading', () => {
       tenantId: 't1',
       agentId: agent.id,
       disabled: false,
-      actor: 'alice'
+      actor: ALICE.id
     });
     expect(await cardSource.listPublishedAgents(ALICE)).toHaveLength(1); // re-enable restores
   });
@@ -341,7 +356,7 @@ describe('T7 permissions: discovery, invocation, and result reading', () => {
       tenantId: 't1',
       agentId: agent.id,
       revisionId: revision.id,
-      actor: 'alice'
+      actor: ALICE.id
     });
     const { authorization } = makeDeployment(h);
 
@@ -356,7 +371,7 @@ describe('T7 permissions: discovery, invocation, and result reading', () => {
       tenantId: 't1',
       agentId: agent.id,
       disabled: true,
-      actor: 'alice'
+      actor: ALICE.id
     });
 
     // The deactivation refusal is distinct from "spec never enabled A2A".
@@ -393,7 +408,7 @@ describe('T7 permissions: discovery, invocation, and result reading', () => {
       tenantId: 't1',
       agentId: agent.id,
       revisionId: revision.id,
-      actor: 'alice'
+      actor: ALICE.id
     });
 
     // The author keeps editing and SAVES a new draft after activation.
@@ -406,7 +421,7 @@ describe('T7 permissions: discovery, invocation, and result reading', () => {
         ...SPEC,
         metadata: { ...SPEC.metadata, name: 'Draft Renamed' }
       },
-      actor: 'author-1'
+      actor: ALICE.id
     });
 
     // Ordinary calls keep using the installed configuration, never the draft.

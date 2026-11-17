@@ -104,6 +104,7 @@ import { authMethodRegistration } from '@keeco/plugins/composition';
 import { SqliteAuthorizationAuditStore } from '@keeco/identity';
 import { SqliteEgressAuditStore } from '@keeco/connections';
 import { migrateLocalConnectorCredentials } from './local-connector-migration.js';
+import { browsableMemoryLibraries } from './memory-library-content.js';
 import { memoryProjection } from '@keeco/plugins/builtin/memory';
 import { agendaTools } from '@keeco/plugins/builtin/meeting-agenda';
 import { PeerSessionBindingSchema } from '@keeco/contracts';
@@ -5081,6 +5082,8 @@ export async function startPersonalLocal(
         platform: options.hostProfile ?? 'desktop'
       },
       owners: { 'session-command': commandPlugins, ...resourceOwners },
+      browsableMemoryLibraries: (actor) =>
+        browsableMemoryLibraries(localMcp?.session, actor, 'trusted-local'),
       customMcpPrograms: () => localMcp?.customMcpPrograms ?? [],
       onService: (service) => {
         commandPlugins.setService(service);

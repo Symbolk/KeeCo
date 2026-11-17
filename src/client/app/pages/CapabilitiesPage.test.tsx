@@ -158,7 +158,7 @@ it('groups plugins by origin and keeps service logos and retired entries consist
     within(showcase!)
       .getByRole('link', { name: /LinKeeMem/ })
       .getAttribute('href')
-  ).toBe('/memory/personal');
+  ).toBe('/market/plugins?section=linkeemem');
   expect(within(builtins!).getAllByRole('link')).toHaveLength(1);
   const imported = within(apps!).getByRole('link', { name: /灵玑•Klein/ });
   expect(within(imported).getByText('应用插件')).toBeTruthy();

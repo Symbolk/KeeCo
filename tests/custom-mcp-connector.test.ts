@@ -12,7 +12,7 @@ import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-im
 it('creates a personal MCP installation, rejects invalid endpoints and preserves receipts across restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-custom-mcp-'));
   let db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-  const app = Fastify();
+  let app = Fastify();
   const original = {
     tenantId: newEntityId(),
     subjectId: newEntityId(),
@@ -36,11 +36,13 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       }
     );
   let service = await setup();
-  registerStandardPluginRoutes(app, {
-    service,
-    resolveActor: () => actor,
-    customMcpPrograms: () => ['reports']
-  });
+  const mount = () =>
+    registerStandardPluginRoutes(app, {
+      service,
+      resolveActor: () => actor,
+      customMcpPrograms: () => ['reports']
+    });
+  mount();
   const url = '/api/v1/standard-plugins/mcp-registrations';
   const payload = {
     name: '我的工具',
@@ -135,11 +137,52 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(
       (await app.inject({ method: 'POST', url, payload: { ...local, args: [] } })).statusCode
     ).toBe(409);
+    // Independent libraries share the lifecycle, but have an owner-only list.
+    const library = {
+      ...payload,
+      integration: 'linkeemem',
+      name: '我的独立库',
+      idempotencyKey: 'library-1'
+    };
+    const listLibraries = async () =>
+      (await app.inject({ url: url + '?integration=linkeemem' })).json().connections;
+    expect(await listLibraries()).toEqual([]);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url,
+          payload: { ...library, url: 'https://example.com/mcp?token=unsafe' }
+        })
+      ).statusCode
+    ).toBe(400);
+    const registered = await app.inject({ method: 'POST', url, payload: library });
+    expect(registered.statusCode, registered.body).toBe(200);
+    const independent = registered.json().plugin;
+    expect(independent.status).toBe('installed_disabled');
+    expect(await listLibraries()).toEqual([{ ...independent, canBrowse: false }]);
+    expect(
+      (await service.inspect(original, independent.installationId)).revision.components[0]?.id
+    ).toBe('mcp:linkeemem');
     actor = { ...original, subjectId: newEntityId() };
+    expect(await listLibraries()).toEqual([]);
     expect((await app.inject({ url })).json()).toEqual({ stdioPrograms: ['reports'] });
+    await app.close();
     await db.close();
     db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
     service = await setup();
+    app = Fastify();
+    mount();
+    actor = original;
+    expect(await listLibraries()).toEqual([{ ...independent, canBrowse: false }]);
+    const librarySnapshot = await service.inspect(original, independent.installationId);
+    await service.revoke(
+      original,
+      independent.installationId,
+      librarySnapshot.installation.controlVersion,
+      'Remove test library'
+    );
+    expect(await listLibraries()).toEqual([]);
     const restored = await service.inspect(original, connector.installationId);
     expect(restored.installation).toEqual(snapshot.installation);
     expect(restored.revision.digest).toBe(snapshot.revision.digest);

@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
+import { Button } from './Controls';
 import './ViewTabs.css';
 
 /** Controlled tabs whose panels can stay mounted in their owning view. */
@@ -13,26 +14,28 @@ export function ViewTabs<T extends string>({
 }: {
   id: string;
   panelId?: string;
-  appearance?: 'line' | 'segmented';
+  appearance?: 'line' | 'segmented' | 'pills';
   value: T;
   onChange: (value: T) => void;
   label: string;
   items: readonly { key: T; label: ReactNode }[];
 }) {
   return (
-    <div className="keeco-view-tabs" data-appearance={appearance} role="tablist" aria-label={label}>
-      {items.map((item, index) => (
-        <button
-          key={item.key}
-          type="button"
-          role="tab"
-          className="keeco-view-tab"
-          id={`${id}-${item.key}-tab`}
-          aria-controls={panelId ?? `${id}-${item.key}`}
-          aria-selected={value === item.key}
-          tabIndex={value === item.key ? 0 : -1}
-          onClick={() => onChange(item.key)}
-          onKeyDown={(event) => {
+    <div
+      className={appearance === 'pills' ? 'tm-option-pills' : 'keeco-view-tabs'}
+      data-appearance={appearance}
+      role="tablist"
+      aria-label={label}
+    >
+      {items.map((item, index) => {
+        const props = {
+          id: `${id}-${item.key}-tab`,
+          role: 'tab',
+          'aria-controls': panelId ?? `${id}-${item.key}`,
+          'aria-selected': value === item.key,
+          tabIndex: value === item.key ? 0 : -1,
+          onClick: () => onChange(item.key),
+          onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             event.preventDefault();
             const next =
@@ -46,11 +49,18 @@ export function ViewTabs<T extends string>({
               onChange(target.key);
               document.getElementById(`${id}-${target.key}-tab`)?.focus();
             }
-          }}
-        >
-          {item.label}
-        </button>
-      ))}
+          }
+        };
+        return appearance === 'pills' ? (
+          <Button key={item.key} htmlType="button" {...props}>
+            {item.label}
+          </Button>
+        ) : (
+          <button key={item.key} type="button" className="keeco-view-tab" {...props}>
+            {item.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

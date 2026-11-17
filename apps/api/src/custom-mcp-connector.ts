@@ -1,3 +1,4 @@
+import { linKeeMemConnection } from '@keeco/plugins/builtin/memory/public';
 import { createHash } from 'node:crypto';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
@@ -11,7 +12,8 @@ export const customMcpSchema = z.discriminatedUnion('transport', [
   z.strictObject({
     ...common,
     url: z.string().trim().url().max(2048),
-    transport: z.literal('streamable-http')
+    transport: z.literal('streamable-http'),
+    integration: z.literal(linKeeMemConnection.serverName).optional()
   }),
   z.strictObject({
     ...common,
@@ -37,6 +39,13 @@ export function customMcpSupply(actor: StandardActor, input: z.infer<typeof cust
     .digest('hex')
     .slice(0, 40);
   const packageKey = `custom-mcp-${suffix}`;
+  const library =
+    input.transport === 'streamable-http' && input.integration === linKeeMemConnection.serverName;
+  if (library && new URL(input.url).search)
+    throw new StandardPluginError(
+      'invalid_package',
+      'Supply LinKeeMem credentials only through connection approval'
+    );
   const parsed = parseAgentPluginPackage({
     market: 'agent-plugins',
     files: [
@@ -47,7 +56,20 @@ export function customMcpSupply(actor: StandardActor, input: z.infer<typeof cust
             $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
             name: packageKey,
             version: '1.0.0',
-            description: input.name
+            description: input.name,
+            ...(library
+              ? {
+                  keywords: ['LinKeeMem'],
+                  extensions: {
+                    'cn.ac.tlaic.keeco': {
+                      i18n: {
+                        defaultLocale: 'zh-CN',
+                        translations: { 'zh-CN': { name: input.name } }
+                      }
+                    }
+                  }
+                }
+              : {})
           })
         )
       },
@@ -57,7 +79,7 @@ export function customMcpSupply(actor: StandardActor, input: z.infer<typeof cust
           JSON.stringify({
             $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
             mcpServers: {
-              service:
+              [library ? linKeeMemConnection.serverName : 'service']:
                 input.transport === 'stdio'
                   ? { type: 'stdio', command: input.command, args: input.args }
                   : { type: input.transport, url: input.url }

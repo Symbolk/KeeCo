@@ -1,3 +1,4 @@
+import { linKeeMemConnection } from '@keeco/plugins/builtin/memory/public';
 import type { ArchivedMcpRegistration } from '@keeco/contracts';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -37,10 +38,12 @@ function useMcpRegistrationOptions(owner?: string) {
 export function McpRegistrationDialog({
   open,
   recovery,
+  integration,
   onClose,
   onConnected
 }: {
   open: boolean;
+  integration?: typeof linKeeMemConnection.serverName;
   recovery?: { owner: string; registration: ArchivedMcpRegistration };
   onClose(): void;
   onConnected(): void;
@@ -49,7 +52,9 @@ export function McpRegistrationDialog({
   const client = useQueryClient();
   const catalog = useMcpRegistrationOptions(recovery?.owner);
   const registration = recovery?.registration;
-  const [name, setName] = useState(registration?.name ?? '');
+  const library = integration === linKeeMemConnection.serverName;
+  const initialName = registration?.name ?? (library ? 'LinKeeMem' : '');
+  const [name, setName] = useState(initialName);
   const [url, setUrl] = useState(
     registration?.transport === 'streamable-http' ? (registration.url ?? '') : ''
   );
@@ -101,7 +106,14 @@ export function McpRegistrationDialog({
           parsed.hash
         )
           throw new Error('请输入 HTTP(S) 服务地址，不要在地址中包含账号、密码或片段。');
-        input = { name: name.trim(), url: url.trim(), transport: 'streamable-http' };
+        if (library && parsed.search)
+          throw new Error('服务地址不能包含查询参数，请在授权时填写令牌。');
+        input = {
+          name: name.trim(),
+          url: url.trim(),
+          transport: 'streamable-http',
+          ...(integration ? { integration } : {})
+        };
       }
       const serialized = JSON.stringify(input);
       if (submission.current?.input !== serialized)
@@ -116,13 +128,13 @@ export function McpRegistrationDialog({
       );
       setManaged(result.plugin);
       onConnected();
-      setName('');
+      setName(initialName);
       setUrl('');
       setProgram('');
       setArgumentsJson('');
       setTransport('streamable-http');
       submission.current = null;
-      if (!recovery) onClose();
+      if (!recovery && !library) onClose();
       void refresh();
     } catch (cause) {
       setError(
@@ -150,7 +162,7 @@ export function McpRegistrationDialog({
       <Modal
         forceRender
         open={open || !!managed}
-        title={managed ? managed.name : interfaceCopy('添加 MCP 服务')}
+        title={managed ? managed.name : interfaceCopy(library ? '连接独立记忆库' : '添加 MCP 服务')}
         overlaySize="standard"
         footer={null}
         closable={!busy}
@@ -160,7 +172,7 @@ export function McpRegistrationDialog({
           if (pending.current) return;
           if (managed) {
             setManaged(null);
-            if (recovery) onClose();
+            if (recovery || library) onClose();
             void refresh();
           } else onClose();
         }}
@@ -169,6 +181,7 @@ export function McpRegistrationDialog({
           <StandardPluginManagement
             packageKey={managed.packageKey}
             packageId={managed.packageId}
+            installationId={managed.installationId}
             connectionOnly
           />
         ) : (
@@ -197,22 +210,24 @@ export function McpRegistrationDialog({
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
-              <label>
-                {interfaceCopy('传输方式')}
-                <Select
-                  aria-label={interfaceCopy('传输方式')}
-                  value={transport}
-                  disabled={busy}
-                  options={[
-                    { value: 'streamable-http', label: 'Streamable HTTP' },
-                    { value: 'stdio', label: interfaceCopy('本机程序（stdio）') }
-                  ]}
-                  onChange={(value) => {
-                    setTransport(value);
-                    setError('');
-                  }}
-                />
-              </label>
+              {!library && (
+                <label>
+                  {interfaceCopy('传输方式')}
+                  <Select
+                    aria-label={interfaceCopy('传输方式')}
+                    value={transport}
+                    disabled={busy}
+                    options={[
+                      { value: 'streamable-http', label: 'Streamable HTTP' },
+                      { value: 'stdio', label: interfaceCopy('本机程序（stdio）') }
+                    ]}
+                    onChange={(value) => {
+                      setTransport(value);
+                      setError('');
+                    }}
+                  />
+                </label>
+              )}
               {stdio ? (
                 <>
                   {programs.length ? (
@@ -253,7 +268,13 @@ export function McpRegistrationDialog({
                   />
                 </label>
               )}
-              <p>{interfaceCopy('保存后确认访问范围和工具权限，再启用连接。')}</p>
+              <p>
+                {interfaceCopy(
+                  library
+                    ? '会话使用此连接时，工具参数会发送到该记忆库。共用该库的其他智能体可能读到写入的内容。'
+                    : '保存后确认访问范围和工具权限，再启用连接。'
+                )}
+              </p>
               {error && <Alert type="error" title={interfaceCopy(error)} />}
               <div className="mcp-registration-actions">
                 <Button type="text" disabled={busy} onClick={onClose}>

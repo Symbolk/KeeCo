@@ -1,3 +1,4 @@
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import './MemoryPage.css';
 import { useCallback, useId, useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -153,7 +154,10 @@ export default function MemoryPage() {
             </ListToolbar>
           )}
           <section className="memory-catalog-section">
-            <h2>{interfaceCopy('记忆空间')}</h2>
+            <div className="memory-library-heading">
+              <h2>{interfaceCopy('记忆空间')}</h2>
+              <PluginSurface slot="memory.catalog.action" />
+            </div>
             <div className="memory-catalog-grid">
               {cards.map(({ owner, item }) => {
                 const key = owner.kind + '/' + owner.id;

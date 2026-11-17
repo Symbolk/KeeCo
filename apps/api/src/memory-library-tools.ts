@@ -1,0 +1,96 @@
+import { z } from 'zod';
+import { newEntityId } from '@keeco/ids';
+import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
+import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
+import { McpBoundaryError } from '@keeco/protocol-mcp';
+import type { StandardMcpSession } from './standard-mcp-session.js';
+
+export type LibrarySource = 'http-session' | 'trusted-local';
+export type LibraryCall = (
+  name: string,
+  args: Record<string, unknown>
+) => Promise<Record<string, unknown>>;
+
+export async function authorizeLibraryTools(
+  session: StandardMcpSession,
+  actor: StandardActor,
+  id: string,
+  source: LibrarySource,
+  operations: string[]
+): Promise<LibraryCall> {
+  const { installation, revision } = await session.service.inspect(actor, id);
+  const component = revision.components[0];
+  if (
+    actor.subjectKind !== 'user' ||
+    installation.scopeKind !== 'user' ||
+    installation.scopeId !== actor.subjectId ||
+    installation.observedState === 'tombstoned' ||
+    revision.components.length !== 1 ||
+    !component ||
+    !isLinKeeMemRegistration(revision.packageKey, component.id)
+  )
+    throw new StandardPluginError('not_found', 'Library not found');
+  const principal = { ...actor, workspaceId: session.workspaceId, source };
+  const [tool] = await session
+    .compose(
+      {
+        tenantId: actor.tenantId,
+        workspaceId: session.workspaceId,
+        subject: { kind: 'user', id: actor.subjectId },
+        source,
+        delegatedBy: null
+      },
+      {
+        installationId: id,
+        controlVersion: installation.controlVersion,
+        versionPolicy: 'pinned',
+        operations: operations.map((name) => component.id + '#' + name)
+      }
+    )
+    .catch(() => {
+      throw new McpBoundaryError('library_unavailable');
+    });
+  if (!tool) throw new McpBoundaryError('library_unavailable');
+  const runId = newEntityId();
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const { record } = await session.owner.call(
+      {
+        runId,
+        callId: newEntityId(),
+        attemptId: newEntityId(),
+        generation: 1,
+        principal,
+        bindingDigest: revision.digest,
+        modelIdentifier: null,
+        modelCatalogId: null,
+        modelSemanticDigest: null,
+        agentReleaseId: null,
+        tool
+      },
+      component.id,
+      name,
+      args
+    );
+    if (record.state !== 'succeeded')
+      throw new McpBoundaryError(
+        record.state === 'tool-error' ? 'library_read_failed' : 'library_unavailable'
+      );
+    return z.object({ structuredContent: z.record(z.string(), z.unknown()) }).parse(record.result)
+      .structuredContent;
+  };
+  return call;
+}
+
+export async function withLibraryOperation<T>(
+  call: LibraryCall,
+  mode: 'read' | 'write',
+  run: (invoke: LibraryCall) => Promise<T>
+) {
+  const op = await call('operation_begin', { mode, pin_workspace: false });
+  const operation_id = z.string().min(1).parse(op.operation_id);
+  try {
+    return await run((name, args) => call(name, { ...args, operation_id }));
+  } finally {
+    await call('operation_close', { operation_id });
+  }
+}

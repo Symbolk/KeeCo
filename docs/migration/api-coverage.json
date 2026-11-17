@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-17T02:00:10.121Z",
+  "updatedAt": "2026-11-17T10:37:59.927Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -10860,7 +10860,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:11965",
+        "locator": "apps/api/src/app.ts:11973",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -19885,7 +19885,7 @@
         },
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 114,
+          "line": 125,
           "group": "approvals",
           "anchor": "/api/v1/mcp/approvals"
         }
@@ -19940,7 +19940,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 437,
+          "line": 453,
           "group": "run",
           "anchor": "/api/v1/mcp/approvals"
         }
@@ -20042,7 +20042,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 403,
+          "line": 419,
           "group": "result",
           "anchor": "/api/v1/mcp/endpoint-addresses"
         }
@@ -33396,7 +33396,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:216",
+        "locator": "apps/api/src/standard-plugin-import.ts:222",
         "route": "POST /api/v1/standard-plugins/builtins/:key/install"
       },
       "evidence": [
@@ -33451,7 +33451,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:128",
+        "locator": "apps/api/src/standard-plugin-import.ts:134",
         "route": "GET /api/v1/standard-plugins/capabilities"
       },
       "evidence": [
@@ -33711,7 +33711,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:345",
+        "locator": "apps/api/src/standard-plugin-import.ts:382",
         "route": "POST /api/v1/standard-plugins/imports"
       },
       "evidence": [
@@ -33766,13 +33766,13 @@
         },
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 92,
+          "line": 102,
           "group": "installations",
           "anchor": "/api/v1/standard-plugins/installations"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:253",
+        "locator": "apps/api/src/standard-plugin-import.ts:259",
         "route": "GET /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -33827,7 +33827,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:419",
+        "locator": "apps/api/src/standard-plugin-import.ts:456",
         "route": "POST /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -33876,13 +33876,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 145,
+          "line": 156,
           "group": "action",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:442",
+        "locator": "apps/api/src/standard-plugin-import.ts:479",
         "route": "POST /api/v1/standard-plugins/installations/:id/{action}"
       },
       "evidence": [
@@ -33982,13 +33982,19 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/McpRegistrationDialog.tsx",
-          "line": 34,
+          "line": 35,
           "group": "useMcpRegistrationOptions",
+          "anchor": "/api/v1/standard-plugins/mcp-registrations"
+        },
+        {
+          "file": "packages/plugins/src/builtin/memory/client/useMemoryLibraries.ts",
+          "line": 14,
+          "group": "libraries",
           "anchor": "/api/v1/standard-plugins/mcp-registrations"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:300",
+        "locator": "apps/api/src/standard-plugin-import.ts:306",
         "route": "GET /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -34021,13 +34027,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/McpRegistrationDialog.tsx",
-          "line": 109,
+          "line": 121,
           "group": "result",
           "anchor": "/api/v1/standard-plugins/mcp-registrations"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:307",
+        "locator": "apps/api/src/standard-plugin-import.ts:344",
         "route": "POST /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -34044,6 +34050,66 @@
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/standard-plugins/mcp-registrations/{}/experience",
+      "method": "POST",
+      "path": "/api/v1/standard-plugins/mcp-registrations/{param}/experience",
+      "matchPath": "/api/v1/standard-plugins/mcp-registrations/{}/experience",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "standard-plugins",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/builtin/memory/client/LibraryExperienceWorkspace.tsx",
+          "line": 227,
+          "group": "request",
+          "anchor": "/api/v1/standard-plugins/mcp-registrations/"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/memory-library-experiences.ts:25",
+        "route": "POST /api/v1/standard-plugins/mcp-registrations/:id/experience"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": ["dynamic-path"],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/standard-plugins/mcp-registrations/{}/library-content",
+      "method": "POST",
+      "path": "/api/v1/standard-plugins/mcp-registrations/{param}/library-content",
+      "matchPath": "/api/v1/standard-plugins/mcp-registrations/{}/library-content",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "standard-plugins",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/builtin/memory/client/MemoryLibraryBrowser.tsx",
+          "line": 223,
+          "group": "result",
+          "anchor": "/api/v1/standard-plugins/mcp-registrations/"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/memory-library-content.ts:90",
+        "route": "POST /api/v1/standard-plugins/mcp-registrations/:id/library-content"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -34111,7 +34177,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:140",
+        "locator": "apps/api/src/standard-plugin-import.ts:146",
         "route": "GET /api/v1/standard-plugins/packages"
       },
       "evidence": [
@@ -34158,7 +34224,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:182",
+        "locator": "apps/api/src/standard-plugin-import.ts:188",
         "route": "GET /api/v1/standard-plugins/packages/:id/skill-document"
       },
       "evidence": [
@@ -34193,7 +34259,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:242",
+        "locator": "apps/api/src/standard-plugin-import.ts:248",
         "route": "GET /api/v1/standard-plugins/updates"
       },
       "evidence": [],
@@ -34262,7 +34328,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3006",
+        "locator": "apps/api/src/local-entry.ts:3007",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -34824,7 +34890,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/plugins/runtime.tsx",
-          "line": 280,
+          "line": 285,
           "group": "query",
           "anchor": "/api/v1/ui-plugins"
         }
@@ -44260,19 +44326,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7009"
+      "locator": "apps/api/src/app.ts:7013"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7020"
+      "locator": "apps/api/src/app.ts:7024"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12354"
+      "locator": "apps/api/src/app.ts:12362"
     },
     {
       "method": "POST",
@@ -45790,13 +45856,13 @@
       "method": "POST",
       "path": "/api/v1/standard-plugins/packages/:id/code-approval",
       "matchPath": "/api/v1/standard-plugins/packages/{}/code-approval",
-      "locator": "apps/api/src/standard-plugin-import.ts:408"
+      "locator": "apps/api/src/standard-plugin-import.ts:445"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id",
       "matchPath": "/api/v1/standard-plugins/installations/{}",
-      "locator": "apps/api/src/standard-plugin-import.ts:435"
+      "locator": "apps/api/src/standard-plugin-import.ts:472"
     },
     {
       "method": "POST",

@@ -1,0 +1,64 @@
+.library-experience,
+.library-experience article,
+.library-experience-form,
+.library-experience-form label {
+  display: grid;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+.library-experience {
+  justify-items: start;
+}
+.library-experience > :is(article, ul, .library-experience-actions),
+.library-experience article {
+  width: 100%;
+}
+.library-experience article {
+  align-content: start;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.library-experience :is(h2, h3, p, dl, dd, ul),
+.library-experience-form p {
+  margin: 0;
+}
+.library-experience article > h3 {
+  margin-top: var(--keeco-space-3);
+}
+.library-experience article p,
+.library-experience-form pre {
+  white-space: pre-wrap;
+}
+.library-experience-form pre {
+  overflow-wrap: anywhere;
+}
+.library-experience-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.library-experience-list span {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.library-experience-list {
+  list-style: none;
+  padding: 0;
+}
+.library-experience-list li {
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.library-experience article > h2 {
+  font-size: var(--keeco-font-title);
+}
+.library-experience article :is(ol, ul) {
+  padding-inline-start: var(--keeco-space-5);
+}
+.library-experience article ol {
+  list-style-type: decimal;
+}
+.library-experience article ul {
+  list-style-type: disc;
+}

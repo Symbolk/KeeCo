@@ -867,6 +867,10 @@ import { registerSessionPluginRoutes } from './session-plugins.js';
 import { registerSkillHubRoutes } from './skill-hub.js';
 import { registerSkillRoutes } from './skill.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
+import {
+  browsableMemoryLibraries,
+  registerMemoryLibraryContent
+} from './memory-library-content.js';
 import { registerStandardPluginRoutes } from './standard-plugin-import.js';
 import { registerPluginMarketRoutes } from './plugin-market.js';
 import { nativePluginHostPeers } from './native-plugin-runtime.js';
@@ -9702,6 +9706,8 @@ async function buildAppCore(
         }
         return { tenantId, subjectId: principal.user.id, subjectKind: 'user' };
       };
+      if (standardMcpSession)
+        registerMemoryLibraryContent(app, standardMcpSession, pluginActor, 'http-session');
       registerPluginMarketRoutes(app, {
         community: config.pluginCommunity,
         service: standardPlugins,
@@ -9718,6 +9724,8 @@ async function buildAppCore(
             subjectId: actor.subjectId,
             source: 'http-session'
           })) ?? [],
+        browsableMemoryLibraries: (actor) =>
+          browsableMemoryLibraries(standardMcpSession, actor, 'http-session'),
         hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
         service: standardPlugins,
         builtins: [

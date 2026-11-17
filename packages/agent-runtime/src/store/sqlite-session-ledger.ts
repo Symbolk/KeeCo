@@ -188,6 +188,47 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
         ? guards
         : null;
     }
+    if (row.actor_type === 'service' && row.actor_id === 'execution-entry') {
+      if (
+        principal.source !== 'automation' ||
+        !run.binding?.pluginComposition?.length ||
+        !jsonDomainDeepEqual(ceiling.entryBinding, acceptedBinding) ||
+        !jsonDomainDeepEqual(
+          ceiling.localOwnerAuthentication,
+          principal.localOwnerAuthentication
+        ) ||
+        !jsonDomainDeepEqual(ceiling.onBehalfOf, {
+          source: 'automation',
+          userId: principal.subject.id
+        })
+      )
+        return null;
+      // Dispatch can precede projection of the native run ID. The prepared occurrence,
+      // its owner, accepted input and alias are already durable at that point.
+      const occurrence = {
+        sql: `SELECT 1 FROM session_aliases a JOIN automation_runs r
+          ON r.tenant_id=a.tenant_id AND r.id=a.source_id
+          WHERE a.tenant_id=? AND a.session_id=? AND a.source_kind='agent-execution'
+            AND r.owner_user_id=? AND 'automation:' || r.id=?
+            AND json_extract(r.facts,'$.prepared.schema')='automation-native/v1'
+            AND json_extract(r.facts,'$.prepared.binding.closureDigest')=?
+            AND json_extract(r.facts,'$.prepared.submission.prompt')=?
+            AND json_extract(r.facts,'$.run.status') IN ('pending','running')`,
+        params: [
+          run.tenantId,
+          run.sessionId,
+          principal.subject.id,
+          String(row.submission_token),
+          run.binding.closureDigest,
+          String(content.text)
+        ],
+        expectRows: 1,
+        beforeCommit: true
+      } satisfies SqliteStatement;
+      return (await this.database.query(occurrence.sql, occurrence.params)).rows.length === 1
+        ? [...guards, occurrence]
+        : null;
+    }
     if (row.actor_type === 'service' && row.actor_id === 'delegation') {
       const represented = object(ceiling.onBehalfOf);
       if (

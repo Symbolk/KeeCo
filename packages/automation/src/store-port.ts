@@ -1,5 +1,6 @@
 import type {
   AutomationActor,
+  AutomationWriteGuard,
   AutomationRun,
   AutomationTask,
   AutomationWork,
@@ -11,7 +12,12 @@ export interface AutomationStore {
   get(actor: AutomationActor, taskId: string): Promise<AutomationTask>;
   list(actor: AutomationActor, limit?: number, includePaused?: boolean): Promise<AutomationTask[]>;
   findWrite(actor: AutomationActor, key: string): Promise<AutomationTask | null>;
-  write(actor: AutomationActor, input: TaskCommand, taskId?: string): Promise<AutomationTask>;
+  write(
+    actor: AutomationActor,
+    input: TaskCommand,
+    taskId?: string,
+    guard?: AutomationWriteGuard
+  ): Promise<AutomationTask>;
   setEnabled(actor: AutomationActor, taskId: string, enabled: boolean): Promise<AutomationTask>;
   delete(actor: AutomationActor, taskId: string, expectedDefinitionDigest?: string): Promise<void>;
   listRuns(

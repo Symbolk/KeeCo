@@ -278,22 +278,16 @@ function automationChanges(
 
 function reasonOf(
   mode: ApprovalMode | undefined,
-  category: string,
   office: boolean,
   operation: string,
   target: string | undefined
 ): string {
   const document = target ? `「${target}」` : interfaceCopy('这份文档');
   // The title and listed changes already say what will happen; only add effects they can't show.
-  const effect = office
-    ? operation === 'confirm'
+  const effect =
+    office && operation === 'confirm'
       ? interfaceCopy('确认后，修改提案会写入{{v0}}', { v0: document })
-      : ['transact', 'create', 'import', 'merge', 'convert'].includes(operation)
-        ? ''
-        : interfaceCopy('此操作需要单独授权')
-    : ['web', 'command', 'edit'].includes(category)
-      ? ''
-      : interfaceCopy('此操作需要单独授权');
+      : '';
   const asked =
     mode === 'always_ask' ? interfaceCopy('你选择了「请求批准」，此类操作会先征得你的同意。') : '';
   return effect ? `${interfaceCopy('{{v0}}。', { v0: effect })}${asked}` : asked;
@@ -436,7 +430,7 @@ function describeApprovalDetails(
       target: file.path,
       category: 'edit',
       ...(mode ? { mode } : {}),
-      reason: reasonOf(mode, 'edit', false, view.identity, file.path),
+      reason: reasonOf(mode, false, view.identity, file.path),
       changes: [
         file.expectedVersion === 0 ? interfaceCopy('新建文件') : interfaceCopy('替换文件内容'),
         interfaceCopy('文件版本发生变化时，本次写入将被拒绝。')
@@ -484,7 +478,7 @@ function describeApprovalDetails(
       'automation.delete': '删除定时任务'
     }[String(payload.tool)]!;
     const reason = {
-      'automation.update': '批准后修改以下内容，其他设置保持不变。',
+      'automation.update': '',
       'automation.pause':
         '暂停后不再安排新运行，并请求取消正在执行的运行；取消请求不代表已经停止。',
       'automation.resume': '恢复后按已保存的内容和时间运行，执行时仍需校验智能体和权限。',
@@ -597,7 +591,7 @@ function describeApprovalDetails(
     ...(target ? { target } : {}),
     category: office ? 'edit' : view.category,
     ...(mode ? { mode } : {}),
-    reason: reasonOf(mode, view.category, office, view.identity, target),
+    reason: reasonOf(mode, office, view.identity, target),
     changes: changes.slice(0, MAX_CHANGES),
     more: Math.max(0, changes.length - MAX_CHANGES),
     ...(changes.length > MAX_CHANGES || changes.some((line) => line.includes('…'))

@@ -64,6 +64,7 @@ it('saves a ModelHub parameter DSL as structured protocol capability data', asyn
   cleanup();
 });
 
+const checkSavedChatModel = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const { catalogRows, providerRows, refetch, protocolRouteGraphData, saveGraph, verifyGraph } =
   vi.hoisted(() => ({
     catalogRows: [] as Array<Record<string, unknown>>,
@@ -148,9 +149,11 @@ vi.mock('@keeco/shared/hooks', () => ({
   useVerifyProtocolRouteGraph: () => ({ isPending: false, mutateAsync: verifyGraph })
 }));
 
+vi.mock('../../../shared/modelReadiness', () => ({ checkSavedChatModel }));
 describe('ModelDetailPage', () => {
   beforeEach(() => {
     saveGraph.mockClear();
+    checkSavedChatModel.mockClear();
     verifyGraph.mockClear();
     catalogRows.length = 0;
     providerRows.length = 0;
@@ -292,6 +295,12 @@ describe('ModelDetailPage', () => {
       )
     );
     expect(verifyGraph).toHaveBeenCalledWith(saveGraph.mock.calls[0]![0]);
+    await waitFor(() =>
+      expect(checkSavedChatModel).toHaveBeenCalledWith('model-1', expect.any(Function))
+    );
+    expect(checkSavedChatModel.mock.invocationCallOrder[0]).toBeGreaterThan(
+      saveGraph.mock.invocationCallOrder[0]!
+    );
   });
 
   it('keeps each original currency on narrow pricing rows, including a zero price', () => {

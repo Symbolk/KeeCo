@@ -264,8 +264,7 @@ export class OpenAIChatModelAdapter implements ModelClient {
     const body: Record<string, unknown> = {
       model: this.options.model,
       messages,
-      stream: request.stream === true,
-      max_tokens: this.options.maxTokens
+      stream: request.stream === true
     };
     if (request.stream === true) body['stream_options'] = { include_usage: true };
     if (request.tools.length) body['tools'] = openAiTools(request.tools);

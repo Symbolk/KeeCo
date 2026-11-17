@@ -152,8 +152,7 @@ export class GeminiGenerateContentModelAdapter implements ModelClient {
     const operation = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
     const system = joinedInstructions(request.instructions);
     const body: Record<string, unknown> = {
-      contents: toGeminiContents(rendered.transcript),
-      generationConfig: { maxOutputTokens: this.options.maxTokens }
+      contents: toGeminiContents(rendered.transcript)
     };
     // Skill instructions ride Gemini's systemInstruction channel (E01 round-5).
     if (system) body['systemInstruction'] = { parts: [{ text: system }] };

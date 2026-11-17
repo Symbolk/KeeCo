@@ -28,6 +28,7 @@ interface ApiResponse {
   offer?: {
     canAllowTask: boolean;
     accountAuthorized: boolean;
+    confirmationRequired?: boolean;
     taskScope?: { title: string; expiresAt: string };
   };
   scopes: { kind: string; id: string }[];
@@ -376,7 +377,7 @@ try {
     report.stopApproval = pending;
     assert(provider.calls.length > 0, 'At least one actual gateway model call occurred');
     await page
-      .getByRole('button', { name: /^(仅本次允许|本任务允许)$/ })
+      .getByRole('button', { name: /^(仅本次允许|允许本轮任务)$/ })
       .first()
       .waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -665,7 +666,8 @@ try {
             const { offer } = await api(
               `/api/v1/runs/${runId}/approvals/${approval.callId}/persistent-offer`
             );
-            taskGrant = !!offer?.canAllowTask && !offer.accountAuthorized;
+            taskGrant =
+              !!offer?.canAllowTask && !offer.accountAuthorized && !offer.confirmationRequired;
             await page.setViewportSize({
               width: [1440, 390, 320][approved.size % 3]!,
               height: 1000
@@ -691,7 +693,7 @@ try {
             if (testOptions) {
               try {
                 await homeCard.getByText('正在读取授权选项…', { exact: true }).waitFor();
-                for (const label of ['仅本次允许', '本任务允许', '以后都允许'])
+                for (const label of ['仅本次允许', '允许本轮任务', '允许并记住此能力'])
                   assert.equal(
                     await homeCard.getByRole('button', { name: label, exact: true }).count(),
                     0
@@ -705,7 +707,7 @@ try {
               await homeCard
                 .getByText('授权选项暂时无法读取。', { exact: false })
                 .waitFor({ timeout: 45_000 });
-              for (const label of ['仅本次允许', '本任务允许', '以后都允许'])
+              for (const label of ['仅本次允许', '允许本轮任务', '允许并记住此能力'])
                 assert.equal(
                   await homeCard.getByRole('button', { name: label, exact: true }).count(),
                   0
@@ -758,11 +760,11 @@ try {
               ? page
                   .locator('.home-pending-approval')
                   .getByRole('button', {
-                    name: taskGrant ? '本任务允许' : '仅本次允许',
+                    name: taskGrant ? '允许本轮任务' : '仅本次允许',
                     exact: true
                   })
                   .first()
-              : page.getByRole('button', { name: /^(仅本次允许|本任务允许)$/ }).first();
+              : page.getByRole('button', { name: /^(仅本次允许|允许本轮任务)$/ }).first();
           await button.waitFor({ state: 'visible' });
           if (homeApprovalsScenario || officeScopeApproval) {
             for (const width of [1440, 390, 320]) {

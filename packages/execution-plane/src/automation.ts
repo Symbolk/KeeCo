@@ -222,6 +222,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
   }
 
   async prepare(work: AutomationWork): Promise<Record<string, unknown>> {
+    const prompt = `定时任务「${work.input.name}」已触发。现在执行这一次任务，按下列要求交付本期结果。触发时间由调度器管理。\n\n${work.input.prompt}`;
     if (work.input.resources) {
       if (
         !this.options.resolveResources ||
@@ -229,7 +230,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
         work.input.permission === 'scoped_research'
       )
         throw new AutomationAdmissionRefused('automation_resource_unavailable');
-      const submission = this.submission(work, work.input.prompt);
+      const submission = this.submission(work, prompt);
       try {
         const binding = await this.options.resolveResources(
           { tenantId: work.run.tenantId, userId: work.run.ownerUserId },
@@ -269,9 +270,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     const system = installed.canonicalSpec.instructions.system.trim();
     const submission = this.submission(
       work,
-      system && !isGraphAgentSpec(installed.canonicalSpec)
-        ? `${system}\n\n${work.input.prompt}`
-        : work.input.prompt
+      system && !isGraphAgentSpec(installed.canonicalSpec) ? `${system}\n\n${prompt}` : prompt
     );
     const result = await this.options.resolver.resolveForSubmission({
       submission,
@@ -396,7 +395,18 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     const result = entry
       ? {
           outcome: 'created' as const,
-          run: await entry.submit({ sourceId: work.run.id, ...prepared })
+          run: await entry
+            .submit({
+              sourceId: work.run.id,
+              title: work.input.name,
+              ...(work.input.projectId ? { projectId: work.input.projectId } : {}),
+              ...prepared
+            })
+            .catch((error: unknown) => {
+              if (error instanceof Error && error.message === 'project_not_accessible')
+                throw new AutomationAdmissionRefused('project_not_accessible');
+              throw error;
+            })
         }
       : await executor.submit(prepared.submission, {
           principal: prepared.binding.principal,
@@ -442,8 +452,15 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       execution.workspaceId !== run.workspaceId
     )
       throw new Error('Automation execution identity mismatch');
-    if (run.input.sessionContext && this.options.sessionEntry?.())
-      return this.options.sessionEntry()!.outcome(run);
+    const entry = this.options.sessionEntry?.();
+    if (run.input.sessionContext && entry) {
+      const requiredOperations = work.input.resources
+        ? prepared.binding.pluginComposition?.flatMap((plugin) =>
+            plugin.selection.operations?.length ? [plugin.selection.operations] : []
+          )
+        : undefined;
+      return entry.outcome(run, requiredOperations);
+    }
     if (run.status === 'succeeded') return { status: 'succeeded' as const };
     if (run.status === 'failed' || run.status === 'canceled')
       return { status: 'failed' as const, reason: run.failure?.code ?? 'execution_canceled' };

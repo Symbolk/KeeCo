@@ -49,6 +49,7 @@ export interface CreateSessionInput {
 }
 
 export interface EnsureSessionByAliasInput {
+  projectId?: string;
   tenantId: string;
   workspaceId: string;
   sourceKind: CurrentSessionAliasSourceKind;

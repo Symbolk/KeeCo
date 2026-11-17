@@ -81,6 +81,7 @@ export function registerProjectRoutes(
     projectApplication?: ProjectApplicationGuard;
     localFolders?: LocalProjectFolders;
     localCoding?: LocalCodingService;
+    automationSessions?: import('@keeco/automation').AutomationSessionLookup;
     nativeSources?: Pick<
       import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
       'sources'
@@ -462,11 +463,9 @@ export function registerProjectRoutes(
       readSessions(request, actor, async () => {
         const input = projectSessionBatchSchema.parse(request.body);
         const pages = await projects.sessionPages(actor, input.queries);
-        const sources = await nativeSources?.sources(
-          actor,
-          'session',
-          pages.flatMap((page) => (page.ok ? page.sessions.map((session) => session.id) : []))
-        );
+        const ids = pages.flatMap((page) => (page.ok ? page.sessions.map((s) => s.id) : []));
+        const sources = await nativeSources?.sources(actor, 'session', ids);
+        const automation = await storage.automationSessions?.(actor, ids);
         return {
           pages: pages.map((page) =>
             page.ok
@@ -474,6 +473,7 @@ export function registerProjectRoutes(
                   ...page,
                   sessions: page.sessions.map((session) => ({
                     ...session,
+                    ...automation?.[session.id],
                     ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
                   }))
                 }
@@ -488,14 +488,13 @@ export function registerProjectRoutes(
     use(['projects.read'], async (actor, request) =>
       readSessions(request, actor, async () => {
         const sessions = await projects.sessions(actor, idOf(request));
-        const sources = await nativeSources?.sources(
-          actor,
-          'session',
-          sessions.map((s) => s.id)
-        );
+        const ids = sessions.map((s) => s.id);
+        const sources = await nativeSources?.sources(actor, 'session', ids);
+        const automation = await storage.automationSessions?.(actor, ids);
         return {
           sessions: sessions.map((session) => ({
             ...session,
+            ...automation?.[session.id],
             ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
           }))
         };

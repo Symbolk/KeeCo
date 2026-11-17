@@ -214,11 +214,12 @@ it('uses authoritative task and persistent offers instead of a separate home app
   });
   api.decide.mockResolvedValue({ outcome: 'accepted' });
   const changed = setup(base);
-  await screen.findByRole('button', { name: '本任务允许' });
+  await screen.findByRole('button', { name: '允许本轮任务' });
   expect(screen.queryByRole('button', { name: '仅本次允许' })).toBeNull();
+  fireEvent.click(screen.getByText('授权范围'));
   expect(screen.getByText(/当前项目目录/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: '以后都允许' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '本任务允许' }));
+  expect(screen.getByRole('button', { name: '允许并记住此能力' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '允许本轮任务' }));
   await waitFor(() => expect(changed).toHaveBeenCalledOnce());
   expect(api.decide).toHaveBeenCalledWith('run', 'call', {
     requestDigest: 'sha256:actual',

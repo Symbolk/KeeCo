@@ -16,6 +16,9 @@ import { FormActions, FormHelpText } from '@keeco/components/basic/FormLayout';
 import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import { Globe2 } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { listProjects } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
@@ -85,6 +88,14 @@ export function AutomationEditorPage({
   const pending = externalPending || saving;
   const interfaceLanguage = useInterfaceLanguage();
   const { TextArea } = Input;
+  const { user } = useAuth();
+  const projects = useQuery({
+    queryKey: ['automation-projects', authSubjectId(user), user?.tenantId],
+    queryFn: listProjects,
+    enabled: !!user,
+    retry: false
+  });
+  const [projectId, setProjectId] = useState(task?.projectId ?? initialValues.projectId);
   const agentsQuery = useAgentCatalog();
   const modelsQuery = useSelfModels();
   const source: AutomationSource = task?.source ?? initialValues.source ?? 'manual';
@@ -217,6 +228,7 @@ export function AutomationEditorPage({
         ...(task ? { id: task.id, definitionDigest: task.definitionDigest } : {}),
         patchFields: task
           ? Object.entries({
+              projectId: projectId !== task.projectId,
               name: name.trim() !== task.name,
               prompt: prompt.trim() !== task.prompt,
               agentId: (selectedAgentId ?? '') !== (task.agentId ?? ''),
@@ -233,6 +245,7 @@ export function AutomationEditorPage({
 
         name: name.trim(),
         prompt: prompt.trim(),
+        projectId,
         agentId: selectedAgentId,
         resources: resources.length ? resources : undefined,
         agentName: (agentsQuery.data ?? []).find((agent) => agent.id === selectedAgentId)?.name,
@@ -279,6 +292,31 @@ export function AutomationEditorPage({
           />
         </Form.Item>
 
+        <Form.Item label={interfaceCopy('所属项目')} htmlFor="automation-project">
+          <Select
+            id="automation-project"
+            aria-label={interfaceCopy('所属项目')}
+            value={projectId ?? ''}
+            onChange={(value: string) => setProjectId(value || undefined)}
+            loading={projects.isLoading}
+            options={[
+              { value: '', label: interfaceCopy('定时任务') },
+              ...(projectId && !projects.data?.projects.some((p) => p.id === projectId)
+                ? [{ value: projectId, label: interfaceCopy('项目暂不可用'), disabled: true }]
+                : []),
+              ...(projects.data?.projects
+                .filter((p) => p.lifecycle === 'active' || p.id === projectId)
+                .map((p) => ({ value: p.id, label: p.name, disabled: p.lifecycle !== 'active' })) ??
+                [])
+            ]}
+          />
+          {projects.isError && (
+            <Button type="link" onClick={() => void projects.refetch()}>
+              {interfaceCopy('项目列表读取失败，重试')}
+            </Button>
+          )}
+        </Form.Item>
+
         <Form.Item label={interfaceCopy('任务内容')} htmlFor="automation-prompt" required>
           <TextArea
             id="automation-prompt"
@@ -288,7 +326,7 @@ export function AutomationEditorPage({
               setPrompt(event.target.value);
               setError('');
             }}
-            placeholder={interfaceCopy('描述希望智能体完成的任务')}
+            placeholder={interfaceCopy('描述每次触发后要完成的工作和交付结果')}
             autoSize={{ minRows: 2, maxRows: 12 }}
           />
         </Form.Item>

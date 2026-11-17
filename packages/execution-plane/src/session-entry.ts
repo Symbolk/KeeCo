@@ -8,6 +8,8 @@ import type {
 } from '@keeco/plugins/builtin/sessions';
 
 export interface BoundSessionEntryInput {
+  title?: string;
+  projectId?: string;
   sourceId: string;
   submission: RunSubmit;
   binding: ExecutionBinding;
@@ -21,7 +23,7 @@ export class BoundSessionEntry {
       store: SessionStore;
       admission: SessionAdmissionStore;
       ledger: RunStore;
-      questions: Pick<SessionDelegationStore, 'listQuestions'>;
+      questions: Pick<SessionDelegationStore, 'listQuestions' | 'delegationOfChildRun'>;
     }
   ) {}
 
@@ -31,10 +33,12 @@ export class BoundSessionEntry {
     ownerUserId: string;
     sourceId: string;
     title: string;
+    projectId?: string;
   }) {
     const { session } = await this.options.store.ensureSessionByAlias({
       tenantId: input.tenantId,
       workspaceId: input.workspaceId,
+      ...(input.projectId ? { projectId: input.projectId } : {}),
       sourceKind: 'agent-execution',
       sourceId: input.sourceId,
       ownerType: 'human',
@@ -100,7 +104,8 @@ export class BoundSessionEntry {
   }
 
   async outcome(
-    initial: RunRecord
+    initial: RunRecord,
+    requiredOperations: readonly (readonly string[])[] = []
   ): Promise<{ status: 'running' | 'succeeded' | 'failed'; reason?: string }> {
     const sessionId = initial.input.sessionContext?.sessionId;
     if (!sessionId) throw new Error('session_entry_context_missing');
@@ -109,11 +114,30 @@ export class BoundSessionEntry {
     if (!session || session.dispatchPaused || session.lifecycle !== 'open')
       return { status: 'failed', reason: 'session_stopped' };
     const questions = await this.options.questions.listQuestions(scope, sessionId);
-    if (questions.some((q) => q.status === 'asked' || q.answerEffectsPending))
-      return { status: 'running' };
-    if (questions.some((q) => q.status === 'answered' && q.followUpRequested && !q.followUpInputId))
-      return { status: 'failed', reason: 'question_continuation_refused' };
     let latest = initial;
+    const runIds = new Set([initial.id]);
+    const delegationParents = new Map<string, string | null>();
+    const belongsToEntry = async (runId: string) => {
+      const visited = new Set<string>();
+      let current: string | null = runId;
+      while (current && !visited.has(current)) {
+        if (runIds.has(current)) return true;
+        visited.add(current);
+        let parent = delegationParents.get(current);
+        if (parent === undefined) {
+          const delegation = await this.options.questions.delegationOfChildRun(
+            scope,
+            sessionId,
+            current
+          );
+          parent = delegation?.parentRunId ?? null;
+          delegationParents.set(current, parent);
+        }
+        current = parent;
+      }
+      return false;
+    };
+    const inputSeqs = new Set<number>();
     let afterSeq = 0;
     for (;;) {
       const inputs = await this.options.admission.listInputs(scope, sessionId, {
@@ -121,20 +145,59 @@ export class BoundSessionEntry {
         limit: 1000
       });
       for (const input of inputs) {
+        const id = (input.claim as { claimedByRun?: string } | null)?.claimedByRun;
+        const parent = (input.authorityCeiling as { continuationRunId?: string } | null)
+          ?.continuationRunId;
+        // Admission seals the predecessor on a continuation. An ordinary message
+        // in this session has its own input and cannot complete the scheduled work.
+        if (
+          id !== initial.id &&
+          initial.idempotencyKey !== `session-input:${input.id}` &&
+          !(parent && (await belongsToEntry(parent)))
+        )
+          continue;
+        inputSeqs.add(input.inputSeq);
         if (['accepted', 'queued', 'blocked'].includes(input.status)) return { status: 'running' };
         if (['failed', 'rejected', 'canceled'].includes(input.status))
           return {
             status: 'failed',
             reason: input.blockedReason ?? `session_input_${input.status}`
           };
-        const id = (input.claim as { claimedByRun?: string } | null)?.claimedByRun;
-        const run = id ? await this.options.ledger.getRun(id) : null;
-        if (run) latest = run;
+        const run = id === initial.id ? initial : id ? await this.options.ledger.getRun(id) : null;
+        if (!run) return { status: 'running' };
+        latest = run;
+        runIds.add(run.id);
       }
       if (inputs.length < 1000) break;
       afterSeq = inputs.at(-1)!.inputSeq;
     }
-    if (latest.status === 'succeeded') return { status: 'succeeded' };
+    let refusedContinuation = false;
+    for (const question of questions) {
+      const pending = question.status === 'asked' || question.answerEffectsPending;
+      const refused =
+        question.status === 'answered' && question.followUpRequested && !question.followUpInputId;
+      if (!pending && !refused) continue;
+      const owned = question.askedByRun
+        ? await belongsToEntry(question.askedByRun)
+        : typeof question.sourceInputSeq === 'number' && inputSeqs.has(question.sourceInputSeq);
+      if (!owned) continue;
+      if (pending) return { status: 'running' };
+      refusedContinuation = true;
+    }
+    if (refusedContinuation) return { status: 'failed', reason: 'question_continuation_refused' };
+    if (latest.status === 'succeeded') {
+      if (requiredOperations.length) {
+        const operations = requiredOperations.flat();
+        const completed = new Set<string>();
+        for (const id of runIds) {
+          const results = await this.options.ledger.listNativeToolResults?.(id, operations);
+          for (const result of results ?? []) completed.add(result.tool);
+        }
+        if (requiredOperations.some((operations) => !operations.some((op) => completed.has(op))))
+          return { status: 'failed', reason: 'automation_resource_not_executed' };
+      }
+      return { status: 'succeeded' };
+    }
     if (latest.status === 'failed' || latest.status === 'canceled')
       return { status: 'failed', reason: latest.failure?.code ?? 'execution_canceled' };
     return { status: 'running' };
@@ -147,7 +210,8 @@ export class BoundSessionEntry {
       ...principal,
       sourceId: input.sourceId,
       ownerUserId: principal.subject.id,
-      title: input.submission.prompt
+      ...(input.projectId ? { projectId: input.projectId } : {}),
+      title: input.title ?? input.submission.prompt
     });
     const prior = await this.options.admission.getSubmission(
       principal.tenantId,

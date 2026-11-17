@@ -44,6 +44,7 @@ import {
   type SystemCapability,
   type SystemCapabilitySource
 } from './system-capability-catalog.js';
+import { automationCreatorTools } from '@keeco/automation/creator';
 import { workManagementIds } from '@keeco/plugins/builtin/work-management';
 import { z } from 'zod';
 import { parseInvocation } from '@keeco/office/portable';
@@ -2459,6 +2460,26 @@ export class CapabilityPermissions {
     )
       return false;
     if (definition?.instances && !run) return false;
+    // The scheduler scopes these lookups to the signed-in owner. An interactive
+    // assistant can inspect that owner's tasks without a saved capability grant.
+    if (
+      !explicitOnly &&
+      mode === 'unset' &&
+      run?.input.sessionContext &&
+      run.input.principal?.subject.kind === 'user' &&
+      ['trusted-local', 'http-session', 'ws-session', 'http-device', 'peer-device'].includes(
+        run.input.principal.source
+      ) &&
+      !run.input.principal.delegatedBy &&
+      offer.executorKey === 'builtin:assistant' &&
+      definition.id === definition.capability &&
+      'provider' in definition &&
+      definition.provider?.kind === 'builtin' &&
+      definition.provider.id === '@keeco/automation' &&
+      definition.sideEffect === 'none' &&
+      automationCreatorTools.some((tool) => tool.id === definition.id && tool.sideEffect === 'none')
+    )
+      return true;
     if (
       !explicitOnly &&
       run &&

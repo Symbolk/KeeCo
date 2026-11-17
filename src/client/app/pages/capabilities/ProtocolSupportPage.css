@@ -1,3 +1,7 @@
+.protocol-support {
+  width: 100%;
+  min-width: 0;
+}
 .protocol-support-intro {
   margin: 0;
   color: var(--keeco-color-text-secondary);

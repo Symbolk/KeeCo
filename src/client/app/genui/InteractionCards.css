@@ -99,10 +99,94 @@
   overflow-wrap: anywhere;
 }
 
-.sess-decision-status {
-  margin-inline-start: auto;
-  font-size: var(--keeco-font-caption);
+.sess-dock-page[data-kind='approval'][data-inline] {
+  box-sizing: border-box;
+  width: min(100%, var(--keeco-width-form));
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-head {
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-icon {
   color: var(--keeco-color-text-secondary);
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-title strong {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-target {
+  overflow-wrap: anywhere;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.sess-decision-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.sess-decision-status::before {
+  content: '';
+  width: var(--keeco-space-2);
+  height: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-warning);
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-changes {
+  gap: var(--keeco-space-1);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-changes li {
+  padding: 0;
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-changes li::before {
+  content: none;
+}
+.sess-dock-permission-detail {
+  max-width: 100%;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  overflow-wrap: anywhere;
+}
+.sess-dock-permission-detail[open] {
+  flex-basis: 100%;
+}
+.sess-dock-permission-detail > summary {
+  width: fit-content;
+}
+@media (max-width: 767px) {
+  .sess-dock-permission-detail {
+    flex-basis: 100%;
+  }
+}
+.sess-dock-permission-body {
+  padding: 0 var(--keeco-space-2) var(--keeco-space-2);
+}
+.sess-dock-permission-body p {
+  margin-block: var(--keeco-space-1);
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-actions {
+  margin-top: var(--keeco-space-2);
+  padding-top: var(--keeco-space-3);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.sess-dock-page[data-kind='approval'][data-inline] .sess-dock-actions {
+  position: static;
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-actions > :first-child {
+  margin-inline-end: auto;
 }
 
 .sess-approval-history {

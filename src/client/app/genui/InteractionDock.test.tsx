@@ -219,7 +219,7 @@ describe('InteractionDock', () => {
       />
     );
     const card = screen.getByRole('article', { name: '需要确认：编辑文档' });
-    expect(within(card).getByText('· 季度报告.docx', { exact: false })).toBeTruthy();
+    expect(within(card).getByText('季度报告.docx', { exact: false })).toBeTruthy();
     expect(within(card).getByText('替换文字：“旧标题” → “新标题”')).toBeTruthy();
     expect(within(card).getByText('另有 2 项')).toBeTruthy();
     expect(card.textContent).not.toMatch(/run-1|aaaa/);
@@ -485,7 +485,7 @@ it('drops old task choices immediately when the request changes and ignores late
     <InteractionDock questions={[]} approvals={[r]} onAnswer={vi.fn()} onDecideApproval={decide} />
   );
   const { rerender } = render(view(request));
-  await screen.findByRole('button', { name: '本任务允许' });
+  await screen.findByRole('button', { name: '允许本轮任务' });
   expect(screen.queryByRole('button', { name: '仅本次允许' })).toBeNull();
   let resolveOld!: (value: unknown) => void;
   api.get.mockImplementationOnce(
@@ -495,14 +495,14 @@ it('drops old task choices immediately when the request changes and ignores late
       })
   );
   rerender(view({ ...request, requestDigest: 'digest-two' }));
-  expect(screen.queryByRole('button', { name: '本任务允许' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '以后都允许' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '允许本轮任务' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '允许并记住此能力' })).toBeNull();
   const secondSignal = api.get.mock.lastCall![1].signal as AbortSignal;
   rerender(view({ ...request, requestDigest: 'digest-three' }));
   await screen.findByRole('button', { name: '仅本次允许' });
   expect(secondSignal.aborted).toBe(true);
   await act(async () => resolveOld({ offer, offerDigest: 'old-offer' }));
-  expect(screen.queryByRole('button', { name: '本任务允许' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '允许本轮任务' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
   expect(decide).toHaveBeenCalledWith(
     expect.objectContaining({ requestDigest: 'digest-three' }),

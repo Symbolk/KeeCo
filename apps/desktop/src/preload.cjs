@@ -1,3 +1,4 @@
+/* global process */
 /**
  * Sandboxed preload bridge.
  *
@@ -35,6 +36,8 @@ const CHANNELS = Object.freeze({
   updateChanged: 'keeco-host:update-changed',
   getStatus: 'keeco-host:get-status',
   getPerformance: 'keeco-host:get-performance',
+  getWindowActivity: 'keeco-host:get-window-activity',
+  windowActivityChanged: 'keeco-host:window-activity-changed',
   getCacheStorage: 'keeco-host:get-cache-storage',
   clearCaches: 'keeco-host:clear-caches',
   statusChanged: 'keeco-host:status-changed',
@@ -58,6 +61,7 @@ function sanitizePickOptions(options) {
 }
 
 const api = {
+  companionWindow: process.argv.includes('--keeco-companion-window'),
   getCompanion: () => ipcRenderer.invoke(CHANNELS.getCompanion),
   controlCompanion: (command) => ipcRenderer.invoke(CHANNELS.controlCompanion, command),
   showCompanionMenu: () => ipcRenderer.invoke(CHANNELS.showCompanionMenu),
@@ -96,6 +100,13 @@ const api = {
       ipcRenderer.removeListener(CHANNELS.navigate, wrapped);
       ipcRenderer.send(CHANNELS.menuReady, false);
     };
+  },
+  getWindowActivity: () => ipcRenderer.invoke(CHANNELS.getWindowActivity),
+  onWindowActivity: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, state) => listener(state);
+    ipcRenderer.on(CHANNELS.windowActivityChanged, wrapped);
+    return () => ipcRenderer.removeListener(CHANNELS.windowActivityChanged, wrapped);
   },
   getPerformance: () => ipcRenderer.invoke(CHANNELS.getPerformance),
   getCacheStorage: () => ipcRenderer.invoke(CHANNELS.getCacheStorage),

@@ -6,7 +6,11 @@ import {
   type SessionHttpApplication,
   type SessionApplicationPermission
 } from './session-application-policy.js';
-import type { SessionEventsPage, SessionStreamEnvelope } from '@keeco/contracts';
+import type {
+  SessionEventsPage,
+  SessionPreviewFrame,
+  SessionStreamEnvelope
+} from '@keeco/contracts';
 import { MemoryCallError, type MemoryCallReader } from '@keeco/execution-plane';
 import {
   SessionEventReader,
@@ -64,8 +68,9 @@ export interface SessionEventRouteOptions extends SessionHttpApplication {
   previewVisible?: (
     scope: SessionTenantScope,
     sessionId: string,
-    frame: import('@keeco/contracts').SessionPreviewFrame,
-    access: SessionEventAccess
+    frame: SessionPreviewFrame,
+    access: SessionEventAccess,
+    runVisibility: Map<string, boolean>
   ) => Promise<boolean>;
   /** Authorized items are hydrated from their existing fact owners. */
   hydrateItems?: (
@@ -93,6 +98,30 @@ export interface SessionEventRouteOptions extends SessionHttpApplication {
   /** Heartbeat cadence in ms (default 15000). */
   heartbeatMs?: number;
   now?: () => Date;
+}
+
+/** Validate every frame's item, sharing only the scoped run lookup within one batch. */
+export function sessionRunPreviewVisibility(
+  read: (
+    scope: SessionTenantScope,
+    sessionId: string,
+    runId: string,
+    access: SessionEventAccess
+  ) => Promise<boolean>
+): NonNullable<SessionEventRouteOptions['previewVisible']> {
+  return async (scope, sessionId, frame, access, runVisibility) => {
+    if (
+      !frame.itemId.startsWith(`message:${frame.runId}:`) &&
+      !frame.itemId.startsWith(`native-call:${frame.runId}:tool:`) &&
+      !frame.itemId.startsWith(`tool-draft:${frame.runId}:`)
+    )
+      return false;
+    const cached = runVisibility.get(frame.runId);
+    if (cached !== undefined) return cached;
+    const visible = await read(scope, sessionId, frame.runId, access);
+    runVisibility.set(frame.runId, visible);
+    return visible;
+  };
 }
 
 export function registerSessionEventRoutes(
@@ -416,6 +445,7 @@ export function registerSessionEventRoutes(
       ...(startCursor !== undefined ? { cursor: startCursor } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
     });
+    const runVisibility = new Map<string, boolean>();
     const previews =
       previewSeq === undefined
         ? undefined
@@ -425,7 +455,9 @@ export function registerSessionEventRoutes(
             Math.max(0, 56 * 1024 - Buffer.byteLength(JSON.stringify(page))),
             (frame) =>
               options.previewVisible
-                ? deadline(options.previewVisible(scope, sessionId, frame, probed.access))
+                ? deadline(
+                    options.previewVisible(scope, sessionId, frame, probed.access, runVisibility)
+                  )
                 : Promise.resolve(
                     probed.access.historyFromInputSeq === 0 && probed.access.audience === 'owner'
                   )
@@ -602,19 +634,23 @@ export function registerSessionEventRoutes(
     // carries only non-content control frames (heartbeat/resync); previews and
     // durable event pages stop until the permission is granted again.
     let applicationClosed = false;
-    const pendingPreviews = new Map<
-      string,
-      { frame: import('@keeco/contracts').SessionPreviewFrame; bytes: number }
-    >();
+    const pendingPreviews = new Map<string, { frame: SessionPreviewFrame; bytes: number }>();
     let previewBytes = 0;
+    let previewGeneration = 0;
+    let previewTimer: ReturnType<typeof setTimeout> | undefined;
+    const invalidatePreviews = () => {
+      previewGeneration++;
+      pendingPreviews.clear();
+      previewBytes = 0;
+    };
     const close = () => {
       if (closed) return;
       closed = true;
       if (pollTimer) clearInterval(pollTimer);
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       unsubscribe();
-      pendingPreviews.clear();
-      previewBytes = 0;
+      clearTimeout(previewTimer);
+      invalidatePreviews();
       streams.delete(close);
       reply.raw.end();
       const destroy = setTimeout(() => {
@@ -650,17 +686,19 @@ export function registerSessionEventRoutes(
       }
       return !closed;
     };
-    const disclose = async (envelope: SessionStreamEnvelope, id?: string) => {
+    const disclose = async (publish: () => void) => {
       if (options.discloseStreamContent) {
         try {
-          await options.discloseStreamContent(request, { tenantId: scope.tenantId, userId }, () =>
-            emit(envelope, id)
+          await options.discloseStreamContent(
+            request,
+            { tenantId: scope.tenantId, userId },
+            publish
           );
         } catch (error) {
           // An application denial is resumable; a dead credential ends the subscription.
           if (!sessionApplicationFailureOf(error)) close();
         }
-      } else if (await credentialActive()) emit(envelope, id);
+      } else if (await credentialActive()) publish();
     };
     const poll = async (): Promise<void> => {
       if (!(await credentialActive())) return;
@@ -683,9 +721,7 @@ export function registerSessionEventRoutes(
       if (applicationFailure) {
         if (!applicationClosed) {
           applicationClosed = true;
-          previewRuns.clear();
-          pendingPreviews.clear();
-          previewBytes = 0;
+          invalidatePreviews();
           emit({
             kind: 'resync_required',
             reason: 'policy_changed',
@@ -697,7 +733,7 @@ export function registerSessionEventRoutes(
       if (applicationClosed) {
         applicationClosed = false;
         cursor = undefined;
-        previewRuns.clear();
+        invalidatePreviews();
         lastHead = undefined;
         lastPolicyRevision = undefined;
         emit({
@@ -709,7 +745,7 @@ export function registerSessionEventRoutes(
       const accessChanged =
         rederived.access.audience !== access.audience ||
         rederived.access.historyFromInputSeq !== access.historyFromInputSeq;
-      if (accessChanged) previewRuns.clear();
+      if (accessChanged) invalidatePreviews();
       access = rederived.access;
       if (!observing && options.observeActivity) {
         observing = true;
@@ -760,7 +796,7 @@ export function registerSessionEventRoutes(
           confirmed.access.historyFromInputSeq !== access.historyFromInputSeq
         ) {
           cursor = undefined;
-          previewRuns.clear();
+          invalidatePreviews();
           emit({
             kind: 'resync_required',
             reason: 'policy_changed',
@@ -769,6 +805,7 @@ export function registerSessionEventRoutes(
           return;
         }
         if (resync !== undefined) {
+          invalidatePreviews();
           emit(
             { kind: 'resync_required', reason: resync, policyRevision: page.policyRevision },
             page.cursor
@@ -787,7 +824,7 @@ export function registerSessionEventRoutes(
         if (seamDenied) {
           if (!applicationClosed) {
             applicationClosed = true;
-            previewRuns.clear();
+            invalidatePreviews();
             emit({
               kind: 'resync_required',
               reason: 'policy_changed',
@@ -805,7 +842,8 @@ export function registerSessionEventRoutes(
             policyRevision: page.policyRevision
           });
         }
-        if (page.events.length > 0) await disclose({ kind: 'events', page }, page.cursor);
+        if (page.events.length > 0)
+          await disclose(() => emit({ kind: 'events', page }, page.cursor));
         // The reader advances over hidden facts too; retain that progress even
         // when there is no visible envelope to send.
         const advanced = page.cursor !== cursor;
@@ -816,65 +854,73 @@ export function registerSessionEventRoutes(
       lastHead = undefined;
     };
 
-    // Live preview frames ride their own subscription; they are transient and
-    // carry NO SSE id — a reconnect must never resume from a preview. Access
-    // is the one re-derived on every poll; a run's visibility is fixed by its
-    // source input, so it is decided once per run and access revision.
-    // Frames never wait behind a durable page read.
-    const previewRuns = new Map<string, { at: number; pending: Promise<boolean> }>();
-    const previewAllowed = (frame: import('@keeco/contracts').SessionPreviewFrame) => {
-      if (!options.previewVisible)
-        return Promise.resolve(access.historyFromInputSeq === 0 && access.audience === 'owner');
-      // Decisions are shared only by frames of the same run and item family
-      // (the item id up to its run id, e.g. `message:{runId}`).
-      const at = frame.itemId.indexOf(`:${frame.runId}:`);
-      const key = at > 0 ? frame.itemId.slice(0, at + frame.runId.length + 1) : undefined;
-      const known = key !== undefined ? previewRuns.get(key) : undefined;
-      if (known && Date.now() - known.at < 1000) return known.pending;
-      const decided = deadline(options.previewVisible(scope, sessionId, frame, access));
-      if (key !== undefined) {
-        if (previewRuns.size >= 128) previewRuns.delete(previewRuns.keys().next().value!);
-        previewRuns.set(key, { at: Date.now(), pending: decided });
-      }
-      return decided;
-    };
+    // Each batch is disclosed synchronously under one current membership, application and
+    // credential check. Individual frame visibility, indices and wire envelopes are preserved.
     let previewRunning = false;
+    let lastPreviewFlush = -Infinity;
+    const schedulePreviews = () => {
+      if (previewRunning || closed || !pendingPreviews.size) return;
+      // Drain full batches without a fixed throughput ceiling on fast streams.
+      if (pendingPreviews.size >= 32) {
+        clearTimeout(previewTimer);
+        previewTimer = undefined;
+        void drainPreviews();
+        return;
+      }
+      if (previewTimer) return;
+      previewTimer = setTimeout(
+        () => {
+          previewTimer = undefined;
+          void drainPreviews();
+        },
+        Math.max(0, 240 - (performance.now() - lastPreviewFlush))
+      );
+    };
     const drainPreviews = async () => {
-      if (previewRunning || closed) return;
       previewRunning = true;
+      lastPreviewFlush = performance.now();
+      const generation = previewGeneration;
+      const position = access;
       try {
-        while (!closed && pendingPreviews.size) {
-          const [key, entry] = pendingPreviews.entries().next().value!;
+        const frames: SessionPreviewFrame[] = [];
+        for (const [key, entry] of pendingPreviews) {
           pendingPreviews.delete(key);
           previewBytes -= entry.bytes;
-          const position = access;
-          if (await previewAllowed(entry.frame)) {
-            const confirmed = await accessFor(scope, userId, sessionId);
-            if (!('ok' in confirmed)) {
-              close();
-              return;
-            }
-            if (
-              position.audience === confirmed.access.audience &&
-              position.historyFromInputSeq === confirmed.access.historyFromInputSeq
-            ) {
-              // D14 final disclosure seam for previews: previewAllowed decided
-              // on member access across an await, so a frame already in flight
-              // when the permission was revoked is checked again here. The
-              // applicationClosed enqueue gate above is only an optimization.
-              const seamDenied = await applicationDenied(
-                request,
-                { tenantId: scope.tenantId, userId },
-                ['sessions.read']
-              );
-              if (!seamDenied) await disclose({ kind: 'preview', frame: entry.frame });
-            }
-          }
+          frames.push(entry.frame);
+          if (frames.length === 32) break;
         }
+        const runVisibility = new Map<string, boolean>();
+        const visible: SessionPreviewFrame[] = [];
+        for (const frame of frames) {
+          if (closed || generation !== previewGeneration) return;
+          const allowed = options.previewVisible
+            ? await deadline(
+                options.previewVisible(scope, sessionId, frame, position, runVisibility)
+              )
+            : position.historyFromInputSeq === 0 && position.audience === 'owner';
+          if (allowed) visible.push(frame);
+        }
+        if (!visible.length || closed || generation !== previewGeneration) return;
+        const confirmed = await accessFor(scope, userId, sessionId);
+        if (!('ok' in confirmed)) return close();
+        if (
+          position.audience !== confirmed.access.audience ||
+          position.historyFromInputSeq !== confirmed.access.historyFromInputSeq
+        )
+          return;
+        const denied = await applicationDenied(request, { tenantId: scope.tenantId, userId }, [
+          'sessions.read'
+        ]);
+        if (!denied)
+          await disclose(() => {
+            if (generation !== previewGeneration || applicationClosed) return;
+            for (const frame of visible) emit({ kind: 'preview', frame });
+          });
       } catch {
         close();
       } finally {
         previewRunning = false;
+        schedulePreviews();
       }
     };
     unsubscribe = hub.subscribe(sessionId, (frame) => {
@@ -896,7 +942,7 @@ export function registerSessionEventRoutes(
         close();
         return;
       }
-      void drainPreviews();
+      schedulePreviews();
     });
 
     streams.add(close);

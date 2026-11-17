@@ -51,7 +51,7 @@ async function fixture(
     const chunks: Buffer[] = [];
     request.on('data', (chunk) => chunks.push(chunk));
     request.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString());
+      const body = request.method === 'GET' ? {} : JSON.parse(Buffer.concat(chunks).toString());
       captured.push({
         path: request.url!,
         body,
@@ -149,6 +149,87 @@ async function fixture(
 }
 
 describe('native OmniRoute core integration', () => {
+  it('resolves a required Messages limit on the selected route after translating an ordinary Chat request', async () => {
+    const f = await fixture((path, body, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (path.endsWith('/models/primary-model')) res.end(JSON.stringify({ max_tokens: 8192 }));
+      else {
+        expect(body.max_tokens).toBe(8192);
+        res.end(
+          JSON.stringify({
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'OK' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 3, output_tokens: 1 }
+          })
+        );
+      }
+    }, 'anthropic.messages');
+    const call = createNativeModelCall({ ...f.deps, structuredGeneration: true });
+    const result = await call({
+      ...f.input,
+      request: { protocol: 'openai.chat', body: { messages: [{ role: 'user', content: 'OK' }] } }
+    });
+    expect(result.status).toBe(200);
+    expect(f.captured.map((item) => item.path)).toEqual([
+      '/primary/v1/models/primary-model',
+      '/primary/v1/messages'
+    ]);
+  });
+
+  it.each([429, 503])(
+    'falls back after HTTP %i on the primary Messages metadata endpoint',
+    async (status) => {
+      const f = await fixture((path, _body, res) => {
+        const rejected = path === '/primary/v1/models/primary-model';
+        res.writeHead(rejected ? status : 200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify(
+            rejected
+              ? { error: 'busy' }
+              : path.endsWith('/models/backup-model')
+                ? { max_tokens: 2048 }
+                : {
+                    type: 'message',
+                    role: 'assistant',
+                    content: [{ type: 'text', text: 'backup OK' }],
+                    stop_reason: 'end_turn',
+                    usage: { input_tokens: 2, output_tokens: 1 }
+                  }
+          )
+        );
+      }, 'anthropic.messages');
+      const backup = await f.service.createProvider(actor, {
+        providerKey: 'backup',
+        name: 'Backup',
+        baseUrl: f.baseUrl + '/backup/v1',
+        apiKey: 'fixture-backup'
+      });
+      await f.service.createManualRoute(actor, {
+        modelCatalogId: f.model.id,
+        providerId: backup.id,
+        upstreamModelId: 'backup-model',
+        protocol: 'anthropic.messages',
+        priority: 50
+      });
+      const call = createNativeModelCall({ ...f.deps, structuredGeneration: true });
+      const result = await call({
+        ...f.input,
+        request: { protocol: 'openai.chat', body: { messages: [{ role: 'user', content: 'OK' }] } }
+      });
+      expect(await new Response(result.body).json()).toMatchObject({
+        choices: [{ message: { content: 'backup OK' } }]
+      });
+      expect(f.captured.map((c) => c.path)).toEqual([
+        '/primary/v1/models/primary-model',
+        '/backup/v1/models/backup-model',
+        '/backup/v1/messages'
+      ]);
+      expect(f.captured[2]?.body.max_tokens).toBe(2048);
+    }
+  );
+
   it('keeps historical display-only graph edges inactive until a versioned policy is saved', async () => {
     const f = await fixture((_path, _body, response) => {
       response.writeHead(200, { 'content-type': 'application/json' });

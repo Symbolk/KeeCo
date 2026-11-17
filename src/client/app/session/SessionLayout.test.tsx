@@ -20,6 +20,7 @@ const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
 const historyData = vi.hoisted(() => ({
   title: '测试会话',
   personalCompanion: false,
+  scheduledTask: false,
   reads: 0,
   error: null as Error | null
 }));
@@ -50,6 +51,7 @@ vi.mock('./sessionApi', () => ({
         {
           id: 'one',
           title: historyData.title,
+          scheduledTask: historyData.scheduledTask,
           personalCompanion: historyData.personalCompanion,
           updatedAt: '2026-10-04',
           lifecycle: 'open'
@@ -111,6 +113,7 @@ afterEach(() => {
   appearance.compact = true;
   historyData.title = '测试会话';
   historyData.personalCompanion = false;
+  historyData.scheduledTask = false;
   historyData.reads = 0;
   historyData.error = null;
   vi.useRealTimers();
@@ -322,6 +325,19 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
   // Same destination as the visible 新会话 entry in the unified shell.
   await waitFor(() => expect(locationProbe.where).toBe('/'));
   expect(locationProbe.state).toMatchObject({ newConversation: true });
+});
+it('groups an unassigned scheduled run with its task icon and independent toggle', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  historyData.scheduledTask = true;
+  render(<Fixture />);
+  const link = await screen.findByRole('link', { name: '测试会话' });
+  expect(link.closest('#scheduled-session-list')).not.toBeNull();
+  expect(link.querySelector('[title="定时任务"]')).not.toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '未归入项目' }));
+  expect(screen.getByRole('link', { name: '测试会话' })).toBe(link);
+  fireEvent.click(screen.getByRole('button', { name: '定时任务' }));
+  expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
 });
 it('collapses unassigned history independently and opens a scoped search dialog', async () => {
   appearance.style = 'web';

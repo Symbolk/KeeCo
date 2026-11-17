@@ -229,7 +229,10 @@ export function ProjectOverview({
             {item.title || interfaceCopy('未命名会话')}
             {item.lifecycle === 'archived' ? <small>{interfaceCopy(' · 已归档')}</small> : null}
           </span>
-          <NativeAgentBadge fallback="keeco" source={item.externalAgent} />
+          <NativeAgentBadge
+            fallback={item.scheduledTask ? 'automation' : 'keeco'}
+            source={item.externalAgent}
+          />
           <small>{new Date(item.updatedAt).toLocaleDateString(interfaceLocale())}</small>
         </Link>
       </SessionProjectMenu>

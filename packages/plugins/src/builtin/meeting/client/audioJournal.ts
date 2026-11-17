@@ -7,11 +7,13 @@ export interface PendingMeetingAudio extends Omit<MeetingAudioSegment, 'attachme
   attachmentId?: string;
   blockedReason?: string;
 }
+export type BlockedAudio = { key: string; blockedReason: string };
 export interface MeetingAudioStore {
   list(scope: string): Promise<PendingMeetingAudio[]>;
   keys?(scope: string): Promise<string[]>;
+  blocked?(scope: string): Promise<BlockedAudio[]>;
   get?(key: string): Promise<PendingMeetingAudio | undefined>;
-  put(value: PendingMeetingAudio): Promise<void>;
+  put(value: PendingMeetingAudio, appendFrom?: number): Promise<void>;
   remove(key: string): Promise<void>;
 }
 
@@ -33,62 +35,152 @@ function restoreAudio(value: PendingMeetingAudio | StoredAudioBytes): PendingMee
   return value;
 }
 
-/** No IDs are allocated here. Keys combine trusted capture IDs with transport positions. */
+type ChunkedAudio = Omit<PendingMeetingAudio, 'blob'> & {
+  encoding: 'chunks-v2';
+  size: number;
+  mimeType: string;
+};
+
+function requestValue<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/** Each durable prefix and its segment metadata commit in one transaction. */
 export async function openMeetingAudioStore(): Promise<MeetingAudioStore> {
   if (typeof indexedDB === 'undefined')
     throw new Error('本机不支持录音恢复存储，请使用桌面客户端或更新浏览器。');
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('keeco-meeting-audio', 1);
-    request.onupgradeneeded = () => {
-      const store = request.result.createObjectStore('segments', { keyPath: 'key' });
-      store.createIndex('scope', 'scope');
+    const request = indexedDB.open('keeco-meeting-audio', 2);
+    request.onupgradeneeded = (event) => {
+      const db = request.result;
+      const segments =
+        event.oldVersion === 0
+          ? db.createObjectStore('segments', { keyPath: 'key' })
+          : request.transaction!.objectStore('segments');
+      if (event.oldVersion === 0) segments.createIndex('scope', 'scope');
+      segments.createIndex('blocked', ['scope', 'blockedReason']);
+      db.createObjectStore('chunks');
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
     request.onblocked = () => reject(new Error('请关闭其他 KeeCo 页面后重试录音。'));
   });
   db.onversionchange = () => db.close();
-  function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>) {
-    return new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction('segments', mode);
-      const request = action(transaction.objectStore('segments'));
-      transaction.oncomplete = () => resolve(request.result);
-      transaction.onabort = () =>
-        reject(transaction.error ?? request.error ?? new Error('录音存储事务中断'));
-      transaction.onerror = () => reject(transaction.error ?? request.error);
+
+  async function transaction<T>(
+    mode: IDBTransactionMode,
+    action: (segments: IDBObjectStore, chunks: IDBObjectStore) => Promise<T>
+  ): Promise<T> {
+    const tx = db.transaction(['segments', 'chunks'], mode);
+    const done = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('录音存储事务中断'));
     });
+    const work = action(tx.objectStore('segments'), tx.objectStore('chunks')).catch((error) => {
+      try {
+        tx.abort();
+      } catch {
+        /* The request may already have aborted the transaction. */
+      }
+      throw error;
+    });
+    const [result] = await Promise.all([work, done]);
+    return result;
   }
+  const partsOf = (key: string) => IDBKeyRange.bound([key, 0], [key, Infinity]);
+  const keys = (scope: string) =>
+    transaction('readonly', async (segments) =>
+      (await requestValue(segments.index('scope').getAllKeys(scope))).map(String)
+    );
+  const get = (key: string) =>
+    transaction('readonly', async (segments, chunks) => {
+      const row: ChunkedAudio | StoredAudioBytes | PendingMeetingAudio | undefined =
+        await requestValue(segments.get(key));
+      if (!row) return undefined;
+      if (!('encoding' in row) || row.encoding !== 'chunks-v2') return restoreAudio(row);
+      const { encoding: _encoding, size, mimeType, ...metadata } = row;
+      const parts: ArrayBuffer[] = await requestValue(chunks.getAll(partsOf(key)));
+      const blob = new Blob(parts, { type: mimeType });
+      if (blob.size !== size) throw new Error('录音恢复数据不完整，请保留本机数据。');
+      return { ...metadata, blob };
+    });
   return {
-    keys: async (scope) =>
-      (await run('readonly', (store) => store.index('scope').getAllKeys(scope))).map(String),
-    get: async (key) => {
-      const value = await run<PendingMeetingAudio | StoredAudioBytes | undefined>(
+    keys,
+    get,
+    blocked: (scope) =>
+      transaction(
         'readonly',
-        (store) => store.get(key)
-      );
-      return value ? restoreAudio(value) : undefined;
+        (segments) =>
+          new Promise<BlockedAudio[]>((resolve, reject) => {
+            const result: BlockedAudio[] = [];
+            const cursor = segments
+              .index('blocked')
+              .openKeyCursor(IDBKeyRange.bound([scope], [scope, []]));
+            cursor.onerror = () => reject(cursor.error);
+            cursor.onsuccess = () => {
+              const entry = cursor.result;
+              if (!entry) return resolve(result);
+              const [, blockedReason] = entry.key as [string, string];
+              result.push({ key: String(entry.primaryKey), blockedReason });
+              entry.continue();
+            };
+          })
+      ),
+    list: async (scope) => {
+      const values: PendingMeetingAudio[] = [];
+      for (const key of await keys(scope)) {
+        const row = await get(key);
+        if (row) values.push(row);
+      }
+      return values;
     },
-    list: async (scope) =>
-      (
-        await run<Array<PendingMeetingAudio | StoredAudioBytes>>('readonly', (store) =>
-          store.index('scope').getAll(scope)
-        )
-      ).map(restoreAudio),
-    put: async (value) => {
+    put: async (value, appendFrom) => {
       const { blob, ...metadata } = value;
-      // Persist bytes rather than disk-backed Blob handles. Some desktop runtimes
-      // retain read Blob files after row deletion, growing with completed segments.
-      const stored: StoredAudioBytes = {
+      // A binding receipt or rejection changes metadata only when its bytes are already durable.
+      // A failed checkpoint may exist only in memory, in which case persist the complete payload.
+      if (appendFrom === undefined && (value.attachmentId || value.blockedReason)) {
+        const updated = await transaction('readwrite', async (segments) => {
+          const stored = (await requestValue(segments.get(value.key))) as
+            ChunkedAudio | StoredAudioBytes | undefined;
+          if (
+            stored?.encoding !== 'chunks-v2' ||
+            stored.size !== blob.size ||
+            stored.endMs !== value.endMs
+          )
+            return false;
+          await requestValue(segments.put({ ...stored, ...metadata }));
+          return true;
+        });
+        if (updated) return;
+      }
+      const offset = appendFrom ?? 0;
+      const bytes = await blob.slice(offset).arrayBuffer();
+      const header: ChunkedAudio = {
         ...metadata,
-        encoding: 'bytes-v1',
-        bytes: await blob.arrayBuffer(),
+        encoding: 'chunks-v2',
+        size: blob.size,
         mimeType: blob.type
       };
-      await run('readwrite', (store) => store.put(stored));
+      await transaction('readwrite', async (segments, chunks) => {
+        if (offset > 0) {
+          const previous: ChunkedAudio | undefined = await requestValue(segments.get(value.key));
+          if (previous?.encoding !== 'chunks-v2' || previous.size !== offset)
+            throw new Error('录音恢复位置已变化，请重试保存。');
+        } else {
+          await requestValue(chunks.delete(partsOf(value.key)));
+        }
+        if (bytes.byteLength) await requestValue(chunks.put(bytes, [value.key, offset]));
+        await requestValue(segments.put(header));
+      });
     },
-    remove: async (key) => {
-      await run('readwrite', (store) => store.delete(key));
-    }
+    remove: (key) =>
+      transaction('readwrite', async (segments, chunks) => {
+        await requestValue(chunks.delete(partsOf(key)));
+        await requestValue(segments.delete(key));
+      })
   };
 }
 
@@ -112,6 +204,7 @@ export async function lockMeetingAudio(scope: string): Promise<() => void> {
 /** A checkpoint is removed only after upload and the meeting binding both succeed. */
 export class MeetingAudioJournal {
   private memory = new Map<string, PendingMeetingAudio>();
+  private writtenBytes = new Map<string, number>();
   private draining: Promise<void> | undefined;
   constructor(
     readonly scope: string,
@@ -136,7 +229,11 @@ export class MeetingAudioJournal {
       endMs: offset + value.endMs
     };
     this.memory.set(row.key, row);
-    await this.store.put(row);
+    // The recorder serializes cumulative snapshots of each immutable prefix, including
+    // its final stop event. Advance the offset only after IndexedDB commits the bytes.
+    await this.store.put(row, this.writtenBytes.get(row.key) ?? 0);
+    if (row.complete) this.writtenBytes.delete(row.key);
+    else this.writtenBytes.set(row.key, row.blob.size);
     if (this.memory.get(row.key) === row) this.memory.delete(row.key);
   }
 
@@ -157,6 +254,40 @@ export class MeetingAudioJournal {
       return [];
     });
     return new Set([...keys, ...this.memory.keys()]).size;
+  }
+
+  async status() {
+    const count = await this.pendingCount();
+    if (!count) return { count, blocked: [] };
+    const entries = this.store.blocked
+      ? await this.store.blocked(this.scope).catch((cause) => {
+          if (!this.memory.size) throw cause;
+          return [];
+        })
+      : (await this.pending()).flatMap((row) =>
+          row.blockedReason ? [{ key: row.key, blockedReason: row.blockedReason }] : []
+        );
+    const blocked = new Map(entries.map((row) => [row.key, row]));
+    for (const row of this.memory.values()) {
+      if (row.blockedReason)
+        blocked.set(row.key, { key: row.key, blockedReason: row.blockedReason });
+      else blocked.delete(row.key);
+    }
+    return { count, blocked: [...blocked.values()] };
+  }
+
+  async rejectedAudio(key: string) {
+    let row = this.memory.get(key);
+    if (!row) {
+      if (this.store.blocked && this.store.get) {
+        const denied = await this.store.blocked(this.scope);
+        if (!denied.some((entry) => entry.key === key)) return;
+        row = await this.store.get(key);
+      } else {
+        row = (await this.pending()).find((item) => item.key === key);
+      }
+    }
+    if (row?.scope === this.scope && row.blockedReason) return row;
   }
 
   drain(recover = false): Promise<void> {
@@ -184,6 +315,7 @@ export class MeetingAudioJournal {
         await this.ports.bind({ ...row, attachmentId: row.attachmentId });
         await this.store.remove(row.key);
         this.memory.delete(row.key);
+        this.writtenBytes.delete(row.key);
       } catch (cause) {
         if (![400, 403, 404, 409].includes(Number((cause as { status?: number })?.status)))
           throw cause;
@@ -195,10 +327,11 @@ export class MeetingAudioJournal {
   }
 
   async discard(key: string) {
-    const row = (await this.pending()).find((item) => item.key === key);
+    const row = await this.rejectedAudio(key);
     if (!row?.blockedReason) throw new Error('只能丢弃已拒绝保存的录音片段');
     await this.store.remove(key);
     this.memory.delete(key);
+    this.writtenBytes.delete(key);
   }
 
   private async *queued(): AsyncGenerator<PendingMeetingAudio> {

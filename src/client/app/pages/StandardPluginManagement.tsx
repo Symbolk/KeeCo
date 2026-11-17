@@ -1,3 +1,4 @@
+import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { RevokeMcpApproval } from './RevokeMcpApproval';
 import { Button, Input, PrimaryActionButton, Select, Switch } from '@keeco/components/basic';
@@ -124,7 +125,7 @@ export function StandardPluginManagement({
     await client.invalidateQueries({ queryKey: key });
     await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
     await client.invalidateQueries({ queryKey: ['custom-mcp-connectors'] });
-    await client.invalidateQueries({ queryKey: ['ui-plugin-state'] });
+    await refreshUIPlugins(client);
     await client.invalidateQueries({ queryKey: ['plugin-installations'] });
   };
   const action = async (

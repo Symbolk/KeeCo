@@ -240,6 +240,42 @@ it('discovers unconfigured capabilities but requires an exact single-call approv
   }
 });
 
+it('allows interactive automation lookups without a grant and rechecks denial at dispatch', async () => {
+  const f = await fixture('automation.get', 'automation.update');
+  try {
+    for (const definition of f.definitions)
+      definition.provider = { kind: 'builtin', id: '@keeco/automation', name: '自动化' };
+    vi.mocked(f.storage.settings).mockResolvedValue([]);
+    vi.mocked(f.storage.getRun).mockResolvedValue(f.run);
+    const args = { taskId: 'weekly-report' };
+    const read = () => f.permissions.assertCall(f.run, 'automation.get', args);
+    await expect(read()).resolves.toMatchObject({ capability: 'automation.get' });
+    await expect(f.permissions.assertCall(f.run, 'automation.update', args)).rejects.toThrow(
+      'capability_permission_denied'
+    );
+
+    const principal = f.run.input.principal!;
+    f.run.input.principal = { ...principal, source: 'automation' };
+    await expect(read()).rejects.toThrow('capability_permission_denied');
+    f.run.input.principal = principal;
+    vi.mocked(f.storage.settings).mockResolvedValue([
+      {
+        capability: 'automation.get',
+        enabled: false,
+        mode: 'deny',
+        revision: 1,
+        authorization_scope: null
+      }
+    ]);
+    await expect(read()).rejects.toThrow('capability_permission_denied');
+    vi.mocked(f.storage.settings).mockResolvedValue([]);
+    f.block();
+    await expect(read()).rejects.toThrow('capability_permission_denied');
+  } finally {
+    await f.native.close();
+  }
+});
+
 it('keeps trusted conversation discovery available without a global grant despite a historical disable of session foundations', async () => {
   const f = await fixture();
   try {

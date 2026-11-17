@@ -1,8 +1,10 @@
 import type { AutomationStore } from './store-port.js';
 import { newEntityId } from '@keeco/ids';
+import { pgTransaction } from '@keeco/storage';
 import type { Pool, PoolClient } from 'pg';
 import { nextOccurrence, normalizeSchedule } from './contracts/schedule.js';
 import {
+  automationSessionProjection,
   assertAutomationDefinition,
   actorSchema,
   applyCommand,
@@ -12,6 +14,7 @@ import {
   definitionOf,
   digest,
   AutomationError,
+  type AutomationWriteGuard,
   type AutomationActor,
   type AutomationRun,
   type AutomationTask,
@@ -105,6 +108,28 @@ export class PgAutomationStore implements AutomationStore {
     private readonly now: () => Date = () => new Date()
   ) {}
 
+  async sessionMetadata(actor: AutomationActor, sessionIds: readonly string[]) {
+    if (!sessionIds.length) return {};
+    const { rows } = await this.pool.query(
+      `SELECT s.id,s.title,s.title_source, r.input->>'name' AS task_name,
+              r.prepared->'submission'->>'prompt' AS entry_prompt
+         FROM sessions s JOIN session_aliases a ON a.session_id=s.id AND a.tenant_id=s.tenant_id
+         JOIN automation_runs r ON r.tenant_id=a.tenant_id AND r.id=a.source_id
+         WHERE a.source_kind='agent-execution' AND r.owner_user_id=$2 AND r.tenant_id=$1 AND s.id=ANY($3::text[])`,
+      [actor.tenantId, actor.userId, sessionIds]
+    );
+    return Object.fromEntries(
+      rows.map((row) => [
+        String(row.id),
+        automationSessionProjection({
+          title: String(row.title),
+          title_source: row.title_source == null ? null : String(row.title_source),
+          task_name: String(row.task_name),
+          entry_prompt: row.entry_prompt == null ? null : String(row.entry_prompt)
+        })
+      ])
+    );
+  }
   private async transaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
@@ -160,7 +185,8 @@ export class PgAutomationStore implements AutomationStore {
   async write(
     actor: AutomationActor,
     input: TaskCommand,
-    taskId?: string
+    taskId?: string,
+    guard?: AutomationWriteGuard
   ): Promise<AutomationTask> {
     actor = actorSchema.parse(actor);
     const command = commandSchema.parse(input);
@@ -188,7 +214,7 @@ export class PgAutomationStore implements AutomationStore {
       request,
       expectedDefinitionDigest: command.expectedDefinitionDigest
     });
-    return this.transaction(async (client) => {
+    return pgTransaction(this.pool, async (client) => {
       if (key) {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
           JSON.stringify(['automation-write', actor, key])
@@ -212,32 +238,35 @@ export class PgAutomationStore implements AutomationStore {
         definition.enabled && (next !== null || definition.schedule.kind === 'change');
       const definitionHash = definitionDigest(actor, definition);
       const task = taskId ?? id('auto');
-      const result = current
-        ? await client.query<TaskRow>(
-            `UPDATE automation_tasks SET definition=$2,definition_digest=$3,enabled=$4,next_due_at=$5,updated_at=$6,version=version+1 WHERE id=$1 RETURNING *`,
-            [task, JSON.stringify(definition), definitionHash, definition.enabled, next, now]
-          )
-        : await client.query<TaskRow>(
-            `INSERT INTO automation_tasks(id,tenant_id,owner_user_id,definition,definition_digest,enabled,next_due_at,created_at,updated_at)
+      const commit = async () => {
+        const result = current
+          ? await client.query<TaskRow>(
+              `UPDATE automation_tasks SET definition=$2,definition_digest=$3,enabled=$4,next_due_at=$5,updated_at=$6,version=version+1 WHERE id=$1 RETURNING *`,
+              [task, JSON.stringify(definition), definitionHash, definition.enabled, next, now]
+            )
+          : await client.query<TaskRow>(
+              `INSERT INTO automation_tasks(id,tenant_id,owner_user_id,definition,definition_digest,enabled,next_due_at,created_at,updated_at)
              VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING *`,
-            [
-              task,
-              actor.tenantId,
-              actor.userId,
-              JSON.stringify(definition),
-              definitionHash,
-              definition.enabled,
-              next,
-              now
-            ]
+              [
+                task,
+                actor.tenantId,
+                actor.userId,
+                JSON.stringify(definition),
+                definitionHash,
+                definition.enabled,
+                next,
+                now
+              ]
+            );
+        if (!definition.enabled) await this.skipUnclaimed(client, task, now, 'task_paused');
+        if (key)
+          await client.query(
+            'INSERT INTO automation_write_receipts(tenant_id,owner_user_id,idempotency_key,request_digest,task_id) VALUES($1,$2,$3,$4,$5)',
+            [actor.tenantId, actor.userId, key, requestDigest, task]
           );
-      if (!definition.enabled) await this.skipUnclaimed(client, task, now, 'task_paused');
-      if (key)
-        await client.query(
-          'INSERT INTO automation_write_receipts(tenant_id,owner_user_id,idempotency_key,request_digest,task_id) VALUES($1,$2,$3,$4,$5)',
-          [actor.tenantId, actor.userId, key, requestDigest, task]
-        );
-      return taskOf(result.rows[0]!);
+        return taskOf(result.rows[0]!);
+      };
+      return guard ? guard(commit) : commit();
     });
   }
 

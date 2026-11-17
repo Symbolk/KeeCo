@@ -3,7 +3,10 @@
 .materials-shell,
 .capabilities-workspace {
   --catalog-gutter: var(--keeco-space-8);
-  --catalog-sidebar-width: 228px;
+  --catalog-sidebar-width: var(--keeco-workspace-sidebar-width);
+}
+.capabilities-workspace {
+  --catalog-gutter: var(--keeco-workspace-inset);
 }
 .catalog-page-header.keeco-page-header {
   flex: none;

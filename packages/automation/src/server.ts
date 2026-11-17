@@ -4,6 +4,7 @@ import {
   AutomationError,
   commandSchema,
   type AutomationActor,
+  type AutomationTask,
   type AutomationHost
 } from './index.js';
 
@@ -20,6 +21,11 @@ const enablement = z.strictObject({
 });
 
 export interface AutomationRouteOptions {
+  withActiveProject?(
+    actor: AutomationActor,
+    projectId: string,
+    commit: () => Promise<AutomationTask>
+  ): Promise<AutomationTask>;
   service?: AutomationHost | null;
   currentService?: () => AutomationHost | null;
   resolveActors?(request: FastifyRequest): readonly AutomationActor[];
@@ -71,6 +77,29 @@ export function registerAutomationRoutes(
         throw error;
       }
     };
+  async function write(
+    actor: AutomationActor,
+    service: AutomationHost,
+    command: z.infer<typeof commandSchema>,
+    taskId?: string
+  ) {
+    const projectId = command.projectId;
+    if (
+      projectId &&
+      (!taskId || !command.patchFields || command.patchFields.includes('projectId'))
+    ) {
+      return service.write(actor, command, taskId, (commit) => {
+        if (!options.withActiveProject)
+          throw new AutomationError(
+            'project_not_accessible',
+            403,
+            '所属项目不可用，请检查项目状态与访问权限。'
+          );
+        return options.withActiveProject(actor, projectId, commit);
+      });
+    }
+    return service.write(actor, command, taskId);
+  }
   app.get(
     '/api/v1/automation-tasks',
     route(async (request, actor, service) => {
@@ -131,14 +160,14 @@ export function registerAutomationRoutes(
   app.post(
     '/api/v1/automation-tasks',
     route(async (request, actor, service) =>
-      service.write(actor, commandSchema.parse(request.body))
+      write(actor, service, commandSchema.parse(request.body))
     )
   );
   app.post(
     '/api/v1/automation-tasks/update',
     route(async (request, actor, service) => {
       const { id: taskId, ...body } = commandSchema.extend({ id }).parse(request.body);
-      return service.write(actor, body, taskId);
+      return write(actor, service, body, taskId);
     })
   );
   app.post(

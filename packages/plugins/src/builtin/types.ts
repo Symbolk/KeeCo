@@ -33,6 +33,8 @@ export interface BuiltinToolContribution {
     dispatch?: {
       readonly callId: string;
       readonly attemptId?: string;
+      /** Host-captured arguments sealed in the native dispatch, before schema defaults. */
+      readonly declaredArguments?: Record<string, unknown>;
       readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
       readonly toolCatalog?: readonly ModelToolSpec[];
     }

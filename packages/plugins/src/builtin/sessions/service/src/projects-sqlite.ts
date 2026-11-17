@@ -190,7 +190,19 @@ export class SqliteProjects implements ProjectRepository {
     if (!this.database.withCommitGuard)
       throw new ProjectError('project_unavailable', '项目写入服务暂不可用。');
     const guard = await this.accessGuard(actor, id, project.revision, true);
-    return this.database.withCommitGuard([guard], work);
+    try {
+      return await this.database.withCommitGuard([guard], work);
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code !== 'sqlite_compare_and_swap_failed')
+        throw error;
+      // After rollback, attribute the failure to the project only if its own fence changed.
+      const current = await this.get(actor, id);
+      if (current.lifecycle !== 'active')
+        throw new ProjectError('project_archived', '项目已归档。');
+      if (current.revision !== project.revision)
+        throw new ProjectError('project_conflict', '项目已更改，请刷新后重试。');
+      throw error;
+    }
   }
   async list(actor: ProjectActor) {
     return { available: true, projects: (await this.rows(actor)).map(view) };

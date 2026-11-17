@@ -11,6 +11,7 @@ import {
 } from '@keeco/session';
 import {
   registerSessionEventRoutes,
+  sessionRunPreviewVisibility,
   type SessionEventRouteOptions
 } from '../apps/api/src/session-events.js';
 
@@ -114,9 +115,11 @@ describe('Session event route read boundaries', () => {
     }
   });
 
-  it('preserves every incremental preview while permission checking is pending', async () => {
+  it('checks each queued preview and preserves the order of all visible deltas', async () => {
     const gate = deferred<boolean>();
-    const { app, hub } = await fixture({ previewVisible: () => gate.promise });
+    const readRun = vi.fn(() => gate.promise);
+    const visible = vi.fn(sessionRunPreviewVisibility(readRun));
+    const { app, hub } = await fixture({ previewVisible: visible });
     const abort = new AbortController();
     let text = '';
     try {
@@ -136,22 +139,27 @@ describe('Session event route read boundaries', () => {
           /* canceled by test */
         }
       })();
-      for (let chunkIndex = 0; chunkIndex < 64; chunkIndex++)
+      for (let chunkIndex = 0; chunkIndex < 65; chunkIndex++)
         hub.publish({
           sessionId: 'stream-session',
           runId: 'r1',
-          itemId: 'message:r1:x',
+          itemId: chunkIndex === 12 ? 'message:other:x' : 'message:r1:x',
           attemptId: 'a1',
           streamEpoch: 'e1',
           chunkIndex,
-          delta: 'chunk'
+          delta: chunkIndex === 12 ? 'private' : 'chunk'
         });
       gate.resolve(true);
       await vi.waitFor(() => expect((text.match(/"kind":"preview"/g) ?? []).length).toBe(64));
       abort.abort();
       await reading;
       const indices = [...text.matchAll(/"chunkIndex":(\d+)/g)].map((match) => Number(match[1]));
-      expect(indices).toEqual(Array.from({ length: 64 }, (_, index) => index));
+      expect(visible).toHaveBeenCalledTimes(65);
+      expect(readRun).toHaveBeenCalledTimes(3); // 32, 32 and 1 frames, with a fresh lookup per batch.
+      expect(text).not.toContain('private');
+      expect(indices).toEqual(
+        Array.from({ length: 65 }, (_, index) => index).filter((i) => i !== 12)
+      );
     } finally {
       gate.resolve(false);
       abort.abort();
@@ -459,9 +467,13 @@ describe('Session event route read boundaries', () => {
   it('checks the application permission again before emitting an in-flight preview', async () => {
     const deny = { read: false };
     const gate = deferred<boolean>();
+    const checking = deferred<void>();
     const { app, hub } = await fixture({
       heartbeatMs: 20,
-      previewVisible: () => gate.promise,
+      previewVisible: () => {
+        checking.resolve();
+        return gate.promise;
+      },
       application: applicationGuardDouble(deny)
     });
     const abort = new AbortController();
@@ -497,7 +509,16 @@ describe('Session event route read boundaries', () => {
         chunkIndex: 0,
         delta: 'in-flight-preview'
       });
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await checking.promise;
+      hub.publish({
+        sessionId: 'stream-session',
+        runId: 'r-seam',
+        itemId: 'message:r-seam:x',
+        attemptId: 'a1',
+        streamEpoch: 'e1',
+        chunkIndex: 1,
+        delta: 'queued-before-revocation'
+      });
       deny.read = true;
       gate.resolve(true);
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -519,7 +540,9 @@ describe('Session event route read boundaries', () => {
         chunkIndex: 0,
         delta: 'recovered-preview'
       });
-      await vi.waitFor(() => expect(text).toContain('"kind":"preview"'), { timeout: 3000 });
+      await vi.waitFor(() => expect(text).toContain('recovered-preview'), { timeout: 3000 });
+      expect(text).not.toContain('queued-before-revocation');
+      expect(text).not.toContain('in-flight-preview');
     } finally {
       gate.resolve(false);
       abort.abort();

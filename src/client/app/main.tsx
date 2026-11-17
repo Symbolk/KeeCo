@@ -1,3 +1,4 @@
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { ApplicationUIProvider } from './plugins/runtime';
 import 'reflect-metadata';
 import ReactDOM from 'react-dom/client';
@@ -29,7 +30,7 @@ function startApplication() {
     <QueryClientProvider client={queryClient}>
       <BrandingProvider app="app">
         <AuthProvider>
-          <ApplicationUIProvider synchronize>
+          <ApplicationUIProvider synchronize={!readHostBridge()?.companionWindow}>
             <RouterProvider router={router} />
           </ApplicationUIProvider>
         </AuthProvider>

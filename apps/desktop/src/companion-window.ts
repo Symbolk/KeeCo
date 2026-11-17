@@ -184,6 +184,7 @@ export class CompanionWindow {
         title: 'KeeCo',
         webPreferences: {
           preload: this.options.preload,
+          additionalArguments: ['--keeco-companion-window'],
           contextIsolation: true,
           sandbox: true,
           nodeIntegration: false,

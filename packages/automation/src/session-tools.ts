@@ -127,6 +127,10 @@ export function createAutomationAccess(options: AutomationAccessOptions) {
 
 export function createSessionAutomationTools(
   options: AutomationAccessOptions & {
+    sessionProjects?(
+      actor: AutomationActor,
+      ids: readonly string[]
+    ): Promise<Record<string, string>>;
     service():
       | (Pick<AutomationHost, 'list' | 'write' | 'get' | 'setEnabled' | 'delete' | 'listRuns'> &
           Partial<Pick<AutomationHost, 'listResources'>>)
@@ -247,7 +251,7 @@ export function createSessionAutomationTools(
     async list(actor: AutomationActor) {
       return { tasks: await service().list(actor, 50, true), href: '/automations' };
     },
-    async create(actor: AutomationActor, input: unknown, key: string) {
+    async create(actor: AutomationActor, input: unknown, key: string, sourceSessionId?: string) {
       const {
         task: { unattendedResearch, researchConsent, ...task }
       } = conversationAutomationSchema.parse(input);
@@ -269,8 +273,12 @@ export function createSessionAutomationTools(
         (!agent?.research || !researchConsent || digest(researchConsent) !== digest(agent.research))
       )
         throw new Error('automation_scoped_research_required');
+      const projectId = sourceSessionId
+        ? (await options.sessionProjects?.(actor, [sourceSessionId]))?.[sourceSessionId]
+        : undefined;
       const saved = await host.write(actor, {
         ...task,
+        ...(projectId ? { projectId } : {}),
         source: 'conversation',
         enabled: true,
         permission: unattendedResearch ? 'scoped_research' : 'request_approval',

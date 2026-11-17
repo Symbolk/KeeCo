@@ -416,6 +416,7 @@ export interface LocalSessionRouteOptions {
   readonly commandPlugins?: import('./sessions.js').SessionRouteOptions['commandPlugins'];
   readonly compactAutomatically?: import('./sessions.js').SessionRouteOptions['compactAutomatically'];
   readonly context?: import('./sessions.js').SessionRouteOptions['context'];
+  readonly automationSessions?: import('./sessions.js').SessionRouteOptions['automationSessions'];
   readonly nativeSources?: import('./sessions.js').SessionRouteOptions['nativeSources'];
   readonly projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
   readonly store: SessionStore;
@@ -478,6 +479,7 @@ export function mountLocalSessionRoutes(
     ...(options.compactAutomatically ? { compactAutomatically: options.compactAutomatically } : {}),
     ...(options.titles ? { titles: options.titles } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
+    ...(options.automationSessions ? { automationSessions: options.automationSessions } : {}),
     ...(options.nativeSources ? { nativeSources: options.nativeSources } : {}),
     ...(options.authorityCeiling ? { authorityCeiling: options.authorityCeiling } : {}),
     ...(options.application ? { application: options.application } : {})

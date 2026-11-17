@@ -535,8 +535,8 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
     size = 80;
     await client.generate(request);
     expect(provider.requests).toHaveLength(1);
-    // The provider capacity remains 30; the local context reservation is 20.
-    expect(provider.requests[0]!.body.max_tokens).toBe(30);
+    // Capacity (30) and planning reserve (20) are both independent of the requested output.
+    expect(provider.requests[0]!.body).not.toHaveProperty('max_tokens');
     expect(provider.requests[0]!.body).not.toHaveProperty('contextBudget');
     expect(records.at(-1)?.requestSummary).toHaveProperty('contextBudget.decision', 'fits');
     await store.updateModel('t1', model!.id, { contextLength: 70 });

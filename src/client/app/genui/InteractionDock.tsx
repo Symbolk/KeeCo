@@ -24,10 +24,9 @@ import './InteractionCards.css';
 import type { JSX } from 'react';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ShieldCheck, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { SessionItemView } from '../session/types';
 import type { ApprovalRequest } from './approvalPresentation';
-import { toolIcon } from '../session/tool-presentation/toolIcon';
 import type { ConnectionInteractionView, ConnectionInteractionResponse } from '@keeco/contracts';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 
@@ -137,7 +136,6 @@ function ApprovalPage({
   error?: string;
   onDecide: (decision: 'approved' | 'rejected' | 'remember' | 'task', offerDigest?: string) => void;
 }): JSX.Element {
-  const Icon = toolIcon(request.category);
   const [permissionOptions, setPermissionOptions] = useState<PermissionOptions | null>(null);
   const allowOnce =
     !allowPersistentPermission ||
@@ -155,7 +153,7 @@ function ApprovalPage({
       <ControlButton
         htmlType="button"
         className="sess-dock-button"
-        icon={<X size={15} aria-hidden />}
+        type="text"
         disabled={busy}
         onClick={() => onDecide('rejected')}
       >
@@ -182,18 +180,15 @@ function ApprovalPage({
       data-inline={inline || undefined}
       aria-label={interfaceCopy('需要确认：{{v0}}', { v0: request.action })}
     >
-      {inline ? <div className="sess-approval-strip">{interfaceCopy('等待你的确认')}</div> : null}
       <header className="sess-dock-head">
         <span className="sess-dock-icon" aria-hidden>
-          <Icon size={15} />
+          <ShieldCheck size={20} />
         </span>
         <div className="sess-dock-title">
-          <strong>
-            {request.action}
-            {request.target ? <span className="sess-dock-target"> · {request.target}</span> : null}
-          </strong>
+          <strong>{request.action}</strong>
+          {request.target && <span className="sess-dock-target">{request.target}</span>}
         </div>
-        {!inline ? <span className="sess-decision-status">{interfaceCopy('需要批准')}</span> : null}
+        <span className="sess-decision-status">{interfaceCopy('待确认')}</span>
         {pager}
       </header>
       {request.executor && <p>{interfaceCopy('申请执行者：{{v0}}', { v0: request.executor })}</p>}
@@ -240,7 +235,6 @@ function ApprovalPage({
       ) : null}
       {allowPersistentPermission ? (
         <PersistentPermissionAction
-          compact={inline}
           runId={request.runId}
           callId={request.callId}
           digest={request.requestDigest}

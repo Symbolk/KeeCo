@@ -31,7 +31,8 @@ export function automationCreatorNativeTools(resolve: () => AutomationCreatorHos
         tool.operation,
         { tenantId: principal.tenantId, userId: principal.subject.id },
         input,
-        `${run.id}:${dispatch.callId}`
+        `${run.id}:${dispatch.callId}`,
+        run.input.sessionContext.sessionId
       );
     }
   }));

@@ -8,8 +8,6 @@
 }
 .pro-page-container.application-store.capability-settings {
   width: 100%;
-  max-width: calc(var(--keeco-space-12) * 16);
-  margin-inline: auto;
   padding: 0;
   container-type: inline-size;
 }

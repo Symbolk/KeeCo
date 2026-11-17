@@ -2,8 +2,9 @@
   height: 100%;
   overflow-y: auto;
   box-sizing: border-box;
-  padding: 16px max(18px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom))
-    max(18px, env(safe-area-inset-left));
+  padding: 16px max(var(--keeco-workspace-inset), env(safe-area-inset-right))
+    max(28px, env(safe-area-inset-bottom))
+    max(var(--keeco-workspace-inset), env(safe-area-inset-left));
   background: var(--app-bg, #f5f5f8);
   color: var(--app-text);
 }

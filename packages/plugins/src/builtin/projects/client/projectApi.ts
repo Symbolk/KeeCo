@@ -106,6 +106,7 @@ export const updateProject = (
 export const listProjectSessions = (id: string) =>
   apiGet<{
     sessions: {
+      scheduledTask?: boolean;
       externalAgent?: import('@keeco/contracts').NativeAgentSource;
       id: string;
       title: string;

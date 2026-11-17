@@ -389,7 +389,8 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
               assertInput(request);
               return countProviderInput(options, guarded({ ...request, signal }, assertInput));
             }
-          : undefined
+          : undefined,
+        deps.requestedOutputTokens
       );
       const adapter = createProviderModelClient(await providerOptions());
       assertBudgetInput(request);

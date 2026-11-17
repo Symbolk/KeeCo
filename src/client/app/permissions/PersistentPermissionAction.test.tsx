@@ -35,7 +35,8 @@ it('binds remembered permission to the exact server offer and hides forbidden of
       onAllow={allow}
     />
   );
-  fireEvent.click(await screen.findByRole('button', { name: '以后都允许' }));
+  fireEvent.click(await screen.findByText('授权范围'));
+  fireEvent.click(screen.getByRole('button', { name: '允许并记住此能力' }));
   expect(allow).toHaveBeenCalledWith('offer-v1');
   get.mockResolvedValue({
     offer: { title: '检索知识', scopeLabel: '企业资料', canRemember: false },
@@ -50,7 +51,9 @@ it('binds remembered permission to the exact server offer and hides forbidden of
       onAllow={allow}
     />
   );
-  await waitFor(() => expect(screen.queryByRole('button', { name: '以后都允许' })).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '允许并记住此能力' })).toBeNull()
+  );
 });
 it('offers one bounded PPT task confirmation even when the capability was already authorized', async () => {
   get.mockResolvedValue({
@@ -88,6 +91,6 @@ it('offers one bounded PPT task confirmation even when the capability was alread
   fireEvent.click(allow);
   expect(allowTask).toHaveBeenCalledWith('ppt-scope');
   expect(screen.getByText(/本任务新建的 1 份 PPT/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '以后都允许' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '允许并记住此能力' })).toBeNull();
   expect(screen.queryByText(/后续操作仍按执行权限确认/)).toBeNull();
 });

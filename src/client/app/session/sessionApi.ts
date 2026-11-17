@@ -725,9 +725,32 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
+    let previews: SessionStreamEnvelope[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastFlush = -Infinity;
+    const flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      const batch = previews;
+      previews = [];
+      if (batch.length && !signal.aborted) {
+        lastFlush = performance.now();
+        for (const envelope of batch) handlers.onEnvelope(envelope);
+      }
+    };
     const feed = sessionSseParser((data) => {
       try {
-        handlers.onEnvelope(JSON.parse(data) as SessionStreamEnvelope);
+        const envelope = JSON.parse(data) as SessionStreamEnvelope;
+        if (envelope.kind === 'preview') {
+          previews.push(envelope);
+          if (previews.length >= 32) flush();
+          else timer ??= setTimeout(flush, Math.max(0, 120 - (performance.now() - lastFlush)));
+        } else {
+          if (envelope.kind === 'resync_required' || envelope.kind === 'preview_reset')
+            previews = [];
+          flush();
+          handlers.onEnvelope(envelope);
+        }
       } catch {
         handlers.onServerError?.('STREAM_INVALID_FRAME');
       }
@@ -742,6 +765,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       if (signal.aborted) return;
       handlers.onServerError?.('STREAM_DISCONNECTED');
     } finally {
+      flush();
       await reader.cancel().catch(() => undefined);
       reader.releaseLock();
     }

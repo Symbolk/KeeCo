@@ -230,8 +230,7 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
     const rendered = await materializeModelInput(request);
     const body: Record<string, unknown> = {
       ...responsesInput(rendered, this.options.model),
-      stream: request.stream === true,
-      max_output_tokens: this.options.maxTokens
+      stream: request.stream === true
     };
     return completeProviderTurn({
       protocol: 'openai.responses',

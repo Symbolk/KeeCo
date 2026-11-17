@@ -12,6 +12,11 @@ import {
 } from './contracts/index.js';
 export * from './contracts/index.js';
 
+/** Runs a fresh write under the caller's project authority after receipt replay. */
+export type AutomationWriteGuard = (
+  commit: () => Promise<AutomationTask>
+) => Promise<AutomationTask>;
+
 export class AutomationError extends Error {
   constructor(
     readonly code: string,
@@ -21,6 +26,29 @@ export class AutomationError extends Error {
     super(message);
   }
 }
+export interface AutomationSessionProjection {
+  scheduledTask: true;
+  title?: string;
+}
+export type AutomationSessionLookup = (
+  actor: AutomationActor,
+  sessionIds: readonly string[]
+) => Promise<Record<string, AutomationSessionProjection>>;
+
+export function automationSessionProjection(row: {
+  title: string;
+  title_source: string | null;
+  task_name: string;
+  entry_prompt: string | null;
+}): AutomationSessionProjection {
+  return {
+    scheduledTask: true,
+    ...(row.title_source == null && row.entry_prompt && row.title === row.entry_prompt.slice(0, 120)
+      ? { title: row.task_name.slice(0, 120) }
+      : {})
+  };
+}
+
 export interface AutomationWork {
   run: AutomationRun;
   input: TaskDefinition;
@@ -80,6 +108,7 @@ export function applyCommand(command: TaskCommand, current?: AutomationTask): Ta
     if (patch.agentId && !patchFields.includes('resources')) patch.resources = undefined;
     return normalizeDefinition({ ...definitionOf(current), ...patch });
   }
+  if (current?.projectId && parsed.projectId === undefined) body.projectId = current.projectId;
   return normalizeDefinition(body);
 }
 export function definitionDigest(actor: AutomationActor, definition: TaskDefinition): string {

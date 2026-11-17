@@ -100,7 +100,11 @@ export function PinnedSessions({
               aria-current={id === activeId ? 'page' : undefined}
             >
               <Pin size={14} />
-              <NativeAgentBadge iconOnly fallback="keeco" source={session.externalAgent} />
+              <NativeAgentBadge
+                iconOnly
+                fallback={session.scheduledTask ? 'automation' : 'keeco'}
+                source={session.externalAgent}
+              />
               <span>{sessionTitle(session)}</span>
               <SessionActivityIndicator sessionId={session.id} />
               {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}

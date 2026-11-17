@@ -74,6 +74,7 @@ export interface ModelCatalogFormValues extends AssetLocalization {
   modelTypes?: string[];
   capabilities?: string[];
   contextLength?: string | number;
+  maxOutputTokens?: number | null;
   /** @deprecated prefer priceTiers[0]; kept for employee self-maas forms */
   inputPrice?: number;
   inputPriceUnit?: ModelPriceInputUnit;
@@ -451,6 +452,18 @@ export function ModelCatalogForm<T extends object>({
             rules={[{ required: true, message: '请输入上游模型名称' }]}
           >
             <Input placeholder={interfaceCopy('渠道返回或渠道文档中的模型名称')} />
+          </Form.Item>
+          <Form.Item
+            name="maxOutputTokens"
+            label={interfaceCopy('最大输出 Token 数')}
+            rules={[{ type: 'integer', min: 1, max: 2147483647, message: '请输入正整数' }]}
+          >
+            <InputNumber
+              min={1}
+              max={2147483647}
+              precision={0}
+              placeholder={interfaceCopy('例如 131072')}
+            />
           </Form.Item>
           <Form.Item
             name="webSearchEnabled"

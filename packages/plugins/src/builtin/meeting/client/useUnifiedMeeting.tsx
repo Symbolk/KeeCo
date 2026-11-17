@@ -74,9 +74,7 @@ export function useUnifiedMeeting(
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
   const [unsavedTranscript, setUnsavedTranscript] = useState<MeetingSource[]>([]);
-  const [unsavedAudio, setUnsavedAudio] = useState<import('./audioJournal').PendingMeetingAudio[]>(
-    []
-  );
+  const [unsavedAudio, setUnsavedAudio] = useState<import('./audioJournal').BlockedAudio[]>([]);
   const analysisRequest = useRef<{ owner: object; promise: Promise<void> } | null>(null);
   const [researchError, setResearchError] = useState('');
   const researchPending = useRef(false);
@@ -282,10 +280,10 @@ export function useUnifiedMeeting(
     }
   };
   async function audioStatus(owner: MeetingAudioJournal) {
-    const count = await owner.pendingCount();
+    const { count, blocked } = await owner.status();
     if (current()) {
       setAudioPending(count);
-      setUnsavedAudio((await owner.pending()).filter((item) => item.blockedReason));
+      setUnsavedAudio(blocked);
     }
   }
   async function drainAudio(recover = false) {
@@ -940,9 +938,15 @@ export function useUnifiedMeeting(
   return {
     unsavedTranscript,
     unsavedAudio,
-    exportUnsavedAudio: (key: string) => {
-      const audio = unsavedAudio.find((item) => item.key === key);
-      if (!audio) return;
+    exportUnsavedAudio: async (key: string) => {
+      const owner = await journal.current;
+      if (!owner || !current()) return;
+      const audio = await owner.rejectedAudio(key).catch((cause) => {
+        if (current())
+          setAudioError(cause instanceof Error ? cause.message : '录音导出失败，请重试。');
+        return undefined;
+      });
+      if (!audio || !current()) return;
       const url = URL.createObjectURL(audio.blob);
       const anchor = document.createElement('a');
       anchor.href = url;

@@ -92,6 +92,7 @@ export interface SessionRouteOptions {
     service: import('@keeco/agent-platform').AgentAuthoringService;
     canManage: (actor: { tenantId: string; userId: string }) => Promise<boolean>;
   };
+  automationSessions?: import('@keeco/automation').AutomationSessionLookup;
   nativeSources?: Pick<
     import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
     'sources' | 'history'
@@ -1063,6 +1064,18 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       tenantId: tenantOf(actor),
       userId: actor.id
     });
+    const automation = Object.assign(
+      {},
+      ...(await Promise.all(
+        subjects.map(
+          (subject) =>
+            options.automationSessions?.(
+              subject,
+              page.sessions.filter((s) => s.tenantId === subject.tenantId).map((s) => s.id)
+            ) ?? {}
+        )
+      ))
+    );
     const nativeSources = await options.nativeSources?.sources(
       { tenantId: tenantOf(actor), userId: actor.id },
       'session',
@@ -1091,6 +1104,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         id: session.id,
         projectId: projectIds[session.id] ?? null,
         title: session.title,
+        ...automation[session.id],
         lifecycle: session.lifecycle,
         revision: session.revision,
         mainRunId: session.mainRunId,
@@ -1143,6 +1157,10 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       (await options.projects?.sessionProjects({ tenantId: tenantOf(actor), userId: actor.id }, [
         session.id
       ])) ?? {};
+    const automation = await options.automationSessions?.(
+      { tenantId: tenantOf(actor), userId: actor.id },
+      [session.id]
+    );
     const nativeSource = (
       await options.nativeSources?.sources(
         { tenantId: tenantOf(actor), userId: actor.id },
@@ -1188,6 +1206,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         lastTaskMode,
         projectId: projectIds[session.id] ?? null,
         title: session.title,
+        ...automation?.[session.id],
         lifecycle: session.lifecycle,
         revision: session.revision,
         controlRevision: session.controlRevision,

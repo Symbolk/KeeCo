@@ -5,7 +5,8 @@ import { HOST_IPC } from './protocol.js';
 export function installCaptureWakeLocks(
   ipc: Pick<IpcMain, 'handle'>,
   power: Pick<PowerSaveBlocker, 'start' | 'stop'>,
-  trusted: (event: IpcMainInvokeEvent) => boolean
+  trusted: (event: IpcMainInvokeEvent) => boolean,
+  activityChanged?: () => void
 ): () => void {
   const owners = new Map<WebContents, { ids: Set<number>; clear: () => void }>();
   const clearAll = () => {
@@ -20,7 +21,9 @@ export function installCaptureWakeLocks(
       const clear = () => {
         for (const id of ids) power.stop(id);
         ids.clear();
+        if (!contents.isDestroyed()) contents.setBackgroundThrottling(true);
         owners.delete(contents);
+        activityChanged?.();
         contents.removeListener('destroyed', clear);
         contents.removeListener('render-process-gone', clear);
         contents.removeListener('did-start-navigation', navigate);
@@ -36,8 +39,10 @@ export function installCaptureWakeLocks(
     }
     if (owner.ids.size >= 8) throw new Error('capture_wake_lock_limit');
     try {
+      if (!owner.ids.size) contents.setBackgroundThrottling(false);
       const id = power.start('prevent-app-suspension');
       owner.ids.add(id);
+      if (owner.ids.size === 1) activityChanged?.();
       return id;
     } catch (error) {
       if (!owner.ids.size) owner.clear();

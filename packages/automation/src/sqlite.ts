@@ -3,6 +3,7 @@ import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { nextOccurrence, normalizeSchedule } from './contracts/schedule.js';
 import {
+  automationSessionProjection,
   assertAutomationDefinition,
   actorSchema,
   applyCommand,
@@ -12,6 +13,7 @@ import {
   definitionOf,
   digest,
   AutomationError,
+  type AutomationWriteGuard,
   type AutomationActor,
   type AutomationRun,
   type AutomationTask,
@@ -50,6 +52,29 @@ export class SqliteAutomationStore implements AutomationStore {
       run: AutomationRun
     ) => Promise<Pick<AutomationRun, 'sessionId' | 'pendingInteraction'>>
   ) {}
+  async sessionMetadata(actor: AutomationActor, sessionIds: readonly string[]) {
+    if (!sessionIds.length) return {};
+    const { rows } = await this.db.query(
+      `SELECT s.id,s.title,s.title_source,json_extract(r.facts,'$.input.name') AS task_name,
+              json_extract(r.facts,'$.prepared.submission.prompt') AS entry_prompt
+         FROM sessions s JOIN session_aliases a ON a.session_id=s.id AND a.tenant_id=s.tenant_id
+         JOIN automation_runs r ON r.tenant_id=a.tenant_id AND r.id=a.source_id
+         WHERE a.source_kind='agent-execution' AND r.tenant_id=? AND r.owner_user_id=?
+           AND s.id IN (SELECT value FROM json_each(?))`,
+      [actor.tenantId, actor.userId, JSON.stringify(sessionIds)]
+    );
+    return Object.fromEntries(
+      rows.map((row) => [
+        String(row.id),
+        automationSessionProjection({
+          title: String(row.title),
+          title_source: row.title_source == null ? null : String(row.title_source),
+          task_name: String(row.task_name),
+          entry_prompt: row.entry_prompt == null ? null : String(row.entry_prompt)
+        })
+      ])
+    );
+  }
   static async open(
     db: SqliteDatabase,
     options: {
@@ -183,7 +208,12 @@ export class SqliteAutomationStore implements AutomationStore {
     ).rows[0];
     return row ? this.get(actor, String(row.task_id)) : null;
   }
-  async write(actor: AutomationActor, input: TaskCommand, taskId?: string) {
+  async write(
+    actor: AutomationActor,
+    input: TaskCommand,
+    taskId?: string,
+    guard?: AutomationWriteGuard
+  ) {
     actor = actorSchema.parse(actor);
     const command = commandSchema.parse(input);
     const request =
@@ -260,9 +290,11 @@ export class SqliteAutomationStore implements AutomationStore {
           sql: 'INSERT INTO automation_write_receipts VALUES(?,?,?,?,?)',
           params: [actor.tenantId, actor.userId, command.idempotencyKey, requestDigest, task.id]
         });
-      await this.db.transaction(statements);
-      // Return the committed representation, just as receipt replays do.
-      return this.get(actor, task.id);
+      const commit = async () => {
+        await this.db.transaction(statements);
+        return this.get(actor, task.id);
+      };
+      return guard ? guard(commit) : commit();
     });
   }
   setEnabled(actor: AutomationActor, id: string, enabled: boolean) {

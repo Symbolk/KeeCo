@@ -104,7 +104,7 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
   return concatBytes(chunks);
 }
 
-function classifyHttpStatus(status: number): ProviderHttpError {
+export function classifyHttpStatus(status: number): ProviderHttpError {
   if (status === 401 || status === 403)
     return new ProviderHttpError(
       status === 401 ? 'provider_authentication_failed' : 'provider_permission_denied',
@@ -120,6 +120,42 @@ function classifyHttpStatus(status: number): ProviderHttpError {
   return new ProviderHttpError('provider_http_error', status, `model provider HTTP ${status}`);
 }
 
+function rejectedOutputMaximum(error: unknown, envelope: unknown): number | undefined {
+  let detail = error;
+  // SophNet streams wrap the same parameter error as JSON inside an error message.
+  if (
+    detail == null &&
+    envelope &&
+    typeof envelope === 'object' &&
+    'message' in envelope &&
+    typeof envelope.message === 'string' &&
+    envelope.message.startsWith('[invalid_params]: data: ')
+  ) {
+    detail = JSON.parse(envelope.message.slice('[invalid_params]: data: '.length))?.error;
+  }
+  if (
+    !detail ||
+    typeof detail !== 'object' ||
+    !('code' in detail) ||
+    !('message' in detail) ||
+    typeof detail.message !== 'string'
+  )
+    return undefined;
+  let range;
+  if (String(detail.code) === '1210') {
+    const message =
+      /^\[1210\]\[(.+)\]\[[-a-zA-Z0-9_]{1,128}\]$/.exec(detail.message)?.[1] ?? detail.message;
+    range = /^max_tokens参数非法：限制数值范围\[1,([1-9]\d{0,8})\]$/.exec(message);
+  } else if (
+    detail.code === 'invalid_parameter_error' &&
+    'type' in detail &&
+    detail.type === 'invalid_request_error'
+  ) {
+    range = /^Range of max_tokens should be \[1, ([1-9]\d{0,8})\]$/.exec(detail.message);
+  }
+  return range ? Number(range[1]) : undefined;
+}
+
 export async function classifyHttpFailure(response: Response): Promise<ProviderHttpError> {
   // Inspect only bounded structured codes. Upstream messages can echo account
   // IDs, credentials or prompts; never propagate them into public run history.
@@ -127,20 +163,9 @@ export async function classifyHttpFailure(response: Response): Promise<ProviderH
     try {
       const parsed: unknown = JSON.parse(decodeUtf8Bytes(await readLimited(response, 8192)));
       const error = parsed && typeof parsed === 'object' && 'error' in parsed ? parsed.error : null;
-      if (
-        response.status === 400 &&
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        String(error.code) === '1210' &&
-        'message' in error &&
-        typeof error.message === 'string'
-      ) {
-        // The Messages endpoint wraps the same range in [1210][message][request-id].
-        const message =
-          /^\[1210\]\[(.+)\]\[[-a-zA-Z0-9_]{1,128}\]$/.exec(error.message)?.[1] ?? error.message;
-        const range = /^max_tokens参数非法：限制数值范围\[1,([1-9]\d{0,8})\]$/.exec(message);
-        if (range) return new ProviderOutputLimitError(Number(range[1]));
+      if (response.status === 400) {
+        const maximum = rejectedOutputMaximum(error, parsed);
+        if (maximum !== undefined) return new ProviderOutputLimitError(maximum);
       }
       if (
         error &&

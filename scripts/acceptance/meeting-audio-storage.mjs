@@ -46,7 +46,7 @@ try {
     args: [entry, `--user-data-dir=${join(root, 'browser')}`],
     env: { ...process.env, NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '' }
   });
-  const page = await app.firstWindow();
+  let page = await app.firstWindow();
   report.runtime = await app.evaluate(() => ({
     electron: process.versions.electron,
     chromium: process.versions.chrome
@@ -59,7 +59,6 @@ try {
   };
   const result = await page.evaluate(async ({ scope, captureId, attachmentIds }) => {
     const { openMeetingAudioStore, MeetingAudioJournal } = await import('/journal.js');
-    const store = await openMeetingAudioStore();
     const check = (condition, message) => {
       if (!condition) throw new Error(message);
     };
@@ -96,10 +95,26 @@ try {
     // Seed the previous on-disk representation, including an uploaded receipt.
     await new Promise((done, reject) => {
       const open = indexedDB.open('keeco-meeting-audio', 1);
+      open.onupgradeneeded = () => {
+        open.result.createObjectStore('segments', { keyPath: 'key' }).createIndex('scope', 'scope');
+      };
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;
         const tx = db.transaction('segments', 'readwrite');
+        tx.objectStore('segments').put({
+          key: JSON.stringify([scope, captureId, 98]),
+          scope,
+          captureId,
+          sequence: 98,
+          startMs: 0,
+          endMs: 1000,
+          complete: false,
+          encoding: 'bytes-v1',
+          mimeType: 'audio/webm',
+          bytes: bytes(98).buffer,
+          blockedReason: 'legacy refusal'
+        });
         tx.objectStore('segments').put({
           ...checkpoint(99, false),
           key: JSON.stringify([scope, captureId, 99]),
@@ -117,8 +132,10 @@ try {
         };
       };
     });
+    const store = await openMeetingAudioStore();
     const legacy = await store.list(scope);
-    await verify(legacy[0].blob, 99);
+    await verify(legacy.find((row) => row.sequence === 99).blob, 99);
+    await verify(legacy.find((row) => row.sequence === 98).blob, 98);
     let uploads = 0;
     let bound = 0;
     let expected = 0;
@@ -139,6 +156,14 @@ try {
       }
     };
     const owner = new MeetingAudioJournal(scope, store, ports);
+    const legacyStatus = await owner.status();
+    check(
+      legacyStatus.count === 2 && legacyStatus.blocked.length === 1,
+      'legacy rejection missing'
+    );
+    const rejectedKey = legacyStatus.blocked[0].key;
+    await verify((await owner.rejectedAudio(rejectedKey)).blob, 98);
+    await owner.discard(rejectedKey);
     await owner.drain(true);
     check(uploads === 0 && bound === 1, 'legacy audio uploaded twice');
     const initialStorage = await navigator.storage.estimate();
@@ -167,7 +192,13 @@ try {
       uploads === 13 && (await restored.pendingCount()) === 0,
       'receipt retry duplicated upload'
     );
-    await restored.checkpoint(captureId, 0, checkpoint(13, false));
+    const partial = checkpoint(13, false);
+    for (const size of [12500, 250000, partial.blob.size])
+      await restored.checkpoint(captureId, 0, {
+        ...partial,
+        blob: partial.blob.slice(0, size, partial.blob.type)
+      });
+    check((await restored.status()).blocked.length === 0, 'incomplete audio reported blocked');
     return {
       uploads,
       bound,
@@ -176,7 +207,23 @@ try {
       pendingBeforeReload: await restored.pendingCount()
     };
   }, identities);
-  await page.reload();
+  // Destroy the renderer holding the incomplete checkpoint; only the shared disk profile survives.
+  const replacement = app.waitForEvent('window');
+  await app.evaluate(async ({ BrowserWindow }, url) => {
+    const old = BrowserWindow.getAllWindows()[0];
+    await new Promise((done) => {
+      old.webContents.once('render-process-gone', done);
+      old.webContents.forcefullyCrashRenderer();
+    });
+    const next = new BrowserWindow({
+      show: false,
+      webPreferences: { sandbox: true, contextIsolation: true }
+    });
+    await next.loadURL(url);
+    old.destroy();
+  }, origin);
+  page = await replacement;
+  await page.waitForURL(origin + '/');
   const recovered = await page.evaluate(async ({ scope, captureId, attachmentIds }) => {
     const { openMeetingAudioStore, MeetingAudioJournal } = await import('/journal.js');
     let uploads = 0;
@@ -258,6 +305,13 @@ try {
       if ((await owner.pendingCount()) !== 0) throw new Error('completed checkpoint retained');
       samples.push((await navigator.storage.estimate()).usage);
     }
+    // Chromium accounts SSTable compaction asynchronously after a burst of accelerated writes.
+    // Retain the same storage ceiling and wait briefly for the browser's idle maintenance.
+    let final = await navigator.storage.estimate();
+    for (let i = 0; final.usage - initial.usage >= 8 * 1024 * 1024 && i < 10; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      final = await navigator.storage.estimate();
+    }
     return {
       mode: 'accelerated-storage-writes',
       segments: 24,
@@ -266,7 +320,7 @@ try {
       initial,
       samples,
       uploads,
-      final: await navigator.storage.estimate()
+      final
     };
   }, identities);
   report.result = { ...result, recovered, repeatedCheckpoints };

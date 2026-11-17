@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { McpBoundaryError } from '@keeco/protocol-mcp';
 import { profileDocumentSource } from '../apps/api/src/memory-library-document-sources.js';
 import { libraryAccess } from '../apps/api/src/memory-library-content.js';
 import {
@@ -94,4 +95,20 @@ it('derives absolute IDs only from a matching upload in the same remote profile'
   expect(await lookup('notes/page.md', ['uploads/readme.md'])).toBeUndefined();
   raw.mockResolvedValue({ path: '/lib/data/profiles/other/uploads/readme.md' });
   expect(await lookup('notes/page.md', ['uploads/readme.md'])).toBeUndefined();
+});
+
+it('uses a verifiable upload of any format and stops probing when the tool is unavailable', async () => {
+  const uploads = ['uploads/broken.pdf', 'uploads/wrong.xml', 'uploads/manual.html'];
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(new McpBoundaryError('library_read_failed'))
+    .mockResolvedValueOnce({ path: '/elsewhere/wrong.xml' })
+    .mockResolvedValueOnce({ path: '/lib/data/profiles/keeper/uploads/manual.html' });
+  expect(await profileDocumentSource('keeper', 'notes/page.md', uploads, read)).toBe(
+    '/lib/data/profiles/keeper/notes/page.md'
+  );
+  expect(read).toHaveBeenCalledTimes(3);
+  const denied = vi.fn().mockRejectedValue(new McpBoundaryError('library_unavailable'));
+  expect(await profileDocumentSource('keeper', 'notes/page.md', uploads, denied)).toBeUndefined();
+  expect(denied).toHaveBeenCalledTimes(1);
 });

@@ -27,33 +27,30 @@ export async function profileDocumentSource(
   // raw_file_read's basename fallback is scoped to this operation's uploads.
   // A fresh prefix avoids its earlier cwd lookup (including cwd/uploads).
   const separator = path[path.search(/[/\\]/)];
-  const anchor = /^uploads[/\\]/.test(path)
-    ? path
-    : uploads.find(
-        (file) => file.startsWith('uploads' + separator) && /\.(?:md|txt|markdown)$/i.test(file)
-      );
-  if (!anchor) return;
-  const name = anchor.slice('uploads/'.length);
-  try {
-    const { path: absolute } = await invoke('raw_file_read', {
-      path: '.keeco-lookup-' + randomBytes(16).toString('hex') + '/' + name,
-      max_chars: 1
-    });
-    const fs = remotePath(absolute);
-    if (
-      typeof absolute !== 'string' ||
-      !fs ||
-      separator !== fs.sep ||
-      !anchor.startsWith('uploads' + fs.sep)
-    )
+  const folder = 'uploads' + separator;
+  const candidates = new Set(path.startsWith(folder) ? [path, ...uploads] : uploads);
+  for (const anchor of candidates) {
+    if (!anchor.startsWith(folder)) continue;
+    const name = anchor.slice(folder.length);
+    let absolute: unknown;
+    try {
+      const receipt = await invoke('raw_file_read', {
+        path: '.keeco-lookup-' + randomBytes(16).toString('hex') + '/' + name,
+        max_chars: 1
+      });
+      absolute = receipt.path;
+    } catch (error) {
+      if (!(error instanceof McpBoundaryError)) throw error;
+      if (error.code === 'library_read_failed') continue; // This file could not be read.
       return;
+    }
+    const fs = remotePath(absolute);
+    if (typeof absolute !== 'string' || !fs || separator !== fs.sep) continue;
     const uploadsDir = fs.sep + fs.join('data', 'profiles', profile, 'uploads') + fs.sep;
-    if (!absolute.endsWith(uploadsDir + name)) return;
-    const prefix = absolute.slice(0, -(uploadsDir + name).length);
+    if (!absolute.endsWith(uploadsDir + name)) continue;
+    const parent = absolute.slice(0, -(uploadsDir + name).length);
     // A catalog symlink can point into a nested lookalike tree inside uploads.
-    if ((prefix + fs.sep).includes(uploadsDir)) return;
+    if ((parent + fs.sep).includes(uploadsDir)) continue;
     return fs.join(fs.dirname(fs.dirname(absolute)), path);
-  } catch (error) {
-    if (!(error instanceof McpBoundaryError)) throw error;
   }
 }

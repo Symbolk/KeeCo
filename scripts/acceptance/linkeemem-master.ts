@@ -335,6 +335,14 @@ try {
   }
   const shadow = await scopedRequest(note);
   assert.equal(shadow.statusCode, 409, shadow.body);
+  // HTML is the only upload. Its own raw-file receipt can locate the note.
+  const manual = join('uploads', 'manual.html');
+  await indexFile(join(profileDir, manual), '<p>Lantern inspection: HTML manual</p>');
+  await assertScoped(manual, 'Lantern inspection: HTML manual');
+  await assertScoped(note, 'Lantern inspection: library note');
+  // An unreadable catalog entry sorted before the HTML must not hide it.
+  await writeFile(join(profileDir, 'uploads', '00-empty.bin'), '');
+  await assertScoped(note, 'Lantern inspection: library note');
   await indexFile(join(profileDir, upload), 'Lantern inspection: library upload');
   // The cwd file is also indexed; neither its path nor its contents may win.
   await indexFile(join(root, upload), 'Lantern inspection: cwd shadow');

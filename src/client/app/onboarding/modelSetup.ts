@@ -18,6 +18,7 @@ export interface ModelSetupValues {
   apiKey: string;
   upstreamModelId: string;
   protocol: LanguageProtocol;
+  maxOutputTokens?: number;
 }
 /** Successful writes survive retries in memory; credentials never enter browser storage. */
 export interface SetupProgress {
@@ -92,13 +93,14 @@ export async function saveModelSetup(
   for (const upstreamModelId of candidates) {
     checkCurrent();
     const metadata = discoveredModels.find((model) => model.id === upstreamModelId);
+    const capacity = values.maxOutputTokens ?? metadata?.maxOutputTokens;
     const model = {
       providerId,
       modelId: progress.providerKey,
       upstreamModelId,
       name: metadata?.displayName || upstreamModelId,
       ...(metadata?.contextLength ? { contextLength: metadata.contextLength } : {}),
-      ...(metadata?.maxOutputTokens ? { maxOutputTokens: metadata.maxOutputTokens } : {}),
+      ...(capacity ? { maxOutputTokens: capacity } : {}),
       modelTypes: ['text'],
       protocol: values.protocol
     };

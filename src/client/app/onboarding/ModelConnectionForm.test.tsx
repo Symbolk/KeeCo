@@ -4,10 +4,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   selfMaasProvidersApi,
   selfMaasCatalogApi,
+  type SelfMaasCatalogView,
   type SelfMaasProviderView
 } from '@keeco/shared/api';
 import { MemoryRouter } from 'react-router-dom';
 import { ModelSetupWizard } from './ModelConnectionForm';
+import { checkModelReadiness, type ModelReadiness } from './modelReadiness';
+
+vi.mock('./modelReadiness', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./modelReadiness')>()),
+  checkModelReadiness: vi.fn()
+}));
 
 // UI and provider-directory metadata only; no model inference is replaced or exercised.
 const provider = {
@@ -250,4 +257,58 @@ it('requires a new key and saves a separate connection when switching providers 
     apiKey: 'second-test-key'
   });
   expect(selfMaasProvidersApi.update).not.toHaveBeenCalled();
+});
+
+it('shows the provider output capacity field only for Anthropic Messages routes', async () => {
+  mount('custom');
+  fillConnection();
+  expect(screen.queryByLabelText('最大输出 Token 数')).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: 'Anthropic Messages' }));
+  expect(await screen.findByLabelText('最大输出 Token 数')).toBeTruthy();
+});
+
+it('re-verifies with the entered output capacity when the provider cannot report it', async () => {
+  vi.mocked(checkModelReadiness).mockResolvedValueOnce({
+    defaultModelId: '',
+    effectiveModelId: null,
+    displayName: null,
+    available: false,
+    status: 'unavailable',
+    failure: { code: 'provider_output_capacity_unknown' }
+  } satisfies ModelReadiness);
+  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({
+    id: 'catalog-1'
+  } as SelfMaasCatalogView);
+  const updateCatalog = vi.spyOn(selfMaasCatalogApi, 'update');
+  mount('custom');
+  fillConnection();
+  fireEvent.click(screen.getByRole('radio', { name: 'Anthropic Messages' }));
+  fireEvent.change(screen.getByLabelText('默认模型（选填）'), { target: { value: 'model-a' } });
+  fireEvent.click(screen.getByRole('button', { name: '验证并开始使用' }));
+  await screen.findByText('请在该模型配置中填写服务商支持的最大输出 Token 数，再次验证。');
+  fireEvent.change(screen.getByLabelText('最大输出 Token 数'), { target: { value: '64000' } });
+  updateCatalog.mockRejectedValueOnce(new Error('stop before check'));
+  fireEvent.click(screen.getByRole('button', { name: '验证并开始使用' }));
+  await waitFor(() =>
+    expect(updateCatalog).toHaveBeenCalledWith(
+      'catalog-1',
+      expect.objectContaining({
+        upstreamModelId: 'model-a',
+        protocol: 'anthropic.messages',
+        maxOutputTokens: 64000
+      })
+    )
+  );
+});
+
+it('shows the capacity field for a fixed Anthropic preset and clears it when switching providers', async () => {
+  mount();
+  chooseProvider('智谱 Coding Plan（中国）');
+  expect(screen.queryByRole('radio')).toBeNull();
+  const capacity = await screen.findByLabelText('最大输出 Token 数');
+  fireEvent.change(capacity, { target: { value: '64000' } });
+  chooseProvider('DeepSeek');
+  await waitFor(() => expect(screen.queryByLabelText('最大输出 Token 数')).toBeNull());
+  chooseProvider('智谱 Coding Plan（中国）');
+  expect(((await screen.findByLabelText('最大输出 Token 数')) as HTMLInputElement).value).toBe('');
 });

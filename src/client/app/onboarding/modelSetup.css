@@ -51,6 +51,9 @@
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-regular);
 }
+.model-setup-capacity {
+  width: 100%;
+}
 .default-model-picker {
   display: grid;
   gap: var(--keeco-space-4);

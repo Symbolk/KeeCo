@@ -18,6 +18,7 @@ import {
   AutoComplete,
   Form,
   Input,
+  InputNumber,
   Modal,
   Select,
   PrimaryActionButton
@@ -64,6 +65,7 @@ export function ModelSetupWizard({
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [form] = Form.useForm<ModelSetupValues>();
+  const protocol = Form.useWatch('protocol', form);
   const [selectedProvider, setSelectedProvider] = useState<string | undefined>(initialProvider?.id);
   const [providerChoice, setProviderChoice] = useState<string | undefined>(fixedChoice);
   const [savedConnection, setSavedConnection] = useState(initialProvider);
@@ -292,7 +294,8 @@ export function ModelSetupWizard({
                   baseUrl: provider?.baseUrl ?? '',
                   protocol: matchSetupProvider(provider?.baseUrl)?.protocol ?? 'openai.chat',
                   apiKey: '',
-                  upstreamModelId: ''
+                  upstreamModelId: '',
+                  maxOutputTokens: undefined
                 });
               }}
             />
@@ -329,7 +332,8 @@ export function ModelSetupWizard({
               baseUrl: next?.baseUrl ?? '',
               protocol: next?.protocol ?? 'openai.chat',
               apiKey: '',
-              upstreamModelId: ''
+              upstreamModelId: '',
+              maxOutputTokens: undefined
             });
           }}
         />
@@ -491,6 +495,29 @@ export function ModelSetupWizard({
                   {interfaceCopy('加载模型')}
                 </Button>
               </div>
+            </Form.Item>
+          )}
+          {!catalogOnly && protocol === 'anthropic.messages' && (
+            <Form.Item
+              name="maxOutputTokens"
+              label={
+                <span>
+                  {interfaceCopy('最大输出 Token 数')}{' '}
+                  <span className="model-setup-optional">{interfaceCopy('选填')}</span>
+                </span>
+              }
+              extra={interfaceCopy('供应商不支持容量查询时填写，例如 131072。')}
+              rules={[{ type: 'integer', min: 1, max: 2147483647, message: '请输入正整数' }]}
+            >
+              <InputNumber
+                aria-label={interfaceCopy('最大输出 Token 数')}
+                size="large"
+                min={1}
+                max={2147483647}
+                precision={0}
+                placeholder={interfaceCopy('例如 131072')}
+                className="model-setup-capacity"
+              />
             </Form.Item>
           )}
           {(!manage || selectedProvider) && (

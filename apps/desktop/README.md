@@ -223,6 +223,24 @@ Add `--catalog-only --version <version>` to that live invocation to verify only 
 published download cards and require all installer links to target that version,
 without simulated update transport.
 
+### Computer Use helper app
+
+`KeeComputerUse.app` is a separate per-machine macOS artifact; it is not part of
+the DMG and is not installed by the desktop installer. Build it from the
+release checkout with `node scripts/interaction/build-macos-helper.mjs
+--signing-identity <Developer ID Application identity>` (`--development`
+produces a local ad-hoc build). The script verifies the pinned upstream CUA
+driver digest, brands and code-signs the host bundle, and writes a build record
+under `.local`. Install the result at `~/Applications/KeeComputerUse.app`.
+
+Discovery is pinned to the exact driver SHA-256 and version recorded in
+`scripts/interaction/driver-manifest.json` and
+`apps/api/src/local-authoring-computer.ts`: an unverified installation is never
+launched, and there is no silent fallback to desktop capture. The user grants
+Accessibility and screen-recording permissions to KeeComputerUse.app in System
+Settings; the app cannot grant them itself. Verify built artifacts with
+`node scripts/interaction/verify-artifacts.mjs`.
+
 ## Test installer pipeline (2026-10-19)
 
 The current desktop version comes from `apps/desktop/package.json`. Use canonical SemVer

@@ -44,3 +44,29 @@ it('can retry a saved Skill after losing its acknowledgement without overwriting
   expect(call.mock.calls.filter(([tool]) => tool === 'skill_upsert')).toHaveLength(1);
   expect(experienceActionSchema.safeParse({ ...save, name: '../existing' }).success).toBe(false);
 });
+
+it('recovers an experience saved remotely before the acknowledgement was lost', async () => {
+  const id = newEntityId(); // Previously reserved by the host for this request key.
+  const experience = {
+    title: 'Inspect the lamp',
+    context: 'At dusk',
+    procedure: 'Check the lens.'
+  };
+  const command = { action: 'create', id, experience } as const;
+  let stored: string | undefined;
+  const call = vi.fn(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'db_list_tables') return { tables: stored ? ['keeco_linkeemem_experiences'] : [] };
+    if (name === 'db_import_records') {
+      const [record] = args.records as { id: string; content: string }[];
+      expect(record!.id).toBe(id);
+      stored = record!.content;
+      throw new Error('connection lost after commit');
+    }
+    if (name === 'db_query_sql') return { rows: [[stored]] };
+    throw new Error('unexpected tool');
+  });
+  await expect(executeExperienceAction(call, command)).rejects.toThrow('connection lost');
+  await expect(executeExperienceAction(call, command)).resolves.toEqual({ id });
+  expect(call.mock.calls.filter(([name]) => name === 'db_import_records')).toHaveLength(1);
+  expect(experienceActionSchema.safeParse(command).success).toBe(false);
+});

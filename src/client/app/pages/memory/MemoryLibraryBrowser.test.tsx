@@ -46,3 +46,45 @@ it('scopes a passage search to the selected note, keeps the query on failure and
   const note = await screen.findByRole('button', { name: '灯塔.md' });
   expect(document.activeElement).toBe(note);
 });
+
+it('reuses the creation key after a lost response and opens the server-issued experience', async () => {
+  const id = '019b01d3-1000-7000-8000-000000000001';
+  const entry = { title: '巡灯', context: '日落前', procedure: '检查灯芯' };
+  const writes: unknown[] = [];
+  vi.mocked(apiCommand).mockImplementation(async (_path, request) => {
+    const input = request as { action?: string; view?: string; id?: string };
+    if (input.view === 'graph')
+      return { view: 'graph', nodes: 0, edges: 0, node_types: {}, relations: {} };
+    if (input.action === 'list' || input.action === 'skills') return { items: [], next: null };
+    if (input.action === 'create') {
+      writes.push(request);
+      if (writes.length === 1) throw new Error('response lost');
+      return { id };
+    }
+    if (input.action === 'detail' && input.id === id) return { id, ...entry };
+    throw new Error('unexpected request');
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryLibraryBrowser installationId="sample" identity="owner" onSettings={vi.fn()} />
+    </QueryClientProvider>
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '经验' }));
+  fireEvent.click(await screen.findByRole('button', { name: '记录经验' }));
+  const title = screen.getByLabelText('经验名称');
+  fireEvent.change(title, { target: { value: entry.title } });
+  fireEvent.change(screen.getByLabelText('适用场景'), { target: { value: entry.context } });
+  fireEvent.change(screen.getByLabelText('操作步骤'), { target: { value: entry.procedure } });
+  const form = title.closest('form')!;
+  fireEvent.submit(form);
+  await screen.findByText('操作未完成，请重试');
+  fireEvent.submit(form);
+  await screen.findByRole('heading', { name: entry.title });
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toEqual({
+    action: 'create',
+    experience: entry,
+    idempotencyKey: expect.any(String)
+  });
+  expect(writes[1]).toEqual(writes[0]);
+});

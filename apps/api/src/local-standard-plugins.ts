@@ -22,6 +22,7 @@ import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js
 import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
 import { registerMemoryLibraryContent } from './memory-library-content.js';
+import { openExperienceIds } from './memory-library-experience-ids.js';
 import { localPluginOwner } from './local-plugin-owner.js';
 
 /** SQLite supplies durability and trusted identity; the lifecycle, MCP owner,
@@ -160,7 +161,8 @@ export async function openLocalStandardPlugins(options: {
               ? { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' }
               : null;
           },
-          'trusted-local'
+          'trusted-local',
+          await openExperienceIds(database)
         );
       registerMcpAdminRoutes(app, {
         owner,

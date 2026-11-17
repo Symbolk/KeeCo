@@ -12,8 +12,11 @@ export const experienceSchema = z.strictObject({
 export const experienceActionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('list'), before: id.optional() }),
   z.strictObject({ action: z.literal('detail'), id }),
-  z.strictObject({ action: z.literal('prepare') }),
-  z.strictObject({ action: z.literal('create'), id, experience: experienceSchema }),
+  z.strictObject({
+    action: z.literal('create'),
+    idempotencyKey: text(160),
+    experience: experienceSchema
+  }),
   z.strictObject({ action: z.literal('saveSkill'), id, name: skillName }),
   z.strictObject({ action: z.literal('skills') }),
   z.strictObject({ action: z.literal('skill'), name: text(256) })

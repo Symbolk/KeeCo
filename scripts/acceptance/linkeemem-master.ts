@@ -5,7 +5,7 @@ import Fastify from 'fastify';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -18,6 +18,9 @@ import {
   readMemoryLibrary,
   registerMemoryLibraryContent
 } from '../../apps/api/src/memory-library-content.js';
+import { SqliteDatabase } from '@keeco/storage/local';
+import { isEntityId, newEntityId } from '@keeco/ids';
+import { openExperienceIds } from '../../apps/api/src/memory-library-experience-ids.js';
 import { customMcpSupply } from '../../apps/api/src/custom-mcp-connector.js';
 import { StandardMcpSession } from '../../apps/api/src/standard-mcp-session.js';
 import {
@@ -47,6 +50,13 @@ assert.equal(
 const root = await mkdtemp(join(tmpdir(), 'keeco-linkeemem-acceptance-'));
 const token = randomBytes(32).toString('hex');
 const h = harness();
+const host = await SqliteDatabase.open(join(root, 'host.sqlite'));
+const embeddings = Fastify();
+// Equal vectors make the source filter, not ranking quality, determine which document matches.
+embeddings.post<{ Body: { input: string[] } }>('/v1/embeddings', (request) => ({
+  data: request.body.input.map((_, index) => ({ index, embedding: [1, 0, 0, 0] }))
+}));
+const embeddingEndpoint = await embeddings.listen({ host: '127.0.0.1', port: 0 });
 const server = spawn(
   resolve(python),
   [
@@ -76,6 +86,9 @@ server.serve_forever()
       LINKEE_DATA_ROOT: join(root, 'memory'),
       SKILL_EVOLUTION_DATA_DIR: join(root, 'evolution'),
       LINKEE_MCP_TOKEN: token,
+      LINKEE__EMBEDDING__API_BASE: embeddingEndpoint + '/v1',
+      LINKEE__EMBEDDING__DIMENSION: '4',
+      LINKEE__EMBEDDING__API_KEY: 'isolated-test',
       ANONYMIZED_TELEMETRY: 'False'
     },
     stdio: ['ignore', 'pipe', 'inherit']
@@ -113,7 +126,13 @@ try {
     createPluginTarget([], undefined, [createMcpPluginExecutorResolver(h.owner)]),
     principal.workspaceId
   );
-  registerMemoryLibraryContent(api, session, () => actor, 'http-session');
+  registerMemoryLibraryContent(
+    api,
+    session,
+    () => actor,
+    'http-session',
+    await openExperienceIds(host)
+  );
   const experience = (payload: Record<string, unknown>) =>
     api.inject({
       method: 'POST',
@@ -210,6 +229,35 @@ try {
     edges: [{ source: 'Lantern', relation: 'illuminates', target: 'Harbour' }]
   });
   assert.deepEqual(await browse({ view: 'documents' }), { view: 'documents', items: [] });
+  const uploads = join(root, 'memory', 'data', 'profiles', 'shared', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const selected = 'uploads/probe.md';
+  const writeDocs = await call('operation_begin', { mode: 'write' });
+  try {
+    for (const file of ['probe.md', 'other.md']) {
+      await writeFile(join(uploads, file), 'Lantern inspection for ' + file);
+      const ingested = await call('kb_add_file', {
+        operation_id: writeDocs.operation_id,
+        path: 'uploads/' + file
+      });
+      assert.equal(
+        (ingested.results as { status: string }[])[0]?.status,
+        'stored',
+        JSON.stringify(ingested)
+      );
+    }
+  } finally {
+    await call('operation_close', { operation_id: writeDocs.operation_id });
+  }
+  const documents = await browse({ view: 'documents' });
+  assert(documents.view === 'documents' && documents.items.some((item) => item.path === selected));
+  const passages = await browse({
+    view: 'passages',
+    query: 'Lantern inspection',
+    source: selected
+  });
+  assert(passages.view === 'passages' && passages.results.length > 0);
+  assert(passages.results.every((hit) => hit.source === selected && hit.text.includes('probe.md')));
   const saved = await call('memory_save', { content: 'isolated-lantern', kind: 'decision' });
   assert.equal(saved.kind, 'decision');
   const hits = await call('memory_recall', { query: 'lantern' });
@@ -239,15 +287,31 @@ try {
   } finally {
     await call('operation_close', operationArgs);
   }
-  const prepared = await experience({ action: 'prepare' });
-  assert.equal(prepared.statusCode, 200);
-  const { id } = prepared.json<{ id: string }>();
   const entry = {
     title: 'Check an interview quote',
     context: 'When editing a transcript.',
     procedure: 'Compare the quote with the recording.'
   };
-  assert.equal((await experience({ action: 'create', id, experience: entry })).statusCode, 200);
+  const key = newEntityId();
+  const create = { action: 'create', idempotencyKey: key, experience: entry };
+  assert.equal((await experience({ ...create, id: key })).statusCode, 400);
+  assert.equal(
+    (await experience({ action: 'create', id: key, experience: entry })).statusCode,
+    400
+  );
+  const response = await experience(create);
+  assert.equal(response.statusCode, 200, response.body);
+  const { id } = response.json<{ id: string }>();
+  assert(isEntityId(id) && id !== key);
+  assert.deepEqual((await experience(create)).json(), { id });
+  assert.equal(
+    (await experience({ ...create, experience: { ...entry, title: 'Changed' } })).statusCode,
+    409
+  );
+  assert.equal((await experience({ action: 'detail', id: key })).statusCode, 404);
+  assert.deepEqual((await experience({ action: 'list' })).json().items, [
+    { id, title: entry.title }
+  ]);
   assert.deepEqual((await experience({ action: 'detail', id })).json(), { id, ...entry });
   const saveSkill = { action: 'saveSkill', id, name: 'check-interview-quote' };
   assert.deepEqual((await experience(saveSkill)).json(), { name: saveSkill.name });
@@ -267,11 +331,13 @@ try {
   await assert.rejects(browse({ view: 'graph' }));
   await assert.rejects(invoke('memory_recall', { query: 'lantern' }));
   console.log(
-    'Passed: %s master tools bound; memory, shortcuts and a source-linked Skill persisted; revocation fenced the session.',
+    'Passed: %s master tools bound; uploaded document search scoped; experience retries and source-linked Skill verified; revocation fenced the session.',
     ready.names.length
   );
 } finally {
   await api.close();
+  await embeddings.close();
+  await host.close();
   lines.close();
   server.kill();
   await exited.catch(() => {});

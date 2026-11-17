@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-17T10:37:59.927Z",
+  "updatedAt": "2026-11-17T11:22:36.684Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -10860,7 +10860,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:11973",
+        "locator": "apps/api/src/app.ts:11980",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -34072,7 +34072,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-library-experiences.ts:25",
+        "locator": "apps/api/src/memory-library-experiences.ts:26",
         "route": "POST /api/v1/standard-plugins/mcp-registrations/:id/experience"
       },
       "evidence": [],
@@ -34102,7 +34102,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-library-content.ts:90",
+        "locator": "apps/api/src/memory-library-content.ts:133",
         "route": "POST /api/v1/standard-plugins/mcp-registrations/:id/library-content"
       },
       "evidence": [],
@@ -44326,19 +44326,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7013"
+      "locator": "apps/api/src/app.ts:7014"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7024"
+      "locator": "apps/api/src/app.ts:7025"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12362"
+      "locator": "apps/api/src/app.ts:12369"
     },
     {
       "method": "POST",

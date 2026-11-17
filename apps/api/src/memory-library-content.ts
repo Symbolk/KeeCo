@@ -1,11 +1,13 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authorizeLibraryTools, withLibraryOperation } from './memory-library-tools.js';
+import type { ReserveExperienceId } from './memory-library-experience-ids.js';
 import { registerLibraryExperiences } from './memory-library-experiences.js';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
 import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
 import {
   libraryReadSchema,
   projectLibraryContent,
+  projectLibraryPassages,
   type LibraryRead
 } from '@keeco/plugins/builtin/memory/library-content';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
@@ -62,21 +64,61 @@ export async function readMemoryLibrary(
   const call = await authorizeLibraryTools(session, actor, id, source, operations);
   if (read.view === 'memories')
     return projectLibraryContent(read.view, await call(command, { query: read.query, top_k: 20 }));
+  if (read.view === 'passages' && read.source) {
+    const path = read.source;
+    const sources = [path, path.replace('/', '\\')];
+    let lookupFailure: unknown;
+    if (path.startsWith('uploads/')) {
+      // Master uses the remote absolute path for in-place uploads, and a
+      // relative path for copied or reindexed documents.
+      try {
+        const lookup = await authorizeLibraryTools(session, actor, id, source, [
+          'operation_begin',
+          'kb_list_documents',
+          'raw_file_read',
+          'operation_close'
+        ]);
+        const absolute = await withLibraryOperation(lookup, 'read', async (invoke, profile) => {
+          const docs = projectLibraryContent('documents', await invoke('kb_list_documents', {}));
+          if (docs.view !== 'documents' || !docs.items.some((item) => item.path === path)) return;
+          const file = await invoke('raw_file_read', { path, max_chars: 1 });
+          // The remote resolver also checks its cwd. Only accept a file in the active profile.
+          if (
+            typeof file.path === 'string' &&
+            typeof profile === 'string' &&
+            file.path.replaceAll('\\', '/').endsWith('/data/profiles/' + profile + '/' + path)
+          )
+            return file.path;
+        });
+        if (absolute) sources.push(absolute);
+      } catch (error) {
+        // Search-only grants can still retrieve relative-source records. If
+        // that search misses, surface the lookup failure instead of a false empty state.
+        if (!(error instanceof McpBoundaryError)) throw error;
+        lookupFailure = error;
+      }
+    }
+    return withLibraryOperation(call, 'read', async (invoke) => {
+      const hits = projectLibraryPassages(
+        await invoke(command, {
+          query: read.query,
+          top_k: 12,
+          filters: { source: { $in: sources } }
+        }),
+        { path, sources }
+      );
+      if (!hits.results.length && lookupFailure) throw lookupFailure;
+      return hits;
+    });
+  }
   return withLibraryOperation(call, 'read', async (invoke) => {
     const args =
       read.view === 'graph' || read.view === 'documents'
         ? {}
         : read.view === 'neighbors'
           ? { entity: read.entity, limit: 30 }
-          : {
-              query: read.query,
-              top_k: 12,
-              ...(read.view === 'passages' && read.source
-                ? { filters: { source: read.source } }
-                : {})
-            };
-    const result = await invoke(command, args);
-    return projectLibraryContent(read.view, result);
+          : { query: read.query, top_k: 12 };
+    return projectLibraryContent(read.view, await invoke(command, args));
   });
 }
 
@@ -84,9 +126,10 @@ export function registerMemoryLibraryContent(
   app: FastifyInstance,
   session: StandardMcpSession,
   resolveActor: (request: FastifyRequest) => StandardActor | null | Promise<StandardActor | null>,
-  source: 'http-session' | 'trusted-local'
+  source: 'http-session' | 'trusted-local',
+  reserveExperienceId: ReserveExperienceId
 ) {
-  registerLibraryExperiences(app, session, resolveActor, source);
+  registerLibraryExperiences(app, session, resolveActor, source, reserveExperienceId);
   app.post<{ Params: { id: string } }>(
     '/api/v1/standard-plugins/mcp-registrations/:id/library-content',
     async (request, reply) => {

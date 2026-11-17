@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   experienceSchema,
   experienceSkillBody,
+  type Experience,
   type ExperienceAction,
   type ExperienceDetail,
   type ExperienceList
@@ -16,7 +17,6 @@ const read = ['db_list_tables', 'db_query_sql'];
 export const experienceOperations = {
   list: read,
   detail: read,
-  prepare: [...read, 'db_import_records'],
   create: [...read, 'db_import_records'],
   saveSkill: [...read, 'skill_get', 'skill_upsert'],
   skills: ['skill_list'],
@@ -66,7 +66,9 @@ async function detail(call: LibraryCall, id: string) {
 }
 export async function executeExperienceAction(
   call: LibraryCall,
-  input: Exclude<ExperienceAction, { action: 'prepare' }>
+  input:
+    | Exclude<ExperienceAction, { action: 'create' }>
+    | { action: 'create'; id: string; experience: Experience }
 ) {
   switch (input.action) {
     case 'list': {

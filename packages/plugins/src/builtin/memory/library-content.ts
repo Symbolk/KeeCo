@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-const libraryDocument = /^(?:notes|uploads)\/[^/\\.][^/\\]*$/u;
+const documentPath = z
+  .string()
+  .max(4096)
+  .transform((path) => path.replaceAll('\\', '/'))
+  .pipe(z.string().regex(/^(?:notes|uploads)\/[^./\p{Cc}][^/\p{Cc}]*$/u));
 const query = z.string().trim().min(1).max(512);
 export const libraryReadSchema = z.discriminatedUnion('view', [
   z.strictObject({ view: z.literal('graph') }),
@@ -11,7 +15,7 @@ export const libraryReadSchema = z.discriminatedUnion('view', [
   z.strictObject({
     view: z.literal('passages'),
     query,
-    source: z.string().max(4096).regex(libraryDocument).optional()
+    source: documentPath.optional()
   })
 ]);
 export type LibraryRead = z.infer<typeof libraryReadSchema>;
@@ -57,6 +61,21 @@ const passages = z.object({
   )
 });
 
+export function projectLibraryPassages(
+  result: unknown,
+  selected?: { path: string; sources: string[] }
+) {
+  const { results } = passages.parse(result);
+  return {
+    view: 'passages' as const,
+    results: selected
+      ? results
+          .filter((hit) => hit.source !== null && selected.sources.includes(hit.source))
+          .map((hit) => ({ ...hit, source: selected.path }))
+      : results
+  };
+}
+
 // Strip all unprojected fields, including upstream session IDs, graph evidence
 // paths and retrieval internals, before returning content to the browser.
 export function projectLibraryContent(view: LibraryRead['view'], result: unknown) {
@@ -77,13 +96,14 @@ export function projectLibraryContent(view: LibraryRead['view'], result: unknown
         .parse(result);
       return {
         view,
-        items: items
-          .filter((item) => item.kind === 'docs' && libraryDocument.test(item.path))
-          .map(({ path, size }) => ({ path, size }))
+        items: items.flatMap(({ kind, path, size }) => {
+          const parsed = documentPath.safeParse(path);
+          return kind === 'docs' && parsed.success ? [{ path: parsed.data, size }] : [];
+        })
       };
     }
     case 'passages':
-      return { view, ...passages.parse(result) };
+      return projectLibraryPassages(result);
   }
 }
 export type LibraryContent = ReturnType<typeof projectLibraryContent>;

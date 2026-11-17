@@ -84,12 +84,12 @@ export async function authorizeLibraryTools(
 export async function withLibraryOperation<T>(
   call: LibraryCall,
   mode: 'read' | 'write',
-  run: (invoke: LibraryCall) => Promise<T>
+  run: (invoke: LibraryCall, profile: unknown) => Promise<T>
 ) {
   const op = await call('operation_begin', { mode, pin_workspace: false });
   const operation_id = z.string().min(1).parse(op.operation_id);
   try {
-    return await run((name, args) => call(name, { ...args, operation_id }));
+    return await run((name, args) => call(name, { ...args, operation_id }), op.profile);
   } finally {
     await call('operation_close', { operation_id });
   }

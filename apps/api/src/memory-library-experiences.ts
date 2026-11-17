@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { newEntityId } from '@keeco/ids';
+import type { ReserveExperienceId } from './memory-library-experience-ids.js';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
 import { experienceActionSchema } from '@keeco/plugins/builtin/memory/experience';
@@ -19,7 +19,8 @@ export function registerLibraryExperiences(
   app: FastifyInstance,
   session: StandardMcpSession,
   resolveActor: (request: FastifyRequest) => StandardActor | null | Promise<StandardActor | null>,
-  source: LibrarySource
+  source: LibrarySource,
+  reserveExperienceId: ReserveExperienceId
 ) {
   const writing = new Set<string>();
   app.post<{ Params: { id: string } }>(
@@ -37,10 +38,26 @@ export function registerLibraryExperiences(
           ...experienceOperations[input.action],
           'operation_close'
         ]);
-        if (input.action === 'prepare') return { id: newEntityId() };
         const mode = ['create', 'saveSkill'].includes(input.action) ? 'write' : 'read';
-        const run = () =>
-          withLibraryOperation(call, mode, (invoke) => executeExperienceAction(invoke, input));
+        const run = async () => {
+          const command =
+            input.action === 'create'
+              ? {
+                  action: input.action,
+                  experience: input.experience,
+                  id: await reserveExperienceId(
+                    actor.tenantId,
+                    actor.subjectId,
+                    request.params.id,
+                    input.idempotencyKey,
+                    input.experience
+                  )
+                }
+              : input;
+          return withLibraryOperation(call, mode, (invoke) =>
+            executeExperienceAction(invoke, command)
+          );
+        };
         if (mode === 'read') return await run();
         // Serialize name checks and non-overwriting writes for this connection.
         const key = request.params.id;

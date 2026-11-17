@@ -14,6 +14,7 @@ import {
   PrimaryActionButton
 } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { apiCommand } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { experienceSkillBody } from '../experience';
@@ -71,7 +72,7 @@ function ExperienceEditor({
     procedure: editor.kind === 'create' ? (editor.memory?.content ?? '') : '',
     ...(editor.kind === 'create' && editor.memory ? { sourceMemoryId: editor.memory.id } : {})
   }));
-  const token = useRef('');
+  const requestKey = useRef('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -84,11 +85,10 @@ function ExperienceEditor({
     setError('');
     try {
       if (editor.kind === 'create') {
-        if (!token.current)
-          token.current = (await request<{ id: string }>({ action: 'prepare' })).id;
+        requestKey.current ||= createClientIdempotencyKey('linkeemem-experience');
         const record = await request<{ id: string }>({
           action: 'create',
-          id: token.current,
+          idempotencyKey: requestKey.current,
           experience: draft
         });
         onSaved(record.id);

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-17T13:14:36.782Z",
+  "updatedAt": "2026-11-17T18:00:39.562Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -3985,7 +3985,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:477",
+        "locator": "apps/api/src/agent-attachments.ts:482",
         "route": "POST /api/self/v1/agent-attachments"
       },
       "evidence": [
@@ -4038,7 +4038,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:479",
+        "locator": "apps/api/src/agent-attachments.ts:484",
         "route": "GET /api/self/v1/agent-attachments/detail"
       },
       "evidence": [
@@ -4099,7 +4099,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:485",
+        "locator": "apps/api/src/agent-attachments.ts:490",
         "route": "GET /api/self/v1/agent-attachments/download"
       },
       "evidence": [
@@ -4156,7 +4156,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:483",
+        "locator": "apps/api/src/agent-attachments.ts:488",
         "route": "POST /api/self/v1/agent-attachments/parse/retry"
       },
       "evidence": [],
@@ -4188,7 +4188,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:481",
+        "locator": "apps/api/src/agent-attachments.ts:486",
         "route": "GET /api/self/v1/agent-attachments/text"
       },
       "evidence": [
@@ -11254,10 +11254,14 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:484",
+        "locator": "apps/api/src/agent-attachments.ts:489",
         "route": "GET /api/v1/agent-attachments/download"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-office-http.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/local-model-media.test.ts"
@@ -22903,7 +22907,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:457",
+        "locator": "apps/api/src/agent-attachments.ts:462",
         "route": "POST /api/v1/observability/workflow-receipts"
       },
       "evidence": [],
@@ -44517,25 +44521,25 @@
       "method": "POST",
       "path": "/api/v1/agent-attachments",
       "matchPath": "/api/v1/agent-attachments",
-      "locator": "apps/api/src/agent-attachments.ts:455"
+      "locator": "apps/api/src/agent-attachments.ts:460"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-attachments/detail",
       "matchPath": "/api/v1/agent-attachments/detail",
-      "locator": "apps/api/src/agent-attachments.ts:478"
+      "locator": "apps/api/src/agent-attachments.ts:483"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-attachments/text",
       "matchPath": "/api/v1/agent-attachments/text",
-      "locator": "apps/api/src/agent-attachments.ts:480"
+      "locator": "apps/api/src/agent-attachments.ts:485"
     },
     {
       "method": "POST",
       "path": "/api/v1/agent-attachments/parse/retry",
       "matchPath": "/api/v1/agent-attachments/parse/retry",
-      "locator": "apps/api/src/agent-attachments.ts:482"
+      "locator": "apps/api/src/agent-attachments.ts:487"
     },
     {
       "method": "GET",

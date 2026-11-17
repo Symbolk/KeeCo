@@ -14,6 +14,15 @@ export interface BuiltinToolContribution {
     readonly active: boolean;
     onDispose(dispose: () => void): () => void;
   };
+  /** Host-owned service identity for tools published over the in-process MCP transport. */
+  readonly mcpServer?: {
+    readonly key: string;
+    readonly name: string;
+    readonly version: string;
+    readonly managementPath: string;
+    readonly upstream?: string;
+    available(): boolean;
+  };
   readonly id: string;
   readonly description: string;
   readonly schema: z.ZodObject;

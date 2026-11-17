@@ -61,7 +61,7 @@ it.runIf(process.env.KEECO_A2A_PG_TEST_URL)(
     const reopened = new Pool(config);
     try {
       await db.query('CREATE SCHEMA ' + schema);
-      await db.query(await readFile('migrations/0413_linkeemem_experience_requests.sql', 'utf8'));
+      await db.query(await readFile('migrations/0414_linkeemem_experience_requests.sql', 'utf8'));
       await retryCreation(await openExperienceIds(db), () => openExperienceIds(reopened));
     } finally {
       await reopened.end();

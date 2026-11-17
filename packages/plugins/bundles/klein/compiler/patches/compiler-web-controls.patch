@@ -1,5 +1,5 @@
 diff --git a/analyzer/src/dom_elements.mjs b/analyzer/src/dom_elements.mjs
-index 5eb2b29..bd5a171 100644
+index 36dc991..5c939cc 100644
 --- a/analyzer/src/dom_elements.mjs
 +++ b/analyzer/src/dom_elements.mjs
 @@ -37,7 +37,14 @@ export function elementId(kind, origin, identity) {
@@ -37,13 +37,13 @@ index 5eb2b29..bd5a171 100644
        source,
        constraints: constraints || {},
 diff --git a/analyzer/src/frontend_contracts.mjs b/analyzer/src/frontend_contracts.mjs
-index 245b70c..72314d1 100644
+index 8918a33..2ed6763 100644
 --- a/analyzer/src/frontend_contracts.mjs
 +++ b/analyzer/src/frontend_contracts.mjs
-@@ -1108,13 +1108,17 @@ export function analyzeFrontend(sources, settings = {}) {
+@@ -1305,13 +1305,17 @@ export function analyzeFrontend(sources, settings = {}) {
    if(domElements)for(const mod of modules.values()) {
      if(!mod.template)continue;
-     let tree;try{tree=parseTemplate(stripServerTags(mod.template.content));}catch{continue;}
+     let tree;try{tree=parseTemplate(templateSource(mod));}catch{continue;}
 -    const previsit=node=> {
 +    const previsit=(node, previous)=> {
        if(node.type===1) {

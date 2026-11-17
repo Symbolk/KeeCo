@@ -109,7 +109,7 @@ export function PublishedPluginResourceRecord({
           detail.item.kind === 'skill' ? (
             <CapabilitySourceTag
               source={[copy('技能市场'), detail.item.publisherName].filter(Boolean).join(' · ')}
-              to="/market/skills"
+              to="/market/skills?view=discover"
             />
           ) : (
             detail.item.publisherName

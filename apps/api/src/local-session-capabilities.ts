@@ -1,3 +1,4 @@
+import { HarnessError } from '@keeco/harness/runtime/types';
 import { localSessionDeliveryAccess } from './local-session-delivery-access.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
@@ -322,6 +323,26 @@ export async function openLocalSessionCapabilities(options: {
     kick: options.kick
   });
   return {
+    async beforeCodingFinish(run: import('@keeco/agent-runtime').RunRecord) {
+      const sessionId = run.input.sessionContext?.sessionId,
+        principal = run.input.principal;
+      if (!sessionId || principal?.subject.kind !== 'user') return;
+      const actor = { tenantId: run.tenantId, userId: principal.subject.id };
+      const folder = await context.localProjectFolders?.sessionFolder(actor, sessionId);
+      if (
+        folder &&
+        !(await context.localCoding.execution.verifyTestedSource(
+          actor,
+          folder.id,
+          sessionId,
+          run.id
+        ))
+      )
+        throw new HarnessError(
+          'No passing test receipt matches the current saved working folder. Run the relevant suite with project.process.run on the current files before reporting completion.',
+          'DISPATCH_REFUSED'
+        );
+    },
     goalCompletionPreflight: createGoalCompletionPreflight({
       admission: options.admission,
       goals: store

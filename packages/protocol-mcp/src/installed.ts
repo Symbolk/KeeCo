@@ -194,6 +194,17 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     this.ownerLeaseTick.unref();
   }
 
+  recentCalls(principal: InstalledMcpPrincipal) {
+    return (
+      this.options.intents.recent?.([
+        principal.tenantId,
+        principal.workspaceId,
+        principal.subjectKind,
+        principal.subjectId
+      ]) ?? []
+    );
+  }
+
   /** Current-process liveness fence for catalog projections; durable `ready` alone is insufficient. */
   isOwnedReady(bindingId: string): boolean {
     const binding = this.live.get(bindingId);

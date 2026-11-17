@@ -137,6 +137,80 @@ it('offers folder creation only through authenticated, same-origin host selectio
   nextPath = directory;
 });
 
+it('binds ordinary sessions to a shared directory without creating a project or accepting a raw path', async () => {
+  const pick = async () =>
+    (await post('/api/v1/session-folders/choose', {})).json().selection.token;
+  const session = async () =>
+    (await post('/api/v1/sessions', { title: 'Coding', commandKey: newEntityId() })).json()
+      .sessionId;
+  const first = '/api/v1/sessions/' + (await session()) + '/coding-folder';
+  const other = '/api/v1/sessions/' + (await session()) + '/coding-folder';
+  expect((await get(first)).json()).toEqual({ folder: null });
+  expect((await post(first, { path: directory })).statusCode).toBe(400);
+  expect(
+    (
+      await post(
+        '/api/v1/session-folders/choose',
+        {},
+        { ...headers, origin: 'http://other.invalid' }
+      )
+    ).statusCode
+  ).toBe(403);
+  const selectionToken = await pick();
+  const result = await post(first, { selectionToken });
+  expect(result.statusCode).toBe(200);
+  const { folder } = result.json();
+  expect(folder.path).toBe(directory);
+  const files = runtime.runtime.context.localCoding.files;
+  const tools = createProjectFileToolsAccess({
+    files,
+    target: async () => ({ projectId: folder.id, lifecycle: 'active' })
+  });
+  const args = { actor: localOwner, sessionId: first.split('/')[4]!, path: 'precondition.mjs' };
+  const added = await tools.write({ ...args, content: 'const a = 1;\n', expectedVersion: 0 });
+  await expect(
+    tools.edit({
+      ...args,
+      replaceAll: false,
+      oldString: 'not present',
+      newString: 'updated',
+      expectedVersion: added.file.version
+    })
+  ).rejects.toMatchObject({ code: 'DISPATCH_REFUSED' });
+  await expect(
+    tools.edit({
+      ...args,
+      replaceAll: false,
+      oldString: '1',
+      newString: '2',
+      expectedVersion: added.file.version + 1
+    })
+  ).rejects.toMatchObject({ code: 'DISPATCH_REFUSED' });
+  expect(await readFile(join(directory, args.path), 'utf8')).toBe('const a = 1;\n');
+  await rm(join(directory, args.path));
+
+  expect((await post(first, { selectionToken })).json().folder).toEqual(folder);
+  expect((await get(other)).json()).toEqual({ folder: null });
+  expect((await post(other, { selectionToken: await pick() })).json().folder).toEqual(folder);
+  expect((await get('/api/v1/projects')).json().projects).toEqual([]);
+  expect(
+    (
+      await post('/api/v1/projects/local-folder/create', {
+        name: 'wrong scope',
+        commandKey: newEntityId(),
+        selectionToken: await pick()
+      })
+    ).statusCode
+  ).toBe(403);
+  expect(
+    (
+      await post('/api/v1/sessions/' + newEntityId() + '/coding-folder', {
+        selectionToken: await pick()
+      })
+    ).statusCode
+  ).toBe(409);
+});
+
 it('reports a recoverable chooser timeout without allocating a project and permits retry', async () => {
   chooserFailure = Object.assign(new Error('host control timeout'), {
     code: 'host_control_timeout'
@@ -469,7 +543,7 @@ it('persists command receipts, rejects changed invocations and does not replay i
   let calls = 0;
   const sandbox: CodeSandboxPort = {
     recover: async () => {},
-    run: async () => {
+    run: async ({ expectedSourceDigest }) => {
       calls++;
       return {
         exitCode: 0,
@@ -478,6 +552,7 @@ it('persists command receipts, rejects changed invocations and does not replay i
         canceled: false,
         durationMs: 1,
         image: 'isolated-test-image',
+        ...(expectedSourceDigest ? { verifiedSourceDigest: expectedSourceDigest } : {}),
         stdout: { text: 'done', totalBytes: 4, truncated: false },
         stderr: { text: '', totalBytes: 0, truncated: false }
       };
@@ -505,7 +580,13 @@ it('persists command receipts, rejects changed invocations and does not replay i
   await expect(service.run({ ...input, command: ['node', '-e', 'different'] })).rejects.toThrow(
     'invocation_conflict'
   );
+  expect(
+    await service.verifyTestedSource(input.actor, projectId, input.sessionId, input.runId)
+  ).toBe(true);
   await writeFile(join(directory, 'src', 'new.js'), 'changed after command');
+  expect(
+    await service.verifyTestedSource(input.actor, projectId, input.sessionId, input.runId)
+  ).toBe(false);
   expect((await service.run(input)).sourceCurrent).toBe(false);
   expect((await service.review(input.actor, projectId)).executions[0]?.sourceCurrent).toBe(false);
   await files.db.query('UPDATE local_code_executions SET record=? WHERE id=?', [

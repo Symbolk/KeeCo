@@ -171,6 +171,18 @@ describe('session automatic compaction', () => {
     ).rejects.toThrow('provider failed');
     expect(operations).toEqual(['lock', 'unlock', 'release']);
   });
+  it('uses normal gateway accounting for user-requested compaction with unknown context capacity', async () => {
+    const request = { ...input(history()), trigger: 'manual' as const };
+    const call = vi.fn(async (args) => {
+      expect(args.generate.callBudget).toBeUndefined();
+      return { content: '已记录用户目标。', modelFingerprint: 'm' };
+    });
+    await createSessionAutoCompaction(call, async () => ({
+      ...(await capacity()),
+      contextWindowTokens: null
+    }))(request);
+    expect(call).toHaveBeenCalled();
+  });
   it('skips compaction when the window cannot plan safely instead of refusing the input', async () => {
     const call = vi.fn();
     const tiny = async () => ({

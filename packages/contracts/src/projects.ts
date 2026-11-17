@@ -148,6 +148,14 @@ export const projectFilePathSchema = z
     },
     { message: '无效的项目文件路径。' }
   );
+export const projectFileGlobSchema = z.strictObject({
+  pattern: projectFilePathSchema.refine((pattern) => !/^[A-Za-z]:/u.test(pattern), {
+    message: 'Use a project-relative glob pattern.'
+  }),
+  limit: z.number().int().min(1).max(100).optional()
+});
+export type ProjectFileGlob = z.infer<typeof projectFileGlobSchema>;
+
 /** `expectedVersion` 0 means "must be new"; otherwise it must match the file's current version. */
 export const projectFileWriteSchema = z.strictObject({
   path: projectFilePathSchema,
@@ -221,9 +229,18 @@ export interface ProjectFileSearchHit {
   column: number;
   excerpt: string;
 }
+/** One-based line window in a UTF-8 project file. */
+export interface ProjectFileLineRange {
+  start: number;
+  count: number;
+}
 export interface ProjectFileTextPage {
   file: ProjectFileView;
   formatClass: 'text';
+  /** Actual lines returned by a line-based read. */
+  lineRange?: { start: number; end: number };
+  /** Present when the next page starts at a complete line. */
+  nextLine?: number;
   offset: number;
   text: string;
   totalCharacters: number;

@@ -136,7 +136,7 @@ it('uses session-owned real and persisted trees through native tools with confli
         }
       } as unknown as RunRecord;
       const invoke = async (
-        name: (typeof names)[number],
+        name: (typeof names)[number] | 'read' | 'glob',
         args: Record<string, unknown>,
         signal?: AbortSignal
       ) => {
@@ -145,6 +145,31 @@ it('uses session-owned real and persisted trees through native tools with confli
           callId: newEntityId()
         })) as Record<string, unknown>;
       };
+      const path = 'long.txt';
+      const lines = Array.from({ length: 85 }, (_, index) => `line ${index + 1}\r\n`);
+      const written = await owner.write(actor, project.id, {
+        path,
+        content: lines.join(''),
+        expectedVersion: 0
+      });
+      const first = await invoke('read', { path });
+      expect(first).toMatchObject({
+        text: lines.slice(0, 80).join(''),
+        lineRange: { start: 1, end: 80 },
+        nextLine: 81
+      });
+      expect(
+        await invoke('read', {
+          path,
+          lines: { start: 81, count: 80 },
+          expectedVersion: written.version
+        })
+      ).toMatchObject({
+        text: lines.slice(80).join(''),
+        lineRange: { start: 81, end: 85 },
+        nextOffset: null
+      });
+      await owner.remove(actor, project.id, { path, expectedVersion: written.version });
       await invoke('mkdir', { path: 'src/empty' });
       await access.write({
         actor,
@@ -153,6 +178,24 @@ it('uses session-owned real and persisted trees through native tools with confli
         content: 'original',
         expectedVersion: 0
       });
+      const matches = await invoke('glob', { pattern: 'src/**/*.ts' });
+      expect(matches).toEqual({ projectId: project.id, paths: ['src/main.ts'], truncated: false });
+      expect(
+        await invoke('read', {
+          path: (matches.paths as string[])[0],
+          lines: { start: 1, count: 1 }
+        })
+      ).toMatchObject({
+        text: 'original',
+        lineRange: { start: 1, end: 1 }
+      });
+      await expect(
+        access.glob({
+          actor: { ...actor, userId: newEntityId() },
+          sessionId: session.id,
+          pattern: '*'
+        })
+      ).rejects.toThrow();
       const observed = await invoke('observe', { path: 'src' });
       await invoke('copy', {
         path: 'src',

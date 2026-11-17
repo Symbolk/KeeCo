@@ -1,6 +1,7 @@
 import {
   projectFilePathSchema,
   type ProjectFileRead,
+  type ProjectFileLineRange,
   type ProjectFileView,
   type ProjectFileSearchHit
 } from '@keeco/contracts';
@@ -114,7 +115,8 @@ export function matchesIn(text: string, needle: string): ProjectFileSearchHit[] 
 export function readProjectFileContent(
   file: ProjectFileView,
   content: Buffer,
-  offset: number
+  offset: number,
+  lines?: ProjectFileLineRange
 ): ProjectFileRead {
   let text: string;
   try {
@@ -135,13 +137,37 @@ export function readProjectFileContent(
       contentLength: content.length,
       note: '内容包含二进制字节，无法分页读取。'
     };
-  const at = Math.max(0, Math.min(offset, text.length));
+  return { file, formatClass: 'text', ...projectTextWindow(text, offset, lines) };
+}
+
+export function projectTextWindow(text: string, offset: number, lines?: ProjectFileLineRange) {
+  let at = Math.max(0, Math.min(offset, text.length));
+  let end = Math.min(text.length, at + PAGE_CHARACTERS);
+  let linesRead = 0;
+  if (lines) {
+    at = 0;
+    for (let line = 1; line < lines.start && at < text.length; line++) {
+      const newline = text.indexOf('\n', at);
+      at = newline < 0 ? text.length : newline + 1;
+    }
+    const limit = Math.min(text.length, at + PAGE_CHARACTERS);
+    end = at;
+    while (linesRead < lines.count && end < limit) {
+      linesRead++;
+      const newline = text.indexOf('\n', end);
+      end = newline < 0 ? limit : Math.min(newline + 1, limit);
+    }
+  }
   return {
-    file,
-    formatClass: 'text',
+    ...(lines && linesRead > 0
+      ? { lineRange: { start: lines.start, end: lines.start + linesRead - 1 } }
+      : {}),
+    ...(lines && linesRead > 0 && end < text.length && text[end - 1] === '\n'
+      ? { nextLine: lines.start + linesRead }
+      : {}),
     offset: at,
-    text: text.slice(at, at + PAGE_CHARACTERS),
+    text: text.slice(at, end),
     totalCharacters: text.length,
-    nextOffset: at + PAGE_CHARACTERS < text.length ? at + PAGE_CHARACTERS : null
+    nextOffset: end < text.length ? end : null
   };
 }

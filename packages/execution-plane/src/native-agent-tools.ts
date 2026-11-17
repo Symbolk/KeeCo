@@ -17,7 +17,7 @@ import type { IntentRouterService } from '@keeco/intent-router';
 import { type H2hService } from '@keeco/h2h';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
-import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import type { ExecutionCommand, ExecutionReceipt, McpRegistryEntry } from '@keeco/contracts';
 import type {
   SessionDelegation,
   SessionResources,
@@ -27,6 +27,7 @@ import type {
 import type { GenuiService } from '@keeco/plugins/builtin/interactions';
 
 export interface NativeSessionCapabilities {
+  beforeCodingFinish?(run: RunRecord): Promise<void>;
   meetingTask?: NonNullable<
     import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['meetingTask']
   >;
@@ -183,6 +184,9 @@ export class NativeAgentTools implements ExecutionTarget {
         runtime: {
           store,
           catalog: this,
+          beforeFinish: async (run) => {
+            await this.sessionOwners?.()?.beforeCodingFinish?.(run);
+          },
           goalCompletionPreflight: async (run, report, signal) => {
             const validate = this.sessionOwners?.()?.goalCompletionPreflight;
             if (!validate) throw new Error('goal_completion_context_unavailable');
@@ -240,6 +244,29 @@ export class NativeAgentTools implements ExecutionTarget {
         })
       );
     }
+  }
+
+  embeddedMcpServices() {
+    type Entry = Extract<McpRegistryEntry, { kind: 'embedded' }>;
+    const services = new Map<string, Entry>();
+    for (const tool of this.closed ? [] : this.tools) {
+      const server = tool.mcpServer;
+      if (!server?.available()) continue;
+      const entry = services.get(server.key);
+      if (entry) entry.tools.push(tool.id);
+      else
+        services.set(server.key, {
+          kind: 'embedded',
+          role: 'server-and-client',
+          serviceKey: server.key,
+          version: server.version,
+          ...(server.upstream ? { upstream: server.upstream } : {}),
+          name: server.name,
+          managementPath: server.managementPath,
+          tools: [tool.id]
+        });
+    }
+    return [...services.values()];
   }
 
   get capabilities(): string[] {

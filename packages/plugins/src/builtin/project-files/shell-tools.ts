@@ -7,28 +7,40 @@ const host = z
   .string()
   .max(253)
   .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/);
-export const shellRunSchema = z.strictObject({
-  projectId: z.uuidv7().describe('projectId from the current keeco.project-context.v1 snapshot'),
-  folderRevision: z
-    .number()
-    .int()
-    .nonnegative()
-    .describe('files.folderRevision from that same snapshot'),
-  script: z
-    .string()
-    .min(1)
-    .max(32_768)
-    .refine((s) => !!s.trim() && !s.includes('\0')),
-  cwd: projectFilePathSchema.optional(),
-  httpsHosts: z
-    .array(host)
-    .min(1)
-    .max(8)
-    .optional()
-    .describe('Exact HTTPS hostnames for this script. Omit for offline execution.'),
-  timeoutMs: z.number().int().min(1000).max(600_000).optional(),
-  waitMs
-});
+export const shellRunSchema = z
+  .strictObject({
+    fileRootId: z
+      .uuidv7()
+      .optional()
+      .describe('fileRootId from the current keeco.session-folder.v1 snapshot'),
+    projectId: z
+      .uuidv7()
+      .optional()
+      .describe('projectId from the current keeco.project-context.v1 snapshot'),
+    folderRevision: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe('files.folderRevision from that same snapshot'),
+    script: z
+      .string()
+      .min(1)
+      .max(32_768)
+      .refine((s) => !!s.trim() && !s.includes('\0')),
+    cwd: projectFilePathSchema.optional(),
+    httpsHosts: z
+      .array(host)
+      .min(1)
+      .max(8)
+      .optional()
+      .describe('Exact HTTPS hostnames for this script. Omit for offline execution.'),
+    timeoutMs: z.number().int().min(1000).max(600_000).optional(),
+    waitMs
+  })
+  .refine(
+    (input) => Boolean(input.fileRootId) !== Boolean(input.projectId),
+    'Supply the root identity from the current context'
+  );
 const outputOffset = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const outputCursor = z.strictObject({ stdout: outputOffset, stderr: outputOffset });
 export type ShellOutputCursor = z.infer<typeof outputCursor>;
@@ -40,7 +52,7 @@ export const shellWaitSchema = z.strictObject({
 export const shellStopSchema = z.strictObject({ executionId: z.uuidv7() });
 export type ProjectShellRequest = Omit<
   z.infer<typeof shellRunSchema>,
-  'projectId' | 'folderRevision'
+  'projectId' | 'fileRootId' | 'folderRevision'
 >;
 export interface ProjectShellScope {
   actor: { tenantId: string; userId: string };

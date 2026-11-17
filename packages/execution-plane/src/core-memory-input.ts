@@ -1,4 +1,5 @@
 import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
+import { toolFailureGuidance } from '@keeco/harness/runtime/tools';
 import type { AgentInputGuard } from '@keeco/agent-context';
 import {
   historyContentDigest,
@@ -330,11 +331,13 @@ export function coreMemoryInputGuard(
         const evidence = await canonical(call.id);
         if (!evidence) {
           const failure = await runs.readNativeToolFailure?.(run.id, call.id);
+          const guidance = toolFailureGuidance(failure?.failureInfo);
           if (
             failure?.tool === call.name &&
             failure.arguments &&
             sameJson(failure.arguments.content, call.arguments) &&
-            failure.result.content === result.content &&
+            (failure.result.content === result.content ||
+              (guidance && failure.result.content + guidance === result.content)) &&
             isDeepStrictEqual(await runs.readNativeToolFailure?.(run.id, failure.callId), failure)
           )
             continue;

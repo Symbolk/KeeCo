@@ -98,6 +98,54 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
     expect('refused' in leaseB2).toBe(false);
   });
 
+  it('persists the exact interrupted call across processes and refuses to transfer an obsolete fence', async () => {
+    const spec = makeSpec(),
+      ownerSubjectId = spec.nodeId;
+    const opened = await new ResourceManager({ store: storeA, provider }).provision({
+      scope: testScope(),
+      ownerSubjectId,
+      spec,
+      exclusivityKey: null
+    });
+    if (opened.status !== 'ready') throw Error('provision failed');
+    const resourceId = opened.resource.id;
+    const leasesA = new LeaseManager({ store: storeA }),
+      leasesB = new LeaseManager({ store: storeB });
+    const original = await leasesA.acquire({
+      resourceId,
+      holder: RUN_A,
+      callScoped: true,
+      ttlMs: 60_000
+    });
+    if ('refused' in original) throw Error(original.refused);
+    const takeover = await leasesB.takeover({
+      resourceId,
+      subjectId: ownerSubjectId,
+      ttlMs: 60_000
+    });
+    if (takeover.status !== 'granted') throw Error(takeover.reason);
+    expect((await storeA.getLease(takeover.lease.id))?.interruptedLeaseId).toBe(original.id);
+    expect(await storeB.getLease(original.id)).toMatchObject({
+      callScoped: true,
+      status: 'revoked'
+    });
+    await leasesB.revoke({ leaseId: takeover.lease.id, reason: 'handback', onlyIfActive: true });
+    expect(
+      await leasesA.revoke({ leaseId: takeover.lease.id, reason: 'handback', onlyIfActive: true })
+    ).toBeNull();
+    const stale = await leasesA.acquire({
+      resourceId,
+      holder: RUN_A,
+      ttlMs: 60_000,
+      expected: { activationId: original.activationId, fence: original.fence }
+    });
+    expect(stale).toMatchObject({ refused: 'transfer-stale' });
+    expect(await leasesB.acquire({ resourceId, holder: RUN_B, ttlMs: 60_000 })).toMatchObject({
+      activationId: original.activationId,
+      holder: RUN_B
+    });
+  });
+
   it('the same activation cannot be leased twice, even across pools', async () => {
     const resources = new ResourceManager({ store: storeA, provider });
     const spec = makeSpec();

@@ -85,6 +85,21 @@ for name in options["sourceRoots"]:
         parent = parent.parent
 
 
+# Source locations are analysis results for the current project session only.
+# Compiled packages carry the portable runtime contract.
+def source_evidence(findings):
+    items = []
+    for evidence, fields in findings:
+        path = evidence.get("path")
+        line = evidence.get("start")
+        if path not in sources or type(line) is not int or line < 1:
+            continue
+        if len(items) == 24:
+            return {"items": items, "truncated": True}
+        items.append({"path": path, "line": line, **fields})
+    return {"items": items, "truncated": False}
+
+
 # Resolve single-entry workspace packages from their static build declaration.
 # More complex bundles still require an explicit mapping from the project.
 if options.get("mode") == "web":
@@ -96,6 +111,7 @@ if options.get("mode") == "web":
     # Ship control names and stable IDs only. Paths, source and request data stay on the producer.
     controls = []
     counts = {}
+    findings = []
     for el in graph["elements"]:
         label = el.get("semantic_name")
         if el["kind"] not in ("input", "button") or not label or len(label) > 128:
@@ -103,9 +119,16 @@ if options.get("mode") == "web":
         page = sha256(el["page_id"].encode()).hexdigest()[:24]
         controls.append({**{k: el[k] for k in ("element_id", "kind", "identity", "identity_strength", "semantic_name")}, "page_id": page})
         counts[page] = counts.get(page, 0) + 1
+        if not config.get("output"):
+            findings.append((el.get("evidence") or el.get("source") or {},
+                             {"kind": el["kind"], "label": label}))
     coverage = {"pages": len(counts), "controls": len(controls), "sourceFiles": len(report["source_sha256"])}
+    discovery = {}
+    if not config.get("output"):
+        discovery["sourceEvidence"] = source_evidence(findings)
     if not controls:
-        raise ValueError("Klein found no named page controls in the selected frontend sources")
+        print(json.dumps({"status": "no_supported_operations", "mode": "web", "pages": 0, "coverage": coverage, **discovery}))
+        sys.exit(0)
     if len(controls) > 12000:
         raise ValueError("Select a narrower frontend directory for page compilation")
     if config.get("output"):
@@ -113,7 +136,7 @@ if options.get("mode") == "web":
         target.mkdir(parents=True)
         public = {"schema": graph["schema"], "elements": controls, "pages": [{"page_id": p} for p in counts], "events": [], "requests": [], "edges": []}
         (target / "catalog.json").write_text(json.dumps(public, ensure_ascii=False) + "\n")
-    print(json.dumps({"coverage": coverage, "pages": len(counts), "sourceHashes": report["source_sha256"], "exports": ["web_inspect", "web_menu", "web_search"]}))
+    print(json.dumps({"coverage": coverage, "pages": len(counts), "sourceHashes": report["source_sha256"], "exports": ["web_inspect", "web_menu", "web_search"], **discovery}))
     sys.exit(0)
 
 
@@ -222,6 +245,13 @@ summary = {
     "paths": paths,
     "buildSettings": {"defines": defines, "moduleBindings": bindings},
 }
+if not config.get("output"):
+    findings = (
+        (entry.get("evidence") or {},
+         {"kind": "request", "method": entry.get("method"), "status": entry.get("status")})
+        for entry in inventory["interfaces"]
+    )
+    summary["sourceEvidence"] = source_evidence(findings)
 if config.get("output"):
     selected = set(options.get("paths") or paths)
     if not selected.issubset(paths):
@@ -231,9 +261,8 @@ if config.get("output"):
         )
     tools = [t for t in tools if t["request"]["path"] in selected]
     if not tools:
-        raise ValueError(
-            "No supported same-origin GET operations found; check sourceRoots, moduleBindings and build defines"
-        )
+        print(json.dumps({"status": "no_supported_operations", "mode": "api", **summary}))
+        sys.exit(0)
     if len(tools) > 128:
         raise ValueError(
             "More than 128 supported tools; use klein.inspect with discover and select paths"

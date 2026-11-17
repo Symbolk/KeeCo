@@ -86,6 +86,7 @@ export function createSqliteRunFactsPort(options: SqliteRunFactsOptions): RunFac
               : {}),
         runRole: run.runRole ?? 'unbound',
         tools: run.binding?.tools ?? [],
+        pluginComposition: run.binding?.pluginComposition ?? [],
         enterpriseToolCapabilities: (run.binding?.tools ?? [])
           .filter((tool) => tool.connector?.visibility === 'organization')
           .map((tool) => tool.capability),

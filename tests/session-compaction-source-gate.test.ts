@@ -70,6 +70,39 @@ describe('Session compaction original source authorization', () => {
       expect(input.persist).not.toHaveBeenCalled();
     }
   );
+  it('summarizes folder operations by reference without disclosing historical code or arguments', async () => {
+    const input = request();
+    const receipt = input.snapshot.sections[1]!;
+    input.snapshot = {
+      ...input.snapshot,
+      sections: [
+        input.snapshot.sections[0]!,
+        {
+          ...receipt,
+          runId: 'run',
+          text: JSON.stringify({
+            traceReference: receipt.sourceItemId,
+            trace: {
+              runId: 'run',
+              tool: 'project.files.read',
+              result: { text: 'private source bytes' },
+              invocation: { arguments: 'private path' }
+            }
+          })
+        }
+      ]
+    };
+    const call = vi.fn(async (args) => {
+      const history = JSON.stringify(args.generate.transcript);
+      expect(history).toContain('project.files.read');
+      expect(history).toContain('receiptItemId');
+      expect(history).not.toMatch(/private source bytes|private path/);
+      return { content: '历史有一次读取，请重读当前文件。', modelFingerprint: 'live' };
+    });
+    await createSessionAutoCompaction(call, async () => null)(input);
+    expect(call).toHaveBeenCalledOnce();
+    expect(input.persist).toHaveBeenCalledOnce();
+  });
   it('refuses a denied source before the gateway and never persists', async () => {
     const gateway = vi.fn(async () => {
       throw new Error('unexpected-model-dispatch');

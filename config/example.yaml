@@ -198,6 +198,15 @@ redis: null
 #   peers: []
 acp: null
 
+# Desktop website plugins can open a login page when selected with @.
+# Set the entry URL under the plugin's installation ID in the local host config.
+# Omit it to use the origin bound at installation. An existing binding takes
+# precedence if the configured URL points to a different origin.
+# browserUse:
+#   launchRoot: /absolute/path/to/browser-profiles
+#   pluginStartUrls:
+#     01900000-0000-7000-8000-000000000001: https://business.example/login
+
 # Community is the authority for public model definitions, not execution or billing.
 # Set the browser-facing publicUrl to the community URL users can actually reach.
 # modelHub:

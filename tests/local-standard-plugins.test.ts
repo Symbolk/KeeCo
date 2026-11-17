@@ -138,6 +138,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   const origin = `http://127.0.0.1:${port}`;
   const config = configSchema.parse({
     server: { port },
+    mcp: { discovery: [{ name: 'Independent echo', url: peer.url }] },
     personal: {
       dataRoot: join(root, 'data'),
       externalAgents: {
@@ -158,8 +159,16 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   });
   const assets = join(root, 'client');
   buildBrowserClient(assets);
+  const frameworkHome = join(root, 'home');
+  await mkdir(join(frameworkHome, '.codex'), { recursive: true });
+  await writeFile(
+    join(frameworkHome, '.codex/config.toml'),
+    '[mcp_servers.registry_check]\ncommand="ignored"\nargs=["hidden-argument"]\n'
+  );
   const options = {
+    userTerminalHome: frameworkHome,
     staticRoot: assets,
+    localMcpListeners: async () => [peer.url],
     admissionRuns: true,
     hostKey: {
       id: 'isolated-mcp',
@@ -198,6 +207,48 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   expect(await call('GET', '/api/v1/standard-plugins/capabilities')).toEqual({
     import: true,
     catalog: true
+  });
+  const registry = async () => (await call('GET', '/api/v1/standard-plugins/mcp-registry')).entries;
+  expect(await registry()).toEqual(
+    expect.arrayContaining([
+      { kind: 'discovered', role: 'client', name: 'Independent echo', url: peer.url },
+      expect.objectContaining({
+        kind: 'embedded',
+        role: 'server-and-client',
+        name: 'LinKeeMem',
+        tools: ['memory.read', 'memory.write']
+      }),
+      expect.objectContaining({
+        kind: 'publication',
+        role: 'server',
+        packageKey: '@keeco/bundle-todos'
+      })
+    ])
+  );
+  const controls = '/api/v1/runtime-plugins/controls';
+  const memoryKey = 'keeco.memory';
+  const memoryControl = (await call('GET', controls)).entries.find(
+    (entry: { key: string }) => entry.key === memoryKey
+  );
+  const stopped = await call('POST', controls, {
+    key: memoryKey,
+    expectedRevision: memoryControl.revision,
+    enabled: false,
+    idempotencyKey: 'registry-stop'
+  });
+  const externalOnly = await registry();
+  expect(externalOnly).not.toContainEqual(expect.objectContaining({ serviceKey: memoryKey }));
+  expect(externalOnly).toContainEqual({
+    kind: 'discovered',
+    role: 'client',
+    name: 'Independent echo',
+    url: peer.url
+  });
+  await call('POST', controls, {
+    key: memoryKey,
+    expectedRevision: stopped.revision,
+    enabled: true,
+    idempotencyKey: 'registry-start'
   });
   const files = [
     {
@@ -267,6 +318,19 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   expect(activated.statusCode, activated.body).toBe(200);
   expect(activated.json().observedState).toBe('active');
   expect(await connectedComponents()).toEqual(['mcp:remote']);
+  const registered = await registry();
+  expect(registered).toContainEqual(
+    expect.objectContaining({
+      kind: 'connection',
+      role: 'client',
+      installationId: id,
+      componentId: 'mcp:remote',
+      connected: true
+    })
+  );
+  expect(registered).not.toContainEqual(
+    expect.objectContaining({ kind: 'discovered', url: peer.url })
+  );
   let snapshot = await call('GET', `/api/v1/standard-plugins/installations/${id}`);
   expect(snapshot.installation.observedState).toBe('active');
   let catalog = await call('GET', '/api/v1/session-plugins');
@@ -364,6 +428,11 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   expect(peer.calls, JSON.stringify(modelRequests)).toEqual([
     { name: 'echo', arguments: { value: 'isolated echo result' } }
   ]);
+  const activity = await call('GET', '/api/v1/standard-plugins/mcp-registry');
+  expect(activity.outbound).toContainEqual(
+    expect.objectContaining({ tool: 'echo', state: 'succeeded', runId: expect.any(String) })
+  );
+  expect(JSON.stringify(activity.outbound)).not.toContain('isolated echo result');
   nextOperation = 'confirm';
   const confirmDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
   const confirming = await call(
@@ -384,6 +453,35 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   await context.addCookies([{ name: config.identity.cookieName, value: boot.token, url: origin }]);
   const page = await context.newPage();
   inspectedPage = page;
+  await page.goto(origin + '/market/mcp');
+  await page.getByRole('link', { name: '发现 MCP', exact: true }).click();
+  await page.getByRole('textbox', { name: '搜索MCP' }).fill('Codex');
+  await page.getByRole('button', { name: 'Codex · 授权并检测' }).click();
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'registry_check' })
+    .getByText(/stdio/)
+    .waitFor();
+  expect(await page.locator('body').innerText()).not.toContain('hidden-argument');
+  await page.getByRole('textbox', { name: '搜索MCP' }).fill('');
+  await page.getByRole('link', { name: '注册中心', exact: true }).click();
+  const embedded = page.getByRole('listitem').filter({ hasText: 'LinKeeMem' });
+  await embedded.getByText('Server', { exact: true }).waitFor();
+  await embedded.getByText('Client', { exact: true }).waitFor();
+  expect(await embedded.innerText()).toContain('memory.write');
+  await embedded.getByRole('button', { name: '管理共享' }).click();
+  const memoryDialog = page.getByRole('dialog');
+  await memoryDialog.getByRole('checkbox', { name: '个人记忆 读取' }).check();
+  await memoryDialog.getByRole('button', { name: '仅授权' }).click();
+  await memoryDialog.getByRole('heading', { name: 'Codex 已获授权' }).waitFor();
+  await memoryDialog.getByRole('button', { name: '完成', exact: true }).click();
+  await memoryDialog.waitFor({ state: 'hidden' });
+  const publication = page
+    .getByRole('listitem')
+    .filter({ hasText: '待办' })
+    .filter({ has: page.getByRole('button', { name: '管理共享' }) });
+  await publication.getByRole('button', { name: '管理共享' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '仅授权' }).waitFor();
   await page.goto(`${origin}/session/${confirming.sessionId}`);
   await page.getByText('插件需要补充信息', { exact: true }).waitFor();
   await page.getByRole('combobox', { name: 'answer', exact: true }).click();
@@ -409,6 +507,14 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
 
   await host.close();
   host = await startPersonalLocal(config, options);
+  expect(await registry()).toContainEqual(
+    expect.objectContaining({
+      kind: 'connection',
+      installationId: id,
+      componentId: 'mcp:remote',
+      connected: true
+    })
+  );
   expect(peer.calls).toHaveLength(3);
   await call('POST', '/api/v1/session-plugins/compose', {
     plugins: [{ ...selected, controlVersion: selected.controlVersion + 1 }]
@@ -438,6 +544,14 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     )?.selection
   ).toBeUndefined();
   expect(peer.calls).toHaveLength(3);
+  expect(await registry()).toContainEqual(
+    expect.objectContaining({
+      kind: 'connection',
+      installationId: id,
+      componentId: 'mcp:remote',
+      connected: false
+    })
+  );
   expect(await connectedComponents()).toEqual([]);
   await call('POST', '/api/v1/session-plugins/compose', { plugins: [selected] }, 422);
   snapshot = await call('GET', `/api/v1/standard-plugins/installations/${id}`);

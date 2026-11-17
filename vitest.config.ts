@@ -22,6 +22,11 @@ const resolve = {
 // mkdtemp roots, listen(0) ports) and safe to run in parallel.
 // Append by name when a new full-stack suite lands; do NOT widen to globs.
 const SERIAL_FILES = [
+  // Real Docker workspaces and CLI hosts contend on the shared build and container runtime.
+  'tests/project-repositories.pg.test.ts',
+  'tests/project-workspace.pg.test.ts',
+  'tests/published-worker-cli.pg.test.ts',
+  'tests/published-api.pg.test.ts',
   // startPersonalLocal hosts
   'tests/appweave-installation.test.ts',
   'tests/automation-project-writes.test.ts',
@@ -123,7 +128,10 @@ export default defineConfig({
           include: SERIAL_FILES,
           exclude: ['tests/e2e/**'],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
-          testTimeout: 15000,
+          // A full host can spend over 15s migrating and mounting plugins before its first request.
+          testTimeout: 60_000,
+          // Teardown waits for every real host and its storage handles before removing its root.
+          hookTimeout: 60_000,
           fileParallelism: false
         }
       }

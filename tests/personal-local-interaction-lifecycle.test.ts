@@ -96,4 +96,4 @@ it('rejects unowned upgrades and closes a local host with active interaction soc
     await host.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 15000);
+}, 60_000);

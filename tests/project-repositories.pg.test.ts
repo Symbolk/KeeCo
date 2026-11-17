@@ -60,6 +60,7 @@ testPg(
       closed = 0,
       waiting = false;
     let mode: 'normal' | 'lost' | 'wait' = 'normal';
+    let lostResult: { exitCode: number | null; text: string } | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
       api = await buildApp(
@@ -148,7 +149,10 @@ testPg(
                   });
                 }
                 const result = await remote.send(command);
-                if (mode === 'lost') throw new Error('transport result lost');
+                if (mode === 'lost') {
+                  lostResult = result;
+                  throw new Error('transport result lost');
+                }
                 return result;
               },
               close: async () => {
@@ -301,6 +305,7 @@ testPg(
       const pushed = await post('/api/v1/repositories/pushes', command);
       expect(pushed.statusCode, pushed.body).toBe(200);
       expect(pushed.json().submission.status).toBe('unknown');
+      expect(lostResult, pushed.body).toMatchObject({ exitCode: 0 });
       expect(remoteGit(['rev-parse', 'refs/heads/main'])).toBe(seed.value);
       mode = 'normal';
       expect((await post('/api/v1/repositories/pushes', command)).json().submission.id).toBe(

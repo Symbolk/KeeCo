@@ -9,6 +9,7 @@ import { migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
 
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
 import {
+  projectFileActivity,
   sessionActivitySchema,
   externalAgentNames,
   type ExternalAgentProvider,
@@ -392,6 +393,7 @@ const names: Record<string, string> = {
   'project.material.read': '读取项目资料',
   'project.files.list': '浏览项目文件',
   'project.files.read': '读取项目文件',
+  'project.files.glob': '按模式查找项目文件',
   'project.files.search': '搜索项目内容',
   'project.files.write': '写入项目文件',
   'project.files.edit': '修改项目文件',
@@ -530,6 +532,71 @@ const officeRenderPreview = z.object({
   digest: z.string().regex(/^[a-f0-9]{64}$/)
 });
 
+const trialChecks = z
+  .array(
+    z.union([
+      z.object({ header: z.string().min(1).max(240), matched: z.boolean() }),
+      z.object({ rowCell: z.string().min(1).max(240), matched: z.boolean() })
+    ])
+  )
+  .max(2);
+
+// Messages returned by the trusted page host. Other output stays in the receipt details.
+const trialPageMessages = [
+  '该菜单在当前页不可见或不唯一，请先查看当前页面。',
+  '外部链接不属于当前网站。',
+  '当前菜单项不是站内链接或子菜单。',
+  '未找到已编译的查询控件。',
+  '查询框不可见或不唯一。',
+  '当前查询表单内没有唯一的搜索按钮。',
+  '已点击搜索，尚未观察到结果表刷新。请在原网页核对。'
+];
+
+function kleinTrialPresentation(
+  output: unknown,
+  language: string
+): {
+  label: string;
+  summary?: string | undefined;
+  tone?: 'error' | 'warning';
+} {
+  const result = record(output);
+  const needsInput = interfaceCopy('需要输入或核实', {}, language);
+  const observation = record(result?.observation);
+  if (result?.status === 'needs_input') {
+    const message = trialPageMessages.find((text) => text === observation?.message);
+    return {
+      label: needsInput,
+      tone: 'warning',
+      summary:
+        result.reason === 'resource_busy'
+          ? interfaceCopy('标签页正在被控制。交还后先核对原页，再继续试跑。', {}, language)
+          : message && interfaceCopy(message, {}, language)
+    };
+  }
+  const checks = trialChecks.safeParse(result?.checks);
+  if (!checks.success || !observation || observation.status !== undefined)
+    return { label: needsInput, tone: 'warning' };
+  if (result?.status === 'observed' && !checks.data.length)
+    return { label: interfaceCopy('已观察页面', {}, language) };
+  const missing = checks.data.filter((test) => !test.matched);
+  if (result?.status === 'passed' && checks.data.length && !missing.length)
+    return { label: interfaceCopy('试跑通过', {}, language) };
+  if (result?.status === 'failed' && missing.length)
+    return {
+      label: interfaceCopy('未满足预期', {}, language),
+      tone: 'error',
+      summary: missing
+        .map((test) =>
+          'header' in test
+            ? interfaceCopy('未找到表头“{{v0}}”', { v0: test.header }, language)
+            : interfaceCopy('未找到单元格“{{v0}}”', { v0: test.rowCell }, language)
+        )
+        .join(' · ')
+    };
+  return { label: needsInput, tone: 'warning' };
+}
+
 export function presentCall(value: unknown, language = i18n.language) {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
@@ -563,6 +630,7 @@ export function presentCall(value: unknown, language = i18n.language) {
   const officeLabel = office
     ? interfaceCopy(officeActions[operation ?? ''] ?? '处理文档', {}, language)
     : undefined;
+  const fileActivity = projectFileActivity(identity);
   const skillRevisionRead = identity === 'skills-admin.get_skill_revision';
   const label =
     (identity === 'model.generate'
@@ -571,6 +639,7 @@ export function presentCall(value: unknown, language = i18n.language) {
         : undefined
       : undefined) ??
     officeLabel ??
+    (fileActivity ? interfaceCopy(names[identity]!, {}, language) : undefined) ??
     (skillRevisionRead
       ? interfaceCopy('读取技能版本', {}, language)
       : activity
@@ -591,14 +660,15 @@ export function presentCall(value: unknown, language = i18n.language) {
               : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
                 humanTitle ??
                 fallbackToolLabel(tool, language)));
+  const semanticAction = fileActivity ?? activity?.action;
   const category = ['agent.capabilities', 'capabilities.search'].includes(identity)
     ? 'discovery'
     : identity === 'model.generate'
       ? 'model'
       : skillRevisionRead
         ? 'read'
-        : activity
-          ? activityLabels[activity.action][1]
+        : semanticAction
+          ? activityLabels[semanticAction][1]
           : preparingPlugin
             ? 'plugin'
             : preparingSkill
@@ -896,6 +966,92 @@ export function presentCall(value: unknown, language = i18n.language) {
     inputFields?.script ??
     inputFields?.query;
   const resultFields = record(output);
+  let fileSubject: string | undefined;
+  let matchSummary: string | undefined;
+  if (fileActivity) {
+    const path = inputFields?.path ?? inputFields?.prefix ?? activity?.target;
+    const scope = typeof path === 'string' ? path : '';
+    const query = activity?.query ?? inputFields?.pattern ?? inputFields?.query;
+    fileSubject =
+      typeof query === 'string' ? [scope, `“${query}”`].filter(Boolean).join(' · ') : scope;
+    if (!fileSubject && identity === 'project.files.list') fileSubject = '.';
+    if (status === 'succeeded' || status === 'completed') {
+      const range = record(resultFields?.lineRange);
+      if (
+        scope &&
+        fileActivity === 'fileRead' &&
+        typeof range?.start === 'number' &&
+        Number.isSafeInteger(range.start) &&
+        range.start >= 1 &&
+        typeof range.end === 'number' &&
+        Number.isSafeInteger(range.end) &&
+        range.end >= range.start
+      ) {
+        fileSubject = scope + ':' + range.start + (range.end > range.start ? '–' + range.end : '');
+      }
+      const matches =
+        identity === 'project.files.glob'
+          ? resultFields?.paths
+          : identity === 'project.files.search'
+            ? resultFields?.hits
+            : undefined;
+      if (Array.isArray(matches)) {
+        matchSummary =
+          identity === 'project.files.glob'
+            ? interfaceCopy('{{v0}} 个文件', { v0: matches.length }, language)
+            : interfaceCopy('{{v0}} 个匹配{{v1}}', { v0: matches.length, v1: '' }, language);
+        if (resultFields?.truncated === true)
+          matchSummary += interfaceCopy('（已截断）', {}, language);
+      }
+    }
+  }
+  const planeWorkflow = identity === 'plane_workflow' && tool?.startsWith('plugin.native-');
+  const planeSteps =
+    planeWorkflow && status === 'succeeded'
+      ? z
+          .array(
+            z.object({
+              id: z.enum(['project', 'issue', 'cycle']),
+              status: z.enum([
+                'pending',
+                'running',
+                'completed',
+                'completed_by_user',
+                'waiting_user'
+              ])
+            })
+          )
+          .length(3)
+          .safeParse(resultFields?.steps)
+      : undefined;
+  const planeSummary = planeSteps?.success
+    ? planeSteps.data
+        .filter((step) => step.status !== 'pending')
+        .map((step) => {
+          const name = interfaceCopy(
+            { project: '项目', issue: '任务', cycle: '迭代' }[step.id],
+            {},
+            language
+          );
+          const state = interfaceCopy(
+            {
+              running: '执行中',
+              completed: '已创建',
+              completed_by_user: '已核实人工保存',
+              waiting_user: '等待原网页接管',
+              pending: '待处理'
+            }[step.status],
+            {},
+            language
+          );
+          return name + ' · ' + state;
+        })
+        .join(' → ')
+    : undefined;
+  const kleinTrial =
+    tool === 'klein.trial' && status === 'succeeded'
+      ? kleinTrialPresentation(output, language)
+      : undefined;
   const shortResult =
     typeof output === 'string'
       ? output
@@ -910,65 +1066,79 @@ export function presentCall(value: unknown, language = i18n.language) {
         : undefined;
   return {
     role: callPresentationRole(payload),
-    label,
+    label: planeWorkflow ? 'Plane' : label,
     provider:
       toolDisplay && identity !== 'model.generate'
         ? toolProviderName(toolDisplay, language, identity.startsWith('app.'))
         : undefined,
     category,
     officeOperation: office ? operation : undefined,
-    dedicatedToolRow: office || (category === 'tool' && !!toolDisplay),
+    workflowProgress: planeSummary,
+    dedicatedToolRow:
+      !!planeWorkflow || office || tool === 'klein.trial' || (category === 'tool' && !!toolDisplay),
     renderPreview,
     activity,
-    subject: office
-      ? (documentFacts?.['文件名'] as string | undefined)
-      : activity
-        ? [
-            [
-              label,
-              toolDisplay ? localizedAsset(toolDisplay, language).name : '',
-              toolDisplay ? localizedAssetField(toolDisplay, 'operation', language) : ''
-            ].includes(
-              readableToolName(localizedAssetField(activity, 'name', language), language) ?? ''
-            )
-              ? undefined
-              : readableToolName(localizedAssetField(activity, 'name', language), language),
-            resourceCall ||
-            identity === 'skill.read' ||
-            skillRevisionRead ||
-            (activity.result && activity.action === 'normalize')
-              ? undefined
-              : activity.target,
-            // Search text is an argument, never the catalog name of a tool.
-            activity.query ? `“${activity.query}”` : undefined
-          ]
-            .filter(Boolean)
-            .join(' · ')
-        : typeof target === 'string'
-          ? summary
-          : undefined,
-    resultSummary: activity?.result,
+    subject: planeWorkflow
+      ? undefined
+      : fileActivity
+        ? fileSubject
+        : office
+          ? (documentFacts?.['文件名'] as string | undefined)
+          : activity
+            ? [
+                [
+                  label,
+                  toolDisplay ? localizedAsset(toolDisplay, language).name : '',
+                  toolDisplay ? localizedAssetField(toolDisplay, 'operation', language) : ''
+                ].includes(
+                  readableToolName(localizedAssetField(activity, 'name', language), language) ?? ''
+                )
+                  ? undefined
+                  : readableToolName(localizedAssetField(activity, 'name', language), language),
+                resourceCall ||
+                identity === 'skill.read' ||
+                skillRevisionRead ||
+                (activity.result && activity.action === 'normalize')
+                  ? undefined
+                  : activity.target,
+                // Search text is an argument, never the catalog name of a tool.
+                activity.query ? `“${activity.query}”` : undefined
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : typeof target === 'string'
+              ? summary
+              : undefined,
+    resultSummary:
+      planeSummary ||
+      (kleinTrial ? kleinTrial.summary : fileActivity ? matchSummary : activity?.result),
+    resultTone: kleinTrial?.tone,
     summary,
     identity,
     status,
-    statusLabel: exited
-      ? interfaceCopy(
-          '命令结束 · 退出码 {{code}}',
-          { code: String(externalResult?.exitCode) },
-          language
-        )
-      : externalResult?.outcome === 'declined'
-        ? interfaceCopy('未获准执行', {}, language)
-        : {
-            running: interfaceCopy('执行中', {}, language),
-            completed: interfaceCopy('已结束', {}, language),
-            succeeded: interfaceCopy('已完成', {}, language),
-            failed: interfaceCopy('执行失败', {}, language),
-            cancelled: interfaceCopy('已取消', {}, language),
-            unknown: interfaceCopy('结果待核对', {}, language),
-            waiting: interfaceCopy('等待回应', {}, language),
-            superseded: interfaceCopy('已由新输入接续', {}, language)
-          }[status],
+    statusLabel:
+      planeSummary && resultFields?.status === 'waiting_user'
+        ? interfaceCopy('等待原网页接管', {}, language)
+        : exited
+          ? interfaceCopy(
+              '命令结束 · 退出码 {{code}}',
+              { code: String(externalResult?.exitCode) },
+              language
+            )
+          : kleinTrial
+            ? kleinTrial.label
+            : externalResult?.outcome === 'declined'
+              ? interfaceCopy('未获准执行', {}, language)
+              : {
+                  running: interfaceCopy('执行中', {}, language),
+                  completed: interfaceCopy('已结束', {}, language),
+                  succeeded: interfaceCopy('已完成', {}, language),
+                  failed: interfaceCopy('执行失败', {}, language),
+                  cancelled: interfaceCopy('已取消', {}, language),
+                  unknown: interfaceCopy('结果待核对', {}, language),
+                  waiting: interfaceCopy('等待回应', {}, language),
+                  superseded: interfaceCopy('已由新输入接续', {}, language)
+                }[status],
     input,
     inputPresentation: office ? officeInputPresentation(input, language) : input,
     output,

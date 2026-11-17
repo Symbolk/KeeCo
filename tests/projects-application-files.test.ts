@@ -76,6 +76,28 @@ async function world() {
   }
 }
 
+it('searches the authorized subtree without snapshotting unrelated files', async () => {
+  const w = await world();
+  try {
+    await mkdir(join(w.repository, 'src'));
+    await writeFile(join(w.repository, 'src', 'entry.ts'), 'first\r\nexport const match = 1;\r\n');
+    await writeFile(join(w.repository, 'huge.txt'), Buffer.alloc(1_048_577));
+    const search = (prefix?: string) =>
+      w.files.search(w.actor, w.project.id, { query: 'match', ...(prefix ? { prefix } : {}) });
+    expect(await search('src/')).toMatchObject({
+      hits: [{ path: 'src/entry.ts', line: 2, column: 14 }],
+      scannedFiles: 1,
+      truncated: false
+    });
+    expect(await search('missing')).toEqual({ hits: [], scannedFiles: 0, truncated: false });
+    expect(await search()).toMatchObject({ hits: [{ path: 'src/entry.ts' }], truncated: true });
+    w.denied.add('projects.files.read');
+    await expect(search('src')).rejects.toThrow('project application denied');
+  } finally {
+    await w.close();
+  }
+});
+
 it('revalidates project file read permission on an already acquired folder handle', async () => {
   const w = await world();
   try {

@@ -395,11 +395,52 @@ export function registerProjectRoutes(
       };
     })
   );
+  app.get(
+    '/api/v1/session-folders',
+    use([], async (_actor, request) => ({
+      available: Boolean(request.localActor && localFolders && localCoding)
+    }))
+  );
   if (localFolders) {
     const requireLocalOrigin = (request: FastifyRequest) => {
       if (!request.localActor || request.headers.origin !== `${request.protocol}://${request.host}`)
         throw new ProjectError('project_denied', '请从本机应用选择项目文件夹。');
     };
+    if (localCoding) {
+      app.post(
+        '/api/v1/session-folders/choose',
+        use(['projects.files.read'], async (actor, request) => {
+          requireLocalOrigin(request);
+          z.strictObject({}).parse(request.body);
+          return { selection: await localFolders.choose(actor, 'session') };
+        })
+      );
+      app.get(
+        '/api/v1/sessions/:sessionId/coding-folder',
+        use(['projects.files.read'], async (actor, request) => {
+          if (!request.localActor) throw new ProjectError('project_denied', '需要当前设备的身份。');
+          const { sessionId } = z.object({ sessionId: z.uuidv7() }).parse(request.params);
+          return readSessions(request, actor, async () => ({
+            folder: await localFolders.sessionFolder(actor, sessionId)
+          }));
+        })
+      );
+      app.post(
+        '/api/v1/sessions/:sessionId/coding-folder',
+        use(['projects.files.read'], async (actor, request) => {
+          requireLocalOrigin(request);
+          const { sessionId } = z.object({ sessionId: z.uuidv7() }).parse(request.params);
+          const { selectionToken } = z
+            .strictObject({ selectionToken: z.string().min(32).max(100) })
+            .parse(request.body);
+          const bind = async () => ({
+            folder: await localFolders.bindSession(actor, sessionId, selectionToken)
+          });
+          const policy = sessionPolicy(request);
+          return policy ? policy.withPermissions(actor, ['sessions.manage'], bind) : bind();
+        })
+      );
+    }
     app.post(
       '/api/v1/projects/local-folder/choose',
       use(['projects.manage'], async (actor, request) => {

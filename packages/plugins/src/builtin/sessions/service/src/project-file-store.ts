@@ -2,6 +2,7 @@ import type { ProjectTreeDirectory } from './project-file-tree.js';
 import type {
   ProjectFileEntry,
   ProjectFileRead,
+  ProjectFileLineRange,
   ProjectFileView,
   ProjectFileSearchHit,
   ProjectFileNodeObservation,
@@ -16,6 +17,7 @@ import type {
 import type { ProjectActor } from './project-store.js';
 import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 
+export { listProjectFilePaths } from './project-file-paths.js';
 export { ProjectError } from './project-errors.js';
 export type FileWrite = ReturnType<typeof projectFileWriteSchema.parse>;
 export type FileEdit = ReturnType<typeof projectFileEditSchema.parse>;
@@ -41,7 +43,8 @@ export interface ProjectFileStore {
     projectId: string,
     path: string,
     offset?: number,
-    expectedVersion?: number
+    expectedVersion?: number,
+    lines?: ProjectFileLineRange
   ): Promise<ProjectFileRead>;
   search(
     actor: ProjectActor,

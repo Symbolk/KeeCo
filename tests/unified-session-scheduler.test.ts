@@ -618,6 +618,18 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
   it('records mainline plugin adoption facts from the run binding, idempotently (G3)', async () => {
     const h = harness();
     const sessionId = await startSession(h);
+    const cordis = { sourceNamespace: 'bundled', packageKey: 'klein' };
+    const operations = ['klein.inspect', 'klein.compile'];
+    const selection = { cordis, operations };
+    const component = {
+      installationId: 'inst-2',
+      packageId: 'pkg-2',
+      packageKey: '@keeco/bundle-klein',
+      controlVersion: 4,
+      packageDigest: 'b'.repeat(64),
+      componentId: 'mcp',
+      resourceId: 'resource-2'
+    };
     h.facts.set('run-1', {
       runId: 'run-1',
       status: 'running',
@@ -626,9 +638,34 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
       sourceInputSeq: 1,
       output: null,
       failure: null,
+      pluginComposition: [
+        {
+          selection,
+          entry: { id: 'klein', name: 'klein' },
+          version: 'v2',
+          provide: [],
+          inject: [],
+          sessionPluginProduct: { ...cordis, name: 'Klein' }
+        }
+      ],
       tools: [
+        ...operations.map((capability) => ({
+          capability,
+          capabilityVersion: '1',
+          plugin: null,
+          operations: [],
+          sessionPlugin: selection,
+          cordis: { ...cordis, version: 'v2', selectionOperations: operations },
+          component
+        })),
         // Built-in trusted capability: not a plugin adoption.
-        { capability: 'files.scan', capabilityVersion: '1', plugin: null, operations: [] },
+        {
+          capability: 'files.scan',
+          capabilityVersion: '1',
+          plugin: null,
+          operations: [],
+          component: { ...component, installationId: 'ambient' }
+        },
         {
           capability: 'text.transform',
           capabilityVersion: '2',
@@ -649,8 +686,17 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
       await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 })
     ).events.filter((event) => event.type === 'plugin.applied');
     // One fact per bound installation; built-ins write nothing; replays dedup.
-    expect(events).toHaveLength(1);
+    expect(events).toHaveLength(2);
     expect(events[0]).toMatchObject({
+      itemId: 'plugin:run-1:inst-2:4:bound',
+      payload: { title: '载入插件 Klein', status: 'succeeded' }
+    });
+    expect(JSON.parse((events[0]!.payload as { detail: string }).detail)).toMatchObject({
+      pluginId: '@keeco/bundle-klein',
+      operations,
+      packageVersion: 'v2'
+    });
+    expect(events[1]).toMatchObject({
       itemId: 'plugin:run-1:inst-1:3:bound',
       payload: {
         title: '载入插件 text-tools',
@@ -658,7 +704,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
         sourceInputSeq: 1
       }
     });
-    expect(JSON.parse((events[0]!.payload as { detail: string }).detail)).toMatchObject({
+    expect(JSON.parse((events[1]!.payload as { detail: string }).detail)).toMatchObject({
       pluginId: 'text-tools',
       installationId: 'inst-1',
       controlVersion: 3,

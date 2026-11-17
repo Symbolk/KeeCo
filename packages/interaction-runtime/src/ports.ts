@@ -262,9 +262,8 @@ export interface ResumeResult {
   /** Fresh observation the agent continues from. */
   observationId: string;
   /**
-   * The agent lease re-granted to the interrupted holder at handback, or null
-   * when the resource had no prior agent lease to return to. Without a live
-   * agent lease the next agent input stays honestly refused (retry).
+   * Fresh lease of the live run interrupted by this transfer. Null leaves
+   * the resource available for a subsequent authorized run to acquire.
    */
   regrantedLeaseId: string | null;
 }

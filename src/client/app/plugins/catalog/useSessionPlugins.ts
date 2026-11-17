@@ -40,7 +40,8 @@ function availableSelection(
 export function useSessionPlugins(
   selected: SessionPluginSelection[],
   setSelected: Dispatch<SetStateAction<SessionPluginSelection[]>>,
-  disabledReason?: string
+  disabledReason?: string,
+  website?: { open(url: string, reveal: boolean): Promise<string>; onError(message: string): void }
 ) {
   const { user, status } = useAuth();
   const display = useAssetDisplay();
@@ -72,6 +73,20 @@ export function useSessionPlugins(
       item.selection.operations.includes('knowledge.brief')
   );
   const plans = useKnowledgePlans(browsing && !!knowledge);
+  const reportWebsiteError = (error: unknown) => {
+    if (activeOwner.current === owner)
+      website?.onError(error instanceof Error ? error.message : copy('网页打开失败'));
+  };
+  const openMention = (item: ExecutionPluginCatalogItemView, operations: string[]) => {
+    if (!authenticated || disabledReason || !item.selection) return;
+    const alreadySelected = selected.some(
+      (pin) => sessionPluginSelectionKey(pin) === sessionPluginSelectionKey(item.selection!)
+    );
+    if (!alreadySelected && selected.length >= 32) return;
+    add(item.selection, operations);
+    if (website && item.browserStartUrl)
+      void website.open(item.browserStartUrl, true).catch(reportWebsiteError);
+  };
   const add = (value: SessionPluginSelection, operations: string[], planId?: string) => {
     if (!authenticated || disabledReason) return;
     const key = sessionPluginSelectionKey(value);
@@ -144,7 +159,8 @@ export function useSessionPlugins(
   const selectionPrompt = references.map((ref) => '@' + ref.name).join(' ');
   return {
     current,
-    async validate() {
+    catalogReady: catalog.isSuccess,
+    async validate(onWebsite?: (resourceId: string) => void) {
       if (!selected.length) return [];
       if (!authenticated || disabledReason)
         throw new Error(disabledReason ?? copy('请登录后检查插件。'));
@@ -152,11 +168,26 @@ export function useSessionPlugins(
       if (activeOwner.current !== owner || latest.current !== selected)
         throw new Error(copy('插件选择已更改，请再次发送。'));
       if (result.error || !result.data) throw new Error(copy('插件目录读取失败，请重试。'));
-      return selected.map((pin) => {
+      const verified = selected.map((pin) => {
         const live = availableSelection(result.data.items, pin);
         if (!live) throw new Error(copy('所选插件或操作已不可用，请重新选择。'));
         return live;
       });
+      if (website) {
+        const keys = new Set(verified.map(sessionPluginSelectionKey));
+        const urls = result.data.items
+          .filter((item) => item.selection && keys.has(sessionPluginSelectionKey(item.selection)))
+          .map((item) => item.browserStartUrl);
+        for (const url of new Set(urls)) {
+          if (url) {
+            const resourceId = await website.open(url, false);
+            onWebsite?.(resourceId);
+          }
+        }
+        if (activeOwner.current !== owner || latest.current !== selected)
+          throw new Error(copy('插件选择已更改，请再次发送。'));
+      }
+      return verified;
     },
     control: {
       count: selected.length,
@@ -182,7 +213,7 @@ export function useSessionPlugins(
               description: item.summary,
               disabled: !!disabledReason,
               selected: selected.some((pin) => sessionPluginSelectionKey(pin) === id),
-              onSelect: () => add(value, value.operations)
+              onSelect: () => openMention(item, value.operations)
             };
           })
         ],
@@ -203,7 +234,7 @@ export function useSessionPlugins(
               selected: selected.some(
                 (pin) => sessionPluginSelectionKey(pin) === key && pin.operations.includes(op)
               ),
-              onSelect: () => add(value, [op])
+              onSelect: () => openMention(item, [op])
             }));
           })
         ]

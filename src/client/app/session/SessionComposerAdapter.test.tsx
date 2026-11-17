@@ -511,6 +511,16 @@ it('consumes a navigation prefill once across remounts while preserving the unse
   );
 });
 
+it('selects skill creation ahead of an unsent request and leaves it editable', async () => {
+  const view = renderWithProps(hookWith(okSubmit()), {});
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '整理会议纪要' } });
+  view.rerenderWith({
+    prefill: { text: '/skill-creator ', key: 'skill-menu', oncePerNavigation: true }
+  });
+  await waitFor(() => expect(input.value).toBe('/skill-creator 整理会议纪要'));
+});
+
 it.each([undefined, '019f0000-0000-7000-8000-000000000004'])(
   'keeps a store launch pin through prefill, remount, and submission (%s)',
   async (storeInstallationRevisionId) => {

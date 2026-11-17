@@ -162,7 +162,7 @@ describe('shipped Klein lifecycle', () => {
     });
     const options = {
       admissionRuns: true,
-      ...(actualSource && compilerRoot
+      ...(compilerRoot
         ? {
             kleinToolchain: {
               compilerRoot,
@@ -209,14 +209,16 @@ describe('shipped Klein lifecycle', () => {
       expect((await request('/api/v1/applications')).statusCode).toBe(404);
       const packages = (await request('/api/v1/standard-plugins/packages')).json().packages;
       expect(packages.filter((row: { hostKey?: string }) => row.hostKey === 'klein')).toMatchObject(
-        [{ name: { 'zh-CN': '灵玑•Klein' } }]
+        [{ name: { 'zh-CN': 'Klein', en: 'Klein' } }]
       );
       const binding = await hostPluginBinding(host, 'klein');
       const find = async () =>
         (await request('/api/v1/session-plugins'))
           .json()
           .items.find((row: { packageKey: string }) => row.packageKey === 'klein');
-      const selection = (await find()).selection;
+      const sessionPlugin = await find();
+      expect(sessionPlugin.name).toBe('Klein');
+      const selection = sessionPlugin.selection;
       expect(selection.operations.sort()).toEqual([...applicationDomains.klein].sort());
       const compose = () =>
         request('/api/v1/session-plugins/compose', {
@@ -254,6 +256,23 @@ describe('shipped Klein lifecycle', () => {
         status: 'source_accessible',
         next: 'klein.compile'
       });
+      if (compilerRoot && !actualSource) {
+        // A project with no supported GET contracts must let the native Run settle normally.
+        await writeFile(join(source, 'index.html'), '<form><button>Search</button></form>');
+        const empty = await invokeNativePeerTool(
+          {
+            runtime: host,
+            headers,
+            sessionId,
+            installationId: binding.installationId,
+            plugins: [{ ...selection, operations: ['klein.compile'] }]
+          },
+          'klein.compile',
+          { mode: 'api' }
+        );
+        expect(empty).toMatchObject({ status: 'no_supported_operations', mode: 'api' });
+        expect(empty).not.toHaveProperty('compiledPluginId');
+      }
       const lifetime = host.runtime.context.klein.signal;
       const permissions = (
         await request(`/api/v1/plugins/installations/${binding.installationId}/permissions`)
@@ -344,7 +363,7 @@ describe('shipped Klein lifecycle', () => {
             plugins: [{ ...selection, operations: ['klein.install'] }]
           },
           'klein.install',
-          { compiledPluginId: compiled.compiledPluginId, ...(actualSource ? {} : { resourceId }) }
+          { compiledPluginId: compiled.compiledPluginId, resourceId }
         );
       const installed = await install();
       expect(installed).toMatchObject({
@@ -377,6 +396,7 @@ describe('shipped Klein lifecycle', () => {
           .json()
           .items.find((row: { packageKey: string }) => row.packageKey === 'plane');
       const item = await planeItem(request);
+      expect(item.browserStartUrl).toBe(`http://127.0.0.1:${fixturePort}`);
       expect(item.cordisDocument.product.sceneTags).toEqual(['灵玑', 'Klein']);
       const plane = item.selection;
       expect(plane.installationId).toBe(planeId);
@@ -384,7 +404,7 @@ describe('shipped Klein lifecycle', () => {
       const operations = [projects];
       const args = {
         operation: operations[0],
-        arguments: { resourceId, input: { path_0: 'team one' } }
+        arguments: { ...(actualSource ? {} : { resourceId }), input: { path_0: 'team one' } }
       };
       expect(
         await invokeNativePeerTool(
@@ -420,6 +440,14 @@ describe('shipped Klein lifecycle', () => {
         url: `http://127.0.0.1:${fixturePort}/`
       });
       expect(newTab.statusCode, newTab.body).toBe(201);
+      expect(
+        (
+          await restarted.request(
+            '/api/v1/interactions/' + newTab.json().resourceId + '/resume',
+            {}
+          )
+        ).statusCode
+      ).toBe(200);
       expect(
         await invokeNativePeerTool(
           {
@@ -554,9 +582,12 @@ describe('shipped Klein lifecycle', () => {
       }
       const slug = liveSite?.workspaceSlug ?? 'team one';
       const expectedProject = liveSite
-        ? { id: liveSite.projectId, name: liveSite.projectName }
+        ? {
+            id: liveSite.projectId,
+            ...(liveSite.projectName ? { name: liveSite.projectName } : {})
+          }
         : project;
-      const read = (operation: string, input: object) =>
+      const read = (operation: string, input: object, selectWebsite = true) =>
         invokeNativePeerTool(
           {
             runtime: host!,
@@ -568,16 +599,86 @@ describe('shipped Klein lifecycle', () => {
           {
             operation,
             arguments: {
-              ...(actualSource ? {} : { resourceId: receivingResource }),
+              ...(selectWebsite ? { resourceId: receivingResource } : {}),
               ...(actualSource && !Object.keys(input).length ? {} : { input })
             }
           }
         );
+      if (actualSource) await expect(read(workspaces, {}, false)).rejects.toThrow(/目标网站标签/);
+      expect(
+        (await receiver.request('/api/v1/interactions/' + receivingResource + '/resume', {}))
+          .statusCode
+      ).toBe(200);
       expect(await read(workspaces, {})).toMatchObject({ data: [{ slug }] });
-      expect(await read(projects, { path_0: slug })).toMatchObject({ data: [expectedProject] });
+      expect(await read(projects, { path_0: slug })).toMatchObject({
+        data: liveSite
+          ? expect.arrayContaining([expect.objectContaining(expectedProject)])
+          : [expectedProject]
+      });
       expect(await read(projectDetail, { path_0: slug, path_1: expectedProject.id })).toMatchObject(
         { data: expectedProject }
       );
+      const evidence = process.env.KLEIN_PLANE_HANDOFF_EVIDENCE;
+      if (evidence) {
+        const stateFile = process.env.KLEIN_PLANE_STATE;
+        const runtimeRoot = process.env.KLEIN_RUNTIME_ROOT;
+        if (!actualSource || !stateFile || !runtimeRoot)
+          throw Error(
+            'Set the isolated Plane source, state and pinned Runtime for handoff verification.'
+          );
+        const { verifyPlaneHandoff } = await import('../scripts/acceptance/klein-plane-handoff.js');
+        const created = await verifyPlaneHandoff({
+          host,
+          headers: receiver.headers,
+          sessionId: receivingSession,
+          resourceId: receivingResource,
+          evidence,
+          stateFile,
+          runtimeRoot
+        });
+        const result = await read(projectDetail, { path_0: slug, path_1: created.projectId });
+        const expected = {
+          id: created.projectId,
+          identifier: created.identifier,
+          name: 'Handoff ' + created.identifier
+        };
+        expect(result).toMatchObject({ data: expected });
+        const { session } = (await receiver.request('/api/v1/sessions/' + receivingSession)).json();
+        const capability = 'plugin.native-' + fresh.id;
+        const receipts = await host.runs!.store.listNativeToolResults!(session.mainRunId, [
+          capability
+        ]);
+        expect(receipts).toHaveLength(1);
+        expect(receipts[0]).toMatchObject({
+          tool: capability,
+          arguments: {
+            operation: projectDetail,
+            arguments: {
+              resourceId: receivingResource,
+              input: { path_0: slug, path_1: created.projectId }
+            }
+          },
+          value: { data: expected }
+        });
+        await writeFile(
+          join(evidence, 'installed-readback.json'),
+          JSON.stringify(
+            {
+              sessionId: receivingSession,
+              resourceId: receivingResource,
+              runId: session.mainRunId,
+              callId: receipts[0]!.callId,
+              installationId: fresh.id,
+              packageDigest: revision.digest,
+              operation: projectDetail,
+              project: expected
+            },
+            null,
+            2
+          ),
+          { mode: 0o600 }
+        );
+      }
       await expect(
         readFile(join(host.layout.root, 'klein/toolchain/compiler/.git/HEAD'))
       ).rejects.toMatchObject({ code: 'ENOENT' });

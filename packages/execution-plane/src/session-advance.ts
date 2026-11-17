@@ -1,4 +1,4 @@
-import { localizedAssetField } from '@keeco/contracts';
+import { localizedAssetField, sessionPluginSelectionKey } from '@keeco/contracts';
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type {
   SessionAdmissionStore,
@@ -14,7 +14,7 @@ import {
 } from '@keeco/plugins/builtin/sessions';
 import { reconcileSessionGoalCompletion } from './session-goal-completion.js';
 import { hasEnteredMemory } from './session-memory-event.js';
-import type { ModelContentPart } from '@keeco/agent-runtime';
+import type { BoundSessionPlugin, BoundTool, ModelContentPart } from '@keeco/agent-runtime';
 import { skillActivationSnapshotSchema } from '@keeco/contracts';
 import {
   projectSessionModelMessage,
@@ -47,7 +47,8 @@ export interface RunFacts {
   readonly nativeCalls?: readonly import('@keeco/harness').CallCorrelationRecord[];
   readonly nativeApprovals?: readonly NativeApprovalFacts[];
   readonly approvalMode?: import('@keeco/contracts').ToolApprovalMode;
-  readonly tools?: readonly import('@keeco/agent-runtime').BoundTool[];
+  readonly tools?: readonly BoundTool[];
+  readonly pluginComposition?: readonly BoundSessionPlugin[];
   readonly enterpriseToolCapabilities?: readonly string[];
   readonly skills?: readonly {
     skillId: string;
@@ -206,6 +207,9 @@ async function prepareSteerAttachments(input: {
 }
 
 export interface SessionAdvanceOptions {
+  readonly currentCodingSource?: Parameters<
+    typeof reconcileSessionGoalCompletion
+  >[0]['currentCodingSource'];
   readonly goals?: import('@keeco/plugins/builtin/sessions').SessionGoalStore;
   readonly service: SessionService;
   readonly admission: SessionAdmissionStore;
@@ -426,12 +430,32 @@ export async function recordSessionSkillAdoption(
   }
 }
 
+function boundPluginAdoption(tool: BoundTool, composition: readonly BoundSessionPlugin[]) {
+  if (tool.plugin) {
+    return { ...tool.plugin, name: tool.plugin.packageKey, operations: tool.operations };
+  }
+  if (!tool.component || !tool.cordis || !tool.sessionPlugin) return;
+  const key = sessionPluginSelectionKey(tool.sessionPlugin);
+  const entry = composition.find((row) => sessionPluginSelectionKey(row.selection) === key);
+  return {
+    name:
+      entry?.sessionPluginProduct?.name ||
+      tool.sessionPluginProduct?.name ||
+      tool.cordis.packageKey,
+    packageKey: tool.component.packageKey,
+    installationId: tool.component.installationId,
+    installationControlVersion: tool.component.controlVersion,
+    packageVersion: tool.cordis.version,
+    operations: tool.cordis.selectionOperations
+  };
+}
+
 /**
  * G3 plugin adoption facts: one timeline row per plugin installation the
  * run's OWN durable binding sealed — the same ledger facts the call
  * projection annotates, so a plugin selected at admission and actually bound
- * leaves evidence even before any call dispatches against it. Built-in
- * capabilities (plugin = null) are not plugin adoptions. Idempotent by event
+ * leaves evidence even before any call dispatches against it. Ambient
+ * host capabilities without a session plugin grant do not produce a row. Idempotent by event
  * id; a re-bound control version is a new adoption fact by design.
  */
 export async function recordSessionPluginAdoption(
@@ -442,12 +466,13 @@ export async function recordSessionPluginAdoption(
     runId: string;
     sourceInputSeq?: number | null;
     answeringInputSeq?: number | null;
-    tools: readonly import('@keeco/agent-runtime').BoundTool[];
+    tools: readonly BoundTool[];
+    pluginComposition?: readonly BoundSessionPlugin[];
   }
 ): Promise<void> {
   const seen = new Set<string>();
   for (const tool of input.tools) {
-    const plugin = tool.plugin;
+    const plugin = boundPluginAdoption(tool, input.pluginComposition ?? []);
     if (!plugin) continue;
     const controlVersion = plugin.installationControlVersion;
     if (seen.has(plugin.installationId)) continue;
@@ -462,7 +487,7 @@ export async function recordSessionPluginAdoption(
         itemId: eventId,
         payload: {
           runId: input.runId,
-          title: `载入插件 ${plugin.packageKey}`,
+          title: `载入插件 ${plugin.name}`,
           status: 'succeeded',
           ...(input.sourceInputSeq !== null && input.sourceInputSeq !== undefined
             ? { sourceInputSeq: input.sourceInputSeq }
@@ -472,7 +497,7 @@ export async function recordSessionPluginAdoption(
             pluginId: plugin.packageKey,
             installationId: plugin.installationId,
             controlVersion,
-            operations: [...tool.operations],
+            operations: [...plugin.operations],
             packageVersion: plugin.packageVersion,
             adoption: 'execution_binding'
           })
@@ -484,6 +509,7 @@ export async function recordSessionPluginAdoption(
 }
 
 export class SessionAdvance {
+  private readonly currentCodingSource: SessionAdvanceOptions['currentCodingSource'];
   private readonly goals: SessionAdvanceOptions['goals'];
   private readonly service: SessionService;
   private readonly admission: SessionAdmissionStore;
@@ -506,6 +532,7 @@ export class SessionAdvance {
 
   constructor(options: SessionAdvanceOptions) {
     this.goals = options.goals;
+    this.currentCodingSource = options.currentCodingSource;
     this.service = options.service;
     this.admission = options.admission;
     this.store = options.store;
@@ -574,7 +601,8 @@ export class SessionAdvance {
           runId: run.runId,
           sourceInputSeq: run.sourceInputSeq ?? null,
           answeringInputSeq: run.answeringInputSeq ?? null,
-          tools: run.tools ?? []
+          tools: run.tools ?? [],
+          pluginComposition: run.pluginComposition ?? []
         });
       }
       if (run && TERMINAL.has(run.status)) {
@@ -777,7 +805,8 @@ export class SessionAdvance {
       runId: run.runId,
       sourceInputSeq: run.sourceInputSeq ?? null,
       answeringInputSeq: run.answeringInputSeq ?? null,
-      tools: run.tools ?? []
+      tools: run.tools ?? [],
+      pluginComposition: run.pluginComposition ?? []
     });
   }
 
@@ -786,6 +815,7 @@ export class SessionAdvance {
       await reconcileSessionGoalCompletion({
         store: this.store,
         goals: this.goals,
+        ...(this.currentCodingSource ? { currentCodingSource: this.currentCodingSource } : {}),
         admission: this.admission,
         ...(this.delegations ? { delegations: this.delegations } : {}),
         scope,

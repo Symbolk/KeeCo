@@ -52,3 +52,39 @@ it('reports directory and traversal bounds instead of claiming a complete index'
   expect(result.paths.length).toBeLessThanOrEqual(1999);
   expect(list.mock.calls.length).toBeLessThanOrEqual(2001);
 });
+
+it('matches file names at any depth and prunes unrelated directories for rooted patterns', async () => {
+  const tree = new Map([
+    ['', [folder('routes'), folder('test'), file('employees.js')]],
+    ['routes', [folder('admin'), file('employees.js')]],
+    ['routes/admin', [file('employees.ts')]],
+    ['test', [file('acceptance.js'), file('smoke.js')]]
+  ]);
+  const list = vi.fn<ProjectFileStore['list']>(async (_actor, _project, prefix = '') => ({
+    prefix,
+    entries: tree.get(prefix)!,
+    truncated: false
+  }));
+  const glob = (pattern: string, limit?: number) =>
+    listProjectFilePaths({ list }, actor, 'project', undefined, { pattern, limit });
+  expect(await glob('routes/**/employee?.{js,ts}')).toEqual({
+    paths: ['routes/admin/employees.ts', 'routes/employees.js'],
+    truncated: false
+  });
+  expect(list.mock.calls.map((call) => call[2])).toEqual(['', 'routes', 'routes/admin', '']);
+  expect(await glob('*employee*')).toEqual({
+    paths: ['employees.js', 'routes/admin/employees.ts', 'routes/employees.js'],
+    truncated: false
+  });
+  expect(await glob('test/[a-z]*.js', 2)).toEqual({
+    paths: ['test/acceptance.js', 'test/smoke.js'],
+    truncated: false
+  });
+  expect(await glob('test/*.js', 1)).toEqual({ paths: ['test/acceptance.js'], truncated: true });
+  expect(await glob('absent/**/*.js')).toEqual({ paths: [], truncated: false });
+  list.mockClear();
+  for (const pattern of ['../*', '/tmp/*', 'C:/tmp/*', 'a\\b', '{a,b}'.repeat(7)]) {
+    await expect(glob(pattern)).rejects.toThrow();
+  }
+  expect(list).not.toHaveBeenCalled();
+});

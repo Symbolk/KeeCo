@@ -66,6 +66,19 @@ export type LeaseHolder =
   | { readonly kind: 'run'; readonly runId: string }
   | { readonly kind: 'controller'; readonly subjectId: string };
 
+export interface AcquireLeaseInput {
+  callScoped?: true;
+  interruptedLeaseId?: string;
+  leaseId: string;
+  resourceId: string;
+  holder: LeaseHolder;
+  mode: LeaseMode;
+  ttlMs: number;
+  now: Date;
+  /** Pin a transfer to the same surface and control epoch inside the grant transaction. */
+  expected?: { activationId: string; fence: bigint };
+}
+
 export interface ResourceRecord {
   readonly id: string;
   readonly scope: InteractionScope;
@@ -102,6 +115,10 @@ export interface ActivationRecord {
 }
 
 export interface LeaseRecord {
+  /** An application borrow lasts for one tool call at its original fence. */
+  readonly callScoped?: true;
+  /** Set only on a controller lease granted after revoking this exact run lease. */
+  readonly interruptedLeaseId?: string;
   readonly id: string;
   readonly resourceId: string;
   readonly activationId: string;
@@ -211,6 +228,7 @@ export type AcquireLeaseResult =
         | 'resource-quarantined'
         | 'surface-busy'
         | 'lease-active'
+        | 'transfer-stale'
         | 'quiescent-pending'
         | 'activation-missing';
     };
@@ -353,14 +371,7 @@ export interface InteractionStore {
   currentActivation(resourceId: string): Promise<ActivationRecord | null>;
 
   // -- leases ------------------------------------------------------------------
-  acquireLease(input: {
-    leaseId: string;
-    resourceId: string;
-    holder: LeaseHolder;
-    mode: LeaseMode;
-    ttlMs: number;
-    now: Date;
-  }): Promise<AcquireLeaseResult>;
+  acquireLease(input: AcquireLeaseInput): Promise<AcquireLeaseResult>;
   renewLease(input: {
     leaseId: string;
     expectedFence: bigint;
@@ -370,7 +381,12 @@ export interface InteractionStore {
   /** Voluntary give-up by the current holder; does not raise the fence. */
   releaseLease(input: { leaseId: string; expectedFence: bigint; now: Date }): Promise<boolean>;
   /** Control-plane revocation (takeover/stop): raises the resource fence. */
-  revokeLease(input: { leaseId: string; reason: string; now: Date }): Promise<LeaseRecord | null>;
+  revokeLease(input: {
+    leaseId: string;
+    reason: string;
+    now: Date;
+    onlyIfActive?: boolean;
+  }): Promise<LeaseRecord | null>;
   /**
    * Deadline expiry (recovery): active → expired, raises the resource fence,
    * and sets quiescent-pending on desktop-class resources so the same surface
@@ -382,11 +398,7 @@ export interface InteractionStore {
   getLease(leaseId: string): Promise<LeaseRecord | null>;
   /** Active leases only; recovery decides expiry by comparing deadlines. */
   listActiveLeases(): Promise<LeaseRecord[]>;
-  /**
-   * Every lease record for one resource, newest first — handback consults
-   * the interrupted agent holder (revoked records included); history is
-   * evidence, never an admission.
-   */
+  /** Lease history for recovery and audit, newest first. */
   listResourceLeases(resourceId: string): Promise<LeaseRecord[]>;
 
   // -- operations -----------------------------------------------------------------

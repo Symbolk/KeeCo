@@ -88,8 +88,7 @@ export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEl
       };
       update();
       element.addEventListener('scroll', update, { passive: true });
-      const resize =
-        typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+      const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
       resize?.observe(element);
       const mutations = new MutationObserver(update);
       mutations.observe(element, { childList: true });

@@ -1,4 +1,5 @@
 import type { ArtifactService } from '@keeco/artifacts';
+import { mcpFrameworks } from '@keeco/contracts';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import {
   isLinKeeMemRegistration,
@@ -25,7 +26,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { customMcpSchema, customMcpSupply } from './custom-mcp-connector.js';
 
+import { connectedComponentIds, mcpRegistry, type McpRegistrySources } from './mcp-registry.js';
+
 export interface StandardPluginRoutesOptions {
+  mcpRegistry?: McpRegistrySources;
   /** Explicitly composed persistent service. No memory/default-authority fallback. */
   service: StandardPluginService;
   hostBundles?: readonly HostBundle[] | undefined;
@@ -101,6 +105,35 @@ export function registerStandardPluginRoutes(
   app: FastifyInstance,
   options: StandardPluginRoutesOptions
 ): void {
+  async function registerMcp(
+    actor: StandardActor,
+    input: z.infer<typeof customMcpSchema>,
+    archiveOwner?: NonNullable<ReturnType<typeof packageArchiveOwner>>
+  ) {
+    const { supply, packageKey } = customMcpSupply(actor, input);
+    const revision = await options.service.importPackage(
+      actor,
+      supply,
+      `${packageKey}:import`,
+      null,
+      archiveOwner ?? undefined
+    );
+    const installation = await options.service.install(actor, {
+      packageId: revision.packageId,
+      idempotencyKey: `${packageKey}:install`,
+      scopeKind: 'user',
+      scopeId: actor.subjectId
+    });
+    return {
+      plugin: {
+        installationId: installation.id,
+        packageId: revision.packageId,
+        packageKey,
+        name: input.name,
+        status: installation.observedState
+      }
+    };
+  }
   const handler =
     (
       run: (actor: StandardActor, request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
@@ -283,14 +316,7 @@ export function registerStandardPluginRoutes(
           ...(skillOrigin ? { skillOrigin: skillOrigin.label } : {}),
           ...(inventory === 'mcp'
             ? {
-                connectedComponentIds: ready
-                  .filter(
-                    (c) =>
-                      c.installationId === installation.id &&
-                      c.controlVersion === installation.controlVersion &&
-                      c.packageDigest === revision.digest
-                  )
-                  .map((c) => c.componentId)
+                connectedComponentIds: connectedComponentIds(row, ready)
               }
             : {})
         };
@@ -302,6 +328,87 @@ export function registerStandardPluginRoutes(
           ? { ...inventoryRow, managedRevisionDigest: digest }
           : inventoryRow;
       });
+    })
+  );
+  app.get(
+    '/api/v1/standard-plugins/mcp-registry',
+    handler(async (actor, request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const owner = request.localActor;
+      const inventory =
+        owner && owner.userId === actor.subjectId && owner.tenantId === actor.tenantId
+          ? await options.mcpRegistry?.local?.(owner.ownerId)
+          : undefined;
+      const entries = await mcpRegistry(
+        actor,
+        inventory
+          ? {
+              ...options,
+              mcpRegistry: {
+                ...options.mcpRegistry,
+                listeners: inventory.listeners,
+                discovery: [...(options.mcpRegistry?.discovery ?? []), ...inventory.listeners]
+              }
+            }
+          : options
+      );
+      const outbound = await options.mcpRegistry?.outbound?.(actor);
+      return {
+        entries,
+        ...(inventory ? { local: inventory } : {}),
+        ...(outbound ? { outbound } : {})
+      };
+    })
+  );
+  app.get(
+    '/api/v1/standard-plugins/mcp-registry/client-installations',
+    handler(async (actor, request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const owner = request.localActor;
+      if (
+        !owner ||
+        owner.userId !== actor.subjectId ||
+        owner.tenantId !== actor.tenantId ||
+        !options.mcpRegistry?.installations
+      )
+        return error(reply, 'personal_host_required', 403);
+      return { installations: await options.mcpRegistry.installations() };
+    })
+  );
+  app.post(
+    '/api/v1/standard-plugins/mcp-registry/framework',
+    handler(async (actor, request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      if (
+        !request.localActor ||
+        request.localActor.userId !== actor.subjectId ||
+        request.localActor.tenantId !== actor.tenantId ||
+        !options.mcpRegistry?.framework
+      )
+        return error(reply, 'personal_host_required', 403);
+      const input = z
+        .strictObject({
+          framework: z.enum(mcpFrameworks),
+          consent: z.literal(true),
+          sync: z.literal(true).optional()
+        })
+        .safeParse(request.body);
+      if (!input.success) return error(reply, 'framework_consent_required', 400);
+      if (input.data.sync) {
+        if (!options.mcpRegistry.syncFramework || actor.subjectKind !== 'user')
+          return error(reply, 'personal_host_required', 403);
+        await options.service.assertAction(actor, 'import');
+        return options.mcpRegistry.syncFramework(
+          request.localActor.ownerId,
+          input.data.framework,
+          async (registration) => (await registerMcp(actor, registration)).plugin.installationId
+        );
+      }
+      try {
+        return await options.mcpRegistry.framework(input.data.framework);
+      } catch {
+        return error(reply, 'framework_config_unreadable', 422);
+      }
     })
   );
   app.get(
@@ -359,29 +466,7 @@ export function registerStandardPluginRoutes(
       if (input.transport === 'stdio' && !options.customMcpPrograms?.().includes(input.command))
         return error(reply, 'mcp_program_unavailable', 400);
       // Reuse import/install authority and receipts; no credentials or automatic activation here.
-      const { supply, packageKey } = customMcpSupply(actor, input);
-      const revision = await options.service.importPackage(
-        actor,
-        supply,
-        `${packageKey}:import`,
-        null,
-        archiveOwner ?? undefined
-      );
-      const installation = await options.service.install(actor, {
-        packageId: revision.packageId,
-        idempotencyKey: `${packageKey}:install`,
-        scopeKind: 'user',
-        scopeId: actor.subjectId
-      });
-      return {
-        plugin: {
-          installationId: installation.id,
-          packageId: revision.packageId,
-          packageKey,
-          name: input.name,
-          status: installation.observedState
-        }
-      };
+      return registerMcp(actor, input, archiveOwner ?? undefined);
     })
   );
   app.post(

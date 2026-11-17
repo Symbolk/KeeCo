@@ -16,7 +16,7 @@ import type { SystemCapability } from './system-capability-catalog.js';
 
 export const applicationDomains = {
   'knowledge-subscription': ['knowledge.brief', 'knowledge.video'],
-  klein: ['klein.inspect', 'klein.compile', 'klein.install'],
+  klein: ['klein.inspect', 'klein.compile', 'klein.trial', 'klein.install'],
   appweave: [
     'appweave.setup',
     'appweave.skills.install',

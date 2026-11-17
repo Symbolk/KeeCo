@@ -30,8 +30,10 @@ export const customMcpSchema = z.discriminatedUnion('transport', [
   })
 ]);
 
+export type CustomMcpRegistration = z.infer<typeof customMcpSchema>;
+
 /** A content namespace, never an entity ID. All durable IDs remain service-assigned UUID v7. */
-export function customMcpSupply(actor: StandardActor, input: z.infer<typeof customMcpSchema>) {
+export function customMcpSupply(actor: StandardActor, input: CustomMcpRegistration) {
   const suffix = createHash('sha256')
     .update(
       JSON.stringify([actor.tenantId, actor.subjectKind, actor.subjectId, input.idempotencyKey])

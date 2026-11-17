@@ -112,6 +112,118 @@ it('unwraps native success values without treating content envelopes as business
   });
 });
 
+const trialObservation = { path: '/contacts', title: 'Contacts', rows: [['private row']] };
+function nativeTrial(value: unknown, status = 'succeeded') {
+  return {
+    tool: 'klein.trial',
+    status,
+    detail: JSON.stringify({
+      kind: 'tool',
+      parameters: JSON.stringify({ action: 'web_search' }),
+      output: JSON.stringify({ isError: false, value, content: [] })
+    })
+  };
+}
+
+it('shows the recorded trial verdict and only the exact missing expectations', () => {
+  const checks = [
+    { header: 'Contact', matched: true },
+    { rowCell: 'Alice Tan', matched: false }
+  ];
+  const trial = { status: 'failed', observation: trialObservation, checks };
+  expect(presentCall(nativeTrial(trial))).toMatchObject({
+    status: 'succeeded',
+    statusLabel: '未满足预期',
+    resultSummary: '未找到单元格“Alice Tan”',
+    dedicatedToolRow: true,
+    output: trial
+  });
+  expect(
+    presentCall(
+      nativeTrial({ ...trial, checks: checks.map((c) => ({ ...c, matched: false })) }),
+      'en-US'
+    )
+  ).toMatchObject({
+    statusLabel: 'Expectations unmet',
+    resultSummary: 'Column header “Contact” was not found · Cell “Alice Tan” was not found'
+  });
+  expect(presentCall(nativeTrial({ ...trial, status: 'observed', checks: [] })).statusLabel).toBe(
+    '已观察页面'
+  );
+  const passed = { ...trial, status: 'passed', checks: [checks[0]] };
+  expect(presentCall(nativeTrial(passed)).statusLabel).toBe('试跑通过');
+  expect(
+    presentCall({ tool: 'klein.trial', status: 'completed', receipt: { output: passed } }, 'en-US')
+  ).toMatchObject({ statusLabel: 'Trial passed', dedicatedToolRow: true });
+});
+
+it('explains handback and unverifiable searches using the trial receipt', () => {
+  const message = '已点击搜索，尚未观察到结果表刷新。请在原网页核对。';
+  const trial = {
+    status: 'needs_input',
+    checks: [{ header: 'Contact', matched: true }],
+    observation: { ...trialObservation, message, status: 'needs_input' }
+  };
+  expect(presentCall(nativeTrial(trial))).toMatchObject({
+    statusLabel: '需要输入或核实',
+    resultSummary: message
+  });
+  expect(
+    presentCall(nativeTrial({ status: 'needs_input', reason: 'resource_busy' }))
+  ).toMatchObject({
+    statusLabel: '需要输入或核实',
+    resultSummary: '标签页正在被控制。交还后先核对原页，再继续试跑。'
+  });
+  expect(
+    presentCall(nativeTrial({ ...trial, observation: { message: 'arbitrary host text' } }))
+      .resultSummary
+  ).toBeUndefined();
+});
+
+it.each([
+  null,
+  { status: 'passed', observation: trialObservation, checks: [] },
+  {
+    status: 'passed',
+    observation: trialObservation,
+    checks: [{ rowCell: 'Missing', matched: false }]
+  },
+  { status: 'failed', observation: trialObservation, checks: [{ header: 'Name', matched: true }] },
+  { status: 'passed', checks: [{ matched: true }] },
+  {
+    status: 'passed',
+    observation: { status: 'needs_input' },
+    checks: [{ header: 'Name', matched: true }]
+  }
+])('keeps incomplete or inconsistent trial receipts unverified', (trial) => {
+  expect(presentCall(nativeTrial(trial)).statusLabel).toBe('需要输入或核实');
+});
+
+it('preserves running and failed calls and never reads a trial verdict from unrelated tools', () => {
+  const trial = {
+    status: 'passed',
+    observation: trialObservation,
+    checks: [{ header: 'Contact', matched: true }]
+  };
+  expect(presentCall(nativeTrial(trial, 'running')).statusLabel).toBe('执行中');
+  const receipt = { output: { isError: true, value: trial, error: { message: 'web_error' } } };
+  expect(presentCall({ tool: 'klein.trial', status: 'failed', receipt })).toMatchObject({
+    statusLabel: '执行失败',
+    error: 'web_error',
+    technical: receipt
+  });
+  expect(presentCall({ tool: 'klein.trial', status: 'succeeded', receipt }).statusLabel).toBe(
+    '需要输入或核实'
+  );
+  expect(
+    presentCall({
+      tool: 'another.trial',
+      status: 'succeeded',
+      receipt: { parameters: { operation: 'klein.trial' }, output: trial }
+    }).statusLabel
+  ).toBe('已完成');
+});
+
 it('shows an unsent superseded model call without implying a result or pending execution', () => {
   expect(
     presentCall({
@@ -383,6 +495,52 @@ it('presents known activities in human language while retaining their exact iden
   expect(
     presentCall({ tool: 'exec_command', receipt: { parameters: { command: 'npm test' } } })
   ).toMatchObject({ label: '运行命令', category: 'command', input: { command: 'npm test' } });
+});
+it('groups native file exploration and reports only the observed read window and match count', () => {
+  const activity = { version: 1, action: 'tool', identity: 'project.files.read', source: 'call' };
+  const read = {
+    tool: 'project.files.read',
+    activity,
+    status: 'succeeded',
+    toolDisplay: { provider: 'Files', operation: '读取项目文件' },
+    receipt: {
+      parameters: { path: 'routes/employees.js', lines: { start: 181, count: 200 } },
+      output: { isError: false, value: { lineRange: { start: 181, end: 190 } } }
+    }
+  };
+  expect(presentCall(read)).toMatchObject({
+    category: 'read',
+    dedicatedToolRow: false,
+    subject: 'routes/employees.js:181–190'
+  });
+  expect(presentCall({ ...read, status: 'failed' }).subject).toBe('routes/employees.js');
+  expect(
+    presentCall({ ...read, receipt: { parameters: { path: 'routes/employees.js' } } }).subject
+  ).toBe('routes/employees.js');
+  expect(
+    presentCall({
+      tool: 'project.files.glob',
+      status: 'succeeded',
+      receipt: {
+        parameters: { pattern: 'test/**/*.js' },
+        output: { paths: ['test/acceptance.js'], truncated: true }
+      }
+    })
+  ).toMatchObject({
+    category: 'search',
+    subject: '“test/**/*.js”',
+    resultSummary: '1 个文件（已截断）'
+  });
+  expect(
+    presentCall({
+      tool: 'project.files.search',
+      receipt: { parameters: { prefix: 'routes', query: 'employee' } }
+    })
+  ).toMatchObject({ category: 'search', subject: 'routes · “employee”' });
+  expect(presentCall({ tool: 'project.files.list' })).toMatchObject({
+    category: 'search',
+    subject: '.'
+  });
 });
 it('does not invent the purpose of unknown functions or discard their original identifier', () => {
   expect(presentCall({ tool: 'plugin.private_function_v2' })).toMatchObject({
@@ -781,4 +939,30 @@ it('projects only a successful Office render receipt as a preview attachment', (
       receipt: { output: { preview: { ...preview, attachmentId: 'invalid' } } }
     }).renderPreview
   ).toBeUndefined();
+});
+
+it('renders verified Plane steps from an installed workflow in the Session timeline', () => {
+  const view = presentCall(
+    {
+      tool: 'plugin.native-installed',
+      status: 'succeeded',
+      detail: JSON.stringify({
+        parameters: JSON.stringify({ operation: 'plane_workflow', arguments: { stage: 'resume' } }),
+        output: JSON.stringify({
+          isError: false,
+          value: {
+            status: 'running',
+            steps: [
+              { id: 'project', status: 'completed' },
+              { id: 'issue', status: 'completed_by_user' },
+              { id: 'cycle', status: 'pending' }
+            ]
+          }
+        })
+      })
+    },
+    'zh-CN'
+  );
+  expect(view.dedicatedToolRow).toBe(true);
+  expect(view.workflowProgress).toBe('项目 · 已创建 → 任务 · 已核实人工保存');
 });

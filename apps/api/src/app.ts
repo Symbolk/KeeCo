@@ -1,3 +1,4 @@
+import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { registerPackageArchive } from './package-archive.js';
 import { feishuPermissionDirectory } from './feishu-permission-directory.js';
 import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
@@ -295,6 +296,7 @@ import {
   createComputerToolInvoker,
   createInteractionPermissionBoundary,
   createLedgerAuthoritySource,
+  canResumeInteractionRun,
   createLedgerPreRunFacts,
   createSessionResourceRehydrator,
   type InteractionIdentityDirectory
@@ -4601,7 +4603,12 @@ async function buildAppCore(
       }),
       session: () => nativeSessionCapabilities,
       store: runStore,
-      ...(pool ? { memory: () => coreMemory, memoryCommands: () => coreMemory } : {}),
+      ...(pool
+        ? {
+            memory: () => (runtime.context.get('memory')?.available ? coreMemory : null),
+            memoryCommands: () => (runtime.context.get('memory')?.available ? coreMemory : null)
+          }
+        : {}),
       ...(pool && secretsBox && nonModelUsage ? { web: () => websearch } : {}),
       ...(skills ? { instructions: () => executionBinding } : {}),
       skillHub: async (run) => {
@@ -7710,6 +7717,7 @@ async function buildAppCore(
                   : {}),
             runRole: bound.rows[0]?.run_role ?? 'unbound',
             tools: run.binding?.tools ?? [],
+            pluginComposition: run.binding?.pluginComposition ?? [],
             enterpriseToolCapabilities: await enterpriseToolCapabilities(
               pool,
               run.binding?.tools ?? []
@@ -9722,6 +9730,12 @@ async function buildAppCore(
         resolveActor: pluginActor
       });
       registerStandardPluginRoutes(app, {
+        mcpRegistry: {
+          outbound: (actor) =>
+            recentRegistryCalls(pool, installedMcp, config.runtime.workspaceId, actor),
+          discovery: config.mcp?.discovery,
+          embedded: () => nativeToolsHost.embeddedMcpServices()
+        },
         ...(artifacts ? { documents: artifacts } : {}),
         connectedMcp: async (actor) =>
           (await installedMcp?.availableComponents({
@@ -11213,6 +11227,9 @@ async function buildAppCore(
           control: interactionControl,
           subjectId: accountId,
           context: {
+            canResumeRun: async (runId) =>
+              !!interactionAccountDirectory &&
+              canResumeInteractionRun(runStore, interactionAccountDirectory, runId, accountId),
             closeResource: async (resourceId) => {
               const resource = await interactionStore.getResource(resourceId);
               if (resource?.status === 'closed') return { confirmed: true, leftovers: [] };

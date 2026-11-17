@@ -23,7 +23,11 @@ export type {
 } from './sqlite.js';
 export { SqliteRunBindingPort } from './delegation-run-binding-port-sqlite.js';
 export { SqliteProjects } from './projects-sqlite.js';
-export { ProjectError, ProjectGitPreconditionError } from './project-errors.js';
+export {
+  ProjectError,
+  ProjectFilePreconditionError,
+  ProjectGitPreconditionError
+} from './project-errors.js';
 export {
   setDefaultSessionsHash,
   requireDefaultSessionsHash,

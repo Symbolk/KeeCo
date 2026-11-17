@@ -101,6 +101,8 @@ export async function compilePlugin({
       output: join(staging, 'contracts'),
       signal
     });
+    // Empty source coverage is a definitive analysis result. No installable package exists.
+    if (extraction.status === 'no_supported_operations') return extraction;
     const features = await writePluginBundle(staging, {
       profile,
       web,
@@ -120,9 +122,8 @@ export async function compilePlugin({
       features,
       coverage: extraction.coverage
     };
-  } catch (error) {
+  } finally {
     await rm(staging, { recursive: true, force: true });
-    throw error;
   }
 }
 export async function writePluginBundle(

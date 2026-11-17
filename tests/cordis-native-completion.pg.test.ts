@@ -41,6 +41,7 @@ const source = `export default { name: 'math', inject: ['tools'], apply(ctx, con
         const replay = await ctx.tools.execute({ callId: exec.callId, name: 'calculate', arguments: { value: 1 }, signal: exec.signal, authority: exec.authority });
         if (!replay.isError || !replay.error.message.includes('native_operation_not_admitted')) throw new Error('nested operation was not refused');
       }
+      if (args.value === 99) throw new Error('目标网站标签正在人工接管中，请交还代理后再试。');
       return args.value * (config.factor ?? 2); } });
   ctx.tools.register({ name: 'mirror', description: 'Return structured values', sideEffect: 'none',
     parameters: { type: 'object', properties: { values: { type: 'array', items: { type: 'boolean' } }, email: { type: 'string', format: 'email' } }, required: ['values'], additionalProperties: false },
@@ -49,7 +50,7 @@ const source = `export default { name: 'math', inject: ['tools'], apply(ctx, con
   ctx.tools.register({ name: 'wait', description: 'Cooperative cancellation', sideEffect: 'none', parameters: { type: 'object', additionalProperties: false },
     output: { schema: { type: 'null' }, render: () => [] }, async execute(args, exec) { await new Promise((_, reject) => { if (exec.signal.aborted) reject(new Error('aborted')); else exec.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }); }); return null; } });
   ctx.tools.register({ name: 'unknown', description: 'Unknown external result', parameters: { type: 'object', additionalProperties: false },
-    output: { schema: { type: 'null' }, render: () => [] }, async execute() { throw new Error('external receipt lost'); } });
+    output: { schema: { type: 'null' }, render: () => [] }, async execute() { throw new Error('目标网站标签正在人工接管中，请交还代理后再试。'); } });
 } };`;
 
 suite('generic Cordis installation business and management closure', () => {
@@ -417,8 +418,15 @@ suite('generic Cordis installation business and management closure', () => {
     controller.abort();
     expect(await pending).toMatchObject({ outcome: 'canceled' });
     expect(s.bootstrap.installationGeneration(item.id)!.snapshot(false).inFlight).toBe(0);
+    expect(
+      await s.target.execute(await s.command(item.id, 'calculate', { value: 99 }))
+    ).toMatchObject({
+      outcome: 'failed',
+      error: { message: 'native_plugin_execution_failed' }
+    });
     expect(await s.target.execute(await s.command(item.id, 'unknown', {}))).toMatchObject({
-      outcome: 'external-unknown'
+      outcome: 'external-unknown',
+      error: { message: 'Native tool did not confirm its external outcome.' }
     });
   });
 });

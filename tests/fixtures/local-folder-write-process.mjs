@@ -79,20 +79,20 @@ try {
     assert.equal(response.statusCode, 200, response.body);
     return response.json();
   };
-  const mode = async (permission, value) => {
+  const switchProjects = async (enabled) => {
     const installations = await request('/api/v1/standard-plugins/installations');
-    const admitted = installations.find(
+    const projects = installations.find(
       (row) => row.revision.packageKey === '@keeco/bundle-projects'
     );
-    assert.ok(admitted);
-    const endpoint = '/api/v1/plugins/installations/' + admitted.installation.id + '/permissions';
-    const item = (await request(endpoint)).capabilities.find((i) => i.id === permission);
-    await request(endpoint + '/mode', {
-      capability: permission,
-      mode: value,
-      revision: item.settingsRevision,
-      definitionDigest: item.definitionDigest
-    });
+    assert.ok(projects);
+    const installation = projects.installation;
+    if ((installation.desiredState === 'enabled') !== enabled)
+      await request(
+        `/api/v1/standard-plugins/installations/${installation.id}/${enabled ? 'enable' : 'disable'}`,
+        {
+          expectedControlVersion: installation.controlVersion
+        }
+      );
   };
   const saved = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state)) : undefined;
   const args = saved?.args ?? {
@@ -108,8 +108,14 @@ try {
     });
   };
   if (['before', 'after', 'create-before', 'create-after'].includes(action)) {
-    await mode('projects.files.read', 'allow');
-    await mode('projects.files.write', 'allow');
+    await switchProjects(true);
+    const provider = await host.pluginPlatform.store.resolveUserComponent(
+      owner.tenantId,
+      owner.userId,
+      '@keeco/bundle-projects',
+      'host'
+    );
+    assert.ok(provider?.binding);
     const chosen = await request('/api/v1/projects/local-folder/choose', {});
     const project = (
       await request('/api/v1/projects/local-folder/create', {
@@ -158,7 +164,15 @@ try {
       model: null,
       skills: [],
       budget,
-      tools: [{ capability, capabilityVersion: '1.0.0', plugin: null, operations: [] }],
+      tools: [
+        {
+          capability,
+          capabilityVersion: '1.0.0',
+          plugin: null,
+          component: provider.binding,
+          operations: []
+        }
+      ],
       targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
       compilerVersion: 'execution-binding-compiler/v1'
     });
@@ -269,7 +283,7 @@ try {
         { code: 'project_file_invalid_path' }
       );
     }
-    if (action === 'revoke') await mode('projects.files.write', 'deny');
+    if (action === 'revoke') await switchProjects(false);
     const live = (
       await db.query('SELECT lease_expires_at FROM agent_session_mappings WHERE run_id=?', [
         ref.runId

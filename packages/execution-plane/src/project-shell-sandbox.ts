@@ -29,7 +29,7 @@ const profile = `(version 1)
   (subpath "/Library/Developer/CommandLineTools")
   (subpath "/Applications/Xcode.app/Contents/Developer/usr")
   (subpath "/private/etc/ssl") (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/zero")
-  (literal (param "NODE")) (subpath (param "NPM"))
+  (literal (param "NODE")) (literal (param "NPMBIN")) (subpath (param "NPM"))
   (subpath (param "ROOT")) (subpath (param "TMP")))
 (allow file-write* (literal "/dev/null") (subpath (param "ROOT")) (subpath (param "TMP")))
 (deny file-write* (literal (param "ROOT")))
@@ -67,7 +67,8 @@ export async function runProjectShell(
   signal: AbortSignal,
   validate: () => Promise<void>,
   output: (stream: 'stdout' | 'stderr', chunk: Buffer) => void,
-  network: ShellNetworkOptions = {}
+  network: ShellNetworkOptions = {},
+  snapshot?: { owner: string; sourceFile: string; preload: string; argv: string[]; digest?: string }
 ): Promise<ShellExit> {
   if (!hasProjectShellSandbox()) throw Error('当前宿主没有可用的项目 shell 沙箱。');
   const cwd = await realpath(join(root, request.cwd ?? ''));
@@ -107,6 +108,9 @@ export async function runProjectShell(
     if (proxy) env.HTTPS_PROXY = env.https_proxy = 'http://127.0.0.1:' + proxy.port;
     const rules = [
       profile,
+      ...(snapshot
+        ? ['(allow file-read* (literal (param "SOURCE")) (literal (param "PRELOAD")))']
+        : []),
       '(deny file-read-data file-write* (subpath (param "GIT")))',
       '(deny file-read-data file-write* (require-all (subpath (param "ROOT")) (regex #"/(' +
         reserved +
@@ -123,51 +127,84 @@ export async function runProjectShell(
       '-D',
       'NPM=' + npm,
       '-D',
+      'NPMBIN=' + join(bin, 'npm'),
+      '-D',
       'GIT=' + join(root, '.git'),
       '-p',
       rules,
-      '/bin/sh',
-      '-c',
-      request.script
+      ...(snapshot ? snapshot.argv : ['/bin/sh', '-c', request.script])
     ];
+    if (snapshot) {
+      args.unshift('-D', 'SOURCE=' + snapshot.sourceFile, '-D', 'PRELOAD=' + snapshot.preload);
+      Object.assign(env, {
+        NODE_OPTIONS: '--require=' + JSON.stringify(snapshot.preload),
+        KEECO_SNAPSHOT_INPUT: snapshot.sourceFile,
+        KEECO_SNAPSHOT_ROOT: root,
+        KEECO_SNAPSHOT_NPM: join(bin, 'npm'),
+        KEECO_EXPECTED_SOURCE_DIGEST: snapshot.digest
+      });
+    }
     await validate();
     signal.throwIfAborted();
-    return await new Promise<ShellExit>((resolve, reject) => {
-      const worker = fork(
-        new URL('./project-shell-worker.js', import.meta.url),
-        ['--project-shell-worker'],
-        {
-          cwd: scratch,
-          env: {},
-          execArgv: [],
-          stdio: ['ignore', 'pipe', 'pipe', 'ipc']
-        }
-      );
-      let result: ShellExit | undefined;
-      const abort = () => {
-        if (worker.connected) worker.send({ stop: true }, () => {});
-      };
-      signal.addEventListener('abort', abort, { once: true });
-      worker.stdout!.on('data', (chunk) => output('stdout', chunk));
-      worker.stderr!.on('data', (chunk) => output('stderr', chunk));
-      worker.once('message', (message) => {
-        result = message as ShellExit;
-      });
-      worker.once('error', reject);
-      worker.once('close', () => {
-        signal.removeEventListener('abort', abort);
-        if (signal.aborted) reject(signal.reason);
-        else if (result) resolve(result);
-        else reject(Error('项目 shell 宿主已断开，请核验项目文件。'));
-      });
-      worker.send({ args, env, cwd, timeoutMs: request.timeoutMs ?? 120_000 }, (error) => {
-        if (error) abort();
-      });
-      if (signal.aborted) abort();
-    });
+    return await superviseSandbox(
+      '/usr/bin/sandbox-exec',
+      args,
+      env,
+      cwd,
+      request.timeoutMs ?? 120_000,
+      signal,
+      output,
+      snapshot ? [snapshot.owner, scratch] : [scratch]
+    );
   } finally {
     networkLifetime.abort();
     await proxy?.close();
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+/** IPC lifetime belongs to the host; loss of that lifetime also stops descendants. */
+export function superviseSandbox(
+  executable: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  timeoutMs: number,
+  signal: AbortSignal,
+  output: (stream: 'stdout' | 'stderr', data: Buffer) => void,
+  cleanup: string[]
+) {
+  return new Promise<ShellExit>((resolve, reject) => {
+    const worker = fork(
+      new URL('./project-shell-worker.js', import.meta.url),
+      ['--project-shell-worker'],
+      {
+        cwd,
+        env: {},
+        execArgv: [],
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc']
+      }
+    );
+    let result: ShellExit | undefined;
+    const abort = () => {
+      if (worker.connected) worker.send({ stop: true }, () => {});
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    worker.stdout!.on('data', (chunk) => output('stdout', chunk));
+    worker.stderr!.on('data', (chunk) => output('stderr', chunk));
+    worker.once('message', (message) => {
+      result = message as ShellExit;
+    });
+    worker.once('error', reject);
+    worker.once('close', () => {
+      signal.removeEventListener('abort', abort);
+      if (signal.aborted) reject(signal.reason);
+      else if (result) resolve(result);
+      else reject(Error('项目 shell 宿主已断开，请核验项目文件。'));
+    });
+    worker.send({ executable, args, env, cwd, timeoutMs, cleanup }, (error) => {
+      if (error) abort();
+    });
+    if (signal.aborted) abort();
+  });
 }

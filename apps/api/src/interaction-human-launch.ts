@@ -27,6 +27,7 @@ export interface HumanLaunchProvider {
 export function createHumanInteractionLauncher(input: {
   store: InteractionStore;
   assertSession?(principal: HumanInteractionPrincipal, sessionId: string): Promise<void>;
+  recordBrowserPage?(resourceId: string, url: string): Promise<void>;
   directory: InteractionIdentityDirectory;
   workspaceId: string;
   browser: HumanLaunchProvider | null;
@@ -150,6 +151,8 @@ export function createHumanInteractionLauncher(input: {
       });
       if ('refused' in takeover)
         throw new ClientPortError('already_human_controlled', '未能取得该资源的控制权。');
+      if (request.kind === 'browser' && !request.replacesResourceId)
+        await input.recordBrowserPage?.(resourceId, request.url);
       if (request.sessionId) {
         await input.assertSession!(principal, request.sessionId);
         await input.store.associateSessionResource({

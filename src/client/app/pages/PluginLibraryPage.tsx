@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Badge,
   Button,
   ContentState,
   GlobalTagList,
@@ -60,9 +61,13 @@ import {
   matchesExternalAgent,
   useExternalAgentDirectory
 } from './capabilities/ExternalAgentsCatalog';
+import { McpDiscoveryServices } from './McpDiscoveryServices';
+import { McpRegistry, useMcpRegistry } from './McpRegistry';
+import type { DiscoveredMcpService } from '@keeco/contracts';
 import { McpRegistrationDialog } from './McpRegistrationDialog';
 import { CapabilitySourceTag } from './CapabilitySourceTag';
-import { FrameworkSkillDisclosure } from './FrameworkSkills';
+import { CreatedSkills, RegisteredSkillLinks, useSkillRegistry } from './SkillRegistry';
+import { FrameworkSkillDisclosure, useSkillFrameworkTargets } from './FrameworkSkills';
 import { ArchivedPackages } from './ArchivedPackages';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import {
@@ -92,7 +97,7 @@ export function PluginLibraryPage({
 }) {
   const labels = catalogCopy[category];
   const label = labels.name;
-  const [connectorOpen, setConnectorOpen] = useState(false);
+  const [connectorOpen, setConnectorOpen] = useState<true | DiscoveredMcpService | null>(null);
   const language = useInterfaceLanguage();
   const { user } = useAuth();
   const client = useQueryClient();
@@ -101,12 +106,31 @@ export function PluginLibraryPage({
   const [params, setParams] = useSearchParams();
   const selected = params.get('plugin');
   const community = !selected && !management && params.get('view') === 'community';
-  const hasFrameworks = category === 'skills' && user?.kind === 'local-owner' && !management;
+  const frameworkOwner =
+    category === 'skills' && user?.kind === 'local-owner' && !management
+      ? `local-owner:${user.ownerId}`
+      : undefined;
+  const frameworkTargets = useSkillFrameworkTargets(frameworkOwner);
+  const hasFrameworks =
+    !!frameworkOwner && (frameworkTargets.isError || !!frameworkTargets.data?.length);
   const inventoryCategory = category === 'skills' || category === 'mcp' ? category : null;
   const view = params.get('view') ?? params.get('section');
   const connectedOnly = !management && category === 'mcp' && view === 'connected';
-  const frameworkBookmark = hasFrameworks && view === 'frameworks';
-  const browsing = !community;
+  const skillDirectory = category === 'skills' && !management;
+  const skillRegistry = skillDirectory && (!view || view === 'registry');
+  const frameworkBookmark = !!frameworkOwner && view === 'frameworks';
+  const skillDiscovery =
+    skillDirectory && (view === 'discover' || (frameworkBookmark && !params.has('origin')));
+  const canCreateSkill =
+    skillDirectory && !!user && !user.unavailableFeatures?.includes('sessionAuthoring');
+  const mcpDirectory = category === 'mcp' && !management;
+  const mcpView = mcpDirectory && !selected ? view || 'registry' : null;
+  const registry = mcpView === 'registry';
+  const registryQuery = useMcpRegistry(mcpView !== null);
+  const callCount =
+    (registryQuery.data?.local?.calls.length ?? 0) + (registryQuery.data?.outbound?.length ?? 0);
+  const browsing = !community && !registry && mcpView !== 'calls';
+  const mcpServiceList = category === 'mcp' && browsing;
   const externalSelected =
     category === 'agents' &&
     !selected &&
@@ -304,7 +328,13 @@ export function PluginLibraryPage({
     (pkg) => (!inventoryCategory || pkg.resource) && installs(pkg).length
   );
   const search = params.get('q') ?? params.get('search') ?? '';
-  const installedOnly = management || frameworkBookmark || view === 'installed';
+  const skillRecords = useSkillRegistry(
+    skillRegistry && !selected && !!user,
+    JSON.stringify(resourceScope),
+    frameworkOwner,
+    search
+  );
+  const installedOnly = management || !!frameworkOrigin || view === 'installed';
   const isPluginDirectory = category === 'plugins';
   const requestedGroup = params.get('group');
   const group =
@@ -329,7 +359,26 @@ export function PluginLibraryPage({
     : undefined;
   const installedLocal = external?.filter((agent) => agent.installed) ?? [];
   const installedCount = installed.length + installedLocal.length + inventory.length;
-  const inventoryCandidates = connectedOnly ? connected : installedOnly ? inventory : mcpDiscovery;
+  const registeredSkills = skillRegistry
+    ? [
+        ...inventory,
+        ...catalog
+          .filter(
+            (pkg) =>
+              pkg.packageId &&
+              !pkg.resource &&
+              !inventory.some((row) => row.pkg.packageKey === pkg.packageKey)
+          )
+          .flatMap(releaseMembers)
+      ]
+    : [];
+  const inventoryCandidates = skillRegistry
+    ? registeredSkills
+    : connectedOnly
+      ? connected
+      : installedOnly
+        ? inventory
+        : mcpDiscovery;
   const inventoryRows = inventoryCandidates.filter(
     (row) =>
       (!group || group === 'installed-members') &&
@@ -338,7 +387,7 @@ export function PluginLibraryPage({
   );
   const candidates = connectedOnly
     ? []
-    : installedOnly
+    : installedOnly || skillRegistry
       ? installed
       : category === 'skills'
         ? catalog.filter((pkg) => pkg.resource && resources.data?.listedIds.has(pkg.packageId))
@@ -422,6 +471,27 @@ export function PluginLibraryPage({
   };
   if (selected && params.get('tab') === 'permissions')
     return <Navigate replace to={href(selected, true, null)} state={state} />;
+  const oldPanel = registry ? params.get('panel') : null;
+  if (oldPanel === 'frameworks' || oldPanel === 'calls') {
+    return (
+      <Navigate
+        replace
+        state={state}
+        to={capabilityHref(
+          params,
+          {
+            view: oldPanel === 'frameworks' ? 'discover' : 'calls',
+            section: null,
+            panel: null,
+            panelQuery: null,
+            q: params.get('panelQuery'),
+            search: null
+          },
+          base
+        )}
+      />
+    );
+  }
   const externalAgents =
     (showLocal || externalSelected) && !selected ? (
       <ExternalAgentsCatalog
@@ -431,6 +501,122 @@ export function PluginLibraryPage({
         management={management}
       />
     ) : null;
+  const statusFilter = (
+    <Select
+      aria-label={copy(isPluginDirectory ? '插件状态' : '安装状态')}
+      value={status}
+      options={[
+        { value: '', label: copy('全部状态') },
+        ...states.map((value) => ({
+          value,
+          label: value.startsWith('local:')
+            ? localAgentStatusLabel(value)
+            : catalogStatusLabel(value)
+        }))
+      ]}
+      onChange={(value) => change({ status: value || null })}
+    />
+  );
+  const searchLabel =
+    mcpView === 'calls'
+      ? copy('搜索调用记录')
+      : registry
+        ? copy('搜索服务名称或地址')
+        : copy('搜索{{v0}}', { v0: copy(label) });
+  const searchField = (
+    <div className="application-search">
+      <UnifiedSearchInput
+        aria-label={searchLabel}
+        value={search}
+        onChange={(q) => change({ q, search: null }, true)}
+        placeholder={searchLabel}
+      />
+    </div>
+  );
+  const viewHref = (view: string | null) =>
+    capabilityHref(
+      params,
+      {
+        view,
+        section: null,
+        group: null,
+        status: null,
+        ...(skillDirectory ? { origin: null } : {}),
+        ...(mcpDirectory ? { panel: null, panelQuery: null } : {})
+      },
+      base
+    );
+  const viewLinks = (
+    <nav className="catalog-view-links" aria-label={copy('目录视图')}>
+      {(mcpDirectory || skillDirectory) && (
+        <Link to={viewHref(null)} aria-current={registry || skillRegistry ? 'page' : undefined}>
+          {copy('注册中心')}
+        </Link>
+      )}
+      <Link
+        to={viewHref(mcpDirectory || skillDirectory ? 'discover' : null)}
+        aria-current={
+          !skillRegistry && !installedOnly && !connectedOnly && browsing ? 'page' : undefined
+        }
+      >
+        {copy(labels.discover)}
+      </Link>
+      {!mcpDirectory && (
+        <>
+          <Link to={viewHref('installed')} aria-current={installedOnly ? 'page' : undefined}>
+            {copy('已安装')}
+            {!!query.data &&
+              !query.isError &&
+              !resources.isError &&
+              !resources.isLoading &&
+              (category !== 'agents' ||
+                (externalDirectory.catalog.settled && !externalDirectory.catalog.error)) &&
+              ` · ${installedCount}`}
+          </Link>
+          <Link to={viewHref('community')} aria-current={community ? 'page' : undefined}>
+            {copy('灵玑社区')}
+          </Link>
+        </>
+      )}
+      {category === 'mcp' && (
+        <>
+          {[
+            {
+              view: 'connected',
+              label: copy('已连接'),
+              active: connectedOnly,
+              count: query.isSuccess ? connected.length : undefined
+            },
+            {
+              view: 'calls',
+              label: copy('最近调用来源'),
+              active: mcpView === 'calls',
+              count: registryQuery.isSuccess ? callCount : undefined
+            }
+          ].map(({ view, label, active, count }) => (
+            <Link
+              key={view}
+              to={viewHref(view)}
+              aria-current={active ? 'page' : undefined}
+              aria-label={count === undefined ? label : label + ' ' + count}
+            >
+              {label}
+              {count !== undefined && (
+                <Badge
+                  className="mcp-nav-count"
+                  aria-hidden="true"
+                  size="small"
+                  count={count}
+                  showZero
+                  overflowCount={99}
+                />
+              )}
+            </Link>
+          ))}
+        </>
+      )}
+    </nav>
+  );
   const CatalogHeader = management ? PageHeader : CapabilityCatalogHeader;
   const page = externalSelected ? (
     <ProPageContainer title={false} className="application-store plugin-library-page">
@@ -449,7 +635,7 @@ export function PluginLibraryPage({
       {browsing && !selected && (query.isPending || (resources.isLoading && !catalog.length)) && (
         <ContentState busy title={copy('正在读取目录')} />
       )}
-      {browsing && query.isError && (
+      {(browsing || registry) && query.isError && (
         <ContentState
           title={copy('无法读取目录')}
           tone="error"
@@ -500,13 +686,22 @@ export function PluginLibraryPage({
         ) : detail && inventoryCategory && legacyMembers.length ? (
           <>
             <Button onClick={() => go(href(null), { state })}>{copy(labels.back)}</Button>
-            <CapabilityMemberSection
-              rows={legacyMembers}
-              category={inventoryCategory}
-              href={inventoryHref}
-              context={context}
-              heading={copy(labels.name)}
-            />
+            {inventoryCategory === 'mcp' ? (
+              <McpDiscoveryServices
+                rows={legacyMembers}
+                href={inventoryHref}
+                context={context}
+                heading={copy(labels.name)}
+              />
+            ) : (
+              <CapabilityMemberSection
+                rows={legacyMembers}
+                category={inventoryCategory}
+                href={inventoryHref}
+                context={context}
+                heading={copy(labels.name)}
+              />
+            )}
           </>
         ) : detail ? (
           <PluginLibraryRecord
@@ -535,9 +730,19 @@ export function PluginLibraryPage({
           />
         )
       ) : (
-        <div ref={list} className={!management ? 'plugin-directory' : undefined}>
+        <div ref={list} className={!management || mcpServiceList ? 'plugin-directory' : undefined}>
           <CatalogHeader
-            title={management ? copy('已安装{{v0}}', { v0: copy(label) }) : copy(labels.title)}
+            title={
+              management
+                ? copy('已安装{{v0}}', { v0: copy(label) })
+                : copy(
+                    skillDirectory
+                      ? '技能注册中心'
+                      : category === 'mcp'
+                        ? 'MCP 注册中心'
+                        : labels.title
+                  )
+            }
             actions={
               <>
                 {!management && (
@@ -550,7 +755,7 @@ export function PluginLibraryPage({
                 {management ? (
                   <Button onClick={() => go(href(null, false))}>{copy('浏览目录')}</Button>
                 ) : (
-                  query.data?.capabilities.import && (
+                  (query.data?.capabilities.import || canCreateSkill || hasFrameworks) && (
                     <Popover
                       trigger="click"
                       placement="bottomRight"
@@ -569,15 +774,39 @@ export function PluginLibraryPage({
                               {copy('添加 MCP 服务')}
                             </Button>
                           )}
-                          <Button
-                            type="text"
-                            onClick={() => {
-                              setMenu(null);
-                              setImporting(true);
-                            }}
-                          >
-                            {copy('从本地导入')}
-                          </Button>
+                          {canCreateSkill && (
+                            <Button
+                              type="text"
+                              onClick={() => {
+                                setMenu(null);
+                                go('/session', { state: { launchPrompt: '/skill-creator ' } });
+                              }}
+                            >
+                              {copy('使用 KeeCo 创建')}
+                            </Button>
+                          )}
+                          {query.data?.capabilities.import && (
+                            <Button
+                              type="text"
+                              onClick={() => {
+                                setMenu(null);
+                                setImporting(true);
+                              }}
+                            >
+                              {copy(skillDirectory ? '导入本地技能' : '从本地导入')}
+                            </Button>
+                          )}
+                          {hasFrameworks && (
+                            <Button
+                              type="text"
+                              onClick={() => {
+                                setMenu(null);
+                                go(viewHref('frameworks'));
+                              }}
+                            >
+                              {copy('从外部智能体发现')}
+                            </Button>
+                          )}
                           {category !== 'skills' && (
                             <Button
                               type="text"
@@ -593,7 +822,7 @@ export function PluginLibraryPage({
                       }
                     >
                       <Button type="primary" disabled={busy}>
-                        {copy('添加')} <ChevronDown size={14} />
+                        {copy(skillDirectory ? '添加技能' : '添加')} <ChevronDown size={14} />
                       </Button>
                     </Popover>
                   )
@@ -601,86 +830,15 @@ export function PluginLibraryPage({
               </>
             }
           />
-          {!management && (
-            <nav className="catalog-view-links" aria-label={copy('目录视图')}>
-              <Link
-                to={capabilityHref(
-                  params,
-                  { view: null, section: null, group: null, status: null },
-                  base
-                )}
-                aria-current={!installedOnly && !connectedOnly && browsing ? 'page' : undefined}
-              >
-                {copy(labels.discover)}
-              </Link>
-              <Link
-                to={capabilityHref(
-                  params,
-                  { view: 'installed', section: null, group: null, status: null },
-                  base
-                )}
-                aria-current={installedOnly ? 'page' : undefined}
-              >
-                {copy('已安装')}
-                {!!query.data &&
-                  !query.isError &&
-                  !resources.isError &&
-                  !resources.isLoading &&
-                  (category !== 'agents' ||
-                    (externalDirectory.catalog.settled && !externalDirectory.catalog.error)) &&
-                  ` · ${installedCount}`}
-              </Link>
-              <Link
-                to={capabilityHref(
-                  params,
-                  { view: 'community', section: null, group: null, status: null },
-                  base
-                )}
-                aria-current={community ? 'page' : undefined}
-              >
-                {copy('灵玑社区')}
-              </Link>
-              {category === 'mcp' && (
-                <Link
-                  to={capabilityHref(
-                    params,
-                    { view: 'connected', section: null, group: null, status: null },
-                    base
-                  )}
-                  aria-current={connectedOnly ? 'page' : undefined}
-                >
-                  {copy('已连接')}
-                  {query.isSuccess && ` · ${connected.length}`}
-                </Link>
-              )}
-            </nav>
-          )}
-          <ListToolbar divided={!management}>
-            <div className="application-search">
-              <UnifiedSearchInput
-                aria-label={copy('搜索{{v0}}', { v0: copy(label) })}
-                value={search}
-                onChange={(q) => change({ q, search: null }, true)}
-                placeholder={copy('搜索{{v0}}', { v0: copy(label) })}
-              />
-            </div>
-            {browsing && (
-              <Select
-                aria-label={copy(isPluginDirectory ? '插件状态' : '安装状态')}
-                value={status}
-                options={[
-                  { value: '', label: copy('全部状态') },
-                  ...states.map((value) => ({
-                    value,
-                    label: value.startsWith('local:')
-                      ? localAgentStatusLabel(value)
-                      : catalogStatusLabel(value)
-                  }))
-                ]}
-                onChange={(value) => change({ status: value || null })}
-              />
-            )}
-            {browsing && (
+          {!management && !mcpDirectory && viewLinks}
+          <ListToolbar
+            divided={!management}
+            className={mcpDirectory ? 'mcp-directory-toolbar' : ''}
+            actions={mcpDirectory ? searchField : undefined}
+          >
+            {mcpDirectory ? viewLinks : searchField}
+            {browsing && !skillRegistry && !mcpServiceList && statusFilter}
+            {browsing && !skillRegistry && !mcpServiceList && (
               <Popover
                 trigger="click"
                 placement="bottomRight"
@@ -709,16 +867,29 @@ export function PluginLibraryPage({
               </Popover>
             )}
           </ListToolbar>
-          {installedOnly && hasFrameworks && (
+          {hasFrameworks && (skillDiscovery || frameworkOrigin) && (
             <FrameworkSkillDisclosure
               key={frameworkOrigin ?? String(frameworkBookmark)}
-              owner={`local-owner:${user.ownerId}`}
+              owner={frameworkOwner!}
               initiallyOpen={frameworkBookmark}
               detail={
                 frameworkOrigin
                   ? inventory.find((row) => row.pkg.packageId === frameworkOrigin)?.pkg
                   : undefined
               }
+            />
+          )}
+          {skillRegistry && user && (
+            <CreatedSkills
+              registry={skillRecords}
+              frameworkOwner={hasFrameworks ? frameworkOwner : undefined}
+            />
+          )}
+          {skillRegistry && hasFrameworks && (
+            <RegisteredSkillLinks
+              key={frameworkOwner}
+              owner={frameworkOwner!}
+              registry={skillRecords}
             />
           )}
           {source && !management && query.data?.capabilities.import && (
@@ -744,6 +915,16 @@ export function PluginLibraryPage({
               {copy('清除筛选')} · {copy(groupLabel(group))}
             </Button>
           )}
+          {(registry || mcpView === 'discover' || mcpView === 'calls') && (
+            <McpRegistry
+              registry={registryQuery}
+              key={JSON.stringify([...key, mcpView])}
+              search={search}
+              view={mcpView}
+              canRegister={query.data?.capabilities.import === true}
+              onRegister={setConnectorOpen}
+            />
+          )}
           {community ? (
             <CommunityPluginDirectory category={category} search={search} clear={clearFilters} />
           ) : (
@@ -754,13 +935,22 @@ export function PluginLibraryPage({
                 aria-label={copy(isPluginDirectory ? '插件库' : labels.title)}
               >
                 {externalAgents}
-                {inventoryCategory && inventoryRows.length > 0 && (
+                {mcpServiceList && (
+                  <McpDiscoveryServices
+                    rows={inventoryRows}
+                    href={inventoryHref}
+                    context={context}
+                    heading={copy(connectedOnly ? '已连接' : installedOnly ? '已安装' : 'MCP 服务')}
+                    filter={connectedOnly && !status ? null : statusFilter}
+                  />
+                )}
+                {!mcpServiceList && inventoryCategory && inventoryRows.length > 0 && (
                   <CapabilityMemberSection
                     rows={inventoryRows}
                     category={inventoryCategory}
                     href={inventoryHref}
                     context={context}
-                    heading={copy(connectedOnly ? '已连接' : installedOnly ? '已安装' : 'MCP 服务')}
+                    heading={copy(skillRegistry ? '已登记技能' : '已安装')}
                   />
                 )}
                 {sections.map(({ key, rows }) => (
@@ -895,7 +1085,7 @@ export function PluginLibraryPage({
               </div>
             )
           )}
-          {browsing && !management && resultCount > 0 && (
+          {browsing && !skillRegistry && !management && !mcpServiceList && resultCount > 0 && (
             <p className="plugin-directory-count">
               {copy(isPluginDirectory ? '共 {{count}} 个插件' : '共 {{count}} 项', {
                 count: resultCount
@@ -904,6 +1094,13 @@ export function PluginLibraryPage({
           )}
           {browsing &&
             !resultCount &&
+            (!skillRegistry ||
+              (!skillRecords.createdRows.length &&
+                !skillRecords.linkedRows.length &&
+                !skillRecords.created.isLoading &&
+                !skillRecords.created.isError &&
+                !skillRecords.links.isLoading &&
+                !skillRecords.links.isError)) &&
             !query.isPending &&
             !query.isError &&
             !resources.isError &&
@@ -918,11 +1115,26 @@ export function PluginLibraryPage({
                     ? isPluginDirectory
                       ? '没有匹配的插件'
                       : '没有匹配的结果'
-                    : '此分类暂无可用内容'
+                    : skillRegistry
+                      ? '暂无已登记的技能'
+                      : skillDiscovery
+                        ? '暂无市场技能'
+                        : connectedOnly
+                          ? '未连接'
+                          : '此分类暂无可用内容'
                 )}
+                description={
+                  connectedOnly && !search && !group && !status
+                    ? copy('连接服务并选择工具后，可在此管理权限')
+                    : undefined
+                }
                 actions={
                   search || group || status ? (
                     <Button onClick={clearFilters}>{copy('清除筛选')}</Button>
+                  ) : connectedOnly ? (
+                    <Link className="mcp-empty-action" to={viewHref('discover')}>
+                      {copy('发现 MCP')}
+                    </Link>
                   ) : undefined
                 }
               />
@@ -932,12 +1144,17 @@ export function PluginLibraryPage({
       {category === 'mcp' && connectorOpen && (
         <McpRegistrationDialog
           open
-          onClose={() => setConnectorOpen(false)}
-          onConnected={() => void query.refetch()}
+          {...(connectorOpen === true ? {} : { discovered: connectorOpen })}
+          onClose={() => setConnectorOpen(null)}
+          onConnected={() => {
+            void query.refetch();
+            void client.invalidateQueries({ queryKey: ['mcp-registry'] });
+          }}
         />
       )}
       {importing && (
         <StandardPluginImportModal
+          skillOnly={skillDirectory}
           onClose={() => setImporting(false)}
           onImported={(pkg) => {
             setImporting(false);

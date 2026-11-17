@@ -19,6 +19,26 @@ describe('server-owned activity facts', () => {
     });
     expect(sessionActivitySchema.safeParse(activity).success).toBe(true);
   });
+  it('maps project discovery and reads to file activities in live and historical receipts', () => {
+    for (const [tool, action] of [
+      ['list', 'fileFind'],
+      ['glob', 'fileFind'],
+      ['search', 'fileFind'],
+      ['read', 'fileRead']
+    ]) {
+      const activity = deriveSessionActivity({
+        tool: 'project.files.' + tool,
+        detail: {
+          parameters: {
+            prefix: 'src',
+            pattern: '*.ts',
+            path: tool === 'read' ? 'src/main.ts' : undefined
+          }
+        }
+      });
+      expect(activity).toMatchObject({ action, target: tool === 'read' ? 'src/main.ts' : 'src' });
+    }
+  });
   it('updates from pending input to settled output without converting prose into success', () => {
     const base = {
       tool: 'plugin.native-id',

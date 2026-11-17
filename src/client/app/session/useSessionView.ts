@@ -18,6 +18,8 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
+import { interactionsApi } from '@keeco/shared/api/interactions';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
 import { AcceptedSessionSubmissionError, presentSessionSubmissionError } from './submission';
 import {
@@ -56,6 +58,8 @@ export interface SessionSubmitInput {
   /** 交互面板标记的目标（§12.3）：仅随 steer 发送；steer 可只带标注。 */
   annotations?: SessionTargetAnnotationMark[];
   plugins?: SessionPluginSelection[];
+  /** Local browser tabs prepared for this send. Bind draft tabs before admitting its first Run. */
+  websiteResourceIds?: string[];
   modelId?: string;
   externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
   externalProjectGrantId?: string;
@@ -819,7 +823,24 @@ export function useSessionView(
         // a previous account's draft using the next account's authenticated cookie.
         if (actor !== entryActor.current)
           return { ok: false, error: '账号已变化，内容尚未发送，请重新确认。' };
-        const targetSessionId = sessionId ?? resolvedTarget;
+        let targetSessionId = sessionId ?? resolvedTarget;
+        if (!remoteSession && !sessionId && input.websiteResourceIds?.length) {
+          const resourceIds = [...new Set(input.websiteResourceIds)];
+          targetSessionId ??= (
+            await sessionApi.createEmptySession({
+              commandKey: 'plugin-website:' + resourceIds[0],
+              title: interfaceCopy('新会话'),
+              ...(projectId ? { projectId } : {})
+            })
+          ).sessionId;
+          for (const resourceId of resourceIds) {
+            if (actor !== entryActor.current || activeSession.current !== sessionId)
+              throw Error(interfaceCopy('会话打开失败，请重试'));
+            await interactionsApi.associateSession(resourceId, targetSessionId);
+          }
+          if (actor !== entryActor.current || activeSession.current !== sessionId)
+            throw Error(interfaceCopy('会话打开失败，请重试'));
+        }
         const liveRun = state.liveRun as { runId?: string } | null;
         const result = await sendSessionInput(key, {
           text,
@@ -849,7 +870,7 @@ export function useSessionView(
           ...(!remoteSession ? { plugins: input.plugins ?? [] } : {}),
           kind,
           ...(targetSessionId ? { sessionId: targetSessionId } : {}),
-          ...(projectId ? { projectId } : {}),
+          ...(projectId && !targetSessionId ? { projectId } : {}),
           ...(input.modelId ? { modelId: input.modelId } : {}),
           ...(input.externalAgent ? { externalAgent: input.externalAgent } : {}),
           ...(input.externalProjectGrantId

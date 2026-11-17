@@ -8,12 +8,7 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
     '从授权网站或数据库结构提炼业务模型，开发有证据来源的技能。',
     ['技能', '数据库']
   ],
-  [
-    'klein',
-    '灵玑•Klein',
-    '从已授权的前端源码生成自带 Klein Runtime 的网站插件。',
-    ['源码编译', '开发']
-  ],
+  ['klein', 'Klein', '从已授权的前端源码生成自带 Klein Runtime 的网站插件。', ['源码编译', '开发']],
   [
     'knowledge-subscription',
     '知识订阅',

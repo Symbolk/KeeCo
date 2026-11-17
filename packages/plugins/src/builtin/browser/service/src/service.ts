@@ -978,6 +978,7 @@ export class BrowserUseService {
     const granted = await this.leases.acquire({
       resourceId: input.resourceId,
       holder: { kind: 'run', runId: input.runId },
+      callScoped: true,
       ttlMs: this.leaseTtlMs
     });
     if ('refused' in granted) throw Error('resource_busy');
@@ -1015,7 +1016,7 @@ export class BrowserUseService {
         throw new Error('authorization_revoked');
     };
     await assertCurrent();
-    return { binding: initial.binding, assertCurrent };
+    return { binding: initial.binding, fence: initial.fence, assertCurrent };
   }
 
   private async requireLease(

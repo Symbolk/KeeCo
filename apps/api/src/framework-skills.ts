@@ -1,9 +1,13 @@
 import { lstat, readlink, realpath, symlink, unlink } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
+import { artifactsSkillAccess } from '@keeco/execution-plane';
+import { parseAgentSkill } from '@keeco/imports';
 import { newEntityId } from '@keeco/ids';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
 import type { LocalActor } from './app-core.js';
+import type { SkillService } from '@keeco/plugins/builtin/skills';
+import { authoredSkillSource, builtinSkillSource } from './framework-authored-skill.js';
 import { createHash } from 'node:crypto';
 import { skillPluginSupply } from './skill-plugin-supply.js';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -33,7 +37,12 @@ export class FrameworkSkills {
     readonly frameworks: readonly SkillFramework[],
     private readonly plugins: () => StandardPluginService,
     private readonly artifacts: ArtifactService,
-    private readonly choose?: () => Promise<string | null>
+    private readonly choose?: (() => Promise<string | null>) | undefined,
+    private readonly skills?: () => SkillService | undefined,
+    private readonly ensureBuiltin?: (
+      bundle: 'documents' | 'meeting',
+      tenantId: string
+    ) => Promise<void>
   ) {}
   async initialize() {
     const previous = Number(
@@ -182,6 +191,62 @@ export class FrameworkSkills {
       });
     }
     return result;
+  }
+  private async recordedLinks(owner: LocalActor) {
+    const { rows } = await this.db.query(
+      'SELECT framework,destination,target,package_id,package_key FROM framework_plugin_links WHERE owner=? ORDER BY framework,destination',
+      [owner.ownerId]
+    );
+    return rows.map((row) => ({
+      framework: String(row.framework),
+      destination: String(row.destination),
+      target: String(row.target),
+      skillId: String(row.package_key).startsWith('skill:')
+        ? String(row.package_key).slice(5)
+        : undefined,
+      key: fingerprint(JSON.stringify([row.framework, row.destination, row.target, row.package_id]))
+    }));
+  }
+  async links(owner: LocalActor) {
+    const links = [];
+    for (const row of await this.recordedLinks(owner)) {
+      if ((await readlink(row.destination).catch(() => null)) !== row.target) continue;
+      links.push({
+        key: row.key,
+        framework: this.frameworks.find((f) => f.key === row.framework)?.label ?? row.framework,
+        name: basename(row.destination),
+        destination: row.destination,
+        ...(row.skillId ? { skillId: row.skillId } : {})
+      });
+    }
+    return links;
+  }
+  async unlinkRecorded(owner: LocalActor, key: string) {
+    const row = (await this.recordedLinks(owner)).find((link) => link.key === key);
+    if (!row) throw new IntegrationFailure('链接已更改，请重新扫描。');
+    return this.db.coordinate('framework-skill-link:' + row.destination, async () => {
+      const current = (await this.recordedLinks(owner)).some((link) => link.key === key);
+      const parent = dirname(row.destination);
+      const userDirectory = this.frameworks.find((f) => f.key === row.framework)?.destination();
+      // A trusted user home can itself be an alias, such as /var on macOS.
+      // Project roots are canonicalized by pick(). Nested directory links are never followed.
+      const expectedParent =
+        userDirectory && parent === join(userDirectory.base, ...userDirectory.directories)
+          ? join(await realpath(userDirectory.base), ...userDirectory.directories)
+          : parent;
+      if (
+        !current ||
+        (await realpath(parent).catch(() => null)) !== expectedParent ||
+        (await readlink(row.destination).catch(() => null)) !== row.target
+      )
+        throw new IntegrationFailure('链接已更改，请重新扫描。');
+      await unlink(row.destination);
+      await this.db.query(
+        'DELETE FROM framework_plugin_links WHERE owner=? AND framework=? AND destination=? AND target=?',
+        [owner.ownerId, row.framework, row.destination, row.target]
+      );
+      return { removed: true };
+    });
   }
   /** Previously exported directories remain readable until the owner explicitly unlinks them. */
   async previousLinks(owner: LocalActor, framework: string, projectId?: string) {
@@ -339,19 +404,136 @@ export class FrameworkSkills {
     action: 'status' | 'install' | 'remove',
     projectId?: string
   ) {
-    const { adapter, project } = await this.context(owner, framework, projectId);
     const actor = pluginActor(owner),
       service = this.plugins();
     const release = (await service.listRevisions(actor)).find((r) => r.packageId === packageId);
-    const component = release?.components.find((c) => c.id === componentKey);
-    if (
-      !release ||
-      component?.kind !== 'agent-skill' ||
-      component.descriptor.path !== `skills/${component.name}/SKILL.md`
-    )
+    if (!release) throw new IntegrationFailure('技能版本不可用。', 404);
+    if (componentKey.startsWith('builtin.')) {
+      const skills = this.skills?.();
+      if (!skills || !this.ensureBuiltin) throw new IntegrationFailure('技能服务暂不可用。', 503);
+      const source = await builtinSkillSource(
+        {
+          skills,
+          artifacts: artifactsSkillAccess(this.artifacts),
+          ensure: (bundle) => this.ensureBuiltin!(bundle, owner.tenantId)
+        },
+        owner,
+        release,
+        componentKey
+      );
+      return this.linkSource(
+        owner,
+        framework,
+        projectId,
+        action,
+        release.packageKey,
+        source.revisionId,
+        source.name,
+        async () => {
+          await service.assertAction(actor, 'install', {
+            packageId,
+            packageKey: release.packageKey,
+            scopeKind: 'user',
+            scopeId: owner.userId
+          });
+          return source.files();
+        }
+      );
+    }
+    const declared = release.components.find(
+      (c) => c.kind === 'agent-skill' && c.id === componentKey
+    );
+    const name = declared?.name ?? /^skill:([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(componentKey)?.[1];
+    if (!name) throw new IntegrationFailure('技能版本不可用。', 404);
+    const prefix = 'skills/' + name + '/';
+    const entry = prefix + 'SKILL.md';
+    const component =
+      declared ??
+      release.components.find((c) => c.kind === 'bundle-host' && c.assetPaths.includes(entry));
+    if (!component || (declared && declared.descriptor.path !== entry))
       throw new IntegrationFailure('技能版本不可用。', 404);
-    const name = component.name,
-      prefix = 'skills/' + name + '/';
+    return this.linkSource(
+      owner,
+      framework,
+      projectId,
+      action,
+      release.packageKey,
+      packageId,
+      name,
+      async () => {
+        await service.assertAction(actor, 'install', {
+          packageId,
+          packageKey: release.packageKey,
+          scopeKind: 'user',
+          scopeId: owner.userId
+        });
+        const files = [];
+        for (const asset of release.assets.filter(
+          (asset) => component.assetPaths.includes(asset.path) && asset.path.startsWith(prefix)
+        )) {
+          const { record, stream } = await this.artifacts.open(actor.tenantId, asset.artifactId);
+          if (record.sizeBytes !== asset.sizeBytes || record.digest !== asset.digest)
+            throw new IntegrationFailure('技能资源已更改。');
+          const chunks: Uint8Array[] = [];
+          let bytes = 0;
+          for await (const chunk of stream) {
+            bytes += chunk.byteLength;
+            if (bytes > asset.sizeBytes) throw new IntegrationFailure('技能资源已更改。');
+            chunks.push(chunk);
+          }
+          const content = Buffer.concat(chunks);
+          if (
+            bytes !== asset.sizeBytes ||
+            'sha256:' + createHash('sha256').update(content).digest('hex') !== asset.digest
+          )
+            throw new IntegrationFailure('技能资源已更改。');
+          if (!declared && asset.path === entry) {
+            try {
+              parseAgentSkill(content, name);
+            } catch {
+              throw new IntegrationFailure('技能入口不是有效的 SKILL.md。');
+            }
+          }
+          files.push({ path: asset.path.slice(prefix.length), base64: content.toString('base64') });
+        }
+        return files;
+      }
+    );
+  }
+
+  async linkAuthored(
+    owner: LocalActor,
+    framework: string,
+    skillId: string,
+    revisionId: string,
+    action: 'status' | 'install' | 'remove',
+    projectId?: string
+  ) {
+    const source = await authoredSkillSource(this.skills?.(), owner, skillId, revisionId);
+    if (!source.portable) return { state: 'keeco-only' };
+    return this.linkSource(
+      owner,
+      framework,
+      projectId,
+      action,
+      `skill:${skillId}`,
+      revisionId,
+      source.name,
+      source.files
+    );
+  }
+
+  private async linkSource(
+    owner: LocalActor,
+    framework: string,
+    projectId: string | undefined,
+    action: 'status' | 'install' | 'remove',
+    sourceKey: string,
+    revisionId: string,
+    name: string,
+    readFiles: () => Promise<{ path: string; base64: string }[]>
+  ) {
+    const { adapter, project } = await this.context(owner, framework, projectId);
     const destination = adapter.destination(project);
     const path = join(destination.base, ...destination.directories, name);
     return this.db.coordinate('framework-skill-link:' + path, async () => {
@@ -366,7 +548,7 @@ export class FrameworkSkills {
         if ((e as NodeJS.ErrnoException).code === 'EINVAL') return '';
         throw e;
       });
-      const owned = !!saved && saved.target === actual && saved.package_key === release.packageKey;
+      const owned = !!saved && saved.target === actual && saved.package_key === sourceKey;
       const previous =
         actual &&
         !owned &&
@@ -380,7 +562,7 @@ export class FrameworkSkills {
         actual === null
           ? 'available'
           : owned
-            ? saved.package_id === packageId
+            ? saved.package_id === revisionId
               ? 'installed'
               : 'other-version'
             : previous
@@ -411,7 +593,7 @@ export class FrameworkSkills {
         }
         await this.db.query(
           'DELETE FROM framework_plugin_links WHERE owner=? AND framework=? AND destination=? AND package_key=?',
-          [owner.ownerId, framework, path, release.packageKey]
+          [owner.ownerId, framework, path, sourceKey]
         );
         return { state: 'available' };
       }
@@ -419,42 +601,20 @@ export class FrameworkSkills {
         throw new IntegrationFailure('同名技能已存在，请先检查或移除已有链接。');
       if (actual === null) await this.discover(adapter, project);
       await realDirectory(destination.base, ...destination.directories);
-      await service.assertAction(actor, 'install', {
-        packageId,
-        packageKey: release.packageKey,
-        scopeKind: 'user',
-        scopeId: owner.userId
-      });
-      const files = [];
-      for (const asset of release.assets.filter(
-        (asset) => component.assetPaths.includes(asset.path) && asset.path.startsWith(prefix)
-      )) {
-        const { record, stream } = await this.artifacts.open(actor.tenantId, asset.artifactId);
-        if (record.sizeBytes !== asset.sizeBytes || record.digest !== asset.digest)
-          throw new IntegrationFailure('技能资源已更改。');
-        const chunks: Uint8Array[] = [];
-        let bytes = 0;
-        for await (const chunk of stream) {
-          bytes += chunk.byteLength;
-          if (bytes > asset.sizeBytes) throw new IntegrationFailure('技能资源已更改。');
-          chunks.push(chunk);
-        }
-        const content = Buffer.concat(chunks);
-        if (
-          bytes !== asset.sizeBytes ||
-          'sha256:' + createHash('sha256').update(content).digest('hex') !== asset.digest
-        )
-          throw new IntegrationFailure('技能资源已更改。');
-        files.push({ path: asset.path.slice(prefix.length), base64: content.toString('base64') });
-      }
+      const files = await readFiles();
       if (!files.some((f) => f.path === 'SKILL.md'))
         throw new IntegrationFailure('找不到技能入口。');
-      const snapshot = await realDirectory(this.data, 'framework-skills', owner.ownerId, packageId);
+      const snapshot = await realDirectory(
+        this.data,
+        'framework-skills',
+        owner.ownerId,
+        revisionId
+      );
       const target = await materialize(snapshot, name, { files });
       if (actual === null) {
         await this.db.query(
           'INSERT OR REPLACE INTO framework_plugin_links(owner,framework,destination,target,package_key,package_id) VALUES(?,?,?,?,?,?)',
-          [owner.ownerId, framework, path, target, release.packageKey, packageId]
+          [owner.ownerId, framework, path, target, sourceKey, revisionId]
         );
         try {
           await symlink(target, path, 'dir');

@@ -1,3 +1,5 @@
+import { HarnessError } from '@keeco/harness/runtime/types';
+import { ProjectFilePreconditionError } from '@keeco/session/portable';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
@@ -5,6 +7,7 @@ import type {
 import type { NativeToolDispatchReference, ProjectFileView } from '@keeco/contracts';
 import type { ProjectFileToolsPort, ProjectFileCall } from '@keeco/plugins/builtin/project-files';
 import {
+  listProjectFilePaths,
   ProjectError,
   type ProjectFileStore,
   type SessionProjectFileTarget
@@ -45,8 +48,18 @@ export function createProjectFileToolsAccess(
     try {
       return await work();
     } catch (error) {
-      if (error instanceof ProjectError)
-        throw new Error(`${error.code}: ${error.message}`, { cause: error });
+      if (error instanceof ProjectError) {
+        const message = `${error.code}: ${error.message}`;
+        // These checks happen before staging or replacing a file. A disk error
+        // after a rename must retain the ledger's unknown-outcome handling.
+        if (
+          error instanceof ProjectFilePreconditionError ||
+          error.code === 'project_file_edit_no_match' ||
+          error.code === 'project_file_edit_ambiguous'
+        )
+          throw new HarnessError(message, 'DISPATCH_REFUSED', { cause: error });
+        throw new Error(message, { cause: error });
+      }
       throw error;
     }
   }
@@ -65,8 +78,24 @@ export function createProjectFileToolsAccess(
       input.signal?.throwIfAborted();
       const { projectId } = await target(input.actor, input.sessionId, input.signal);
       return call(() =>
-        files.read(input.actor, projectId, input.path, input.offset, input.expectedVersion)
+        files.read(
+          input.actor,
+          projectId,
+          input.path,
+          input.offset,
+          input.expectedVersion,
+          input.lines
+        )
       );
+    },
+    async glob(input) {
+      input.signal?.throwIfAborted();
+      const { projectId } = await target(input.actor, input.sessionId, input.signal);
+      const { pattern, limit } = input;
+      const result = await call(() =>
+        listProjectFilePaths(files, input.actor, projectId, input.signal, { pattern, limit })
+      );
+      return { projectId, ...result };
     },
     async search(input) {
       input.signal?.throwIfAborted();
@@ -195,6 +224,7 @@ export function createProjectFileToolsAccess(
   return {
     list: protect('projects.files.read', access.list),
     read: protect('projects.files.read', access.read),
+    glob: protect('projects.files.read', access.glob),
     search: protect('projects.files.read', access.search),
     observe: protect('projects.files.read', access.observe),
     write: protect('projects.files.write', access.write),

@@ -83,9 +83,9 @@ it('shows the observed source and offers removal after link verification', async
   });
   mount(<FrameworkSkills owner="local-owner:test" detail={detail} />);
   await screen.findByText('/source/SKILL.md');
-  fireEvent.click(await screen.findByRole('button', { name: '安装到 Codex' }));
+  fireEvent.click(await screen.findByRole('button', { name: '链接到 Codex' }));
   fireEvent.click(await screen.findByRole('button', { name: '移除链接' }));
-  expect(await screen.findByRole('button', { name: '安装到 Codex' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: '链接到 Codex' })).toBeTruthy();
 });
 it('requires tool selection, shows the token once and removes the revoked client', async () => {
   let active = false;
@@ -106,10 +106,19 @@ it('requires tool selection, shows the token once and removes the revoked client
     return { id: 'grant', url, token: 'test-only' };
   });
   mount(<PluginMcpSharing installationId="install" packageKey="@keeco/bundle-todos" />);
-  const create = await screen.findByRole('button', { name: '授权本机客户端' });
+  const create = await screen.findByRole('button', { name: '仅授权' });
   expect((create as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('checkbox', { name: '读取待办' }));
   fireEvent.click(create);
+  expect(await screen.findByText('Codex 已获授权')).toBeTruthy();
+  expect(screen.queryByText(/test-only/)).toBeNull();
+  expect(screen.getByRole('button', { name: '复制地址' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '查看连接令牌' }));
+  expect(screen.getByText('test-only')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '查看连接令牌' }));
+  const commands = screen.getByText('Codex 配置命令').closest('details')!;
+  commands.open = true;
+  fireEvent(commands, new Event('toggle'));
   expect(await screen.findByText(/export KEECO_MCP_grant=test-only/)).toBeTruthy();
   expect(apiCommand).toHaveBeenCalledWith('/api/v1/plugin-mcp/installations/install', {
     client: 'Codex',
@@ -123,4 +132,46 @@ it('requires tool selection, shows the token once and removes the revoked client
   expect(active).toBe(true);
   fireEvent.click(within(confirmation).getByRole('button', { name: '断开连接' }));
   await waitFor(() => expect(active).toBe(false));
+});
+
+it('selects a named client and retries a failed installation without issuing a second grant', async () => {
+  vi.mocked(apiGet).mockResolvedValue({
+    tools: [{ name: 'read', title: '读取待办' }],
+    clients: [],
+    listenerError: ''
+  });
+  let attempts = 0;
+  vi.mocked(apiCommand).mockImplementation(async (path) => {
+    if (path.endsWith('/install')) {
+      if (++attempts === 1) throw Error('客户端配置刚被修改，请重试。');
+      return { installed: true };
+    }
+    return {
+      id: 'grant-id',
+      url: 'http://127.0.0.1:8123/mcp/plugins/grant-id',
+      token: 'test-only'
+    };
+  });
+  mount(<PluginMcpSharing installationId="service" packageKey="todos" drawer />);
+  await screen.findByRole('radio', { name: 'Cursor' });
+  expect(screen.getAllByRole('radio')).toHaveLength(8);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: 'Cursor' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /读取待办/ }));
+  fireEvent.click(screen.getByRole('button', { name: '授权并添加到 Cursor' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('客户端配置刚被修改');
+  expect(screen.queryByText('Codex 配置命令')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '添加到 Cursor' }));
+  expect(await screen.findByText('已添加到 Cursor')).toBeTruthy();
+  expect(
+    vi.mocked(apiCommand).mock.calls.filter(([path]) => path.endsWith('/installations/service'))
+  ).toHaveLength(1);
+  expect(apiCommand).toHaveBeenCalledWith('/api/v1/plugin-mcp/installations/service', {
+    key: 'todos',
+    client: 'Cursor',
+    tools: ['read']
+  });
+  expect(apiCommand).toHaveBeenCalledWith('/api/v1/plugin-mcp/clients/grant-id/install', {
+    consent: true
+  });
 });

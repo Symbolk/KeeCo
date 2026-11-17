@@ -162,9 +162,16 @@ export class SqliteProjectFiles implements ProjectFileStore {
       throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
     return { file, fileId: String(row.id), bytes: Buffer.from(row.content as Uint8Array) };
   }
-  async read(actor: ProjectActor, id: string, path: string, offset = 0, expectedVersion?: number) {
+  async read(
+    actor: ProjectActor,
+    id: string,
+    path: string,
+    offset = 0,
+    expectedVersion?: number,
+    lines?: import('@keeco/contracts').ProjectFileLineRange
+  ) {
     const { file, fileId, bytes } = await this.readBytes(actor, id, path, expectedVersion);
-    return { ...readProjectFileContent(file, bytes, offset), fileId, projectId: id };
+    return { ...readProjectFileContent(file, bytes, offset, lines), fileId, projectId: id };
   }
   async search(actor: ProjectActor, id: string, input: FileSearch) {
     await this.guard(actor, id, false);

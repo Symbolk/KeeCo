@@ -1,3 +1,4 @@
+import { requireInstalledCapabilities } from './installed-capabilities.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -340,12 +341,6 @@ export async function runCodingAcceptance(
         )
       )
     );
-    const installed = await call<
-      {
-        installation: { id: string; desiredState: string; observedState: string };
-        revision: { packageKey: string };
-      }[]
-    >('GET', '/api/v1/standard-plugins/installations');
     const requirements = [
       {
         domain: 'projects',
@@ -356,21 +351,8 @@ export async function runCodingAcceptance(
         : [])
     ];
     for (const { domain, ids } of requirements) {
-      const active = installed.find(
-        ({ installation, revision }) =>
-          revision.packageKey === `@keeco/bundle-${domain}` &&
-          installation.desiredState === 'enabled' &&
-          ['active', 'partially_active'].includes(installation.observedState)
-      );
-      assert.ok(active, `Required plugin is inactive: ${domain}`);
-      const { capabilities } = await call<{ capabilities: { id: string }[] }>(
-        'GET',
-        `/api/v1/plugins/installations/${active.installation.id}/permissions`
-      );
-      check(
-        `requested permissions available: ${ids.join(', ')}`,
-        ids.every((id) => capabilities.some((item) => item.id === id))
-      );
+      await requireInstalledCapabilities(call, domain, ids);
+      check(`requested permissions available: ${ids.join(', ')}`, true);
     }
     const chosen = await call<{ selection: { token: string } }>(
       'POST',

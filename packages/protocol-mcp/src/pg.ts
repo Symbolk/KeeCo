@@ -1,3 +1,4 @@
+import type { McpOutboundCall } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import type { McpIntent, McpIntentStore, NewIntent } from './store.js';
@@ -5,6 +6,17 @@ import type { McpIntent, McpIntentStore, NewIntent } from './store.js';
 /** Borrowed pool uses the application's configured search_path. */
 export class PgMcpIntentStore implements McpIntentStore {
   constructor(private readonly pool: Pool) {}
+  async recent(scope: readonly string[]) {
+    return (
+      await this.pool.query<McpOutboundCall>(
+        `SELECT id, facts->>'sessionId' AS "sessionId", facts->>'agentId' AS "agentId", facts->>'callerSource' AS "callerSource",
+         facts->>'connectionId' AS "connectionId",facts->>'runId' AS "runId",facts->>'callId' AS "callId",facts->>'toolName' AS tool,
+         facts->>'state' AS state,facts->>'createdAt' AS at
+         FROM mcp_intents WHERE facts->'scope'=$1::jsonb ORDER BY id DESC LIMIT 100`,
+        [JSON.stringify(scope)]
+      )
+    ).rows;
+  }
   async admit(input: NewIntent) {
     const record: McpIntent = {
       ...input,

@@ -5,21 +5,79 @@ import {
   type SessionSummarySource
 } from '@keeco/agent-protocol';
 import type { SessionItemView } from '@keeco/contracts';
-import type { ContextSnapshot } from './context.js';
+import type { ContextSection, ContextSnapshot } from './context.js';
 import { SessionError } from './domain.js';
 import { sessionItemEvidence } from './item-evidence.js';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
+const codingTools = new Set([
+  'project.files.read',
+  'project.files.list',
+  'project.files.glob',
+  'project.files.search',
+  'project.files.write',
+  'project.files.edit',
+  'project.files.mkdir',
+  'project.files.remove',
+  'project.files.observe',
+  'project.files.move',
+  'project.files.copy',
+  'project.files.remove_node',
+  'project.process.review',
+  'project.environment.review',
+  'project.environment.prepare',
+  'project.process.run',
+  'project.git.status',
+  'project.git.review',
+  'project.git.diff',
+  'project.git.log',
+  'project.git.commit',
+  'project.shell.run',
+  'project.shell.wait',
+  'project.shell.stop'
+]);
+
+/** A compactor needs to know which operations took place, without receiving historical
+ * source bytes, command arguments or stdout. The next Run reads current files through
+ * their owner. Both the inference input and persisted provenance use this projection. */
+export function codingReceiptForCompaction(section: ContextSection): ContextSection {
+  if (section.role !== 'notice' || !section.sourceItemId || !section.runId) return section;
+  let wrapper: unknown;
+  try {
+    wrapper = JSON.parse(section.text);
+  } catch {
+    return section;
+  }
+  if (!record(wrapper) || wrapper.traceReference !== section.sourceItemId) return section;
+  const trace = wrapper.trace;
+  if (
+    !record(trace) ||
+    trace.runId !== section.runId ||
+    typeof trace.tool !== 'string' ||
+    !codingTools.has(trace.tool)
+  )
+    return section;
+  return {
+    role: 'notice',
+    sourceItemId: section.sourceItemId,
+    inputId: null,
+    runId: section.runId,
+    adoptedByRequest: null,
+    seq: section.seq,
+    text: JSON.stringify({ codingOperation: trace.tool, receiptItemId: section.sourceItemId })
+  };
+}
+
 /** References to precisely the covered server snapshot; never a second copy of tool content. */
 export function sessionSummaryProvenance(
   snapshot: ContextSnapshot,
   throughSeq: number
 ): SessionSummaryProvenance {
-  const covered = snapshot.sections.filter(
-    (section) => section.seq >= 0 && section.seq <= throughSeq
-  );
+  const covered = snapshot.sections
+    .filter((section) => section.seq >= 0 && section.seq <= throughSeq)
+    .map(codingReceiptForCompaction);
   const tools = sessionToolEvidence(covered);
   const sources: SessionSummaryProvenance['sources'][number][] = [];
   const seen = new Map<string, string>();

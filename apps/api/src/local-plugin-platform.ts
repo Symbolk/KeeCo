@@ -32,6 +32,7 @@ import type { Composition } from '@keeco/plugins/composition';
 export async function openLocalPluginHost(options: {
   app: FastifyInstance;
   community?: import('@keeco/config').AppConfig['pluginCommunity'];
+  mcpRegistry?: StandardPluginRoutesOptions['mcpRegistry'];
   sharedMcpPackages?: readonly string[];
   connectedMcp?: NonNullable<StandardPluginRoutesOptions['connectedMcp']>;
   skillOrigins?: NonNullable<StandardPluginRoutesOptions['skillOrigins']>;
@@ -155,6 +156,7 @@ export async function openLocalPluginHost(options: {
   );
   registerStandardPluginRoutes(options.app, {
     documents: artifacts,
+    ...(options.mcpRegistry ? { mcpRegistry: options.mcpRegistry } : {}),
     sharedMcpPackages: options.sharedMcpPackages,
     ...(options.connectedMcp ? { connectedMcp: options.connectedMcp } : {}),
     ...(options.skillOrigins ? { skillOrigins: options.skillOrigins } : {}),

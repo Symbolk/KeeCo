@@ -776,7 +776,7 @@ import {
 } from './agent-runtime-sessions.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerAuthRoutes } from './auth.js';
-import { registerAutomationRoutes } from './automations.js';
+import { automationProjectGuard, registerAutomationRoutes } from './automations.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
 import { unavailableBundledChannels } from './bundled-plugin-readiness.js';
 import { registerConversionRoutes } from './conversion.js';
@@ -971,7 +971,7 @@ import {
   registerOutboundEnrollmentRoutes
 } from './outbound-enrollment.js';
 import { registerManagementSessionMonitor } from './management-session-monitor.js';
-import { registerSessionEventRoutes } from './session-events.js';
+import { registerSessionEventRoutes, sessionRunPreviewVisibility } from './session-events.js';
 import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import { registerSessionGoalRoutes } from './session-goals.js';
 import { hydratePgSessionItems } from './session-item-hydration.js';
@@ -8279,26 +8279,21 @@ async function buildAppCore(
           await sessionMessages.reconcile(tenantScope, sessionId);
           await sessionArtifacts.reconcile(tenantScope, sessionId);
         },
-        previewVisible: async (tenantScope, sessionId, frame, access) => {
-          // Replies, and tool calls whose arguments the model is still writing.
-          if (
-            !frame.itemId.startsWith(`message:${frame.runId}:`) &&
-            !frame.itemId.startsWith(`native-call:${frame.runId}:tool:`) &&
-            !frame.itemId.startsWith(`tool-draft:${frame.runId}:`)
-          )
-            return false;
-          const result = await pool.query<{
-            input: import('@keeco/agent-runtime').RunRecord['input'];
-          }>(
-            "SELECT input FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
-            [frame.runId, tenantScope.tenantId, sessionId]
-          );
-          const run = result.rows[0];
-          return (
-            !!run &&
-            contentVisible(access, 'members', run.input.sessionContext?.sourceInputSeq ?? null)
-          );
-        },
+        previewVisible: sessionRunPreviewVisibility(
+          async (tenantScope, sessionId, runId, access) => {
+            const result = await pool.query<{
+              input: import('@keeco/agent-runtime').RunRecord['input'];
+            }>(
+              "SELECT input FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
+              [runId, tenantScope.tenantId, sessionId]
+            );
+            const run = result.rows[0];
+            return (
+              !!run &&
+              contentVisible(access, 'members', run.input.sessionContext?.sourceInputSeq ?? null)
+            );
+          }
+        ),
         hydrateItems: (scope, items) =>
           hydratePgSessionItems(pool, scope, items, {
             questions: unifiedSessionStore,
@@ -10354,8 +10349,7 @@ async function buildAppCore(
     registerAutomationRoutes(app, {
       ...(pool
         ? {
-            listProjects: (actor: import('@keeco/automation').AutomationActor) =>
-              new PgProjects(pool).list(actor)
+            withActiveProject: automationProjectGuard(new PgProjects(pool))
           }
         : {}),
       resolveActors: (request) => request.resourceActors ?? [],

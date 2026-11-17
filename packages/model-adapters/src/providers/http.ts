@@ -104,7 +104,7 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
   return concatBytes(chunks);
 }
 
-function classifyHttpStatus(status: number): ProviderHttpError {
+export function classifyHttpStatus(status: number): ProviderHttpError {
   if (status === 401 || status === 403)
     return new ProviderHttpError(
       status === 401 ? 'provider_authentication_failed' : 'provider_permission_denied',

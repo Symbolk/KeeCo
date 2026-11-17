@@ -13,6 +13,7 @@ import {
   definitionOf,
   digest,
   AutomationError,
+  type AutomationWriteGuard,
   type AutomationActor,
   type AutomationRun,
   type AutomationTask,
@@ -207,7 +208,12 @@ export class SqliteAutomationStore implements AutomationStore {
     ).rows[0];
     return row ? this.get(actor, String(row.task_id)) : null;
   }
-  async write(actor: AutomationActor, input: TaskCommand, taskId?: string) {
+  async write(
+    actor: AutomationActor,
+    input: TaskCommand,
+    taskId?: string,
+    guard?: AutomationWriteGuard
+  ) {
     actor = actorSchema.parse(actor);
     const command = commandSchema.parse(input);
     const request =
@@ -284,9 +290,11 @@ export class SqliteAutomationStore implements AutomationStore {
           sql: 'INSERT INTO automation_write_receipts VALUES(?,?,?,?,?)',
           params: [actor.tenantId, actor.userId, command.idempotencyKey, requestDigest, task.id]
         });
-      await this.db.transaction(statements);
-      // Return the committed representation, just as receipt replays do.
-      return this.get(actor, task.id);
+      const commit = async () => {
+        await this.db.transaction(statements);
+        return this.get(actor, task.id);
+      };
+      return guard ? guard(commit) : commit();
     });
   }
   setEnabled(actor: AutomationActor, id: string, enabled: boolean) {

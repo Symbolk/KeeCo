@@ -12,6 +12,11 @@ import {
 } from './contracts/index.js';
 export * from './contracts/index.js';
 
+/** Runs a fresh write under the caller's project authority after receipt replay. */
+export type AutomationWriteGuard = (
+  commit: () => Promise<AutomationTask>
+) => Promise<AutomationTask>;
+
 export class AutomationError extends Error {
   constructor(
     readonly code: string,

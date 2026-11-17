@@ -10,6 +10,7 @@ import type { AutomationStore } from './store-port.js';
 import {
   applyCommand,
   AutomationError,
+  type AutomationWriteGuard,
   type AutomationActor,
   type TaskCommand,
   type TaskDefinition
@@ -234,7 +235,7 @@ export class AutomationHost extends Service {
   findWrite(actor: AutomationActor, key: string) {
     return this.enter(() => this.store.findWrite(actor, key));
   }
-  write(actor: AutomationActor, input: TaskCommand, taskId?: string) {
+  write(actor: AutomationActor, input: TaskCommand, taskId?: string, guard?: AutomationWriteGuard) {
     return this.enter(async () => {
       const current = taskId ? await this.store.get(actor, taskId) : undefined;
       const definition = applyCommand(input, current ?? undefined);
@@ -275,7 +276,7 @@ export class AutomationHost extends Service {
             : {})
         };
       }
-      const task = await this.store.write(actor, input, taskId);
+      const task = await this.store.write(actor, input, taskId, guard);
       if (task.schedule.kind === 'change') this.nextCheck = 0;
       // B08: disabling a task (pause, or an exhausted one-shot) also stops its
       // admitted in-flight occurrences; pending unclaimed work was already

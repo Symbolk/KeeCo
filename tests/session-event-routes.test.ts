@@ -11,6 +11,7 @@ import {
 } from '@keeco/session';
 import {
   registerSessionEventRoutes,
+  sessionRunPreviewVisibility,
   type SessionEventRouteOptions
 } from '../apps/api/src/session-events.js';
 
@@ -116,9 +117,8 @@ describe('Session event route read boundaries', () => {
 
   it('checks each queued preview and preserves the order of all visible deltas', async () => {
     const gate = deferred<boolean>();
-    const visible = vi.fn(
-      async (_scope, _session, frame) => (await gate.promise) && frame.delta !== 'private'
-    );
+    const readRun = vi.fn(() => gate.promise);
+    const visible = vi.fn(sessionRunPreviewVisibility(readRun));
     const { app, hub } = await fixture({ previewVisible: visible });
     const abort = new AbortController();
     let text = '';
@@ -143,7 +143,7 @@ describe('Session event route read boundaries', () => {
         hub.publish({
           sessionId: 'stream-session',
           runId: 'r1',
-          itemId: 'message:r1:x',
+          itemId: chunkIndex === 12 ? 'message:other:x' : 'message:r1:x',
           attemptId: 'a1',
           streamEpoch: 'e1',
           chunkIndex,
@@ -155,6 +155,7 @@ describe('Session event route read boundaries', () => {
       await reading;
       const indices = [...text.matchAll(/"chunkIndex":(\d+)/g)].map((match) => Number(match[1]));
       expect(visible).toHaveBeenCalledTimes(65);
+      expect(readRun).toHaveBeenCalledTimes(3); // 32, 32 and 1 frames, with a fresh lookup per batch.
       expect(text).not.toContain('private');
       expect(indices).toEqual(
         Array.from({ length: 65 }, (_, index) => index).filter((i) => i !== 12)

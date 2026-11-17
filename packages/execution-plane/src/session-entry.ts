@@ -114,12 +114,9 @@ export class BoundSessionEntry {
     if (!session || session.dispatchPaused || session.lifecycle !== 'open')
       return { status: 'failed', reason: 'session_stopped' };
     const questions = await this.options.questions.listQuestions(scope, sessionId);
-    if (questions.some((q) => q.status === 'asked' || q.answerEffectsPending))
-      return { status: 'running' };
-    if (questions.some((q) => q.status === 'answered' && q.followUpRequested && !q.followUpInputId))
-      return { status: 'failed', reason: 'question_continuation_refused' };
     let latest = initial;
     const runIds = new Set([initial.id]);
+    const inputSeqs = new Set<number>();
     let afterSeq = 0;
     for (;;) {
       const inputs = await this.options.admission.listInputs(scope, sessionId, {
@@ -127,22 +124,45 @@ export class BoundSessionEntry {
         limit: 1000
       });
       for (const input of inputs) {
+        const id = (input.claim as { claimedByRun?: string } | null)?.claimedByRun;
+        const parent = (input.authorityCeiling as { continuationRunId?: string } | null)
+          ?.continuationRunId;
+        // Admission seals the predecessor on a continuation. An ordinary message
+        // in this session has its own input and cannot complete the scheduled work.
+        if (
+          id !== initial.id &&
+          initial.idempotencyKey !== `session-input:${input.id}` &&
+          !(parent && runIds.has(parent))
+        )
+          continue;
+        inputSeqs.add(input.inputSeq);
         if (['accepted', 'queued', 'blocked'].includes(input.status)) return { status: 'running' };
         if (['failed', 'rejected', 'canceled'].includes(input.status))
           return {
             status: 'failed',
             reason: input.blockedReason ?? `session_input_${input.status}`
           };
-        const id = (input.claim as { claimedByRun?: string } | null)?.claimedByRun;
-        const run = id ? await this.options.ledger.getRun(id) : null;
-        if (run) {
-          latest = run;
-          runIds.add(run.id);
-        }
+        const run = id === initial.id ? initial : id ? await this.options.ledger.getRun(id) : null;
+        if (!run) return { status: 'running' };
+        latest = run;
+        runIds.add(run.id);
       }
       if (inputs.length < 1000) break;
       afterSeq = inputs.at(-1)!.inputSeq;
     }
+    const taskQuestions = questions.filter((q) =>
+      q.askedByRun
+        ? runIds.has(q.askedByRun)
+        : typeof q.sourceInputSeq === 'number' && inputSeqs.has(q.sourceInputSeq)
+    );
+    if (taskQuestions.some((q) => q.status === 'asked' || q.answerEffectsPending))
+      return { status: 'running' };
+    if (
+      taskQuestions.some(
+        (q) => q.status === 'answered' && q.followUpRequested && !q.followUpInputId
+      )
+    )
+      return { status: 'failed', reason: 'question_continuation_refused' };
     if (latest.status === 'succeeded') {
       if (requiredOperations.length) {
         const operations = requiredOperations.flat();

@@ -2,7 +2,7 @@ import { materializeModelInput } from './content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError, classifyAbort } from './errors.js';
-import { versionedBase } from './http.js';
+import { classifyHttpStatus, versionedBase } from './http.js';
 import {
   asArray,
   asRecord,
@@ -322,11 +322,7 @@ export async function fetchAnthropicOutputCapacity(
           0,
           'Configure the model maximum output tokens for this Messages route.'
         );
-      throw new ProviderHttpError(
-        'provider_invalid_response',
-        response.status,
-        'Cannot resolve the provider-advertised model output capacity.'
-      );
+      throw classifyHttpStatus(response.status);
     }
     const body = asRecord(await response.json());
     const capacity = body?.['max_tokens'];

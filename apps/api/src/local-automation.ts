@@ -33,7 +33,7 @@ import type {
   SessionDelegationStore
 } from '@keeco/plugins/builtin/sessions';
 import type { openLocalAgents } from './local-agents.js';
-import { registerAutomationRoutes } from './automations.js';
+import { automationProjectGuard, registerAutomationRoutes } from './automations.js';
 
 export async function openLocalAutomation(options: {
   controls?: RuntimePluginControls;
@@ -50,7 +50,10 @@ export async function openLocalAutomation(options: {
   store: SessionStore;
   admission: SessionAdmissionStore;
   questions: SessionDelegationStore;
-  projects: Pick<import('@keeco/session').ProjectRepository, 'sessionProjects' | 'list'>;
+  projects: Pick<
+    import('@keeco/session').ProjectRepository,
+    'sessionProjects' | 'withActiveProject'
+  >;
   workspaceId: string;
   kick(): void;
   route(id: string): Promise<'bridge' | 'legacy' | 'unrouted'>;
@@ -171,7 +174,7 @@ export async function openLocalAutomation(options: {
   const service = options.context.automation;
   options.app.addHook('onClose', () => fiber.dispose());
   registerAutomationRoutes(options.app, {
-    listProjects: (actor) => options.projects.list(actor),
+    withActiveProject: automationProjectGuard(options.projects),
     currentService: () => options.context.get('automation') ?? null,
     resolveActor: (request) =>
       request.localActor

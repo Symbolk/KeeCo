@@ -69,7 +69,8 @@ export interface SessionEventRouteOptions extends SessionHttpApplication {
     scope: SessionTenantScope,
     sessionId: string,
     frame: SessionPreviewFrame,
-    access: SessionEventAccess
+    access: SessionEventAccess,
+    runVisibility: Map<string, boolean>
   ) => Promise<boolean>;
   /** Authorized items are hydrated from their existing fact owners. */
   hydrateItems?: (
@@ -97,6 +98,30 @@ export interface SessionEventRouteOptions extends SessionHttpApplication {
   /** Heartbeat cadence in ms (default 15000). */
   heartbeatMs?: number;
   now?: () => Date;
+}
+
+/** Validate every frame's item, sharing only the scoped run lookup within one batch. */
+export function sessionRunPreviewVisibility(
+  read: (
+    scope: SessionTenantScope,
+    sessionId: string,
+    runId: string,
+    access: SessionEventAccess
+  ) => Promise<boolean>
+): NonNullable<SessionEventRouteOptions['previewVisible']> {
+  return async (scope, sessionId, frame, access, runVisibility) => {
+    if (
+      !frame.itemId.startsWith(`message:${frame.runId}:`) &&
+      !frame.itemId.startsWith(`native-call:${frame.runId}:tool:`) &&
+      !frame.itemId.startsWith(`tool-draft:${frame.runId}:`)
+    )
+      return false;
+    const cached = runVisibility.get(frame.runId);
+    if (cached !== undefined) return cached;
+    const visible = await read(scope, sessionId, frame.runId, access);
+    runVisibility.set(frame.runId, visible);
+    return visible;
+  };
 }
 
 export function registerSessionEventRoutes(
@@ -420,6 +445,7 @@ export function registerSessionEventRoutes(
       ...(startCursor !== undefined ? { cursor: startCursor } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
     });
+    const runVisibility = new Map<string, boolean>();
     const previews =
       previewSeq === undefined
         ? undefined
@@ -429,7 +455,9 @@ export function registerSessionEventRoutes(
             Math.max(0, 56 * 1024 - Buffer.byteLength(JSON.stringify(page))),
             (frame) =>
               options.previewVisible
-                ? deadline(options.previewVisible(scope, sessionId, frame, probed.access))
+                ? deadline(
+                    options.previewVisible(scope, sessionId, frame, probed.access, runVisibility)
+                  )
                 : Promise.resolve(
                     probed.access.historyFromInputSeq === 0 && probed.access.audience === 'owner'
                   )
@@ -861,11 +889,14 @@ export function registerSessionEventRoutes(
           frames.push(entry.frame);
           if (frames.length === 32) break;
         }
+        const runVisibility = new Map<string, boolean>();
         const visible: SessionPreviewFrame[] = [];
         for (const frame of frames) {
           if (closed || generation !== previewGeneration) return;
           const allowed = options.previewVisible
-            ? await deadline(options.previewVisible(scope, sessionId, frame, position))
+            ? await deadline(
+                options.previewVisible(scope, sessionId, frame, position, runVisibility)
+              )
             : position.historyFromInputSeq === 0 && position.audience === 'owner';
           if (allowed) visible.push(frame);
         }

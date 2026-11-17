@@ -24,6 +24,7 @@ const resolve = {
 const SERIAL_FILES = [
   // startPersonalLocal hosts
   'tests/appweave-installation.test.ts',
+  'tests/automation-project-writes.test.ts',
   'tests/account-device-connection.pg.test.ts',
   'tests/agenda-application-declarations.test.ts',
   'tests/app-store-memory-maintenance-root.sqlite.test.ts',

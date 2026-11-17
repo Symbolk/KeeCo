@@ -4,6 +4,7 @@ import {
   AutomationError,
   commandSchema,
   type AutomationActor,
+  type AutomationTask,
   type AutomationHost
 } from './index.js';
 
@@ -20,9 +21,11 @@ const enablement = z.strictObject({
 });
 
 export interface AutomationRouteOptions {
-  listProjects?(
-    actor: AutomationActor
-  ): Promise<{ projects: readonly { id: string; lifecycle: string }[] }>;
+  withActiveProject?(
+    actor: AutomationActor,
+    projectId: string,
+    commit: () => Promise<AutomationTask>
+  ): Promise<AutomationTask>;
   service?: AutomationHost | null;
   currentService?: () => AutomationHost | null;
   resolveActors?(request: FastifyRequest): readonly AutomationActor[];
@@ -80,21 +83,20 @@ export function registerAutomationRoutes(
     command: z.infer<typeof commandSchema>,
     taskId?: string
   ) {
+    const projectId = command.projectId;
     if (
-      command.projectId &&
+      projectId &&
       (!taskId || !command.patchFields || command.patchFields.includes('projectId'))
     ) {
-      const catalog = await options.listProjects?.(actor);
-      if (
-        !catalog?.projects.some(
-          (project) => project.id === command.projectId && project.lifecycle === 'active'
-        )
-      )
-        throw new AutomationError(
-          'project_not_accessible',
-          403,
-          '所属项目不可用，请检查项目状态与访问权限。'
-        );
+      return service.write(actor, command, taskId, (commit) => {
+        if (!options.withActiveProject)
+          throw new AutomationError(
+            'project_not_accessible',
+            403,
+            '所属项目不可用，请检查项目状态与访问权限。'
+          );
+        return options.withActiveProject(actor, projectId, commit);
+      });
     }
     return service.write(actor, command, taskId);
   }

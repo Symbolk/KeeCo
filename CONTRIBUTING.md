@@ -19,6 +19,10 @@ When submitting a PR, name its source branch `<type>/<short-description>`. Choos
 
 Target `dev` for normal PRs. If you need a new source branch for the PR, create it from the latest `dev` in the repository that will receive it. Push the source branch to your fork if you have read-only access upstream. For a fix targeting `release` or `master`, branch from that target, open the fix PR against it, and bring the fix back to `dev` through a PR if it is still needed there.
 
+## Repository mirrors
+
+`gitee.com/tlaic-se/KeeCo` is a read-only one-way mirror of this repository. Do not open pull requests, issues or reviews on Gitee, and do not merge anything from the mirror back into the GitHub branches. Maintainers refresh the mirror from the canonical GitHub history (Gitee's forced-mirror sync, or `git push --mirror git@gitee.com:tlaic-se/KeeCo.git` from a maintainer checkout). Desktop release attachments are still published to Gitee through `scripts/release/gitee-release.mjs`; that is a distribution channel, not a code path.
+
 ## Reporting and review
 
 Open an issue in the repository that distributes your copy. Include the version, platform, steps, expected result and actual result. Send suspected vulnerabilities through [SECURITY.md](SECURITY.md).

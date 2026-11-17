@@ -75,32 +75,111 @@ try {
   page.on('pageerror', (error) => report.pageErrors.push(String(error)));
   page.setDefaultTimeout(40_000);
   await page.goto(`${origin}/market/templates`, { waitUntil: 'domcontentloaded' });
-  const row = page.getByRole('link', { name: '查看商务汇报 PPT' });
+  const gallery = page.locator('.office-template-gallery');
+  await gallery.waitFor();
+  const formats = gallery.getByRole('group', { name: '模板格式' });
+  assert.equal(
+    await formats.getByRole('button', { name: '全部', exact: true }).getAttribute('aria-pressed'),
+    'true'
+  );
+  const search = gallery.getByPlaceholder('搜索模板名称或用途');
+  await search.fill('会议纪要');
+  await gallery.getByRole('link', { name: '查看项目决议与行动清单 Word' }).waitFor();
+  await search.fill('夜班提醒');
+  const change = gallery.getByRole('link', { name: '查看项目变更申请单 Word' });
+  await change.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading', { name: '项目变更申请单' }).waitFor();
+  await page.getByRole('tab', { name: '正文节选' }).click();
+  await page.getByText('申请增加夜班提醒', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回模板' }).click();
+  assert.equal(await search.inputValue(), '夜班提醒');
+  assert.equal(await change.evaluate((el) => document.activeElement === el), true);
+  report.checks.push(
+    'Word use-case search opens its printed page and readable excerpt, then restores the query and focus'
+  );
+  await search.fill('专项工作进展报告');
+  await gallery.getByRole('link', { name: '查看专项工作进展报告 Word' }).click();
+  await page.getByRole('button', { name: '下一页' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('img', { name: '第 2 页', exact: true }).evaluate((img) => img.decode());
+  report.checks.push('keyboard opens an interior page of the six-page Word report');
+  await page.getByRole('button', { name: '返回模板' }).click();
+  await search.fill('');
+  await formats.getByRole('button', { name: 'Excel', exact: true }).click();
+  await gallery.getByRole('link', { name: '查看门店月度经营对照表 Excel' }).click();
+  await page.getByRole('tab', { name: '工作表节选' }).click();
+  const balance = page
+    .getByRole('row')
+    .filter({ has: page.getByRole('cell', { name: '经营结余', exact: true }) });
+  await balance.getByRole('cell', { name: '16,200.00', exact: true }).waitFor();
+  report.checks.push('Excel preview includes the calculated closing balance');
+  await page.getByRole('button', { name: '返回模板' }).click();
+  await formats.getByRole('button', { name: 'PPT', exact: true }).click();
+  const row = gallery.getByRole('link', { name: '查看产品发布评审 PPT' });
   await row.waitFor();
+  await row.locator('img').evaluate((img) => img.decode());
+  await gallery.screenshot({ path: join(evidence, 'presentations.png'), animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.documentElement.classList.contains('theme-dark'));
+  await gallery.screenshot({
+    path: join(evidence, 'presentations-dark.png'),
+    animations: 'disabled'
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => document.documentElement.classList.contains('theme-light'));
+  const previewRequests = [];
+  const watchPreview = (request) => {
+    if (request.url().endsWith('/tools/previewtemplate')) previewRequests.push(request.url());
+  };
+  page.on('request', watchPreview);
+  await gallery.getByRole('link', { name: '查看品牌包装提案 PPT' }).click();
+  const options = page.getByRole('button', { name: '第 3 页 · 盒样比较', exact: true });
+  await options.focus();
+  await page.keyboard.press('Enter');
+  const printedPage = await page
+    .getByRole('img', { name: '第 3 页', exact: true })
+    .evaluate(async (img) => {
+      await img.decode();
+      return { source: img.currentSrc, width: img.naturalWidth, height: img.naturalHeight };
+    });
+  page.off('request', watchPreview);
+  assert.match(new URL(printedPage.source).pathname, /\.page-3[^/]*\.jpg$/);
+  assert.ok(printedPage.width > 0 && printedPage.height > 0);
+  assert.deepEqual(previewRequests, []);
+  await page
+    .locator('.template-reader')
+    .screenshot({ path: join(evidence, 'packaging-options.png'), animations: 'disabled' });
+  report.checks.push(
+    'the packaging review opens its printed A/B comparison with no server-rendered preview request'
+  );
+  await page.getByRole('button', { name: '返回模板' }).click();
   await row.focus();
   await page.keyboard.press('Enter');
-  await page.getByRole('heading', { name: '商务汇报' }).waitFor();
-  report.checks.push('keyboard opens the theme detail');
+  await page.getByRole('heading', { name: '产品发布评审' }).waitFor();
+  report.checks.push('keyboard opens the product release review');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: '使用模板' }).waitFor();
+  await page.getByRole('button', { name: '用此模板新建' }).waitFor();
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth <= globalThis.innerWidth + 1),
     true
   );
   report.checks.push('narrow detail does not overflow');
-  const back = await page.getByRole('button', { name: '返回模板' }).boundingBox();
-  const use = page.getByRole('button', { name: '使用模板' });
-  const action = await use.boundingBox();
-  assert.ok(
-    back &&
-      action &&
-      Math.max(back.y, action.y) < Math.min(back.y + back.height, action.y + action.height)
+  const back = page.getByRole('button', { name: '返回模板' });
+  const use = page.getByRole('button', { name: '用此模板新建' });
+  assert.equal(
+    await back.or(use).evaluateAll((buttons) => {
+      if (buttons.length !== 2) return false;
+      const [first, second] = buttons.map((button) => button.getBoundingClientRect());
+      return Math.max(first.top, second.top) < Math.min(first.bottom, second.bottom);
+    }),
+    true
   );
-  await use.focus();
+  await page.getByRole('button', { name: '更多操作', exact: true }).focus();
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: '交给助手起草' }).click();
   const draft = page.getByRole('dialog', { name: '交给助手起草' });
-  await draft.waitFor();
+  await draft.getByRole('textbox', { name: '文档名称' }).and(draft.locator(':focus')).waitFor();
   await page.keyboard.press('Escape');
   await draft.waitFor({ state: 'hidden' });
   report.checks.push('assistant draft opens from the compact detail header');
@@ -108,8 +187,7 @@ try {
   const createResponse = page.waitForResponse(
     (response) => response.url().includes('/tools/create') && response.request().method() === 'POST'
   );
-  await page.getByRole('button', { name: '使用模板' }).click();
-  await page.getByRole('menuitem', { name: '用此模板新建' }).click();
+  await use.click();
   const created = await createResponse;
   assert.equal(created.status(), 200);
   const createdBody = await created.json();

@@ -238,3 +238,29 @@
   background: var(--keeco-color-bg-fill);
   color: var(--keeco-color-text-secondary);
 }
+
+.office-template-detail .template-record-description {
+  max-width: var(--keeco-width-reading);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
+  color: var(--keeco-color-text-body);
+}
+.template-record-formats {
+  width: 100%;
+  min-width: 0;
+}
+.template-print-mat img {
+  display: block;
+  width: min(100%, var(--keeco-width-form));
+  margin: 0 auto;
+}
+.template-excerpt-sheet {
+  max-width: 100%;
+}
+.template-excerpt-sheet td {
+  min-width: 5em;
+  white-space: pre-wrap;
+}
+.template-excerpt-sheet tr > :first-child {
+  min-width: 0;
+}

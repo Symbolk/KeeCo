@@ -23,7 +23,7 @@ export function templateExcerpt(format: 'docx' | 'xlsx', metadata: unknown): str
     const address = cell?.cell;
     if (
       typeof address !== 'string' ||
-      !/^[A-F][1-8]$/.test(address) ||
+      !/^[A-F](?:[1-9]|1[0-2])$/.test(address) ||
       typeof cell.displayValue !== 'string'
     )
       continue;

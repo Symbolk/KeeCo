@@ -84,7 +84,9 @@ it('creates a clean article by default, composes into its styles, and respects e
     );
     expect(xml(composed.bytes, 'word/styles.xml')).toBe(xml(blank.bytes, 'word/styles.xml'));
     const explicit = await create({ template: { templateId: article!.templateId } });
-    expect(xml(explicit.bytes, 'word/document.xml')).toContain('[文章标题]');
+    expect(xml(explicit.bytes, 'word/document.xml')).toBe(
+      xml(asset('article'), 'word/document.xml')
+    );
     const theme = (await catalog.list(actor, { kind: 'theme', format: 'docx' })).find(
       (row) => row.key === 'builtin.office.theme.briefing.docx'
     )!;

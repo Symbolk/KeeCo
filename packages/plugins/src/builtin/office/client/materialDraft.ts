@@ -118,10 +118,13 @@ export function makeMaterialDraft(
 }
 
 export function materialDraftPrompt(draft: MaterialDraft) {
-  return copy('请根据所选参考资料，用《{{v0}}》起草《{{v1}}》，将正文写入起草文档。', {
-    v0: draft.template.name,
-    v1: draft.title
-  });
+  return copy(
+    '请用《{{v0}}》起草《{{v1}}》。按所选资料替换模板里的示例和待填项，缺少的信息标为待确认，直接写进草稿。',
+    {
+      v0: draft.template.name,
+      v1: draft.title
+    }
+  );
 }
 
 /** Create through the same pinned catalog as manual creation. Replaying a send

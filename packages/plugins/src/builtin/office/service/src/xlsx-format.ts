@@ -1906,8 +1906,8 @@ function refuseFormulaValue(parsed: ParsedSheet, cell: string): void {
 }
 
 /** The template fill area. Other defined names stay available for formulas. */
-function namedInputArea(workbook: Uint8Array): { sheet: string; bounds: RangeBounds } | null {
-  const names = child(parseXml(workbook), 'definedNames');
+function namedInputArea(workbook: XmlElement): { sheet: string; bounds: RangeBounds } | null {
+  const names = child(workbook, 'definedNames');
   if (!names) return null;
   const input = directChildren(names, SHEET, 'definedName').find(
     (element) => attr(element, 'name') === '输入'
@@ -1924,20 +1924,24 @@ function namedInputArea(workbook: Uint8Array): { sheet: string; bounds: RangeBou
   return { sheet, bounds };
 }
 
+function inInputArea(cell: { row: number; column: number }, bounds: RangeBounds): boolean {
+  return (
+    cell.row >= bounds.top &&
+    cell.row <= bounds.bottom &&
+    cell.column >= bounds.left &&
+    cell.column <= bounds.right
+  );
+}
+
 function refuseOutsideInput(
   workbook: Uint8Array,
   sheetName: string,
   cells: Array<{ row: number; column: number }>
 ): void {
-  const area = namedInputArea(workbook);
+  const area = namedInputArea(parseXml(workbook));
   if (!area || area.sheet !== sheetName) return;
   for (const cell of cells) {
-    if (
-      cell.row < area.bounds.top ||
-      cell.row > area.bounds.bottom ||
-      cell.column < area.bounds.left ||
-      cell.column > area.bounds.right
-    )
+    if (!inInputArea(cell, area.bounds))
       throw new OfficeError(
         'operationInvalid',
         `单元格 ${cellName(cell.row, cell.column)} 不在可填写区域「输入」内，没有改写。`
@@ -3020,7 +3024,9 @@ export class XlsxFormatEngine {
     const catalog = workbookSheets(archive);
     const strings = sharedStrings(archive);
     const styles = styleViews(archive);
-    const workbookProperties = child(parseXml(archive.part('xl/workbook.xml')), 'workbookPr');
+    const workbook = parseXml(archive.part('xl/workbook.xml'));
+    const inputArea = namedInputArea(workbook);
+    const workbookProperties = child(workbook, 'workbookPr');
     const date1904 = Boolean(
       workbookProperties && ['1', 'true'].includes(attr(workbookProperties, 'date1904') ?? '')
     );
@@ -3094,6 +3100,10 @@ export class XlsxFormatEngine {
                   cell.column < window.columnStart + window.columnCount
               )
             : parsed.cells;
+          if (inputArea?.sheet === entry.name)
+            view['inputCells'] = visibleCells
+              .filter((cell) => !cell.formula && inInputArea(cell, inputArea.bounds))
+              .map((cell) => cell.cell);
           const calculated = calculatedSheetValues(parsed, visibleCells);
           view['cells'] = visibleCells.map((cell) => ({
             cell: cell.cell,

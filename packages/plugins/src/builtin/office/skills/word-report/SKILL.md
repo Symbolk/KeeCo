@@ -19,7 +19,7 @@ metadata:
 
 ## 专项汇报
 
-用户需要专项汇报时，先从内容模板选择对应格式的「专项汇报」（`builtin.office.template.special-report.docx` 或 `builtin.office.template.special-report.pptx`），`create` 后 `inspect` 获取实际对象。沿用既有页面、段落和表格修改，不从空白再生成。具体约束见 `references/special-report.md`。
+用户需要书面专项汇报时，选择「专项工作进展报告」（`builtin.office.template.special-report.docx`），`create` 后 `inspect` 获取实际段落及表格，沿用现有结构填写。具体约束见 `references/special-report.md`。
 
 用户明确指定主题时，create 必须传该主题的短标识（briefing、launch、defense、civic、studio、plain）；不要把目录 key 或 templateId 传给 theme。目录模板用 template:{templateId}。不能漏传后退回默认样式。
 

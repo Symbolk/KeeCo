@@ -1,359 +1,321 @@
-/** Editable report layout, packaged and manipulated by the existing Office kernel. */
-import { createHash } from 'node:crypto';
-import { inflateRawSync } from 'node:zlib';
-import { TextDecoder } from 'node:util';
-import {
-  applyCommands,
-  deckFromTheme,
-  inspectDocument,
-  officeThemePackage,
-  openDocument,
-  parseZip,
-  readPartBytes,
-  zipFromParts
-} from '../dist/index.js';
-
-const host = {
-  sha256: (data) => createHash('sha256').update(data).digest('hex'),
-  inflate: (data) => inflateRawSync(data)
-};
-const enc = new TextEncoder();
-import { esc, emu, slideObjects } from './presentation-shapes.mjs';
-const C = {
-  ink: '422C25',
-  red: 'A34C2F',
-  muted: '52677C',
-  soft: 'F7EEE7',
-  line: 'CED5DC',
-  white: 'FFFFFF'
-};
-const { box, table, reset } = slideObjects(C);
-function slide(title, index, content, dark = false) {
-  const bg = dark ? C.ink : C.white;
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" showMasterSp="0"><p:cSld name="${esc(title)}"><p:bg><p:bgPr><a:solidFill><a:srgbClr val="${bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${index === 0 ? '' : box('Title', 48, 30, 830, 48, title, 28, C.ink, undefined, true, 'title') + box('标题分隔线', 48, 92, 864, 2, '', 1, C.red, C.red)}${content}${box('页码', 875, 507, 38, 20, String(index + 1).padStart(2, '0'), 11, dark ? C.white : C.muted)}${index === 0 ? '' : box('专项名称', 48, 507, 750, 20, '[专项名称] · [报告周期]', 10, C.muted)}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
-}
-
-export function specialReportPresentation() {
-  const titles = [
-    '[专项名称]专项汇报',
-    '总体情况',
-    '工作目标与范围',
-    '目标完成情况',
-    '重点任务进展',
-    '主要做法与成效',
-    '问题与风险',
-    '下一步安排',
-    '需协调与决策事项',
-    '数据与材料来源'
-  ];
-  let bytes = deckFromTheme(officeThemePackage('civic'), titles[0]);
-  for (const title of titles.slice(1)) {
-    const doc = openDocument(bytes, host);
-    bytes = applyCommands(
-      doc,
-      [
-        {
-          type: 'insertSlide',
-          clientRef: title,
-          title,
-          layout: 'bullets',
-          theme: 'civic',
-          afterSlideId: inspectDocument(doc).slides.at(-1).slideId
-        }
-      ],
-      host
-    ).output;
-  }
-  const pages = titles.map((title, i) => {
-    reset();
-    let content = '';
-    if (i === 0)
-      content =
-        box('封面色带', 0, 0, 20, 540, '', 1, C.red, C.red) +
-        box('汇报单位', 64, 64, 800, 30, '[汇报单位]', 18, C.white) +
-        box(
-          'Title',
-          64,
-          165,
-          820,
-          150,
-          '[专项名称]\n专项汇报',
-          42,
-          C.white,
-          undefined,
-          true,
-          'title'
-        ) +
-        box('报告周期', 64, 353, 800, 40, '[报告周期]', 22, C.white) +
-        box('汇报信息', 64, 452, 800, 35, '[汇报人及职务]　｜　[汇报日期]', 15, C.white);
-    if (i === 1) {
-      content = box(
-        'Body 核心判断',
-        48,
-        126,
-        864,
-        96,
-        '[一句话说明总体进度与最关键的判断]',
-        29,
-        C.ink,
-        undefined,
-        true,
-        'body'
-      );
-      ['本期完成', '主要偏差', '下一节点'].forEach((label, j) => {
-        const x = 48 + j * 294;
-        content +=
-          box(label, x, 265, 270, 32, label, 15, C.red, undefined, true) +
-          box(`${label}数值`, x, 310, 270, 62, '[待填]', 36, C.ink, undefined, true) +
-          box(`${label}依据`, x, 398, 270, 64, '[结果 / 影响 / 责任人]', 17, C.muted);
-      });
-    }
-    if (i === 2)
-      content =
-        box(
-          'Body 工作依据',
-          48,
-          125,
-          864,
-          58,
-          '[工作依据及本次汇报覆盖范围]',
-          22,
-          C.ink,
-          undefined,
-          true,
-          'body'
-        ) +
+export const specialReport = {
+  theme: 'studio',
+  colors: {
+    ink: '382631',
+    accent: '943D49',
+    muted: '6B5A60',
+    paper: 'FBF5EA',
+    rule: 'DBCBB8',
+    cover: 'F1E1C5',
+    coverInk: '382631',
+    chartReference: 'AD987C'
+  },
+  title: '订单多了，毛利为什么少了？',
+  subtitle: '折页印务 · 第三季度经营复盘',
+  byline: '2026 年第三季度　／　经营会',
+  photos: { bindery: { filename: 'special-report.jpg', aspect: 1 } },
+  cover: ({ title, subtitle, credit, photo }) =>
+    title(471, 156, 455, 198, 49, ['订单多了，', '毛利为什么少了？']) +
+    photo('布面样本册的装帧细节', 'bindery', 0, 0, 425, 540) +
+    subtitle(473, 78, 434, 50, 21) +
+    credit(473, 450, 437),
+  pages: [
+    {
+      title: '多交了十笔订单，毛利少了六万元',
+      layout: 'data',
+      content: ({ text, colors, note }) =>
+        text('Body 两季毛利额', 54, 128, 850, 108, '66 万 → 60 万', 75, {
+          bold: true,
+          color: colors.accent,
+          placeholder: 'body'
+        }) +
+        text('每笔订单的收入', 56, 277, 397, 146, [
+          { text: '每单收入持平', size: 25, bold: true },
+          {
+            text: '签收工单从 80 笔增至 90 笔。两季的平均订单收入都是 2.5 万元。',
+            size: 21,
+            before: 13
+          }
+        ]) +
+        text('每笔订单的毛利', 508, 277, 394, 146, [
+          { text: '每单留下的钱少了', size: 25, bold: true },
+          {
+            text: '平均毛利从 8,250 元降至约 6,667 元。这个季度，哪类订单拉低了毛利？',
+            size: 21,
+            before: 13
+          }
+        ]) +
+        note('折页印务按签收日归集工单。上季为第二季度，本季为第三季度。')
+    },
+    {
+      title: '把两季的订单按报价类型摊开',
+      layout: 'data',
+      content: ({ lead, table, note }) =>
+        lead('单位为万元。每单按合同主报价只计一次。') +
         table(
-          '目标范围',
-          48,
-          213,
-          [175, 689],
+          '分合同报价类型的季度收入与毛利',
+          54,
+          160,
+          [192, 165, 165, 165, 165],
           [
-            ['项目', '内容'],
-            ['目标', '[目标及验收标准]'],
-            ['范围', '[覆盖对象、地域或业务范围]'],
-            ['职责', '[牵头单位、协同单位及责任边界]']
+            ['合同报价类型', '上季收入', '本季收入', '上季毛利', '本季毛利'],
+            ['标准印制', '120', '120', '45', '42'],
+            ['定制装帧', '60', '75', '18', '15'],
+            ['加急专单', '20', '30', '3', '3'],
+            ['合计', '200', '225', '66', '60']
           ],
-          58
-        );
-    if (i === 3)
-      content =
-        box(
-          'Body 指标判断',
-          48,
-          118,
-          864,
-          48,
-          '[哪些指标达标，偏差集中在哪里]',
-          23,
-          C.ink,
-          undefined,
-          true,
-          'body'
+          52
         ) +
-        box('指标分析标题', 680, 196, 232, 35, '偏差分析', 18, C.red, undefined, true) +
-        box('指标分析正文', 680, 243, 232, 164, '[原因]\n[影响]\n[纠偏措施]', 20) +
-        box(
-          '图表数据说明',
-          48,
-          464,
-          864,
-          26,
-          '示例数据（非业务事实）；使用前替换数值、单位、统计口径及来源。',
-          11,
-          C.muted
-        );
-    if (i === 4)
-      content =
-        box(
-          'Body 进度判断',
-          48,
-          120,
-          864,
-          48,
-          '[本期完成的关键节点及延期事项]',
-          22,
-          C.ink,
-          undefined,
-          true,
-          'body'
+        note('收入不含税。工单成本含材料、直接人工、外协和交付运费。房租及行政费用在毛利之后列支。')
+    },
+    {
+      title: '定制装帧多做了十五万元生意',
+      layout: 'data',
+      content: ({ text, colors, note }) =>
+        text(
+          'Body 定制装帧毛利率',
+          649,
+          144,
+          258,
+          214,
+          [
+            { text: '30% → 20%', size: 38, bold: true, color: colors.accent },
+            {
+              text: '定制装帧毛利少了 3 万元。标准印制也少了 3 万元，两项合计就是本季的降额。',
+              size: 20,
+              before: 17
+            }
+          ],
+          20,
+          { placeholder: 'body' }
         ) +
+        text('加急专单贡献', 649, 362, 258, 80, '加急专单两季各赚 3 万元，毛利额持平。', 20, {
+          bold: true
+        }) +
+        note('整季毛利率从 33.0% 降到 26.7%，约低 6.3 个百分点。按各季总毛利除以总收入计算。')
+    },
+    {
+      title: '翻开一笔定制单的毛利底稿',
+      layout: 'case-study',
+      content: ({ lead, text, table, colors, note }) =>
+        lead('秋季面料样本册　／　500 册　／　布面烫印　／　完工签收') +
         table(
-          '重点任务',
-          48,
-          195,
-          [175, 295, 154, 240],
+          '样本册工单成本明细（元）',
+          54,
+          160,
+          [194, 106, 106, 183],
           [
-            ['任务', '本期结果', '状态', '下一节点'],
-            ['[任务一]', '[交付物 / 验收依据]', '[待填]', '[日期及产出]'],
-            ['[任务二]', '[交付物 / 验收依据]', '[待填]', '[日期及产出]'],
-            ['[任务三]', '[交付物 / 验收依据]', '[待填]', '[日期及产出]']
+            ['成本项目（元）', '报价预估', '完工实记', '工单记录'],
+            ['纸张、印刷和装帧', '12,600', '12,600', '领料单、工时单'],
+            ['打样', '600', '1,500', '追加一轮色样'],
+            ['外协插单', '0', '800', '烫印厂插单费'],
+            ['交付运费', '300', '700', '改为两批交货'],
+            ['工单成本', '13,500', '15,600', '完工结算']
           ],
-          62
-        );
-    if (i === 5)
-      content =
-        box(
-          'Body 成效结论',
-          48,
-          120,
-          864,
-          48,
-          '[用可核验的变化说明本期成效]',
-          22,
-          C.ink,
-          undefined,
-          true,
-          'body'
+          46
         ) +
-        box('实施前标签', 48, 205, 405, 32, '实施前', 17, C.red, undefined, true) +
-        box('实施前', 48, 255, 405, 130, '[原有问题]\n[基准值 / 时点]', 25) +
-        box('实施后标签', 507, 205, 405, 32, '本期结果', 17, C.red, undefined, true) +
-        box('实施后', 507, 255, 405, 130, '[已实施措施]\n[实际结果 / 时点]', 25) +
-        box('证据', 48, 423, 864, 55, '证据：[数据来源 / 验收材料 / 受益对象]', 16, C.muted);
-    if (i === 6)
-      content =
-        box(
-          'Body 风险判断',
-          48,
-          120,
-          864,
-          48,
-          '[最可能影响后续目标的问题]',
-          22,
-          C.ink,
-          undefined,
-          true,
-          'body'
+        text('订单结算', 680, 171, 239, 253, [
+          { text: '实结毛利', size: 19, color: colors.muted },
+          { text: '2,400 元', size: 43, color: colors.accent, bold: true, before: 6 },
+          {
+            text: '签约及实收均为 18,000 元。原估毛利 4,500 元，实际少了 2,100 元。',
+            size: 20,
+            before: 22
+          }
+        ]) +
+        note('本单以定制装帧签约。中途产生的外协插单费仍归本单，季度报表不改列加急专单。')
+    },
+    {
+      title: '还有两笔账要查',
+      layout: 'columns',
+      content: ({ text, colors, note }) =>
+        text(
+          'Body 定制单复核',
+          54,
+          145,
+          392,
+          277,
+          [
+            { text: '定制单的变更，有多少收了钱？', size: 27, bold: true, color: colors.accent },
+            {
+              text: '样本册追加了 2,100 元成本，合同价未变。这一单已经核对，整季有多普遍还要查。',
+              size: 20,
+              before: 20
+            },
+            {
+              text: '跟单主管对照本季定制工单、客户变更确认和补价记录，列出已收与未收的金额。',
+              size: 19,
+              before: 15
+            }
+          ],
+          20,
+          { placeholder: 'body' }
         ) +
+        text('标准单复核', 512, 145, 388, 277, [
+          { text: '标准单收入没变，成本涨在哪？', size: 27, bold: true, color: colors.accent },
+          { text: '两季收入都是 120 万元，工单成本从 75 万元升至 78 万元。', size: 20, before: 20 },
+          {
+            text: '生产主管按相同纸型、印数和装订方式配对，比对纸耗、工时及外协单价。',
+            size: 19,
+            before: 15
+          }
+        ]) +
+        note('财务在下周经营会上分别带回两份核对表，同类工单不足的项目单独列出。')
+    },
+    {
+      title: '下一份报价，让客户先选清楚',
+      layout: 'exhibit',
+      content: ({ lead, text, table, colors, note }) =>
+        lead('样本册报价附页　／　基础价 18,000 元，含一轮打样和一次送货。') +
         table(
-          '风险清单',
-          48,
-          195,
-          [210, 220, 244, 190],
+          '开工前可选择的报价条款',
+          54,
+          164,
+          [166, 153, 266],
           [
-            ['问题 / 风险', '影响与依据', '处置措施', '责任 / 期限'],
-            ['[事项一]', '[影响范围及证据]', '[措施及所需支持]', '[责任人 / 日期]'],
-            ['[事项二]', '[影响范围及证据]', '[措施及所需支持]', '[责任人 / 日期]']
+            ['变更项目', '另行报价', '客户确认后执行'],
+            ['追加色样', '1,200 元／轮', '再做一轮实物色样'],
+            ['指定加急烫印', '1,000 元／次', '外协厂确认插单时段'],
+            ['分批交付', '500 元／批', '增加一次同城送货']
           ],
-          80
-        );
-    if (i === 7) {
-      content =
-        box(
-          'Body 下一阶段目标',
-          48,
-          120,
-          864,
-          48,
-          '[下一阶段目标与验收标准]',
-          23,
-          C.ink,
-          undefined,
-          true,
-          'body'
-        ) + box('时间轴', 48, 252, 864, 3, '', 1, C.line, C.line);
-      ['近期', '中期', '完成节点'].forEach((label, j) => {
-        const x = 48 + j * 294;
-        content +=
-          box(`${label}日期`, x, 208, 270, 35, '[日期]', 20, C.red, undefined, true) +
-          box(`${label}任务`, x, 285, 270, 70, '[行动与交付物]', 23, C.ink, undefined, true) +
-          box(`${label}责任`, x, 386, 270, 74, '[责任人]\n[验收方式]', 18, C.muted);
-      });
-    }
-    if (i === 8)
-      content =
-        box(
-          'Body 决策事项',
-          48,
-          120,
-          864,
-          64,
-          '[明确需要会议研究的具体事项]',
-          25,
-          C.ink,
-          undefined,
-          true,
-          'body'
+          59
         ) +
-        table(
-          '方案比较',
-          48,
-          208,
-          [180, 342, 342],
+        text('试算金额', 675, 178, 232, 238, [
+          { text: '三项各选一次', size: 20, color: colors.muted },
+          { text: '20,700 元', size: 37, bold: true, before: 9, color: colors.accent },
+          { text: '客户按原工艺、原批次交货，仍按 18,000 元签单。', size: 20, before: 24 }
+        ]) +
+        note('本页为试行报价示例，金额不含税。每单按工艺核价，变更项目由跟单员留存客户回签。')
+    },
+    {
+      title: '要不要把基础价一起上调？',
+      layout: 'comparison',
+      content: ({ text, colors }) =>
+        text(
+          'Body 逐项报价方案',
+          54,
+          146,
+          395,
+          293,
           [
-            ['比较项', '建议方案', '备选方案'],
-            ['资源需求', '[经费 / 人员 / 来源]', '[经费 / 人员 / 来源]'],
-            ['效果与约束', '[收益 / 风险 / 条件]', '[收益 / 风险 / 条件]']
+            { text: '建议试行', size: 17, color: colors.accent },
+            { text: '基础价照旧，变更单列', size: 28, bold: true, before: 9 },
+            {
+              text: '常规订单照原价走。多打一轮样、要求插单或分批发货，由客户逐项确认。',
+              size: 21,
+              before: 20
+            },
+            {
+              text: '代价是多一次确认。跟单员须在安排生产前取得回签。',
+              size: 19,
+              before: 15,
+              color: colors.muted
+            }
           ],
-          66
+          20,
+          { placeholder: 'body' }
         ) +
-        box('决策期限', 48, 444, 864, 44, '最迟决策时间：[日期]　　牵头单位：[单位]', 18, C.red);
-    if (i === 9)
-      content = table(
-        '材料索引',
-        48,
-        140,
-        [170, 260, 220, 214],
-        [
-          ['引用内容', '来源材料', '统计时点', '口径 / 责任单位'],
-          ['[指标数据]', '[台账 / 系统 / 附件]', '[日期]', '[范围及单位]'],
-          ['[进度结果]', '[纪要 / 验收记录]', '[日期]', '[责任单位]'],
-          ['[方案测算]', '[测算表 / 依据]', '[日期]', '[关键假设]']
-        ],
-        76
-      );
-    return slide(title, i, content, i === 0);
-  });
-  const parts = Object.fromEntries(
-    parseZip(bytes).entries.map((entry) => [entry.name, readPartBytes(entry, host)])
-  );
-  // Geometry above is expressed on a 960 × 540 pt canvas, independent of the
-  // stock theme's canvas size. All slide elements have explicit transforms.
-  parts['ppt/presentation.xml'] = enc.encode(
-    new TextDecoder()
-      .decode(parts['ppt/presentation.xml'])
-      .replace(/<p:sldSz\b[^>]*\/>/, '<p:sldSz cx="12192000" cy="6858000" type="screen16x9"/>')
-  );
-  // These authored slides own their geometry. Remove stock layout decorations
-  // so renderers that ignore showMasterSp cannot add an unrelated red stripe.
-  for (const name of Object.keys(parts)) {
-    if (/^ppt\/(slideLayouts|slideMasters)\/.*\.xml$/.test(name)) {
-      const xml = new TextDecoder().decode(parts[name]);
-      parts[name] = enc.encode(
-        xml.replace(
-          /<p:spTree>[\s\S]*?<\/p:spTree>/,
-          '<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree>'
+        text('整体上调方案', 516, 146, 390, 293, [
+          { text: '备选方案', size: 17, color: colors.muted },
+          { text: '定制基础价统一上调 8%', size: 27, bold: true, before: 9 },
+          {
+            text: '样本册统一报 19,440 元，销售少一道手续。没有变更的客户也要多付 1,440 元。',
+            size: 21,
+            before: 20
+          },
+          {
+            text: '报价发出前更简单，生产中途改工艺的费用仍需有人核对。',
+            size: 19,
+            before: 15,
+            color: colors.muted
+          }
+        ])
+    },
+    {
+      title: '四周后，凭什么留下这套报法？',
+      layout: 'decision',
+      content: ({ text, colors, note }) =>
+        text(
+          'Body 签约率暂停线',
+          54,
+          139,
+          393,
+          275,
+          [
+            { text: '先看客户肯不肯签', size: 26, bold: true },
+            { text: '低 15 个百分点', size: 34, bold: true, color: colors.accent, before: 21 },
+            {
+              text: '每份报价发出满七天后计入分母。试行期与此前四周各满 8 份，七天内签约率落后达这条线，立即停发新版并回访。',
+              size: 20,
+              before: 18
+            }
+          ],
+          20,
+          { placeholder: 'body' }
+        ) +
+        text('已交订单毛利门槛', 516, 139, 391, 275, [
+          { text: '再看交货后赚多少', size: 26, bold: true },
+          { text: '毛利率至少 23%', size: 34, bold: true, color: colors.accent, before: 21 },
+          {
+            text: '至少 5 笔试单签收后，用合计毛利除以合计收入。达标且签约率未触及暂停线，经营会再决定是否沿用。',
+            size: 20,
+            before: 18
+          }
+        ]) +
+        note('只统计新发的定制装帧报价。四周结束时样本不足，先恢复原报价，已接试单结清后再议。')
+    },
+    {
+      title: '本次经营会请定一件事',
+      layout: 'end',
+      dark: true,
+      content: ({ text, colors }) =>
+        text('Body 试行授权', 54, 148, 845, 115, '批准四周报价试行', 56, {
+          color: colors.white,
+          bold: true,
+          placeholder: 'body'
+        }) +
+        text(
+          '试行范围',
+          57,
+          285,
+          411,
+          147,
+          [
+            { text: '10 月 12 日 — 11 月 8 日', size: 25, bold: true },
+            {
+              text: '仅新发的定制装帧报价。已签合同照常履约，标准印制与加急专单沿用现价。',
+              size: 21,
+              before: 14
+            }
+          ],
+          20,
+          { color: colors.white }
+        ) +
+        text(
+          '执行与复盘',
+          525,
+          285,
+          378,
+          147,
+          [
+            { text: '11 月 9 日回来对账', size: 25, bold: true },
+            {
+              text: '销售主管登记报价和签约结果，生产主管留存变更，财务带上毛利底稿。',
+              size: 21,
+              before: 14
+            }
+          ],
+          20,
+          { color: colors.white }
         )
-      );
     }
+  ],
+  chart: {
+    title: '各报价类型的毛利率（%）',
+    categories: ['标准印制', '定制装帧', '加急专单'],
+    series: [
+      { name: '上季', values: [37.5, 30, 15] },
+      { name: '本季', values: [35, 20, 10] }
+    ]
   }
-  pages.forEach((xml, i) => {
-    parts[`ppt/slides/slide${i + 1}.xml`] = enc.encode(xml);
-  });
-  bytes = zipFromParts(parts);
-  const doc = openDocument(bytes, host);
-  bytes = applyCommands(
-    doc,
-    [
-      {
-        type: 'insertChart',
-        slideId: inspectDocument(doc).slides[3].slideId,
-        clientRef: '目标完成对照',
-        chartType: 'column',
-        title: '目标与完成对照（示例数据）',
-        categories: ['指标一', '指标二', '指标三'],
-        series: [
-          { name: '目标（示例）', values: [100, 100, 100] },
-          { name: '完成（示例）', values: [90, 110, 80] }
-        ],
-        xEmu: emu(48),
-        yEmu: emu(185),
-        cxEmu: emu(595),
-        cyEmu: emu(265)
-      }
-    ],
-    host
-  ).output;
-  return bytes;
-}
+};

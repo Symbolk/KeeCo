@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { newEntityId } from '@keeco/ids';
+import { BUILTIN_CONTENT, isLegacyShippedPurpose } from './builtin-content-templates.js';
 import type { DocumentActor } from '@keeco/document';
 import {
   OfficeServiceError,
@@ -23,6 +24,9 @@ import type { OfficeTemplateMutation } from '@keeco/office/portable';
 
 export const OFFICE_TEMPLATE_ACTOR = 'system:office-templates';
 type OfficeTemplateOrigin = OfficeTemplateSummary['origin'];
+type BuiltinCatalogCopy = Required<
+  Pick<OfficeTemplateSummary, 'name' | 'description' | 'palette' | 'tags'>
+>;
 
 interface TemplateRow {
   projectId: string | undefined;
@@ -135,42 +139,6 @@ const BUILTIN_THEME_NAMES: Record<string, string> = {
   studio: '创意',
   plain: '极简'
 };
-/** Content templates are files with page or section structure. Theme files stay in the theme directory. */
-const BUILTIN_CONTENT: Record<
-  string,
-  { name: string; format: OfficeTemplateFormat; pagePurposes?: string[] }
-> = {
-  'weekly.pptx': { name: '周报', format: 'pptx' },
-  'pitch.pptx': { name: '路演', format: 'pptx' },
-  'notice.docx': { name: '公文通知', format: 'docx' },
-  'request.docx': { name: '公文请示', format: 'docx' },
-  'report.docx': { name: '公文报告', format: 'docx' },
-  'special-report.docx': { name: '专项汇报', format: 'docx' },
-  'special-report.pptx': {
-    name: '专项汇报',
-    format: 'pptx',
-    pagePurposes: [
-      '封面',
-      '总体情况',
-      '工作目标与范围',
-      '目标完成情况',
-      '重点任务进展',
-      '主要做法与成效',
-      '问题与风险',
-      '下一步安排',
-      '需协调与决策事项',
-      '数据与材料来源'
-    ]
-  },
-  'article.docx': { name: '通用文章', format: 'docx' },
-  'project-brief.docx': { name: '项目立项与需求', format: 'docx' },
-  'project-plan.docx': { name: '项目实施计划', format: 'docx' },
-  'project-minutes.docx': { name: '项目会议纪要', format: 'docx' },
-  'project-status.docx': { name: '项目进展报告', format: 'docx' },
-  'project-change.docx': { name: '项目变更申请', format: 'docx' },
-  'project-acceptance.docx': { name: '项目验收与交接', format: 'docx' },
-  'summary.xlsx': { name: '汇总表', format: 'xlsx' }
-};
 const BRAND_COLOR_SLOTS = [
   'ink',
   'accent',
@@ -244,7 +212,7 @@ function stableJson(text: string): string | null {
 }
 
 /** Keep a person's confirmed page purposes when a shipped file gains layout detail. */
-function mergeBuiltinManifest(stored: string, fresh: string): string {
+function mergeBuiltinManifest(key: string, stored: string, fresh: string): string {
   try {
     const previous = JSON.parse(stored) as unknown;
     const next = JSON.parse(fresh) as unknown;
@@ -254,15 +222,25 @@ function mergeBuiltinManifest(stored: string, fresh: string): string {
     const oldPages = Array.isArray((previous as Record<string, unknown>)['pages'])
       ? ((previous as Record<string, unknown>)['pages'] as unknown[])
       : [];
+    const filename = key.replace(/^builtin\.office\.template\./, '');
+    const hadCatalogCopy = 'catalog' in previous;
     const nextPages = Array.isArray(merged['pages']) ? (merged['pages'] as unknown[]) : [];
     if (oldPages.length > 0 && oldPages.length === nextPages.length) {
       merged['pages'] = nextPages.map((page, index) => {
         const prior = oldPages[index];
         if (!page || typeof page !== 'object' || Array.isArray(page)) return page;
         if (!prior || typeof prior !== 'object' || Array.isArray(prior)) return page;
-        const purpose = (prior as Record<string, unknown>)['purpose'];
+        const priorPage = prior as Record<string, unknown>;
+        const purpose = priorPage['purpose'];
         if (typeof purpose !== 'string' || purpose.trim() === '') return page;
-        return { ...(page as Record<string, unknown>), purpose };
+        const source = priorPage['purposeSource'];
+        if (
+          source === 'builtin' ||
+          (source !== 'confirmed' &&
+            isLegacyShippedPurpose(filename, hadCatalogCopy, index, purpose))
+        )
+          return page;
+        return { ...page, purpose, purposeSource: 'confirmed' };
       });
     }
     return JSON.stringify(merged);
@@ -431,7 +409,7 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
       const summary = this.summary(actor, row, revision);
       if (filter.format && summary.format !== filter.format) continue;
       if (filter.kind && summary.kind !== filter.kind) continue;
-      if (filter.tag && !row.tags.includes(filter.tag)) continue;
+      if (filter.tag && !summary.tags?.includes(filter.tag)) continue;
       if (filter.source && summary.origin !== filter.source) continue;
       summaries.push(summary);
     }
@@ -559,7 +537,7 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
       if (!purpose || used.has(order) || text === '' || [...text].length > 40)
         throw new OfficeServiceError('invalid_request', '每一页都要填写用途。');
       used.add(order);
-      return { ...page, purpose: text };
+      return { ...page, purpose: text, purposeSource: 'confirmed' };
     });
     if (used.size !== purposes.length)
       throw new OfficeServiceError('invalid_request', '每一页都要填写用途。');
@@ -726,7 +704,11 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
       const label = BUILTIN_THEME_NAMES[themeId] ?? themeId;
       const bytes = new Uint8Array(readFileSync(new URL(name, directory)));
       const existing = await this.repo.byKey(tenantId, key);
-      if (existing && existing.name === themeId && label !== themeId)
+      if (
+        existing?.createdBy === OFFICE_TEMPLATE_ACTOR &&
+        existing.name === themeId &&
+        label !== themeId
+      )
         await this.repo.rename(tenantId, existing.id, label, this.now().toISOString());
       await this.refreshBuiltin({
         tenantId,
@@ -749,9 +731,6 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
       if (!spec) continue;
       const key = `builtin.office.template.${name}`;
       const bytes = new Uint8Array(readFileSync(new URL(name, content)));
-      const existing = await this.repo.byKey(tenantId, key);
-      if (name === 'notice.docx' && existing?.name === '公文')
-        await this.repo.rename(tenantId, existing.id, spec.name, this.now().toISOString());
       await this.refreshBuiltin({
         tenantId,
         key,
@@ -772,19 +751,26 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     kind: OfficeTemplateKind;
     bytes: Uint8Array;
   }): Promise<void> {
-    const manifest = this.builtinManifest(input.format, input.bytes, input.key);
     const existing = await this.repo.byKey(input.tenantId, input.key);
+    if (existing && existing.createdBy !== OFFICE_TEMPLATE_ACTOR) return;
     const current = existing ? await this.liveRevision(existing, undefined) : null;
-    const merged =
-      current?.manifest && manifest ? mergeBuiltinManifest(current.manifest, manifest) : manifest;
     const sameBytes = current?.digest === digestOf(input.bytes);
+    const manifest = this.builtinManifest(
+      input.format,
+      input.bytes,
+      input.key,
+      sameBytes ? current?.manifest : null
+    );
+    const merged =
+      current?.manifest && manifest
+        ? mergeBuiltinManifest(input.key, current.manifest, manifest)
+        : manifest;
     const sameManifest =
       !manifest ||
       (current?.manifest != null &&
         merged != null &&
         stableJson(current.manifest) === stableJson(merged));
     if (existing && current && sameBytes && sameManifest) return;
-    if (existing && current && !manifest && sameBytes) return;
     await this.save({
       actor: { tenantId: input.tenantId, userId: OFFICE_TEMPLATE_ACTOR },
       key: input.key,
@@ -801,18 +787,32 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
   private builtinManifest(
     format: OfficeTemplateFormat,
     bytes: Uint8Array,
-    key: string
+    key: string,
+    previous: string | null | undefined
   ): string | undefined {
-    if (!this.manifestOf) return undefined;
     try {
-      const manifest = this.manifestOf(format, bytes);
-      const purposes =
-        BUILTIN_CONTENT[key.replace(/^builtin\.office\.template\./, '')]?.pagePurposes;
-      if (!purposes) return manifest;
-      const parsed = JSON.parse(manifest) as { pages?: Array<Record<string, unknown>> };
-      if (!Array.isArray(parsed.pages) || parsed.pages.length !== purposes.length) return manifest;
-      parsed.pages = parsed.pages.map((page, index) => ({ ...page, purpose: purposes[index] }));
-      return JSON.stringify(parsed);
+      const manifest = this.manifestOf?.(format, bytes) ?? previous;
+      const spec = BUILTIN_CONTENT[key.replace(/^builtin\.office\.template\./, '')];
+      if (!spec) return manifest ?? undefined;
+      const parsed = (manifest ? JSON.parse(manifest) : { format }) as {
+        pages?: Array<Record<string, unknown>>;
+      };
+      const purposes = spec.pagePurposes;
+      if (purposes && Array.isArray(parsed.pages) && parsed.pages.length === purposes.length)
+        parsed.pages = parsed.pages.map((page, index) => ({
+          ...page,
+          purpose: purposes[index],
+          purposeSource: 'builtin'
+        }));
+      return JSON.stringify({
+        ...parsed,
+        catalog: {
+          name: spec.name,
+          description: spec.description,
+          tags: spec.tags,
+          palette: spec.palette
+        }
+      });
     } catch {
       return undefined;
     }
@@ -853,6 +853,12 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     row: TemplateRow,
     revision: RevisionRow
   ): OfficeTemplateSummary {
+    const manifest = revision.manifest ? parsedManifest(revision.manifest) : undefined;
+    // Bind the shipped copy to its revision, including when resolving an older pin.
+    const catalog =
+      row.createdBy === OFFICE_TEMPLATE_ACTOR && row.kind === 'template'
+        ? (manifest as { catalog?: BuiltinCatalogCopy } | undefined)?.catalog
+        : undefined;
     return {
       templateId: row.id,
       revisionId: revision.id,
@@ -865,7 +871,16 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
       manifestStatus: revision.manifestStatus,
       revisionNumber: revision.revisionNumber,
       tenantId: row.tenantId,
-      ...(revision.manifest ? { manifest: parsedManifest(revision.manifest) } : {})
+      ...(row.tags.length ? { tags: row.tags } : {}),
+      ...(catalog
+        ? {
+            name: catalog.name,
+            description: catalog.description,
+            tags: catalog.tags,
+            palette: catalog.palette
+          }
+        : {}),
+      ...(manifest === undefined ? {} : { manifest })
     };
   }
 }

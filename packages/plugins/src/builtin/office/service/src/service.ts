@@ -432,7 +432,9 @@ export interface OfficeTemplateSummary extends OfficeTemplateSource {
   manifestStatus: 'pending' | 'confirmed';
   tenantId: string;
   revisionNumber: number;
-  /** Inspect draft. Page purposes stay empty until a person confirms them. */
+  description?: string;
+  tags?: string[];
+  /** Inspected structure and any confirmed or shipped page purposes. */
   manifest?: unknown;
   palette?: { ink: string; paper: string; accent: string };
   variants?: { id: string; name: string; legacy?: string }[];
@@ -744,10 +746,12 @@ export function draftTemplateManifest(format: string, metadata: unknown): string
           .filter((cell) => typeof cell['formula'] === 'string' && cell['formula'] !== '')
           .slice(0, 40)
           .map((cell) => cell['cell']),
-        inputCells: cells
-          .filter((cell) => typeof cell['formula'] !== 'string' || cell['formula'] === '')
-          .slice(0, 40)
-          .map((cell) => cell['cell']),
+        inputCells: Array.isArray(sheet['inputCells'])
+          ? sheet['inputCells'].slice(0, 40)
+          : cells
+              .filter((cell) => !cell['formula'])
+              .slice(0, 40)
+              .map((cell) => cell['cell']),
         numberFormats: cells
           .flatMap((cell) => {
             const format = cellNumberFormat(cell);

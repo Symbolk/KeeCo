@@ -1,7 +1,8 @@
 import { placePicture } from './picture.js';
 import { canvasBox } from './drawing.js';
 import { chartLayout, compactBarLabels } from './chart-layout.js';
-import { utf8Encode, utf8Decode } from './bytes.js';
+import { bytesEqual, utf8Encode, utf8Decode } from './bytes.js';
+import { chartColumnName, chartWorkbook, fitsChartWorkbook } from './chart-workbook.js';
 import { MAX_PART_BYTES, MAX_XML_NODES, type KernelHost } from './host.js';
 import { blankSlideXml } from './create.js';
 import { themedSlideXml } from './templates.js';
@@ -334,7 +335,25 @@ export function applyDuplicateSlide(
         const clonedChart = nextPart(parts, 'ppt/charts/chart', '.xml');
         parts.set(clonedChart, requirePart(parts, sourceChart).slice());
         const chartRels = parts.get(relsPath(sourceChart));
-        if (chartRels) parts.set(relsPath(clonedChart), chartRels.slice());
+        if (chartRels) {
+          parts.set(relsPath(clonedChart), chartRels.slice());
+          const sourceBook = chartWorkbookSource(parts, sourceChart);
+          if (sourceBook) {
+            const clonedBook = nextPart(parts, chartWorkbookPrefix, '.xlsx');
+            parts.set(clonedBook, requirePart(parts, sourceBook.part).slice());
+            copyContentType(parts, sourceBook.part, clonedBook);
+            parts.set(
+              relsPath(clonedChart),
+              applyBytePatches(chartRels, [
+                {
+                  start: sourceBook.target.valueStart,
+                  end: sourceBook.target.valueEnd,
+                  bytes: utf8Encode(relativeTarget(clonedChart, clonedBook))
+                }
+              ])
+            );
+          }
+        }
         copyContentType(parts, sourceChart, clonedChart);
         target = relativeTarget(part, clonedChart);
       }
@@ -433,13 +452,18 @@ export function applyDeleteSlide(
   );
   return parts;
 }
-function hasIncoming(parts: PartMap, target: string): boolean {
+function hasIncoming(
+  parts: PartMap,
+  target: string,
+  except?: { source: string; id: string }
+): boolean {
   for (const [name, data] of parts) {
     if (!name.endsWith('.rels')) continue;
     const source = name.replace(/(^|\/)_rels\//, '$1').replace(/\.rels$/, '');
     if (
       elementsByNs(parseXml(data), NS.packageRelationships, 'Relationship').some(
         (item) =>
+          !(except?.source === source && attr(item, 'Id') === except.id) &&
           attr(item, 'TargetMode') !== 'External' &&
           resolveTarget(source, attr(item, 'Target') ?? '') === target
       )
@@ -688,7 +712,7 @@ export function applyInsertImage(
 }
 
 const chartFormula = (column: number, start: number, end: number) =>
-  `Sheet1!$${String.fromCharCode(65 + column)}$${start}:$${String.fromCharCode(65 + column)}$${end}`;
+  `Sheet1!$${chartColumnName(column)}$${start}:$${chartColumnName(column)}$${end}`;
 const chartStringCache = (values: string[]) =>
   `<c:strCache><c:ptCount val="${values.length}"/>${values.map((value, index) => `<c:pt idx="${index}"><c:v>${esc(value)}</c:v></c:pt>`).join('')}</c:strCache>`;
 const chartNumberCache = (values: number[]) =>
@@ -715,7 +739,7 @@ function chartSeriesXml(
       // Make signed bars explicit. Impress can paint cached negative points as positive
       // when a series with a theme fill omits invertIfNegative.
       const signedBars = kind === 'bar' || kind === 'column' ? '<c:invertIfNegative val="0"/>' : '';
-      return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx><c:strRef><c:f>Sheet1!$${String.fromCharCode(66 + index)}$1</c:f>${chartStringCache([item.name])}</c:strRef></c:tx><c:spPr><a:solidFill><a:schemeClr val="${seriesFill}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>${signedBars}${points}<c:cat><c:strRef><c:f>${chartFormula(0, 2, categories.length + 1)}</c:f>${chartStringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${chartFormula(index + 1, 2, categories.length + 1)}</c:f>${chartNumberCache(item.values)}</c:numRef></c:val></c:ser>`;
+      return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx><c:strRef><c:f>Sheet1!$${chartColumnName(index + 1)}$1</c:f>${chartStringCache([item.name])}</c:strRef></c:tx><c:spPr><a:solidFill><a:schemeClr val="${seriesFill}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>${signedBars}${points}<c:cat><c:strRef><c:f>${chartFormula(0, 2, categories.length + 1)}</c:f>${chartStringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${chartFormula(index + 1, 2, categories.length + 1)}</c:f>${chartNumberCache(item.values)}</c:numRef></c:val></c:ser>`;
     })
     .join('');
 }
@@ -727,6 +751,27 @@ function packagedChartStyle(parts: PartMap): number {
     if (themeName) return officeChartStyle(themeName);
   }
   return 10;
+}
+
+const chartWorkbookPrefix = 'ppt/embeddings/KeeCoChartData';
+
+function chartWorkbookSource(parts: PartMap, chart: string) {
+  const xml = parts.get(chart);
+  if (!xml) return;
+  const external = directChildren(parseXml(xml), NS.chart, 'externalData')[0];
+  const id = external && attr(external, 'id', NS.relationships);
+  if (!id) return;
+  const relation = relationships(parts, chart).find(
+    (item) =>
+      attr(item, 'Id') === id &&
+      attr(item, 'TargetMode') !== 'External' &&
+      attr(item, 'Type') === relType + 'package'
+  );
+  const target = relation?.attrs.find((a) => a.rawName === 'Target');
+  if (!target) return;
+  const part = resolveTarget(chart, target.value);
+  if (part.startsWith(chartWorkbookPrefix) && part.endsWith('.xlsx') && parts.has(part))
+    return { part, id, target };
 }
 
 function chartXml(
@@ -768,6 +813,28 @@ function chartXml(
       : '';
   return utf8Encode(
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="${NS.chart}" xmlns:a="${NS.drawing}" xmlns:r="${NS.relationships}"><c:date1904 val="0"/><c:lang val="zh-CN"/><c:roundedCorners val="0"/><c:style val="${style}"/><c:chart>${titleXml}<c:autoTitleDeleted val="${title ? 0 : 1}"/><c:plotArea><c:layout/>${plot}${axes}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/><c:showDLblsOverMax val="0"/></c:chart><c:spPr><a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="zh-CN"/></a:p></c:txPr><c:printSettings><c:headerFooter/><c:pageMargins b="0.75" l="0.7" r="0.7" t="0.75" header="0.3" footer="0.3"/><c:pageSetup/></c:printSettings></c:chartSpace>`
+  );
+}
+
+export function attachTemplateChartWorkbook(
+  parts: PartMap,
+  part: string,
+  categories: string[],
+  series: OfficeChartSeries[],
+  reusable?: { part: string; id: string }
+): void {
+  const workbook = reusable?.part ?? nextPart(parts, chartWorkbookPrefix, '.xlsx');
+  const id = reusable?.id ?? addRelationship(parts, part, workbook, 'package');
+  parts.set(workbook, chartWorkbook(categories, series));
+  contentType(parts, workbook, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const data = requirePart(parts, part);
+  const chart = parseXml(data);
+  const offset = directChildren(chart, NS.chart, 'printSettings')[0]?.start ?? chart.closeStart;
+  const externalData =
+    '<c:externalData r:id="' + esc(id) + '"><c:autoUpdate val="0"/></c:externalData>';
+  parts.set(
+    part,
+    applyBytePatches(data, [{ start: offset, end: offset, bytes: utf8Encode(externalData) }])
   );
 }
 
@@ -882,14 +949,26 @@ export function applySetChartData(
     command.series
   );
   const part = chartPartForElement(parts, element);
-  const previous = parseChart(parseXml(requirePart(parts, part)))?.highlightCategory;
+  const previous = parseChart(parseXml(requirePart(parts, part)));
+  const previousHighlight = previous?.highlightCategory;
   const retained =
-    previous &&
+    previousHighlight &&
     command.series.length === 1 &&
     ['bar', 'column'].includes(command.chartType) &&
-    command.categories.filter((value) => value === previous).length === 1
-      ? previous
+    command.categories.filter((value) => value === previousHighlight).length === 1
+      ? previousHighlight
       : undefined;
+  const source = chartWorkbookSource(parts, part);
+  // Compare the actual bytes with the original chart data before writing.
+  // An imported book or a book edited in Excel may contain formulas or extra sheets.
+  const templateSource =
+    source &&
+    previous &&
+    fitsChartWorkbook(previous.categories.length, previous.series.length) &&
+    bytesEqual(
+      requirePart(parts, source.part),
+      chartWorkbook(previous.categories, previous.series)
+    );
   parts.set(
     part,
     chartXml(
@@ -901,6 +980,16 @@ export function applySetChartData(
       command.highlightCategory ?? retained
     )
   );
+  if (templateSource) {
+    const shared = hasIncoming(parts, source.part, { source: part, id: source.id });
+    attachTemplateChartWorkbook(
+      parts,
+      part,
+      command.categories,
+      command.series,
+      shared ? undefined : source
+    );
+  }
   return parts;
 }
 

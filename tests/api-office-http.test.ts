@@ -462,6 +462,30 @@ describe('office HTTP plugin-tool invoker', () => {
 });
 
 describe('agent attachment text window (G5 pinned reads)', () => {
+  it('labels verified UTF-8 Markdown previews without relabeling other encodings', async () => {
+    const owner = { tenantId: 'tenant-1', userId: 'user-1' };
+    const files = memoryDocumentAttachments();
+    const app = await officeApp(files);
+    for (const [id, bytes, mime, expectedType] of [
+      ['brief', Buffer.from('# 工程周报'), 'text/markdown', 'text/markdown; charset=utf-8'],
+      ['legacy', Buffer.from([0xd6, 0xd0]), 'text/markdown', 'text/markdown'],
+      ['declared', Buffer.from('body'), 'text/markdown; charset=gbk', 'text/markdown; charset=gbk']
+    ] as const) {
+      const file = await files.publish(owner, {
+        id,
+        name: id + '.md',
+        mediaType: mime,
+        content: bytes
+      });
+      const response = await app.inject({
+        url: '/api/v1/agent-attachments/download?attachmentId=' + file.artifactId,
+        headers: AUTHED
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toBe(expectedType);
+      expect(response.rawPayload).toEqual(bytes);
+    }
+  });
   // G5 recovery contract: a refresh resumes the read on the SAME content
   // digest and parse version. The server half is enforcement — a pinned read
   // whose version changed fails honestly (409, typed code) instead of

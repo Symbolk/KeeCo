@@ -19,6 +19,7 @@ import { openConnectedCodingModel } from './connected-coding-model.js';
 import { createNodeHost } from '../../packages/plugins/src/builtin/office/kernel/src/node-host.js';
 import { openDocument } from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
 import { textOccupancy } from '../../packages/plugins/src/builtin/office/kernel/src/model.js';
+import { chartData } from '../../packages/plugins/src/builtin/office/kernel/src/package-ops.js';
 import { calculateSheetCells } from '../../packages/plugins/src/builtin/office/service/src/xlsx-calculation.js';
 import {
   docxStructureFailures,
@@ -100,21 +101,21 @@ const TASKS: Record<string, CatalogCase> = {
     format: 'xlsx' as const,
     minutes: 15,
     prompt:
-      '不要提问。使用名为“汇总表”的内置 Excel 内容模板，先 listtemplates 再从该模板 create。只填写输入区域 B2=120、C2=100、B3=45、C3=40；不要修改表头、行标题、公式及样式。保留 D2、D3、B4、C4、D4 的原公式并重算，结果应为20、5、165、140、25。inspect 核对，render 检查，再 export。'
+      '使用内置模板「门店月度经营对照表」做一份月报，先 listtemplates 再 create。两个月的营业收入分别为 132000 元和 120000 元，商品成本分别为 72000 元和 66000 元，填在 B4:C5。其余费用与模板示例相同。保留公式和样式，核对毛利分别为 60000 元和 54000 元，毛利差额为 6000 元。inspect 核对，render 检查，再 export。'
   },
   'weekly-template-pptx': {
     skill: 'builtin.office.template-pptx',
     format: 'pptx' as const,
     minutes: 20,
     prompt:
-      '不要提问。用名称为「周报」的内容模板做一份周报。先 listtemplates（kind=template，format=pptx）再按该模板 create。全程 designMode=preserveTemplate，不要换主题，不要新增版式。六页标题必须逐字为：本周工作、目录、本周完成、关键数字、下周安排、谢谢。每页只改占位符文字。生成后 inspect，页数必须是 6，再 export。'
+      '不要提问。用「产品发布评审」内容模板给录音棚预约更新做六页上线评审。测试预约在改期失败时丢失原时段，修复方案为确认新时段后再释放旧预约。预约创建、改期、取消、提醒各有 5、4、3、2 项验收，周一通过 4、2、2、1 项，周二通过 5、3、3、2 项。仍有一条改期失败用例未通过。研发周三上午修复，测试组下午重跑全部 14 项，全部通过才在周四上午给一个录音棚开放；未通过时运营继续人工改期。先 listtemplates（kind=template，format=pptx）选择实际修订，再 create。使用 preserveTemplate、startgeneration 与 generatepage 逐页写入，保持六页标题依次为：录音棚预约更新、改期丢失了时段、保留旧预约直到新时段确认、两轮验收结果、修正后再测、先开一个录音棚。逐处替换爵士夜示例，填写原生表格，图表按上述四个分组依次列出「周一」与「周二」两个系列。核对实际页数和结果，再 export。'
   },
   'notice-docx': {
     skill: 'builtin.office.official-doc',
     format: 'docx' as const,
     minutes: 15,
     prompt:
-      '不要提问。用名称为「公文通知」的模板写一份通知。发文机关=办公室，发文字号=办字〔2026〕1号，标题=关于启用周报模板的通知，主送机关=各部门，正文写一件事，落款=办公室，成文日期=2026年10月30日。先 listtemplates 再按该模板 create。保留版头、发文字号、标题、层级、落款和日期这些段落。inspect 核对后再 export。'
+      '使用内置「材料报送通知」拟一份通知，发文机关和署名均为办公室，文号办字〔2026〕1号，标题为《关于报送设备巡检台账的通知》，主送各部门，成文日期为2026年10月30日，抄送运维组，由办公室同日印发。请各部门核对10月份设备巡检台账，逐项注明设备编号、巡检结果和责任人，于11月6日17:00前上传至运维资料库。运维组负责汇总，需补正时联系陈宁（内线6201）。先 listtemplates 再从该模板 create，沿用原有层级和版记，把示例文字及所有方括号字段换成本次材料。inspect 核对通知内容，render 检查分页，最后 export。'
   }
 } as const;
 
@@ -993,7 +994,7 @@ function checkFile(id: string, bytes: Buffer): string[] {
     return failures;
   }
   if (id === 'quarterly-pptx') return checkPptx(bytes);
-  if (id === 'weekly-template-pptx') return checkWeeklyPptx(bytes);
+  if (id === 'weekly-template-pptx') return checkReleaseReviewPptx(bytes);
   if (id === 'proposal-docx') return checkDocx(bytes);
   if (id === 'notice-docx') return checkNoticeDocx(bytes);
   return checkXlsx(bytes);
@@ -1007,10 +1008,7 @@ function slidePages(bytes: Buffer): { title: string; body: string; overflow: boo
       .filter((text) => text !== '');
     const overflow = slide.elements.some((element) => {
       if (element.text.trim() === '') return false;
-      const fit = textOccupancy(
-        element,
-        element.paragraphs.map((paragraph) => ({ text: paragraph.text }))
-      );
+      const fit = textOccupancy(element, element.paragraphs);
       return fit.estimatedMaxLines > 0 && fit.estimatedLines > fit.estimatedMaxLines;
     });
     return {
@@ -1047,39 +1045,64 @@ function checkPptx(bytes: Buffer): string[] {
   return failures;
 }
 
-function checkWeeklyPptx(bytes: Buffer): string[] {
+function checkReleaseReviewPptx(bytes: Buffer): string[] {
   const pages = slidePages(bytes);
   const failures = pptStructureFailures({ pages, plannedPages: 6 });
-  const titles = ['本周工作', '目录', '本周完成', '关键数字', '下周安排', '谢谢'];
+  const titles = [
+    '录音棚预约更新',
+    '改期丢失了时段',
+    '保留旧预约直到新时段确认',
+    '两轮验收结果',
+    '修正后再测',
+    '先开一个录音棚'
+  ];
   titles.forEach((title, index) => {
     if (pages[index]?.title !== title) failures.push(`第 ${index + 1} 页标题应为 ${title}`);
   });
+  const allText = pages.map((page) => page.body).join('\n');
+  if (/河岸爵士夜|候补名单|有效报名码/.test(allText)) failures.push('仍有爵士夜候补发布的示例内容');
+  const doc = openDocument(bytes, createNodeHost());
+  const chart = doc.model.slides[3]?.elements.map((e) => chartData(doc.parts, e)).find(Boolean);
+  if (
+    !isDeepStrictEqual(chart?.categories, ['预约创建', '改期', '取消', '提醒']) ||
+    !isDeepStrictEqual(chart?.series.find((s) => s.name === '周一')?.values, [4, 2, 2, 1]) ||
+    !isDeepStrictEqual(chart?.series.find((s) => s.name === '周二')?.values, [5, 3, 3, 2])
+  )
+    failures.push('预约发布评审图表的验收分组或通过数未更新');
   return failures;
 }
 
 function checkNoticeDocx(bytes: Buffer): string[] {
-  const xml = strFromU8(unzipSync(bytes)['word/document.xml'] ?? new Uint8Array());
-  const text = [...xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)]
-    .map((item) => item[1] ?? '')
-    .join('');
+  const blocks = wordParagraphs(bytes);
+  const at = (style: string) =>
+    blocks
+      .filter((block) => block.style === style)
+      .map((block) => block.text.replace(/\s/g, ''))
+      .join('\n');
   const failures: string[] = [];
-  const header = text.indexOf('办公室');
-  const number = text.indexOf('办字〔2026〕1号', Math.max(header, 0));
-  const title = text.indexOf('关于启用周报模板的通知', Math.max(number, 0));
-  const audience = text.indexOf('各部门', Math.max(title, 0));
-  const sign = text.indexOf('办公室', audience + 1);
-  const date = text.indexOf('2026年10月30日', Math.max(sign, 0));
-  if (header < 0 || number < header) failures.push('缺少发文机关或发文字号');
-  if (title < number) failures.push('缺少标题');
-  if (audience < title) failures.push('缺少主送机关');
-  if (sign < audience) failures.push('缺少落款');
-  if (date < sign) failures.push('缺少成文日期');
+  const required = {
+    Letterhead: ['办公室'],
+    DocumentNumber: ['办字〔2026〕1号'],
+    Title: ['关于报送设备巡检台账的通知'],
+    Recipient: ['各部门'],
+    Signature: ['办公室'],
+    Date: ['2026年10月30日'],
+    Imprint: ['运维组', '办公室', '2026年10月30日']
+  };
+  for (const [style, values] of Object.entries(required))
+    for (const value of values)
+      if (!at(style).includes(value)) failures.push(`${style} 缺少 ${value}`);
+  const body = at('Normal');
+  for (const value of ['设备编号', '巡检结果', '责任人', '11月6日', '运维资料库', '陈宁', '6201'])
+    if (!body.includes(value)) failures.push(`正文缺少 ${value}`);
+  if (!/(17[:：]00|17时|17点|下午[五5][点时])/.test(body)) failures.push('正文缺少报送截止时刻');
+  if (blocks.some((block) => /\[[^\]]+\]/.test(block.text))) failures.push('通知仍有模板填空');
   return failures;
 }
 
-function checkDocx(bytes: Buffer): string[] {
+function wordParagraphs(bytes: Buffer) {
   const xml = strFromU8(unzipSync(bytes)['word/document.xml'] ?? new Uint8Array());
-  const blocks = [...xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].map((match) => {
+  return [...xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].map((match) => {
     const paragraph = match[0];
     const style = paragraph.match(/<w:pStyle\b[^>]*w:val="([^"]+)"/)?.[1] ?? 'Normal';
     const text = [...paragraph.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)]
@@ -1087,8 +1110,11 @@ function checkDocx(bytes: Buffer): string[] {
       .join('');
     return { style, text };
   });
+}
+
+function checkDocx(bytes: Buffer): string[] {
   return docxStructureFailures({
-    blocks,
+    blocks: wordParagraphs(bytes),
     plannedHeadings: ['产品方案', '背景', '方案', '结论']
   });
 }
@@ -1132,11 +1158,11 @@ function checkXlsx(bytes: Buffer, template = false): string[] {
   });
   const expected = template
     ? [
-        { cell: 'D2', value: 20 },
-        { cell: 'D3', value: 5 },
-        { cell: 'B4', value: 165 },
-        { cell: 'C4', value: 140 },
-        { cell: 'D4', value: 25 }
+        { cell: 'E4', value: 12000 },
+        { cell: 'E5', value: 6000 },
+        { cell: 'B10', value: 60000 },
+        { cell: 'C10', value: 54000 },
+        { cell: 'E10', value: 6000 }
       ]
     : [
         { cell: 'B4', value: 75 },
@@ -1153,7 +1179,9 @@ function checkXlsx(bytes: Buffer, template = false): string[] {
     return Number.isFinite(number) ? number : null;
   };
   const failures: string[] = [];
-  const inputs = template ? { B2: 120, C2: 100, B3: 45, C3: 40 } : { B2: 120, B3: 45, B5: 0.1 };
+  const inputs = template
+    ? { B4: 132000, C4: 120000, B5: 72000, C5: 66000 }
+    : { B2: 120, B3: 45, B5: 0.1 };
   for (const [address, expectedValue] of Object.entries(inputs)) {
     const saved = cells.find((entry) => entry.cell === address);
     if (!saved || saved.formula || Number(saved.rawValue) !== expectedValue)
@@ -1170,18 +1198,17 @@ function checkXlsx(bytes: Buffer, template = false): string[] {
       failures.push(`导出文件公式缓存未更新：${entry.cell}`);
   }
   if (template) {
-    const formulas = { D2: 'B2-C2', D3: 'B3-C3', B4: 'B2+B3', C4: 'C2+C3', D4: 'B4-C4' };
+    const formulas = { E4: 'B4-C4', E5: 'B5-C5', B10: 'B4-B5', C10: 'C4-C5', E10: 'B10-C10' };
     for (const [address, formula] of Object.entries(formulas))
       if (cells.find((entry) => entry.cell === address)?.formula.replace(/^=/, '') !== formula)
         failures.push(`原模板公式被改写：${address}`);
     const labels = {
-      A1: '项目',
-      B1: '本期',
-      C1: '上期',
-      D1: '差额',
-      A2: '收入',
-      A3: '成本',
-      A4: '合计'
+      A1: '门店月度经营对照表',
+      A3: '经营项目',
+      E3: '本期减上期',
+      A4: '营业收入',
+      A5: '商品成本',
+      A10: '毛利'
     };
     for (const [address, value] of Object.entries(labels))
       if (cells.find((entry) => entry.cell === address)?.value !== value)

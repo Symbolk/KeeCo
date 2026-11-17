@@ -98,6 +98,21 @@ it('ships ten complete report slides with editable chart and table data inside t
   const bytes = asset('special-report.pptx');
   const opened = openDocument(bytes, host);
   expect(opened.model.slides).toHaveLength(10);
+  const report = inspectDocument(opened);
+  const quarterly = report.slides[2]!.elements.find((element) => element.kind === 'table')!;
+  const rates = report.slides[3]!.elements.find((element) => element.kind === 'chart')!.chart!;
+  const value = (row: number, column: number) =>
+    Number(quarterly.cells!.find((cell) => cell.row === row && cell.column === column)!.text);
+  for (const [quarter, series] of rates.series.entries()) {
+    const revenueColumn = quarter + 1;
+    const marginColumn = quarter + 3;
+    const amounts = [1, 2, 3].map((row) => value(row, revenueColumn));
+    const margins = [1, 2, 3].map((row) => value(row, marginColumn));
+    expect(amounts.reduce((sum, amount) => sum + amount, 0)).toBe(value(4, revenueColumn));
+    expect(margins.reduce((sum, margin) => sum + margin, 0)).toBe(value(4, marginColumn));
+    expect(series.values).toEqual(margins.map((margin, index) => (margin / amounts[index]!) * 100));
+  }
+  expect([value(4, 3), value(4, 4)]).toEqual([66, 60]);
   const sourceChart = parseZip(bytes).entries.find((e) => e.name === 'ppt/charts/chart1.xml')!;
   expect(new TextDecoder().decode(readPartBytes(sourceChart, host))).toContain('<c:legend>');
   const chartSlide = opened.model.slides[3]!;
@@ -141,38 +156,47 @@ it('ships ten complete report slides with editable chart and table data inside t
   expect(chartXml).toContain('<c:v>12</c:v>');
 });
 
-it('upgrades the legacy notice key without replacing IDs or historical bytes', async () => {
-  const catalog = memoryOfficeTemplateCatalog({ manifestOf: builtinTemplateManifest });
-  const actor = { tenantId: newEntityId(), userId: newEntityId() };
-  const oldBytes = asset('special-report.docx');
-  const old = await catalog.save({
-    actor,
-    createdBy: OFFICE_TEMPLATE_ACTOR,
-    key: 'builtin.office.template.notice.docx',
-    name: '公文',
-    kind: 'template',
-    format: 'docx',
-    bytes: oldBytes,
-    manifestStatus: 'confirmed'
-  });
-  const listed = await catalog.list(actor, { kind: 'template' });
-  const latest = listed.find((t) => t.key === old.key)!;
-  expect(latest.name).toBe('公文通知');
-  expect(latest.templateId).toBe(old.templateId);
-  expect(latest.revisionId).not.toBe(old.revisionId);
-  expect(
-    (await catalog.resolve(actor, { templateId: old.templateId, revisionId: old.revisionId })).bytes
-  ).toEqual(new Uint8Array(oldBytes));
-  expect(
-    (await catalog.list(actor, { kind: 'template' })).find((t) => t.key === old.key)?.revisionId
-  ).toBe(latest.revisionId);
-  expect(
-    listed
-      .filter((t) => t.name === '专项汇报')
-      .map((t) => t.format)
-      .sort()
-  ).toEqual(['docx', 'pptx']);
-});
+it.each([true, false])(
+  'upgrades the legacy notice key and preserves pins (inspector: %s)',
+  async (inspect) => {
+    const catalog = memoryOfficeTemplateCatalog(
+      inspect ? { manifestOf: builtinTemplateManifest } : {}
+    );
+    const actor = { tenantId: newEntityId(), userId: newEntityId() };
+    const oldBytes = asset('special-report.docx');
+    const old = await catalog.save({
+      actor,
+      createdBy: OFFICE_TEMPLATE_ACTOR,
+      key: 'builtin.office.template.notice.docx',
+      name: '公文',
+      kind: 'template',
+      format: 'docx',
+      bytes: oldBytes,
+      manifestStatus: 'confirmed'
+    });
+    const listed = await catalog.list(actor, { kind: 'template' });
+    const latest = listed.find((t) => t.key === old.key)!;
+    expect(latest.name).toBe('材料报送通知');
+    const pinned = await catalog.list(actor, {}, new Map([[old.templateId, old.revisionId]]));
+    expect(pinned[0]?.name).toBe('公文');
+    expect(pinned[0]?.description).toBeUndefined();
+    expect(latest.templateId).toBe(old.templateId);
+    expect(latest.revisionId).not.toBe(old.revisionId);
+    expect(
+      (await catalog.resolve(actor, { templateId: old.templateId, revisionId: old.revisionId }))
+        .bytes
+    ).toEqual(new Uint8Array(oldBytes));
+    expect(
+      (await catalog.list(actor, { kind: 'template' })).find((t) => t.key === old.key)?.revisionId
+    ).toBe(latest.revisionId);
+    expect(
+      listed
+        .filter((t) => ['专项工作进展报告', '季度经营复盘'].includes(t.name))
+        .map((t) => t.format)
+        .sort()
+    ).toEqual(['docx', 'pptx']);
+  }
+);
 
 it('resolves exact line spacing against the inherited font instead of treating twips as line multiples', () => {
   const engine = new DocxFormatEngine();

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-17T13:14:36.782Z",
+  "updatedAt": "2026-11-17T17:43:22.515Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -4225,7 +4225,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:186",
+        "locator": "apps/api/src/agent-center.ts:189",
         "route": "GET /api/self/v1/agent-center/agents"
       },
       "evidence": [
@@ -4244,6 +4244,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-publication.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/session-member-discussion.pg.test.ts"
         }
       ],
       "status": "partial",
@@ -4319,7 +4323,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:190",
+        "locator": "apps/api/src/agent-center.ts:193",
         "route": "GET /api/self/v1/agent-center/grants"
       },
       "evidence": [
@@ -12487,7 +12491,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:538",
+        "locator": "apps/api/src/sessions.ts:544",
         "route": "POST /api/v1/agents/draft/conversations"
       },
       "evidence": [
@@ -12522,7 +12526,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:606",
+        "locator": "apps/api/src/sessions.ts:612",
         "route": "POST /api/v1/agents/draft/conversations/apply"
       },
       "evidence": [],
@@ -12737,6 +12741,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/published-agent-mcp-worker.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/session-member-discussion.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -16406,7 +16414,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 780,
+          "line": 782,
           "group": "response",
           "anchor": "/delivery-manifests/"
         }
@@ -17149,7 +17157,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionPage.tsx",
-          "line": 678,
+          "line": 679,
           "group": "SessionPageContent",
           "anchor": "/api/v1/files/entry"
         },
@@ -17421,7 +17429,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 180,
+          "line": 182,
           "group": "respondConnectionRequest",
           "anchor": "/connection-requests/"
         }
@@ -27925,7 +27933,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 187,
+          "line": 189,
           "group": "getRunApprovalMode",
           "anchor": "/approval-mode"
         }
@@ -27964,7 +27972,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 195,
+          "line": 197,
           "group": "changeRunApprovalMode",
           "anchor": "/approval-mode"
         }
@@ -29181,13 +29189,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 467,
+          "line": 469,
           "group": "createSessionDraft",
           "anchor": "/session-drafts"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:515",
+        "locator": "apps/api/src/sessions.ts:521",
         "route": "POST /api/v1/session-drafts"
       },
       "evidence": [
@@ -29361,13 +29369,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 487,
+          "line": 489,
           "group": "submitSessionInput",
           "anchor": "/session-inputs"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:771",
+        "locator": "apps/api/src/sessions.ts:777",
         "route": "POST /api/v1/session-inputs"
       },
       "evidence": [
@@ -29627,13 +29635,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 480,
+          "line": 482,
           "group": "getSessionSubmissionStatus",
           "anchor": "/session-submissions/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:754",
+        "locator": "apps/api/src/sessions.ts:760",
         "route": "GET /api/v1/session-submissions/:token"
       },
       "evidence": [
@@ -29670,13 +29678,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 498,
+          "line": 500,
           "group": "listSessions",
           "anchor": "/sessions"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1035",
+        "locator": "apps/api/src/sessions.ts:1046",
         "route": "GET /api/v1/sessions"
       },
       "evidence": [
@@ -29725,13 +29733,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 475,
+          "line": 477,
           "group": "createEmptySession",
           "anchor": "/sessions"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:695",
+        "locator": "apps/api/src/sessions.ts:701",
         "route": "POST /api/v1/sessions"
       },
       "evidence": [
@@ -29780,7 +29788,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 513,
+          "line": 515,
           "group": "getSessionDetail",
           "anchor": "/sessions/"
         },
@@ -29792,7 +29800,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1118",
+        "locator": "apps/api/src/sessions.ts:1129",
         "route": "GET /api/v1/sessions/:sessionId"
       },
       "evidence": [
@@ -29841,25 +29849,25 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 601,
+          "line": 603,
           "group": "renameSession",
           "anchor": "/sessions/"
         },
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 611,
+          "line": 613,
           "group": "archiveSession",
           "anchor": "/sessions/"
         },
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 621,
+          "line": 623,
           "group": "restoreSession",
           "anchor": "/sessions/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1346",
+        "locator": "apps/api/src/sessions.ts:1359",
         "route": "PATCH /api/v1/sessions/:sessionId"
       },
       "evidence": [
@@ -29978,7 +29986,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 292,
+          "line": 294,
           "group": "adoptSessionBranch",
           "anchor": "/branch-adoption"
         }
@@ -30017,7 +30025,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 277,
+          "line": 279,
           "group": "listSessionBranches",
           "anchor": "/sessions/"
         }
@@ -30126,7 +30134,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 170,
+          "line": 172,
           "group": "getSessionConnectionRequests",
           "anchor": "/connection-requests"
         }
@@ -30169,7 +30177,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 272,
+          "line": 274,
           "group": "listSessionSnapshots",
           "anchor": "/context-snapshots"
         }
@@ -30204,13 +30212,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 538,
+          "line": 540,
           "group": "compactSessionContext",
           "anchor": "/context/compact/automatic"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:352",
+        "locator": "apps/api/src/sessions.ts:358",
         "route": "POST /api/v1/sessions/:sessionId/context/compact/automatic"
       },
       "evidence": [
@@ -30243,13 +30251,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 638,
+          "line": 640,
           "group": "sessionControl",
           "anchor": "/sessions/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1450",
+        "locator": "apps/api/src/sessions.ts:1463",
         "route": "POST /api/v1/sessions/:sessionId/controls"
       },
       "evidence": [
@@ -30575,13 +30583,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 588,
+          "line": 590,
           "group": "getSessionEventsPage",
           "anchor": "/sessions/"
         },
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 692,
+          "line": 694,
           "group": "response",
           "anchor": "/sessions/"
         }
@@ -30636,7 +30644,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 250,
+          "line": 252,
           "group": "forkSession",
           "anchor": "/sessions/"
         }
@@ -30675,13 +30683,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 257,
+          "line": 259,
           "group": "getSessionForkOrigin",
           "anchor": "/fork-origin"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1286",
+        "locator": "apps/api/src/sessions.ts:1299",
         "route": "GET /api/v1/sessions/:sessionId/fork-origin"
       },
       "evidence": [
@@ -30722,7 +30730,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 441,
+          "line": 443,
           "group": "listSessionGoals",
           "anchor": "/sessions/"
         }
@@ -30777,7 +30785,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 448,
+          "line": 450,
           "group": "createSessionGoal",
           "anchor": "/sessions/"
         }
@@ -30862,7 +30870,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 456,
+          "line": 458,
           "group": "controlSessionGoal",
           "anchor": "/sessions/"
         }
@@ -31150,7 +31158,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 563,
+          "line": 565,
           "group": "getSessionItems",
           "anchor": "/sessions/"
         }
@@ -31205,7 +31213,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 208,
+          "line": 210,
           "group": "getReplyFeedback",
           "anchor": "/sessions/"
         }
@@ -31248,7 +31256,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 216,
+          "line": 218,
           "group": "saveReplyFeedback",
           "anchor": "/sessions/"
         }
@@ -31419,7 +31427,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 529,
+          "line": 531,
           "group": "listSessionMembers",
           "anchor": "/sessions/"
         }
@@ -31645,13 +31653,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 811,
+          "line": 813,
           "group": "getSessionPlanReview",
           "anchor": "/plan-review"
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1271",
+        "locator": "apps/api/src/sessions.ts:1284",
         "route": "GET /api/v1/sessions/:sessionId/plan-review"
       },
       "evidence": [
@@ -31688,13 +31696,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 331,
+          "line": 333,
           "group": "response",
           "anchor": "/resource-content"
         },
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 349,
+          "line": 351,
           "group": "response",
           "anchor": "/resource-content"
         }
@@ -31737,7 +31745,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 321,
+          "line": 323,
           "group": "describeSessionResource",
           "anchor": "/resource-description"
         }
@@ -31772,7 +31780,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 306,
+          "line": 308,
           "group": "readSessionOfficeSnapshot",
           "anchor": "/resource-office-view"
         }
@@ -31807,7 +31815,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 223,
+          "line": 225,
           "group": "getSessionSkillUpgrade",
           "anchor": "/skill-upgrades/"
         }
@@ -31837,7 +31845,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/sessionApi.ts",
-          "line": 233,
+          "line": 235,
           "group": "decideSessionSkillUpgrade",
           "anchor": "/skill-upgrades/"
         }
@@ -38153,7 +38161,7 @@
       "frontendCallers": [],
       "node": {
         "route": "GET /api/self/v1/agent-center/agents/discover",
-        "locator": "apps/api/src/agent-center.ts:188"
+        "locator": "apps/api/src/agent-center.ts:191"
       },
       "evidence": [],
       "status": "partial",
@@ -38176,7 +38184,7 @@
       "frontendCallers": [],
       "node": {
         "route": "GET /api/self/v1/agent-center/agents/mine",
-        "locator": "apps/api/src/agent-center.ts:187"
+        "locator": "apps/api/src/agent-center.ts:190"
       },
       "evidence": [],
       "status": "partial",
@@ -44541,13 +44549,13 @@
       "method": "GET",
       "path": "/api/self/v1/agent-center/agents/mine",
       "matchPath": "/api/self/v1/agent-center/agents/mine",
-      "locator": "apps/api/src/agent-center.ts:187"
+      "locator": "apps/api/src/agent-center.ts:190"
     },
     {
       "method": "GET",
       "path": "/api/self/v1/agent-center/agents/discover",
       "matchPath": "/api/self/v1/agent-center/agents/discover",
-      "locator": "apps/api/src/agent-center.ts:188"
+      "locator": "apps/api/src/agent-center.ts:191"
     },
     {
       "method": "GET",
@@ -46119,19 +46127,19 @@
       "method": "POST",
       "path": "/api/v1/sessions/:sessionId/context/compact",
       "matchPath": "/api/v1/sessions/{}/context/compact",
-      "locator": "apps/api/src/sessions.ts:424"
+      "locator": "apps/api/src/sessions.ts:430"
     },
     {
       "method": "POST",
       "path": "/api/v1/session-scenarios/prepare",
       "matchPath": "/api/v1/session-scenarios/prepare",
-      "locator": "apps/api/src/sessions.ts:483"
+      "locator": "apps/api/src/sessions.ts:489"
     },
     {
       "method": "POST",
       "path": "/api/v1/sessions/:sessionId/recovery",
       "matchPath": "/api/v1/sessions/{}/recovery",
-      "locator": "apps/api/src/sessions.ts:952"
+      "locator": "apps/api/src/sessions.ts:963"
     },
     {
       "method": "POST",
@@ -46624,7 +46632,7 @@
       },
       {
         "file": "src/client/app/session/sessionApi.ts",
-        "line": 807,
+        "line": 809,
         "group": "recoverSessionConversation",
         "kind": "apiCommand"
       },

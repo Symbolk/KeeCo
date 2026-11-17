@@ -39,7 +39,8 @@ through the session binding, checks document scope and partially available views
 and verifies revocation. No model key is needed.
 
 At this pin the document catalog returns relative names. In-place indexing uses
-absolute source IDs. KeeCo can locate these using a profile upload or the
-default profile SQLite store. With a custom SQL store and no usable upload,
-only exact relative-source matches can be returned; a miss is reported as
-unavailable. Single-document searches never fall back to whole-library hits.
+absolute source IDs. KeeCo verifies the profile location using an upload from
+the document catalog. Without a verifiable upload, only exact relative-source
+matches can be returned. A miss is reported as an unidentified document source.
+The SQL database may reside independently of the knowledge base. If master
+reports a stale index, KeeCo surfaces the need to rebuild it in LinKeeMem.

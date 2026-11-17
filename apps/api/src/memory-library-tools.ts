@@ -5,6 +5,16 @@ import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
 import type { StandardMcpSession } from './standard-mcp-session.js';
 
+// The pinned master reports index incompatibility as a text-only MCP tool error.
+const indexRebuildError = z.object({
+  content: z.tuple([
+    z.object({
+      type: z.literal('text'),
+      text: z.string().regex(/^ConfigError: .*run explicit reindex$/s)
+    })
+  ])
+});
+
 export type LibrarySource = 'http-session' | 'trusted-local';
 export type LibraryCall = (
   name: string,
@@ -86,6 +96,12 @@ export async function authorizeLibraryTools(
       name,
       args
     );
+    if (
+      name === 'kb_search' &&
+      record.state === 'tool-error' &&
+      indexRebuildError.safeParse(record.result).success
+    )
+      throw new McpBoundaryError('library_index_rebuild_required');
     if (record.state !== 'succeeded')
       throw new McpBoundaryError(
         record.state === 'tool-error' ? 'library_read_failed' : 'library_unavailable'

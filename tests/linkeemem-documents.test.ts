@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { profileDocumentSource } from '../apps/api/src/memory-library-document-sources.js';
 import { libraryAccess } from '../apps/api/src/memory-library-content.js';
 import {
@@ -6,7 +6,7 @@ import {
   projectLibraryContent
 } from '@keeco/plugins/builtin/memory/library-content';
 
-it('uses the same safe catalog path for Windows and POSIX libraries', () => {
+it('keeps catalog source spelling distinct while normalizing display paths', () => {
   const windows = String.raw`uploads\probe.md`;
   const rejected = [
     'uploads/../probe.md',
@@ -21,7 +21,9 @@ it('uses the same safe catalog path for Windows and POSIX libraries', () => {
     projectLibraryContent('documents', {
       items: [
         doc(windows),
+        doc('uploads/probe.md'),
         doc('notes/probe.md'),
+        doc(String.raw`notes/field\probe.md`),
         doc('uploads/internal.md', 'tables'),
         ...rejected.map((path) => doc(path))
       ]
@@ -29,8 +31,10 @@ it('uses the same safe catalog path for Windows and POSIX libraries', () => {
   ).toEqual({
     view: 'documents',
     items: [
-      { path: 'uploads/probe.md', size: 8 },
-      { path: 'notes/probe.md', size: 8 }
+      { path: 'uploads/probe.md', source: windows, size: 8 },
+      { path: 'uploads/probe.md', source: 'uploads/probe.md', size: 8 },
+      { path: 'notes/probe.md', source: 'notes/probe.md', size: 8 },
+      { path: String.raw`notes/field\probe.md`, source: String.raw`notes/field\probe.md`, size: 8 }
     ]
   });
   const search = (source: string) =>
@@ -38,7 +42,7 @@ it('uses the same safe catalog path for Windows and POSIX libraries', () => {
   expect(search(windows).data).toEqual({
     view: 'passages',
     query: 'probe',
-    source: 'uploads/probe.md'
+    source: windows
   });
   for (const path of rejected) expect(search(path).success).toBe(false);
 });
@@ -64,39 +68,30 @@ it('offers only complete read views for partially admitted tool catalogs', () =>
   ).toEqual(['memories']);
 });
 
-it('uses remote Windows separators and refuses a different profile or a nonstandard store', async () => {
-  const fixed = 'keeper';
-  const lookup = (path: string, database: string) => async (tool: string) =>
-    tool === 'raw_file_read' ? { path } : { rows: [[database]] };
-
-  expect(
-    await profileDocumentSource(
-      fixed,
-      'notes/page.md',
-      ['uploads/readme.md'],
-      lookup(String.raw`C:\lib\data\profiles\keeper\uploads\readme.md`, '')
-    )
-  ).toBe(String.raw`C:\lib\data\profiles\keeper\notes\page.md`);
-  expect(
-    await profileDocumentSource(
-      fixed,
-      'notes/page.md',
-      [],
-      lookup('', String.raw`D:\lib\storage\keeper\demo.db`)
-    )
-  ).toBe(String.raw`D:\lib\data\profiles\keeper\notes\page.md`);
-  for (const database of [
-    '/lib/storage/other/demo.db',
-    '/tmp/custom.db',
-    'storage/keeper/demo.db'
-  ]) {
-    await expect(
-      profileDocumentSource(
-        fixed,
-        'uploads/page.md',
-        [],
-        lookup('/lib/data/profiles/other/uploads/page.md', database)
-      )
-    ).rejects.toThrow('library_unavailable');
-  }
+it('derives absolute IDs only from a matching upload in the same remote profile', async () => {
+  const windows = String.raw`C:\lib\data\profiles\keeper\uploads\readme.md`;
+  const raw = vi.fn(async () => ({ path: windows }));
+  const lookup = (source: string, uploads: string[]) =>
+    profileDocumentSource('keeper', source, uploads, raw);
+  expect(await lookup('notes/page.md', [])).toBeUndefined();
+  expect(raw).not.toHaveBeenCalled();
+  expect(await lookup(String.raw`notes\page.md`, [String.raw`uploads\readme.md`])).toBe(
+    String.raw`C:\lib\data\profiles\keeper\notes\page.md`
+  );
+  expect(raw).toHaveBeenCalledWith('raw_file_read', {
+    path: expect.stringMatching(/^\.keeco-lookup-[a-f0-9]{32}\/readme\.md$/),
+    max_chars: 1
+  });
+  raw.mockResolvedValue({ path: '/lib/data/profiles/keeper/uploads/readme.md' });
+  expect(await lookup('notes/page.md', ['uploads/readme.md'])).toBe(
+    '/lib/data/profiles/keeper/notes/page.md'
+  );
+  expect(await lookup(String.raw`notes\page.md`, ['uploads/readme.md'])).toBeUndefined();
+  expect(await lookup('notes/page.md', [String.raw`uploads\readme.md`])).toBeUndefined();
+  raw.mockResolvedValue({
+    path: '/lib/data/profiles/keeper/uploads/data/profiles/keeper/uploads/readme.md'
+  });
+  expect(await lookup('notes/page.md', ['uploads/readme.md'])).toBeUndefined();
+  raw.mockResolvedValue({ path: '/lib/data/profiles/other/uploads/readme.md' });
+  expect(await lookup('notes/page.md', ['uploads/readme.md'])).toBeUndefined();
 });

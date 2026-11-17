@@ -17,7 +17,7 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { apiCommand } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { experienceSkillBody } from '../experience';
+import { experienceSchema, experienceSkillBody } from '../experience';
 import type { LibraryAccess } from '../public';
 import type {
   Experience,
@@ -73,7 +73,7 @@ function ExperienceEditor({
     procedure: editor.kind === 'create' ? (editor.memory?.content ?? '') : '',
     ...(editor.kind === 'create' && editor.memory ? { sourceMemoryId: editor.memory.id } : {})
   }));
-  const requestKey = useRef('');
+  const creationKeys = useRef(new Map<string, string>());
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -86,11 +86,15 @@ function ExperienceEditor({
     setError('');
     try {
       if (editor.kind === 'create') {
-        requestKey.current ||= createClientIdempotencyKey('linkeemem-experience');
+        const experience = experienceSchema.parse(draft);
+        const payload = JSON.stringify(experience);
+        const idempotencyKey =
+          creationKeys.current.get(payload) ?? createClientIdempotencyKey('linkeemem-experience');
+        creationKeys.current.set(payload, idempotencyKey);
         const record = await request<{ id: string }>({
           action: 'create',
-          idempotencyKey: requestKey.current,
-          experience: draft
+          idempotencyKey,
+          experience
         });
         onSaved(record.id);
       } else if (source) {

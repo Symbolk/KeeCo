@@ -3,8 +3,7 @@ import { z } from 'zod';
 const documentPath = z
   .string()
   .max(4096)
-  .transform((path) => path.replaceAll('\\', '/'))
-  .pipe(z.string().regex(/^(?:notes|uploads)\/[^./\p{Cc}][^/\p{Cc}]*$/u));
+  .regex(/^(?:notes|uploads)(?:\/[^./\p{Cc}][^/\p{Cc}]*|\\[^./\\\p{Cc}][^/\\\p{Cc}]*)$/u);
 const query = z.string().trim().min(1).max(512);
 export const libraryReadSchema = z.discriminatedUnion('view', [
   z.strictObject({ view: z.literal('graph') }),
@@ -98,7 +97,9 @@ export function projectLibraryContent(view: LibraryRead['view'], result: unknown
         view,
         items: items.flatMap(({ kind, path, size }) => {
           const parsed = documentPath.safeParse(path);
-          return kind === 'docs' && parsed.success ? [{ path: parsed.data, size }] : [];
+          return kind === 'docs' && parsed.success
+            ? [{ path: path.replace(/^(notes|uploads)\\/, '$1/'), source: parsed.data, size }]
+            : [];
         })
       };
     }

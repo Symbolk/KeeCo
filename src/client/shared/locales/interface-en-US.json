@@ -9398,6 +9398,8 @@
   "返回图谱概览": "Back to graph overview",
   "LinKeeMem 记忆库": "LinKeeMem libraries",
   "打开记忆库": "Open memory libraries",
+  "无法定位这份文档的索引来源": "Could not identify the indexed source for this document",
+  "记忆库索引需要在 LinKeeMem 中重建": "Rebuild the library index in LinKeeMem",
   "当前连接无法读取此内容": "This connection cannot read this content",
   "记忆库未能返回内容": "The library could not return this content",
   "输入关键词查找记忆": "Enter a search term to find memories",

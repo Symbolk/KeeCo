@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { startMcpDshToolSync } from '@keeco/execution-plane';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
@@ -54,6 +54,9 @@ assert.equal(
   ''
 );
 const root = await mkdtemp(join(tmpdir(), 'keeco-linkeemem-acceptance-'));
+// LinKeeMem can put SQL storage under a different tree with the same profile layout.
+const sqlDir = join(root, 'elsewhere', 'storage', 'shared');
+await mkdir(sqlDir, { recursive: true });
 const token = randomBytes(32).toString('hex');
 const host = await SqliteDatabase.open(join(root, 'host.sqlite'));
 const h = harness({
@@ -106,6 +109,7 @@ server.serve_forever()
       PYTHONNOUSERSITE: '1',
       PYTHONDONTWRITEBYTECODE: '1',
       LINKEE_DATA_ROOT: join(root, 'memory'),
+      LINKEE__DB__DSN: 'sqlite:///' + join(sqlDir, 'demo.db'),
       SKILL_EVOLUTION_DATA_DIR: join(root, 'evolution'),
       LINKEE_MCP_TOKEN: token,
       LINKEE__EMBEDDING__API_BASE: embeddingEndpoint + '/v1',
@@ -274,29 +278,134 @@ try {
   };
   const assertScoped = async (source: string, text: string) => {
     const documents = await browse({ view: 'documents' });
-    assert(documents.view === 'documents' && documents.items.some((item) => item.path === source));
+    assert(documents.view === 'documents');
+    const document = documents.items.find((item) => item.source === source);
+    assert(document, 'Missing catalog entry: ' + source);
     const hits = await browse({ view: 'passages', query: 'Lantern inspection', source });
     assert.equal(hits.view, 'passages');
     assert(hits.view === 'passages');
     assert.deepEqual(
       hits.results.map((hit) => [hit.source, hit.text]),
-      [[source, text]]
+      [[document.path, text]]
     );
   };
-  const note = 'notes/probe.md';
-  const upload = 'uploads/probe.md';
+  const note = join('notes', 'probe.md');
+  const upload = join('uploads', 'probe.md');
+  const relative = join('notes', 'relative.md');
   await indexFile(join(profileDir, note), 'Lantern inspection: library note');
   // Same name and same profile suffix in an unrelated root, indexed but not in the catalog.
   await indexFile(
     join(root, 'elsewhere', 'data', 'profiles', 'shared', note),
     'Lantern inspection: outside'
   );
-  await assertScoped(note, 'Lantern inspection: library note');
+  const scopedRequest = (source: string, installationId = row.id) =>
+    api.inject({
+      method: 'POST',
+      url: '/api/v1/standard-plugins/mcp-registrations/' + installationId + '/library-content',
+      payload: { view: 'passages', query: 'Lantern inspection', source }
+    });
+  // No upload resolves the catalog root yet. The unrelated SQL store must not locate this note.
+  const unlocated = await scopedRequest(note);
+  assert.equal(unlocated.statusCode, 409, unlocated.body);
+  assert.equal(unlocated.json().error.code, 'document_source_unavailable');
+
+  const writeNotes = await call('operation_begin', { mode: 'write' });
+  try {
+    const addText = (source: string, text: string, persist: boolean) =>
+      call('kb_add_text', { operation_id: writeNotes.operation_id, source, text, persist });
+    await addText('relative.md', 'Lantern inspection: relative note', true);
+    if (sep === '/') {
+      await addText(String.raw`field\probe.md`, 'Lantern inspection: backslash filename', true);
+      await addText(String.raw`notes\probe.md`, 'Lantern inspection: literal backslash', false);
+    }
+  } finally {
+    await call('operation_close', { operation_id: writeNotes.operation_id });
+  }
+  await assertScoped(relative, 'Lantern inspection: relative note');
+  if (sep === '/') {
+    const all = await browse({ view: 'passages', query: 'Lantern inspection' });
+    assert(
+      all.view === 'passages' &&
+        all.results.some((hit) => hit.source === String.raw`notes\probe.md`)
+    );
+    await assertScoped(String.raw`notes/field\probe.md`, 'Lantern inspection: backslash filename');
+    const unlisted = await scopedRequest(String.raw`notes\probe.md`);
+    assert.equal(unlisted.statusCode, 409, unlisted.body);
+    assert.equal(unlisted.json().error.code, 'document_source_unavailable');
+  }
+  const shadow = await scopedRequest(note);
+  assert.equal(shadow.statusCode, 409, shadow.body);
   await indexFile(join(profileDir, upload), 'Lantern inspection: library upload');
   // The cwd file is also indexed; neither its path nor its contents may win.
   await indexFile(join(root, upload), 'Lantern inspection: cwd shadow');
   await assertScoped(upload, 'Lantern inspection: library upload');
   await assertScoped(note, 'Lantern inspection: library note');
+  // A valid connection alone does not imply a usable plugin view.
+  const limitedTools = ['operation_begin', 'operation_close', 'db_query_sql'];
+  for (const [key, tools, sections] of [
+    ['sql-only', limitedTools, []],
+    ['search-only', ['operation_begin', 'operation_close', 'kb_search'], []],
+    [
+      'document-reader',
+      ['operation_begin', 'operation_close', 'kb_list_documents', 'kb_search'],
+      ['passages']
+    ],
+    ['experience-reader', [...limitedTools, 'db_list_tables'], ['experiences']]
+  ] as const) {
+    await writeFile(join(root, 'test-catalog.json'), JSON.stringify(tools));
+    const { supply } = customMcpSupply(actor, {
+      integration: linKeeMemConnection.serverName,
+      name: key,
+      transport: 'streamable-http',
+      url,
+      idempotencyKey: key
+    });
+    const { row, revision } = await installPackage(h, supply, {
+      delivery: key,
+      install: key,
+      scopeKind: 'user',
+      scopeId: actor.subjectId
+    });
+    await h.owner.approve({
+      principal,
+      installationId: row.id,
+      componentId,
+      packageDigest: revision.digest,
+      expectedRevision: null,
+      url,
+      addresses: ['127.0.0.1'],
+      allowPrivateNetwork: true,
+      profile: linKeeMemConnection.profile,
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    await h.service.enable(actor, row.id, row.controlVersion);
+    const result = await api.inject({
+      url: '/api/v1/standard-plugins/mcp-registrations?integration=linkeemem'
+    });
+    assert.equal(result.statusCode, 200, result.body);
+    const connection = result
+      .json<{ connections: MemoryLibraryRegistration[] }>()
+      .connections.find((c) => c.installationId === row.id);
+    assert.equal(connection?.status, 'active');
+    assert.deepEqual(connection?.access.sections, sections);
+    assert.equal(connection?.canBrowse, sections.length > 0);
+    if (key === 'search-only' || key === 'document-reader') {
+      const result = await scopedRequest(relative, row.id);
+      if (key === 'search-only') {
+        assert.equal(result.statusCode, 409, result.body);
+      } else {
+        assert.equal(result.statusCode, 200, result.body);
+        assert.deepEqual(
+          result.json().results.map((hit: { text: string }) => hit.text),
+          ['Lantern inspection: relative note']
+        );
+        const absolute = await scopedRequest(note, row.id);
+        assert.equal(absolute.statusCode, 409, absolute.body);
+        assert.equal(absolute.json().error.code, 'document_source_unavailable');
+      }
+    }
+  }
+  await rm(join(root, 'test-catalog.json'));
   const saved = await call('memory_save', { content: 'isolated-lantern', kind: 'decision' });
   assert.equal(saved.kind, 'decision');
   const hits = await call('memory_recall', { query: 'lantern' });
@@ -358,6 +467,9 @@ try {
   const manifest = (await experience({ action: 'skill', name: saveSkill.name })).json();
   assert.equal(manifest.experienceId, id);
   assert.ok(manifest.body.includes(entry.procedure));
+  const stale = await scopedRequest(note);
+  assert.equal(stale.statusCode, 409, stale.body);
+  assert.equal(stale.json().error.code, 'library_index_rebuild_required');
   await h.owner.revokeApproval({
     principal,
     installationId: row.id,
@@ -365,54 +477,13 @@ try {
     packageDigest: revision.digest,
     expectedRevision: approval.revision
   });
-  assert.equal((await catalog())[0]?.sessionExecution, undefined);
+  assert.equal(
+    (await catalog()).find((item) => item.sessionInstallation?.id === row.id)?.sessionExecution,
+    undefined
+  );
   assert.equal((await experience(saveSkill)).statusCode, 403);
   await assert.rejects(browse({ view: 'graph' }));
   await assert.rejects(invoke('memory_recall', { query: 'lantern' }));
-  // A valid connection alone does not imply a usable plugin view.
-  const limitedTools = ['operation_begin', 'operation_close', 'db_query_sql'];
-  for (const [key, tools, sections] of [
-    ['sql-only', limitedTools, []],
-    ['experience-reader', [...limitedTools, 'db_list_tables'], ['experiences']]
-  ] as const) {
-    await writeFile(join(root, 'test-catalog.json'), JSON.stringify(tools));
-    const { supply } = customMcpSupply(actor, {
-      integration: linKeeMemConnection.serverName,
-      name: key,
-      transport: 'streamable-http',
-      url,
-      idempotencyKey: key
-    });
-    const { row, revision } = await installPackage(h, supply, {
-      delivery: key,
-      install: key,
-      scopeKind: 'user',
-      scopeId: actor.subjectId
-    });
-    await h.owner.approve({
-      principal,
-      installationId: row.id,
-      componentId,
-      packageDigest: revision.digest,
-      expectedRevision: null,
-      url,
-      addresses: ['127.0.0.1'],
-      allowPrivateNetwork: true,
-      profile: linKeeMemConnection.profile,
-      headers: { Authorization: 'Bearer ' + token }
-    });
-    await h.service.enable(actor, row.id, row.controlVersion);
-    const result = await api.inject({
-      url: '/api/v1/standard-plugins/mcp-registrations?integration=linkeemem'
-    });
-    assert.equal(result.statusCode, 200, result.body);
-    const connection = result
-      .json<{ connections: MemoryLibraryRegistration[] }>()
-      .connections.find((c) => c.installationId === row.id);
-    assert.equal(connection?.status, 'active');
-    assert.deepEqual(connection?.access.sections, sections);
-    assert.equal(connection?.canBrowse, sections.length > 0);
-  }
   console.log(
     'Passed: %s master tools bound; note and upload searches isolated from same-name documents; partial grants show only usable views; experience retries and source-linked Skill verified; revocation fenced the session.',
     ready.names.length

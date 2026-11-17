@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-17T12:46:17.003Z",
+  "updatedAt": "2026-11-17T13:31:11.275Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -34066,7 +34066,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/memory/client/LibraryExperienceWorkspace.tsx",
-          "line": 230,
+          "line": 234,
           "group": "request",
           "anchor": "/api/v1/standard-plugins/mcp-registrations/"
         }
@@ -34102,7 +34102,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-library-content.ts:140",
+        "locator": "apps/api/src/memory-library-content.ts:137",
         "route": "POST /api/v1/standard-plugins/mcp-registrations/:id/library-content"
       },
       "evidence": [],

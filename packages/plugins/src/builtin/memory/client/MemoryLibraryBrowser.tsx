@@ -8,7 +8,7 @@ import { Button, ContentState, ListItemButton, UnifiedSearchInput } from '@keeco
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { LibraryGraphOverview, LibraryNeighborhood } from './MemoryLibraryGraph';
 import { apiCommand } from '@keeco/shared/api/client';
-import { ApiError } from '@keeco/shared/api/errors';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { LibraryAccess } from '../public';
 import type { LibraryContent, LibraryRead } from '../library-content';
@@ -101,7 +101,7 @@ function Results({
           : data.items.map((row) => {
               const note = row.path.startsWith('notes/');
               return {
-                id: row.path,
+                id: row.source,
                 name: row.path.split('/').at(-1) ?? row.path,
                 meta: copy(note ? '笔记' : '上传文件'),
                 size: row.size >= 0 ? fileSize(row.size) : ''
@@ -235,8 +235,17 @@ export function MemoryLibraryBrowser({
     gcTime: 0,
     refetchOnWindowFocus: true
   });
+  const problem = result.error instanceof ApiError ? apiProblemCode(result.error) : undefined;
+  const documentError =
+    problem === 'document_source_unavailable'
+      ? '无法定位这份文档的索引来源'
+      : problem === 'library_index_rebuild_required'
+        ? '记忆库索引需要在 LinKeeMem 中重建'
+        : undefined;
   const unavailable =
-    result.error instanceof ApiError && [401, 403, 404, 409].includes(result.error.status);
+    !documentError &&
+    result.error instanceof ApiError &&
+    [401, 403, 404, 409].includes(result.error.status);
   const browsingSource = section === 'passages' && !!selectedSource;
   const canGoBack =
     section === 'graph'
@@ -360,7 +369,7 @@ export function MemoryLibraryBrowser({
                 {browsingSource && (
                   <span>
                     <FileText size={15} aria-hidden />
-                    {selectedSource.split('/').at(-1)}
+                    {selectedSource.slice(selectedSource.search(/[/\\]/) + 1)}
                   </span>
                 )}
               </div>
@@ -369,7 +378,9 @@ export function MemoryLibraryBrowser({
               {result.isError ? (
                 <ContentState
                   tone="error"
-                  title={copy(unavailable ? '当前连接无法读取此内容' : '记忆库未能返回内容')}
+                  title={copy(
+                    documentError ?? (unavailable ? '当前连接无法读取此内容' : '记忆库未能返回内容')
+                  )}
                   actions={
                     <>
                       <Button onClick={() => void result.refetch()}>{copy('重试')}</Button>

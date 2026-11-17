@@ -76,45 +76,42 @@ export async function readMemoryLibrary(
   const command = commands[read.view];
   const scoped = read.view !== 'memories';
   const operations = scoped ? ['operation_begin', command, 'operation_close'] : [command];
-  const optional =
-    read.view === 'passages' && read.source
-      ? [commands.documents, 'raw_file_read', 'db_query_sql']
-      : [];
-  const call = await authorizeLibraryTools(session, actor, id, source, operations, optional);
+  const documentSearch = read.view === 'passages' && !!read.source;
+  if (documentSearch) operations.push(commands.documents);
+  const call = await authorizeLibraryTools(
+    session,
+    actor,
+    id,
+    source,
+    operations,
+    documentSearch ? ['raw_file_read'] : []
+  );
   if (read.view === 'memories')
     return projectLibraryContent(read.view, await call(command, { query: read.query, top_k: 20 }));
   if (read.view === 'passages' && read.source) {
-    const path = read.source;
-    const sources = [path, path.replace('/', '\\')];
-    // A read operation pins the profile for the catalog lookup and exact search.
-    // Optional resolution tools retain their own grants; never widen the search.
+    const selectedSource = read.source;
     return withLibraryOperation(call, 'read', async (invoke, profile) => {
-      let lookupFailure: McpBoundaryError | undefined;
-      try {
-        const docs = projectLibraryContent('documents', await invoke('kb_list_documents', {}));
-        if (docs.view !== 'documents' || !docs.items.some((item) => item.path === path))
-          return projectLibraryPassages({ results: [] });
-        sources.push(
-          await profileDocumentSource(
-            profile,
-            path,
-            docs.items.map((item) => item.path).filter((item) => item.startsWith('uploads/')),
-            invoke
-          )
-        );
-      } catch (error) {
-        if (!(error instanceof McpBoundaryError)) throw error;
-        lookupFailure = error;
-      }
+      const docs = projectLibraryContent('documents', await invoke(commands.documents, {}));
+      const items = docs.view === 'documents' ? docs.items : [];
+      const selected = items.find((item) => item.source === selectedSource);
+      if (!selected) throw new McpBoundaryError('document_source_unavailable');
+      const absolute = await profileDocumentSource(
+        profile,
+        selected.source,
+        items.filter((item) => item.path.startsWith('uploads/')).map((item) => item.source),
+        invoke
+      );
+      const sources = absolute ? [selected.source, absolute] : [selected.source];
       const hits = projectLibraryPassages(
         await invoke(command, {
           query: read.query,
           top_k: 12,
           filters: { source: { $in: sources } }
         }),
-        { path, sources }
+        { path: selected.path, sources }
       );
-      if (!hits.results.length && lookupFailure) throw lookupFailure;
+      if (!hits.results.length && !absolute)
+        throw new McpBoundaryError('document_source_unavailable');
       return hits;
     });
   }
@@ -153,6 +150,11 @@ export function registerMemoryLibraryContent(
           ['unauthorized', 'not_found'].includes(error.code)
         )
           return reply.code(404).send({ error: { code: 'library_not_found' } });
+        if (
+          error instanceof McpBoundaryError &&
+          ['document_source_unavailable', 'library_index_rebuild_required'].includes(error.code)
+        )
+          return reply.code(409).send({ error: { code: error.code } });
         if (error instanceof McpBoundaryError && error.code !== 'library_read_failed')
           return reply.code(409).send({ error: { code: 'library_unavailable' } });
         return reply.code(502).send({ error: { code: 'library_read_failed' } });

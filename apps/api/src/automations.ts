@@ -19,6 +19,8 @@ export function automationProjectGuard(
           403,
           '所属项目不可用，请检查项目状态与访问权限。'
         );
+      if (error instanceof ProjectError && error.code === 'project_conflict')
+        throw new AutomationError(error.code, 409, error.message);
       throw error;
     }
   };

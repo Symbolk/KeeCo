@@ -3,9 +3,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
+import { SqliteProjects } from '@keeco/plugins/builtin/sessions';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { isolatedHostKey } from './helpers/isolated-host-key.js';
@@ -131,3 +132,73 @@ for (const driver of ['sqlite', 'postgres'] as const) {
     120_000
   );
 }
+
+it('reports a concurrent SQLite project update without committing the task or receipt', async () => {
+  const cleanup: (() => Promise<unknown>)[] = [];
+  try {
+    const { app, headers } = await projectHost('sqlite', cleanup);
+    const post = (url: string, payload: object) =>
+      app.inject({ method: 'POST', url, headers, payload });
+    const tasks = '/api/v1/automation-tasks';
+    for (const lifecycle of ['active', 'archived'] as const) {
+      const created = await post('/api/v1/projects', {
+        name: 'Concurrent ' + lifecycle,
+        description: '',
+        commandKey: newEntityId()
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const { project } = created.json();
+      const command = {
+        projectId: project.id,
+        name: 'Reminder',
+        prompt: 'Read notes',
+        enabled: false,
+        agentId: newEntityId(),
+        schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' },
+        idempotencyKey: newEntityId()
+      };
+      const original = SqliteProjects.prototype.accessGuard;
+      const fence = vi
+        .spyOn(SqliteProjects.prototype, 'accessGuard')
+        .mockImplementationOnce(async function (this: SqliteProjects, ...args) {
+          const guard = await original.apply(this, args);
+          // A second request commits after the automation has captured the original revision.
+          const edit = await post('/api/v1/projects/' + project.id + '/update', {
+            name: 'Updated',
+            description: '',
+            lifecycle,
+            expectedRevision: project.revision
+          });
+          expect(edit.statusCode, edit.body).toBe(200);
+          return guard;
+        });
+      try {
+        const rejected = await post(tasks, command);
+        expect(rejected.statusCode, rejected.body).toBe(lifecycle === 'archived' ? 403 : 409);
+        expect(rejected.json().error.code).toBe(
+          lifecycle === 'archived' ? 'project_not_accessible' : 'project_conflict'
+        );
+      } finally {
+        fence.mockRestore();
+      }
+      const receipt = await app.inject({
+        url: tasks + '/write-result?idempotencyKey=' + command.idempotencyKey,
+        headers
+      });
+      expect(receipt.statusCode, receipt.body).toBe(200);
+      expect(receipt.json()).toEqual({});
+      const list = await app.inject({ url: tasks, headers });
+      expect(list.statusCode, list.body).toBe(200);
+      expect(
+        list.json().data.some((task: { projectId: string }) => task.projectId === project.id)
+      ).toBe(false);
+      if (lifecycle === 'active') {
+        const retried = await post(tasks, command);
+        expect(retried.statusCode, retried.body).toBe(200);
+        expect((await post(tasks, command)).json().id).toBe(retried.json().id);
+      }
+    }
+  } finally {
+    for (const close of cleanup.reverse()) await close();
+  }
+}, 120_000);

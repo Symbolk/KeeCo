@@ -255,3 +255,21 @@ it('checks a point-in-time permission once and rechecks a resource before return
   ).rejects.toThrow('project permission revoked');
   expect(checks).toBe(3);
 });
+
+it('preserves a resource write conflict when the project itself is still current', async () => {
+  const w = await world();
+  try {
+    const project = await w.projects.create(w.actor, {
+      name: 'Current project',
+      description: '',
+      commandKey: newEntityId()
+    });
+    await expect(
+      w.projects.withActiveProject(w.actor, project.id, () =>
+        w.db.transaction([{ sql: 'SELECT 1 WHERE 0', expectRows: 1 }])
+      )
+    ).rejects.toMatchObject({ code: 'sqlite_compare_and_swap_failed' });
+  } finally {
+    await w.close();
+  }
+});

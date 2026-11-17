@@ -23,7 +23,7 @@ export class BoundSessionEntry {
       store: SessionStore;
       admission: SessionAdmissionStore;
       ledger: RunStore;
-      questions: Pick<SessionDelegationStore, 'listQuestions'>;
+      questions: Pick<SessionDelegationStore, 'listQuestions' | 'delegationOfChildRun'>;
     }
   ) {}
 
@@ -116,6 +116,27 @@ export class BoundSessionEntry {
     const questions = await this.options.questions.listQuestions(scope, sessionId);
     let latest = initial;
     const runIds = new Set([initial.id]);
+    const delegationParents = new Map<string, string | null>();
+    const belongsToEntry = async (runId: string) => {
+      const visited = new Set<string>();
+      let current: string | null = runId;
+      while (current && !visited.has(current)) {
+        if (runIds.has(current)) return true;
+        visited.add(current);
+        let parent = delegationParents.get(current);
+        if (parent === undefined) {
+          const delegation = await this.options.questions.delegationOfChildRun(
+            scope,
+            sessionId,
+            current
+          );
+          parent = delegation?.parentRunId ?? null;
+          delegationParents.set(current, parent);
+        }
+        current = parent;
+      }
+      return false;
+    };
     const inputSeqs = new Set<number>();
     let afterSeq = 0;
     for (;;) {
@@ -132,7 +153,7 @@ export class BoundSessionEntry {
         if (
           id !== initial.id &&
           initial.idempotencyKey !== `session-input:${input.id}` &&
-          !(parent && runIds.has(parent))
+          !(parent && (await belongsToEntry(parent)))
         )
           continue;
         inputSeqs.add(input.inputSeq);
@@ -150,19 +171,20 @@ export class BoundSessionEntry {
       if (inputs.length < 1000) break;
       afterSeq = inputs.at(-1)!.inputSeq;
     }
-    const taskQuestions = questions.filter((q) =>
-      q.askedByRun
-        ? runIds.has(q.askedByRun)
-        : typeof q.sourceInputSeq === 'number' && inputSeqs.has(q.sourceInputSeq)
-    );
-    if (taskQuestions.some((q) => q.status === 'asked' || q.answerEffectsPending))
-      return { status: 'running' };
-    if (
-      taskQuestions.some(
-        (q) => q.status === 'answered' && q.followUpRequested && !q.followUpInputId
-      )
-    )
-      return { status: 'failed', reason: 'question_continuation_refused' };
+    let refusedContinuation = false;
+    for (const question of questions) {
+      const pending = question.status === 'asked' || question.answerEffectsPending;
+      const refused =
+        question.status === 'answered' && question.followUpRequested && !question.followUpInputId;
+      if (!pending && !refused) continue;
+      const owned = question.askedByRun
+        ? await belongsToEntry(question.askedByRun)
+        : typeof question.sourceInputSeq === 'number' && inputSeqs.has(question.sourceInputSeq);
+      if (!owned) continue;
+      if (pending) return { status: 'running' };
+      refusedContinuation = true;
+    }
+    if (refusedContinuation) return { status: 'failed', reason: 'question_continuation_refused' };
     if (latest.status === 'succeeded') {
       if (requiredOperations.length) {
         const operations = requiredOperations.flat();

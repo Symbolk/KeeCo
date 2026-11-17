@@ -152,3 +152,84 @@ it('counts receipts only from the scheduled entry and its admitted continuations
   inputs[3] = { ...inputs[3]!, status: 'queued', claim: null };
   await expect(entry.outcome(root, required)).resolves.toEqual({ status: 'running' });
 });
+
+it('waits for a delegated question and its continuation even when the scheduled run has succeeded', async () => {
+  const { entry, principal, store, admission, ledger } = fixture();
+  const actor = { type: 'human' as const, id: principal.subject.id };
+  const sessionId = await entry.open({
+    ...principal,
+    ownerUserId: actor.id,
+    sourceId: newEntityId(),
+    title: 'Delegated question'
+  });
+  const root = {
+    id: newEntityId(),
+    tenantId: principal.tenantId,
+    status: 'succeeded',
+    input: { sessionContext: { sessionId } }
+  } as RunRecord;
+  const now = new Date();
+  const delegate = async (parentRunId: string, depth: number) => {
+    const delegationId = newEntityId(),
+      childRunId = newEntityId();
+    await store.createDelegation(principal, sessionId, {
+      delegationId,
+      parentRunId,
+      depth,
+      kind: 'task',
+      taskPrompt: 'Review',
+      context: { taskPrompt: 'Review', inputs: {} },
+      resultSchema: { type: 'string' },
+      createdByType: 'agent',
+      createdById: actor.id,
+      resourceKeys: [],
+      waitFor: [],
+      recoveryCapability: null,
+      authorityCeiling: null,
+      now
+    });
+    await store.attachChildRun(principal, sessionId, delegationId, childRunId, now);
+    return childRunId;
+  };
+  const ask = async (askedByRun: string) => {
+    const questionId = newEntityId();
+    await store.createQuestion(principal, sessionId, {
+      questionId,
+      askedByRun,
+      question: 'Continue?',
+      options: null,
+      blocking: 'run',
+      waitingDelegationIds: [],
+      now
+    });
+    return questionId;
+  };
+  await ask(await delegate(newEntityId(), 1)); // A separate turn in the same session.
+  await expect(entry.outcome(root)).resolves.toEqual({ status: 'succeeded' });
+  const child = await delegate(root.id, 1);
+  const grandchild = await delegate(child, 2);
+  const question = await ask(grandchild);
+  await expect(entry.outcome(root)).resolves.toEqual({ status: 'running' });
+  expect(
+    await store.answerQuestion(principal, sessionId, question, 'Continue', actor, now, true)
+  ).toBe('answered');
+  await expect(entry.outcome(root)).resolves.toEqual({ status: 'running' });
+  const inputId = newEntityId();
+  await store.setFollowUpInput(principal, sessionId, question, inputId);
+  await store.markQuestionEffects(principal, sessionId, question, true, null);
+  const input = {
+    id: inputId,
+    status: 'queued',
+    inputSeq: 3,
+    claim: null,
+    authorityCeiling: { continuationRunId: grandchild }
+  } as SessionInputRecord;
+  const inputs = vi.spyOn(admission, 'listInputs').mockResolvedValue([input]);
+  await expect(entry.outcome(root)).resolves.toEqual({ status: 'running' });
+  const resumed = { ...root, id: newEntityId() };
+  inputs.mockResolvedValue([
+    { ...input, status: 'processed', claim: { claimedByRun: resumed.id } }
+  ]);
+  vi.spyOn(ledger, 'getRun').mockResolvedValue(resumed);
+  await expect(entry.outcome(root)).resolves.toEqual({ status: 'succeeded' });
+});

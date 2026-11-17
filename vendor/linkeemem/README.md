@@ -35,4 +35,11 @@ npm exec -- tsx scripts/acceptance/linkeemem-master.ts /path/to/link-to-memory /
 
 The check starts its own loopback server with a fresh token and disposable data.
 It compares all discovered operations with the server catalog, exercises calls
-through the session binding and verifies revocation. No model key is needed.
+through the session binding, checks document scope and partially available views,
+and verifies revocation. No model key is needed.
+
+At this pin the document catalog returns relative names. In-place indexing uses
+absolute source IDs. KeeCo can locate these using a profile upload or the
+default profile SQLite store. With a custom SQL store and no usable upload,
+only exact relative-source matches can be returned; a miss is reported as
+unavailable. Single-document searches never fall back to whole-library hits.

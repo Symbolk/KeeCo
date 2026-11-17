@@ -3,6 +3,7 @@ import { sha256BytesHex } from '@keeco/contracts/sha256';
 import {
   isLinKeeMemRegistration,
   linKeeMemConnection,
+  type LibraryAccess,
   type MemoryLibraryRegistration
 } from '@keeco/plugins/builtin/memory/public';
 import { packageArchiveOwner } from './package-archive.js';
@@ -54,7 +55,7 @@ export interface StandardPluginRoutesOptions {
       actor: StandardActor
     ): Promise<{ localAccounts?: boolean; calendarSource?: string; enterpriseId?: string }>;
   }[];
-  browsableMemoryLibraries?(actor: StandardActor): Promise<ReadonlySet<string>>;
+  browsableMemoryLibraries?(actor: StandardActor): Promise<ReadonlyMap<string, LibraryAccess>>;
   customMcpPrograms?(): readonly string[];
   resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
 }
@@ -325,6 +326,7 @@ export function registerStandardPluginRoutes(
                     packageId: revision.packageId,
                     packageKey: revision.packageKey,
                     name: String(revision.originalManifest.description ?? 'LinKeeMem'),
+                    access: { sections: [], createExperience: false, saveSkill: false },
                     canBrowse: false,
                     status: installation.observedState
                   }
@@ -333,7 +335,10 @@ export function registerStandardPluginRoutes(
         );
         if (connections.some((row) => ['active', 'partially_active'].includes(row.status))) {
           const ready = await options.browsableMemoryLibraries?.(actor);
-          for (const row of connections) row.canBrowse = ready?.has(row.installationId) === true;
+          for (const row of connections) {
+            row.access = ready?.get(row.installationId) ?? row.access;
+            row.canBrowse = row.access.sections.length > 0;
+          }
         }
         return { connections };
       }

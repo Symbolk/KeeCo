@@ -10,6 +10,7 @@ import { LibraryGraphOverview, LibraryNeighborhood } from './MemoryLibraryGraph'
 import { apiCommand } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import type { LibraryAccess } from '../public';
 import type { LibraryContent, LibraryRead } from '../library-content';
 import './MemoryDocument.css';
 import './MemoryLibraryBrowser.css';
@@ -80,7 +81,7 @@ function Results({
   data: LibraryContent;
   query: string;
   open(id: string): void;
-  fromMemory(hit: { id: string; content: string }): void;
+  fromMemory?: (hit: { id: string; content: string }) => void;
 }) {
   switch (data.view) {
     case 'graph':
@@ -150,7 +151,7 @@ function Results({
                   </span>
                 )}
                 {hit.person && <span>{hit.person}</span>}
-                {hit.kind === 'workflow' && (
+                {hit.kind === 'workflow' && fromMemory && (
                   <Button size="small" type="text" onClick={() => fromMemory(hit)}>
                     {copy('整理为经验')}
                   </Button>
@@ -188,15 +189,20 @@ function Results({
 export function MemoryLibraryBrowser({
   installationId,
   identity,
+  access,
   paused = false,
   onSettings
 }: {
   installationId: string;
   identity: string;
+  access: LibraryAccess;
   paused?: boolean;
   onSettings(): void;
 }) {
-  const [section, setSection] = useState<Section>('graph');
+  const visible = sections.filter((tab) => access.sections.includes(tab.value));
+  const [preferredSection, setSection] = useState<Section>('graph');
+  const selected = visible.find((tab) => tab.value === preferredSection) ?? visible[0];
+  const section = selected?.value ?? 'graph';
   const [seed, setSeed] = useState<{ id: string; content: string }>();
   const [drafts, setDrafts] = useState({
     graph: '',
@@ -213,7 +219,6 @@ export function MemoryLibraryBrowser({
   const searchInput = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<'search' | 'entity' | { item: string } | null>(null);
-  const selected = sections.find((s) => s.value === section)!;
   const query = queries[section];
   const entity = trail.at(-1);
   const read = libraryRead(section, query, entity, selectedSource);
@@ -225,7 +230,7 @@ export function MemoryLibraryBrowser({
         read,
         { signal }
       ),
-    enabled: !!read && !paused,
+    enabled: !!selected && !!read && !paused,
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: true
@@ -251,7 +256,7 @@ export function MemoryLibraryBrowser({
     (target ?? searchInput.current)?.focus();
     pendingFocus.current = null;
   }, [entity, selectedSource, query, paused, result.isPending]);
-  if (paused) return null;
+  if (paused || !selected) return null;
 
   function clearQuery() {
     if (section === 'graph') setTrail([]);
@@ -310,7 +315,7 @@ export function MemoryLibraryBrowser({
             setSeed(undefined);
             setSection(next);
           }}
-          items={sections.map(({ value, label }) => ({ key: value, label: copy(label) }))}
+          items={visible.map(({ value, label }) => ({ key: value, label: copy(label) }))}
         />
       </ListToolbar>
       <div
@@ -323,6 +328,7 @@ export function MemoryLibraryBrowser({
         {section === 'experiences' || section === 'skills' ? (
           <LibraryExperienceWorkspace
             key={section}
+            access={access}
             seed={seed}
             onCancelSeed={() => {
               setSeed(undefined);
@@ -385,10 +391,14 @@ export function MemoryLibraryBrowser({
                 <ContentState busy title={copy('正在读取内容…')} />
               ) : (
                 <Results
-                  fromMemory={(hit) => {
-                    setSeed({ id: hit.id, content: hit.content });
-                    setSection('experiences');
-                  }}
+                  fromMemory={
+                    access.createExperience
+                      ? (hit) => {
+                          setSeed({ id: hit.id, content: hit.content });
+                          setSection('experiences');
+                        }
+                      : undefined
+                  }
                   data={result.data}
                   query={query}
                   open={(id) => {

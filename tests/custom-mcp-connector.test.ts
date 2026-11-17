@@ -160,7 +160,13 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(registered.statusCode, registered.body).toBe(200);
     const independent = registered.json().plugin;
     expect(independent.status).toBe('installed_disabled');
-    expect(await listLibraries()).toEqual([{ ...independent, canBrowse: false }]);
+    expect(await listLibraries()).toEqual([
+      {
+        ...independent,
+        canBrowse: false,
+        access: { sections: [], createExperience: false, saveSkill: false }
+      }
+    ]);
     expect(
       (await service.inspect(original, independent.installationId)).revision.components[0]?.id
     ).toBe('mcp:linkeemem');
@@ -174,7 +180,13 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     app = Fastify();
     mount();
     actor = original;
-    expect(await listLibraries()).toEqual([{ ...independent, canBrowse: false }]);
+    expect(await listLibraries()).toEqual([
+      {
+        ...independent,
+        canBrowse: false,
+        access: { sections: [], createExperience: false, saveSkill: false }
+      }
+    ]);
     const librarySnapshot = await service.inspect(original, independent.installationId);
     await service.revoke(
       original,

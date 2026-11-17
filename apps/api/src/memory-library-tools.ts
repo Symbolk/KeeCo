@@ -16,7 +16,8 @@ export async function authorizeLibraryTools(
   actor: StandardActor,
   id: string,
   source: LibrarySource,
-  operations: string[]
+  operations: string[],
+  optional: string[] = []
 ): Promise<LibraryCall> {
   const { installation, revision } = await session.service.inspect(actor, id);
   const component = revision.components[0];
@@ -31,6 +32,19 @@ export async function authorizeLibraryTools(
   )
     throw new StandardPluginError('not_found', 'Library not found');
   const principal = { ...actor, workspaceId: session.workspaceId, source };
+  if (optional.length) {
+    const ready = (await session.owner.availableComponents(principal)).find(
+      (candidate) =>
+        candidate.installationId === id &&
+        candidate.componentId === component.id &&
+        candidate.controlVersion === installation.controlVersion &&
+        candidate.packageDigest === revision.digest
+    );
+    operations = [
+      ...operations,
+      ...optional.filter((name) => ready?.tools.some((t) => t.name === name))
+    ];
+  }
   const [tool] = await session
     .compose(
       {
@@ -53,6 +67,7 @@ export async function authorizeLibraryTools(
   if (!tool) throw new McpBoundaryError('library_unavailable');
   const runId = newEntityId();
   const call = async (name: string, args: Record<string, unknown>) => {
+    if (!tool.operations.includes(name)) throw new McpBoundaryError('library_unavailable');
     const { record } = await session.owner.call(
       {
         runId,

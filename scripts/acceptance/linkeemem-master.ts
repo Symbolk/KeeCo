@@ -7,20 +7,26 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { startMcpDshToolSync } from '@keeco/execution-plane';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { createPluginTarget } from '@keeco/agent-runtime';
 import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
-import { linKeeMemConnection } from '@keeco/plugins/builtin/memory/public';
 import {
+  linKeeMemConnection,
+  type MemoryLibraryRegistration
+} from '@keeco/plugins/builtin/memory/public';
+import {
+  browsableMemoryLibraries,
   readMemoryLibrary,
   registerMemoryLibraryContent
 } from '../../apps/api/src/memory-library-content.js';
+import { SqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { openExperienceIds } from '../../apps/api/src/memory-library-experience-ids.js';
+import { registerStandardPluginRoutes } from '../../apps/api/src/standard-plugin-import.js';
 import { customMcpSupply } from '../../apps/api/src/custom-mcp-connector.js';
 import { StandardMcpSession } from '../../apps/api/src/standard-mcp-session.js';
 import {
@@ -49,8 +55,13 @@ assert.equal(
 );
 const root = await mkdtemp(join(tmpdir(), 'keeco-linkeemem-acceptance-'));
 const token = randomBytes(32).toString('hex');
-const h = harness();
 const host = await SqliteDatabase.open(join(root, 'host.sqlite'));
+const h = harness({
+  platformStore: await SqliteStandardPluginStore.open(host, async (tenantId) => ({
+    kind: 'enterprise',
+    id: tenantId
+  }))
+});
 const embeddings = Fastify();
 // Equal vectors make the source filter, not ranking quality, determine which document matches.
 embeddings.post<{ Body: { input: string[] } }>('/v1/embeddings', (request) => ({
@@ -64,10 +75,21 @@ const server = spawn(
     '-c',
     `
 import json, os
+from pathlib import Path
 from linkeemem.http_server import Handler, LinKeeHTTPServer
 from linkeemem.http_transport import HttpTransport
 from linkeemem.server import build_app
 app = build_app()
+# Override only discovery for the final partial-catalog admission checks.
+handle = app.handle
+def catalog_view(message):
+    response = handle(message)
+    subset = Path('test-catalog.json')
+    if message.get('method') == 'tools/list' and subset.is_file():
+        granted = json.loads(subset.read_text())
+        response['result']['tools'] = [t for t in response['result']['tools'] if t['name'] in granted]
+    return response
+app.handle = catalog_view
 server = LinKeeHTTPServer(('127.0.0.1', 0), Handler)
 server.transport = HttpTransport(app, os.environ['LINKEE_MCP_TOKEN'])
 catalog = app.handle({'id': 1, 'method': 'tools/list'})['result']['tools']
@@ -133,6 +155,11 @@ try {
     'http-session',
     await openExperienceIds(host)
   );
+  registerStandardPluginRoutes(api, {
+    service: h.service,
+    resolveActor: () => actor,
+    browsableMemoryLibraries: (owner) => browsableMemoryLibraries(session, owner, 'http-session')
+  });
   const experience = (payload: Record<string, unknown>) =>
     api.inject({
       method: 'POST',
@@ -229,35 +256,47 @@ try {
     edges: [{ source: 'Lantern', relation: 'illuminates', target: 'Harbour' }]
   });
   assert.deepEqual(await browse({ view: 'documents' }), { view: 'documents', items: [] });
-  const uploads = join(root, 'memory', 'data', 'profiles', 'shared', 'uploads');
-  await mkdir(uploads, { recursive: true });
-  const selected = 'uploads/probe.md';
-  const writeDocs = await call('operation_begin', { mode: 'write' });
-  try {
-    for (const file of ['probe.md', 'other.md']) {
-      await writeFile(join(uploads, file), 'Lantern inspection for ' + file);
-      const ingested = await call('kb_add_file', {
-        operation_id: writeDocs.operation_id,
-        path: 'uploads/' + file
+  const profileDir = join(root, 'memory', 'data', 'profiles', 'shared');
+  const indexFile = async (file: string, text: string) => {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, text);
+    const op = await call('operation_begin', { mode: 'write' });
+    try {
+      const receipt = await call('kb_add_file', {
+        operation_id: op.operation_id,
+        path: file,
+        copy_to_profile: false
       });
-      assert.equal(
-        (ingested.results as { status: string }[])[0]?.status,
-        'stored',
-        JSON.stringify(ingested)
-      );
+      assert.equal((receipt.results as { status: string }[])[0]?.status, 'stored');
+    } finally {
+      await call('operation_close', { operation_id: op.operation_id });
     }
-  } finally {
-    await call('operation_close', { operation_id: writeDocs.operation_id });
-  }
-  const documents = await browse({ view: 'documents' });
-  assert(documents.view === 'documents' && documents.items.some((item) => item.path === selected));
-  const passages = await browse({
-    view: 'passages',
-    query: 'Lantern inspection',
-    source: selected
-  });
-  assert(passages.view === 'passages' && passages.results.length > 0);
-  assert(passages.results.every((hit) => hit.source === selected && hit.text.includes('probe.md')));
+  };
+  const assertScoped = async (source: string, text: string) => {
+    const documents = await browse({ view: 'documents' });
+    assert(documents.view === 'documents' && documents.items.some((item) => item.path === source));
+    const hits = await browse({ view: 'passages', query: 'Lantern inspection', source });
+    assert.equal(hits.view, 'passages');
+    assert(hits.view === 'passages');
+    assert.deepEqual(
+      hits.results.map((hit) => [hit.source, hit.text]),
+      [[source, text]]
+    );
+  };
+  const note = 'notes/probe.md';
+  const upload = 'uploads/probe.md';
+  await indexFile(join(profileDir, note), 'Lantern inspection: library note');
+  // Same name and same profile suffix in an unrelated root, indexed but not in the catalog.
+  await indexFile(
+    join(root, 'elsewhere', 'data', 'profiles', 'shared', note),
+    'Lantern inspection: outside'
+  );
+  await assertScoped(note, 'Lantern inspection: library note');
+  await indexFile(join(profileDir, upload), 'Lantern inspection: library upload');
+  // The cwd file is also indexed; neither its path nor its contents may win.
+  await indexFile(join(root, upload), 'Lantern inspection: cwd shadow');
+  await assertScoped(upload, 'Lantern inspection: library upload');
+  await assertScoped(note, 'Lantern inspection: library note');
   const saved = await call('memory_save', { content: 'isolated-lantern', kind: 'decision' });
   assert.equal(saved.kind, 'decision');
   const hits = await call('memory_recall', { query: 'lantern' });
@@ -330,17 +369,61 @@ try {
   assert.equal((await experience(saveSkill)).statusCode, 403);
   await assert.rejects(browse({ view: 'graph' }));
   await assert.rejects(invoke('memory_recall', { query: 'lantern' }));
+  // A valid connection alone does not imply a usable plugin view.
+  const limitedTools = ['operation_begin', 'operation_close', 'db_query_sql'];
+  for (const [key, tools, sections] of [
+    ['sql-only', limitedTools, []],
+    ['experience-reader', [...limitedTools, 'db_list_tables'], ['experiences']]
+  ] as const) {
+    await writeFile(join(root, 'test-catalog.json'), JSON.stringify(tools));
+    const { supply } = customMcpSupply(actor, {
+      integration: linKeeMemConnection.serverName,
+      name: key,
+      transport: 'streamable-http',
+      url,
+      idempotencyKey: key
+    });
+    const { row, revision } = await installPackage(h, supply, {
+      delivery: key,
+      install: key,
+      scopeKind: 'user',
+      scopeId: actor.subjectId
+    });
+    await h.owner.approve({
+      principal,
+      installationId: row.id,
+      componentId,
+      packageDigest: revision.digest,
+      expectedRevision: null,
+      url,
+      addresses: ['127.0.0.1'],
+      allowPrivateNetwork: true,
+      profile: linKeeMemConnection.profile,
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    await h.service.enable(actor, row.id, row.controlVersion);
+    const result = await api.inject({
+      url: '/api/v1/standard-plugins/mcp-registrations?integration=linkeemem'
+    });
+    assert.equal(result.statusCode, 200, result.body);
+    const connection = result
+      .json<{ connections: MemoryLibraryRegistration[] }>()
+      .connections.find((c) => c.installationId === row.id);
+    assert.equal(connection?.status, 'active');
+    assert.deepEqual(connection?.access.sections, sections);
+    assert.equal(connection?.canBrowse, sections.length > 0);
+  }
   console.log(
-    'Passed: %s master tools bound; uploaded document search scoped; experience retries and source-linked Skill verified; revocation fenced the session.',
+    'Passed: %s master tools bound; note and upload searches isolated from same-name documents; partial grants show only usable views; experience retries and source-linked Skill verified; revocation fenced the session.',
     ready.names.length
   );
 } finally {
   await api.close();
   await embeddings.close();
-  await host.close();
   lines.close();
   server.kill();
   await exited.catch(() => {});
   await h.owner.close();
+  await host.close();
   await rm(root, { recursive: true, force: true });
 }

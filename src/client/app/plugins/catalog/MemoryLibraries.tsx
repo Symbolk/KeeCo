@@ -109,6 +109,7 @@ function Libraries({
           <MemoryLibraryBrowser
             key={current.installationId}
             installationId={current.installationId}
+            access={current.access}
             identity={identity}
             paused={!!managed}
             onSettings={() => setManaged(current)}

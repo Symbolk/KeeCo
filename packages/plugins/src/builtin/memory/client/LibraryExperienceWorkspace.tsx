@@ -18,6 +18,7 @@ import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { apiCommand } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { experienceSkillBody } from '../experience';
+import type { LibraryAccess } from '../public';
 import type {
   Experience,
   ExperienceAction,
@@ -197,6 +198,7 @@ function ExperienceEditor({
 
 export function LibraryExperienceWorkspace({
   section,
+  access,
   identity,
   seed,
   onCancelSeed,
@@ -204,6 +206,7 @@ export function LibraryExperienceWorkspace({
   onSettings
 }: {
   section: 'experiences' | 'skills';
+  access: LibraryAccess;
   identity: string;
   seed?: MemorySource;
   onCancelSeed: () => void;
@@ -250,7 +253,7 @@ export function LibraryExperienceWorkspace({
     ...options,
     queryKey: [...base, 'skills'],
     queryFn: ({ signal }) => request<{ items: LibrarySkill[] }>({ action: 'skills' }, signal),
-    enabled: (skillView && !selectedSkill) || !!experienceId
+    enabled: (skillView && !selectedSkill) || (!!experienceId && access.sections.includes('skills'))
   });
   const skill = useQuery({
     ...options,
@@ -318,7 +321,7 @@ export function LibraryExperienceWorkspace({
             <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: () => null }}>
               {skill.data.body}
             </ReactMarkdown>
-            {skill.data.experienceId && (
+            {access.sections.includes('experiences') && skill.data.experienceId && (
               <Button onClick={() => open('experience', skill.data!.experienceId!)}>
                 {copy('查看来源经验')}
               </Button>
@@ -343,11 +346,13 @@ export function LibraryExperienceWorkspace({
         )
       ) : !experienceId ? (
         <>
-          <div className="library-experience-actions">
-            <PrimaryActionButton onClick={() => setEditor({ kind: 'create' })}>
-              {copy('记录经验')}
-            </PrimaryActionButton>
-          </div>
+          {access.createExperience && (
+            <div className="library-experience-actions">
+              <PrimaryActionButton onClick={() => setEditor({ kind: 'create' })}>
+                {copy('记录经验')}
+              </PrimaryActionButton>
+            </div>
+          )}
           {list.data?.items.length ? (
             <ul className="library-experience-list">
               {list.data.items.map((x) => (
@@ -388,9 +393,11 @@ export function LibraryExperienceWorkspace({
             <p>{source.context}</p>
             <h3>{copy('操作步骤')}</h3>
             <p>{source.procedure}</p>
-            <PrimaryActionButton onClick={() => setEditor({ kind: 'saveSkill' })}>
-              {copy('另存为 Skill')}
-            </PrimaryActionButton>
+            {access.saveSkill && (
+              <PrimaryActionButton onClick={() => setEditor({ kind: 'saveSkill' })}>
+                {copy('另存为 Skill')}
+              </PrimaryActionButton>
+            )}
             {related.map((item) => (
               <Button key={item.name} onClick={() => open('skill', item.name)}>
                 {copy('查看 Skill')} · {item.name}

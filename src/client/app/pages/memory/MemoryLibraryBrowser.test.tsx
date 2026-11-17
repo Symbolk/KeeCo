@@ -2,9 +2,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { MemoryLibraryBrowser } from '@keeco/plugins/builtin/memory/client/MemoryLibraryBrowser';
+import type { LibraryAccess } from '@keeco/plugins/builtin/memory/public';
 import { apiCommand } from '@keeco/shared/api/client';
 
 vi.mock('@keeco/shared/api/client', () => ({ apiCommand: vi.fn() }));
+
+const fullAccess: LibraryAccess = {
+  sections: ['graph', 'memories', 'passages', 'experiences', 'skills'],
+  createExperience: true,
+  saveSkill: true
+};
 
 it('scopes a passage search to the selected note, keeps the query on failure and renders source text after retry', async () => {
   vi.mocked(apiCommand).mockImplementation(async (_path, request) => {
@@ -17,7 +24,12 @@ it('scopes a passage search to the selected note, keeps the query on failure and
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryLibraryBrowser installationId="sample" identity="owner" onSettings={vi.fn()} />
+      <MemoryLibraryBrowser
+        access={fullAccess}
+        installationId="sample"
+        identity="owner"
+        onSettings={vi.fn()}
+      />
     </QueryClientProvider>
   );
   fireEvent.click(screen.getByRole('tab', { name: '文档' }));
@@ -66,7 +78,12 @@ it('reuses the creation key after a lost response and opens the server-issued ex
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryLibraryBrowser installationId="sample" identity="owner" onSettings={vi.fn()} />
+      <MemoryLibraryBrowser
+        access={fullAccess}
+        installationId="sample"
+        identity="owner"
+        onSettings={vi.fn()}
+      />
     </QueryClientProvider>
   );
   fireEvent.click(screen.getByRole('tab', { name: '经验' }));
@@ -87,4 +104,25 @@ it('reuses the creation key after a lost response and opens the server-issued ex
     idempotencyKey: expect.any(String)
   });
   expect(writes[1]).toEqual(writes[0]);
+});
+
+it('opens the available experience list without requesting a missing graph or offering writes', async () => {
+  vi.mocked(apiCommand).mockClear().mockResolvedValue({ items: [], next: null });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryLibraryBrowser
+        installationId="limited"
+        identity="owner"
+        onSettings={vi.fn()}
+        access={{ sections: ['experiences'], createExperience: false, saveSkill: false }}
+      />
+    </QueryClientProvider>
+  );
+  await screen.findByText('暂无经验记录');
+  expect(screen.getAllByRole('tab')).toHaveLength(1);
+  expect(screen.getByRole('tab', { name: '经验' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByRole('button', { name: '记录经验' })).toBeNull();
+  expect(vi.mocked(apiCommand).mock.calls.map(([, payload]) => payload)).toEqual([
+    { action: 'list' }
+  ]);
 });

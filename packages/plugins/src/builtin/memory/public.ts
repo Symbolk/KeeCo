@@ -33,11 +33,19 @@ export function isLinKeeMemRegistration(packageKey: string, componentId: string)
   );
 }
 
+export type LibrarySection = 'graph' | 'memories' | 'passages' | 'experiences' | 'skills';
+export interface LibraryAccess {
+  sections: LibrarySection[];
+  createExperience: boolean;
+  saveSkill: boolean;
+}
+
 export interface MemoryLibraryRegistration {
   installationId: string;
   packageId: string;
   packageKey: string;
   name: string;
   status: string;
+  access: LibraryAccess;
   canBrowse: boolean;
 }

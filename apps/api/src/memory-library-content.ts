@@ -1,9 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authorizeLibraryTools, withLibraryOperation } from './memory-library-tools.js';
 import type { ReserveExperienceId } from './memory-library-experience-ids.js';
+import { profileDocumentSource } from './memory-library-document-sources.js';
 import { registerLibraryExperiences } from './memory-library-experiences.js';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
-import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
+import { experienceOperations } from '@keeco/plugins/builtin/memory/experience-workflow';
+import {
+  isLinKeeMemRegistration,
+  type LibraryAccess,
+  type LibrarySection
+} from '@keeco/plugins/builtin/memory/public';
 import {
   libraryReadSchema,
   projectLibraryContent,
@@ -22,13 +28,30 @@ const commands = {
   passages: 'kb_search'
 } as const;
 
+export function libraryAccess(tools: ReadonlySet<string>): LibraryAccess {
+  const scoped = (...commands: string[]) =>
+    ['operation_begin', 'operation_close', ...commands].every((name) => tools.has(name));
+  const sections: LibrarySection[] = [];
+  if (scoped(commands.graph, commands.entities, commands.neighbors)) sections.push('graph');
+  if (tools.has(commands.memories)) sections.push('memories');
+  if (scoped(commands.documents, commands.passages)) sections.push('passages');
+  if (scoped(...experienceOperations.list)) sections.push('experiences');
+  if (scoped(...experienceOperations.skills, ...experienceOperations.skill))
+    sections.push('skills');
+  return {
+    sections,
+    createExperience: scoped(...experienceOperations.create),
+    saveSkill: scoped(...experienceOperations.saveSkill)
+  };
+}
+
 /** Read owner admission metadata only. Opening the materials catalog never connects to a library. */
 export async function browsableMemoryLibraries(
   session: StandardMcpSession | null | undefined,
   actor: StandardActor,
   source: 'http-session' | 'trusted-local'
 ) {
-  const available = new Set<string>();
+  const available = new Map<string, LibraryAccess>();
   if (!session || actor.subjectKind !== 'user') return available;
   const ready = await session.owner.availableComponents({
     ...actor,
@@ -37,16 +60,8 @@ export async function browsableMemoryLibraries(
   });
   for (const component of ready) {
     if (!isLinKeeMemRegistration(component.packageKey, component.componentId)) continue;
-    const tools = new Set(component.tools.map((tool) => tool.name));
-    if (
-      tools.has(commands.memories) ||
-      (tools.has('operation_begin') &&
-        tools.has('operation_close') &&
-        [...Object.values(commands), 'skill_list', 'db_query_sql'].some((command) =>
-          tools.has(command)
-        ))
-    )
-      available.add(component.installationId);
+    const access = libraryAccess(new Set(component.tools.map((tool) => tool.name)));
+    if (access.sections.length) available.set(component.installationId, access);
   }
   return available;
 }
@@ -61,44 +76,36 @@ export async function readMemoryLibrary(
   const command = commands[read.view];
   const scoped = read.view !== 'memories';
   const operations = scoped ? ['operation_begin', command, 'operation_close'] : [command];
-  const call = await authorizeLibraryTools(session, actor, id, source, operations);
+  const optional =
+    read.view === 'passages' && read.source
+      ? [commands.documents, 'raw_file_read', 'db_query_sql']
+      : [];
+  const call = await authorizeLibraryTools(session, actor, id, source, operations, optional);
   if (read.view === 'memories')
     return projectLibraryContent(read.view, await call(command, { query: read.query, top_k: 20 }));
   if (read.view === 'passages' && read.source) {
     const path = read.source;
     const sources = [path, path.replace('/', '\\')];
-    let lookupFailure: unknown;
-    if (path.startsWith('uploads/')) {
-      // Master uses the remote absolute path for in-place uploads, and a
-      // relative path for copied or reindexed documents.
+    // A read operation pins the profile for the catalog lookup and exact search.
+    // Optional resolution tools retain their own grants; never widen the search.
+    return withLibraryOperation(call, 'read', async (invoke, profile) => {
+      let lookupFailure: McpBoundaryError | undefined;
       try {
-        const lookup = await authorizeLibraryTools(session, actor, id, source, [
-          'operation_begin',
-          'kb_list_documents',
-          'raw_file_read',
-          'operation_close'
-        ]);
-        const absolute = await withLibraryOperation(lookup, 'read', async (invoke, profile) => {
-          const docs = projectLibraryContent('documents', await invoke('kb_list_documents', {}));
-          if (docs.view !== 'documents' || !docs.items.some((item) => item.path === path)) return;
-          const file = await invoke('raw_file_read', { path, max_chars: 1 });
-          // The remote resolver also checks its cwd. Only accept a file in the active profile.
-          if (
-            typeof file.path === 'string' &&
-            typeof profile === 'string' &&
-            file.path.replaceAll('\\', '/').endsWith('/data/profiles/' + profile + '/' + path)
+        const docs = projectLibraryContent('documents', await invoke('kb_list_documents', {}));
+        if (docs.view !== 'documents' || !docs.items.some((item) => item.path === path))
+          return projectLibraryPassages({ results: [] });
+        sources.push(
+          await profileDocumentSource(
+            profile,
+            path,
+            docs.items.map((item) => item.path).filter((item) => item.startsWith('uploads/')),
+            invoke
           )
-            return file.path;
-        });
-        if (absolute) sources.push(absolute);
+        );
       } catch (error) {
-        // Search-only grants can still retrieve relative-source records. If
-        // that search misses, surface the lookup failure instead of a false empty state.
         if (!(error instanceof McpBoundaryError)) throw error;
         lookupFailure = error;
       }
-    }
-    return withLibraryOperation(call, 'read', async (invoke) => {
       const hits = projectLibraryPassages(
         await invoke(command, {
           query: read.query,

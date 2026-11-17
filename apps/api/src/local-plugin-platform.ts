@@ -44,7 +44,7 @@ export async function openLocalPluginHost(options: {
   sealedContext?: ConstructorParameters<typeof TrustedServiceOwner>[1]['sealedContext'];
   ports(pin: TrustedServicePin): Record<string, unknown>;
   owners?: ConstructorParameters<typeof StandardPluginService>[1]['owners'];
-  browsableMemoryLibraries?(actor: StandardActor): Promise<ReadonlySet<string>>;
+  browsableMemoryLibraries?: NonNullable<StandardPluginRoutesOptions['browsableMemoryLibraries']>;
   customMcpPrograms?(): readonly string[];
   onService?(service: StandardPluginService): void;
   feishuCalendarSource?(actor: StandardActor): Promise<string | undefined>;

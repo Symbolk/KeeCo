@@ -74,10 +74,36 @@ async function fixture(
   };
   const events = async () =>
     (await store.listEvents(scope, sessionId, { afterSeq: -1, limit: 1000 })).events;
-  return { request, input, events, call, store, scope, sessionId, context, admission };
+  return {
+    request,
+    input,
+    events,
+    call,
+    store,
+    scope,
+    sessionId,
+    context,
+    admission,
+    service,
+    actor,
+    workspaceId
+  };
 }
 
 describe('requested model compaction', () => {
+  it('compacts a settled history with an attached Goal source input', async () => {
+    const f = await fixture();
+    const draft = await f.service.createDraft(f.scope.tenantId, f.actor);
+    const attached = await f.service.submit({ ...f.scope, workspaceId: f.workspaceId }, f.actor, {
+      sessionId: f.sessionId,
+      submissionToken: draft.submissionToken,
+      kind: 'context',
+      text: '继续已有目标'
+    });
+    expect(attached.ok).toBe(true);
+    expect(await f.request(f.input)).toMatchObject({ status: 'compacted' });
+    expect(f.call).toHaveBeenCalledOnce();
+  });
   it('checks send again after the final source snapshot await before dispatch', async () => {
     let denied = false;
     const f = await fixture({

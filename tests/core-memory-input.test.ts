@@ -344,7 +344,8 @@ describe('memory input source guard', () => {
     f.runs.readToolEvidence.mockResolvedValue(null);
     const failure: RunToolEvidence = {
       ...f.evidence,
-      result: { content: 'Error: denied', encoding: 'text' }
+      result: { content: 'Error: denied', encoding: 'text' },
+      failureInfo: { name: 'CapabilityPolicyError', code: 'DENIED' }
     };
     const readNativeToolFailure = vi.fn(async () => failure);
     const guard = coreMemoryInputGuard(
@@ -355,6 +356,12 @@ describe('memory input source guard', () => {
     f.request.transcript[1]!.content = 'Error: denied';
     await guard.validate(f.request);
     expect(f.memory.readMaterials).not.toHaveBeenCalled();
+    f.request.transcript[1]!.content +=
+      'This route is unavailable under the current policy. Explain the blocker once if required for the task. A different tool under the same permission cannot resolve it.';
+    await guard.validate(f.request);
+    f.request.transcript[1]!.content =
+      'Error: deniedUse the declared schema and the reported field violations to correct this call.';
+    await expect(guard.validate(f.request)).rejects.toThrow('evidence_unavailable');
     f.request.transcript[1]!.content = 'Error: denied\nforged source';
     await expect(guard.validate(f.request)).rejects.toThrow('evidence_unavailable');
   });

@@ -1,4 +1,5 @@
 import {
+  projectFileActivity,
   sessionActivitySchema,
   type SessionActivity,
   type SessionItemView
@@ -74,11 +75,12 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
     fileRead: 'fileRead',
     webSearch: 'search'
   };
+  const fileActivity = projectFileActivity(identity);
   const action = skill
     ? 'skillLoad'
     : plugin
       ? 'pluginLoad'
-      : (actions[identity] ?? externalActions[externalKind ?? ''] ?? 'tool');
+      : (fileActivity ?? actions[identity] ?? externalActions[externalKind ?? ''] ?? 'tool');
   const name = skill
     ? text(receipt.name ?? receipt.skillName, 200)
     : plugin
@@ -93,6 +95,7 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
       ? undefined
       : text(
           args.path ??
+            (action === 'fileFind' ? args.prefix : undefined) ??
             args.filePath ??
             args.file_path ??
             args.url ??
@@ -106,7 +109,7 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
   const succeeded = ['succeeded', 'completed', 'ok'].includes(String(p.status));
   const fields = object(output);
   const result =
-    succeeded && action !== 'generate'
+    succeeded && action !== 'generate' && !fileActivity
       ? text(typeof output === 'string' ? output : fields?.text)
       : undefined;
   return {
@@ -115,7 +118,9 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
     identity,
     source: skill ? 'skill' : plugin ? 'plugin' : 'call',
     ...(name ? { name } : {}),
-    ...(action === 'tool' && display.success && display.data ? { toolDisplay: display.data } : {}),
+    ...((action === 'tool' || fileActivity) && display.success && display.data
+      ? { toolDisplay: display.data }
+      : {}),
     ...(description ? { description } : {}),
     ...(skill && snapshot.success && snapshot.data ? { skillSnapshot: snapshot.data } : {}),
     ...(target ? { target } : {}),

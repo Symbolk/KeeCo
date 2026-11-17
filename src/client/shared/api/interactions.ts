@@ -67,6 +67,7 @@ export interface InteractionTakeoverResult {
 }
 
 export interface InteractionResumeResult {
+  continuation?: { sessionId: string; installationId: string; controlVersion: number };
   controlMode: 'agent';
   fence: number;
   observationId: string;
@@ -330,8 +331,12 @@ export const interactionsApi = {
       )
     ),
 
-  resume: (resourceId: string) =>
-    apiCommand<InteractionResumeResult>(interactionPath(resourceId, '/resume')),
+  resume: (resourceId: string, workflow = false) =>
+    apiCommand<InteractionResumeResult>(
+      interactionPath(resourceId, '/resume'),
+      undefined,
+      workflow ? { query: { workflow: true } } : undefined
+    ),
 
   stop: (resourceId: string, reason: string) =>
     apiCommand<InteractionStopResult>(interactionPath(resourceId, '/stop'), { reason }),

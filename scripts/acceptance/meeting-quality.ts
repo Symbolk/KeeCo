@@ -1,4 +1,4 @@
-import { hostPluginBinding } from '../../tests/helpers/host-plugin.js';
+import { requireInstalledCapabilities } from './installed-capabilities.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -174,22 +174,7 @@ export async function runMeetingQuality(
     let skills: PublishedSkill[] = [];
     {
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-      const meeting = await hostPluginBinding(host, 'meeting');
-      assert.ok(meeting);
-      const path = `/api/v1/plugins/installations/${meeting.installationId}/permissions`;
-      const { capabilities } = await call<{
-        capabilities: Array<{ id: string; settingsRevision: number; definitionDigest: string }>;
-      }>('GET', path);
-      const items = ['meeting.read', 'meeting.organize'].map((capability) => {
-        const item = capabilities.find((entry) => entry.id === capability);
-        assert.ok(item);
-        return {
-          capability,
-          revision: item.settingsRevision,
-          definitionDigest: item.definitionDigest
-        };
-      });
-      await call('POST', path + '/batch', { enabled: true, items });
+      await requireInstalledCapabilities(call, 'meeting', ['meeting.read', 'meeting.organize']);
       if (options.includeSkills)
         skills = (await call<{ data: PublishedSkill[] }>('GET', '/api/v1/skill')).data;
     }

@@ -148,7 +148,7 @@ it('runs all four published skills, verifies full original evidence receipts and
             role: 'assistant',
             ...(call.name === 'agent_capabilities'
               ? {
-                  content: '前序正文必须保留供评审。',
+                  content: '我先查找读取转写的工具。',
                   reasoning_content: '内部推理不得写入验收报告。'
                 }
               : {}),
@@ -192,8 +192,8 @@ it('runs all four published skills, verifies full original evidence receipts and
       expect(item.skill?.readPositions.length).toBeGreaterThan(80);
       expect(item.skill?.output).toContain('固定答复仅测试协议');
       expect(
-        item.skill?.messages.some((message) => message.text === '前序正文必须保留供评审。')
-      ).toBe(true);
+        item.skill?.messages.some((message) => message.text === '我先查找读取转写的工具。')
+      ).toBe(false);
       expect(item.skill?.messages.at(-1)?.text).toContain('固定答复仅测试协议');
       expect(JSON.stringify(item.skill?.messages)).not.toContain('内部推理不得写入验收报告。');
       const definition = meetingSkillDefinitions.find((skill) => skill.key === item.skill!.key)!;

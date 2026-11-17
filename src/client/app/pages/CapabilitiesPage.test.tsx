@@ -81,6 +81,10 @@ beforeEach(() => {
       path === '/api/v1/plugin-resources/installations'
     )
       return [] as never;
+    if (path.endsWith('/client-installations'))
+      return { installations: { cursor: true, 'kimi-work': true, 'gemini-cli': false } } as never;
+    if (path.endsWith('/mcp-registry'))
+      return { entries: [], local: { listeners: [], calls: [], scanFailed: false } } as never;
     if (path === '/api/v1/standard-plugins/packages') return { packages: [] } as never;
     if (path === '/api/v1/standard-plugins/installations') return [] as never;
     if (path === '/api/v1/standard-plugins/capabilities')
@@ -296,11 +300,62 @@ it('keeps a failed current plugin installation retryable without granting code t
 
 it('keeps an existing installed-catalog bookmark usable across both views', async () => {
   mount('/market/mcp?section=installed&search=文档');
-  const installed = await screen.findByRole('link', { name: /已安装/ });
-  expect(installed.getAttribute('aria-current')).toBe('page');
-  fireEvent.click(screen.getByRole('link', { name: '发现 MCP' }));
-  expect(installed.getAttribute('aria-current')).toBeNull();
+  const nav = within(await screen.findByRole('navigation', { name: '目录视图' }));
+  expect(nav.queryByRole('link', { name: /已安装|灵玑社区/ })).toBeNull();
+  fireEvent.click(nav.getByRole('link', { name: '发现 MCP' }));
+  expect(nav.getByRole('link', { name: '发现 MCP' }).getAttribute('aria-current')).toBe('page');
+  expect(screen.queryByRole('button', { name: /授权并检测/ })).toBeNull();
+  fireEvent.click(nav.getByRole('link', { name: /最近调用来源/ }));
+  expect(await screen.findByText('尚无调用记录')).toBeTruthy();
   expect(screen.getByLabelText('location').textContent).toContain('search=');
+});
+
+it('runs a separate consented detection per card and retains results across searches and retries', async () => {
+  mount('/market/mcp?view=discover');
+  const cursor = within(await screen.findByRole('region', { name: 'Cursor' }));
+  expect(screen.queryByRole('region', { name: 'Gemini CLI' })).toBeNull();
+  expect(screen.queryByText('Kimi Work')).toBeNull();
+  expect(screen.getByText('已安装 1 个')).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: /授权并检测/ })).toHaveLength(1);
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /显示其他/ }));
+  expect(screen.queryByText('Kimi Work')).toBeNull();
+  const gemini = within(screen.getByRole('region', { name: 'Gemini CLI' }));
+  expect(screen.getAllByRole('button', { name: /授权并检测/ })).toHaveLength(8);
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+  vi.mocked(pluginApiCommand).mockResolvedValueOnce({
+    peers: [
+      {
+        name: 'lookup',
+        framework: 'cursor',
+        origin: 'https://tools.example',
+        transport: 'http',
+        enabled: true
+      }
+    ],
+    found: true
+  });
+  fireEvent.click(cursor.getByRole('button', { name: /授权并检测/ }));
+  expect(await cursor.findByText('lookup')).toBeTruthy();
+  vi.mocked(pluginApiCommand).mockRejectedValueOnce(new Error('read failed'));
+  fireEvent.click(gemini.getByRole('button', { name: /授权并检测/ }));
+  expect(await gemini.findByRole('alert')).toBeTruthy();
+  vi.mocked(pluginApiCommand).mockResolvedValueOnce({ peers: [], found: false });
+  fireEvent.click(gemini.getByRole('button', { name: /重新检测/ }));
+  expect(await gemini.findByText('未找到该框架的用户配置')).toBeTruthy();
+  const input = screen.getByRole('textbox', { name: '搜索MCP' });
+  fireEvent.change(input, { target: { value: 'Kimi Work' } });
+  expect(screen.queryByText('Kimi Work')).toBeNull();
+  fireEvent.change(input, { target: { value: 'lookup' } });
+  expect(screen.queryByRole('region', { name: 'Gemini CLI' })).toBeNull();
+  expect(screen.getByText('https://tools.example')).toBeTruthy();
+  fireEvent.change(input, { target: { value: '' } });
+  expect(await screen.findByText('未找到该框架的用户配置')).toBeTruthy();
+  expect(vi.mocked(pluginApiCommand).mock.calls.map(([, body]) => body)).toEqual([
+    { framework: 'cursor', consent: true },
+    { framework: 'gemini-cli', consent: true },
+    { framework: 'gemini-cli', consent: true }
+  ]);
 });
 
 it('keeps a filtered plugin catalog when moving between details and settings, without running a prompt', async () => {
@@ -367,6 +422,7 @@ it.each([
   ['mcp', 'mcp-server']
 ])('lists the supplying plugin under %s', async (category, kind) => {
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+    if (path.endsWith('/mcp-registry')) return { entries: [] } as never;
     if (path.endsWith('/packages'))
       return {
         packages: ['agent-adapter', 'agent-skill', 'mcp-server'].map((value) => ({
@@ -379,7 +435,7 @@ it.each([
     if (path.endsWith('/installations') || path.endsWith('/frameworks')) return [] as never;
     return { import: true, catalog: true } as never;
   });
-  mount('/market/' + category);
+  mount('/market/' + category + (category === 'mcp' ? '?view=discover' : ''));
   const row = await screen.findByRole('link', { name: new RegExp('^' + kind) });
   expect(row.getAttribute('href')).toContain('plugin=' + kind);
   expect(
@@ -476,6 +532,24 @@ function memberCatalog() {
           desiredState: 'enabled'
         }
       ] as never;
+    if (path === '/api/self/v1/skill')
+      return {
+        data: [
+          {
+            id: id(850),
+            name: '周报写作',
+            key: 'creator.weekly',
+            origin: 'unrecorded',
+            createdByCurrentUser: true,
+            latestRevisionNumber: 1,
+            latestRevisionId: id(851),
+            latestRevisionStatus: 'ready',
+            latestRevisionRevoked: false,
+            status: 'active'
+          }
+        ]
+      } as never;
+    if (path.endsWith('/frameworks/links')) return [] as never;
     if (path.endsWith('/approvals')) return { data: [] } as never;
     if (path.endsWith('/frameworks'))
       return [{ key: 'codex', label: 'Codex', projects: false }] as never;
@@ -491,6 +565,10 @@ it('shows only published skills in discovery and each pinned skill with its sour
   memberCatalog();
   mount('/market/skills');
   const directory = await screen.findByLabelText('技能目录');
+  await within(directory).findByText('报表核对');
+  expect(await screen.findByText('周报写作')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '注册中心' }).getAttribute('aria-current')).toBe('page');
+  fireEvent.click(screen.getByRole('link', { name: '发现技能' }));
   await within(directory).findByText('市场新技能');
   expect(within(directory).getByText('已装市场技能')).toBeTruthy();
   expect(within(directory).queryByText('报表核对')).toBeNull();
@@ -524,6 +602,19 @@ it('shows only published skills in discovery and each pinned skill with its sour
   );
 });
 
+it('opens skill creation from the registry even without plugin import permission', async () => {
+  memberCatalog();
+  mount('/market/skills');
+  fireEvent.click(await screen.findByRole('button', { name: '添加技能' }));
+  expect(screen.queryByRole('button', { name: '导入本地技能' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: '使用 KeeCo 创建' }));
+  expect(screen.getByLabelText('location').textContent).toBe('/session');
+  expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toEqual({
+    launchPrompt: '/skill-creator '
+  });
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+});
+
 it('opens the source plugin independently of the skill found by its slug', async () => {
   memberCatalog();
   mount('/market/skills?view=installed&q=report-review');
@@ -539,7 +630,7 @@ it('lists MCP servers individually and shows only connected components of the in
   const directory = await screen.findByLabelText('MCP 目录');
   await within(directory).findByText('账本查询');
   expect(within(directory).getByText('税率查询')).toBeTruthy();
-  fireEvent.click(screen.getByRole('link', { name: '已连接 · 1' }));
+  fireEvent.click(screen.getByRole('link', { name: '已连接 1' }));
   const card = within(directory).getByRole('link', { name: /账本查询/ });
   expect(within(card).getByText('已连接')).toBeTruthy();
   expect(within(card).getByText('ledger')).toBeTruthy();
@@ -726,3 +817,47 @@ it.each(['agent', 'skill'] as const)(
     );
   }
 );
+
+it('separates hosted memory from an independently deployed endpoint and opens client configuration', async () => {
+  vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+    if (path.endsWith('/packages')) return { packages: [] } as never;
+    if (path.endsWith('/installations')) return [] as never;
+    if (path.endsWith('/mcp-registrations')) return { stdioPrograms: [] } as never;
+    if (path.endsWith('/mcp-registry'))
+      return {
+        entries: [
+          {
+            kind: 'embedded',
+            role: 'server-and-client',
+            name: 'LinKeeMem',
+            serviceKey: 'keeco.memory',
+            tools: ['memory.read', 'memory.write'],
+            managementPath: '/memory/personal'
+          },
+          {
+            kind: 'discovered',
+            role: 'client',
+            name: '独立记忆',
+            url: 'https://memory.example.org/mcp'
+          }
+        ]
+      } as never;
+    return { import: true, catalog: true } as never;
+  });
+  mount('/market/mcp');
+  const embedded = (await screen.findByText('LinKeeMem', { exact: true })).closest('li')!;
+  expect(within(embedded).getByText('Server')).toBeTruthy();
+  expect(within(embedded).getByText('Client')).toBeTruthy();
+  const external = screen.getByText('独立记忆', { exact: true }).closest('li')!;
+  expect(within(external).getByText('Client')).toBeTruthy();
+  expect(within(external).queryByText('Server')).toBeNull();
+  expect(screen.getByRole('link', { name: '管理服务' }).getAttribute('href')).toBe(
+    '/memory/personal'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '配置客户端' }));
+  expect(((await screen.findByLabelText('服务地址')) as HTMLInputElement).value).toBe(
+    'https://memory.example.org/mcp'
+  );
+  expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('独立记忆');
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+});

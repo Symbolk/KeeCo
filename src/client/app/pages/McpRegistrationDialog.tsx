@@ -1,11 +1,16 @@
-import type { ArchivedMcpRegistration } from '@keeco/contracts';
-import { useRef, useState } from 'react';
+import { Globe, Terminal } from 'lucide-react';
+import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
+import type { ArchivedMcpRegistration, DiscoveredMcpService } from '@keeco/contracts';
+import { useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Button,
+  ChoiceInput,
+  ContentState,
   Input,
-  Modal,
+  Drawer,
+  Tag,
   PrimaryActionButton,
   Select,
   MultilineInput
@@ -37,21 +42,26 @@ function useMcpRegistrationOptions(owner?: string) {
 export function McpRegistrationDialog({
   open,
   recovery,
+  discovered,
   onClose,
   onConnected
 }: {
   open: boolean;
+  discovered?: DiscoveredMcpService;
   recovery?: { owner: string; registration: ArchivedMcpRegistration };
   onClose(): void;
   onConnected(): void;
 }) {
   useInterfaceLanguage();
+  const formId = useId();
   const client = useQueryClient();
   const catalog = useMcpRegistrationOptions(recovery?.owner);
   const registration = recovery?.registration;
-  const [name, setName] = useState(registration?.name ?? '');
+  const [name, setName] = useState(registration?.name ?? discovered?.name ?? '');
   const [url, setUrl] = useState(
-    registration?.transport === 'streamable-http' ? (registration.url ?? '') : ''
+    registration?.transport === 'streamable-http'
+      ? (registration.url ?? '')
+      : (discovered?.url ?? '')
   );
   const [transport, setTransport] = useState<'streamable-http' | 'stdio'>(
     registration?.transport ?? 'streamable-http'
@@ -122,7 +132,7 @@ export function McpRegistrationDialog({
       setArgumentsJson('');
       setTransport('streamable-http');
       submission.current = null;
-      if (!recovery) onClose();
+
       void refresh();
     } catch (cause) {
       setError(
@@ -147,28 +157,62 @@ export function McpRegistrationDialog({
   }
   return (
     <>
-      <Modal
+      <Drawer
         forceRender
         open={open || !!managed}
-        title={managed ? managed.name : interfaceCopy('添加 MCP 服务')}
+        title={
+          <div className="mcp-drawer-heading">
+            <img src={capabilityMarks.mcp} alt="" />
+            <div>
+              <span className="mcp-service-title">
+                <strong>
+                  {managed ? managed.name : (discovered?.name ?? interfaceCopy('添加 MCP 服务'))}
+                </strong>
+                <Tag variant="filled" color="purple">
+                  Client
+                </Tag>
+              </span>
+              <span className="mcp-drawer-meta">
+                {interfaceCopy(
+                  managed ? '连接设置' : '连接外部工具与数据，发现和调用服务提供的能力。'
+                )}
+              </span>
+            </div>
+          </div>
+        }
+        rootClassName="mcp-registration-drawer"
         overlaySize="standard"
-        footer={null}
-        closable={!busy}
-        maskClosable={!busy}
+        footer={
+          managed ? null : (
+            <div className="mcp-registration-actions">
+              <Button disabled={busy} onClick={onClose}>
+                {interfaceCopy('取消')}
+              </Button>
+              <PrimaryActionButton
+                form={formId}
+                htmlType="submit"
+                loading={busy}
+                disabled={!ready || catalog.isPending || catalog.isError}
+              >
+                {interfaceCopy('保存并配置授权')}
+              </PrimaryActionButton>
+            </div>
+          )
+        }
+        closable={{ placement: 'end', disabled: busy }}
+        mask={{ closable: !busy }}
         keyboard={!busy}
-        onCancel={() => {
+        onClose={() => {
           if (pending.current) return;
-          if (managed) {
-            setManaged(null);
-            if (recovery) onClose();
-            void refresh();
-          } else onClose();
+          onClose();
         }}
       >
         {managed ? (
           <StandardPluginManagement
             packageKey={managed.packageKey}
             packageId={managed.packageId}
+            installationId={managed.installationId}
+            registrySettings={{}}
             connectionOnly
           />
         ) : (
@@ -181,6 +225,7 @@ export function McpRegistrationDialog({
               />
             )}
             <form
+              id={formId}
               className="mcp-registration-form"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -197,25 +242,36 @@ export function McpRegistrationDialog({
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
-              <label>
-                {interfaceCopy('传输方式')}
-                <Select
-                  aria-label={interfaceCopy('传输方式')}
-                  value={transport}
-                  disabled={busy}
-                  options={[
-                    { value: 'streamable-http', label: 'Streamable HTTP' },
-                    { value: 'stdio', label: interfaceCopy('本机程序（stdio）') }
-                  ]}
-                  onChange={(value) => {
-                    setTransport(value);
-                    setError('');
-                  }}
-                />
-              </label>
+              <fieldset className="mcp-transport-field">
+                <legend>{interfaceCopy('传输方式')}</legend>
+                <div className="mcp-transport-choices">
+                  {(['streamable-http', 'stdio'] as const).map((value) => (
+                    <ChoiceInput
+                      key={value}
+                      name={formId + '-transport'}
+                      type="radio"
+                      presentation="compact"
+                      value={value}
+                      checked={transport === value}
+                      disabled={busy}
+                      onChange={() => {
+                        setTransport(value);
+                        setError('');
+                      }}
+                    >
+                      <span>
+                        {value === 'stdio' ? <Terminal size={16} /> : <Globe size={16} />}
+                        {value === 'stdio' ? interfaceCopy('本机程序（stdio）') : 'Streamable HTTP'}
+                      </span>
+                    </ChoiceInput>
+                  ))}
+                </div>
+              </fieldset>
               {stdio ? (
                 <>
-                  {programs.length ? (
+                  {catalog.isPending ? (
+                    <ContentState busy title={interfaceCopy('正在读取连接配置…')} />
+                  ) : programs.length ? (
                     <label>
                       {interfaceCopy('已注册的程序')}
                       <Select
@@ -226,9 +282,9 @@ export function McpRegistrationDialog({
                         onChange={setProgram}
                       />
                     </label>
-                  ) : (
+                  ) : catalog.isSuccess ? (
                     <p role="status">{interfaceCopy('此宿主尚无可用的已注册程序。')}</p>
-                  )}
+                  ) : null}
                   <label>
                     {interfaceCopy('程序参数（JSON 数组）')}
                     <MultilineInput
@@ -255,22 +311,10 @@ export function McpRegistrationDialog({
               )}
               <p>{interfaceCopy('保存后确认访问范围和工具权限，再启用连接。')}</p>
               {error && <Alert type="error" title={interfaceCopy(error)} />}
-              <div className="mcp-registration-actions">
-                <Button type="text" disabled={busy} onClick={onClose}>
-                  {interfaceCopy('取消')}
-                </Button>
-                <PrimaryActionButton
-                  htmlType="submit"
-                  loading={busy}
-                  disabled={!ready || catalog.isPending || catalog.isError}
-                >
-                  {interfaceCopy('保存并配置授权')}
-                </PrimaryActionButton>
-              </div>
             </form>
           </div>
         )}
-      </Modal>
+      </Drawer>
     </>
   );
 }

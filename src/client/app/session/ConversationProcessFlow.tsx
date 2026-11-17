@@ -1,3 +1,4 @@
+import { projectFileActivity } from '@keeco/contracts';
 import { dshProcessTitle } from '@keeco/session/conversation';
 import { useRef, type ReactNode } from 'react';
 import { ChatProcessGroup } from '@keeco/components/advanced/conversation/dsh/ChatProcessGroup';
@@ -11,6 +12,7 @@ import {
 } from './conversationProcessGroups';
 import { QuestionResultSequence } from './QuestionResultSequence';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
+import { presentCall } from './callPresentation';
 import './conversation.css';
 
 function groupsSteps(turnClosed: boolean) {
@@ -42,13 +44,17 @@ const activityLabels: Record<string, string> = {
   tools: '使用工具',
   context: '读取上下文'
 };
-function processTranslation(key: string, values?: Record<string, string>): string {
+function processTranslation(
+  key: string,
+  values: Record<string, string> | undefined,
+  labels: Record<string, string>
+): string {
   if (key.endsWith('sharedPrefix')) return interfaceCopy('已');
   if (key.endsWith('joinTwo')) return `${values?.first}、${values?.second}`;
   if (key.endsWith('comma')) return '、';
   if (key.endsWith('more')) return `${values?.title}${interfaceCopy('等操作')}`;
   return interfaceCopy('已{{v0}}', {
-    v0: interfaceCopy(activityLabels[key.split('.').at(-1)!] ?? '处理')
+    v0: interfaceCopy(labels[key.split('.').at(-1)!] ?? '处理')
   });
 }
 function ProcessGroup({
@@ -69,18 +75,37 @@ function ProcessGroup({
   parallelGroup: (entry: TimelineEntry) => string | undefined;
 }) {
   const summary = group.summary;
+  const labels = { ...activityLabels };
+  let fileSearches = 0;
+  let discoveries = 0;
+  let workflowProgress: string | undefined;
+  for (const entry of group.entries) {
+    if (entry.kind !== 'item' || entry.item.kind !== 'call') continue;
+    const tool = (entry.item.payload as { tool?: string } | null)?.tool;
+    if (tool?.startsWith('plugin.native-')) {
+      workflowProgress = presentCall(entry.item.payload).workflowProgress ?? workflowProgress;
+    }
+    if (tool && projectFileActivity(tool) === 'fileFind') fileSearches++;
+    if (tool === 'agent.capabilities' || tool === 'capabilities.search') discoveries++;
+  }
+  // Specialize a DSH activity label only when it accounts for every call of that kind.
+  for (const { kind, count } of summary.counts) {
+    if (kind === 'search' && count === fileSearches) labels.search = '查找文件';
+    if (kind === 'tools' && count === discoveries) labels.tools = '查看可用能力';
+  }
   const activity = group.closed
     ? (summary.counts[0]?.kind ?? 'thinking')
     : (summary.running ?? 'thinking');
   const label = group.closed
-    ? dshProcessTitle(summary, processTranslation)
+    ? dshProcessTitle(summary, (key, values) => processTranslation(key, values, labels))
     : interfaceCopy('正在{{v0}}', {
-        v0: interfaceCopy(activityLabels[activity] ?? '处理')
+        v0: interfaceCopy(labels[activity] ?? '处理')
       });
   const title =
-    transcriptPolicy.liveProcessDetail && !group.closed && summary.runningDetail
+    workflowProgress ??
+    (transcriptPolicy.liveProcessDetail && !group.closed && summary.runningDetail
       ? `${label} · ${summary.runningDetail}`
-      : label;
+      : label);
   return (
     <ChatProcessGroup
       grouped={grouped}

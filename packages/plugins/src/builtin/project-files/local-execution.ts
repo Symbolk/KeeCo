@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
@@ -23,13 +23,15 @@ export type {
 } from '@keeco/contracts';
 /** Injected by the trusted composition root. No plugin may fall back to host execution. */
 export interface CodeSandboxPort {
-  recover(directory: string): Promise<void>;
+  readonly backend?: CodeExecutionRecord['sandboxBackend'];
+  recover(directory: string, backend?: CodeExecutionRecord['sandboxBackend']): Promise<void>;
   run(input: {
     directory: string;
     command: string[];
     cwd: string;
     timeoutMs: number;
     signal: AbortSignal;
+    expectedSourceDigest?: string;
     dependencies?: ProjectDependencySnapshot;
   }): Promise<CodeCommandResult>;
 }
@@ -67,10 +69,30 @@ export class LocalCodeExecution {
         }
       ]);
     });
+    await this.db.migrate('local-code-execution-root-references', 1, [
+      {
+        sql: `CREATE TABLE local_code_executions_next(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES local_coding_roots(id),
+        session_id TEXT NOT NULL,run_id TEXT NOT NULL,call_id TEXT NOT NULL,digest TEXT NOT NULL,record TEXT NOT NULL,UNIQUE(run_id,call_id))`
+      },
+      { sql: 'INSERT INTO local_code_executions_next SELECT * FROM local_code_executions' },
+      { sql: 'DROP TABLE local_code_executions' },
+      { sql: 'ALTER TABLE local_code_executions_next RENAME TO local_code_executions' },
+      {
+        sql: 'CREATE INDEX local_code_executions_project_order ON local_code_executions(project_id,id DESC)'
+      }
+    ]);
     for (const entry of await readdir(this.directory, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^run-[0-9a-f-]{36}$/.test(entry.name)) continue;
       const directory = join(this.directory, entry.name);
-      await this.sandbox.recover(directory);
+      const stored = (
+        await this.db.query('SELECT record FROM local_code_executions WHERE id=?', [
+          entry.name.slice(4)
+        ])
+      ).rows[0];
+      const record = stored
+        ? (JSON.parse(String(stored.record)) as CodeExecutionRecord)
+        : undefined;
+      await this.sandbox.recover(directory, record?.sandboxBackend ?? 'docker');
       await rm(directory, { recursive: true, force: true });
     }
     for (const row of (
@@ -168,6 +190,7 @@ export class LocalCodeExecution {
         sessionId: input.sessionId,
         command: [...input.command],
         cwd: input.cwd ?? '',
+        ...(this.sandbox.backend ? { sandboxBackend: this.sandbox.backend } : {}),
         sourceDigest: snapshot.digest,
         sourceSnapshotVersion: snapshot.version,
         excluded: snapshot.excluded,
@@ -212,6 +235,7 @@ export class LocalCodeExecution {
           const target = join(staging, file.path);
           await mkdir(dirname(target), { recursive: true });
           await writeFile(target, file.bytes, { flag: 'wx', mode: file.mode });
+          await chmod(target, file.mode);
         }
         await input.validate();
         effective.throwIfAborted();
@@ -225,6 +249,7 @@ export class LocalCodeExecution {
         effective.throwIfAborted();
         record.result = await this.sandbox.run({
           directory: staging,
+          expectedSourceDigest: snapshot.digest,
           command: input.command,
           cwd: input.cwd ?? '',
           timeoutMs: Math.max(1000, Math.min(input.timeoutMs ?? 60_000, 600_000)),
@@ -258,7 +283,7 @@ export class LocalCodeExecution {
         // The sandbox port must finish container removal before resolving.
         try {
           if (staging) {
-            await this.sandbox.recover(staging);
+            await this.sandbox.recover(staging, record.sandboxBackend);
             await rm(staging, { recursive: true, force: true });
           }
         } catch {
@@ -273,6 +298,69 @@ export class LocalCodeExecution {
       }
       return record;
     });
+  }
+  async sessionCheckpoint(actor: ProjectActor, rootId: string, sessionId: string) {
+    await this.files.validateAccess(actor, rootId, 'projects.files.read');
+    const writes = await this.db.query(
+      `SELECT call_id,run_id,
+      json_extract(evidence,'$.scope') AS scope,file_result IS NOT NULL AS committed
+      FROM local_folder_write_evidence
+      WHERE json_extract(json_extract(evidence,'$.scope'),'$[0]')=?
+      AND json_extract(json_extract(evidence,'$.scope'),'$[1]')=?
+      AND json_extract(json_extract(evidence,'$.scope'),'$[2]')=?
+      AND json_extract(json_extract(evidence,'$.scope'),'$[3]')=?
+      ORDER BY rowid DESC LIMIT 6`,
+      [actor.tenantId, actor.userId, sessionId, rootId]
+    );
+    const canReadCommands = await this.files.validateAccess(actor, rootId, 'projects.execute').then(
+      () => true,
+      () => false
+    );
+    const commands = canReadCommands
+      ? await this.db.query(
+          `SELECT id,run_id,json_extract(record,'$.status') AS status,json_extract(record,'$.result.exitCode') AS exit_code
+         FROM local_code_executions WHERE project_id=? AND session_id=? ORDER BY id DESC LIMIT 4`,
+          [rootId, sessionId]
+        )
+      : { rows: [] };
+    await this.files.validateAccess(actor, rootId, 'projects.files.read');
+    return {
+      edits: writes.rows.map((r) => ({
+        runId: String(r.run_id),
+        callId: String(r.call_id),
+        path: String(JSON.parse(String(r.scope))[4]),
+        status: r.committed ? 'committed' : 'inspect-before-retrying'
+      })),
+      commands: commands.rows.map((r) => ({
+        executionId: String(r.id),
+        runId: String(r.run_id),
+        status: String(r.status),
+        exitCode: r.exit_code
+      }))
+    };
+  }
+  /** A successful suite observed earlier in this Run must still describe the saved tree. */
+  async verifyTestedSource(actor: ProjectActor, rootId: string, sessionId: string, runId: string) {
+    const rows = (
+      await this.db.query(
+        'SELECT record FROM local_code_executions WHERE project_id=? AND session_id=? AND run_id=?',
+        [rootId, sessionId, runId]
+      )
+    ).rows;
+    const suites = rows
+      .map((row) => JSON.parse(String(row.record)) as CodeExecutionRecord)
+      .filter((record) => isTestCommand(record.command));
+    if (!suites.length) return true;
+    const digest = (await this.files.snapshot(actor, rootId)).digest;
+    return suites.some(
+      ({ status, sourceDigest, result }) =>
+        status === 'completed' &&
+        sourceDigest === digest &&
+        result?.verifiedSourceDigest === digest &&
+        result.exitCode === 0 &&
+        !result.timedOut &&
+        !result.canceled
+    );
   }
   async review(
     actor: ProjectActor,
@@ -313,4 +401,22 @@ export class LocalCodeExecution {
     this.lifetime.abort();
     await Promise.allSettled([...this.jobs]);
   }
+}
+
+function isTestCommand(argv: string[]) {
+  const [bin, ...args] = argv;
+  const name = bin?.split('/').pop();
+  if (name === 'node') return args.includes('--test');
+  if (name === 'pytest' || name === 'vitest' || name === 'jest') return true;
+  if (['npm', 'pnpm', 'yarn', 'cargo', 'go'].includes(name ?? ''))
+    return /^(?:(?:run|run-script) )?test(?:$|[: ])/.test(args.join(' '));
+  // Compound shell scripts can mask a failed command (for example npm test || true).
+  // Only a single, literal suite command can attest to its exit status.
+  if (!['sh', 'bash', 'zsh'].includes(name ?? '') || args[0] !== '-c' || args.length !== 2)
+    return false;
+  const script = args[1]!.trim();
+  return (
+    /^[\w./: =-]+$/.test(script) &&
+    /^(?:npm (?:run )?test(?: |$)|node --test(?: |$)|pytest(?: |$)|vitest(?: |$))/.test(script)
+  );
 }

@@ -161,7 +161,8 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
     projectId: string,
     path: string,
     offset = 0,
-    expectedVersion?: number
+    expectedVersion?: number,
+    lines?: import('@keeco/contracts').ProjectFileLineRange
   ): Promise<ProjectFileRead> {
     await this.requireFiles(pgExecutor(this.pool));
     await this.requireProject(pgExecutor(this.pool), actor, projectId);
@@ -178,7 +179,7 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
         `文件已是版本 ${row.version}，请重新读取后再修改。`
       );
     const file = fileView(row);
-    return readProjectFileContent(file, row.content, offset);
+    return readProjectFileContent(file, row.content, offset, lines);
   }
 
   async search(

@@ -14,7 +14,7 @@ export async function checkProjectFileStore(
 ) {
   const path = 'domain-contract.txt';
   const ctx = { actor, sessionId, path };
-  const first = '\uFEFF' + 'a'.repeat(19999);
+  const first = '\uFEFF' + 'a'.repeat(19997) + '\r\n';
   const written = await files.write(actor, projectId, {
     path,
     content: first + '尾页',
@@ -28,6 +28,24 @@ export async function checkProjectFileStore(
   expect(
     await tools.read({ ...ctx, offset: 20000, expectedVersion: written.version })
   ).toMatchObject({ text: '尾页', nextOffset: null, file: written });
+  expect(
+    await tools.read({
+      ...ctx,
+      lines: { start: 2, count: 1 },
+      offset: 0,
+      expectedVersion: written.version
+    })
+  ).toMatchObject({ text: '尾页', offset: 20000, nextOffset: null, file: written });
+  expect(await tools.read({ ...ctx, lines: { start: 3, count: 1 }, offset: 0 })).toMatchObject({
+    text: '',
+    offset: 20002,
+    nextOffset: null
+  });
+  expect(await tools.glob({ actor, sessionId, pattern: 'domain-*.txt' })).toEqual({
+    projectId,
+    paths: [path],
+    truncated: false
+  });
   // A dispatch not issued by the execution ledger must never degrade to an ordinary write.
   await expect(
     tools.write({

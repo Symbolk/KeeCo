@@ -645,6 +645,7 @@ export async function workerCommand(
                   : {}),
             runRole: bound.rows[0]?.run_role ?? 'unbound',
             tools: run.binding?.tools ?? [],
+            pluginComposition: run.binding?.pluginComposition ?? [],
             skills: await describeSessionSkills(
               bootstrapPool!,
               tenantId,

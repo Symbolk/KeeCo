@@ -602,3 +602,4 @@ export * from './todo-sharing.js';
 
 export * from './device-model-conversation.js';
 export * from './feishu-permissions.js';
+export * from './mcp-registry.js';

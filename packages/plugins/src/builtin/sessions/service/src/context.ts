@@ -25,6 +25,7 @@ import type { SessionStore, SessionTenantScope } from './ports.js';
 import type { SessionAdmissionStore, SessionInputRecord } from './admission.js';
 import { SessionItemProjection, type SessionProjectionStore } from './projection.js';
 import { sessionItemEvidence } from './item-evidence.js';
+export { codingReceiptForCompaction } from './summary-provenance.js';
 import { sessionSummaryProvenance, validateSummaryProvenanceBudget } from './summary-provenance.js';
 import type { SessionSummarySource, SessionSummaryProvenance } from '@keeco/agent-protocol';
 

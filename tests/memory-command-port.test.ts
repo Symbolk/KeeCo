@@ -5,7 +5,7 @@ import type { MemoryCommands, MemoryScopeAuthority, ResourceMemoryProvider } fro
 import { CoreMemory } from '@keeco/memory';
 import { CoreMemoryHost, createMemoryPlugin } from '@keeco/plugins/builtin/memory';
 import { NativeAgentTools, PgCoreMemoryProvider } from '@keeco/execution-plane';
-import type { RunStore } from '@keeco/agent-runtime';
+import { InMemoryRunStore, type RunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
@@ -223,4 +223,26 @@ describe('single-instance memory lifecycle (four-module separation M-1)', () => 
       await fiber.dispose();
     }
   });
+});
+
+it('publishes embedded MCP roles and tools only while the owning memory port is available', () => {
+  let active = true;
+  const tools = new NativeAgentTools({
+    store: new InMemoryRunStore(),
+    memoryCommands: () => (active ? { command: vi.fn() } : null)
+  });
+  expect(tools.embeddedMcpServices()).toEqual([
+    {
+      kind: 'embedded',
+      role: 'server-and-client',
+      serviceKey: 'keeco.memory',
+      upstream: 'https://gitee.com/tlaic/link-to-memory',
+      version: '0.1.0',
+      name: 'LinKeeMem',
+      managementPath: '/memory/personal',
+      tools: ['memory.write']
+    }
+  ]);
+  active = false;
+  expect(tools.embeddedMcpServices()).toEqual([]);
 });

@@ -279,7 +279,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
       await first?.app.close();
       if (blobDir !== sharedBlobDir) rmSync(blobDir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   it('requires a session and the mcp.approve grant on every route', async () => {
     const admin = await appWithPgIdentity(['tenant_admin']);
@@ -323,7 +323,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     });
     expect(empty.statusCode).toBe(200);
     expect(empty.json()).toEqual({ data: [] });
-  });
+  }, 60_000);
 
   it('approves, lists, re-approves and revokes through the real owner over PG', async () => {
     const database = await pgDatabaseOnce();

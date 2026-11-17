@@ -7,6 +7,10 @@ import type {
 } from '@keeco/session/project-files';
 import { z } from 'zod';
 import {
+  projectFileGlobSchema,
+  type ProjectFileGlob,
+  type ProjectFilePathIndex,
+  type ProjectFileLineRange,
   projectFilePathSchema,
   projectFileMoveSchema,
   projectFileCopySchema,
@@ -42,8 +46,16 @@ export interface ProjectFileToolsPort {
     input: ProjectFileCall & { prefix?: string }
   ): Promise<Awaited<ReturnType<ProjectFileStore['list']>> & { projectId: string; note: string }>;
   read(
-    input: ProjectFileCall & { path: string; offset: number; expectedVersion?: number }
+    input: ProjectFileCall & {
+      path: string;
+      offset: number;
+      expectedVersion?: number;
+      lines?: ProjectFileLineRange;
+    }
   ): ReturnType<ProjectFileStore['read']>;
+  glob(
+    input: ProjectFileCall & ProjectFileGlob
+  ): Promise<ProjectFilePathIndex & { projectId: string }>;
   search(
     input: ProjectFileCall & FileSearch & { limit: number }
   ): Promise<Awaited<ReturnType<ProjectFileStore['search']>> & { projectId: string; note: string }>;
@@ -98,11 +110,22 @@ export const projectFileWriteSchema = z.strictObject({
   expectedVersion: z.number().int().nonnegative()
 });
 
-export const projectFileReadSchema = z.strictObject({
-  path: z.string().min(1).max(512),
-  offset: z.number().int().min(0).max(64_000_000).optional(),
-  expectedVersion: z.number().int().positive().optional()
-});
+export const projectFileReadSchema = z
+  .strictObject({
+    path: z.string().min(1).max(512),
+    offset: z.number().int().min(0).max(64_000_000).optional(),
+    lines: z
+      .strictObject({
+        start: z.number().int().min(1).max(64_000_000),
+        count: z.number().int().min(1).max(2000)
+      })
+      .optional(),
+    expectedVersion: z.number().int().positive().optional()
+  })
+  .refine(
+    (page) => page.lines === undefined || page.offset === undefined,
+    'Choose a line window or a character offset.'
+  );
 
 export function projectFileNativeTools(
   resolve: () => ProjectFileToolHost | null,
@@ -122,7 +145,7 @@ export function projectFileNativeTools(
     {
       id: 'project.files.list',
       description:
-        'List one level of the file workspace of this session\'s project: files with their version and size, plus subdirectories. Start here when exploring a project; omit prefix for its root, then use returned directory names as prefixes to walk the tree. Paths are workspace-relative like "src/index.ts". A truncated listing is not a complete inventory.',
+        'List one level of the file workspace of this session\'s project: files with their version and size, plus subdirectories. Omit prefix for the root or pass a known directory. Use project.files.glob to find files by name or path pattern, or search for text in files. Paths are workspace-relative like "src/index.ts". A truncated listing is not a complete inventory.',
       schema: z.strictObject({
         prefix: z.string().max(512).optional()
       }),
@@ -139,19 +162,41 @@ export function projectFileNativeTools(
     {
       id: 'project.files.read',
       description:
-        "Read one file of this session's project workspace, paginated in text pages of 20000 characters. Discover project.files.list and list the directory before choosing files; do not guess filenames or pass directories, '.' or '/' to this reader. A missing file does not prove that the directory is empty. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
+        "Read one file of this session's project workspace, starting with up to 80 lines by default (20000 characters maximum per page). Use a known file path from the user, a plugin, a glob match, a search hit or a listing. Pass lines={start,count} for a 1-based line window, and use nextLine to continue. When a page ends inside a long line, continue with offset=nextOffset. Pin expectedVersion across pages. Only list a directory when paths are unknown. A missing file does not prove that the directory is empty. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
       schema: projectFileReadSchema,
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
+        const lines = input['lines'] as ProjectFileLineRange | undefined;
+        const window =
+          lines ?? (input['offset'] === undefined ? { start: 1, count: 80 } : undefined);
         return {
           ...(await files.read({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             path: input['path'] as string,
             offset: (input['offset'] as number | undefined) ?? 0,
+            ...(window ? { lines: window } : {}),
             ...(input['expectedVersion'] !== undefined
               ? { expectedVersion: input['expectedVersion'] as number }
               : {}),
+            ...(signal ? { signal } : {})
+          }))
+        };
+      }
+    },
+    {
+      id: 'project.files.glob',
+      sideEffect: 'none',
+      description:
+        "Find authorized file paths in this session's project by name or glob pattern. A bare name or pattern like *employee* matches at any depth. Patterns containing / are relative to the project root, e.g. routes/**/*.js or test/**/*.{js,ts}. Supports *, **, ?, character classes and brace alternatives. Returns paths only (default 50, max 100). If truncated, narrow the pattern. Use project.files.read with lines={start,count} to inspect a match, or project.files.search for text inside files.",
+      schema: projectFileGlobSchema,
+      async run(input, run, signal, dispatch) {
+        const { ctx, files } = port(run, dispatch);
+        return {
+          ...(await files.glob({
+            ...projectFileGlobSchema.parse(input),
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
             ...(signal ? { signal } : {})
           }))
         };
@@ -382,7 +427,7 @@ export function projectProcessNativeTools(
       id: 'project.process.run',
       executionTimeoutMs: 660_000,
       description:
-        "Run a command in this session's isolated project container at /workspace. Omit cwd for the project root; otherwise use a project-relative directory such as src, never /workspace or a host path. command is an argv array using container executables (node, npm, python3), not host paths. Network is disabled. For local folder projects, a bounded source snapshot excludes credentials, Git metadata and host dependency caches; generated files are discarded and source edits must use project.files tools. If project.environment tools are available, review and explicitly prepare locked npm dependencies first. Matching prepared archives are installed offline with lifecycle scripts disabled before this command; stale, damaged or incomplete environments fail instead of downloading. Use project.git tools for repository status and diffs, not git commands in this snapshot. The durable receipt records source digest, image, dependency binding when used, exit code, cancellation, timeout and bounded output. A zero exit code proves only this command's result. Other dependencies must already exist in the image or included project files.",
+        "Run a command in this session's isolated copy of the current working folder. Omit cwd for the project root; otherwise use a project-relative directory such as src, never /workspace or a host path. command is an argv array using installed runtime executables (such as node and npm), not host paths. For temporary files use the runtime temp directory (TMPDIR or os.tmpdir()). Network is disabled. For local folder projects, a bounded source snapshot excludes credentials, Git metadata and host dependency caches; generated files are discarded and source edits must use project.files tools. If project.environment tools are available, review and explicitly prepare locked npm dependencies first. Matching prepared archives are installed offline with lifecycle scripts disabled before this command; stale, damaged or incomplete environments fail instead of downloading. Use project.git tools for repository status and diffs, not git commands in this snapshot. The durable receipt records source digest, image, dependency binding when used, exit code, cancellation, timeout and bounded output. A zero exit code proves only this command's result. Other dependencies must already exist in the image or included project files.",
       sideEffect: 'external-unknown',
       schema: z.strictObject({
         command: z.array(z.string().min(1).max(2_000)).min(1).max(64),

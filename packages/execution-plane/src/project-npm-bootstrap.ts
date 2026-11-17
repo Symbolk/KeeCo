@@ -9,7 +9,7 @@ async function receiveNpm(entry) {
    (entry.root && !entry.root.split('/').every(part=>part && part!=='.' && part!=='..')) ||
    !/^[a-f0-9]{64}$/.test(entry.packageDigest) || !/^[a-f0-9]{64}$/.test(entry.lockDigest) ||
    !Number.isInteger(entry.archiveCount) || entry.archiveCount<0 || entry.archiveCount>2000) throw Error('invalid dependency snapshot');
-  npmState={...entry, directory:await fs.mkdtemp('/tmp/keeco-npm-'), files:[], total:0, current:null};
+  npmState={...entry, directory:await fs.mkdtemp(path.join(require('node:os').tmpdir(),'keeco-npm-')), files:[], total:0, current:null};
  } else {
   if(!npmState) throw Error('missing dependency snapshot');
   const state=npmState;
@@ -40,7 +40,7 @@ async function prepareNpm() {
  if(!npmState) return;
  const state=npmState;
  if(state.current || state.files.length!==state.archiveCount) throw Error('incomplete dependency snapshot');
- const root=path.join('/workspace',state.root);
+ const root=path.join(process.env.KEECO_SNAPSHOT_ROOT || '/workspace',state.root);
  if(digest(await fs.readFile(path.join(root,'package.json')))!==state.packageDigest ||
     digest(await fs.readFile(path.join(root,'package-lock.json')))!==state.lockDigest) throw Error('dependency source changed');
  try {await fs.lstat(path.join(root,'npm-shrinkwrap.json'));throw Error('npm shrinkwrap requires a separate environment binding');}
@@ -49,7 +49,7 @@ async function prepareNpm() {
  await fs.writeFile(userConfig,'',{flag:'wx'});await fs.writeFile(globalConfig,'',{flag:'wx'});
  const flags=['--offline','--ignore-scripts','--no-audit','--no-fund','--cache='+path.join(state.directory,'cache'),'--userconfig='+userConfig,'--globalconfig='+globalConfig];
  const runNpm=(args,cwd)=>new Promise((resolve,reject)=>{
-  const child=spawn('/usr/local/bin/npm',args,{cwd,stdio:['ignore','inherit','inherit']});
+  const child=spawn(process.env.KEECO_SNAPSHOT_NPM || '/usr/local/bin/npm',args,{cwd,stdio:['ignore','inherit','inherit']});
   child.on('error',reject);
   child.on('exit',(code,signal)=>code===0?resolve():reject(Error('dependency preparation failed: '+(signal||code))));
  });

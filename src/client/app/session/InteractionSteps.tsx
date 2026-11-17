@@ -16,12 +16,13 @@ export interface InteractionStepFacts {
   /** takeover/stop 的节点确认：false 表示仍有未决 in-flight 操作。 */
   nodeConfirmed: boolean;
   inFlightCount: number;
+  handbackConfirmed?: boolean;
 }
 
 /** 由全量事实推导当前阶段（供步骤条与状态行共用）。 */
 export function interactionPhase(facts: InteractionStepFacts): InteractionPhase {
   if (facts.mode === 'human') return facts.nodeConfirmed ? 'human' : 'confirming';
-  return 'agent';
+  return facts.handbackConfirmed ? 'resumed' : 'agent';
 }
 
 /** 状态行文本：一个当前事实 + 未决项计数，不堆叠形容词。 */
@@ -80,6 +81,7 @@ export function InteractionSteps({ facts }: { facts: InteractionStepFacts }) {
       {STEPS.map((step) => (
         <li
           key={step.key}
+          aria-current={step.key === phase ? 'step' : undefined}
           data-state={
             PHASE_ORDER[step.key] === current
               ? 'current'

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 import {
   InMemoryInteractionStore,
@@ -83,6 +83,7 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
       control,
       subjectId: ACCOUNT_HUMAN,
       context: {
+        canResumeRun: async () => true,
         viewFacts: (resource, account) => humanPort.viewFacts(resource, account),
         observeFresh: (resource) => humanPort.observeFresh(resource)
       }
@@ -323,7 +324,7 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
     await port.takeover(resourceId);
     const resumed = await port.resume(resourceId);
     // The pre-open run lease from beforeAll is the interrupted holder; handback
-    // returned it with the original TTL — control transfer is a full round trip.
+    // returned it at a new fence on the same activation.
     expect(resumed.regrantedLeaseId).not.toBeNull();
     const active = (await store.listActiveLeases()).find(
       (lease) => lease.resourceId === resourceId
@@ -441,14 +442,41 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
     await expect(service.withApplicationRunLease(input, async () => true)).rejects.toThrow(
       'resource_busy'
     );
-    await port.resume(resourceId);
-    const resumed = (await active())!;
-    await leases.release({ leaseId: resumed.id, expectedFence: resumed.fence });
+    const seen = await humanPort.observeLive(resourceId, ['dom']);
+    const field = seen.parts
+      .flatMap((part) => (part.mode === 'dom' ? part.nodes : []))
+      .find((node) => node.name === '姓名');
+    if (!field) throw Error('form field missing');
+    const typed = await port.submitAction({
+      resourceId,
+      controllerToken: await port.controllerToken(resourceId),
+      action: {
+        kind: 'set_text',
+        mode: 'replace',
+        text: 'human edit',
+        target: { observationId: seen.observationId, targetRef: field.ref, revision: seen.revision }
+      }
+    });
+    expect(typed).toMatchObject({ receipt: { execution: 'completed' } });
+    expect((await port.resume(resourceId)).regrantedLeaseId).toBeNull();
+    expect(await active()).toBeUndefined();
     await expect(
       service.withApplicationRunLease({ ...input, subjectId: newEntityId() }, async () => true)
     ).rejects.toThrow('authorization_revoked');
-    await service.withApplicationRunLease(input, async (leaseId) => {
+    const nextRun = { ...input, runId: newEntityId() };
+    await service.withApplicationRunLease(nextRun, async (leaseId) => {
       expect((await active())?.id).toBe(leaseId);
+      const admission = await service.applicationResourceAdmission({
+        ...input,
+        expectedLeaseId: leaseId
+      });
+      expect(admission.binding.activationId).toBe(first.activationId);
+      const value = await provider.borrowApplicationPage(
+        admission.binding,
+        admission.assertCurrent,
+        async (page) => (page as Page).getByRole('textbox', { name: '姓名' }).inputValue()
+      );
+      expect(value).toBe('human edit');
     });
     expect(await active()).toBeUndefined();
   });

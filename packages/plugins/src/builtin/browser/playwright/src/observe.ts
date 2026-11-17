@@ -89,6 +89,11 @@ const COLLECTOR_SOURCE = `(() => {
       const value = el.getAttribute('value');
       if (value) return value;
     }
+    if (el.matches('textarea, input[type="text"], input:not([type]), input[type="search"], input[type="email"], input[type="tel"], input[type="url"], input[type="password"]')
+        && !el.labels?.length && !el.hasAttribute('aria-labelledby')) {
+      const placeholder = el.getAttribute('placeholder')?.trim();
+      if (placeholder) return placeholder;
+    }
     const text = el.textContent ? el.textContent.trim() : '';
     return text || null;
   };
@@ -97,7 +102,7 @@ const COLLECTOR_SOURCE = `(() => {
     let node = el;
     for (let depth = 0; depth < ${FALLBACK_DEPTH} && node && node.nodeType === 1; depth += 1) {
       const tag = node.tagName.toLowerCase();
-      if (node.id) { parts.unshift(tag + '#' + node.id); break; }
+      if (node.id) { parts.unshift(tag + '#' + CSS.escape(node.id)); break; }
       const parent = node.parentElement;
       if (!parent) { parts.unshift(tag); break; }
       const sameTag = Array.from(parent.children).filter((c) => c.tagName === node.tagName);

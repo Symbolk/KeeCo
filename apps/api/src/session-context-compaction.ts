@@ -60,16 +60,22 @@ export function createRequestedSessionCompaction(options: {
             'permission_denied',
             '只有拥有完整历史访问权限的会话所有者可以压缩上下文。'
           );
-        if (
-          (await options.admission.liveRootRun(scope, input.sessionId)) ||
-          (
-            await options.admission.listInputs(scope, input.sessionId, {
-              pendingOnly: true,
-              limit: 1
-            })
-          ).length
-        )
-          throw new SessionError('invalid_request', '请等待当前任务和排队任务结束后再压缩。');
+        const busy = () =>
+          new SessionError('invalid_request', '请等待当前任务和排队任务结束后再压缩。');
+        if (await options.admission.liveRootRun(scope, input.sessionId)) throw busy();
+        // A context-only input is attached immediately and intentionally stays
+        // attached until adopted. It does not schedule work or race compaction.
+        let afterSeq = 0;
+        for (;;) {
+          const page = await options.admission.listInputs(scope, input.sessionId, {
+            afterSeq,
+            pendingOnly: true,
+            limit: 100
+          });
+          if (page.some((row) => row.kind !== 'context' || row.status !== 'attached')) throw busy();
+          if (page.length < 100) break;
+          afterSeq = page[page.length - 1]!.inputSeq;
+        }
         input.signal.throwIfAborted();
         return { session, position };
       };

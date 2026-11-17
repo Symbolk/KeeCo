@@ -34,7 +34,14 @@ function formControls() {
               .match(/^([^：:\n]{1,128})[：:]$/u)?.[1]
               ?.trim()
           : undefined;
-      return { el, name: el.placeholder || adjacent };
+      const name =
+        el.getAttribute('aria-label')?.trim() ||
+        el.title.trim() ||
+        el.placeholder.trim() ||
+        adjacent ||
+        el.name.trim() ||
+        el.id.trim();
+      return { el, name };
     })
     .filter((item) => item.name);
   const buttons = Array.from(
@@ -43,8 +50,69 @@ function formControls() {
     )
   )
     .filter(dom.visible)
-    .map((el) => ({ el, name: el.innerText.trim() }));
+    .map((el) => ({
+      el,
+      name: el.getAttribute('aria-label')?.trim() || el.title.trim() || el.innerText.trim()
+    }));
   return { fields, buttons };
+}
+
+// Start observing before the click. SPA searches may schedule the first request or
+// render after the page is already idle. An unchanged old table is inconclusive.
+function watchTableRefresh() {
+  const tables = 'table, [role="table"], [role="grid"]';
+  const dataRows = 'table tbody tr, [role="rowgroup"] [role="row"]';
+  const visibleRows = () =>
+    Array.from(document.querySelectorAll(dataRows)).filter(
+      (row) => row.getClientRects().length > 0 && getComputedStyle(row).visibility !== 'hidden'
+    );
+  const originalRows = visibleRows();
+  let finish!: (changed: boolean) => void;
+  const result = new Promise<boolean>((resolve) => {
+    finish = resolve;
+  });
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      const target = record.target instanceof Element ? record.target : record.target.parentElement;
+      if (record.type === 'attributes') {
+        if (target?.closest(tables)) {
+          const rows = visibleRows();
+          if (rows.length !== originalRows.length || rows.some((row, i) => row !== originalRows[i]))
+            finish(true);
+        }
+        continue;
+      }
+      if (
+        target?.closest('tbody, [role="rowgroup"]') ||
+        [...record.addedNodes, ...record.removedNodes].some(
+          (node) =>
+            node instanceof Element &&
+            (node.matches('tbody, [role="rowgroup"]') ||
+              node.matches(tables) ||
+              node.querySelector(tables))
+        )
+      ) {
+        finish(true);
+        break;
+      }
+    }
+  });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['aria-busy', 'hidden', 'style', 'class']
+  });
+  const timer = setTimeout(() => finish(false), 7000);
+  return {
+    result,
+    stop() {
+      observer.disconnect();
+      clearTimeout(timer);
+      finish(false);
+    }
+  };
 }
 
 async function inspectPage(page: Page) {
@@ -120,7 +188,9 @@ export async function callWebMcp(
     await verify();
     const state = {
       ...(await inspectPage(page)),
-      ...(reason ? { status: 'needs_input', message: reason } : {})
+      ...(reason ? { status: 'needs_input', message: reason } : {}),
+      // Rows on screen before an unverified query do not attest to its result.
+      ...(reason && name === 'web_search' ? { rows: [] } : {})
     };
     await verify();
     return {
@@ -192,6 +262,8 @@ export async function callWebMcp(
         return render('未找到已编译的查询控件。');
       await verify();
       const controls = await page.evaluateHandle(formControls);
+      let refreshed;
+      const initialDocument = await page.evaluate(() => performance.timeOrigin);
       try {
         const target = await controls.evaluateHandle(
           ({ fields, buttons }, names) => {
@@ -215,11 +287,24 @@ export async function callWebMcp(
           await verify();
           await box.fill(value, { timeout: 5000 });
           await verify();
+          refreshed = await page.evaluateHandle(watchTableRefresh);
           await submit.click({ timeout: 5000 });
+          const changed = await refreshed
+            .evaluate((watch) => watch.result)
+            .catch(async (error) => {
+              if ((await page.evaluate(() => performance.timeOrigin)) !== initialDocument)
+                return true;
+              throw error;
+            });
+          if (!changed) return render('已点击搜索，尚未观察到结果表刷新。请在原网页核对。');
         } finally {
           await Promise.all([target.dispose(), boxHandle.dispose(), submitHandle.dispose()]);
         }
       } finally {
+        if (refreshed) {
+          await refreshed.evaluate((watch) => watch.stop()).catch(() => {});
+          await refreshed.dispose();
+        }
         await controls.dispose();
       }
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});

@@ -49,6 +49,22 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       await rm(root, { recursive: true, force: true });
     });
 
+    it('rejects a stale materialized source before executing the test command', async () => {
+      await writeFile(join(directory, 'main.mjs'), 'console.log("executed")');
+      const result = await runtime.run({
+        directory,
+        cwd: '',
+        command: ['node', 'main.mjs'],
+        timeoutMs: 10000,
+        expectedSourceDigest: '0'.repeat(64),
+        signal: new AbortController().signal
+      });
+      expect(result.exitCode).toBe(125);
+      expect(result.stderr.text).toContain('materialized source digest mismatch');
+      expect(result.stdout.text).not.toContain('executed');
+      expect(result.verifiedSourceDigest).toBeUndefined();
+    });
+
     it('executes binaries and Unicode paths from a private directory without exposing host paths or writing back', async () => {
       const outside = join(root, 'outside-secret');
       await writeFile(outside, 'outside');

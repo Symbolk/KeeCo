@@ -1,4 +1,8 @@
-import { executeAdmittedNativeTool, nativeInvocation } from './cordis-native-services.js';
+import {
+  executeAdmittedNativeTool,
+  nativeInvocation,
+  WebsiteAdmissionError
+} from './cordis-native-services.js';
 import { Ajv } from 'ajv';
 import addFormats from 'ajv-formats';
 import { createHash } from 'node:crypto';
@@ -98,12 +102,14 @@ export function nativeExecutorResolver(
  * original Run identity, model gateway and tool pipeline remain owned by the existing Harness. */
 export function governedNativeExecutorResolver(options: {
   bootstrap: NativeTextOptions['bootstrap'];
+  withWebsite?<T>(dispatch: () => Promise<T>): Promise<T>;
   accepts?(installationId: string): boolean;
   owned(
     actor: { tenantId: string; subjectId: string; subjectKind: 'user' | 'service' },
     id: string
   ): ReturnType<typeof ownedNativePlugin>;
 }): PluginOperationExecutorResolver {
+  const withWebsite = options.withWebsite ?? ((dispatch) => dispatch());
   return {
     resolve(key) {
       if (!key.startsWith('native-')) return null;
@@ -168,6 +174,7 @@ export function governedNativeExecutorResolver(options: {
               kind: 'tool'
             });
             const invocationLifetime = new AbortController();
+            let dispatched = false;
             try {
               const signal = AbortSignal.any([
                 lease.cancellation.signal,
@@ -184,43 +191,47 @@ export function governedNativeExecutorResolver(options: {
                   signal
                 },
                 () =>
-                  executeAdmittedNativeTool(
-                    current.tools,
-                    {
-                      tenantId: context.invocation.principal.tenantId,
-                      installationId,
-                      publicationId: owned.generation.publicationId
-                    },
-                    {
-                      callId: ToolCallId(context.invocation.callId),
-                      name: op.name,
-                      arguments: args,
-                      signal,
-                      authority: {
+                  withWebsite(() => {
+                    dispatched = true;
+                    return executeAdmittedNativeTool(
+                      current.tools,
+                      {
                         tenantId: context.invocation.principal.tenantId,
-                        workspaceId: context.invocation.principal.workspaceId,
-                        subjectId: context.invocation.principal.subjectId,
-                        runId: context.invocation.runId,
-                        callId: context.invocation.callId,
                         installationId,
-                        publicationId: owned.generation.publicationId,
-                        idempotencyKey: `${context.invocation.runId}:${context.invocation.callId}`,
-                        modelProvider: 'keeco',
-                        modelIdentifier: context.invocation.modelIdentifier ?? ''
+                        publicationId: owned.generation.publicationId
+                      },
+                      {
+                        callId: ToolCallId(context.invocation.callId),
+                        name: op.name,
+                        arguments: args,
+                        signal,
+                        authority: {
+                          tenantId: context.invocation.principal.tenantId,
+                          workspaceId: context.invocation.principal.workspaceId,
+                          subjectId: context.invocation.principal.subjectId,
+                          runId: context.invocation.runId,
+                          callId: context.invocation.callId,
+                          installationId,
+                          publicationId: owned.generation.publicationId,
+                          idempotencyKey: `${context.invocation.runId}:${context.invocation.callId}`,
+                          modelProvider: 'keeco',
+                          modelIdentifier: context.invocation.modelIdentifier ?? ''
+                        }
                       }
-                    }
-                  )
+                    );
+                  })
               );
-              if (result.isError) {
-                if (op.sideEffect !== 'none')
-                  return externalEffectUnknown('Native tool did not confirm its external outcome.');
-                throw new Error('native_plugin_execution_failed');
-              }
+              if (result.isError) throw new Error('native_plugin_execution_failed');
               return result.value !== null &&
                 typeof result.value === 'object' &&
                 !Array.isArray(result.value)
                 ? (result.value as Record<string, unknown>)
                 : { value: result.value, content: result.content };
+            } catch (error) {
+              if (!dispatched && error instanceof WebsiteAdmissionError) throw error;
+              if (dispatched && op.sideEffect !== 'none')
+                return externalEffectUnknown('Native tool did not confirm its external outcome.');
+              throw new Error('native_plugin_execution_failed', { cause: error });
             } finally {
               invocationLifetime.abort(new Error('Native invocation finished'));
               await lease.release();

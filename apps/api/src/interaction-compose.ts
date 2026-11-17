@@ -262,6 +262,16 @@ async function liveLedgerRun(
   return { run, facts, epoch: `running:${Number(run.updatedAt)}` };
 }
 
+/** Use the same live ledger and principal checks as browser input when restoring a run lease. */
+export async function canResumeInteractionRun(
+  runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
+  directory: InteractionIdentityDirectory,
+  runId: string,
+  subjectId: string
+): Promise<boolean> {
+  return (await liveLedgerRun(runStore, directory, runId))?.facts.subjectId === subjectId;
+}
+
 /**
  * The production AuthoritySource (§13.1): every boundary re-reads run
  * liveness and session authorization from the ledger — the same checks the

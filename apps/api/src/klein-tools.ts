@@ -7,6 +7,10 @@ const operations = {
     title: '编译项目',
     capabilities: ['projects.source', 'ids.allocate', 'plugins.validate']
   },
+  'klein.trial': {
+    title: '试跑网页产物',
+    capabilities: ['projects.source', 'plugins.trial']
+  },
   'klein.install': {
     title: '安装编译产物',
     capabilities: ['projects.source', 'plugins.validate', 'plugins.install']
@@ -32,9 +36,9 @@ export function kleinTools(options: ProducerToolOptions) {
       description,
       schema: z.fromJSONSchema(inputSchema) as z.ZodObject,
       sideEffect: name === 'klein.inspect' ? 'none' : 'external-unknown',
-      display: { provider: '灵玑•Klein', operation: operations[name].title },
+      display: { provider: 'Klein', operation: operations[name].title },
       resources: 'host',
-      readOnlyBrowser: () => true,
+      readOnlyBrowser: (args) => name !== 'klein.trial' || args.action === 'web_inspect',
       capabilities: operations[name].capabilities
     }))
   );

@@ -53,4 +53,17 @@ export const sessionActivitySchema = z.strictObject({
   source: z.enum(['call', 'skill', 'plugin']),
   skillSnapshot: skillActivationSnapshotSchema.optional()
 });
+/** Semantic actions for native project discovery and source reads, including historical calls. */
+export function projectFileActivity(identity: string): 'fileRead' | 'fileFind' | undefined {
+  switch (identity) {
+    case 'project.files.read':
+      return 'fileRead';
+    case 'project.files.list':
+    case 'project.files.glob':
+    case 'project.files.search':
+      return 'fileFind';
+    default:
+      return undefined;
+  }
+}
 export type SessionActivity = z.infer<typeof sessionActivitySchema>;

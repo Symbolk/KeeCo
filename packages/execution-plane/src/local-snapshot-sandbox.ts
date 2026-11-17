@@ -21,7 +21,7 @@ const validPath = (path: string) =>
   !path.includes('\0') &&
   path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 
-async function* snapshotLines(
+export async function* snapshotLines(
   directory: string,
   signal: AbortSignal,
   dependencies?: NpmDependencySnapshot
@@ -30,7 +30,8 @@ async function* snapshotLines(
     files = 0,
     bytes = 0;
   const walk = async function* (prefix: string): AsyncGenerator<string> {
-    for (const entry of await readdir(join(directory, prefix), { withFileTypes: true })) {
+    const children = await readdir(join(directory, prefix), { withFileTypes: true });
+    for (const entry of children.sort((a, b) => a.name.localeCompare(b.name))) {
       signal.throwIfAborted();
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (!validPath(path) || ++entries > 10_000) throw new Error('local_snapshot_path_invalid');
@@ -100,13 +101,19 @@ async function* snapshotLines(
 
 // Static bootstrap, not a shell command assembled from user input. Only a
 // complete snapshot is executable; stdin is closed before starting the child.
-const BOOTSTRAP = String.raw`
+export const SNAPSHOT_BOOTSTRAP = String.raw`
 const fs=require('node:fs/promises'), path=require('node:path');
 const readline=require('node:readline'), {spawn}=require('node:child_process');
+const workspace=process.env.KEECO_SNAPSHOT_ROOT || '/workspace';
+const sourceStream=process.env.KEECO_SNAPSHOT_INPUT;
+delete process.env.KEECO_SNAPSHOT_INPUT;
 ${NPM_BOOTSTRAP}
 (async()=>{
+ const expected=process.env.KEECO_EXPECTED_SOURCE_DIGEST;
+ delete process.env.KEECO_EXPECTED_SOURCE_DIGEST;
+ const directories=[], paths=[];
  let ended=false,entries=0,files=0,bytes=0;
- for await(const line of readline.createInterface({input:process.stdin,crlfDelay:Infinity})) {
+ for await(const line of readline.createInterface({input:sourceStream ? require('node:fs').createReadStream(sourceStream) : process.stdin,crlfDelay:Infinity})) {
   if(ended || line.length>1500000) throw Error('invalid snapshot stream');
   const entry=JSON.parse(line);
   if(entry.type==='end'){ended=true;continue;}
@@ -114,21 +121,32 @@ ${NPM_BOOTSTRAP}
   if(npmState) throw Error('source after dependency snapshot');
   if(++entries>10000 || typeof entry.path!=='string' || entry.path.includes(String.fromCharCode(92)) || entry.path.includes(String.fromCharCode(0)) ||
     !entry.path.split('/').every(part=>part && part!=='.' && part!=='..')) throw Error('invalid snapshot path');
-  const target=path.join('/workspace',entry.path);
-  if(entry.type==='directory') await fs.mkdir(target,{mode:0o700});
+  const target=path.join(workspace,entry.path);
+  if(entry.type==='directory') {await fs.mkdir(target,{mode:0o700});directories.push(entry.path);}
   else if(entry.type==='file') {
    if(typeof entry.data!=='string' || !Number.isInteger(entry.mode) || entry.mode<0 || entry.mode>0o777) throw Error('invalid snapshot file');
    const data=Buffer.from(entry.data,'base64');
    if(++files>2000 || data.length>1048576 || (bytes+=data.length)>33554432) throw Error('snapshot limit exceeded');
    await fs.writeFile(target,data,{flag:'wx',mode:entry.mode});
    await fs.chmod(target,entry.mode);
+   paths.push(entry.path);
   } else throw Error('invalid snapshot entry');
  }
  if(!ended) throw Error('incomplete snapshot');
  await prepareNpm();
+ if(expected){
+   const files=[];
+   for(const name of directories) if(!(await fs.lstat(path.join(workspace,name))).isDirectory()) throw Error('invalid source directory');
+   for(const name of paths){
+     const file=path.join(workspace,name), stat=await fs.lstat(file);
+     if(!stat.isFile()) throw Error('invalid source file');
+     files.push([name,digest(await fs.readFile(file)),stat.mode & 0o777]);
+   }
+   if(digest(Buffer.from(JSON.stringify(['code-tree-v2',directories,files])))!==expected) throw Error('materialized source digest mismatch');
+ }
  const cwd=process.argv[1];
  if(cwd && (!cwd.split('/').every(part=>part && part!=='.' && part!=='..') || cwd.includes(String.fromCharCode(92)))) throw Error('invalid working directory');
- const child=spawn(process.argv[2],process.argv.slice(3),{cwd:path.join('/workspace',cwd),stdio:['ignore','inherit','inherit']});
+ const child=spawn(process.argv[2],process.argv.slice(3),{cwd:path.join(workspace,cwd),stdio:['ignore','inherit','inherit']});
  child.on('error',error=>{console.error(error.message);process.exitCode=127;});
  child.on('exit',(code,signal)=>{process.exitCode=code ?? (128+(require('node:os').constants.signals[signal]||1));});
 })().catch(error=>{console.error(error.message);process.exitCode=125;});
@@ -196,7 +214,7 @@ export async function createLocalSnapshotSandbox(input: {
     `${Math.ceil(input.timeoutMs / 1000)}s`,
     'node',
     '-e',
-    BOOTSTRAP,
+    SNAPSHOT_BOOTSTRAP,
     '--',
     input.cwd,
     ...input.argv

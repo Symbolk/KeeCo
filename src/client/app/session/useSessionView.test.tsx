@@ -23,6 +23,7 @@ vi.mock('./sessionApi', () => ({
   getSessionDetail: mocks.detail,
   getSessionItems: mocks.items,
   getSessionForkOrigin: mocks.origin,
+  createEmptySession: vi.fn(),
   streamSessionEvents: mocks.stream,
   archiveSession: vi.fn(),
   renameSession: vi.fn(),
@@ -86,6 +87,45 @@ afterEach(() => {
 });
 
 describe('bounded Session history loading', () => {
+  it('binds the draft website to its project session before admitting the first plugin call', async () => {
+    const { createEmptySession } = await import('./sessionApi');
+    const { sendSessionInput } = await import('./submission');
+    const { interactionsApi } = await import('@keeco/shared/api/interactions');
+    mocks.location.search = '?project=test-project';
+    vi.mocked(createEmptySession).mockResolvedValue({ sessionId: 'new-session' });
+    const associate = vi
+      .spyOn(interactionsApi, 'associateSession')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ associated: true });
+    vi.mocked(sendSessionInput).mockResolvedValue({
+      sessionId: 'new-session',
+      status: 'accepted',
+      disposition: 'scheduled',
+      inputId: 'input',
+      inputSeq: 1,
+      commandReceiptId: 'receipt',
+      eventCursor: '1'
+    });
+    const { result } = renderHook(() => useSessionView(null));
+    const input = { text: '@网站 查询', attachments: [], websiteResourceIds: ['site-tab'] };
+    await act(async () => {
+      expect((await result.current.submit(input)).ok).toBe(false);
+    });
+    expect(sendSessionInput).not.toHaveBeenCalled();
+    await act(async () => {
+      expect((await result.current.submit(input)).ok).toBe(true);
+    });
+    expect(createEmptySession).toHaveBeenLastCalledWith({
+      commandKey: 'plugin-website:site-tab',
+      title: '新会话',
+      projectId: 'test-project'
+    });
+    expect(associate).toHaveBeenCalledWith('site-tab', 'new-session');
+    expect(sendSessionInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ sessionId: 'new-session' })
+    );
+  });
   it.each(['stop', 'withdraw'] as const)(
     'keeps %s conflicts visible and uses only the returned control revision on the next gesture',
     async (action) => {

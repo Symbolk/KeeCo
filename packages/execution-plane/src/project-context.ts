@@ -6,11 +6,17 @@ import { projectContextSnapshot, projectWorkspaceFacts } from '@keeco/plugins/bu
 import { isDeepStrictEqual } from 'node:util';
 
 /** Owner-scoped read of the bounded project context; PG in production, stubs in tests. */
+type SessionFolderContext = {
+  format: 'keeco.session-folder.v1';
+  fileRootId: string;
+  folderRevision: number;
+  instructions: string;
+};
 export type ProjectContextSource = (
   actor: { tenantId: string; userId: string },
   sessionId: string,
   signal?: AbortSignal
-) => Promise<ProjectContextSnapshot | null>;
+) => Promise<ProjectContextSnapshot | SessionFolderContext | null>;
 
 export function pgProjectContextSource(pool: Pick<Pool, 'query'>): ProjectContextSource {
   return (actor, sessionId) => projectContextSnapshot(pool, actor, sessionId);
@@ -52,7 +58,11 @@ async function readProjectContext(
 }
 
 /** Identity drift is a hard error; description/source-state drift allows one reassembly. */
-function projectContextIdentity(snapshot: ProjectContextSnapshot | { projectId: null }) {
+function projectContextIdentity(
+  snapshot: ProjectContextSnapshot | SessionFolderContext | { projectId: null }
+) {
+  if ('fileRootId' in snapshot)
+    return { fileRootId: snapshot.fileRootId, folderRevision: snapshot.folderRevision };
   if (snapshot.projectId === null) return { projectId: null };
   return {
     projectId: snapshot.projectId,

@@ -98,6 +98,34 @@ it('imports a standalone SKILL.md through the plugin package endpoint', async ()
   );
 });
 
+it('imports a skill directory with its own package.json as skill assets', async () => {
+  const imported = vi.fn();
+  vi.mocked(apiCommand).mockResolvedValue({ revision: { packageId: 'one', packageKey: 'notes' } });
+  render(<StandardPluginImportModal skillOnly onClose={() => {}} onImported={imported} />);
+  const input = screen.getByLabelText('技能目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { files: [new File(['{}'], 'package.json')] } });
+  fireEvent.click(screen.getByRole('button', { name: '导入技能' }));
+  await screen.findByText('请选择 SKILL.md 文件或包含它的技能目录。');
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.change(input, {
+    target: { files: [new File(['notes'], 'SKILL.md'), new File(['{}'], 'package.json')] }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '导入技能' }));
+  await waitFor(() => expect(imported).toHaveBeenCalled());
+  expect(apiCommand).toHaveBeenCalledWith(
+    '/api/v1/standard-plugins/imports',
+    expect.objectContaining({
+      format: 'skill',
+      files: [
+        expect.objectContaining({ path: 'SKILL.md' }),
+        expect.objectContaining({ path: 'package.json' })
+      ]
+    }),
+    expect.anything()
+  );
+});
+
 it('requires explicit confirmation against the current digest before importing a new skill version', async () => {
   const imported = vi.fn();
   const digest = 'sha256:' + '1'.repeat(64);

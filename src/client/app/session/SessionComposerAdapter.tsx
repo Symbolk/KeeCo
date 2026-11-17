@@ -1,3 +1,4 @@
+import { SessionCodingFolder } from './SessionCodingFolder';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
@@ -162,6 +163,7 @@ interface SessionComposerAdapterProps {
   scope: SessionDraftScope;
   session: UseSessionViewResult;
   onSubmitted?: () => void;
+  onPluginWebsite?: (url: string, reveal: boolean) => Promise<string>;
   /** Session archived: input disabled (the server also refuses). */
   locked?: boolean;
   agentId?: string;
@@ -208,6 +210,7 @@ export default function SessionComposerAdapter({
   contributions = [],
   session,
   onSubmitted,
+  onPluginWebsite,
   locked,
   agentId,
   agentInstallationId,
@@ -484,6 +487,7 @@ export default function SessionComposerAdapter({
   const [notice, setNotice] = useState<string>();
   const [submitFailure, setSubmitFailure] = useState<string>();
   const [stopPending, setStopPending] = useState(false);
+  const [pickingFolder, setPickingFolder] = useState(false);
   const [contributionCreating, setContributionCreating] = useState(false);
   const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false);
   const contributionCreation = useRef<
@@ -743,7 +747,8 @@ export default function SessionComposerAdapter({
   const sessionPlugins = useSessionPlugins(
     selectedPlugins,
     setSelectedPlugins,
-    documentReferences.length ? '文档范围处理不能附加插件，请先移除选择。' : undefined
+    documentReferences.length ? '文档范围处理不能附加插件，请先移除选择。' : undefined,
+    onPluginWebsite ? { open: onPluginWebsite, onError: setNotice } : undefined
   );
   const { current: currentPlugins } = sessionPlugins;
 
@@ -831,12 +836,30 @@ export default function SessionComposerAdapter({
       return;
     }
     const current = valueRef.current;
-    const next = current.trim() ? `${current}\n${prefill.text}` : prefill.text;
+    let next = current.trim() ? `${current}\n${prefill.text}` : prefill.text;
+    // A command-only navigation selects the command at the start of the unsent draft.
+    if (prefill.oncePerNavigation && /^\/[a-z][a-z0-9-]* $/.test(prefill.text)) {
+      const previous = current.match(/^(\/[a-z][a-z0-9-]*)(?:\s+|$)/);
+      const selected =
+        previous &&
+        (previous[1] === prefill.text.trim() ||
+          commands?.some((command) => command.command === previous[1]));
+      next = prefill.text + (selected ? current.slice(previous[0].length) : current);
+    }
     valueRef.current = next;
     setValue(next);
     persist(next);
     composerInput.current?.focus();
-  }, [prefill, persist, setSelectedSkills, handleFiles, operationScope, scope, skillLaunchAttempt]);
+  }, [
+    prefill,
+    commands,
+    persist,
+    setSelectedSkills,
+    handleFiles,
+    operationScope,
+    scope,
+    skillLaunchAttempt
+  ]);
 
   const skillsCatalog = useSessionSkills(signedIn && (catalogsWanted || selectedSkills.length > 0));
   const selectedSkillSourceUnavailable = selectedSkills.some(
@@ -1152,6 +1175,7 @@ export default function SessionComposerAdapter({
   )?.navigationDisabledReason;
   const projectSwitchBlocked =
     contributionCreating ||
+    pickingFolder ||
     draftPreparing ||
     Boolean(contributionNavigationReason) ||
     session.submitting ||
@@ -1331,6 +1355,49 @@ export default function SessionComposerAdapter({
       </div>
     ) : null;
 
+  const folderControl =
+    signedIn &&
+    user?.kind === 'local-owner' &&
+    !remoteSession &&
+    !externalProvider &&
+    !draftAdvice &&
+    (!scope.startsWith('session:') || !!existingSession) &&
+    !presentingFirstMessage &&
+    !preparingFresh ? (
+      <SessionCodingFolder
+        key={operationScope}
+        sessionId={existingSession?.id}
+        disabled={projectAssignmentBlocked}
+        onBusy={setPickingFolder}
+        onError={setNotice}
+        onPick={async (selection) => {
+          const target =
+            existingSession?.id ??
+            (
+              await createEmptySession({
+                commandKey: createClientIdempotencyKey('folder-session'),
+                title: selection.name.slice(0, 120),
+                ...(currentProjectId ? { projectId: currentProjectId } : {})
+              })
+            ).sessionId;
+          const { folder } = await apiCommand<{ folder: { id: string; path: string } }>(
+            `/api/v1/sessions/${target}/coding-folder`,
+            { selectionToken: selection.token }
+          );
+          if (
+            !existingSession &&
+            userId &&
+            currentContributionScope.current === contributionScope
+          ) {
+            saveSessionDraftSnapshot(userId, `session:${target}`, currentSnapshotRef.current());
+            setPickingFolder(false);
+            navigate('/session/' + target);
+          }
+          return folder;
+        }}
+      />
+    ) : null;
+
   const compactModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
   const compaction = useSessionCompaction({
@@ -1352,6 +1419,7 @@ export default function SessionComposerAdapter({
 
   const handleSubmit = useCallback(
     async (reviewedPlan?: SessionPlanReference) => {
+      if (pickingFolder) return false;
       if (preparingFresh || draftModelUnavailable || draftPreparation.current) return;
       if (
         materialDraft &&
@@ -1539,9 +1607,10 @@ export default function SessionComposerAdapter({
         return;
       }
       let submittedPlugins = currentPlugins;
+      const websiteResourceIds: string[] = [];
       if (sendMode === 'advance' && currentPlugins.length) {
         try {
-          submittedPlugins = await sessionPlugins.validate();
+          submittedPlugins = await sessionPlugins.validate((id) => websiteResourceIds.push(id));
         } catch (error) {
           setNotice(error instanceof Error ? error.message : interfaceCopy('请重新检查所选插件。'));
           return;
@@ -1675,6 +1744,7 @@ export default function SessionComposerAdapter({
       }
       const result = await session.submit({
         text,
+        ...(websiteResourceIds.length ? { websiteResourceIds } : {}),
         ...(!reviewedPlan && goalOptions ? { goal: goalOptions } : {}),
         ...(reviewedPlan ? { reviewedPlan } : {}),
         attachments: reviewedPlan
@@ -1788,6 +1858,7 @@ export default function SessionComposerAdapter({
       // Refused/failed admission keeps the content for editing and retry.
     },
     [
+      pickingFolder,
       preparingFresh,
       draftModelUnavailable,
       materialDraft,
@@ -2466,7 +2537,16 @@ export default function SessionComposerAdapter({
               contributions.length === 1 ? contributions[0].voiceAction?.menuLabel : undefined
             }
             onVoiceSettings={() => setVoiceSettingsOpen(true)}
-            contextControls={attachedTop ? undefined : projectChrome}
+            contextControls={
+              attachedTop ? undefined : folderControl ? (
+                <>
+                  {projectChrome}
+                  {folderControl}
+                </>
+              ) : (
+                projectChrome
+              )
+            }
             attachedTop={
               attachedTop || contributions.some((entry) => entry.controls) ? (
                 <>
@@ -2667,6 +2747,7 @@ export default function SessionComposerAdapter({
             }}
             submitPending={session.submitting || draftPreparing || creatorDeciding}
             submitDisabled={
+              pickingFolder ||
               draftModelUnavailable ||
               skillLaunchBlocked ||
               (sendMode === 'advance' && skillCompositionChanged) ||

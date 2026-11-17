@@ -9,7 +9,7 @@ import {
   type PluginAuthority
 } from '@keeco/agent-runtime';
 import type { HarnessBootstrap } from '@keeco/execution-plane';
-import type { SessionPluginSelection } from '@keeco/contracts';
+import { parsePluginPackageMetadata, type SessionPluginSelection } from '@keeco/contracts';
 import type {
   StandardActor,
   StandardPluginService,
@@ -32,6 +32,12 @@ export class BundleSession {
       service: StandardPluginService;
       store: StandardPluginStore;
       bootstrap: HarnessBootstrap;
+      withWebsite?<T>(dispatch: () => Promise<T>): Promise<T>;
+      browserStartUrl?(
+        actor: StandardActor,
+        installationId: string,
+        digest: string
+      ): Promise<string | undefined>;
       ready(installationId: string): boolean;
       hostBundle?(digest: string): boolean;
     }
@@ -39,6 +45,7 @@ export class BundleSession {
     this.target = createPluginTarget([], 'bundle-plugins', [
       governedNativeExecutorResolver({
         bootstrap: options.bootstrap,
+        ...(options.withWebsite ? { withWebsite: options.withWebsite } : {}),
         accepts: options.ready,
         owned: (actor, id) => this.owned(actor, id)
       })
@@ -118,6 +125,15 @@ export class BundleSession {
         for (const entry of owned.generation.mountedEntries().filter((entry) => !entry.disabled))
           hasSession ||= (await nativeSessionModule(owned.generation, entry.id)).sessionFacet;
       const available = !!owned && (!!capability?.operations.length || hasSession);
+      const browser = parsePluginPackageMetadata(row.revision.originalManifest).runtime?.bundle;
+      const browserStartUrl =
+        available && (browser?.browserPages || browser?.browserReads)
+          ? await this.options.browserStartUrl?.(
+              principal,
+              row.installation.id,
+              row.revision.digest
+            )
+          : undefined;
       const display = standardPluginDisplay(row.revision)
         .display as unknown as CordisPluginDocument;
       result.push({
@@ -139,6 +155,7 @@ export class BundleSession {
         ...(available
           ? {
               sessionExecution: {
+                ...(browserStartUrl ? { browserStartUrl } : {}),
                 selection: {
                   installationId: row.installation.id,
                   controlVersion: row.installation.controlVersion,

@@ -94,6 +94,8 @@ export interface ClientPortContext {
    * inventing an id.
    */
   observeFresh?(resourceId: string): Promise<{ observationId: string }>;
+  /** A transferred run lease can only return to a run still able to drive the resource. */
+  canResumeRun?(runId: string): Promise<boolean>;
   /**
    * Full live observation for the owner's picker/target surface (§12.3 目标
    * 标注). Same provider path the agent's observe rides; read-only, so it
@@ -510,29 +512,40 @@ export class ClientPortService implements ClientPort {
       );
     // Handback RAISES the fence (§12.2): revoke (not voluntary release), so
     // the human lease's queued input dies and every old token/ticket is stale.
-    const revoked = await this.deps.leases.revoke({ leaseId: lease.id, reason: 'handback' });
+    const revoked = await this.deps.leases.revoke({
+      leaseId: lease.id,
+      reason: 'handback',
+      onlyIfActive: true
+    });
     if (!revoked) throw new ClientPortError('not_controller', 'handback raced a transfer');
     const observed = await observe(resourceId);
     const refreshed = await this.deps.store.getResource(resourceId);
     const fence = Number((refreshed ?? resource).fence);
     this.deps.context.onFenceMoved?.(resourceId, fence);
-    // Continuation (§12.2): handback RETURNS the surface to the interrupted
-    // agent holder — re-grant an agent lease with the original holder and the
-    // original TTL. Without this the next agent input would deadlock on "no
-    // active lease"; with it, control transfer is a full round trip.
+    // An idle tab stays available for the next run. A one-call borrow ends
+    // at its original fence and cannot acquire a fresh lease on handback.
     let regrantedLeaseId: string | null = null;
-    const history = await this.deps.store.listResourceLeases(resourceId);
-    const interrupted = history.find((lease) => lease.holder.kind === 'run');
-    if (interrupted && interrupted.holder.kind === 'run') {
-      const ttlMs = Math.max(
-        10_000,
-        Date.parse(interrupted.deadlineAt) - Date.parse(interrupted.createdAt)
-      );
+    const interrupted = lease.interruptedLeaseId
+      ? await this.deps.store.getLease(lease.interruptedLeaseId)
+      : null;
+    if (
+      interrupted?.holder.kind === 'run' &&
+      !interrupted.callScoped &&
+      interrupted.mode === 'agent' &&
+      interrupted.status === 'revoked' &&
+      interrupted.revokedReason === 'human-takeover' &&
+      interrupted.resourceId === resourceId &&
+      interrupted.activationId === lease.activationId &&
+      interrupted.fence + 1n === lease.fence &&
+      (await this.deps.context.canResumeRun?.(interrupted.holder.runId)) &&
+      Date.parse(interrupted.deadlineAt) > Date.now()
+    ) {
       const granted = await this.deps.leases.acquire({
         resourceId,
         holder: interrupted.holder,
         mode: 'agent',
-        ttlMs
+        ttlMs: Date.parse(interrupted.deadlineAt) - Date.now(),
+        expected: { activationId: lease.activationId, fence: lease.fence + 1n }
       });
       if (!('refused' in granted)) regrantedLeaseId = granted.id;
     }

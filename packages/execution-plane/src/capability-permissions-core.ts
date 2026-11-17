@@ -2275,6 +2275,8 @@ export class CapabilityPermissions {
         )
       : authorized.filter((c) => c.tenantId === run.tenantId);
     if (!relevant.length) return null;
+    const approvalMode = effectiveApprovalMode(run);
+    const externalProvider = permissionExecutorForAgent(capability);
     const requiresConfirmation = relevant.some((context) => context.requiresConfirmation);
     const sessionId = run.input.sessionContext?.sessionId ?? run.id;
     if (!definition.delegated && !sessionId) return null;
@@ -2310,9 +2312,12 @@ export class CapabilityPermissions {
         : {}),
       confirmationRequired:
         requiresConfirmation ||
-        effectiveApprovalMode(run) === 'always_ask' ||
+        approvalMode === 'always_ask' ||
+        (approvalMode === 'on_demand' &&
+          !!externalProvider &&
+          capability === `external.${externalProvider}.run`) ||
         (capability === 'project.shell.run' &&
-          (effectiveApprovalMode(run) !== 'full_access' ||
+          (approvalMode !== 'full_access' ||
             (Array.isArray(args.httpsHosts) && args.httpsHosts.length > 0))) ||
         (!providerEnabled && 'sideEffect' in definition && definition.sideEffect !== 'none'),
       accountAuthorized:

@@ -72,6 +72,7 @@ export interface ExecutionPluginCatalogItemView extends Omit<
   };
   /** Host includes this plugin in ordinary conversations without an explicit selection. */
   defaultForSession?: boolean;
+  browserStartUrl?: string;
   selection?: import('@keeco/contracts').SessionPluginSelection;
   installationControlVersion?: number;
   configurationScope?: 'tenant';

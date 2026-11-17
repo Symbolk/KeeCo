@@ -76,6 +76,11 @@ export interface InteractionViewProps {
   onTitle?: (title: string) => void;
   initialAddress?: string;
   onLocation?: (url: string) => void;
+  onWorkflowHandback?: (continuation: {
+    sessionId: string;
+    installationId: string;
+    controlVersion: number;
+  }) => Promise<void>;
   onReopen?: (url: string) => Promise<void>;
   /** 资源被停止（用户 stop/Esc）后的通知；宿主面板借此退出选择态。 */
   onStopped?: () => void;
@@ -106,6 +111,7 @@ export function InteractionView({
   onTitle,
   initialAddress,
   onLocation,
+  onWorkflowHandback,
   onReopen,
   onStopped,
   onAnnotate
@@ -114,6 +120,7 @@ export function InteractionView({
   void interfaceLanguage;
   const [facts, setFacts] = useState<InteractionStateFacts | null>(null);
   const [takeover, setTakeover] = useState<InteractionTakeoverResult | null>(null);
+  const [handback, setHandback] = useState<{ resourceId: string; fence: number } | null>(null);
   const [address, setAddress] = useState(initialAddress ?? '');
   const [history, setHistory] = useState({ canGoBack: false, canGoForward: false });
   const [controllerToken, setControllerToken] = useState<string | null>(null);
@@ -533,6 +540,7 @@ export function InteractionView({
       if (facts?.controlMode !== 'human') {
         const result = await interactionsApi.takeover(resourceId);
         setTakeover(result);
+        setHandback(null);
       }
       const token = await interactionsApi.controllerToken(resourceId);
       setControllerToken(token.controllerToken);
@@ -556,19 +564,21 @@ export function InteractionView({
       // Drop unsent input, then let the already submitted human action finish
       // before returning the page to the agent. Never replay unknown effects.
       await inputQueue.current;
-      await interactionsApi.resume(resourceId);
+      const returned = await interactionsApi.resume(resourceId, !!onWorkflowHandback);
+      setHandback({ resourceId, fence: returned.fence });
       setTakeover(null);
       setControllerToken(null);
       setLastOutcome(null);
       await refreshState();
       await refreshObservation();
+      if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       transferring.current = false;
       setBusy(false);
     }
-  }, [resourceId, refreshState, refreshObservation]);
+  }, [resourceId, refreshState, refreshObservation, onWorkflowHandback]);
 
   const handleStop = useCallback(async () => {
     inputEpoch.current++;
@@ -1329,6 +1339,10 @@ export function InteractionView({
             mode: facts.controlMode,
             waitingOn: facts.waitingOn,
             nodeConfirmed: !handoffPending,
+            handbackConfirmed:
+              !pageClosed &&
+              handback?.resourceId === facts.resourceId &&
+              handback.fence === facts.fence,
             inFlightCount: takeover ? takeover.inFlightUnknown.length : 0
           }}
         />

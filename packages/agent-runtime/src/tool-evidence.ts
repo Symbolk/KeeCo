@@ -1,5 +1,6 @@
 /** Exact ledger material from one successful tool call. The locator confers no authority. */
 export interface RunToolEvidence {
+  readonly failureInfo?: { readonly name: string; readonly code: string };
   readonly callId: string;
   readonly tool: string;
   readonly arguments: {
@@ -7,6 +8,19 @@ export interface RunToolEvidence {
     readonly encoding: 'recorded-json' | 'stored-json';
   } | null;
   readonly result: { readonly content: string; readonly encoding: 'text' | 'stored-json' };
+}
+
+export function nativeFailureInfo(info: unknown): Pick<RunToolEvidence, 'failureInfo'> {
+  if (
+    !info ||
+    typeof info !== 'object' ||
+    !('name' in info) ||
+    typeof info.name !== 'string' ||
+    !('code' in info) ||
+    typeof info.code !== 'string'
+  )
+    return {};
+  return { failureInfo: { name: info.name, code: info.code } };
 }
 
 export function legacyToolEvidence(call: {

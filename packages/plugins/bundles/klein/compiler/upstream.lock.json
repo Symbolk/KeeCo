@@ -9,19 +9,43 @@
   "runtime": {
     "repository": "https://github.com/TongmingLAIC/MCPRunTime",
     "branch": "feature-test-20261112",
-    "commit": "8bd738047e8da126e6efa2904fe495fc13735319",
+    "commit": "02ee9c927e3729c912edebe3d9e585149df2e41d",
     "entry": "demo/runtime/catalog-executor.mjs",
-    "sha256": "fd9395a7470a8addc90c029ea30848c9210e4dced6003a52baaed37185a7054c"
+    "sha256": "22b3a435181cd5d33b0780523e7a39706e19d7ba7924bc95c0d3f6d220f88ed2"
   },
   "webCompiler": {
     "repository": "https://github.com/SuZipei/mcp-compiler",
     "branch": "feature-optimizeRecognize-20261112",
-    "commit": "6bd0d8af1c8906ae1d1691b5cb1531617efd1212",
+    "commit": "0605093e11eef286244953a93277edfbb2303a88",
     "entry": "fcompiler.cli",
     "patch": "compiler-web-controls.patch"
   },
   "webRuntime": {
     "entry": "demo/runtime/ui-graph.mjs",
     "sha256": "a0813eeb3fa76fc4b9d2f68be1ada93606bee3aa675f6cce0e1e3c764e73f2e1"
+  },
+  "planeWorkflow": {
+    "schema": "keeco.plane-handoff/1",
+    "siteVersion": "1.4.3",
+    "operation": "plane_workflow",
+    "sourceFiles": {
+      "apps/web/core/components/projects/create/root.tsx": "f5dc8e58a224557bed7a6ed89889d403f909efa9fd70960dbe255030c34f6528",
+      "apps/web/core/components/cycles/form.tsx": "18812c85c5475a1efe0ce0bf44648c61618299e5536c9425c5e3e693f383ca8e",
+      "apps/web/core/services/issue/issue.service.ts": "42aeb69fc413af8087f1dbb672f50e8b9f2a7fa2793e510a5d06ac082008e42f"
+    },
+    "runtimeFiles": {
+      "runtime.mjs": "dc0006fe4335f6ff15141c9caa159b248d196cf16cb685da8fa0a7fa5d828f43",
+      "state-store.mjs": "8d4932be2462e44af10be83f832214e3c754685e72d0fa06ee264d7411df2703",
+      "workflow-core.mjs": "fa7d2aaa6685761b49c17adb868a49a16f863339cc64e7f94f5446fb338ee575",
+      "plane-handoff-workflow.mjs": "9af66e2bd5c889cb4060b75b35d1e12441bf321a487f0ca0005c642f22b22cdb",
+      "agent-client.mjs": "0d2619593db06f5704989026cb50bcca9c33e07f4bc6d850fc4853fb37ac61a1",
+      "adapters/submitted-form.mjs": "b2d037a142420c9fcf422c4a9f69f2a5a0b797d025ae7b6cf09a765f7a7914c8",
+      "adapters/plane-handoff.mjs": "7013cc3a12fa898574425bde7f7015aed7a577da1d798dfaeb9a2d49956a20d3",
+      "adapters/plane-handoff-scripts.mjs": "5876e8b97d720997a8a74ba49136475eeb5061b6da96469b9394f9026951b21b",
+      "adapters/external-control.js": "7e3fc0a099d18bf9ce68f25807d9a1e73eb158a3dd410aa36462f955b3bb1b98",
+      "adapters/form-binding-core.js": "496cc5478ce7ccc54c8f3338179d46e7fca5d2334d0582a37a893d3d0dc9b306",
+      "adapters/plane-form-profiles.js": "0710a237dab6a102a5acef6911331b1ad8413e5dddfc85a9870ab15b6b5791e1",
+      "adapters/plane-handoff-tools.js": "23abb7e3085d6fe3950d1efb8210489ece66e74818aa6e41162ffb59cfd1b715"
+    }
   }
 }

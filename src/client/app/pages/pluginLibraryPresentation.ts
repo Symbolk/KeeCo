@@ -14,6 +14,7 @@ import {
 } from '../plugins/catalog/pluginProductTags';
 export type Localized = string | Record<string, string>;
 export type PluginMember = {
+  linkComponent?: string;
   key: string;
   slug?: string;
   name: Localized;

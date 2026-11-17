@@ -8,6 +8,17 @@ import type {
 
 /** Metadata only. Directory discovery and content reads still require tool authorization. */
 export function localProjectContextSource(options: {
+  sessionCheckpoint?: (
+    actor: { tenantId: string; userId: string },
+    root: string,
+    session: string
+  ) => Promise<unknown>;
+  sessionFolder?:
+    | ((
+        actor: { tenantId: string; userId: string },
+        id: string
+      ) => Promise<{ id: string; path: string } | null>)
+    | undefined;
   projects: SqliteProjects;
   application?: ProjectApplicationGuard;
   files: Pick<SqliteProjectFiles, 'target'>;
@@ -15,6 +26,25 @@ export function localProjectContextSource(options: {
 }): ProjectContextSource {
   return async (actor, sessionId, signal) => {
     signal?.throwIfAborted();
+    const folder = await options.sessionFolder?.(actor, sessionId);
+    if (folder) {
+      if (options.application)
+        await options.application.withPermissions(
+          actor,
+          ['projects.files.read'],
+          async () => undefined
+        );
+      return {
+        format: 'keeco.session-folder.v1' as const,
+        fileRootId: folder.id,
+        ...(options.sessionCheckpoint
+          ? { historicalOperations: await options.sessionCheckpoint(actor, folder.id, sessionId) }
+          : {}),
+        folderRevision: 1,
+        instructions:
+          'The user selected a local working directory for this conversation. Work directly on the request using the authorized project.files.list, glob, search, read, edit and write capabilities relative to this directory. Discover project.process.run for commands and tests in an isolated snapshot of the saved files. Inspect the actual results, fix failures and run the tests on the final saved files before reporting completion. The folder can be empty or outside Git. On continuation inspect the historical operations and the current files. A prior test result describes only the saved version it ran on. Preserve changes made by the user while the task was stopped.'
+      };
+    }
     let target;
     try {
       target = await options.files.target(actor, sessionId);
@@ -46,7 +76,7 @@ export function localProjectContextSource(options: {
           storage: project.localFolder ? ('local-folder' as const) : ('managed' as const),
           folderRevision: project.folderRevision ?? 0,
           instructions:
-            '当前会话属于此项目。项目文件与聊天附件、已接入资料是不同来源；附件或资料为空不能说明项目没有文件。用户询问项目中的文件时，先发现并调用 project.files.list，从根目录开始，按返回的子目录继续查找；不要猜测文件名或要求重复上传。文本用 project.files.read 读取。本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。仅在实际查找后报告未找到，权限或读取失败须说明真实原因；目录截断不等于完整清单。'
+            '当前会话属于此项目。项目文件与聊天附件、已接入资料是不同来源；附件或资料为空不能说明项目没有文件。优先使用所选插件返回的源码位置。已知路径可直接用 project.files.read，按行读取可传 lines={start,count}。按文件名或路径模式查找用 project.files.glob，例如 *employee* 或 test/**/*.js。按正文关键字查找用 project.files.search 定位；未知目录结构时按需用 project.files.list。本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。仅在实际查找后报告未找到，权限或读取失败须说明真实原因；目录截断不等于完整清单。'
         }
       };
     };

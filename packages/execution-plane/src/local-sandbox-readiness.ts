@@ -6,7 +6,13 @@ export type LocalSandboxReadiness =
   | { ready: true; imageId: string }
   | {
       ready: false;
-      code: 'checking' | 'docker_missing' | 'docker_unavailable' | 'image_unavailable' | 'closed';
+      code:
+        | 'checking'
+        | 'native_unavailable'
+        | 'docker_missing'
+        | 'docker_unavailable'
+        | 'image_unavailable'
+        | 'closed';
       message: string;
     };
 export interface LocalSandboxReadinessOwner {
@@ -20,6 +26,7 @@ const unavailable = (
   ready: false,
   code,
   message: {
+    native_unavailable: '原生代码沙箱不可用。',
     checking: '正在检查项目命令运行环境。',
     docker_missing: '未找到 Docker，项目命令暂不可用。',
     docker_unavailable: '无法连接 Docker，请启动 Docker 后重试。',

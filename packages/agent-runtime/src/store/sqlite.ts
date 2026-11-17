@@ -59,7 +59,12 @@ import type {
   WorkingRunIdentity
 } from '../task-working-state.js';
 import { nativeWorkingInputAdoption, workingRunIdentity } from '../task-working-state.js';
-import { legacyToolEvidence, nativeToolEvidence, type RunToolEvidence } from '../tool-evidence.js';
+import {
+  legacyToolEvidence,
+  nativeFailureInfo,
+  nativeToolEvidence,
+  type RunToolEvidence
+} from '../tool-evidence.js';
 import { runHistorySource, type RunHistorySource } from '../context-evidence.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import { graphDeadlineAfterApproval } from '../graph/deadline.js';
@@ -2278,9 +2283,9 @@ export class SqliteRunStore implements RunStore {
       intent: string | null;
       receipt: string | null;
     };
-    const failure = parse<{ result?: { isError?: boolean; content?: unknown } }>(
-      row.receipt
-    )?.result;
+    const failure = parse<{
+      result?: { isError?: boolean; content?: unknown; error?: { info?: unknown } };
+    }>(row.receipt)?.result;
     if (
       failure?.isError !== true ||
       !Array.isArray(failure.content) ||
@@ -2297,6 +2302,7 @@ export class SqliteRunStore implements RunStore {
     )
       return null;
     return {
+      ...nativeFailureInfo(failure.error?.info),
       callId: row.call_id,
       tool: row.provider_or_tool,
       arguments:

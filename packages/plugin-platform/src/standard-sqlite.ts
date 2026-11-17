@@ -109,11 +109,7 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
         await applyDomainMigrations(db, domain, [legacyVersion1, legacyVersion2]);
         await adoptTenantKeyedRows(db, ownerOf);
       }
-      await applyDomainMigrations(db, domain, [
-        legacyVersion1,
-        legacyVersion2,
-        legacyVersion3
-      ]);
+      await applyDomainMigrations(db, domain, [legacyVersion1, legacyVersion2, legacyVersion3]);
     } else {
       await applyDomainMigrations(db, domain, [
         {
@@ -342,11 +338,7 @@ async function adoptTenantKeyedRows(
     const tenantId = String(row.tenant_id);
     const owner = pluginOwnerSchema.parse(await ownerOf(tenantId));
     const state = JSON.parse(String(row.state)) as StandardState;
-    for (const values of [
-      state.packages ?? [],
-      state.installations ?? [],
-      state.revisions ?? []
-    ])
+    for (const values of [state.packages ?? [], state.installations ?? [], state.revisions ?? []])
       if (values.some((record) => record.tenantId !== tenantId))
         throw new StandardPluginError('conflict', 'Cross-partition standard state');
     state.packages = (state.packages ?? []).map((record) => ({ ...record, owner }));

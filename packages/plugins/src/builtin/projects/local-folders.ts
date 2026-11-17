@@ -1,3 +1,5 @@
+import type { SqliteDatabase } from '@keeco/storage/local';
+import { SessionFolders } from './session-folders.js';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
@@ -28,7 +30,12 @@ const unavailable = () =>
   new ProjectError('project_unavailable', '本地目录不可用或已被替换，请检查原文件夹。');
 type Folder = { path: string; device: string; inode: string };
 export type LocalCloneDirectoryReceipt = { parent: Folder; folder: Folder; gitIdentity: string };
-type Selection = { actor: string; folder: Folder; expiresAt: number };
+type Selection = {
+  purpose: 'project' | 'session';
+  actor: string;
+  folder: Folder;
+  expiresAt: number;
+};
 
 /** Desktop authority: HTTP/model arguments cannot supply a filesystem root. */
 export class LocalProjectFolders {
@@ -60,7 +67,8 @@ export class LocalProjectFolders {
   constructor(
     private readonly projects: SqliteProjects,
     private readonly dataRoot: string,
-    private readonly pick: () => Promise<string | null>
+    private readonly pick: () => Promise<string | null>,
+    private readonly sessions?: SessionFolders
   ) {}
   private owner(actor: ProjectActor) {
     if (!this.active) throw unavailable();
@@ -113,13 +121,17 @@ export class LocalProjectFolders {
       throw unavailable();
     }
   }
-  async choose(actor: ProjectActor) {
+  async choose(actor: ProjectActor, purpose: 'project' | 'session' = 'project') {
     // Native dialogs can remain open while the owner or application permission
     // changes. Revalidate before opening and before issuing a selection token.
     const validate = async () => {
       this.owner(actor);
-      await this.projects.list(actor);
-      await this.assertApplicationPermission(actor, 'projects.manage');
+      if (purpose === 'session') await this.projects.ownerId(actor);
+      else await this.projects.list(actor);
+      await this.assertApplicationPermission(
+        actor,
+        purpose === 'session' ? 'projects.files.read' : 'projects.manage'
+      );
       this.owner(actor);
     };
     await validate();
@@ -145,6 +157,7 @@ export class LocalProjectFolders {
       for (const [key, entry] of this.selections)
         if (entry.actor === this.owner(actor)) this.selections.delete(key);
       this.selections.set(token, {
+        purpose,
         actor: this.owner(actor),
         folder,
         expiresAt: Date.now() + 600_000
@@ -157,7 +170,12 @@ export class LocalProjectFolders {
   async create(actor: ProjectActor, input: z.infer<typeof projectCreateSchema>, token: string) {
     return this.withApplicationPermission(actor, 'projects.create', async () => {
       const selection = this.selections.get(token);
-      if (!selection || selection.actor !== this.owner(actor) || selection.expiresAt < Date.now())
+      if (
+        !selection ||
+        selection.purpose !== 'project' ||
+        selection.actor !== this.owner(actor) ||
+        selection.expiresAt < Date.now()
+      )
         throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
       const folder = await this.validate(selection.folder);
       // Retain the token briefly so a lost HTTP response can safely retry the command.
@@ -171,7 +189,10 @@ export class LocalProjectFolders {
       const selection = token === null ? null : this.selections.get(token);
       if (
         token !== null &&
-        (!selection || selection.actor !== this.owner(actor) || selection.expiresAt < Date.now())
+        (!selection ||
+          selection.purpose !== 'project' ||
+          selection.actor !== this.owner(actor) ||
+          selection.expiresAt < Date.now())
       )
         throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
       const validate = async () => {
@@ -193,7 +214,12 @@ export class LocalProjectFolders {
     await this.assertApplicationPermission(actor, 'projects.create');
     repositoryCloneDirectorySchema.parse(name);
     const selection = this.selections.get(token);
-    if (!selection || selection.actor !== this.owner(actor) || selection.expiresAt < Date.now())
+    if (
+      !selection ||
+      selection.purpose !== 'project' ||
+      selection.actor !== this.owner(actor) ||
+      selection.expiresAt < Date.now()
+    )
       throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
     await this.projects.list(actor);
     const parent = await this.validate(selection.folder);
@@ -260,9 +286,33 @@ export class LocalProjectFolders {
     await validate();
     return { folder: receipt.folder, validate };
   }
+  async sessionFolder(actor: ProjectActor, sessionId: string) {
+    if (!this.sessions) return null;
+    this.owner(actor);
+    return this.sessions.get(actor, await this.projects.ownerId(actor), sessionId);
+  }
+  async bindSession(actor: ProjectActor, sessionId: string, token: string) {
+    const selected = this.selections.get(token);
+    if (
+      !this.sessions ||
+      !selected ||
+      selected.purpose !== 'session' ||
+      selected.actor !== this.owner(actor) ||
+      selected.expiresAt < Date.now()
+    )
+      throw new ProjectError('project_denied', '请重新选择会话文件夹。');
+    const folder = await this.validate(selected.folder);
+    return this.sessions.bind(actor, await this.projects.ownerId(actor), sessionId, folder);
+  }
+  private async standalone(actor: ProjectActor, id: string) {
+    if (!this.sessions) return null;
+    return this.sessions.folder(await this.projects.ownerId(actor), id);
+  }
   async has(actor: ProjectActor, id: string) {
     if (!this.active) throw unavailable();
-    return !!(await this.projects.get(actor, id)).localFolder;
+    return (
+      !!(await this.standalone(actor, id)) || !!(await this.projects.get(actor, id)).localFolder
+    );
   }
   /** A trusted plugin may use this root only while revalidating its authority. */
   async access(
@@ -285,14 +335,16 @@ export class LocalProjectFolders {
   }
   /** Resource identity is also needed by cancellation, which consumes no file content. */
   private async resourceAccess(actor: ProjectActor, id: string) {
-    const folder = await this.projects.localFolder(actor, id);
+    const resolve = async () =>
+      (await this.standalone(actor, id)) ?? this.projects.localFolder(actor, id);
+    const folder = await resolve();
     if (!folder) throw unavailable();
     await this.validate(folder);
     return {
       path: folder.path,
       revision: folder.revision,
       validate: async () => {
-        const current = await this.projects.localFolder(actor, id);
+        const current = await resolve();
         if (
           !current ||
           current.path !== folder.path ||
@@ -593,6 +645,7 @@ declare module '@keeco/cordis' {
 }
 
 export function createLocalProjectFoldersPlugin(options: {
+  db?: SqliteDatabase;
   projects: SqliteProjects;
   dataRoot: string;
   pick: () => Promise<string | null>;
@@ -601,7 +654,12 @@ export function createLocalProjectFoldersPlugin(options: {
     name: 'keeco-local-project-folders',
     provide: ['localProjectFolders'],
     apply(ctx: Context) {
-      const service = new LocalProjectFolders(options.projects, options.dataRoot, options.pick);
+      const service = new LocalProjectFolders(
+        options.projects,
+        options.dataRoot,
+        options.pick,
+        options.db ? new SessionFolders(options.db) : undefined
+      );
       ctx.effect(() => () => service.dispose());
       ctx.provide('localProjectFolders', service);
     }

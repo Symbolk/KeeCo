@@ -164,7 +164,12 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             arguments: JSON.stringify({ names: ['project.files.read'] })
           };
         } else if (step <= 4) {
-          call = { name: 'project_files_read', arguments: JSON.stringify({ path: 'large.ts' }) };
+          // Request the full character page so this exercises large-result offload.
+          // The default first 80 lines of this fixture are under the offload threshold.
+          call = {
+            name: 'project_files_read',
+            arguments: JSON.stringify({ path: 'large.ts', offset: 0 })
+          };
         } else if (step === 5) {
           const receipts = body.messages
             .filter((message) => message.role === 'tool')

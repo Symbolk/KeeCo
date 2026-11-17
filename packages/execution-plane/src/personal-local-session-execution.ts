@@ -138,6 +138,7 @@ export function createPersonalLocalSubmissionResolver(
 }
 
 export interface PersonalLocalSessionLoopOptions {
+  readonly currentCodingSource?: import('./session-advance.js').SessionAdvanceOptions['currentCodingSource'];
   readonly recoverRuns?: () => Promise<void>;
   readonly goals?: import('./session-advance.js').SessionAdvanceOptions['goals'];
   readonly recoverCapabilities?: () => Promise<void>;
@@ -183,6 +184,7 @@ export function createPersonalLocalSessionLoop(
   options: PersonalLocalSessionLoopOptions
 ): PersonalLocalExecutionPump & { refreshActivity: SessionAdvance['refreshActivity'] } {
   const advance = new SessionAdvance({
+    ...(options.currentCodingSource ? { currentCodingSource: options.currentCodingSource } : {}),
     ...(options.goals ? { goals: options.goals } : {}),
     service: options.service,
     admission: options.admission,

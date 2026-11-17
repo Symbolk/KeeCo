@@ -4,7 +4,8 @@ import type { SessionGoalCompletionReport, SessionGoalCompletionEvidence } from 
 /** Verify provenance, not whether the model's interpretation proves a requirement. */
 export async function goalCompletionEvidence(
   report: SessionGoalCompletionReport,
-  read: (callId: string) => Promise<RunToolEvidence | null>
+  read: (callId: string) => Promise<RunToolEvidence | null>,
+  currentSource?: (root: string, execution: string, digest: string) => Promise<boolean>
 ): Promise<SessionGoalCompletionEvidence[]> {
   const result: SessionGoalCompletionEvidence[] = [];
   const attachmentReads = new Map<string, Record<string, unknown>>();
@@ -91,6 +92,21 @@ export async function goalCompletionEvidence(
             data.sourceCurrent === null)
         )
           throw failed();
+        if (
+          !observation &&
+          currentSource &&
+          receipt.tool === 'project.process.run' &&
+          data.sourceSnapshotVersion === 'code-tree-v2'
+        ) {
+          if (
+            typeof data.projectId !== 'string' ||
+            typeof data.id !== 'string' ||
+            typeof data.sourceDigest !== 'string' ||
+            data.sourceDigest !== command.verifiedSourceDigest ||
+            !(await currentSource(data.projectId, data.id, data.sourceDigest))
+          )
+            throw failed();
+        }
         const workspace = command.workspace;
         if (!observation && workspace && typeof workspace === 'object') {
           const sync = workspace as Record<string, unknown>;

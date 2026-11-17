@@ -1,13 +1,12 @@
 import type {
   ActivationRecord,
   ActivationStatus,
+  AcquireLeaseInput,
   AcquireLeaseResult,
   DeliveryRecord,
   EnqueueResult,
   InteractionKind,
   InteractionStore,
-  LeaseHolder,
-  LeaseMode,
   LeaseRecord,
   OpenResourceResult,
   OperationClaim,
@@ -349,14 +348,7 @@ export class InteractionState implements InteractionStore {
 
   // -- leases ------------------------------------------------------------------
 
-  acquireLease(input: {
-    leaseId: string;
-    resourceId: string;
-    holder: LeaseHolder;
-    mode: LeaseMode;
-    ttlMs: number;
-    now: Date;
-  }): Promise<AcquireLeaseResult> {
+  acquireLease(input: AcquireLeaseInput): Promise<AcquireLeaseResult> {
     return this.serialize(() => {
       const resource = this.resources.get(input.resourceId);
       if (!resource) return { outcome: 'refused', reason: 'resource-unavailable' as const };
@@ -366,6 +358,11 @@ export class InteractionState implements InteractionStore {
         return { outcome: 'refused', reason: 'resource-unavailable' as const };
       const activation = this.currentActivationLocked(input.resourceId);
       if (!activation) return { outcome: 'refused', reason: 'activation-missing' as const };
+      if (
+        input.expected &&
+        (input.expected.activationId !== activation.id || input.expected.fence !== resource.fence)
+      )
+        return { outcome: 'refused', reason: 'transfer-stale' as const };
       if (resource.quiescentPending)
         return { outcome: 'refused', reason: 'quiescent-pending' as const };
       // One writable lease per activation (§9.2), checked before the wider
@@ -395,6 +392,8 @@ export class InteractionState implements InteractionStore {
         }
       }
       const record: LeaseRecord = {
+        ...(input.callScoped ? { callScoped: true } : {}),
+        ...(input.interruptedLeaseId ? { interruptedLeaseId: input.interruptedLeaseId } : {}),
         id: input.leaseId,
         resourceId: input.resourceId,
         activationId: activation.id,
@@ -444,10 +443,15 @@ export class InteractionState implements InteractionStore {
     });
   }
 
-  revokeLease(input: { leaseId: string; reason: string; now: Date }): Promise<LeaseRecord | null> {
+  revokeLease(input: {
+    leaseId: string;
+    reason: string;
+    now: Date;
+    onlyIfActive?: boolean;
+  }): Promise<LeaseRecord | null> {
     return this.serialize(() => {
       const lease = this.leases.get(input.leaseId);
-      if (!lease) return null;
+      if (!lease || (input.onlyIfActive && lease.status !== 'active')) return null;
       if (lease.status === 'active') {
         this.leases.set(lease.id, {
           ...lease,

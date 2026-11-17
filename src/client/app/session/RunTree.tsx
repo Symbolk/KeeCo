@@ -1,6 +1,6 @@
 import { BranchEvidence } from './ExecutionRelation';
 import { ApprovalResult } from '../genui/ApprovalResult';
-import { localizedAssetField } from '@keeco/contracts';
+import { localizedAssetField, projectFileActivity } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 import { localizedAsset } from '@keeco/contracts';
@@ -108,10 +108,11 @@ function ToolCallTree({
       (linkedFile.resourceId && linkedFile.versionRef))
       ? linkedFile
       : undefined;
-  const subject =
-    linkedFile?.name ??
-    (view.activity || !summaryOnly ? view.subject : undefined) ??
-    officeTargetName(item, descendants);
+  const subject = projectFileActivity(view.identity)
+    ? view.subject
+    : (linkedFile?.name ??
+      (view.activity || !summaryOnly ? view.subject : undefined) ??
+      officeTargetName(item, descendants));
   if (view.role === 'internal') return null;
   if (
     view.role === 'skill-context' ||
@@ -264,6 +265,7 @@ function ToolCallTree({
         title={operationLabel}
         hint={errorText}
         errorSummary={view.officeOperation && expanded ? statusLabel : errorText}
+        resultTone={view.resultTone}
         failed={view.status === 'failed'}
         stopped={view.status === 'cancelled' || view.status === 'waiting'}
         summary={[

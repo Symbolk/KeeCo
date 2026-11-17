@@ -227,6 +227,19 @@ describe('shared browser exports and host configuration', () => {
       ).toEqual([]);
     }
   );
+  it('limits the desktop MCP credential to the client process launched by its owner', async () => {
+    const bridge = 'apps/api/src/mcp-desktop-stdio.ts';
+    const service = 'apps/api/src/service.ts';
+    const root = await fixture('mcp-env', {
+      [bridge]: 'const token = process.env.KEECO_MCP_TOKEN;',
+      [service]: 'const token = process.env.KEECO_MCP_TOKEN;'
+    });
+    const violations = (await rendered(root)).filter((line) => line.includes('yaml-config'));
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain(service);
+    await writeFile(join(root, bridge), 'const token = process.env.API_KEY;');
+    expect((await rendered(root)).join('\n')).toContain(bridge + ':0: yaml-config');
+  });
   it.each([
     'process.env.API_KEY',
     "process['env']['HTTP_PROXY']",

@@ -6,6 +6,8 @@ export interface ProjectCommandOutput {
   truncated: boolean;
 }
 export interface ProjectCommandResult {
+  /** Matched the bytes and modes read back inside the snapshot runner before successful execution. */
+  verifiedSourceDigest?: string;
   exitCode: number | null;
   signal: string | null;
   timedOut: boolean;
@@ -36,6 +38,7 @@ export interface ProjectExecutionRecord {
   command: string[];
   cwd: string;
   sourceDigest: string;
+  sandboxBackend?: 'docker' | 'seatbelt' | 'bubblewrap';
   sourceSnapshotVersion?: 'code-tree-v2' | 'managed-code-tree-v1';
   excluded: string[];
   status: 'running' | 'completed' | 'failed' | 'interrupted';

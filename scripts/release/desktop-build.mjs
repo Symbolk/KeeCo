@@ -231,6 +231,17 @@ async function prepareNode(root, cache, platform, arch) {
   await mkdir(dirname(join(nodeRoot, binary)), { recursive: true });
   await copyFile(join(unpack, name, binary), join(nodeRoot, binary));
   await chmod(join(nodeRoot, binary), 0o755);
+  if (platform === 'darwin' || platform === 'linux') {
+    // Ship the package manager from the same verified Node archive. A GUI-launched
+    // desktop process must not rely on a login shell or the developer's npm.
+    const npmRoot = 'lib/node_modules/npm';
+    await cp(join(unpack, name, npmRoot), join(nodeRoot, npmRoot), { recursive: true });
+    await writeFile(
+      join(nodeRoot, 'bin/npm'),
+      "#!/usr/bin/env node\nrequire('../lib/node_modules/npm/bin/npm-cli.js');\n",
+      { mode: 0o755 }
+    );
+  }
   await copyFile(join(unpack, name, 'LICENSE'), join(nodeRoot, 'LICENSE'));
   await rm(unpack, { recursive: true });
   return archive;

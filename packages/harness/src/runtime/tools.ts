@@ -1948,18 +1948,19 @@ function materializePresentation(candidate: unknown): JsonValue {
  */
 export function toolResultContext(result: ToolExecutionResult): ContentBlock[] {
   if (!result.isError) return result.content;
-  const info = result.error.info;
-  let next: string;
+  const next = toolFailureGuidance(result.error.info);
+  return next ? [...result.content, { type: 'text', text: next }] : result.content;
+}
+
+export function toolFailureGuidance(
+  info?: Pick<ToolErrorInfo, 'name' | 'code'>
+): string | undefined {
   if (info?.code === 'EXTERNAL_UNKNOWN')
-    next =
-      'Check the original operation status or receipt before attempting another write. If its effect cannot be confirmed, report the uncertainty.';
-  else if (info?.code === 'INVALID_ARGS')
-    next = 'Use the declared schema and the reported field violations to correct this call.';
-  else if (info?.name === 'CapabilityPolicyError' || info?.code === 'TOOL_APPROVAL_REJECTED')
-    next =
-      'This route is unavailable under the current policy. Explain the blocker once if required for the task. A different tool under the same permission cannot resolve it.';
-  else return result.content;
-  return [...result.content, { type: 'text', text: next }];
+    return 'Check the original operation status or receipt before attempting another write. If its effect cannot be confirmed, report the uncertainty.';
+  if (info?.code === 'INVALID_ARGS')
+    return 'Use the declared schema and the reported field violations to correct this call.';
+  if (info?.name === 'CapabilityPolicyError' || info?.code === 'TOOL_APPROVAL_REJECTED')
+    return 'This route is unavailable under the current policy. Explain the blocker once if required for the task. A different tool under the same permission cannot resolve it.';
 }
 
 /** Structured `{ name, code }` for a thrown HarnessError, else undefined. */

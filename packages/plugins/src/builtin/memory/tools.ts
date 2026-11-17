@@ -3,6 +3,7 @@ import type { RunRecord } from '@keeco/agent-runtime/portable';
 import type { MemoryCommands, MemoryWriteTarget } from '@keeco/memory/portable';
 import type { BuiltinToolContribution } from '../types.js';
 import { readAgentMemory, type AgentMemoryContexts, type AgentMemorySource } from './context.js';
+import { memoryManagement } from './public.js';
 import { memoryWriteGuidance } from './write-context.js';
 
 /** The memory capability ids this module owns in the single tool inventory. */
@@ -33,11 +34,19 @@ export function memoryTools(options: {
   memoryContexts?: AgentMemoryContexts;
   memoryCommands?: () => MemoryCommands | null;
 }): BuiltinToolContribution[] {
+  const server = {
+    key: memoryManagement.key,
+    name: 'LinKeeMem',
+    upstream: 'https://gitee.com/tlaic/link-to-memory',
+    version: memoryManagement.version,
+    managementPath: memoryManagement.href
+  };
   return [
     ...(options.memory
       ? [
           {
             id: 'memory.read',
+            mcpServer: { ...server, available: () => !!options.memory?.() },
             description:
               'Read authorized current memory for the current task. Identity and collaboration are derived from the run. Each model request supplies the latest available memory. Earlier messages and tool receipts are conversation history, never a fallback for changed, disabled or forgotten memory.',
             schema: empty,
@@ -72,6 +81,7 @@ export function memoryTools(options: {
       ? [
           {
             id: 'memory.write',
+            mcpServer: { ...server, available: () => !!options.memoryCommands?.() },
             description:
               'Update the existing Markdown memory for an authorized scope. Current host write destinations are supplied in keeco.memory-write-policy. Project writes are restricted to the attached project. Supply scopeId from the current policy when needed.\n' +
               memoryWriteGuidance,

@@ -370,6 +370,52 @@ describe('WP06 ClientPortService (§3.2)', () => {
     });
   });
 
+  it('hands an idle tab back without reviving released run history, including repeated transfers', async () => {
+    const { resource, makePort, leases, store } = await setup();
+    const old = await leases.acquire({ resourceId: resource.id, holder: RUN_A, ttlMs: 60_000 });
+    if ('refused' in old) throw Error(old.refused);
+    await leases.release({ leaseId: old.id, expectedFence: old.fence });
+    const port = makePort(ACCOUNT_A, { canResumeRun: async () => true });
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await port.takeover(resource.id);
+      // Resume is a separate request with its own port instance.
+      const resumed = await makePort(ACCOUNT_A, { canResumeRun: async () => true }).resume(
+        resource.id
+      );
+      expect(resumed.regrantedLeaseId).toBeNull();
+      expect(await store.listActiveLeases()).toEqual([]);
+    }
+  });
+
+  it('returns the surface to the exact interrupted run while it is live, then leaves it available when the run ends', async () => {
+    const { resource, makePort, leases, store } = await setup();
+    const original = await leases.acquire({
+      resourceId: resource.id,
+      holder: RUN_A,
+      ttlMs: 60_000
+    });
+    if ('refused' in original) throw Error(original.refused);
+    let running = true;
+    const port = makePort(ACCOUNT_A, {
+      canResumeRun: async (id: string) => running && id === RUN_A.runId
+    });
+    await port.takeover(resource.id);
+    const [controller] = await store.listActiveLeases();
+    expect(controller?.interruptedLeaseId).toBe(original.id);
+    const first = await port.resume(resource.id);
+    const [agent] = await store.listActiveLeases();
+    expect(agent).toMatchObject({
+      id: first.regrantedLeaseId,
+      holder: RUN_A,
+      activationId: original.activationId
+    });
+    await port.takeover(resource.id);
+    running = false;
+    expect((await port.resume(resource.id)).regrantedLeaseId).toBeNull();
+    await expect(port.resume(resource.id)).rejects.toMatchObject({ code: 'not_controller' });
+    expect(await store.listActiveLeases()).toEqual([]);
+  });
+
   it('stops everywhere: tombstone + lease revoke, honest in-flight leftovers (A08)', async () => {
     const { store, leases, resource, makePort } = await setup();
     const port = makePort(ACCOUNT_A);

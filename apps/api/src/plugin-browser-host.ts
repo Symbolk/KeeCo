@@ -1,4 +1,6 @@
-import { callWebMcp, webPageCatalog } from './klein-web-mcp.js';
+import type { PlaneWorkflowHost } from './klein-plane-workflow.js';
+import { callWebMcp, webOperations, webPageCatalog } from './klein-web-mcp.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Plugin } from '@keeco/cordis';
 import type {
   BundleHost,
@@ -10,7 +12,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 import type { Page } from 'playwright';
 import { z } from 'zod';
 import type { PluginEngineCall } from './plugin-engine-host.js';
-import { nativeInvocation } from './cordis-native-services.js';
+import { nativeInvocation, WebsiteAdmissionError } from './cordis-native-services.js';
 
 type BorrowBrowser = <T>(
   call: PluginEngineCall,
@@ -100,10 +102,25 @@ type RuntimeRead = (origin: string, fetchRead: ReadTransport) => Promise<unknown
 
 /** A desktop host port. The approved Bundle declares its routes, and the admitted Run chooses the operation and tab. */
 export class PluginBrowserHost {
+  private readonly websites = new Map<
+    string,
+    {
+      installationId: string;
+      operations: ReadonlySet<string>;
+      run<T>(dispatch: () => Promise<T>): Promise<T>;
+    }
+  >();
+  private readonly admittedPage = new AsyncLocalStorage<{
+    scope: NonNullable<ReturnType<typeof nativeInvocation.getStore>>;
+    page: Page;
+    call: PluginEngineCall;
+    check(): Promise<void>;
+  }>();
   constructor(
     private readonly db: SqliteDatabase,
     private readonly service: () => StandardPluginService,
-    private readonly borrow: BorrowBrowser
+    private readonly borrow: BorrowBrowser,
+    private readonly startUrls: Readonly<Record<string, string>> = {}
   ) {}
 
   async initialize() {
@@ -122,6 +139,18 @@ export class PluginBrowserHost {
       key
     );
     return result.rows[0]?.origin;
+  }
+
+  async startUrl(actor: StandardActor, installationId: string, digest: string) {
+    const origin = await this.boundOrigin([
+      actor.tenantId,
+      actor.subjectId,
+      installationId,
+      digest
+    ]);
+    const configured = this.startUrls[installationId];
+    if (configured && (!origin || new URL(configured).origin === origin)) return configured;
+    return typeof origin === 'string' ? origin : undefined;
   }
 
   /** A local installation may restrict all its reads to the website chosen at install time. */
@@ -143,7 +172,7 @@ export class PluginBrowserHost {
     publicationId: string,
     readOnly: (operation: string) => boolean,
     work: (call: PluginEngineCall, page: Page, check: () => Promise<void>) => Promise<T>,
-    useUniqueBrowser = false
+    useBoundWebsite = false
   ): Promise<T> {
     const scope = nativeInvocation.getStore();
     const pin = scope?.invocation.tool;
@@ -178,12 +207,13 @@ export class PluginBrowserHost {
         throw Error('plugin_browser_authorization_changed');
     };
     await assertCurrent();
-    const origin = await this.boundOrigin([
-      context.actor.tenantId,
-      context.actor.subjectId,
+    const startUrl = await this.startUrl(
+      context.actor,
       context.installationId,
       context.revisionDigest
-    ]);
+    );
+    const origin = startUrl ? new URL(startUrl).origin : undefined;
+    const readOnlyBrowser = readOnly(operation.name);
     const call: PluginEngineCall = {
       executableId: context.component.name,
       installationId: context.installationId,
@@ -192,31 +222,106 @@ export class PluginBrowserHost {
       arguments: z.record(z.string(), z.unknown()).parse(JSON.parse(operation.argumentsJson)),
       signal,
       assertCurrent,
-      useUniqueBrowser,
-      readOnlyBrowser: readOnly(operation.name)
+      ...(origin ? { browserOrigin: origin } : {}),
+      useUniqueBrowser: useBoundWebsite,
+      requireAgentControl: useBoundWebsite && !readOnlyBrowser,
+      readOnlyBrowser
     };
+    // A portable package has no deployment identity until the owner supplies a
+    // website. A single open tab could belong to an unrelated application.
+    if (useBoundWebsite && !origin && call.arguments.resourceId === undefined) {
+      throw new WebsiteAdmissionError('select');
+    }
     return this.borrow(call, async (borrowed, check) => {
       const page = borrowed as Page;
       const target = new URL(page.url());
       if (!['https:', 'http:'].includes(target.protocol) || (origin && origin !== target.origin))
-        throw Error('plugin_browser_origin_changed');
-      await check();
-      const value = await work(call, page, check);
-      await check();
-      if (new URL(page.url()).origin !== target.origin)
-        throw Error('plugin_browser_origin_changed');
+        throw new WebsiteAdmissionError('select');
+      const checkPage = async () => {
+        await check();
+        if (new URL(page.url()).origin !== target.origin)
+          throw Error('plugin_browser_origin_changed');
+      };
+      await checkPage();
+      const value = await work(call, page, checkPage);
+      await checkPage();
       return value;
     });
+  }
+
+  /** Desktop-owned admission before Bundle dispatch. The package receives only sessionBrowser. */
+  withWebsite<T>(dispatch: () => Promise<T>): Promise<T> {
+    const scope = nativeInvocation.getStore();
+    const website = scope && this.websites.get(scope.publicationId);
+    return website &&
+      scope.operation &&
+      website.installationId === scope.installationId &&
+      website.operations.has(scope.operation.name)
+      ? website.run(dispatch)
+      : dispatch();
   }
 
   services(
     context: StandardResourceContext,
     request: Parameters<BundleHost['mount']>[0],
     bytes?: Uint8Array,
-    browserKind: 'read' | 'page' = 'read'
+    browserKind: 'read' | 'page' = 'read',
+    plane?: Awaited<ReturnType<PlaneWorkflowHost['mount']>>
   ): Plugin[] {
     if (!bytes) return [];
     const document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    const register = (operations: ReadonlySet<string>, readOnly: (name: string) => boolean) => {
+      if (this.websites.has(request.publicationId)) throw Error('duplicate_native_website');
+      this.websites.set(request.publicationId, {
+        installationId: context.installationId,
+        operations,
+        run: (dispatch) =>
+          this.withAdmittedPage(
+            context,
+            request.publicationId,
+            readOnly,
+            (call, page, check) =>
+              this.admittedPage.run(
+                { scope: nativeInvocation.getStore()!, call, page, check },
+                dispatch
+              ),
+            true
+          )
+      });
+      return () => {
+        this.websites.delete(request.publicationId);
+      };
+    };
+    const withPage = async <T>(
+      work: (call: PluginEngineCall, page: Page, check: () => Promise<void>) => Promise<T>
+    ) => {
+      const admitted = this.admittedPage.getStore();
+      if (
+        !admitted ||
+        admitted.scope !== nativeInvocation.getStore() ||
+        admitted.scope.publicationId !== request.publicationId
+      )
+        throw Error('plugin_browser_admission_required');
+      await admitted.check();
+      return work(admitted.call, admitted.page, admitted.check);
+    };
+    if (plane)
+      return [
+        {
+          name: 'compiled-plane-workflow-host',
+          provide: ['sessionBrowser'],
+          apply(ctx) {
+            ctx.effect(() => {
+              const unregister = register(new Set(['plane_workflow']), () => false);
+              return async () => {
+                unregister();
+                await plane.dispose();
+              };
+            });
+            ctx.provide('sessionBrowser', { runPlaneWorkflow: () => withPage(plane.run) });
+          }
+        }
+      ];
     if (browserKind === 'page') {
       const graph = webPageCatalog.parse(document);
       return [
@@ -224,15 +329,11 @@ export class PluginBrowserHost {
           name: 'compiled-page-mcp',
           provide: ['sessionBrowser'],
           apply: (ctx) => {
+            ctx.effect(() => register(new Set(webOperations), (name) => name === 'web_inspect'));
             ctx.provide('sessionBrowser', {
               callPageMcp: () =>
-                this.withAdmittedPage(
-                  context,
-                  request.publicationId,
-                  (name) => name === 'web_inspect',
-                  (call, page, check) =>
-                    callWebMcp(page, call.toolName, call.arguments, graph, check),
-                  true
+                withPage((call, page, check) =>
+                  callWebMcp(page, call.toolName, call.arguments, graph, check)
                 )
             });
           }
@@ -245,30 +346,25 @@ export class PluginBrowserHost {
     const withRead = <T>(
       work: (origin: string, path: string, fetchRead: () => Promise<PageReadResponse>) => Promise<T>
     ) =>
-      this.withAdmittedPage(
-        context,
-        request.publicationId,
-        () => true,
-        async (call, page, check) => {
-          const template = routes.get(call.toolName);
-          if (!template) throw Error('plugin_browser_operation_undeclared');
-          const path = bindPath(template, readArguments.parse(call.arguments).input);
-          const origin = new URL(page.url()).origin;
-          let active = true;
-          let pending: Promise<PageReadResponse> | undefined;
-          try {
-            return await work(origin, path, async () => {
-              if (!active) throw Error('plugin_browser_admission_required');
-              active = false;
-              pending = check().then(() => fetchPageRead(page, origin, path));
-              return pending;
-            });
-          } finally {
+      withPage(async (call, page, check) => {
+        const template = routes.get(call.toolName);
+        if (!template) throw Error('plugin_browser_operation_undeclared');
+        const path = bindPath(template, readArguments.parse(call.arguments).input);
+        const origin = new URL(page.url()).origin;
+        let active = true;
+        let pending: Promise<PageReadResponse> | undefined;
+        try {
+          return await work(origin, path, async () => {
+            if (!active) throw Error('plugin_browser_admission_required');
             active = false;
-            await pending;
-          }
+            pending = check().then(() => fetchPageRead(page, origin, path));
+            return pending;
+          });
+        } finally {
+          active = false;
+          await pending;
         }
-      );
+      });
     const read = () =>
       withRead(async (_origin, _path, fetchRead) => {
         const { body, type } = await fetchRead();
@@ -301,6 +397,7 @@ export class PluginBrowserHost {
         name: 'session-browser-reads',
         provide: ['sessionBrowser'],
         apply(ctx) {
+          ctx.effect(() => register(new Set(routes.keys()), () => true));
           ctx.provide('sessionBrowser', { read, withReadTransport });
         }
       }

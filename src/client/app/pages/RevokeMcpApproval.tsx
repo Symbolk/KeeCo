@@ -42,6 +42,7 @@ export function RevokeMcpApproval({
             'standard-plugin-management',
             'standard-plugin-mcp-access',
             'custom-mcp-connectors',
+            'mcp-registry',
             'plugin-installations'
           ].map((key) => client.invalidateQueries({ queryKey: [key] }))
         );

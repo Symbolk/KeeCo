@@ -1,18 +1,18 @@
+import type { Context, Plugin } from '@keeco/cordis';
+import { createNativeCodeSandbox } from './native-code-sandbox.js';
+export { createNativeCodeSandbox } from './native-code-sandbox.js';
 import { spawn } from 'node:child_process';
 import type { CodeSandboxPort, CodeCommandResult } from '@keeco/plugins/builtin/project-files';
 import { cleanupProjectSandboxes, DEFAULT_PROJECT_IMAGE } from './project-sandbox.js';
 import { buildCommandEnv, OutputCollector, validateCommandArgv } from './project-workspace.js';
 import { createLocalSnapshotSandbox } from './local-snapshot-sandbox.js';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import {
   createLocalSandboxReadiness,
   type LocalSandboxReadinessOwner
 } from './local-sandbox-readiness.js';
 import {
-  createNpmDependencySnapshot,
+  validateSandboxDependencies,
   npmDependencyPolicy,
-  validateNpmDependencyRoot,
   type NpmDependencySnapshot
 } from './project-npm-dependencies.js';
 
@@ -24,23 +24,15 @@ export function createLocalCodeSandbox(
   const readiness = createLocalSandboxReadiness(image);
   return {
     readiness,
+    backend: 'docker',
     recover: cleanupProjectSandboxes,
     async run(input) {
       const dependencies = input.dependencies ?? preparedDependencies;
       input.signal.throwIfAborted();
       const command = validateCommandArgv(input.command);
       if (!command.ok) throw new Error(command.reason);
-      if (dependencies) {
-        validateNpmDependencyRoot(dependencies.root);
-        const root = join(input.directory, dependencies.root);
-        const actual = createNpmDependencySnapshot({
-          root: dependencies.root,
-          packageJson: await readFile(join(root, 'package.json'), { signal: input.signal }),
-          lockfile: await readFile(join(root, 'package-lock.json'), { signal: input.signal }),
-          archives: dependencies.archives
-        });
-        if (actual.digest !== dependencies.digest) throw new Error('npm_dependency_source_changed');
-      }
+      if (dependencies)
+        await validateSandboxDependencies(input.directory, dependencies, input.signal);
       const ready = await readiness.refresh(true);
       input.signal.throwIfAborted();
       if (!ready.ready) throw new Error(`project_sandbox_unavailable: ${ready.message}`);
@@ -49,7 +41,10 @@ export function createLocalCodeSandbox(
         directory: input.directory,
         cwd: input.cwd,
         argv: command.argv,
-        env: buildCommandEnv('/tmp', '/tmp'),
+        env: {
+          ...buildCommandEnv('/tmp', '/tmp'),
+          KEECO_EXPECTED_SOURCE_DIGEST: input.expectedSourceDigest
+        },
         image: imageId,
         timeoutMs: input.timeoutMs,
         signal: input.signal,
@@ -98,6 +93,9 @@ export function createLocalCodeSandbox(
               timedOut,
               durationMs: Date.now() - started,
               image: imageId,
+              ...(exitCode === 0 && !canceled && !timedOut && input.expectedSourceDigest
+                ? { verifiedSourceDigest: input.expectedSourceDigest }
+                : {}),
               ...(dependencies
                 ? {
                     dependencySnapshot: {
@@ -135,6 +133,44 @@ export function createLocalCodeSandbox(
         // No snapshot cleanup or next command until the container is gone.
         await sandbox.dispose();
       }
+    }
+  };
+}
+
+declare module '@keeco/cordis' {
+  interface Context {
+    codingSandbox: ReturnType<typeof createLocalCodeSandbox>;
+  }
+}
+
+/** Personal host provider. Disposal cancels commands through the selected provider. */
+export function createLocalCodeSandboxPlugin(
+  image?: string,
+  mode: 'auto' | 'native' | 'docker' = 'auto'
+): Plugin.Object {
+  return {
+    name: 'keeco-local-snapshot-sandbox',
+    provide: ['codingSandbox'],
+    apply(ctx: Context) {
+      const provider =
+        mode === 'native' ||
+        (mode === 'auto' &&
+          (!image || image === DEFAULT_PROJECT_IMAGE) &&
+          ['darwin', 'linux'].includes(process.platform))
+          ? createNativeCodeSandbox()
+          : createLocalCodeSandbox(image);
+      const lifetime = new AbortController();
+      ctx.provide('codingSandbox', {
+        ...provider,
+        recover: (directory, previous = provider.backend) =>
+          previous === 'docker' ? cleanupProjectSandboxes(directory) : Promise.resolve(),
+        run: (input) =>
+          provider.run({ ...input, signal: AbortSignal.any([input.signal, lifetime.signal]) })
+      });
+      ctx.effect(() => () => {
+        lifetime.abort();
+        provider.readiness.close();
+      });
     }
   };
 }

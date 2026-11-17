@@ -1,3 +1,4 @@
+import type { McpOutboundCall } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { Json } from './types.js';
 
@@ -8,6 +9,10 @@ export interface McpIntent {
   readonly identity: string;
   readonly scope: readonly string[];
   readonly connectionId: string;
+  readonly toolName?: string;
+  readonly sessionId?: string;
+  readonly callerSource?: string;
+  readonly agentId?: string;
   readonly connectionRevision: string;
   readonly runId: string;
   readonly callId: string;
@@ -37,6 +42,7 @@ export type NewIntent = Omit<
   | 'updatedAt'
 >;
 export interface McpIntentStore {
+  recent?(scope: readonly string[]): Promise<McpOutboundCall[]>;
   admit(
     input: NewIntent
   ): Promise<{ outcome: 'created' | 'duplicate' | 'conflict'; record: McpIntent }>;

@@ -13,6 +13,7 @@ export default function HostToolRow({
   title,
   hint,
   errorSummary,
+  resultTone,
   enterpriseProvided,
   category,
   status,
@@ -29,6 +30,7 @@ export default function HostToolRow({
   title?: string;
   hint?: string;
   errorSummary?: string;
+  resultTone?: 'error' | 'warning';
   enterpriseProvided?: boolean;
   category: string;
   status?: string;
@@ -44,6 +46,10 @@ export default function HostToolRow({
   const Icon = toolIcon(category);
   const failureLine = failed ? errorSummary?.split(/\r?\n/, 1)[0] : undefined;
   const summaryText = failureLine || summary || status;
+  const tone = clsx(
+    (failed || resultTone === 'error') && css.errorSummary,
+    (stopped || resultTone === 'warning') && css.stoppedSummary
+  );
   return (
     <DisclosureRow
       className={`sess-dsh ${css.root}`}
@@ -65,17 +71,11 @@ export default function HostToolRow({
         summaryText && (
           <>
             <span className={css.sep} aria-hidden data-shimmer-decoration />
-            <span
-              className={clsx(
-                css.summary,
-                failed && css.errorSummary,
-                stopped && css.stoppedSummary
-              )}
-            >
+            <span className={clsx(css.summary, tone)}>
               <TextShimmer>{summaryText}</TextShimmer>
             </span>
             {status && summaryText !== status && !failed && !stopped && (
-              <TextShimmer className={css.summarySuffix}>{status}</TextShimmer>
+              <TextShimmer className={clsx(css.summarySuffix, tone)}>{status}</TextShimmer>
             )}
           </>
         )

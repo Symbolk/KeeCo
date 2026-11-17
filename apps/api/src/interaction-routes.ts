@@ -127,6 +127,12 @@ export interface InteractionRouteOptions {
     resourceId: string,
     sessionId: string
   ): Promise<void>;
+  afterHandback?(
+    tenantId: string,
+    userId: string,
+    resourceId: string,
+    fence: number
+  ): { sessionId: string; installationId: string; controlVersion: number } | undefined;
   apps?(): Promise<Array<{ appRef: string; name: string }>>;
   portFor(accountId: string): ClientPortService | null;
   /** Local protocol version the hello gate compares against. */
@@ -369,9 +375,16 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       return { controllerToken: token };
     });
 
-    routes.post('/api/v1/interactions/:resourceId/resume', async (request) =>
-      port(request).resume(resourceIdOf(request))
-    );
+    routes.post('/api/v1/interactions/:resourceId/resume', async (request) => {
+      const id = resourceIdOf(request);
+      const result = await port(request).resume(id);
+      const actor = request.localActor;
+      const continuation =
+        actor && (request.query as { workflow?: string }).workflow === 'true'
+          ? options.afterHandback?.(actor.tenantId, actor.userId, id, result.fence)
+          : undefined;
+      return continuation ? { ...result, continuation } : result;
+    });
 
     routes.post('/api/v1/interactions/:resourceId/stop', async (request) => {
       const body = stopBodySchema.parse(request.body);

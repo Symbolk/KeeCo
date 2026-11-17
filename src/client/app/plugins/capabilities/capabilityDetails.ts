@@ -190,6 +190,7 @@ const impacts: Record<string, string> = {
     '读取的文档内容会进入任务；编辑操作会改变相应文档，仍按文档版本和编辑范围检查。',
   'project.files.list': '会读取文件名称和目录结构，不会读取所有文件正文或修改文件。',
   'project.files.read': '选中文件的内容会提供给智能体，不会改写文件。',
+  'project.files.glob': '仅向智能体返回当前项目内匹配的文件路径。',
   'project.files.search': '匹配的文件位置和内容片段会提供给智能体，不会修改文件。',
   'project.files.write': '会创建或改写指定文件，可能覆盖原有内容；写入仍受文件范围和版本检查约束。',
   'project.files.edit':

@@ -58,6 +58,8 @@ it('preserves MCP drafts after failed saves; retries the same receipt', async ()
   expect(vi.mocked(apiCommand).mock.calls[1]?.[1]).toEqual(
     vi.mocked(apiCommand).mock.calls[0]?.[1]
   );
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /close|关闭/i }));
   expect(close).toHaveBeenCalledTimes(1);
 });
 it('shows an MCP load error and retries without treating it as an empty catalog', async () => {
@@ -83,9 +85,9 @@ it('offers the registered stdio programs and keeps argument boundaries through t
     }
   });
   const close = show();
-  await selectOption(screen.getByRole('combobox', { name: '传输方式' }), '本机程序（stdio）');
+  fireEvent.click(screen.getByRole('radio', { name: '本机程序（stdio）' }));
   fireEvent.change(screen.getByLabelText('名称'), { target: { value: '本地报表' } });
-  await selectOption(screen.getByRole('combobox', { name: '已注册的程序' }), 'reports');
+  await selectOption(await screen.findByRole('combobox', { name: '已注册的程序' }), 'reports');
   const args = screen.getByLabelText('程序参数（JSON 数组）');
   fireEvent.change(args, { target: { value: '--scope read only' } });
   fireEvent.click(screen.getByRole('button', { name: '保存并配置授权' }));
@@ -101,12 +103,12 @@ it('offers the registered stdio programs and keeps argument boundaries through t
     name: '本地报表',
     idempotencyKey: expect.any(String)
   });
-  expect(close).toHaveBeenCalledOnce();
+  expect(close).not.toHaveBeenCalled();
 });
 
 it('explains why a host without registered stdio programs cannot create a local connection', async () => {
   show();
-  await selectOption(screen.getByRole('combobox', { name: '传输方式' }), '本机程序（stdio）');
+  fireEvent.click(screen.getByRole('radio', { name: '本机程序（stdio）' }));
   expect(await screen.findByText('此宿主尚无可用的已注册程序。')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('名称'), { target: { value: '本地报表' } });
   expect(screen.getByRole('button', { name: '保存并配置授权' }).hasAttribute('disabled')).toBe(

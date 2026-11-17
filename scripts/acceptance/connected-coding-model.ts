@@ -155,7 +155,10 @@ export async function openConnectedCodingModel(
   const outputLimit = options.maxOutputTokens ?? 4096;
   if (!Number.isSafeInteger(outputLimit) || outputLimit < 1 || outputLimit > 8192)
     throw new Error('acceptance_output_limit_invalid');
-  const db = new DatabaseSync(join(dataRoot, 'data/keeco.sqlite3'), { readOnly: true });
+  const db = new DatabaseSync(join(dataRoot, 'data/keeco.sqlite3'), {
+    readOnly: true,
+    timeout: 5000
+  });
   const layout = desktopLayout(options.controlRoot ?? dataRoot, process.platform, tmpdir());
   const transport = new SocketHostControlTransport({
     socketPath: layout.socketPath,

@@ -75,7 +75,10 @@ class CompilerCompatibility(unittest.TestCase):
                                       'options': {'sourceRoots': ['.'], **options}, 'output': output}))
                 return json.loads(result.stdout)
 
-            self.assertEqual(analyze({})['paths'], ['/api/authors', '/api/books'])
+            discovery = analyze({})
+            self.assertEqual(discovery['paths'], ['/api/authors', '/api/books'])
+            refs = discovery['sourceEvidence']['items']
+            self.assertIn(('library.js', 2, 'GET'), [(r['path'], r['line'], r['method']) for r in refs])
             output = Path(sandbox) / 'contracts'
             result = analyze({'paths': ['/api/books']}, str(output))
             self.assertIn('library.js', result['sourceHashes'])
@@ -83,5 +86,15 @@ class CompilerCompatibility(unittest.TestCase):
             self.assertNotIn('library.js', contract)
             tools = json.loads(contract)['tools']
             self.assertEqual([tool['request'] for tool in tools], [{'method': 'GET', 'path': '/api/books'}])
+
+            # An unsupported API project can still be compiled in web mode. An
+            # empty scan must not throw an ambiguous execution failure or publish a catalog.
+            (root / 'library.js').unlink()
+            (root / 'index.html').write_text('<form><button>Search</button></form>')
+            empty_output = Path(sandbox) / 'empty'
+            empty = analyze({'mode': 'api'}, str(empty_output))
+            self.assertEqual(empty['status'], 'no_supported_operations')
+            self.assertEqual(empty['paths'], [])
+            self.assertFalse(empty_output.exists())
 
 unittest.main(argv=[sys.argv[0], *rest])

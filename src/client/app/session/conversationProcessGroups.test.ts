@@ -163,6 +163,28 @@ it('keeps a preview with its producing run when another run is visible and when 
   expect(after.map((seat) => seat.key)).toEqual(before.map((seat) => seat.key));
 });
 
+it('groups adjacent named native lookups and line reads while keeping the following reply separate', () => {
+  const calls = ['glob', 'search', 'read', 'read'].map((name, i) => {
+    const call = entry(String(i)) as Extract<TimelineEntry, { kind: 'item' }>;
+    call.item.payload = {
+      tool: 'project.files.' + name,
+      status: 'succeeded',
+      toolDisplay: { provider: '项目', operation: name }
+    };
+    return call;
+  });
+  const seats = new ConversationProcessGroups().replace(
+    [...calls, entry('reply', 'agent_message')],
+    true
+  );
+  expect(seats.map((seat) => seat.kind)).toEqual(['group', 'node']);
+  expect(seats[0]?.kind === 'group' && seats[0].summary.counts).toEqual(
+    expect.arrayContaining([
+      { kind: 'read', count: 2 },
+      { kind: 'search', count: 2 }
+    ])
+  );
+});
 it('gives named business operations a direct row and keeps background work foldable', () => {
   const groups = new ConversationProcessGroups();
   const call = entry('export') as Extract<TimelineEntry, { kind: 'item' }>;

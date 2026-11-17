@@ -41,7 +41,12 @@ import type {
   WorkingRunIdentity
 } from '../task-working-state.js';
 import { nativeWorkingInputAdoption } from '../task-working-state.js';
-import { legacyToolEvidence, nativeToolEvidence, type RunToolEvidence } from '../tool-evidence.js';
+import {
+  legacyToolEvidence,
+  nativeFailureInfo,
+  nativeToolEvidence,
+  type RunToolEvidence
+} from '../tool-evidence.js';
 import { runHistorySource, type RunHistorySource } from '../context-evidence.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import { graphDeadlineAfterApproval } from '../graph/deadline.js';
@@ -1692,7 +1697,9 @@ export class PgRunStore implements RunStore {
       call_id: string;
       provider_or_tool: string;
       intent: { arguments?: Record<string, unknown> } | null;
-      receipt: { result?: { isError?: boolean; content?: unknown } } | null;
+      receipt: {
+        result?: { isError?: boolean; content?: unknown; error?: { info?: unknown } };
+      } | null;
     }>(
       `SELECT c.call_id,c.provider_or_tool,c.intent,c.receipt FROM agent_call_correlations c
        JOIN agent_runs r ON r.id=c.run_id WHERE r.id=$1 AND r.execution_kind='harness'
@@ -1720,6 +1727,7 @@ export class PgRunStore implements RunStore {
     )
       return null;
     return {
+      ...nativeFailureInfo(failure.error?.info),
       callId: row.call_id,
       tool: row.provider_or_tool,
       arguments:

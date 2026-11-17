@@ -1,12 +1,13 @@
 name: Foundation checks
 on:
   push:
+    branches: [dev, release, master]
   pull_request:
 permissions:
   contents: read
 jobs:
   local-sqlite:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, keeco-linux]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,7 +30,7 @@ jobs:
           tests/artifact-guarded-import.sqlite.test.ts
           tests/sqlite-automation.test.ts
   verify:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, keeco-linux]
     services:
       postgres:
         image: postgres:17-alpine

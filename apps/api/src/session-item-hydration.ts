@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
-import type { SessionItemView } from '@keeco/contracts';
+import { localizedText, type AssetText, type SessionItemView } from '@keeco/contracts';
 import type { SessionTenantScope } from '@keeco/plugins/builtin/sessions';
+import type { SqliteAgentPlatformStore } from '@keeco/plugins/builtin/agents';
+import type { RunRecord } from '@keeco/agent-runtime';
 import { hydrateSessionItems, type HydrationSources } from '@keeco/execution-plane';
 export { hydrateSessionItems } from '@keeco/execution-plane';
 
@@ -9,6 +11,24 @@ type NativeMessageCall = Awaited<
   ReturnType<HydrationSources['ledger']['loadCorrelations']>
 >[number];
 type LegacyMessageCall = Awaited<ReturnType<HydrationSources['runs']['listCalls']>>[number];
+
+/** Resolve the public name of the revision that executed, including after a later rename. */
+export async function localSessionAgentProfile(
+  run: RunRecord,
+  store?: Pick<SqliteAgentPlatformStore, 'getRevision'>
+) {
+  const agent = run.binding?.agent;
+  if (!agent) return null;
+  const revision = await store?.getRevision(run.tenantId, agent.revisionId);
+  const name =
+    revision?.tenantId === run.tenantId &&
+    revision.agentId === agent.agentId &&
+    revision.id === agent.revisionId &&
+    revision.revisionDigest === agent.revisionDigest
+      ? localizedText(revision.canonicalSpec.metadata.name)
+      : '';
+  return { agentId: agent.agentId, revisionId: agent.revisionId, name: name || '智能体' };
+}
 
 /** Read this page's receipts and the sealed agent's public name, never model
  * prompts or full bindings. Every batch is fenced by tenant and session. */
@@ -36,12 +56,18 @@ export async function hydratePgSessionItems(
     WHERE q."runId"=r.id AND (r.session_id=q."sessionId" OR r.input#>>'{sessionContext,sessionId}'=q."sessionId")`;
   const args = [scope.tenantId, JSON.stringify(requested)];
   const [runs, native, legacy] = await Promise.all([
-    pool.query<MessageRun & { sessionId: string | null }>(
-      `SELECT r.id, r.tenant_id AS "tenantId", r.session_id AS "sessionId", r.output, r.status, r.failure,
+    pool.query<
+      Omit<MessageRun, 'agentProfile'> & {
+        sessionId: string | null;
+        agentProfile: { agentId: string; revisionId?: string; name: AssetText | null } | null;
+      }
+    >(
+      `SELECT r.id, r.tenant_id AS "tenantId", r.session_id AS "sessionId", r.run_role AS "runRole", r.output, r.status, r.failure,
        jsonb_build_object('graph', r.binding->'graph' IS NOT NULL AND r.binding->'graph' <> 'null'::jsonb) AS binding,
        CASE WHEN r.binding#>>'{agent,agentId}' IS NOT NULL THEN jsonb_build_object(
          'agentId', r.binding#>>'{agent,agentId}',
-         'name', COALESCE(NULLIF(a.canonical_spec#>>'{metadata,name}', ''), '智能体')
+         'revisionId', r.binding#>>'{agent,revisionId}',
+         'name', a.canonical_spec#>'{metadata,name}'
        ) ELSE NULL END AS "agentProfile",
        jsonb_build_object('sessionContext', jsonb_build_object('sessionId', r.input#>>'{sessionContext,sessionId}')) AS input
        FROM agent_runs r LEFT JOIN agent_revisions a
@@ -68,7 +94,19 @@ export async function hydratePgSessionItems(
   return hydrateSessionItems(scope, items, {
     ...sources,
     runs: {
-      getRun: async (id) => runs.rows.find((run) => run.id === id) ?? null,
+      getRun: async (id) => {
+        const run = runs.rows.find((row) => row.id === id);
+        if (!run) return null;
+        return {
+          ...run,
+          agentProfile: run.agentProfile
+            ? {
+                ...run.agentProfile,
+                name: localizedText(run.agentProfile.name ?? undefined) || '智能体'
+              }
+            : null
+        };
+      },
       listCalls: async (id) => legacy.rows.filter((call) => call.runId === id)
     },
     ledger: { loadCorrelations: async (id) => native.rows.filter((call) => call.runId === id) },

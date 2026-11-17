@@ -191,7 +191,13 @@ export function agentPinAuthorityOf(
         const legacy = await lifecycle.resolveInstalledConfig({
           tenantId,
           agentId,
-          allowGraph: true
+          allowGraph: true,
+          ...(input.principal
+            ? {
+                personalUseBy:
+                  input.principal.subject.kind === 'user' ? input.principal.subject.id : null
+              }
+            : {})
         });
         resolved = { ...legacy, configurationActor: legacy.installation.installedBy };
       }

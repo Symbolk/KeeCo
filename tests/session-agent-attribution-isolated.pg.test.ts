@@ -7,7 +7,7 @@ import { createPool } from '@keeco/storage';
 import type { SessionItemView } from '@keeco/contracts';
 import { hydratePgSessionItems } from '../apps/api/src/session-item-hydration.js';
 
-const descriptor = '.local/test-database.yaml';
+const descriptor = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const schema = `attribution_${newEntityId().replaceAll('-', '')}`;
 const tenantId = newEntityId(),
   sessionId = newEntityId(),
@@ -35,7 +35,7 @@ describe.skipIf(!existsSync(descriptor))(
       }
       pool = createPool({ ...config.database, schema, maxConnections: 2 }, () => undefined);
       await pool.query(`CREATE SCHEMA "${schema}"`);
-      await pool.query(`CREATE TABLE agent_runs (id text, tenant_id text, session_id text, output text, status text, failure jsonb, input jsonb, binding jsonb);
+      await pool.query(`CREATE TABLE agent_runs (id text, tenant_id text, session_id text, output text, status text, failure jsonb, input jsonb, binding jsonb, run_role text default 'root');
       CREATE TABLE agent_revisions (id text, tenant_id text, agent_id text, revision_digest text, canonical_spec jsonb);
       CREATE TABLE agent_call_correlations (run_id text, call_id text, kind text, dispatch_state text, receipt jsonb, intent jsonb);
       CREATE TABLE agent_calls (run_id text, id text, kind text, status text, result jsonb, error jsonb)`);
@@ -95,6 +95,15 @@ describe.skipIf(!existsSync(descriptor))(
       expect(
         (await hydrate({ tenantId }, [{ ...item, kind: 'agent_message' }]))[0]?.payload
       ).toMatchObject({ text: '报告链接', agentProfile: { agentId, name: 'Agent 行业发展报告' } });
+      const answer = { ...item, kind: 'agent_message' as const, itemId: 'run:' + runId };
+      expect((await hydrate({ tenantId }, [answer]))[0]?.contribution).toEqual({
+        runId,
+        agentId,
+        revisionId,
+        name: 'Agent 行业发展报告'
+      });
+      await pool!.query("UPDATE agent_runs SET run_role='child'");
+      expect((await hydrate({ tenantId }, [answer]))[0]?.contribution).toBeUndefined();
       await pool!.query("UPDATE agent_runs SET binding='{}'");
       expect((await hydrate())[0]?.payload).toMatchObject({ agentProfile: null });
     });

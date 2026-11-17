@@ -11,6 +11,8 @@
 import type { PrincipalType, SessionInputKind, SessionInputStatus } from './domain.js';
 
 export interface SessionActorRef {
+  /** Resolved from the authenticated directory user by the host. */
+  displayName?: string;
   type: PrincipalType;
   id: string;
   /** Permission snapshot bound to this input; queued inputs never merge. */
@@ -98,6 +100,8 @@ export interface AcceptSubmissionInput {
   /** steer: the exact run being steered + control revision it observed. */
   targetRunId?: string;
   expectedControlRevision?: number;
+  discussionPolicyRevision?: number;
+  discussionReference?: import('@keeco/contracts').SessionDiscussionReference;
   content: unknown;
   attachmentVersionIds?: readonly string[];
   now: Date;
@@ -122,6 +126,26 @@ export function inputExcerptOf(content: unknown): { excerpt?: string } {
         : null;
   if (text === null) return {};
   return { excerpt: text };
+}
+
+export interface DiscussionOrigin {
+  rootInputId: string;
+  sourceInputSeq: number;
+}
+export function discussionAuthorOf(input: AcceptSubmissionInput, origin?: DiscussionOrigin) {
+  if (input.discussionPolicyRevision === undefined || input.actor.type !== 'human') return {};
+  return {
+    ...(origin && input.discussionReference
+      ? {
+          discussionRelation: { ...input.discussionReference, rootInputId: origin.rootInputId },
+          sourceInputSeq: origin.sourceInputSeq
+        }
+      : {}),
+    discussionAuthor: {
+      id: input.actor.id,
+      ...(input.actor.displayName ? { name: input.actor.displayName } : {})
+    }
+  };
 }
 
 export type AcceptSubmissionResult =
@@ -150,6 +174,8 @@ export type AcceptSubmissionResult =
   | { outcome: 'execution_service_conflict' }
   | { outcome: 'permission_denied' }
   | { outcome: 'target_settled' }
+  | { outcome: 'discussion_audience_changed' }
+  | { outcome: 'discussion_reference_changed' }
   | { outcome: 'control_revision_conflict' };
 
 export interface SubmissionReceipt {
@@ -252,6 +278,29 @@ export interface ClaimQueuedInput {
  * semantics; the service layer composes this with SessionStore.
  */
 export interface SessionAdmissionStore {
+  /** Check the signed statement before any model preflight; acceptance repeats this under its own lock. */
+  reviewTargetPolicy?(
+    tenantId: string,
+    sessionId: string,
+    actorId: string,
+    inputId: string
+  ): Promise<number | null>;
+  readDiscussionReview?(
+    tenantId: string,
+    sessionId: string,
+    actorId: string,
+    requestId: string,
+    sourceId: string,
+    agentId: string,
+    revisionId: string
+  ): Promise<{
+    text: string;
+    authorId: string;
+    instruction: string;
+    sourceSeq: number;
+    requestSeq: number;
+    policyRevision: number;
+  } | null>;
   recoverConversation(
     command: import('./recovery/model.js').RecoverConversationCommand
   ): Promise<import('./recovery/model.js').RecoveryReceipt>;
@@ -304,7 +353,13 @@ export interface SessionAdmissionStore {
   listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean; afterEventSeq?: number }
+    options?: {
+      afterSeq?: number;
+      limit?: number;
+      pendingOnly?: boolean;
+      afterEventSeq?: number;
+      historyFromInputSeq?: number;
+    }
   ): Promise<SessionInputRecord[]>;
 
   withdrawQueuedInput(

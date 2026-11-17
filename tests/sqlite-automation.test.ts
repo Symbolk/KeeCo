@@ -139,15 +139,22 @@ it('shows the frozen task name for legacy prompt titles and preserves renamed se
   const prompt = '本期工作'.repeat(40);
   const row = {
     task_name: '工程简报',
+    scheduled_at: '2026-11-17T11:30:00.000Z',
     entry_prompt: prompt,
     title: prompt.slice(0, 120),
     title_source: null
   };
-  expect(automationSessionProjection(row)).toEqual({ scheduledTask: true, title: row.task_name });
+  expect(automationSessionProjection(row)).toEqual({
+    scheduledTask: true,
+    scheduledAt: row.scheduled_at,
+    title: row.task_name
+  });
   expect(automationSessionProjection({ ...row, title_source: 'manual' })).toEqual({
-    scheduledTask: true
+    scheduledTask: true,
+    scheduledAt: row.scheduled_at
   });
   expect(automationSessionProjection({ ...row, title: '我的标题' })).toEqual({
-    scheduledTask: true
+    scheduledTask: true,
+    scheduledAt: row.scheduled_at
   });
 });

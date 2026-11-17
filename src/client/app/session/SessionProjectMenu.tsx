@@ -194,7 +194,7 @@ export function SessionProjectDialog({
             text: project
               ? interfaceCopy('会话已移至「{{v0}}」', { v0: project.name })
               : session.scheduledTask
-                ? interfaceCopy('会话已移至“定时任务”。')
+                ? interfaceCopy('会话已移至“定时任务运行记录”。')
                 : interfaceCopy('会话已移出项目，可在“未归入项目”中找到。')
           }
         })
@@ -243,7 +243,7 @@ export function SessionProjectDialog({
         {remove ? (
           <p>
             {session.scheduledTask
-              ? interfaceCopy('会话将移至“定时任务”，并保留消息、草稿和附件。')
+              ? interfaceCopy('会话将移至“定时任务运行记录”，并保留消息、草稿和附件。')
               : interfaceCopy('会话会保留在“未归入项目”中，消息、草稿和附件保持不变。')}
           </p>
         ) : pending ? (

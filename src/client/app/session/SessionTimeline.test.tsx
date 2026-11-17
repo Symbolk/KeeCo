@@ -78,6 +78,50 @@ function stateWith(items: SessionItemView[], overrides: Partial<SessionDetail> =
   });
 }
 
+it('reveals the executing revision and only links the visible human request for that Run', () => {
+  const source = {
+    ...item('input:brief', 'user_message', { inputSeq: 1, excerpt: '核对签收日期' }),
+    requestedExecution: { runId: 'run-a', actorId: 'editor-id' }
+  };
+  const unrelated = {
+    ...item('input:other', 'user_message', { inputSeq: 2, excerpt: '核对数量' }),
+    requestedExecution: { runId: 'run-b', actorId: 'other-id' }
+  };
+  const answer = {
+    ...item('message:run-a:proof', 'agent_message', {
+      runId: 'run-a',
+      callId: 'proof',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '原收条的签收日期为空。',
+      lastEventType: 'agent.message.committed'
+    }),
+    contribution: {
+      runId: 'run-a',
+      agentId: 'proofreader',
+      revisionId: 'published-version',
+      name: '校稿助手'
+    }
+  };
+  const props = { draft: false, onSurfaceApplied: vi.fn() };
+  const view = render(
+    <SessionTimeline {...props} state={stateWith([source, answer, unrelated])} />
+  );
+  fireEvent.click(screen.getByText('查看答复来源'));
+  const details = screen.getByLabelText('答复来源');
+  expect(within(details).getByText('published-version')).toBeTruthy();
+  expect(within(details).getByText(/ditor-id/)).toBeTruthy();
+  expect(
+    view.container.querySelector('[data-item-id="input:brief"] [title="editor-id"]')
+  ).toBeTruthy();
+  expect(
+    within(details).getByRole('link', { name: '查看原始请求' }).getAttribute('href')
+  ).toContain('highlightItem=input%3Abrief');
+  view.rerender(<SessionTimeline {...props} state={stateWith([answer, unrelated])} />);
+  expect(screen.queryByRole('link', { name: '查看原始请求' })).toBeNull();
+  expect(screen.getByText('当前可见记录中没有关联的成员请求。')).toBeTruthy();
+});
+
 function mockQuestionRects(entries: unknown[]) {
   vi.spyOn(screen.getByLabelText('会话时间线'), 'getBoundingClientRect').mockReturnValue({
     top: 0,
@@ -1863,6 +1907,8 @@ describe('SessionTimeline', () => {
     view.unmount();
     const reload = render(<SessionTimeline {...props} state={finished} />);
     expect(reload.container.querySelector('.sess-live-dot')).toBeNull();
+    expect(screen.getByText('加载资料插件').closest('[hidden]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '工作过程' }));
     expect(screen.getByText('加载资料插件').closest('[hidden]')).toBeNull();
     expect(screen.queryByRole('button', { name: /已使用工具/ })).toBeNull();
     expect(reload.container.querySelector('.sess-reasoning')).toBeNull();

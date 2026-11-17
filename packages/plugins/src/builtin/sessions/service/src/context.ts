@@ -220,7 +220,12 @@ export class SessionContextService {
       );
     });
     const afterEventSeq = anchor ? Number(this.payloadOf(anchor).throughSeq) : undefined;
-    const inputs = await this.loadInputs(scope, sessionId, afterEventSeq);
+    const inputs = await this.loadInputs(
+      scope,
+      sessionId,
+      afterEventSeq,
+      position.historyFromInputSeq
+    );
     const allItems = await this.loadItems(scope, sessionId, afterEventSeq);
     if (anchor && !allItems.some((item) => item.itemId === anchor.itemId)) allItems.push(anchor);
     const items = allItems.filter((item) => {
@@ -686,7 +691,7 @@ export class SessionContextService {
     context: Pick<ContextSection, 'role' | 'text' | 'inputId' | 'summarySource'>[];
   } | null> {
     if (!contentVisible(position, 'members', at.inputSeq)) return null;
-    const inputs = await this.loadInputs(scope, sessionId);
+    const inputs = await this.loadInputs(scope, sessionId, undefined, position.historyFromInputSeq);
     const input = inputs.find((entry) => entry.inputSeq === at.inputSeq);
     if (!input) return null;
     const items = await this.loadItems(scope, sessionId);
@@ -932,7 +937,8 @@ export class SessionContextService {
   private async loadInputs(
     scope: SessionTenantScope,
     sessionId: string,
-    afterEventSeq?: number
+    afterEventSeq?: number,
+    historyFromInputSeq?: number
   ): Promise<SessionInputRecord[]> {
     const inputs: SessionInputRecord[] = [];
     let afterInput = 0;
@@ -941,6 +947,7 @@ export class SessionContextService {
       const page = await this.admission.listInputs(scope, sessionId, {
         afterSeq: afterInput,
         ...(afterEventSeq === undefined ? {} : { afterEventSeq }),
+        ...(historyFromInputSeq ? { historyFromInputSeq } : {}),
         limit: 1000
       });
       bytes += utf8ByteLength(canonical(page));

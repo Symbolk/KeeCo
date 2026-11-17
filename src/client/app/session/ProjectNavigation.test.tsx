@@ -137,3 +137,29 @@ it('keeps loaded project sessions and their pagination button steady across relo
   expect(await screen.findByText('会话六')).toBeTruthy();
   expect(screen.getByText('显示更多会话')).toBeTruthy();
 });
+
+it('shows a newly opened scheduled conversation in its already loaded project', async () => {
+  projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
+  const previous = entry('intro', '创建简报');
+  readPageMock.readProjectSessionPage
+    .mockResolvedValueOnce(page([previous]))
+    .mockResolvedValueOnce(
+      page([{ ...entry('scheduled', '工程日报'), scheduledTask: true }, previous])
+    );
+  const view = mount(0);
+  expect(await screen.findByText('创建简报')).toBeTruthy();
+  view.rerender(
+    <MemoryRouter>
+      <ProjectNavigation
+        activeProjectId={project.id}
+        activeId="scheduled"
+        onOpen={() => {}}
+        reload={0}
+      />
+    </MemoryRouter>
+  );
+  expect((await screen.findByRole('link', { name: '工程日报' })).getAttribute('aria-current')).toBe(
+    'page'
+  );
+  expect(readPageMock.readProjectSessionPage).toHaveBeenCalledTimes(2);
+});

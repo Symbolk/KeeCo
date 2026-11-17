@@ -16,7 +16,9 @@ import type {
 
 type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'failure'> & {
   input: { sessionContext?: { sessionId: string } };
-  agentProfile?: { agentId: string; name: string } | null;
+  agentProfile?: { agentId: string; name: string; revisionId?: string } | null;
+  sessionId?: string | null;
+  runRole?: RunRecord['runRole'] | null;
   /** Only graph presence is needed; the online reader does not fetch full bindings. */
   binding?: { graph?: unknown } | null;
 };
@@ -71,6 +73,11 @@ export async function hydrateSessionItems(
     return value;
   };
   const hydrate = async (item: SessionItemView): Promise<SessionItemView> => {
+    if (item.contribution || item.requestedExecution) {
+      item = { ...item };
+      delete item.contribution;
+      delete item.requestedExecution;
+    }
     let payload = (item.payload ?? {}) as Record<string, unknown>;
     if (
       item.kind === 'agent_message' &&
@@ -133,6 +140,21 @@ export async function hydrateSessionItems(
         payload['lastEventType'] === 'application.delivery'
       )
         return item;
+      const profile = run.agentProfile;
+      const contribution =
+        !payload['externalActivity'] &&
+        run.sessionId === item.sessionId &&
+        (run.runRole === 'root' || run.runRole === 'continuation') &&
+        profile?.agentId &&
+        profile.revisionId &&
+        profile.name
+          ? {
+              runId: run.id,
+              agentId: profile.agentId,
+              revisionId: profile.revisionId,
+              name: profile.name
+            }
+          : undefined;
       if (typeof payload['callId'] === 'string') {
         const callId = payload['callId'];
         const exactItem = item.itemId === sessionModelMessageItemId(run.id, callId);
@@ -152,6 +174,9 @@ export async function hydrateSessionItems(
             : null;
         return {
           ...item,
+          ...(contribution && message?.status === 'succeeded' && message.text
+            ? { contribution }
+            : {}),
           payload: {
             ...payload,
             text: message?.text ?? '',
@@ -177,6 +202,9 @@ export async function hydrateSessionItems(
       }
       return {
         ...item,
+        ...(contribution && item.itemId === 'run:' + run.id && run.status === 'succeeded' && text
+          ? { contribution }
+          : {}),
         payload: { ...payload, text, status: run.status, failure: run.failure }
       };
     }
@@ -184,8 +212,19 @@ export async function hydrateSessionItems(
       const input = await sources.admission.getInput(scope, item.sessionId, item.itemId.slice(6));
       if (!input) return item;
       const content = input.content as { text?: string } | string | null;
+      const claim = input.claim as { claimedByRun?: unknown; requestRef?: unknown } | null;
       return {
         ...item,
+        ...(input.tenantId === scope.tenantId &&
+        input.sessionId === item.sessionId &&
+        input.actorType === 'human' &&
+        (input.kind === 'advance' || input.kind === 'queue') &&
+        typeof claim?.claimedByRun === 'string' &&
+        claim.claimedByRun &&
+        claim.requestRef === 'session-input:' + input.id &&
+        item.itemId === 'input:' + input.id
+          ? { requestedExecution: { runId: claim.claimedByRun, actorId: input.actorId } }
+          : {}),
         payload: {
           ...payload,
           ...(input.actorType === 'service' && input.actorId === 'goal-continuation'

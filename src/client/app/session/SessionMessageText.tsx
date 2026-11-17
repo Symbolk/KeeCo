@@ -1,4 +1,4 @@
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import type { Element, Text } from 'hast';
 import { useMemo } from 'react';
 import {
@@ -6,7 +6,8 @@ import {
   InlineAttachmentImage,
   SessionImage,
   SessionLinkCard,
-  attachmentLinkId
+  attachmentLinkId,
+  attachmentDownloadUrl
 } from './SessionMedia';
 import { useRemoteSession } from './SessionAccess';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
@@ -32,11 +33,15 @@ function articleLink(node?: Element) {
 /** Block previews preserve the surrounding Markdown and never fetch link metadata. */
 export default function SessionMessageText({
   text,
+  deliveredFileIds,
+  downloadFile,
   finalAnswer = false,
   sourceListCards = false,
   streaming = false
 }: {
   text: string;
+  deliveredFileIds?: readonly string[] | undefined;
+  downloadFile?: { artifactId: string; fileName?: string } | undefined;
   finalAnswer?: boolean;
   streaming?: boolean;
   sourceListCards?: boolean;
@@ -108,8 +113,17 @@ export default function SessionMessageText({
         );
       },
       a: ({ href, children }) => {
-        const id = remote ? attachmentLinkId(href) : undefined;
-        return id ? (
+        const id = attachmentLinkId(href);
+        if (id && downloadFile?.artifactId === id)
+          return (
+            <AttachmentDownload
+              id={id}
+              {...(downloadFile.fileName ? { name: downloadFile.fileName } : {})}
+            >
+              {children}
+            </AttachmentDownload>
+          );
+        return remote && id ? (
           <AttachmentDownload id={id}>{children}</AttachmentDownload>
         ) : (
           <a
@@ -122,11 +136,21 @@ export default function SessionMessageText({
         );
       }
     }),
-    [sourceListCards, remote]
+    [sourceListCards, remote, downloadFile]
   );
   return (
     <div className="sess-message-markdown">
       <ReactMarkdown
+        urlTransform={(url, key) => {
+          if (key === 'href' && deliveredFileIds?.length && /^https?:\/\//i.test(url)) {
+            const parsed = URL.parse(url);
+            if (parsed && !parsed.username && !parsed.password && !parsed.hash) {
+              const id = attachmentLinkId(parsed.pathname + parsed.search);
+              if (id && deliveredFileIds.includes(id)) return attachmentDownloadUrl(id);
+            }
+          }
+          return defaultUrlTransform(url);
+        }}
         remarkPlugins={[remarkGfm, remarkLineBreakTags]}
         skipHtml
         components={components}

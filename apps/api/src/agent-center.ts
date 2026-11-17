@@ -39,7 +39,8 @@ export async function executableAgentIds(
 export async function executableAgentConfigs(
   lifecycle: AgentLifecycleService,
   tenantId: string,
-  checkGraph?: (spec: AgentSpec) => void
+  checkGraph?: (spec: AgentSpec) => void,
+  personalUseBy?: string
 ): Promise<Map<string, AgentSpec | undefined>> {
   const installations = await lifecycle.listInstallations(tenantId);
   const specs = new Map<string, AgentSpec | undefined>();
@@ -49,6 +50,7 @@ export async function executableAgentConfigs(
       const resolved = await lifecycle.resolveInstalledConfig({
         tenantId,
         agentId: installation.agentId,
+        ...(personalUseBy === undefined ? {} : { personalUseBy }),
         ...(checkGraph ? { allowGraph: true } : {})
       });
       if (checkGraph && resolved.candidate.canonicalSpec.graph.nodes.length)
@@ -168,7 +170,8 @@ export function registerAgentCenterRoutes(
     const executable = await executableAgentConfigs(
       options.lifecycle,
       tenantId,
-      options.checkGraph
+      options.checkGraph,
+      actor.userId
     );
     const agents = (await options.service.listAgents(tenantId)).filter((agent) =>
       executable.has(agent.id)

@@ -199,6 +199,7 @@ export default function ConversationProcessFlow({
     <>
       <QuestionResultSequence
         entries={seats}
+        isHidden={(entry) => !open && entry !== answer && !urgent(entry)}
         keyOf={(entry) =>
           groups.get(conversationEntryKey(entry))?.key ?? conversationEntryKey(entry)
         }

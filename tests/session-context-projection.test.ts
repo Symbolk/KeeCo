@@ -109,6 +109,51 @@ async function settleRun(c: Ctx, sessionId: string, runId: string, output: strin
 
 const itemsOf = (c: Ctx, sessionId: string) => c.store.listItems(scope, sessionId, { limit: 100 });
 
+it('keeps signed discussion history traceable without making a human correction a model prompt', async () => {
+  const c = ctx();
+  const first = await submit(c, '原会话任务');
+  if (!first.ok) throw new Error(first.message);
+  const id = first.sessionId;
+  const session = await c.store.getSession(scope, id);
+  const post = async (
+    text: string,
+    reference?: import('@keeco/contracts').SessionDiscussionReference
+  ) => {
+    const draft = await c.service.createDraft(TENANT, actor);
+    return c.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+      sessionId: id,
+      submissionToken: draft.submissionToken,
+      kind: 'context',
+      text,
+      discussionPolicyRevision: session!.policyRevision,
+      ...(reference ? { discussionReference: reference } : {})
+    });
+  };
+  const question = await post('纸质校样在哪里？');
+  if (!question.ok) throw new Error(question.message);
+  const answer = await post('收发室登记。', { kind: 'reply', inputId: question.inputId });
+  if (!answer.ok) throw new Error(answer.message);
+  const correction = await post('更正，只登记了电子稿。', {
+    kind: 'correction',
+    inputId: answer.inputId
+  });
+  expect(correction.ok).toBe(true);
+  expect(await post('并行过期更正', { kind: 'correction', inputId: answer.inputId })).toMatchObject(
+    { ok: false, code: 'discussion_reference_changed' }
+  );
+  await c.projection.rebuild(scope, id);
+  const items = await itemsOf(c, id);
+  expect(
+    items.some((item) => JSON.stringify(item.payload).includes('更正，只登记了电子稿。'))
+  ).toBe(true);
+  expect(
+    await c.admission.listInputs(scope, id, { historyFromInputSeq: question.inputSeq + 1 })
+  ).toEqual([]);
+  const snapshot = await c.context.buildSnapshot(scope, id);
+  expect(JSON.stringify(snapshot.sections)).not.toContain('电子稿');
+  expect(JSON.stringify(snapshot.sections)).not.toContain('纸质校样');
+});
+
 describe('US06 item projection (semantic rows, idempotent fold, rebuild)', () => {
   it('keeps a meeting control operation visible without inventing user speech, including after rebuild', async () => {
     const c = ctx();

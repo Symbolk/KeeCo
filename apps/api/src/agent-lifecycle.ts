@@ -444,6 +444,7 @@ export function registerAgentLifecycleRoutes(
     const query = request.query as Record<string, string | undefined>;
     try {
       const resolved = await lifecycle.resolvePublishedConfig({
+        personalUseBy: who.userId,
         tenantId: who.tenantId,
         agentId: queryOf(request, 'agentId'),
         ...(query['channel'] !== undefined ? { channel: query['channel'] as ReleaseChannel } : {})

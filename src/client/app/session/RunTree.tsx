@@ -208,7 +208,8 @@ function ToolCallTree({
   const errorText = summaryOnly
     ? view.error == null
       ? undefined
-      : (toolFailureText(view.error, view.failureCode) ??
+      : (view.publicFailure ??
+        toolFailureText(view.error, view.failureCode) ??
         view.activity?.result ??
         (view.identity === 'session.office' && record(view.technical)?.error === 'invalid_request'
           ? interfaceCopy('文档调用参数不符合工具要求。')

@@ -923,6 +923,7 @@ export function useSessionView(
             result.sessionId
           );
           query.delete('project');
+          query.delete('prompt');
           const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
           await navigate(
             `/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`,

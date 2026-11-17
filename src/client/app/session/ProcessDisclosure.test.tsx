@@ -38,8 +38,11 @@ it('keeps steps in order after completion and restores expanded details when reo
   const view = render(<ProcessDisclosure {...props} process={process} />);
   const seat = screen.getByText('普通步骤');
   expect(seat.closest('[hidden]')).not.toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
+  const liveGroup = screen.getByRole('button', { name: /操作组/ });
+  fireEvent.click(liveGroup);
   expect(seat.closest('[hidden]')).toBeNull();
+  fireEvent.click(liveGroup);
+  expect(seat.closest('[hidden]')).not.toBeNull();
   expect(screen.queryByRole('button', { name: /处理过程：/ })).toBeNull();
   const completed = {
     ...process,
@@ -50,10 +53,13 @@ it('keeps steps in order after completion and restores expanded details when reo
   };
   view.rerender(<ProcessDisclosure {...props} process={completed} />);
   const turn = screen.getByRole('button', { name: '用时 2 秒' });
-  expect(turn.getAttribute('aria-expanded')).toBe('true');
+  expect(turn.getAttribute('aria-expanded')).toBe('false');
+  expect(seat.closest('[hidden]')).not.toBeNull();
+  expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+  fireEvent.click(turn);
+  fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
   expect(seat.closest('[hidden]')).toBeNull();
   fireEvent.click(turn);
-  expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
   expect(screen.getByText('最终答复').closest('[hidden]')).toBeNull();
   view.unmount();
   const reopened = render(<ProcessDisclosure {...props} process={completed} />);
@@ -198,12 +204,13 @@ it('does not offer an empty process disclosure for a plain completed reply', () 
   render(
     <ProcessDisclosure
       process={{
-        ...processOf([reply]),
+        ...processOf([]),
         settled: true,
         running: false,
         outcome: 'succeeded',
         duration: '2 秒'
       }}
+      answer={{ kind: 'item', item: reply }}
       items={[reply]}
       renderEntry={renderEntry}
     />
@@ -212,4 +219,28 @@ it('does not offer an empty process disclosure for a plain completed reply', () 
     true
   );
   expect(screen.getByText('公开回复').closest('[hidden]')).toBeNull();
+});
+
+it('leaves a pending nested approval actionable while other completed work is folded', () => {
+  const root = item('有待处理的子操作', 'succeeded');
+  const child = {
+    ...item('待审批', 'intended', { approval: { status: 'pending' } }),
+    parentItemId: root.itemId
+  };
+  const items = [item('已经完成的操作', 'succeeded'), root, child];
+  const answer = {
+    kind: 'item' as const,
+    item: { ...item('已保存的正文', 'succeeded'), kind: 'agent_message' as const }
+  };
+  render(
+    <ProcessDisclosure
+      process={{ ...processOf(items), settled: true, running: false, outcome: 'succeeded' }}
+      items={items}
+      answer={answer}
+      renderEntry={renderEntry}
+    />
+  );
+  expect(screen.getByText('已经完成的操作').closest('[hidden]')).not.toBeNull();
+  expect(screen.getByText('有待处理的子操作').closest('[hidden]')).toBeNull();
+  expect(screen.getByText('已保存的正文').closest('[hidden]')).toBeNull();
 });

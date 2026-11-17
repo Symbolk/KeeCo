@@ -1,5 +1,6 @@
 import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { sessionTitle } from './sessionTitle';
+import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
@@ -454,7 +455,7 @@ export function ProjectNavigation({
                   ? () => reorder(project.id, visible[index + 1]!.id, true)
                   : undefined
               }
-              activeId={activeId}
+              activeId={currentProject === project.id ? activeId : undefined}
               selected={!activeId && currentProject === project.id}
               expanded={
                 mobile
@@ -613,6 +614,18 @@ function ProjectTreeRow({
       element.removeEventListener('keeco-sidebar-drop', dropped);
     };
   }, [identity, project.id, project.lifecycle, movingSession, onDropSession, onReorder]);
+  // A scheduled run can create a project conversation while its cached list is offscreen.
+  const missingActiveId =
+    expanded &&
+    !denied &&
+    sessionsLoaded.current &&
+    activeId &&
+    !sessions.some((session) => session.id === activeId)
+      ? activeId
+      : undefined;
+  useEffect(() => {
+    if (missingActiveId) setRetry((value) => value + 1);
+  }, [missingActiveId]);
   const projectIds = JSON.stringify(project.members.map((member) => member.id).sort());
   useEffect(() => {
     const generation = ++readGeneration.current;
@@ -849,7 +862,7 @@ function ProjectTreeRow({
                   fallback={session.scheduledTask ? 'automation' : 'keeco'}
                   source={session.externalAgent}
                 />
-                <span>{sessionTitle(session)}</span>
+                <SessionHistoryLabel session={session} />
                 <SessionActivityIndicator sessionId={session.id} />
               </SidebarLink>
             </SessionProjectMenu>

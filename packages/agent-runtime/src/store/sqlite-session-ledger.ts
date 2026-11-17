@@ -1,9 +1,10 @@
+import { companionBindingAllowed } from '@keeco/contracts';
 import type { SqliteResult, SqliteStatement, SqliteValue } from '@keeco/storage';
 // Structural seam (see store/sqlite.ts): the optional handle accepts any
 // SqliteDriverPort-shaped owner, not just the nominal Node transport.
 import type { SqliteStoreDatabase } from './sqlite.js';
-import { companionBindingAllowed } from '@keeco/contracts';
 import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
+import { discussionReviewGuard } from './discussion-review.js';
 import type { RunRecord } from '../domain/state.js';
 import type { SubmitRunInput } from './port.js';
 
@@ -374,6 +375,15 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
         ? 'human'
         : 'service'
       : null;
+    const review = discussionReviewGuard(
+      'sqlite',
+      input.tenantId,
+      admission.sessionId,
+      input.principal,
+      input.binding,
+      input.idempotencyKey,
+      input.sessionContext
+    );
     return [
       {
         sql: `SELECT lifecycle, dispatch_paused, stop_epoch, main_run_id, policy_revision
@@ -420,12 +430,18 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
             {
               sql: `SELECT i.id FROM session_inputs i WHERE i.id = ? AND i.session_id = ? AND i.tenant_id = ?
                 AND i.status IN ('accepted','queued','attached')
+                AND COALESCE(i.authority_ceiling->'discussionReview'->>'inputId','')=?
                 AND (i.actor_type <> 'human' OR EXISTS (
                   SELECT 1 FROM session_memberships m WHERE m.session_id = i.session_id
                     AND m.tenant_id = i.tenant_id AND m.principal_type = 'human'
                     AND m.principal_id = i.actor_id AND m.status = 'active'
                     AND m.role IN ('owner','editor')))`,
-              params: [admission.inputId, admission.sessionId, input.tenantId]
+              params: [
+                admission.inputId,
+                admission.sessionId,
+                input.tenantId,
+                input.sessionContext?.discussionReview?.inputId ?? ''
+              ]
             },
             {
               sql: `SELECT 1 AS answered FROM session_inputs i JOIN session_questions q
@@ -463,7 +479,8 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
               params: [admission.sessionId, input.tenantId]
             }
           ]
-        : [])
+        : []),
+      ...(review ? [review] : [])
     ];
   }
 
@@ -503,7 +520,13 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     // acting for a human — checking only the input's attribution would let a
     // queued lane bypass a later membership downgrade.
     if (!input.principal) return { reason: 'session_input_unavailable' };
-    if (!results[1]!.rows.length) return { reason: 'session_input_unavailable' };
+    if (
+      !results[1]!.rows.length ||
+      (input.sessionContext?.discussionReview &&
+        (input.sessionContext.discussionReview.requestId !== admission.inputId ||
+          !results.at(-1)?.rows.length))
+    )
+      return { reason: 'session_input_unavailable' };
     if (admission.role !== 'child') {
       if ((results[2]!.rows[0] as { blocked: number } | undefined)?.blocked)
         return { reason: 'session_busy' };
@@ -520,7 +543,17 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
 
   claimStatements(input: SubmitRunInput, _runRole: 'root' | 'continuation'): SqliteStatement[] {
     const admission = input.sessionAdmission!;
+    const review = discussionReviewGuard(
+      'sqlite',
+      input.tenantId,
+      admission.sessionId,
+      input.principal,
+      input.binding,
+      input.idempotencyKey,
+      input.sessionContext
+    );
     return [
+      ...(review ? [{ ...review, expectRows: 1 }] : []),
       {
         // Guarded equivalents of PG's lock-then-update: the store's submit
         // transaction already serializes on the session coordinate key, so the
@@ -567,6 +600,15 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     // fully parameterized — no read-then-parameterize gap.
     const principal = run.input.principal;
     const context = run.input.sessionContext;
+    const review = discussionReviewGuard(
+      'sqlite',
+      run.tenantId,
+      run.sessionId!,
+      principal,
+      run.binding,
+      run.idempotencyKey,
+      context
+    );
     return [
       {
         sql: `SELECT EXISTS(SELECT 1 FROM session_aliases a WHERE a.session_id = ?
@@ -597,7 +639,8 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
           AND (d.child_run_id = ? OR (? = 'delegation:' || d.id AND d.child_run_id IS NULL))
           AND d.state IN ('pending','dispatched','waiting_question','awaiting_resolution')`,
         params: [run.sessionId!, run.tenantId, run.id, run.idempotencyKey]
-      }
+      },
+      ...(review ? [review] : [])
     ];
   }
 
@@ -631,7 +674,12 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     });
     // Shared by both execution paths; Session permission is not a model grant.
     if ((results[0]!.rows[0] as { h2h: number } | undefined)?.h2h) {
-      if (!companionBindingAllowed(run.binding, results[3]?.rows[0]))
+      if (
+        !companionBindingAllowed(
+          run.binding,
+          results[run.input.sessionContext?.discussionReview ? 4 : 3]?.rows[0]
+        )
+      )
         return denied('companion_policy_changed');
     }
     const principal = run.input.principal;
@@ -647,6 +695,8 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     )
       return denied('session_authorization_missing');
     if (!results[1]!.rows.length) return denied('session_authorization_revoked');
+    if (context.discussionReview && !results[3]?.rows.length)
+      return denied('discussion_reference_changed');
     if (run.runRole === 'child' && !results[2]!.rows.length)
       return denied('delegation_authorization_revoked');
     return { ok: true };

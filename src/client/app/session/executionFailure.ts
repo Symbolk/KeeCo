@@ -61,8 +61,8 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
     return interfaceCopy('此文档已启动生成。请继续生成页面或修改大纲，无需重新创建文档。');
   if (message.includes('的占位符放不下这段内容。请改版式或拆页，不要删掉内容。'))
     return interfaceCopy('当前版式容纳不下内容。请调整版式或拆页，并保留原有内容。');
-  if (message === 'Error: Native tool owner closed')
-    return interfaceCopy('文档服务已关闭。请恢复服务并检查文档当前状态后继续。');
+  if (message === 'Error: Native tool owner closed' || message === 'Native tool owner closed')
+    return interfaceCopy('工具服务已关闭，请先核对本次操作的结果。');
   if (message === '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。')
     return interfaceCopy('内容核验暂未完成，草稿已保存。请在同一文档上重试导出。');
   if (message.startsWith('内容核验未通过，草稿已保存但尚未发布。'))

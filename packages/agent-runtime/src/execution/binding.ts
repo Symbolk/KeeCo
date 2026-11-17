@@ -560,6 +560,7 @@ export type SubmissionRefusal =
   | 'release_revoked'
   | 'installation_uninstalled'
   | 'agent_pin_drift'
+  | 'agent_selection_unauthorized'
   | 'model_unavailable'
   | 'model_not_authorized'
   | 'model_parameters_invalid'

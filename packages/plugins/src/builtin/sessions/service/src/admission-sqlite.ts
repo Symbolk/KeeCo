@@ -1,3 +1,6 @@
+import { discussionReviewQuery } from '@keeco/storage/session-discussion';
+import { discussionAuthorOf } from './admission.js';
+import { discussionHistoryFence, discussionOrigin, discussionTargetQuery } from './discussion.js';
 import { deliveryRetryReady } from './admission.js';
 import { inputPluginHistory } from './plugin-history.js';
 import { SqliteSessionPeerAccess } from './peer-access-sqlite.js';
@@ -499,6 +502,46 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     return Boolean(row);
   }
 
+  async reviewTargetPolicy(tenantId: string, sessionId: string, actorId: string, inputId: string) {
+    const q = discussionTargetQuery('sqlite', actorId, tenantId, sessionId, {
+      kind: 'review',
+      inputId
+    });
+    const row = (await this.database.query(q.sql, q.params)).rows[0];
+    return row ? Number(row.policy_revision) : null;
+  }
+  async readDiscussionReview(
+    tenantId: string,
+    sessionId: string,
+    actorId: string,
+    requestId: string,
+    sourceId: string,
+    agentId: string,
+    revisionId: string
+  ) {
+    const q = discussionReviewQuery(
+      'sqlite',
+      tenantId,
+      sessionId,
+      actorId,
+      requestId,
+      sourceId,
+      agentId,
+      revisionId
+    );
+    const row = (await this.database.query(q.sql, q.params)).rows[0];
+    return row && typeof row.text === 'string'
+      ? {
+          text: row.text,
+          instruction: String(row.instruction),
+          authorId: String(row.actor_id),
+          sourceSeq: Number(row.source_seq),
+          requestSeq: Number(row.request_seq),
+          policyRevision: Number(row.policy_revision)
+        }
+      : null;
+  }
+
   async getSubmission(
     tenantId: string,
     actorId: string,
@@ -645,6 +688,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       policyRevision = 0;
     let projectId: string | null = null;
     const preStatements: SessionSqlStatement[] = [];
+    let origin: ReturnType<typeof discussionOrigin>;
     if (input.actor.type !== 'service')
       preStatements.push({
         sql: `UPDATE session_drafts SET consumed_at=? WHERE tenant_id=? AND actor_id=?
@@ -765,7 +809,24 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       }
       revision = num(locked['revision']);
       policyRevision = num(locked['policy_revision']);
+      if (
+        input.discussionPolicyRevision !== undefined &&
+        policyRevision !== input.discussionPolicyRevision
+      )
+        return { outcome: 'discussion_audience_changed' };
       controlRevision = num(locked['control_revision']);
+      if (input.discussionReference) {
+        const target = discussionTargetQuery(
+          'sqlite',
+          input.actor.id,
+          input.tenantId,
+          sessionId,
+          input.discussionReference
+        );
+        origin = discussionOrigin((await this.database.query(target.sql, target.params)).rows[0]);
+        if (!origin) return { outcome: 'discussion_reference_changed' };
+        preStatements.push({ ...target, expectRows: 1 });
+      }
       nextInputSeq = num(locked['next_input_seq']);
       nextEventSeq = num(locked['next_event_seq']);
     } else {
@@ -1021,6 +1082,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
             inputSeq,
             kind: input.kind,
             disposition,
+            ...discussionAuthorOf(input, origin),
             targetRunId: input.targetRunId ?? null,
             ...(source
               ? {
@@ -1067,6 +1129,20 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     try {
       await this.database.transaction(statements);
     } catch (error) {
+      if (
+        input.discussionReference &&
+        (error as { code?: unknown })?.code === 'sqlite_compare_and_swap_failed'
+      ) {
+        const target = discussionTargetQuery(
+          'sqlite',
+          input.actor.id,
+          input.tenantId,
+          sessionId,
+          input.discussionReference
+        );
+        if (!(await this.database.query(target.sql, target.params)).rows.length)
+          return { outcome: 'discussion_reference_changed' };
+      }
       // A stale goal fence rolls the complete acceptance batch back. Disk and
       // transport failures remain errors; they must never look like a refusal.
       if (
@@ -1112,7 +1188,13 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean; afterEventSeq?: number }
+    options?: {
+      afterSeq?: number;
+      limit?: number;
+      pendingOnly?: boolean;
+      afterEventSeq?: number;
+      historyFromInputSeq?: number;
+    }
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     const rows = (
@@ -1129,16 +1211,18 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
            AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM session_items i
              WHERE i.session_id=? AND i.tenant_id=? AND i.id='input:' || session_inputs.id
                AND i.through_seq <= ?))
+         ${options?.historyFromInputSeq ? discussionHistoryFence('?') : ''}
          ORDER BY input_seq ASC LIMIT ?`,
         [
           sessionId,
           scope.tenantId,
-          options?.afterSeq ?? 0,
+          Math.max(options?.afterSeq ?? 0, (options?.historyFromInputSeq ?? 0) - 1),
           options?.pendingOnly ? 1 : 0,
           options?.afterEventSeq ?? null,
           sessionId,
           scope.tenantId,
           options?.afterEventSeq ?? null,
+          ...(options?.historyFromInputSeq ? [options.historyFromInputSeq] : []),
           limit
         ]
       )

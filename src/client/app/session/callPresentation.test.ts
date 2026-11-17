@@ -905,6 +905,28 @@ it('uses the declared operation instead of a callable identifier as the user-fac
   expect(view.identity).toBe('knowledge.brief');
 });
 
+it('shows a historical incomplete knowledge delivery as failed while retaining its partial files', () => {
+  const value = {
+    status: 'incomplete',
+    code: 'knowledge_incomplete',
+    partialArtifacts: [{ id: '01900000-0000-7000-8000-000000000012', name: 'brief.partial.md' }]
+  };
+  const payload = {
+    tool: 'knowledge.brief',
+    status: 'succeeded',
+    detail: JSON.stringify({ output: JSON.stringify({ isError: false, value, content: [] }) })
+  };
+  expect(presentCall(payload)).toMatchObject({
+    status: 'failed',
+    statusLabel: '执行失败',
+    output: value
+  });
+  expect(presentCall({ ...payload, tool: 'project.files.read' }).status).toBe('succeeded');
+  expect(presentCall({ ...payload, receipt: { output: { status: 'delivered' } } }).status).toBe(
+    'succeeded'
+  );
+});
+
 it('projects only a successful Office render receipt as a preview attachment', () => {
   const preview = {
     attachmentId: '01900000-0000-7000-8000-000000000012',

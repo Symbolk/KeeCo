@@ -56,7 +56,7 @@
   border-radius: var(--keeco-radius-pill);
   color: var(--keeco-color-text-secondary);
 }
-.tm-option-pills > .keeco-button[aria-pressed='true'] {
+.tm-option-pills > .keeco-button:is([aria-pressed='true'], [aria-selected='true']) {
   background: var(--keeco-color-primary-soft);
   color: var(--keeco-color-primary-on-soft);
   font-weight: var(--keeco-weight-medium);

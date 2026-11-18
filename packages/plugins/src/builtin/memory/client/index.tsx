@@ -1,18 +1,37 @@
+import type { ComponentType } from 'react';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { memoryManagement } from '../public.js';
 import type { Plugin } from '@keeco/cordis';
 import type { MemoryUIHost } from './host';
 import type { SurfaceProps, UIContribution } from '@keeco/shared/pluginUI/index';
+export { useMemoryLibraries } from './useMemoryLibraries';
 export { scopedMemorySections } from './sections';
 export type { MemoryUIHost } from './host';
 
 /** Browser-only entry: no engine/storage imports. The host chooses this installed version. */
-export function createMemoryUIPlugin(host: MemoryUIHost): Plugin.Object {
+export function createMemoryUIPlugin(
+  host: MemoryUIHost & { loadLibraries: () => Promise<ComponentType> }
+): Plugin.Object {
   const common = {
     pluginKey: memoryManagement.key,
     version: memoryManagement.version,
     contractVersion: 1 as const
   };
   const entries: UIContribution[] = [
+    {
+      ...common,
+      id: 'linkeemem.shortcut',
+      slot: 'memory.catalog.action',
+      matches: () => !hasMobileNativeCarrier(),
+      load: async () => (await import('./MemoryLibraryShortcut')).MemoryLibraryShortcut
+    },
+    {
+      ...common,
+      id: 'linkeemem.libraries',
+      slot: 'market.section',
+      matches: () => !hasMobileNativeCarrier(),
+      load: host.loadLibraries
+    },
     {
       ...common,
       id: 'memory.calls',

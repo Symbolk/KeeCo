@@ -1,3 +1,4 @@
+import { linKeeMemWorkspaceHref } from '@keeco/plugins/builtin/memory/public';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { RouteErrorBoundary } from '@keeco/components/basic/errors';
 import { AuthProcessingPage } from '@keeco/components/advanced/auth/AuthProcessingPage';
@@ -72,6 +73,17 @@ const CapabilitiesPage = lazy(() => import('./pages/CapabilitiesPage'));
 const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
+function MemoryCatalogRoute() {
+  const [params] = useSearchParams();
+  if (params.get('section') === 'libraries' && !params.has('scope'))
+    return <Navigate replace to={linKeeMemWorkspaceHref(params.get('library'))} />;
+  return (
+    <ResourcesCenter>
+      <MemoryPage />
+    </ResourcesCenter>
+  );
+}
+
 const MemoryPage = lazy(() => import('./pages/memory/MemoryPage'));
 const HighlightsPage = lazy(() => import('./pages/highlights/HighlightsPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
@@ -205,11 +217,7 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/memory', element: <Navigate to="/memory/personal" replace /> },
   {
     path: '/memory/personal',
-    element: (
-      <ResourcesCenter>
-        <MemoryPage />
-      </ResourcesCenter>
-    )
+    element: <MemoryCatalogRoute />
   },
   {
     path: '/memory/team',

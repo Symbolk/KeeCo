@@ -67,6 +67,21 @@
       "browser": "./src/builtin/meeting-agenda/occurrences.ts",
       "import": "./src/builtin/meeting-agenda/occurrences.ts"
     },
+    "./builtin/memory/experience": {
+      "types": "./src/builtin/memory/experience.ts",
+      "browser": "./src/builtin/memory/experience.ts",
+      "import": "./dist/builtin/memory/experience.js"
+    },
+    "./builtin/memory/experience-workflow": {
+      "types": "./src/builtin/memory/experience-workflow.ts",
+      "browser": "./src/builtin/memory/experience-workflow.ts",
+      "import": "./dist/builtin/memory/experience-workflow.js"
+    },
+    "./builtin/memory/library-content": {
+      "types": "./src/builtin/memory/library-content.ts",
+      "browser": "./src/builtin/memory/library-content.ts",
+      "import": "./dist/builtin/memory/library-content.js"
+    },
     "./builtin/memory/public": {
       "types": "./src/builtin/memory/public.ts",
       "browser": "./src/builtin/memory/public.ts",
@@ -854,6 +869,11 @@
       "types": "./src/builtin/memory/client/api/scopedMemory.ts",
       "browser": "./src/builtin/memory/client/api/scopedMemory.ts",
       "import": "./src/builtin/memory/client/api/scopedMemory.ts"
+    },
+    "./builtin/memory/client/MemoryLibraryBrowser": {
+      "types": "./src/builtin/memory/client/MemoryLibraryBrowser.tsx",
+      "browser": "./src/builtin/memory/client/MemoryLibraryBrowser.tsx",
+      "import": "./src/builtin/memory/client/MemoryLibraryBrowser.tsx"
     },
     "./builtin/memory/client/sections": {
       "types": "./src/builtin/memory/client/sections.tsx",

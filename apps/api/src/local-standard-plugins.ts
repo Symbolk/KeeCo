@@ -21,6 +21,8 @@ import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
 import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
+import { registerMemoryLibraryContent } from './memory-library-content.js';
+import { openExperienceIds } from './memory-library-experience-ids.js';
 import { localPluginOwner } from './local-plugin-owner.js';
 
 /** SQLite supplies durability and trusted identity; the lifecycle, MCP owner,
@@ -149,6 +151,19 @@ export async function openLocalStandardPlugins(options: {
           return { ...actor, admin: false };
         }
       });
+      if (session)
+        registerMemoryLibraryContent(
+          app,
+          session,
+          async (request) => {
+            const actor = resolveActor(request);
+            return actor && (await options.authorize(actor))
+              ? { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' }
+              : null;
+          },
+          'trusted-local',
+          await openExperienceIds(database)
+        );
       registerMcpAdminRoutes(app, {
         owner,
         store,

@@ -1,3 +1,6 @@
+import { capabilityHref } from './capabilities/capabilityNavigation';
+import { linKeeMemWorkspaceHref } from '@keeco/plugins/builtin/memory/public';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { KnowledgePlanManager } from '../plugins/catalog/KnowledgeSubscriptionPlans';
 import { PluginMemberList } from './PluginMemberList';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
@@ -245,6 +248,25 @@ export function PluginLibraryRecord({
       )
     });
   }
+  if (link === 'memory' && !management && !hasMobileNativeCarrier())
+    sections.push({
+      key: 'libraries',
+      label: copy('独立记忆库'),
+      children: (
+        <Link
+          to={linKeeMemWorkspaceHref()}
+          state={{
+            pluginCatalogSearch: capabilityHref(
+              new URLSearchParams(location.search),
+              { plugin: null, tab: null, external: null },
+              ''
+            )
+          }}
+        >
+          {copy('打开记忆库')}
+        </Link>
+      )
+    });
   if (pkg.contents) {
     const { templateLibrary, tools } = pkg.contents;
     if (templateLibrary)

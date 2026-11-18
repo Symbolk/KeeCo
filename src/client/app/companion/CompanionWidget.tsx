@@ -223,7 +223,7 @@ export default function CompanionWidget() {
               { count: signals.todoCount }
             )}
             onClick={async () => {
-              const result = await host.command({ action: 'open', route: '/?homeTab=todos' });
+              const result = await host.command({ action: 'open', route: '/?homeView=todos' });
               if (result) signals.acknowledgeTodos();
             }}
           >

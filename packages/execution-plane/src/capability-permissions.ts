@@ -10,6 +10,7 @@ import {
   setEnterpriseCapabilityPolicy,
   type EnterpriseCapabilityPolicyCommand
 } from './capability-policy-evidence.js';
+import { ownedSessionProjectFile } from '@keeco/plugins/builtin/sessions';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { pgExecutor } from '@keeco/storage';
 import type { Pool, PoolClient } from 'pg';
@@ -50,6 +51,12 @@ export class CapabilityPermissions extends Core {
       {
         participation: (pool) => new AccountParticipationService(pool),
         runs: (pool) => new PgRunStore(pool),
+        sessionFolder: async (pool, actor, id) => {
+          const target = await ownedSessionProjectFile(pool, actor, id);
+          return target && 'projectId' in target && target.lifecycle === 'active'
+            ? target.projectId
+            : null;
+        },
         webApplicationCall,
         isWebApplicationTool,
         webApplicationMode,

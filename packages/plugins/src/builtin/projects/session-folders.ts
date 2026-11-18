@@ -27,6 +27,19 @@ export async function initializeCodingRoots(db: SqliteDatabase) {
 export class SessionFolders {
   constructor(private readonly db: SqliteDatabase) {}
 
+  async ownsUngroupedSession(actor: ProjectActor, sessionId: string) {
+    const result = await this.db.query(
+      `SELECT 1 FROM sessions s WHERE s.id=? AND s.tenant_id=? AND s.owner_type='human'
+       AND s.owner_id=? AND s.lifecycle='open'
+       AND NOT EXISTS (SELECT 1 FROM session_coding_folders f WHERE f.session_id=s.id)
+       AND NOT EXISTS (SELECT 1 FROM project_sessions p WHERE p.session_id=s.id)
+       AND NOT EXISTS (SELECT 1 FROM session_memberships m WHERE m.session_id=s.id
+          AND m.status='active' AND m.principal_type='human' AND m.principal_id<>s.owner_id)`,
+      [sessionId, actor.tenantId, actor.userId]
+    );
+    return result.rows.length === 1;
+  }
+
   async get(actor: ProjectActor, owner: string, sessionId: string) {
     const row = (
       await this.db.query(

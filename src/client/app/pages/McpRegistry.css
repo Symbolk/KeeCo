@@ -34,6 +34,21 @@
 .mcp-group-heading {
   margin-bottom: var(--keeco-space-2);
 }
+.mcp-registry-group:has(#mcp-group-memory) > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+}
+.mcp-registry-group:has(#mcp-group-memory) > header a {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+#mcp-group-memory {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
 .mcp-group-heading h2,
 .mcp-sharing h2,
 .mcp-sharing h3,

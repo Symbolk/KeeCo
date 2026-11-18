@@ -298,7 +298,12 @@ export class PgSkillHubStore implements SkillHubStore {
 
   async listAcquisitions(
     tenantId: string,
-    filter: { status?: HubAcquisitionStatus; remoteAssetId?: string; limit?: number }
+    filter: {
+      status?: HubAcquisitionStatus;
+      remoteAssetId?: string;
+      limit?: number;
+      before?: { createdAt: string; id: string };
+    }
   ): Promise<HubAcquisitionRecord[]> {
     const conditions = ['tenant_id = $1'];
     const values: unknown[] = [tenantId];
@@ -309,6 +314,10 @@ export class PgSkillHubStore implements SkillHubStore {
     if (filter.remoteAssetId) {
       values.push(filter.remoteAssetId);
       conditions.push(`remote_asset_id = $${values.length}`);
+    }
+    if (filter.before) {
+      values.push(filter.before.createdAt, filter.before.id);
+      conditions.push(`(created_at,id) < ($${values.length - 1},$${values.length})`);
     }
     values.push(Math.min(filter.limit ?? 100, 500));
     const rows = await this.pool.query<AcquisitionRow>(

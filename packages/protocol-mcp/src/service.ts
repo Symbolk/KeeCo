@@ -191,6 +191,7 @@ async function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise
 export class McpClientRuntime {
   private readonly limits: McpLimits;
   private readonly gate: Gate;
+  private readonly connections: Gate;
   private readonly stop = new AbortController();
   private readonly active = new Set<Promise<unknown>>();
   private readonly sessions = new Set<Session>();
@@ -207,6 +208,7 @@ export class McpClientRuntime {
       Math.min(this.limits.maxActive, this.limits.maxConnections),
       this.limits.maxQueued
     );
+    this.connections = new Gate(this.limits.maxConnections, this.limits.maxQueued);
   }
   private track<T>(
     work: (signal: AbortSignal) => Promise<T>,
@@ -291,7 +293,37 @@ export class McpClientRuntime {
     invocation: InvocationContext,
     approved: ApprovedMcpConnection,
     scope: () => ApprovalScope,
-    signal: AbortSignal
+    signal: AbortSignal,
+    onToolsChanged?: () => void
+  ): Promise<Session> {
+    await this.connections.enter(signal);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      this.connections.leave();
+    };
+    try {
+      return await this.connectSession(
+        invocation,
+        approved,
+        scope,
+        signal,
+        release,
+        onToolsChanged
+      );
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+  private async connectSession(
+    invocation: InvocationContext,
+    approved: ApprovedMcpConnection,
+    scope: () => ApprovalScope,
+    signal: AbortSignal,
+    release: () => void,
+    onToolsChanged?: () => void
   ): Promise<Session> {
     const secrets = new Set<string>();
     let environment: Readonly<Record<string, string>> = {};
@@ -354,6 +386,13 @@ export class McpClientRuntime {
         inputRequired: { autoFulfill: false, maxRounds: this.limits.maxInputRounds },
         capabilities: this.deps.decisions ? { elicitation: { form: {} } } : {},
         enforceStrictCapabilities: true,
+        ...(onToolsChanged
+          ? {
+              listChanged: {
+                tools: { autoRefresh: false, debounceMs: 100, onChanged: onToolsChanged }
+              }
+            }
+          : {}),
         listMaxPages: this.limits.maxPages
       }
     );
@@ -490,7 +529,7 @@ export class McpClientRuntime {
               throw new McpBoundaryError('cleanup_failed');
             }
           })()
-        ))
+        ).finally(release))
     };
     this.sessions.add(session);
     try {
@@ -530,7 +569,7 @@ export class McpClientRuntime {
       await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
       const result = await session.client.listTools(
         { cursor },
-        { signal, timeout: this.limits.timeoutMs }
+        { signal, timeout: this.limits.timeoutMs, cacheMode: 'refresh' }
       );
       const catalog = checkedJson(result, this.limits.maxResultBytes);
       if (digest(catalog) !== digest(redact(catalog, [...session.secrets])))
@@ -557,6 +596,139 @@ export class McpClientRuntime {
     }
     throw new McpBoundaryError('page_limit');
   }
+  /** Keep one read-only discovery connection when the peer supports catalog notifications.
+   * Every refresh uses the same bounded, credential-checked protocol path as the initial list. */
+  async watchTools(
+    invocation: InvocationContext,
+    connectionId: string,
+    lifetime: AbortSignal,
+    activation: AbortSignal,
+    observe: (tools: McpTool[]) => Promise<void>
+  ) {
+    const lifetimeSignal = AbortSignal.any([this.stop.signal, lifetime]);
+    let session: Session | undefined;
+    let enabled = false;
+    let dirty = false;
+    let refreshing = false;
+    let poll = false;
+    let disconnected = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let delay = 1000;
+
+    // Only the connect/list handshake inherits the request deadline. The established
+    // transport remains tied to its owning installation and closes on revocation.
+    const connect = async (approved: ApprovedMcpConnection, request: AbortSignal) => {
+      const startup = new AbortController();
+      const cancel = () => startup.abort(request.reason);
+      request.throwIfAborted();
+      request.addEventListener('abort', cancel, { once: true });
+      try {
+        const opened = await this.open(
+          invocation,
+          approved,
+          () => ({ operation: 'list' }),
+          AbortSignal.any([lifetimeSignal, startup.signal]),
+          this.limits.maxConnections > 1 ? refresh : undefined
+        );
+        const original = opened.client.onclose;
+        opened.client.onclose = () => {
+          original?.();
+          if (session !== opened || lifetimeSignal.aborted) return;
+          session = undefined;
+          disconnected = true;
+          void opened.close().catch(() => undefined);
+          refresh();
+        };
+        return opened;
+      } finally {
+        request.removeEventListener('abort', cancel);
+      }
+    };
+    const list = async (request: AbortSignal) => {
+      const approved = await this.approve(
+        invocation,
+        connectionId,
+        'list',
+        undefined,
+        undefined,
+        request
+      );
+      const current = (session ??= await connect(approved, request));
+      const tools = await this.tools(current, approved, invocation, request);
+      if (session !== current) throw new McpBoundaryError('connect_failed');
+      const notifications = current.client.getServerCapabilities()?.tools?.listChanged === true;
+      // With a single transport slot, leave it available for calls between catalog refreshes.
+      poll = notifications && this.limits.maxConnections === 1;
+      if (!notifications || poll) {
+        session = undefined;
+        await current.close();
+      }
+      return tools;
+    };
+    const schedule = (timeout: number) => {
+      if (retry || lifetimeSignal.aborted) return;
+      retry = setTimeout(() => {
+        retry = undefined;
+        refresh();
+      }, timeout);
+      retry.unref();
+    };
+    function refresh() {
+      dirty = true;
+      if (!enabled || refreshing || retry || lifetimeSignal.aborted) return;
+      refreshing = true;
+      void reconcile().finally(() => {
+        refreshing = false;
+        if (dirty) refresh();
+      });
+    }
+    const reconcile = async () => {
+      try {
+        if (disconnected) {
+          disconnected = false;
+          await observe([]);
+        }
+        do {
+          dirty = false;
+          const tools = await this.track(list, lifetimeSignal);
+          if (!dirty && !lifetimeSignal.aborted) await observe(tools);
+        } while (dirty && !lifetimeSignal.aborted);
+        delay = 1000;
+        if (poll) schedule(30000);
+      } catch {
+        if (!lifetimeSignal.aborted) {
+          await observe([]).catch(() => undefined);
+          schedule(delay);
+          delay = Math.min(delay * 2, 30000);
+        }
+      }
+    };
+    try {
+      const tools = await this.track(list, AbortSignal.any([activation, lifetimeSignal]));
+      if (session || poll)
+        lifetimeSignal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(retry);
+          },
+          { once: true }
+        );
+      return {
+        tools,
+        start() {
+          enabled = !!session || poll || dirty;
+          if (dirty) refresh();
+          else if (poll) schedule(30000);
+        }
+      };
+    } catch (error) {
+      const current = session;
+      session = undefined;
+      await current?.close();
+      throw error;
+    }
+  }
+
   listTools(
     invocation: InvocationContext,
     connectionId: string,
@@ -971,6 +1143,7 @@ export class McpClientRuntime {
     return (this.closing ??= this.confirmCleanup(
       (async () => {
         this.gate.close();
+        this.connections.close();
         this.stop.abort();
         const cleanup = await Promise.allSettled(
           [...this.sessions].map((session) => session.close())

@@ -15,6 +15,7 @@ import type { CapabilityProvider, ToolDefinition } from '@keeco/harness/runtime/
 
 export interface SystemCapability extends Omit<AssetLocalization, 'description'> {
   id: string;
+  taskReadScope?: NonNullable<ToolDefinition['taskReadScope']>;
   provider?: CapabilityProvider;
   title: string;
   description?: import('@keeco/contracts').AssetText | undefined;
@@ -70,6 +71,7 @@ export type CatalogToolDefinition = Pick<
   | 'display'
   | 'capabilityProvider'
   | 'executionPin'
+  | 'taskReadScope'
   | 'catalogScope'
   | 'sideEffect'
 >;
@@ -83,6 +85,9 @@ export class SystemCapabilityCatalog {
     return {
       id: tool.name,
       registered: true,
+      ...(tool.taskReadScope && provider?.kind === 'builtin' && tool.sideEffect === 'none'
+        ? { taskReadScope: tool.taskReadScope }
+        : {}),
       ...capabilityPresentation(tool.name, tool.display),
       ...capabilityLocalization(tool.name, tool.display),
       ...(provider ? { provider: { ...provider } } : {}),

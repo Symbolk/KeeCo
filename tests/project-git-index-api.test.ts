@@ -174,7 +174,8 @@ it('stages through the authenticated local API, rejects stale/foreign requests a
       );
     }
     const stoppedReview = await get(url);
-    runtime.runtime.context.localCoding.git.dispose();
+    await runtime.runtime.composition.setEnabled('local-workspace-git', false);
+    expect((await get(url.replace('/index', '/diff'))).statusCode).toBe(503);
     const stopped = await post(url, {
       action: 'unstage',
       paths: ['a.ts'],

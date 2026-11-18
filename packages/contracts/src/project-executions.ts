@@ -1,5 +1,13 @@
 import { z } from 'zod';
 
+/** Source transport limits apply before staging and again inside each sandbox. */
+export const projectSourceLimits = {
+  entries: 64_000,
+  files: 32_000,
+  fileBytes: 16 * 1024 * 1024,
+  totalBytes: 256 * 1024 * 1024
+} as const;
+
 export interface ProjectCommandOutput {
   text: string;
   totalBytes: number;

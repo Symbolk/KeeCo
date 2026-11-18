@@ -49,7 +49,7 @@ it('imports a private Skill + stdio package and displays its isolated session re
         ? { name: tool.function.name, arguments: JSON.stringify({ value: 'portable-skill-echo' }) }
         : !tool && body.tools?.length
           ? {
-              name: 'agent_capabilities',
+              name: 'tools_load',
               arguments: JSON.stringify({ query: 'Echo portable plugin' })
             }
           : null;

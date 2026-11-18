@@ -225,7 +225,7 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
         t.function.name === operation.replaceAll('.', '_')
     );
     const discover = (body.tools ?? []).find(
-      (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
+      (t: { function: { name: string } }) => t.function.name === 'tools_load'
     );
     const continued = (body.messages ?? []).some(
       (m: { role: string; tool_call_id?: string }) =>

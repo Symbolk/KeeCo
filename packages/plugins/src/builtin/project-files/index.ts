@@ -11,6 +11,7 @@ export * from './local-environments.js';
 export * from './local-files.js';
 export { discardLocalWriteStage } from './local-write-evidence.js';
 export * from './local-changes.js';
+export type { LocalProjectGit } from './local-git.js';
 export * from './local-repository-clones.js';
 export * from './repository-clone-runner.js';
 export * from './repository-push.js';

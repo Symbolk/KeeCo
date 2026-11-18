@@ -369,6 +369,7 @@ export * from './standard/types.js';
 export {
   parseAgentSkill,
   readSkillLocalization,
+  skillInvocationMetadata,
   STANDARD_SKILL_NAME_PATTERN
 } from './standard/skill.js';
 export { parseAgentPluginMcp } from './standard/mcp.js';

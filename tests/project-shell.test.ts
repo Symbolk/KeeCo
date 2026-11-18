@@ -42,6 +42,7 @@ describe.skipIf(process.platform !== 'darwin')('personal project shell', () => {
       script: 'printf A >> count; sleep 0.1; printf done; printf diagnostic >&2',
       waitMs: 0
     };
+    scope.sourceDigest = () => readFile(join(root, 'count'), 'utf8').catch(() => 'empty');
     const [first, retry] = await Promise.all([shell.run(scope, input), shell.run(scope, input)]);
     expect(retry.executionId).toBe(first.executionId);
     expect(await shell.wait(scope, first.executionId, 5000)).toMatchObject({
@@ -51,6 +52,11 @@ describe.skipIf(process.platform !== 'darwin')('personal project shell', () => {
       stderr: { text: 'diagnostic' }
     });
     expect(await readFile(join(root, 'count'), 'utf8')).toBe('A');
+    const changes = await db.query(
+      "SELECT json_extract(result,'$.sourceChanged') AS changed FROM project_shell_executions WHERE id=?",
+      [first.executionId]
+    );
+    expect(changes.rows[0]?.changed).toBe(1);
     await expect(shell.run(scope, { ...input, script: 'echo different' })).rejects.toThrow(
       'invocation_conflict'
     );

@@ -314,7 +314,7 @@ async function respond(request, response) {
   } else if (
     scheduleAgentId &&
     String(user).includes('请创建定时验收任务') &&
-    tools.some((entry) => entry.name === 'agent_capabilities') &&
+    tools.some((entry) => entry.name === 'tools_load') &&
     !tools.some((entry) => entry.description?.startsWith('默认用简体中文沟通'))
   ) {
     toolCall = {
@@ -322,7 +322,7 @@ async function respond(request, response) {
       id: 'fixture-discover-' + calls,
       type: 'function',
       function: {
-        name: 'agent_capabilities',
+        name: 'tools_load',
         arguments: JSON.stringify({
           names: ['automation.catalog', 'automation.list', 'automation.create', 'agent.finish']
         })
@@ -365,7 +365,7 @@ async function respond(request, response) {
     const discoveryIds = new Set(
       (body.messages ?? []).flatMap((entry) =>
         (entry.tool_calls ?? [])
-          .filter((call) => call.function?.name === 'agent_capabilities')
+          .filter((call) => call.function?.name === 'tools_load')
           .map((call) => call.id)
       )
     );
@@ -443,8 +443,8 @@ async function respond(request, response) {
           description.startsWith('通过 /') ||
           entry.name.includes(prefix.replaceAll('-', '_')))
     );
-    if (!tool && tools.some((entry) => entry.name === 'agent_capabilities')) {
-      tool = tools.find((entry) => entry.name === 'agent_capabilities');
+    if (!tool && tools.some((entry) => entry.name === 'tools_load')) {
+      tool = tools.find((entry) => entry.name === 'tools_load');
       args = description.startsWith('Finalize')
         ? { names: ['agent.finish'] }
         : { query: prefix.replaceAll('-', '_'), limit: 20 };
@@ -461,13 +461,13 @@ async function respond(request, response) {
     };
   } else if (tools.length) {
     const finish = tools.find((entry) => entry.description?.startsWith('Finalize this request'));
-    if (!finish && tools.some((entry) => entry.name === 'agent_capabilities'))
+    if (!finish && tools.some((entry) => entry.name === 'tools_load'))
       toolCall = {
         index: 0,
         id: 'fixture-discover-' + calls,
         type: 'function',
         function: {
-          name: 'agent_capabilities',
+          name: 'tools_load',
           arguments: JSON.stringify({ names: ['agent.finish'] })
         }
       };
@@ -484,9 +484,7 @@ async function respond(request, response) {
   }
   const planTool = tools.find((entry) => entry.name === 'agent_plan');
   const progress =
-    planTool &&
-    toolCall &&
-    !['agent_capabilities', 'session_question'].includes(toolCall.function.name)
+    planTool && toolCall && !['tools_load', 'session_question'].includes(toolCall.function.name)
       ? [
           {
             index: 0,

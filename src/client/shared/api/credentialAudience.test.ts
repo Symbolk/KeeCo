@@ -87,7 +87,8 @@ it('scopes enterprise workflow editing separately from the execution and decisio
 it('keeps one management tab selector across a hard refresh of the same tab', async () => {
   const first = (await import('./credentialAudience')).managementRequestHeaders(
     '/api/v1/users',
-    'management'
+    'management',
+    undefined
   );
   const selector = first['X-KeeCo-Management-Tab']!;
   expect(selector).toMatch(/^[a-f0-9]{32}$/);
@@ -96,21 +97,24 @@ it('keeps one management tab selector across a hard refresh of the same tab', as
   vi.resetModules();
   const reloaded = (await import('./credentialAudience')).managementRequestHeaders(
     '/api/v1/users',
-    'management'
+    'management',
+    undefined
   );
   expect(reloaded['X-KeeCo-Management-Tab']).toBe(selector);
 });
 it('issues a fresh management tab selector for a tab without stored state', async () => {
   const first = (await import('./credentialAudience')).managementRequestHeaders(
     '/api/v1/auth/management-session',
-    'use'
+    'use',
+    undefined
   );
   const previous = first['X-KeeCo-Management-Tab']!;
   sessionStorage.clear();
   vi.resetModules();
   const fresh = (await import('./credentialAudience')).managementRequestHeaders(
     '/api/v1/auth/management-session',
-    'use'
+    'use',
+    undefined
   );
   expect(fresh['X-KeeCo-Management-Tab']).toMatch(/^[a-f0-9]{32}$/);
   expect(fresh['X-KeeCo-Management-Tab']).not.toBe(previous);
@@ -120,7 +124,8 @@ it('regenerates an invalid stored management tab selector', async () => {
   vi.resetModules();
   const headers = (await import('./credentialAudience')).managementRequestHeaders(
     '/api/v1/users',
-    'management'
+    'management',
+    undefined
   );
   expect(headers['X-KeeCo-Management-Tab']).toMatch(/^[a-f0-9]{32}$/);
   expect(sessionStorage.getItem('keeco:management-tab')).toBe(headers['X-KeeCo-Management-Tab']);

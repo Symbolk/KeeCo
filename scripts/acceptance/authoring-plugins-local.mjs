@@ -134,7 +134,7 @@ try {
         'Session plugin unavailable: ' + plugin
       );
       const allowed = capabilities.filter(
-        (c) => [...operations, 'agent.capabilities'].includes(c.id) && !c.defaultAllowed
+        (c) => [...operations, 'tools.load'].includes(c.id) && !c.defaultAllowed
       );
       if (allowed.length)
         await api('/api/v1/account/capability-settings/batch', {

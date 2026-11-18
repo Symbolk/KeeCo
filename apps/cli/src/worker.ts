@@ -698,6 +698,9 @@ export async function workerCommand(
         // silently sealing a permanently browser-less face. Keep this
         // predicate in sync with the app.ts nativeTools condition.
         firstTurnCapabilities: () => [
+          // The authenticated API supplies the installed-skill registry on ordinary first turns.
+          // A worker without that provider leaves admission with the process owning this surface.
+          ...(bootstrapPool ? ['skill.list_installed'] : []),
           ...(config.browserUse && config.artifacts && bootstrapPool
             ? BROWSER_TOOL_WHITELIST.map((tool) => tool.id)
             : []),

@@ -103,7 +103,7 @@ it('presents the actual discovery operation without relabeling a completed call 
     <RunTree
       executionRelation
       item={callItem({
-        tool: 'agent.capabilities',
+        tool: 'tools.load',
         status: 'succeeded',
         toolDisplay: { provider: '会话与任务协作', operation: '发现可用工具' }
       })}
@@ -112,14 +112,14 @@ it('presents the actual discovery operation without relabeling a completed call 
   expect(screen.queryByText('会话与任务协作')).toBeNull();
   expect(screen.queryByText('准备执行')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /发现可用工具/ }));
-  expect(screen.getByLabelText('调用工具').textContent).toContain('agent.capabilities');
+  expect(screen.getByLabelText('调用工具').textContent).toContain('tools.load');
 });
 it.each([
   [
     'application_call_declaration_required',
     '内部执行授权校验未通过，此操作尚未执行。请复制问题信息供排查。'
   ],
-  ['project_session_required', '当前会话未关联项目，无法访问项目文件。请先关联已有项目。']
+  ['project_session_required', '这项操作需要访问项目资源。请将会话关联到对应的项目后重试。']
 ])('explains %s on the collapsed failed action', (reason, message) => {
   render(
     <RunTree

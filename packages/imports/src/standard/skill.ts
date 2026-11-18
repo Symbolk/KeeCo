@@ -80,12 +80,31 @@ export function parseAgentSkill(
 }
 
 /** Read optional KeeCo display metadata without changing external skill identity or instruction bytes. */
-export function readSkillLocalization(text: string) {
+function skillFrontmatter(text: string) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
   if (!match) return {};
   const doc = parseDocument(match[1]!, { uniqueKeys: true });
   if (doc.errors.length || doc.warnings.length) throw new Error('Invalid SKILL.md YAML');
   const metadata: unknown = doc.toJS({ maxAliasCount: 32 });
   if (!isObject(metadata)) throw new Error('Skill frontmatter must be a mapping');
-  return documentAssetLocalization(metadata);
+  return metadata;
+}
+
+export function readSkillLocalization(text: string) {
+  return documentAssetLocalization(skillFrontmatter(text));
+}
+
+/** Older inline instructions have no frontmatter and are invocable through both entries. */
+export function skillInvocationMetadata(text: string) {
+  const data = skillFrontmatter(text);
+  for (const key of ['disable-model-invocation', 'user-invocable'])
+    if (key in data && typeof data[key] !== 'boolean')
+      throw new Error('Invalid skill invocation control');
+  return {
+    ...(typeof data.name === 'string' ? { invocationName: data.name } : {}),
+    invocation: {
+      model: data['disable-model-invocation'] !== true,
+      user: data['user-invocable'] !== false
+    }
+  };
 }

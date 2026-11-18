@@ -178,7 +178,7 @@ export function repeatedToolFailureSteps(
       [...step.calls].every(
         (id) =>
           step.results.get(id)?.isError === false &&
-          ['agent.capabilities', 'agent.result'].includes(calls.get(id)?.name ?? '')
+          ['tools.load', 'agent.result'].includes(calls.get(id)?.name ?? '')
       )
     )
       continue;

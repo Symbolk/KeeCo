@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { execPath } from 'node:process';
 import {
@@ -230,6 +230,40 @@ describe('installed MCP owner: stdio approvals (B06/V89)', () => {
     expect(await code(h.owner.call(invocation, COMPONENT_ID, 'hang', {}))).toBe(
       'tool_not_approved'
     );
+  });
+
+  it('receives list_changed over the approved connection and withdraws its tools on disable', async () => {
+    const { row } = await approveStdio(h, {
+      profile: '2025-11-25',
+      environment: { MCP_FIXTURE_LIST_CHANGED: '1' }
+    });
+    const enabled = await h.service.enable(actor, row.id, row.controlVersion);
+    const names = () => h.owner.readyComponents().flatMap((c) => c.tools.map((t) => t.name));
+    expect(names()).toEqual(['first']);
+    await vi.waitFor(() => expect(names()).toEqual(['second']), { timeout: 4000 });
+    expect(host.stats().spawned).toBe(1);
+    await h.service.disable(actor, row.id, enabled.controlVersion);
+    expect(names()).toEqual([]);
+    expect(host.stats().exited).toBe(host.stats().spawned);
+  });
+
+  it('leaves the sole connection available for calls when the peer supports notifications', async () => {
+    const limited = harness({ host, limits: { maxConnections: 1, timeoutMs: 5000 } });
+    try {
+      const { row, revision } = await approveStdio(limited, {
+        profile: '2025-11-25',
+        environment: { MCP_FIXTURE_LIST_CHANGED: '1' },
+        tools: ['first']
+      });
+      const enabled = await limited.service.enable(actor, row.id, row.controlVersion);
+      expect(host.stats()).toEqual({ spawned: 1, exited: 1 });
+      const invocation = invocationFor(enabled, revision, { operations: ['first'] });
+      const outcome = await limited.owner.call(invocation, COMPONENT_ID, 'first', { value: 'ok' });
+      expect(outcome.record.state).toBe('succeeded');
+      expect(host.stats().exited).toBe(host.stats().spawned);
+    } finally {
+      await limited.owner.close();
+    }
   });
 
   it('revocation releases the binding, confirms the child exited and drops the advertised tool immediately', async () => {

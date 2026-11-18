@@ -1,4 +1,4 @@
-import { HarnessError } from '@keeco/harness/runtime/types';
+import { verifyLocalCodingFinish } from './local-coding-finish.js';
 import { localSessionDeliveryAccess } from './local-session-delivery-access.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
@@ -49,6 +49,10 @@ import { SqliteSessionMemoryStore } from './local-session-memory.js';
 
 /** Same Session/GenUI services and HTTP adapters as the PostgreSQL root. */
 export async function openLocalSessionCapabilities(options: {
+  codingRoot(
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ): Promise<string | null>;
   app: FastifyInstance;
   context: Context;
   db: SqliteDatabase;
@@ -328,19 +332,15 @@ export async function openLocalSessionCapabilities(options: {
         principal = run.input.principal;
       if (!sessionId || principal?.subject.kind !== 'user') return;
       const actor = { tenantId: run.tenantId, userId: principal.subject.id };
-      const folder = await context.localProjectFolders?.sessionFolder(actor, sessionId);
-      if (
-        folder &&
-        !(await context.localCoding.execution.verifyTestedSource(
+      const rootId = await options.codingRoot(actor, sessionId);
+      if (rootId)
+        await verifyLocalCodingFinish(
+          db,
+          context.get('workspaceExecution'),
           actor,
-          folder.id,
+          rootId,
           sessionId,
           run.id
-        ))
-      )
-        throw new HarnessError(
-          'No passing test receipt matches the current saved working folder. Run the relevant suite with project.process.run on the current files before reporting completion.',
-          'DISPATCH_REFUSED'
         );
     },
     goalCompletionPreflight: createGoalCompletionPreflight({

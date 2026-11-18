@@ -1,74 +1,73 @@
-import type { Context, Plugin } from '@keeco/cordis';
-import type { SqliteDatabase } from '@keeco/storage/local';
-import type { LocalProjectFolders } from '../projects/local-folders.js';
+import type { Plugin } from '@keeco/cordis';
 import { LocalCodeFiles } from './local-files.js';
-import { LocalCodeExecution, type CodeSandboxPort } from './local-execution.js';
 import { LocalProjectChanges } from './local-changes.js';
 import { LocalProjectGit } from './local-git.js';
-import { join } from 'node:path';
 import {
   LocalProjectEnvironments,
   type ProjectDependencyRuntimePort
 } from './local-environments.js';
 
-export interface LocalCodingService {
-  changes: LocalProjectChanges;
-  files: LocalCodeFiles;
-  execution: LocalCodeExecution;
-  git: LocalProjectGit;
-  environments?: LocalProjectEnvironments;
-}
 declare module '@keeco/cordis' {
   interface Context {
-    localCoding: LocalCodingService;
+    workspaceFiles: LocalCodeFiles;
+    workspaceChanges: LocalProjectChanges;
+    workspaceGit: LocalProjectGit;
+    workspaceEnvironments: LocalProjectEnvironments;
   }
 }
-export function createLocalCodingPlugin(options: {
-  db: SqliteDatabase;
-  folders: LocalProjectFolders;
-  directory: string;
-  sandbox: CodeSandboxPort;
-  dependencies?: ProjectDependencyRuntimePort;
-}): Plugin.Object {
+
+export const localWorkspaceFilesPlugin: Plugin.Object = {
+  name: 'keeco-local-workspace-files',
+  inject: ['sqliteDatabase', 'localProjectFolders'],
+  provide: ['workspaceFiles'],
+  async apply(ctx) {
+    const files = new LocalCodeFiles(ctx.sqliteDatabase, ctx.localProjectFolders);
+    ctx.effect(() => () => files.dispose());
+    await files.initialize();
+    ctx.provide('workspaceFiles', files);
+  }
+};
+
+export const localWorkspaceChangesPlugin: Plugin.Object = {
+  name: 'keeco-local-workspace-changes',
+  inject: ['localProjectFolders'],
+  provide: ['workspaceChanges'],
+  apply(ctx) {
+    const changes = new LocalProjectChanges(ctx.localProjectFolders);
+    ctx.effect(() => () => changes.dispose());
+    ctx.provide('workspaceChanges', changes);
+  }
+};
+
+export const localWorkspaceGitPlugin: Plugin.Object = {
+  name: 'keeco-local-workspace-git',
+  inject: ['localProjectFolders', 'workspaceFiles'],
+  provide: ['workspaceGit'],
+  apply(ctx) {
+    const git = new LocalProjectGit(ctx.localProjectFolders, ctx.workspaceFiles);
+    ctx.effect(() => () => git.dispose());
+    ctx.provide('workspaceGit', git);
+  }
+};
+
+export function createWorkspaceEnvironmentsPlugin(
+  directory: string,
+  dependencies: () => ProjectDependencyRuntimePort
+): Plugin.Object {
   return {
-    name: 'keeco-local-coding',
-    provide: ['localCoding'],
-    async apply(ctx: Context) {
-      const files = new LocalCodeFiles(options.db, options.folders);
-      await files.initialize();
-      const environments = options.dependencies
-        ? new LocalProjectEnvironments(
-            options.db,
-            files,
-            join(options.directory, 'environments'),
-            options.dependencies
-          )
-        : undefined;
-      await environments?.initialize();
-      const execution = new LocalCodeExecution(
-        options.db,
-        files,
-        options.directory,
-        options.sandbox,
-        environments
+    name: 'keeco-local-workspace-environments',
+    inject: ['sqliteDatabase', 'workspaceFiles'],
+    provide: ['workspaceEnvironments'],
+    async apply(ctx) {
+      const environments = new LocalProjectEnvironments(
+        ctx.sqliteDatabase,
+        ctx.workspaceFiles,
+        directory,
+        dependencies()
       );
-      await execution.initialize();
-      const git = new LocalProjectGit(options.folders, files);
-      const changes = new LocalProjectChanges(options.folders);
-      ctx.effect(() => async () => {
-        await changes.dispose();
-        git.dispose();
-        await environments?.dispose();
-        files.dispose();
-        await execution.dispose();
-      });
-      ctx.provide('localCoding', {
-        changes,
-        files,
-        execution,
-        git,
-        ...(environments ? { environments } : {})
-      });
+      ctx.effect(() => () => environments.dispose());
+      await environments.initialize();
+      ctx.provide('workspaceEnvironments', environments);
     }
   };
 }

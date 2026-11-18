@@ -515,7 +515,7 @@ class DesktopHost {
           title: desktopText('选择本地项目文件夹', this.language),
           buttonLabel: desktopText('选择项目', this.language),
           securityScopedBookmarks: process.mas === true,
-          properties: ['openDirectory']
+          properties: ['openDirectory', 'createDirectory']
         };
         const result = this.window
           ? await dialog.showOpenDialog(this.window, options)

@@ -1,3 +1,4 @@
+import { catalogDelegateDigest } from '@keeco/agent-runtime';
 import {
   meetingResearchBasisSchema,
   MEETING_RESEARCH_TOOLS,
@@ -8,7 +9,11 @@ import {
 // for ONE structural method. The port declares that method locally — the
 // composition's H2hService satisfies it unchanged (phase 5d portability).
 import { h2hAllows, companionTaskAllows } from '@keeco/contracts';
-import { isCompanionGreetingActor } from '@keeco/plugins/builtin/sessions';
+import {
+  recordedSessionPreset,
+  nativeSessionPresets,
+  isCompanionGreetingActor
+} from '@keeco/plugins/builtin/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
@@ -197,8 +202,26 @@ export function createAgentRunSessionExecutionPort(options: {
   nativeTools: readonly string[];
   /** Host-owned defaults for fresh ordinary conversations; sealed runs keep their original bindings. */
   defaultSessionPlugins?: (
-    principal: ExecutionPrincipal
+    principal: ExecutionPrincipal,
+    nativeTools: readonly string[]
   ) => Promise<readonly SessionPluginSelection[]>;
+  catalogDelegates?: (
+    principal: ExecutionPrincipal,
+    target?: import('@keeco/contracts').SessionCatalogTarget
+  ) => Promise<
+    (
+      | {
+          kind: 'agent';
+          id: string;
+          agent: import('@keeco/agent-runtime').AgentSubmissionReference;
+        }
+      | { kind: 'skill'; id: string; skills: import('@keeco/contracts').CatalogSkillPin[] }
+    )[]
+  >;
+  namedSkill?: (
+    principal: ExecutionPrincipal,
+    reference: string
+  ) => Promise<import('@keeco/contracts').CatalogSkillPin[]>;
   /** Optional governed pre-binding choice; absence preserves existing explicit/default resolution. */
   modelSelection?: import('./model-selection-port.js').SessionModelSelectionPort;
   h2h?: {
@@ -751,6 +774,46 @@ export function createAgentRunSessionExecutionPort(options: {
           !(await options.runStore.revalidateSessionRun?.(target.id))?.ok)
       )
         return { ok: false, reason: 'delegation_parent_not_authorized' };
+      let catalogSelection:
+        Awaited<ReturnType<NonNullable<typeof options.catalogDelegates>>>[number] | undefined;
+      if (input.catalogTarget) {
+        const ref = input.catalogTarget;
+        const pin = inherited?.catalogCandidates?.find(
+          (item) => item.kind === ref.kind && item.id === ref.id
+        );
+        if (
+          !pin ||
+          !inherited ||
+          !isBindingIntact(inherited) ||
+          !options.catalogDelegates ||
+          !input.parentRunId ||
+          input.kind ||
+          input.agentId ||
+          input.plugins.length ||
+          input.connectors?.length ||
+          input.skills?.length ||
+          input.agents?.length ||
+          externalAgent ||
+          isH2h ||
+          target?.input.principal?.delegatedBy ||
+          target?.parentRunId ||
+          target?.input.sessionContext?.parentRunId ||
+          inherited.agent ||
+          inherited.agentDebug ||
+          !inherited.tools.some((tool) => tool.capability === 'catalog.consult') ||
+          target?.barrier.active ||
+          target?.status !== 'running'
+        )
+          return { ok: false, reason: 'catalog_target_not_admitted' };
+        const live = await options.catalogDelegates(principal, ref);
+        catalogSelection = live.find(
+          (item) =>
+            item.kind === pin.kind &&
+            item.id === pin.id &&
+            catalogDelegateDigest(item) === pin.digest
+        );
+        if (!catalogSelection) return { ok: false, reason: 'catalog_target_changed' };
+      }
       if (inherited) {
         if (input.modelId && input.modelId !== inherited.model?.identifier)
           return { ok: false, reason: 'steer_cannot_change_model' };
@@ -880,6 +943,10 @@ export function createAgentRunSessionExecutionPort(options: {
             entry.agentId === input.agentId && entry.installationId === input.agentInstallationId
         ) === true;
       let freshAgent = false;
+      if (catalogSelection?.kind === 'agent') {
+        agent = catalogSelection.agent;
+        freshAgent = true;
+      }
       if (input.agentId) {
         if (!options.resolveAgent || (!selectedByUser && !delegationLaneAgent))
           return { ok: false, reason: 'agent_selection_unavailable' };
@@ -994,9 +1061,66 @@ export function createAgentRunSessionExecutionPort(options: {
           ok: false,
           reason: '当前外部执行器尚未验证问答或计划模式约束，请使用原生会话或选择执行。'
         };
+      const requestedPreset = input.executionOptions?.preset;
+      const pinnedPreset = inherited?.sessionPreset;
+      if (inherited && requestedPreset && requestedPreset !== (pinnedPreset?.id ?? 'standard'))
+        return { ok: false, reason: '续跑沿用已接纳的能力预设。要切换预设，请发送新任务。' };
+      const ordinaryNative =
+        !externalAgent &&
+        !agent &&
+        !agentDebug &&
+        !decision &&
+        !researchLane &&
+        !isH2h &&
+        !commandBinding &&
+        !documentReferences.length &&
+        !input.agents?.length &&
+        !catalogSelection &&
+        !input.parentRunId &&
+        selectedByUser;
+      let presetId = requestedPreset ?? 'standard';
+      if (
+        !requestedPreset &&
+        !inherited &&
+        ordinaryNative &&
+        options.session &&
+        input.sessionId &&
+        input.actor.type === 'human'
+      ) {
+        const scope = { tenantId: principal.tenantId };
+        const session = await options.session.store.getSession(scope, input.sessionId);
+        if (session) {
+          const members = await options.session.store.listMemberships(scope, input.sessionId);
+          const position = readingPositionOf(session, members, 'human', input.actor.id);
+          if (position)
+            presetId = await recordedSessionPreset(
+              options.session.admission,
+              session,
+              input.actor.id,
+              position.historyFromInputSeq
+            );
+        }
+      }
+      const preset = !inherited && ordinaryNative ? nativeSessionPresets[presetId] : undefined;
+      const scopedPreset =
+        preset && preset.capabilities !== 'host' ? preset.capabilities : undefined;
+      if (
+        (requestedPreset && requestedPreset !== 'standard' && !ordinaryNative && !pinnedPreset) ||
+        (pinnedPreset && pinnedPreset.id !== 'standard' && input.parentRunId) ||
+        ((scopedPreset || (pinnedPreset && pinnedPreset.id !== 'standard')) &&
+          (input.plugins.length || input.connectors?.length))
+      )
+        return {
+          ok: false,
+          reason: '当前组合需要使用通用能力预设。请在新任务中切换预设或移除额外选择。'
+        };
+      const presetTools = scopedPreset
+        ? nativeTools.filter((id) => scopedPreset.includes(id))
+        : nativeTools;
       // Task intent is sealed by Session, not forwarded as model parameters.
       const runOptions = { ...executionOptions };
       delete runOptions.taskMode;
+      delete runOptions.preset;
       // Existing, goal-authorized and published-agent bindings own their model selection.
       // Policy choice is allowed only for a fresh native admission and is then reauthorized
       // by prepareSessionExecution through the original model authority.
@@ -1025,11 +1149,21 @@ export function createAgentRunSessionExecutionPort(options: {
         );
         if (selected) selectedModel = selected.key;
       }
-      let plugins = input.plugins;
+      const plugins = input.plugins;
+      let automaticPlugins: readonly SessionPluginSelection[] | undefined;
+      let skills = catalogSelection?.kind === 'skill' ? catalogSelection.skills : input.skills;
+      let candidates: ExecutionBinding['catalogCandidates'];
+      const namedSkill = /^\s*\/([\p{L}\p{N}_.-]+)(?=\s|$)/u.exec(input.prompt)?.[1];
       if (
-        options.defaultSessionPlugins &&
+        (options.defaultSessionPlugins || options.namedSkill || options.catalogDelegates) &&
+        !plugins.length &&
+        !skills?.length &&
+        !input.connectors?.length &&
+        !input.agents?.length &&
+        !commandBinding &&
         principal.subject.kind === 'user' &&
         !externalAgent &&
+        !decision &&
         !researchLane &&
         !isCompanionGreetingActor(input.actor) &&
         !isH2h &&
@@ -1039,13 +1173,32 @@ export function createAgentRunSessionExecutionPort(options: {
         !documentReferences.length &&
         !isGoalContinuationActor(input.actor)
       ) {
-        const defaults = await options.defaultSessionPlugins(principal);
-        const explicit = new Set((plugins ?? []).map(sessionPluginSelectionKey));
-        // An explicit operation subset remains authoritative; defaults never widen it.
-        plugins = [
-          ...(plugins ?? []),
-          ...defaults.filter((item) => !explicit.has(sessionPluginSelectionKey(item)))
-        ];
+        if (namedSkill && options.namedSkill) {
+          try {
+            skills = await options.namedSkill(principal, namedSkill);
+          } catch (error) {
+            return {
+              ok: false,
+              reason: error instanceof Error ? error.message : 'skill_selection_unavailable'
+            };
+          }
+        }
+        if (
+          !scopedPreset &&
+          !skills?.length &&
+          !principal.delegatedBy &&
+          options.catalogDelegates
+        ) {
+          candidates = (await options.catalogDelegates(principal)).map((item) => ({
+            id: item.id,
+            kind: item.kind,
+            digest: catalogDelegateDigest(item)
+          }));
+        }
+        if (!scopedPreset && !skills?.length && !principal.delegatedBy)
+          automaticPlugins = await options
+            .defaultSessionPlugins?.(principal, nativeTools)
+            .catch(() => []);
       }
       const result = await runs.prepareSessionExecution(
         {
@@ -1061,35 +1214,41 @@ export function createAgentRunSessionExecutionPort(options: {
               : {}),
           idempotencyKey: input.idempotencyKey,
           prompt: input.prompt,
-          ...(decision
-            ? { tools: ['agenda.events.update'] }
-            : externalAgent
-              ? {
-                  tools: [`external.${externalAgent}.run`]
-                }
-              : researchLane
+          ...(catalogSelection?.kind === 'skill'
+            ? { tools: [] }
+            : decision
+              ? { tools: ['agenda.events.update'] }
+              : externalAgent
                 ? {
-                    tools: nativeTools.filter((tool) =>
-                      (MEETING_RESEARCH_TOOLS as readonly string[]).includes(tool)
-                    )
+                    tools: [`external.${externalAgent}.run`]
                   }
-                : isCompanionGreetingActor(input.actor)
-                  ? { tools: ['session.prompt'] }
-                  : isH2h
-                    ? { tools: nativeTools.filter(companionAllows) }
-                    : inherited && !freshAgent
-                      ? { tools: inherited.tools.map((t) => t.capability) }
-                      : agent || agentDebug
-                        ? {}
-                        : {
-                            tools: documentReferences.length ? ['session.office'] : [...nativeTools]
-                          }),
+                : researchLane
+                  ? {
+                      tools: nativeTools.filter((tool) =>
+                        (MEETING_RESEARCH_TOOLS as readonly string[]).includes(tool)
+                      )
+                    }
+                  : isCompanionGreetingActor(input.actor)
+                    ? { tools: ['session.prompt'] }
+                    : isH2h
+                      ? { tools: nativeTools.filter(companionAllows) }
+                      : inherited && !freshAgent
+                        ? { tools: inherited.tools.map((t) => t.capability) }
+                        : agent || agentDebug
+                          ? {}
+                          : {
+                              tools: documentReferences.length
+                                ? ['session.office']
+                                : [...presetTools]
+                            }),
           ...(!externalAgent && selectedModel ? { modelPreference: selectedModel } : {})
         },
         {
           principal,
           plugins,
+          ...(automaticPlugins?.length ? { automaticPlugins } : {}),
           includeConnectionTools:
+            !scopedPreset &&
             !decision &&
             !isH2h &&
             !researchLane &&
@@ -1097,50 +1256,78 @@ export function createAgentRunSessionExecutionPort(options: {
             !documentReferences.length &&
             !inherited,
           ...(input.connectors?.length ? { connectors: input.connectors } : {}),
-          ...(input.skills?.length ? { skills: input.skills } : {}),
+          ...(skills?.length ? { skills } : {}),
           ...(agent ? { agent } : {}),
           ...(agentDebug ? { agentDebug } : {}),
-          ...(inherited && !freshAgent ? { existingBinding: inherited } : {})
+          ...(inherited && !freshAgent && !catalogSelection ? { existingBinding: inherited } : {})
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
       if (
+        scopedPreset &&
+        result.binding.tools.some((tool) => !scopedPreset.includes(tool.capability))
+      )
+        return { ok: false, reason: '会话执行器返回了能力预设范围之外的工具。' };
+      const binding = preset
+        ? buildExecutionBinding({
+            ...result.binding,
+            sessionPreset: {
+              id: presetId,
+              revision: executionValueDigest(preset),
+              initialTools: preset.initialTools.filter((id) =>
+                result.binding.tools.some((tool) => tool.capability === id)
+              ),
+              ...(preset.instruction ? { instruction: preset.instruction } : {})
+            }
+          })
+        : result.binding;
+      if (
+        catalogSelection &&
+        (binding.graph ||
+          !inherited ||
+          !inherited.model ||
+          executionValueDigest(binding.model) !== executionValueDigest(inherited.model))
+      )
+        return { ok: false, reason: 'catalog_consultation_model_changed' };
+      if (
         decision &&
-        (result.binding.agent ||
-          result.binding.graph ||
-          result.binding.skills.length ||
-          result.binding.applicationInstructions?.length ||
-          result.binding.pluginComposition?.length ||
-          result.binding.tools.length !== 1 ||
-          result.binding.tools[0]?.capability !== 'agenda.events.update')
+        (binding.agent ||
+          binding.graph ||
+          binding.applicationInstructions?.length ||
+          binding.skills.length ||
+          binding.applicationInstructions?.length ||
+          binding.pluginComposition?.length ||
+          binding.tools.length !== 1 ||
+          binding.tools[0]?.capability !== 'agenda.events.update')
       )
         return { ok: false, reason: 'goal_operation_binding_unavailable' };
-      if (result.binding.graph && taskMode && taskMode !== 'execute')
+      if (binding.graph && taskMode && taskMode !== 'execute')
         return {
           ok: false,
           reason: '当前工作流尚未验证问答或计划模式约束，请使用原生会话或选择执行。'
         };
       if (
         isH2h &&
-        (result.binding.agent ||
-          result.binding.graph ||
-          result.binding.tools.some((t) => !companionAllows(t.capability)))
+        (binding.agent ||
+          binding.graph ||
+          binding.tools.some((t) => !companionAllows(t.capability)))
       )
         return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       // Fan-out Agents receive the same user-approved session composition,
       // retaining its pins instead of resolving newer versions mid-task.
       const inheritedPlugins = freshAgent
-        ? (inherited?.tools.filter((tool) => tool.sessionPlugin) ?? [])
+        ? (inherited?.tools.filter((tool) => tool.sessionPlugin && !tool.automaticSessionPlugin) ??
+          [])
         : [];
       const inheritedCapabilities = new Set(inheritedPlugins.map((tool) => tool.capability));
       const childTools = [
-        ...result.binding.tools.filter((tool) => !inheritedCapabilities.has(tool.capability)),
+        ...binding.tools.filter((tool) => !inheritedCapabilities.has(tool.capability)),
         ...inheritedPlugins
       ];
       return {
         ok: true,
         ...(input.plugins?.length
-          ? { pluginHistory: selectedPluginHistory(result.binding, input.plugins) }
+          ? { pluginHistory: selectedPluginHistory(binding, input.plugins) }
           : {}),
         ...(input.retryRunId ? { recoveryRunId: input.retryRunId } : {}),
         ...(companionPolicy ? { companionPolicy: companionPolicy.stamp } : {}),
@@ -1162,7 +1349,7 @@ export function createAgentRunSessionExecutionPort(options: {
         executionBinding:
           decision && executionGoal
             ? buildExecutionBinding({
-                ...result.binding,
+                ...binding,
                 goalOperation: {
                   goalId: executionGoal.id,
                   decisionRevision: decision.revision,
@@ -1173,17 +1360,32 @@ export function createAgentRunSessionExecutionPort(options: {
               })
             : input.parentRunId
               ? buildExecutionBinding({
-                  ...result.binding,
-                  ...(freshAgent && inherited?.pluginComposition
+                  ...binding,
+                  ...(!catalogSelection && freshAgent && inherited?.pluginComposition
                     ? { pluginComposition: inherited.pluginComposition }
                     : {}),
-                  tools: (input.actor.authorityCeiling as { revisionTask?: boolean } | undefined)
-                    ?.revisionTask
-                    ? []
-                    : childTools.filter((tool) => tool.capability !== 'session.question')
+                  workspaceSkillDiscovery: undefined,
+                  catalogCandidates: [],
+                  ...(catalogSelection ? { pluginComposition: [], catalogConsultation: true } : {}),
+                  tools:
+                    catalogSelection ||
+                    (input.actor.authorityCeiling as { revisionTask?: boolean } | undefined)
+                      ?.revisionTask
+                      ? []
+                      : childTools.filter((tool) => tool.capability !== 'session.question')
                 })
-              : result.binding,
-        ...(input.parentRunId || input.continuationRunId ? { executionOptions } : {}),
+              : candidates
+                ? buildExecutionBinding({
+                    ...binding,
+                    workspaceSkillDiscovery: true,
+                    catalogCandidates: candidates
+                  })
+                : binding,
+        ...(input.parentRunId || input.continuationRunId
+          ? { executionOptions }
+          : scopedPreset
+            ? { executionOptions: { ...executionOptions, preset: presetId } }
+            : {}),
         ...(documentReferences.length ? { documentReferences } : {}),
         ...(resourceReferences.length ? { resourceReferences } : {}),
         ...(referenceContext ? { referenceContext } : {}),
@@ -1200,6 +1402,8 @@ export function createAgentRunSessionExecutionPort(options: {
       try {
         if (!saved || !isBindingIntact(saved))
           return { outcome: 'refused', reason: 'missing_execution_binding' };
+        if (saved.catalogConsultation && (input.runRole !== 'child' || !input.parentRunId))
+          return { outcome: 'refused', reason: 'catalog_target_not_admitted' };
       } catch {
         return { outcome: 'refused', reason: 'invalid_execution_binding' };
       }

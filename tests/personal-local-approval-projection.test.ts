@@ -56,7 +56,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     expect(capabilityResponse.json().capabilities).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: 'agent.capabilities',
+          id: 'tools.load',
           configured: false,
           defaultAllowed: true,
           enabled: false

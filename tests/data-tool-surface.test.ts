@@ -82,8 +82,8 @@ it.each([false, true])(
       ).toEqual(initial.sort());
       expect(schemas.find((tool) => tool.name === 'data.sql')).toBeTruthy();
       expect(schemas.every((tool) => !Object.hasOwn(tool, 'initiallyVisible'))).toBe(true);
-      visibility.observe('agent.capabilities', undefined, {
-        toolDiscovery: 'search-v1',
+      visibility.observe('tools.load', undefined, {
+        toolDiscovery: 'catalog-v2',
         loadedTools: ['data.sql', 'ungranted.tool']
       });
       expect(

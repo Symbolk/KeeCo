@@ -17,6 +17,7 @@ import {
   type Composition,
   type CompositionBundle,
   type CompositionPatch,
+  type CompositionEntry,
   type PersonalLocalPluginOptions,
   type ResolvedProfile
 } from '@keeco/plugins';
@@ -246,6 +247,7 @@ export async function createPlatformRuntime(
 }
 
 export interface LocalPlatformRuntimeOptions extends PersonalLocalPluginOptions {
+  readonly workspaceEntries?: readonly CompositionEntry[];
   readonly monitorCapacity: number;
   /** dataRoot database file; the composition opens it exactly once (interfaces.md §2). */
   readonly sqliteFilename: string;
@@ -271,6 +273,7 @@ export async function createLocalPlatformRuntime(
       {
         ...personalLocalBundle,
         entries: [
+          ...(options.workspaceEntries ?? []),
           ...personalLocalBundle.entries.flatMap((entry) =>
             options.localOwner && entry.id === 'personal-local-storage'
               ? [{ ...entry }, { id: 'keeco-identity-device', name: '@keeco/identity/device' }]

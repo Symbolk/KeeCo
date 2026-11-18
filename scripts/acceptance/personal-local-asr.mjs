@@ -428,7 +428,7 @@ try {
       ).json();
       const selected = capabilityList.capabilities.filter((item) =>
         [
-          'agent.capabilities',
+          'tools.load',
           'session.meeting.read',
           'session.meeting.next',
           'session.meeting.update'

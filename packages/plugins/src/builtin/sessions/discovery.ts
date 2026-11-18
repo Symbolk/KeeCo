@@ -4,7 +4,7 @@ import type { ModelToolSpec } from '@keeco/agent-runtime';
 export function searchToolCatalog(
   tools: readonly ModelToolSpec[],
   input: { query?: string; names?: string[]; limit?: number }
-): { toolDiscovery: 'search-v1'; loadedTools: string[]; hasMore: boolean } {
+): { toolDiscovery: 'catalog-v2'; loadedTools: string[]; hasMore: boolean } {
   const limit = input.limit ?? 5;
   if (input.names) {
     const allowed = new Set(tools.map((tool) => tool.id));
@@ -14,9 +14,11 @@ export function searchToolCatalog(
         const matches = tools.filter((tool) => tool.id.endsWith(`.${name}`));
         if (matches.length === 1) return matches[0]!.id;
       }
-      throw new Error('Only tools currently available for this run can be discovered.');
+      throw new Error(
+        'Only tools currently available for this run can be discovered. Use query for a purpose or an ambiguous short name.'
+      );
     });
-    return { toolDiscovery: 'search-v1', loadedTools: [...new Set(names)], hasMore: false };
+    return { toolDiscovery: 'catalog-v2', loadedTools: [...new Set(names)], hasMore: false };
   }
   const terms = [...new Set((input.query ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
   // Natural Chinese requests have no spaces; match purpose bigrams as well as exact words.
@@ -65,9 +67,13 @@ export function searchToolCatalog(
         );
       });
   if (named.length === 1)
-    return { toolDiscovery: 'search-v1', loadedTools: [named[0]!.id], hasMore: matches.length > 1 };
+    return {
+      toolDiscovery: 'catalog-v2',
+      loadedTools: [named[0]!.id],
+      hasMore: matches.length > 1
+    };
   return {
-    toolDiscovery: 'search-v1',
+    toolDiscovery: 'catalog-v2',
     loadedTools: ranked.slice(0, limit).map((tool) => tool.id),
     hasMore: matches.length > Math.min(limit, ranked.length)
   };

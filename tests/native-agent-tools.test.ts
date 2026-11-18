@@ -588,10 +588,7 @@ describe('native Agent tools through the execution ledger', () => {
       id: 'scripted-test',
       async generate(request) {
         if (step++ === 0) {
-          expect(request.tools.map((tool) => tool.id).sort()).toEqual([
-            'agent.capabilities',
-            'agent.plan'
-          ]);
+          expect(request.tools.map((tool) => tool.id).sort()).toEqual(['agent.plan', 'tools.load']);
           return {
             content: null,
             toolCalls: [
@@ -636,7 +633,7 @@ describe('native Agent tools through the execution ledger', () => {
       {
         idempotencyKey: 'native-plan',
         prompt: 'Inspect and report',
-        tools: ['agent.plan', 'agent.capabilities']
+        tools: ['agent.plan', 'tools.load']
       },
       { principal }
     );

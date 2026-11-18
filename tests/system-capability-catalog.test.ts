@@ -234,14 +234,14 @@ it('explicit delegation stays pending when a legacy run switches to full access'
 it('projects concise product copy without modifying model instructions or execution identity', () => {
   const catalog = new SystemCapabilityCatalog();
   const original = {
-    ...tool('agent.capabilities'),
+    ...tool('tools.load'),
     description: 'Search approved tools by English keywords. INTERNAL MODEL INSTRUCTIONS'
   };
   catalog.register([original, tool('office.inspect'), tool('session.question')]);
   const rows = catalog.list();
-  expect(rows.find((row) => row.id === 'agent.capabilities')).toMatchObject({
+  expect(rows.find((row) => row.id === 'tools.load')).toMatchObject({
     title: '发现可用工具',
-    capability: 'agent.capabilities'
+    capability: 'tools.load'
   });
   expect(
     rows.every(

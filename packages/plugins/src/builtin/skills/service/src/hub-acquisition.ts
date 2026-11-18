@@ -1,3 +1,4 @@
+import { PUBLIC_SKILL_SOURCE, type PublicSkillSource } from './public-skill-source.js';
 import {
   documentAssetLocalization,
   localizedAsset,
@@ -211,8 +212,23 @@ export class SkillHubAcquisitionService {
       return Boolean(record.actualVersion);
     });
     const results = [];
+    let publicReader: ReturnType<PublicSkillSource['packageReader']> | undefined;
     for (const { record, skill } of entries) {
       try {
+        if (record.sourceKey === PUBLIC_SKILL_SOURCE) {
+          publicReader ??= this.client.publicSkills.packageReader();
+          const { filesystem } = await publicReader(record.remoteAssetId);
+          results.push({
+            skillId: skill!.id,
+            sourceKey: record.sourceKey,
+            remoteAssetId: record.remoteAssetId,
+            installedVersion: record.actualVersion,
+            latestVersion: filesystem.version,
+            updateAvailable: filesystem.version !== record.actualVersion,
+            status: 'checked' as const
+          });
+          continue;
+        }
         const detail = await this.client.detail(record.sourceKey, record.remoteAssetId);
         const latest = detail.latestVersion;
         const available = Boolean(
@@ -258,8 +274,51 @@ export class SkillHubAcquisitionService {
   // Preview
   // -------------------------------------------------------------------------
 
+  private async readPackage(
+    sourceKey: string,
+    remoteAssetId: string,
+    version: string,
+    publicReader?: ReturnType<PublicSkillSource['packageReader']>
+  ) {
+    if (sourceKey === PUBLIC_SKILL_SOURCE)
+      return (publicReader ?? this.client.publicSkills.packageReader())(remoteAssetId, version);
+    const filesystem = await this.client.filesystem(sourceKey, remoteAssetId, version);
+    if (filesystem.stale)
+      throw new SkillHubError('hub_unreachable', 'A fresh hub filesystem declaration is required.');
+    this.assertCompatibility(filesystem);
+    const download = await this.client.packageArchive(sourceKey, remoteAssetId, version);
+    this.client.verifyDeclared(download, filesystem);
+    return { filesystem, download };
+  }
+
+  async previewPublic(input: {
+    tenantId: string;
+    actorUserId: string;
+    url: string;
+    version?: string | undefined;
+    entry?: string | undefined;
+  }) {
+    if (!this.artifacts)
+      throw new SkillHubError('hub_artifact_unavailable', 'Artifact storage is unavailable.');
+    const source = await this.client.publicSkills.discover(input.url, input.version);
+    const choices = source.candidates.filter((c) => !input.entry || c.entry === input.entry);
+    if (!choices.length || choices.length > 32)
+      throw new SkillHubError('hub_invalid_request', 'Choose a skill entry from this source.', {
+        cause: source.candidates.map((c) => c.entry)
+      });
+    const previews = [];
+    for (const choice of choices) {
+      const pkg = source.packageFor(choice.entry);
+      previews.push(await this.previewPackage({ ...input, ...choice }, pkg));
+    }
+    return previews;
+  }
+
   async preview(input: HubAcquisitionPreviewInput): Promise<HubAcquisitionPreview> {
-    if (!hubRemoteAssetIdPattern.test(input.remoteAssetId))
+    if (
+      input.sourceKey !== PUBLIC_SKILL_SOURCE &&
+      !hubRemoteAssetIdPattern.test(input.remoteAssetId)
+    )
       throw new SkillHubError('hub_invalid_request', 'Remote asset id must be a hub UUID v7.');
     if (input.version.trim() === '')
       throw new SkillHubError('hub_invalid_request', 'A concrete version is required.');
@@ -268,24 +327,19 @@ export class SkillHubAcquisitionService {
         'hub_artifact_unavailable',
         'Artifact storage is not configured; skill acquisition is unavailable.'
       );
-    const filesystem = await this.client.filesystem(
+    const { filesystem, download } = await this.readPackage(
       input.sourceKey,
       input.remoteAssetId,
       input.version
     );
-    if (filesystem.stale)
-      throw new SkillHubError('hub_unreachable', 'A fresh hub filesystem declaration is required.');
-    this.assertCompatibility(filesystem);
-    const download = await this.client.packageArchive(
-      input.sourceKey,
-      input.remoteAssetId,
-      input.version
-    );
-    // With a declared digest the download must match it exactly; a url-source
-    // package has no upstream digest and stays a snapshot of these bytes —
-    // recorded as such, never claimed as verified provenance.
-    this.client.verifyDeclared(download, filesystem);
 
+    return this.previewPackage(input, { filesystem, download });
+  }
+
+  private async previewPackage(
+    input: HubAcquisitionPreviewInput,
+    { filesystem, download }: Awaited<ReturnType<SkillHubAcquisitionService['readPackage']>>
+  ): Promise<HubAcquisitionPreview> {
     let inspection: HubPackageInspection;
     let entryHead: string | null = null;
     let failure: { code: string; message: string } | null = null;
@@ -391,7 +445,23 @@ export class SkillHubAcquisitionService {
   // Confirm
   // -------------------------------------------------------------------------
 
-  async confirm(input: HubAcquisitionConfirmInput): Promise<HubAcquisitionRecord> {
+  async confirmMany(tenantId: string, actorUserId: string, ids: readonly string[]) {
+    const records: HubAcquisitionRecord[] = [];
+    // Lazily resolve egress so configured-hub confirmations work on hosts without public sources.
+    let reader: ReturnType<PublicSkillSource['packageReader']> | undefined;
+    for (const acquisitionId of new Set(ids))
+      records.push(
+        await this.confirm({ tenantId, actorUserId, acquisitionId }, (asset, version) =>
+          (reader ??= this.client.publicSkills.packageReader())(asset, version)
+        )
+      );
+    return records;
+  }
+
+  async confirm(
+    input: HubAcquisitionConfirmInput,
+    publicReader?: ReturnType<PublicSkillSource['packageReader']>
+  ): Promise<HubAcquisitionRecord> {
     if (!input.acquisitionId && !input.token)
       throw new SkillHubError('hub_invalid_request', 'An acquisition id or token is required.');
     const record = input.acquisitionId
@@ -409,17 +479,22 @@ export class SkillHubAcquisitionService {
       );
 
     return this.withFingerprintLock(record, async () => {
-      let current =
-        (await this.store.transitionAcquisition(
-          record.tenantId,
-          record.id,
-          ['previewed', 'confirming'],
-          { status: 'confirming', failure: null }
-        )) ?? record;
-      if (current.status === 'installed' || current.status === 'linked') return current;
+      const current = await this.store.transitionAcquisition(
+        record.tenantId,
+        record.id,
+        ['previewed', 'confirming'],
+        { status: 'confirming', failure: null }
+      );
+      if (!current) {
+        const latest = await this.store.getAcquisition(record.tenantId, record.id);
+        if (latest?.status === 'installed' || latest?.status === 'linked') return latest;
+        throw new SkillHubError(
+          'hub_import_failed',
+          latest?.failure?.message ?? 'Acquisition changed. Preview it again.'
+        );
+      }
       try {
-        current = await this.importLocked(current, input);
-        return current;
+        return await this.importLocked(current, input, publicReader);
       } catch (error) {
         const failure =
           error instanceof SkillHubError
@@ -430,7 +505,7 @@ export class SkillHubAcquisitionService {
               };
         await this.store
           .transitionAcquisition(record.tenantId, record.id, ['confirming'], {
-            status: 'failed',
+            status: error instanceof SkillHubError && error.retriable ? 'previewed' : 'failed',
             failure
           })
           .catch(() => undefined);
@@ -455,7 +530,8 @@ export class SkillHubAcquisitionService {
 
   private async importLocked(
     record: HubAcquisitionRecord,
-    input: HubAcquisitionConfirmInput
+    input: HubAcquisitionConfirmInput,
+    publicReader?: ReturnType<PublicSkillSource['packageReader']>
   ): Promise<HubAcquisitionRecord> {
     if (!this.artifacts)
       throw new SkillHubError(
@@ -464,25 +540,17 @@ export class SkillHubAcquisitionService {
       );
     // Re-download and re-verify: identical remote version with different
     // bytes is a source conflict — refuse, never overwrite the prior install.
-    const filesystem = await this.client.filesystem(
+    const { filesystem, download } = await this.readPackage(
       record.sourceKey,
       record.remoteAssetId,
-      record.requestedVersion ?? record.actualVersion!
+      record.requestedVersion ?? record.actualVersion!,
+      publicReader
     );
-    if (filesystem.stale)
-      throw new SkillHubError('hub_unreachable', 'A fresh hub filesystem declaration is required.');
-    this.assertCompatibility(filesystem);
     if (filesystem.version !== record.actualVersion)
       throw new SkillHubError(
         'hub_source_conflict',
         'The hub version differs from the approved preview.'
       );
-    const download = await this.client.packageArchive(
-      record.sourceKey,
-      record.remoteAssetId,
-      record.requestedVersion ?? record.actualVersion!
-    );
-    this.client.verifyDeclared(download, filesystem);
     if (hubArchiveDigest(download.bytes) !== record.archiveDigest)
       throw new SkillHubError(
         'hub_source_conflict',
@@ -531,7 +599,10 @@ export class SkillHubAcquisitionService {
       ...(packageI18n ? { i18n: packageI18n } : {})
     });
     const presentation = localizedAsset(display, packageI18n?.defaultLocale ?? 'zh-CN');
-    const skillKey = `${HUB_SKILL_KEY_PREFIX}${record.sourceKey}.${record.remoteAssetId}`;
+    const skillKey =
+      record.sourceKey === PUBLIC_SKILL_SOURCE
+        ? `${HUB_SKILL_KEY_PREFIX}public.${hubArchiveDigest(new TextEncoder().encode(record.remoteAssetId)).slice(7)}`
+        : `${HUB_SKILL_KEY_PREFIX}${record.sourceKey}.${record.remoteAssetId}`;
     let skill;
     try {
       skill = await this.skills.getSkill(record.tenantId, { key: skillKey });
@@ -564,7 +635,7 @@ export class SkillHubAcquisitionService {
         if (file.path !== SKILL_ENTRY_PATH && !assetKind(file.path)) continue;
         const artifact = await this.artifacts.put({
           tenantId: record.tenantId,
-          name: `skill-hub/${record.sourceKey}/${record.remoteAssetId}/${file.path}`,
+          name: `skill-hub/${record.sourceKey}/${record.sourceKey === PUBLIC_SKILL_SOURCE ? record.id : record.remoteAssetId}/${file.path}`,
           mediaType:
             file.path === SKILL_ENTRY_PATH ? 'text/markdown' : assetKind(file.path)!.mediaType,
           content: (async function* content() {
@@ -680,10 +751,19 @@ export class SkillHubAcquisitionService {
       revision: Pick<SkillRevisionRecord, 'id' | 'status' | 'revoked'> | null;
     }>
   > {
-    const records = await this.store.listAcquisitions(tenantId, {
-      status: 'installed',
-      limit: 500
-    });
+    const records: HubAcquisitionRecord[] = [];
+    let before: { createdAt: string; id: string } | undefined;
+    for (;;) {
+      const page = await this.store.listAcquisitions(tenantId, {
+        status: 'installed',
+        limit: 500,
+        ...(before ? { before } : {})
+      });
+      records.push(...page);
+      if (page.length < 500) break;
+      const last = page[page.length - 1]!;
+      before = { createdAt: last.createdAt, id: last.id };
+    }
     const result = [];
     for (const record of records) {
       let skill = null;
@@ -871,7 +951,7 @@ export function inspectHubPackage(
         ? candidate.name.slice(prefix.length)
         : candidate.name;
     if (relative === '') continue;
-    if (!prefix || !candidate.name.startsWith(prefix)) {
+    if (prefix && !candidate.name.startsWith(prefix)) {
       findings.push({
         code: 'unrelated_file',
         details: { path: candidate.name },
@@ -959,7 +1039,19 @@ export function inspectHubPackage(
   // Validate the original standard skill name independently of the community
   // archive directory, which can change when another author forks the package.
   try {
-    parseCommunitySkill(entryFile.bytes);
+    const skill = parseCommunitySkill(entryFile.bytes);
+    findings.push({
+      code: 'skill_metadata',
+      message: skill.name,
+      details: {
+        name: skill.name,
+        ...(typeof skill.metadata['description'] === 'string'
+          ? { description: skill.metadata['description'].slice(0, 1024) }
+          : {}),
+        ...(skill.allowedTools ? { allowedTools: skill.allowedTools } : {})
+      },
+      severity: 'info'
+    });
   } catch (cause) {
     throw new SkillHubError(
       'hub_entry_invalid',

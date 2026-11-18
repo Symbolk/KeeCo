@@ -48,7 +48,7 @@ it('authors an optional workflow through authorized session calls, audit and iso
       beforeToolCall = undefined;
       await hook();
     }
-    const discover = body.tools?.find((t) => t.function.name === 'agent_capabilities');
+    const discover = body.tools?.find((t) => t.function.name === 'tools_load');
     const call = !done && (tool ?? discover);
     const fn = call
       ? {

@@ -166,13 +166,13 @@ describe('native tools use durable intent and receipt under the held writer', ()
           {
             ...definition(
               async () => ({
-                toolDiscovery: 'search-v1',
+                toolDiscovery: 'catalog-v2',
                 loadedTools: ['agent_creator_catalog']
               }),
               'none'
             ),
-            name: 'agent.capabilities',
-            executionPin: { capability: 'agent.capabilities' }
+            name: 'tools.load',
+            executionPin: { capability: 'tools.load' }
           },
           {
             ...definition(catalog, 'none'),
@@ -207,7 +207,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
           })
         ]);
         expect(await execute('unknown', name)).toEqual(failed);
-        expect((await execute('discover', 'agent.capabilities')).isError).toBe(false);
+        expect((await execute('discover', 'tools.load')).isError).toBe(false);
         const prompt = await h.run.agent.ctx.systemPrompt.assemble(assembleContextFor(h.run.agent));
         expect(prompt.tools.map((tool) => tool.name)).toContain('agent_creator_catalog');
         expect((await execute('catalog', 'agent_creator_catalog')).isError).toBe(false);
@@ -418,7 +418,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
   it('checks continued callable aliases under the new run at assembly and before dispatch', async () => {
     const current = {
       id: 'tool-run',
-      binding: {},
+      binding: { tools: [{ capability: 'docs', operations: ['read'] }] },
       input: { sessionContext: {}, principal: { subject: { kind: 'user' } } },
       status: 'running',
       barrier: { active: false }
@@ -429,7 +429,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         new Set(names.filter((name) => granted.has(name)))
     );
     const owner = new NativeAgentTools({
-      coreToolIds: ['agent.capabilities'],
+      coreToolIds: ['tools.load'],
       permissions: { discoverable } as never,
       store: {
         getRun: async (id: string) => (id === current.id ? current : null),
@@ -460,7 +460,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
       granted.clear();
       await expect(first.validate?.()).rejects.toThrow('native_continued_tool_visibility_changed');
       const revised = await prompt.assemble(assembleContextFor(h.run.agent));
-      expect(revised.tools.map((tool) => tool.name)).toEqual(['agent.capabilities']);
+      expect(revised.tools.map((tool) => tool.name)).toEqual(['tools.load']);
     } finally {
       await h.close();
       await owner.close();
@@ -472,13 +472,13 @@ describe('native tools use durable intent and receipt under the held writer', ()
       {
         ...definition(
           async () => ({
-            toolDiscovery: 'search-v1',
+            toolDiscovery: 'catalog-v2',
             loadedTools: ['project.files.read', 'unbound.tool']
           }),
           'none'
         ),
-        name: 'agent.capabilities',
-        executionPin: { capability: 'agent.capabilities' }
+        name: 'tools.load',
+        executionPin: { capability: 'tools.load' }
       },
       {
         ...definition(async () => ({}), 'none'),
@@ -494,18 +494,18 @@ describe('native tools use durable intent and receipt under the held writer', ()
     const prompt = h.run.agent.ctx.systemPrompt;
     try {
       const before = await prompt.assemble(assembleContextFor(h.run.agent));
-      expect(before.tools.map((tool) => tool.name)).toEqual(['agent.capabilities']);
+      expect(before.tools.map((tool) => tool.name)).toEqual(['tools.load']);
       await h.tools.execute({
         callId: 'discover' as never,
-        name: 'agent.capabilities',
+        name: 'tools.load',
         arguments: {},
         agent: h.run.agent,
         signal: new AbortController().signal
       });
       const after = await prompt.assemble(assembleContextFor(h.run.agent));
       expect(after.tools.map((tool) => tool.name).sort()).toEqual([
-        'agent.capabilities',
-        'project.files.read'
+        'project.files.read',
+        'tools.load'
       ]);
       const restored = new NativeToolVisibility();
       restored.restore(h.ledger.correlationsOf('tool-run'));
@@ -514,7 +514,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
           .project(h.tools.schemas())
           .map((tool) => tool.name)
           .sort()
-      ).toEqual(['agent.capabilities', 'project.files.read']);
+      ).toEqual(['project.files.read', 'tools.load']);
     } finally {
       await h.close();
     }

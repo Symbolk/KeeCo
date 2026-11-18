@@ -298,7 +298,7 @@ try {
     'session.create'
   ];
   const task = await execute(host, [
-    { id: 'agent.capabilities', args: { names: operations } },
+    { id: 'tools.load', args: { names: operations } },
     { id: 'project.search', args: { query: '工具联调' } },
     { id: 'project.create', args: { name: '工具联调项目', description: '由本地智能体工具创建' } },
     {
@@ -372,7 +372,7 @@ try {
   const location = await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: ['session.current'] } },
+      { id: 'tools.load', args: { names: ['session.current'] } },
       { id: 'session.current', args: {} }
     ],
     '请确认当前项目。',
@@ -386,7 +386,7 @@ try {
   await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: ['project.create'] } },
+      { id: 'tools.load', args: { names: ['project.create'] } },
       {
         id: 'project.create',
         args: { name: '不得创建', description: '' },
@@ -450,7 +450,7 @@ try {
   await page.goto(`${host.origin}/session/${task.sessionId}`, { waitUntil: 'domcontentloaded' });
   scenario = {
     steps: [
-      { id: 'agent.capabilities', args: { names: ['project.create'] } },
+      { id: 'tools.load', args: { names: ['project.create'] } },
       {
         id: 'project.create',
         args: { name: '浏览器触发项目', description: '通过页面授权并发送任务创建' }

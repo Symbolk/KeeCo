@@ -12,7 +12,8 @@ export async function goalCompletionEvidence(
   const excluded = new Set([
     'agent.plan',
     'agent.finish',
-    'agent.capabilities',
+    'tools.load',
+    'catalog.search',
     'agent.result',
     'session.evidence.read'
   ]);

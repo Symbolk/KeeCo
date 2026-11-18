@@ -71,7 +71,10 @@ export function withCapabilityApprovalPolicy(
       if (
         confirmation !== 'confirmation-required' &&
         input.mode === 'on_demand' &&
-        (await permissions.officeTaskAllows(run, definition.id, input.arguments))
+        ((offer.scope.kind === 'resources' &&
+          offer.scope.recipient &&
+          (await permissions.matchesTaskGrant(run, offer))) ||
+          (await permissions.officeTaskAllows(run, definition.id, input.arguments)))
       )
         return 'session-owned';
       return confirmation;

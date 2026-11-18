@@ -1,4 +1,4 @@
-import { SessionCodingFolder } from './SessionCodingFolder';
+import { useSessionLocalFolder } from './useSessionLocalFolder';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
@@ -73,11 +73,17 @@ import {
   restorePreviousSessionDraft,
   type SessionDraftSnapshot
 } from './sessionDraft';
-import type { SessionExecutionOptions } from '@keeco/contracts';
-import { Crosshair, Sparkles, X } from 'lucide-react';
+import {
+  sessionPresetIdSchema,
+  type SessionExecutionOptions,
+  type SessionPresetId
+} from '@keeco/contracts';
+import { Crosshair, FolderOpen, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
-import { useNavigate } from 'react-router-dom';
+import { SessionSkillInstall, type SkillInstallStart } from './SessionSkillInstall';
+import { entityIdSchema } from '@keeco/contracts/interaction/identity';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { KnowledgeSourcePicker } from '@keeco/plugins/builtin/knowledge/client/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
@@ -454,6 +460,9 @@ export default function SessionComposerAdapter({
   const [skillLaunchAttempt, setSkillLaunchAttempt] = useState(0);
   const skillLaunchBlocked =
     pendingSkillLaunch?.scope === operationScope && pendingSkillLaunch.key === prefill?.key;
+  const [installedForNextTurn, setInstalledForNextTurn] = useState<
+    SessionSkillSelection & { scope: string }
+  >();
   const [appendMode] = useMessageAppendMode(userId);
   const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
   const displayCommand = useAssetDisplay();
@@ -461,6 +470,14 @@ export default function SessionComposerAdapter({
   const sendMode =
     !goalOptions &&
     !isSessionCommand &&
+    !(
+      installedForNextTurn?.scope === operationScope &&
+      selectedSkills.some(
+        (pin) =>
+          pin.skillId === installedForNextTurn.skillId &&
+          pin.revisionId === installedForNextTurn.revisionId
+      )
+    ) &&
     session.state.liveRun &&
     !session.state.session?.dispatchPaused &&
     appendMode === 'immediate'
@@ -509,11 +526,38 @@ export default function SessionComposerAdapter({
     currentContributionScope.current = contributionScope;
     contributionCreation.current = undefined;
     setContributionCreating(false);
+    setPickingFolder(false);
     return () => {
       currentContributionScope.current = {};
     };
   }, [contributionScope]);
   const navigate = useNavigate();
+  const location = useLocation();
+  const [installParams, setInstallParams] = useSearchParams();
+  const [skillSearchScope, setSkillSearchScope] = useState<string>();
+  const acquisitionIds = [...new Set(installParams.getAll('skillAcquisition'))];
+  const oldAsset = installParams.get('hubAsset');
+  const oldSource = installParams.get('hubSource');
+  const oldVersion = installParams.get('hubVersion');
+  const skillInstallStart: SkillInstallStart | undefined =
+    acquisitionIds.length &&
+    acquisitionIds.length <= 32 &&
+    acquisitionIds.every((id) => entityIdSchema.safeParse(id).success)
+      ? { acquisitionIds }
+      : oldAsset && oldSource && oldVersion && entityIdSchema.safeParse(oldAsset).success
+        ? { remoteAssetId: oldAsset, sourceKey: oldSource, version: oldVersion }
+        : skillSearchScope === operationScope
+          ? 'search'
+          : undefined;
+  const closeSkillInstall = () => {
+    setSkillSearchScope(undefined);
+    if (acquisitionIds.length || oldAsset) {
+      const next = new URLSearchParams(installParams);
+      for (const key of ['skillAcquisition', 'hubAsset', 'hubSource', 'hubVersion'])
+        next.delete(key);
+      setInstallParams(next, { replace: true, state: location.state });
+    }
+  };
   async function openContribution(contribution: SessionComposerContribution) {
     const action = contribution.voiceAction;
     if (!action || action.disabledReason || preparingFresh || locked) return;
@@ -862,10 +906,21 @@ export default function SessionComposerAdapter({
   ]);
 
   const skillsCatalog = useSessionSkills(signedIn && (catalogsWanted || selectedSkills.length > 0));
-  const selectedSkillSourceUnavailable = selectedSkills.some(
-    (selection) =>
-      skillsCatalog.unavailable === (selection.storeInstallationId ? 'published' : 'standard')
-  );
+  const skillSourceUnavailable = (selection: SessionSkillSelection) => {
+    if (!skillsCatalog.unavailable) return false;
+    return (
+      !skillsCatalog.data?.some(
+        (row) =>
+          (row.storeInstallationId ?? row.id) ===
+          (selection.storeInstallationId ?? selection.skillId)
+      ) &&
+      (skillsCatalog.unavailable === 'partial' ||
+        (selection.storeInstallationId
+          ? skillsCatalog.unavailable === 'published'
+          : skillsCatalog.unavailable !== 'published'))
+    );
+  };
+  const selectedSkillSourceUnavailable = selectedSkills.some(skillSourceUnavailable);
   const latestSkillsCatalog = useRef(skillsCatalog);
   latestSkillsCatalog.current = skillsCatalog;
   const pendingSkillSelections = useRef(new Map<string, { skills: Set<string> }>());
@@ -956,8 +1011,7 @@ export default function SessionComposerAdapter({
     !skillsCatalog.isLoading &&
     !skillsCatalog.error &&
     selectedSkills.some((selection) => {
-      if (skillsCatalog.unavailable === (selection.storeInstallationId ? 'published' : 'standard'))
-        return false;
+      if (skillSourceUnavailable(selection)) return false;
       const skill = skillsCatalog.data?.find(
         (entry) =>
           (selection.storeInstallationRevisionId ||
@@ -966,6 +1020,8 @@ export default function SessionComposerAdapter({
       );
       return (
         !skill ||
+        (skill.availableRevisionIds &&
+          !skill.availableRevisionIds.includes(selection.revisionId)) ||
         skill.status !== 'active' ||
         (installedSkillSelections(skill).find((pin) => pin.skillId === selection.skillId)
           ?.revisionId === selection.revisionId &&
@@ -999,12 +1055,44 @@ export default function SessionComposerAdapter({
       );
       return (
         skill?.status === 'active' &&
+        !skill.availableRevisionIds &&
         Boolean(skill.latestRevisionId) &&
         installedSkillSelections(skill).find((pin) => pin.skillId === selection.skillId)
           ?.revisionId !== selection.revisionId
       );
     });
   const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
+  const selectedPreset =
+    executionOptions.preset ?? session.state.session?.sessionPreset ?? 'standard';
+  const canSelectPreset =
+    !agentId &&
+    !draftAdvice &&
+    !isSessionCommand &&
+    !documentReferences.length &&
+    sendMode === 'advance';
+  const presetNames: Record<Exclude<SessionPresetId, 'standard'>, string> = {
+    'code-review': interfaceCopy('代码审查预设'),
+    development: interfaceCopy('开发验证预设'),
+    'web-development': interfaceCopy('网页开发预设')
+  };
+  const presetGroup: AgentInputComposerCapabilityGroup = {
+    id: 'session-preset',
+    label: interfaceCopy('能力预设'),
+    icon: SlidersHorizontal,
+    description: interfaceCopy('选择本次任务需要的能力，清除选择后使用通用预设。'),
+    items: sessionPresetIdSchema.options
+      .filter((id) => id !== 'standard')
+      .map((id) => ({
+        id,
+        name: presetNames[id],
+        selected: id === selectedPreset
+      })),
+    onToggle: (item, selected) =>
+      setExecutionOptions((current) => ({
+        ...current,
+        preset: selected ? sessionPresetIdSchema.parse(item.id) : 'standard'
+      }))
+  };
   const skillGroup: AgentInputComposerCapabilityGroup = {
     id: 'skill',
     label: interfaceCopy('技能'),
@@ -1045,6 +1133,7 @@ export default function SessionComposerAdapter({
           enterpriseProvided: skill.enterpriseProvided,
           description:
             selection &&
+            !skill.availableRevisionIds &&
             pins.some(
               (pin) =>
                 selected.find((prior) => prior.skillId === pin.skillId)?.revisionId !==
@@ -1055,7 +1144,14 @@ export default function SessionComposerAdapter({
                     ? '版本已更新，保留所选版本'
                     : '版本已更新，新任务使用当前安装版本'
                 )
-              : skill.description || undefined,
+              : [
+                  skill.description,
+                  skill.versionLabels?.length
+                    ? interfaceCopy('可用版本') + ' · ' + skill.versionLabels.join(', ')
+                    : undefined
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || undefined,
           selected: Boolean(selection),
           warning:
             selection && agentId
@@ -1091,12 +1187,11 @@ export default function SessionComposerAdapter({
             ).find((skill) => skill.skillId === selection.skillId)?.name ??
             interfaceCopy('已选择技能'),
           selected: true,
-          warning:
-            skillsCatalog.unavailable === (selection.storeInstallationId ? 'published' : 'standard')
-              ? interfaceCopy('技能目录读取失败')
-              : skillsCatalog.data
-                ? interfaceCopy('该技能已不可用，请移除')
-                : undefined
+          warning: skillSourceUnavailable(selection)
+            ? interfaceCopy('技能目录读取失败')
+            : skillsCatalog.data
+              ? interfaceCopy('该技能已不可用，请移除')
+              : undefined
         }))
     ]
   };
@@ -1355,48 +1450,50 @@ export default function SessionComposerAdapter({
       </div>
     ) : null;
 
-  const folderControl =
+  const localFolder = useSessionLocalFolder(
+    authSubjectId(user),
+    existingSession?.id,
     signedIn &&
-    user?.kind === 'local-owner' &&
-    !remoteSession &&
-    !externalProvider &&
-    !draftAdvice &&
-    (!scope.startsWith('session:') || !!existingSession) &&
-    !presentingFirstMessage &&
-    !preparingFresh ? (
-      <SessionCodingFolder
-        key={operationScope}
-        sessionId={existingSession?.id}
-        disabled={projectAssignmentBlocked}
-        onBusy={setPickingFolder}
-        onError={setNotice}
-        onPick={async (selection) => {
-          const target =
-            existingSession?.id ??
-            (
-              await createEmptySession({
-                commandKey: createClientIdempotencyKey('folder-session'),
-                title: selection.name.slice(0, 120),
-                ...(currentProjectId ? { projectId: currentProjectId } : {})
-              })
-            ).sessionId;
-          const { folder } = await apiCommand<{ folder: { id: string; path: string } }>(
-            `/api/v1/sessions/${target}/coding-folder`,
-            { selectionToken: selection.token }
-          );
-          if (
-            !existingSession &&
-            userId &&
-            currentContributionScope.current === contributionScope
-          ) {
-            saveSessionDraftSnapshot(userId, `session:${target}`, currentSnapshotRef.current());
-            setPickingFolder(false);
-            navigate('/session/' + target);
-          }
-          return folder;
-        }}
-      />
-    ) : null;
+      user?.kind === 'local-owner' &&
+      !remoteSession &&
+      !externalProvider &&
+      !draftAdvice &&
+      !attachedTop &&
+      (!scope.startsWith('session:') || !!existingSession) &&
+      (!existingSession || session.state.role === 'owner') &&
+      (!!existingSession || !currentProjectId) &&
+      !presentingFirstMessage &&
+      !preparingFresh
+  );
+  useEffect(() => {
+    if (localFolder.error) setNotice(localFolder.error.message);
+  }, [localFolder.error]);
+
+  async function chooseLocalFolder() {
+    if (!localFolder.canChoose || currentProjectId || projectAssignmentBlocked) return;
+    setPickingFolder(true);
+    try {
+      const { selection } = await localFolder.choose();
+      if (!selection || currentContributionScope.current !== contributionScope) return;
+      const target =
+        existingSession?.id ??
+        (
+          await createEmptySession({
+            commandKey: createClientIdempotencyKey('folder-session'),
+            title: selection.name.slice(0, 120)
+          })
+        ).sessionId;
+      await localFolder.bind(target, selection.token);
+      if (!existingSession && userId && currentContributionScope.current === contributionScope) {
+        saveSessionDraftSnapshot(userId, `session:${target}`, currentSnapshotRef.current());
+        navigate('/session/' + target);
+      }
+    } catch (cause) {
+      if (currentContributionScope.current === contributionScope) setNotice(projectMessage(cause));
+    } finally {
+      if (currentContributionScope.current === contributionScope) setPickingFolder(false);
+    }
+  }
 
   const compactModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
@@ -1638,7 +1735,8 @@ export default function SessionComposerAdapter({
                 (row) =>
                   !row.storeInstallationId &&
                   row.id === skill.skillId &&
-                  row.latestRevisionId === skill.revisionId
+                  (row.latestRevisionId === skill.revisionId ||
+                    row.availableRevisionIds?.includes(skill.revisionId))
               )
         )
       ) {
@@ -1690,6 +1788,10 @@ export default function SessionComposerAdapter({
       // controls advertised by the currently selected model, including after
       // restoring a draft or switching away from another provider.
       const submittedExecutionOptions: SessionExecutionOptions = {
+        ...(canSelectPreset &&
+        (executionOptions.preset || (goalOptions && selectedPreset !== 'standard'))
+          ? { preset: selectedPreset }
+          : {}),
         ...(reviewedPlan
           ? { taskMode: 'execute' as const }
           : executionOptions.taskMode
@@ -1804,6 +1906,8 @@ export default function SessionComposerAdapter({
           ? { runtimeMode: runtimeModeSelection }
           : {})
       });
+      if (result.ok && sendMode === 'advance' && activeScope.current === operationScope)
+        setInstalledForNextTurn(undefined);
       if (materialDraft && result.ok && loadMaterialDraft(userId, scope)?.key === materialDraft.key)
         saveMaterialDraft(userId, scope);
       if (activeScope.current !== operationScope) return;
@@ -1862,6 +1966,8 @@ export default function SessionComposerAdapter({
       preparingFresh,
       draftModelUnavailable,
       materialDraft,
+      canSelectPreset,
+      selectedPreset,
       isSessionCommand,
       creatorDeciding,
       contributions,
@@ -2063,6 +2169,44 @@ export default function SessionComposerAdapter({
 
   const composer = (
     <>
+      {skillInstallStart &&
+        signedIn &&
+        !remoteSession &&
+        !preparingFresh &&
+        !draftAdvice &&
+        (!scope.startsWith('session:') || scope === 'session:' + existingSession?.id) && (
+          <SessionSkillInstall
+            key={JSON.stringify([operationScope, user?.tenantId, skillInstallStart])}
+            scope={JSON.stringify([operationScope, user?.tenantId])}
+            start={skillInstallStart}
+            disabledReason={
+              locked
+                ? interfaceCopy('当前会话不可操作')
+                : agentId
+                  ? interfaceCopy('智能体发布自带技能，不能追加技能选择。')
+                  : undefined
+            }
+            onClose={closeSkillInstall}
+            onInstalled={async (skillId, revisionId) => {
+              setCatalogsWanted(true);
+              const result = await skillsCatalog.refetch();
+              if (activeScope.current !== operationScope) return;
+              if (
+                result.error ||
+                !result.data?.skills.some(
+                  (s) => s.id === skillId && s.availableRevisionIds?.includes(revisionId)
+                )
+              )
+                throw new Error(interfaceCopy('技能已安装，暂时无法载入该版本，请重试。'));
+              const prior = skillsSelectionRef.current.values.filter((s) => s.skillId !== skillId);
+              if (prior.length >= 8)
+                throw new Error(interfaceCopy('最多选择 8 项技能，请先移除部分技能后重试。'));
+              setSelectedSkills([...prior, { skillId, revisionId }]);
+              setInstalledForNextTurn({ scope: operationScope, skillId, revisionId });
+              setNotice(interfaceCopy('技能已加入当前会话，发送下一条消息即可使用。'));
+            }}
+          />
+        )}
       <Modal
         open={voiceSettingsOpen}
         title={interfaceCopy('语音设置')}
@@ -2538,10 +2682,13 @@ export default function SessionComposerAdapter({
             }
             onVoiceSettings={() => setVoiceSettingsOpen(true)}
             contextControls={
-              attachedTop ? undefined : folderControl ? (
+              attachedTop ? undefined : localFolder.folder ? (
                 <>
                   {projectChrome}
-                  {folderControl}
+                  <span className="sess-project-local-context" title={localFolder.folder.path}>
+                    <FolderOpen size={15} />
+                    {localFolder.folder.path.split(/[/\\]/).pop()}
+                  </span>
                 </>
               ) : (
                 projectChrome
@@ -2646,8 +2793,36 @@ export default function SessionComposerAdapter({
                 ) : null}
               </>
             }
+            extensionActions={
+              signedIn && !remoteSession && !hasMobileNativeCarrier() && !draftAdvice
+                ? [
+                    ...(localFolder.canChoose && !currentProjectId
+                      ? [
+                          {
+                            id: 'local-folder',
+                            label: interfaceCopy('访问本地文件夹'),
+                            description: interfaceCopy('在本会话中使用所选目录里的文件'),
+                            icon: FolderOpen,
+                            disabled: projectAssignmentBlocked,
+                            onSelect: () => void chooseLocalFolder()
+                          }
+                        ]
+                      : []),
+                    {
+                      id: 'find-skills',
+                      label: interfaceCopy('查找技能'),
+                      description: interfaceCopy('搜索技能或从公开链接安装'),
+                      icon: Sparkles,
+                      disabled: Boolean(locked) || !!agentId || preparingFresh,
+                      onSelect: () => setSkillSearchScope(operationScope)
+                    }
+                  ]
+                : []
+            }
             capabilities={
-              preparingFresh || remoteSession || hasMobileNativeCarrier() ? [] : [skillGroup]
+              preparingFresh || remoteSession || hasMobileNativeCarrier()
+                ? []
+                : [skillGroup, ...(canSelectPreset ? [presetGroup] : [])]
             }
             pluginControl={
               preparingFresh || remoteSession || hasMobileNativeCarrier()

@@ -31,7 +31,7 @@ it('loads a published meeting skill and reads the full transcript through author
         const names = body.tools.map((tool: { function: { name: string } }) => tool.function.name);
         if (step === 0)
           call = {
-            name: 'agent_capabilities',
+            name: 'tools_load',
             arguments: JSON.stringify({ names: ['session.meeting.read'] })
           };
         else if (step === 1) call = { name: 'session_meeting_read', arguments: '{}' };

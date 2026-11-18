@@ -51,7 +51,7 @@ it('adds host defaults before the ordinary binding is sealed', async () => {
   const h = harness();
   await h.port.preflight(input);
   expect(h.defaults).toHaveBeenCalledOnce();
-  expect(h.prepare.mock.calls[0]?.[1]?.plugins).toEqual([core]);
+  expect(h.prepare.mock.calls[0]?.[1]).toMatchObject({ plugins: [], automaticPlugins: [core] });
 });
 it('keeps an explicit subset and other selections without widening or duplicating the core plugin', async () => {
   const h = harness();

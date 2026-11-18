@@ -315,14 +315,15 @@ export function sessionPluginAdapters(
         // or declaring them as task dependencies. Availability is not authority:
         // an unavailable optional tool is removed, never rebound or executed.
         const optional =
-          !binding.agent &&
-          !binding.agentDebug &&
-          !binding.graph &&
-          tool.connector?.unbound === true &&
-          !tool.plugin &&
-          !tool.cordis &&
-          !tool.sessionPlugin &&
-          !tool.workflow;
+          tool.automaticSessionPlugin ||
+          (!binding.agent &&
+            !binding.agentDebug &&
+            !binding.graph &&
+            tool.connector?.unbound === true &&
+            !tool.plugin &&
+            !tool.cordis &&
+            !tool.sessionPlugin &&
+            !tool.workflow);
         const registrations: (() => void)[] = [];
         try {
           const target = targets.find((value) => value.describeCapability?.(tool.capability));
@@ -339,7 +340,10 @@ export function sessionPluginAdapters(
             registrations.push(
               runtime.register({
                 ...definition,
-                ...(tool.sessionPlugin && !('cordis' in tool.sessionPlugin) && tool.plugin
+                ...(!tool.automaticSessionPlugin &&
+                tool.sessionPlugin &&
+                !('cordis' in tool.sessionPlugin) &&
+                tool.plugin
                   ? {
                       initiallyVisible: true as const,
                       description: `${tool.plugin.packageKey}: ${definition.description}`

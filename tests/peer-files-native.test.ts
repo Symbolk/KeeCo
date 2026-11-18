@@ -333,7 +333,7 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
     ]);
     const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
       .capabilities;
-    const grantIds = ['agent.capabilities', ...ids];
+    const grantIds = ['tools.load', ...ids];
     const grants = capabilities.filter((c: { id: string }) => grantIds.includes(c.id));
     expect(grants).toHaveLength(grantIds.length);
     await call('POST', '/api/v1/account/capability-settings/batch', {
@@ -348,7 +348,7 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
     });
     await runFlow(
       [
-        () => invoke('agent.capabilities', { names: ['device.material.receive'] }),
+        () => invoke('tools.load', { names: ['device.material.receive'] }),
         (result, names) => {
           expect(names).not.toContain('device_material_receive');
           expect(JSON.stringify(result)).toContain('Only tools currently available');
@@ -358,7 +358,7 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
     );
     let material: Result['material'];
     const completed = await runFlow([
-      () => invoke('agent.capabilities', { names: [...ids, 'session.attachment.read'] }),
+      () => invoke('tools.load', { names: [...ids, 'session.attachment.read'] }),
       () => invoke('device.files.devices', {}),
       (result) => {
         expect(result.items).toContainEqual(expect.objectContaining({ pairingId }));
@@ -424,7 +424,7 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
     };
     let transferId = '';
     const interrupted = await runFlow([
-      () => invoke('agent.capabilities', { names: ids }),
+      () => invoke('tools.load', { names: ids }),
       () =>
         invoke('device.material.receive', {
           pairingId,
@@ -449,7 +449,7 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
       return afterRestart(...args);
     };
     await runFlow([
-      () => invoke('agent.capabilities', { names: ids }),
+      () => invoke('tools.load', { names: ids }),
       () => invoke('device.material.status', {}),
       (result) => {
         expect(result.items).toHaveLength(0);
@@ -461,7 +461,7 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
     ]);
     await runFlow(
       [
-        () => invoke('agent.capabilities', { names: ids }),
+        () => invoke('tools.load', { names: ids }),
         () => invoke('device.material.status', {}),
         (result) => {
           expect(result.items).toContainEqual(

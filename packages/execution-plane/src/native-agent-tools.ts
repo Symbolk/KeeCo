@@ -1,4 +1,10 @@
-import { registerDiscoveryFilter } from './harness/tool-visibility.js';
+import { permissionSource } from '@keeco/plugins/builtin/permissions';
+import {
+  registerDiscoveryFilter,
+  registerSessionInitialTools,
+  registerRuntimeCatalog,
+  type SessionCatalogSummary
+} from './harness/tool-visibility.js';
 import { isBoundResourceRead } from './application-permission-port.js';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
@@ -63,6 +69,7 @@ export interface NativeSessionCapabilities {
   projects?: import('./project-tools.js').ProjectToolsAccess;
   /** Project file workspace; absent = the file tools fail closed. */
   projectFiles?: import('@keeco/plugins/builtin/project-files').ProjectFileToolsPort;
+  projectGit?: import('./project-process-tools.js').ProjectGitToolsAccess;
   projectProcess?: import('./project-process-tools.js').ProjectProcessToolsAccess;
 }
 import type {
@@ -90,6 +97,28 @@ import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/buil
 import type { MemoryCommands } from '@keeco/plugins/builtin/memory';
 
 export interface NativeAgentToolOptions {
+  sessionFileScope?(
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ): Promise<'workspace' | 'desktop' | null>;
+  workspaceSkills?(
+    authorize: (run: RunRecord, capability: string, args: Record<string, unknown>) => Promise<void>
+  ): (run: RunRecord) => Promise<SessionCatalogSummary[]>;
+  availableAutomaticTools?(
+    binding: NonNullable<RunRecord['binding']>
+  ): Promise<ReadonlySet<string>>;
+  runtimeCatalog?(
+    principal: NonNullable<RunRecord['input']['principal']>,
+    model: NonNullable<RunRecord['binding']>['model']
+  ): Promise<SessionCatalogSummary[]>;
+  searchAssets?(
+    actor: {
+      tenantId: string;
+      userId: string;
+      authentication?: import('@keeco/agent-runtime').ExecutionPrincipal['accountAuthentication'];
+    },
+    query: import('@keeco/contracts').SessionCatalogQuery
+  ): Promise<import('@keeco/contracts').SessionCatalogResult>;
   /** Original binding authority, resolved by the trusted host at each use. */
   withBindingCommitGuard?: AgentBindingUseGuard;
   /** Trusted plugin contributions. They retain the ordinary sealed dispatch,
@@ -106,6 +135,7 @@ export interface NativeAgentToolOptions {
   web?: () => Pick<WebSearchService, 'search' | 'fetch'> | null;
   instructions?: () => ExecutionInstructionProvider | null;
   skillsAdmin?: () => SkillsAdmin | null;
+  installedSkillCatalog?: import('@keeco/plugins/builtin/skills').SkillToolsHost['installedSkillCatalog'];
   skillHub?: import('@keeco/plugins/builtin/skills').SkillToolsHost['skillHub'];
   skillSession?: (run: RunRecord) => Promise<string | null>;
   session?: () => NativeSessionCapabilities | null;
@@ -147,6 +177,8 @@ export class NativeAgentTools implements ExecutionTarget {
   readonly id = 'native-agent-tools';
   readonly kind = 'local-trusted';
   readonly trusted = true;
+  private readonly workspaceSkills:
+    ((run: RunRecord) => Promise<SessionCatalogSummary[]>) | undefined;
   private tools: readonly Tool[];
   private contributionsBound = false;
   private dispatchStarted = false;
@@ -178,6 +210,21 @@ export class NativeAgentTools implements ExecutionTarget {
     this.contributionsBound = options.contributions !== undefined;
     this.sessionOwners = options.session;
     const store = options.store;
+    this.workspaceSkills = options.workspaceSkills?.(async (run, capability, args) => {
+      if (!this.permissions || !run.binding?.tools.some((tool) => tool.capability === capability))
+        throw new Error('workspace_skill_access_denied');
+      // This authorizes discovery of a bounded manifest header. File contents
+      // still require a ledger-owned project.files.read invocation and declaration.
+      const offer = await this.permissions.offer(run, capability, args);
+      if (
+        !offer ||
+        offer.requiresConfirmation ||
+        offer.confirmationRequired ||
+        !run.input.principal ||
+        !(await this.permissions.allows(permissionSource(run.input.principal), offer, run, args))
+      )
+        throw new Error('workspace_skill_access_denied');
+    });
     const sessionOwners = () => this.sessionOwners?.() ?? null;
     this.tools = [
       ...createCoreToolContributions({
@@ -218,6 +265,9 @@ export class NativeAgentTools implements ExecutionTarget {
         },
         ...(options.web ? { web: { web: options.web } } : {}),
         skills: {
+          ...(options.installedSkillCatalog
+            ? { installedSkillCatalog: options.installedSkillCatalog }
+            : {}),
           ...(options.skillHub ? { skillHub: options.skillHub } : {}),
           ...(options.instructions ? { instructions: options.instructions } : {}),
           ...(options.skillsAdmin ? { skillsAdmin: options.skillsAdmin } : {}),
@@ -311,9 +361,104 @@ export class NativeAgentTools implements ExecutionTarget {
   canExecute(id: string): boolean {
     return !this.closed && this.tools.some((tool) => tool.id === id);
   }
-  async filterDiscoverable(run: RunRecord, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  async searchAssets(run: RunRecord, query: import('@keeco/contracts').SessionCatalogQuery) {
+    const principal = run.input.principal;
+    if (
+      !this.options.searchAssets ||
+      !run.input.sessionContext ||
+      principal?.subject.kind !== 'user' ||
+      principal.delegatedBy ||
+      run.parentRunId ||
+      run.input.sessionContext.parentRunId ||
+      run.binding?.agent ||
+      run.binding?.agentDebug ||
+      principal.source === 'automation'
+    )
+      return undefined;
+    if (
+      run.status !== 'running' ||
+      run.barrier.active ||
+      !(await this.options.store.revalidateSessionRun?.(run.id))?.ok
+    )
+      throw new Error('session_authorization_revoked');
+    return this.options.searchAssets(
+      {
+        tenantId: principal.tenantId,
+        userId: principal.subject.id,
+        authentication: principal.accountAuthentication
+      },
+      query
+    );
+  }
+  async liveSessionAssets(run: RunRecord) {
+    return this.options.runtimeCatalog ? this.liveCatalog(run) : undefined;
+  }
+  private async liveCatalog(run: RunRecord): Promise<SessionCatalogSummary[]> {
+    const binding = run.binding;
+    if (
+      this.closed ||
+      !binding ||
+      (!binding.workspaceSkillDiscovery && !binding.catalogCandidates?.length) ||
+      run.status !== 'running' ||
+      run.barrier.active ||
+      !run.input.sessionContext ||
+      run.parentRunId ||
+      run.input.sessionContext.parentRunId ||
+      binding.agent ||
+      binding.agentDebug ||
+      binding.principal.delegatedBy ||
+      binding.principal.source === 'automation' ||
+      binding.principal.subject.kind !== 'user' ||
+      !(await this.options.store.revalidateSessionRun?.(run.id))?.ok
+    )
+      return [];
+    const [installed, workspace] = await Promise.all([
+      this.options.runtimeCatalog?.(binding.principal, binding.model).catch(() => []) ?? [],
+      binding.workspaceSkillDiscovery ? (this.workspaceSkills?.(run).catch(() => []) ?? []) : []
+    ]);
+    const pins = new Map(
+      binding.catalogCandidates?.map((pin) => [JSON.stringify([pin.kind, pin.id]), pin.digest])
+    );
+    return [
+      ...installed.filter((row) => pins.get(JSON.stringify([row.kind, row.id])) === row.digest),
+      ...workspace
+    ];
+  }
+
+  async filterDiscoverable(
+    run: RunRecord,
+    ids: readonly string[],
+    currentCatalog?: readonly SessionCatalogSummary[]
+  ): Promise<ReadonlySet<string>> {
     if (!this.permissions || run.input.principal?.subject.kind !== 'user') return new Set(ids);
-    return this.permissions.discoverable(run, ids);
+    const visible = new Set(await this.permissions.discoverable(run, ids));
+    if (
+      this.options.runtimeCatalog &&
+      (visible.has('skill.read') || visible.has('catalog.consult'))
+    ) {
+      const catalog = currentCatalog ?? (await this.liveCatalog(run));
+      if (!catalog.some((row) => !row.file)) visible.delete('catalog.consult');
+      if (!run.binding?.skills.length && !catalog.some((row) => row.kind === 'skill' && !row.file))
+        visible.delete('skill.read');
+    }
+    if (
+      this.options.availableAutomaticTools &&
+      run.binding?.tools.some((tool) => tool.automaticSessionPlugin)
+    ) {
+      const pins = new Set(
+        run.binding.tools
+          .filter((tool) => tool.automaticSessionPlugin)
+          .map((tool) => tool.capability)
+      );
+      const candidates = [...visible]
+        .map((id) => [id, this.permissions!.definition(id, run)?.capability ?? id] as const)
+        .filter(([, capability]) => pins.has(capability));
+      if (candidates.length) {
+        const allowed = await this.options.availableAutomaticTools(run.binding);
+        for (const [id, capability] of candidates) if (!allowed.has(capability)) visible.delete(id);
+      }
+    }
+    return visible;
   }
   unavailableReason(run: RunRecord, id: string): string | undefined {
     const definition = this.permissions?.definition(id, run);
@@ -396,15 +541,66 @@ export class NativeAgentTools implements ExecutionTarget {
       for (const tool of this.tools) {
         const definitions = defineNativeToolDefinitions({
           specs: [
-            { ...specs.get(tool.id)!, ...(tool.streamingRead ? { streamingRead: true } : {}) }
+            {
+              ...specs.get(tool.id)!,
+              ...(tool.taskReadScope ? { taskReadScope: tool.taskReadScope } : {}),
+              ...(tool.streamingRead ? { streamingRead: true } : {})
+            }
           ],
           invoke: (id, args, run, signal, dispatch) =>
             this.invokeTool(id, args, run, signal, dispatch),
           runFor: input.runFor,
           ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
         });
-        if (tool.id === 'agent.capabilities') {
-          registerDiscoveryFilter(definitions[0]!, async (runId, names) => {
+        if (tool.id === 'tools.load') {
+          // A fresh composer is admitted before its Session row exists. Resolve the
+          // file surface during assembly against the persisted owner and folder.
+          const fileScope = this.options.sessionFileScope;
+          if (fileScope)
+            registerSessionInitialTools(definitions[0]!, async (runId) => {
+              const run = await this.options.store.getRun(runId);
+              const principal = run?.input.principal;
+              const session = run?.input.sessionContext;
+              if (
+                this.closed ||
+                !run?.binding ||
+                run.status !== 'running' ||
+                run.barrier.active ||
+                !session ||
+                run.parentRunId ||
+                session.parentRunId ||
+                run.binding.agent ||
+                run.binding.agentDebug ||
+                run.binding.catalogConsultation ||
+                !principal ||
+                principal.subject.kind !== 'user' ||
+                principal.delegatedBy ||
+                principal.source === 'automation' ||
+                !(await this.options.store.revalidateSessionRun?.(runId))?.ok
+              )
+                return [];
+              const scope = await fileScope(
+                { tenantId: principal.tenantId, userId: principal.subject.id },
+                session.sessionId
+              );
+              if (scope === 'workspace')
+                return [
+                  'project.files.list',
+                  'project.files.glob',
+                  'project.files.search',
+                  'project.files.read'
+                ];
+              return scope === 'desktop' &&
+                principal.localOwnerAuthentication &&
+                !principal.peerAccess
+                ? ['local.paths.search']
+                : [];
+            });
+          registerRuntimeCatalog(definitions[0]!, async (runId) => {
+            const run = await this.options.store.getRun(runId);
+            return run ? this.liveCatalog(run) : [];
+          });
+          registerDiscoveryFilter(definitions[0]!, async (runId, names, catalog) => {
             const run = await this.options.store.getRun(runId);
             if (
               this.closed ||
@@ -417,7 +613,7 @@ export class NativeAgentTools implements ExecutionTarget {
               !(await this.options.store.revalidateSessionRun?.(runId))?.ok
             )
               return new Set();
-            return this.filterDiscoverable(run, names);
+            return this.filterDiscoverable(run, names, catalog);
           });
         }
         const retract = input.register(definitions);

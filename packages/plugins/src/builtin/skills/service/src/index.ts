@@ -70,3 +70,5 @@ export * from './native-authoring.js';
 export * from './external-source.js';
 
 export * from './external-package.js';
+
+export { PUBLIC_SKILL_SOURCE, PublicSkillSource } from './public-skill-source.js';

@@ -31,7 +31,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
         body.tools?.find(
           (tool: { function: { name: string } }) => tool.function.name === name.replaceAll('.', '_')
         )?.function.name;
-      const names = ['agent.capabilities', 'session.meeting.read'];
+      const names = ['tools.load', 'session.meeting.read'];
       let name = step === 0 ? find(names[0]!) : step < 3 ? find(names[1]!) : undefined;
       let args: object =
         step === 0
@@ -53,7 +53,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
           });
         const last = observations.at(-1);
         if (!find('session.meeting.next') || !find('session.meeting.update')) {
-          name = find('agent.capabilities');
+          name = find('tools.load');
           args = { names: ['session.meeting.next', 'session.meeting.update'] };
         } else if (last?.section === 'transcript' && last.items?.length) {
           name = find('session.meeting.update');

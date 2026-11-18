@@ -127,13 +127,13 @@ it.each(['rebase', 'cherry-pick', 'revert'] as const)(
       expect((await get(operationPath)).statusCode).toBe(409);
       expect((await get(conflictRead)).statusCode).toBe(409);
       await expect(
-        host.runtime.context.localCoding.git.operationReview(actor, project.id)
+        host.runtime.context.workspaceGit.operationReview(actor, project.id)
       ).rejects.toThrow();
       await setEnabled(true);
       await setEnabled(false);
       expect((await post(operationPath, abort)).statusCode).toBe(409);
       await expect(
-        host.runtime.context.localCoding.git.operate(actor, project.id, abort)
+        host.runtime.context.workspaceGit.operate(actor, project.id, abort)
       ).rejects.toThrow();
       expect(await state()).toEqual(paused);
       await host.close();
@@ -174,7 +174,7 @@ it.each(['rebase', 'cherry-pick', 'revert'] as const)(
       await setEnabled(false);
       expect((await post(conflictPath, resolve)).statusCode).toBe(409);
       await expect(
-        host.runtime.context.localCoding.git.resolveConflict(actor, project.id, resolve)
+        host.runtime.context.workspaceGit.resolveConflict(actor, project.id, resolve)
       ).rejects.toThrow();
       expect(await state()).toEqual(unresolved);
       await setEnabled(true);
@@ -193,7 +193,7 @@ it.each(['rebase', 'cherry-pick', 'revert'] as const)(
       await setEnabled(false);
       expect((await post(operationPath, continuation)).statusCode).toBe(409);
       await expect(
-        host.runtime.context.localCoding.git.operate(actor, project.id, continuation)
+        host.runtime.context.workspaceGit.operate(actor, project.id, continuation)
       ).rejects.toThrow();
       expect(await state()).toEqual(ready);
       await setEnabled(true);

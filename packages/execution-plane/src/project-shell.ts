@@ -120,8 +120,10 @@ export class LocalProjectShell {
     }, 500);
     let status: string;
     let exit: ShellExit | undefined;
+    let before: string | undefined;
     let error: string | undefined;
     try {
+      before = await scope.sourceDigest?.().catch(() => undefined);
       exit = await runProjectShell(
         scope.root,
         input,
@@ -139,9 +141,17 @@ export class LocalProjectShell {
     } finally {
       clearInterval(timer);
     }
+    const after = before && (await scope.sourceDigest?.().catch(() => undefined));
+    const sourceChanged = before && after ? before !== after : null;
     await this.db.query('UPDATE project_shell_executions SET status=?, result=? WHERE id=?', [
       status,
-      JSON.stringify({ ...exit, error, stdout: job.stdout.finish(), stderr: job.stderr.finish() }),
+      JSON.stringify({
+        ...exit,
+        error,
+        sourceChanged,
+        stdout: job.stdout.finish(),
+        stderr: job.stderr.finish()
+      }),
       id
     ]);
   }

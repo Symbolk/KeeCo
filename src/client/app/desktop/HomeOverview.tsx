@@ -106,11 +106,19 @@ function HomeDashboard({
       { replace: !open }
     );
   const [now, setNow] = useState(() => new Date());
+  const today = dateKey(now);
+  const selectedDate = validHomeDate(params.get('homeDay'));
+  const start = validHomeDate(params.get('homeStart')) ?? weekStart(selectedDate ?? today);
+  const days = weekDates(start);
   const prefix = ['home-dashboard', identity];
   useHomeRefresh(identity, enabled);
   const agenda = useQuery({
-    queryKey: [...prefix, 'agenda'],
-    queryFn: ({ signal }) => apiGet<AgendaSnapshot>('/api/v1/meeting-agenda', { signal }),
+    queryKey: [...prefix, 'agenda', start],
+    queryFn: ({ signal }) =>
+      apiGet<AgendaSnapshot>('/api/v1/meeting-agenda', {
+        signal,
+        query: { from: start, until: dateKey(weekDates(start, 8)[7]!) }
+      }),
     enabled,
     retry: false,
     refetchOnWindowFocus: false,
@@ -144,10 +152,6 @@ function HomeDashboard({
       clearInterval(tick);
     };
   }, [identity, client]);
-  const today = dateKey(now);
-  const selectedDate = validHomeDate(params.get('homeDay'));
-  const start = validHomeDate(params.get('homeStart')) ?? weekStart(selectedDate ?? today);
-  const days = weekDates(start);
   const change = (values: Record<string, string | undefined>) =>
     setParams(
       (previous) => {

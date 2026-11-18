@@ -643,19 +643,53 @@
   min-height: 0;
 }
 
-/* File actions, editing commands and reading status have separate stable rows. */
+/* File actions, editing commands and reading status share one stable row that
+   scrolls sideways with wheel and edge arrows like the editor tab list. */
 .office-document-statusbar {
   display: flex;
   flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: stretch;
   min-height: 34px;
-  padding: 2px 12px;
   border-top: 1px solid var(--app-border-soft, #e3e7ed);
   background: var(--app-surface, #fff);
   color: var(--app-muted, #64748b);
   font-size: 12px;
+}
+.office-document-statusbar-row {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  /* One right-aligned pack instead of space-between spreading items into
+     the middle of the row; `safe` falls back to start when the row
+     overflows so every item stays reachable by scrolling (issue #93). */
+  justify-content: safe flex-end;
+  gap: 12px;
+  padding: 2px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.office-document-statusbar-row::-webkit-scrollbar {
+  display: none;
+}
+.office-document-statusbar-row > * {
+  flex-shrink: 0;
+}
+.office-statusbar-scroll.ant-btn {
+  align-self: center;
+  flex: none;
+  /* Theme color separates row-scrolling from the white page-turn arrows. */
+  color: var(--app-primary, #3264d6);
+}
+/* Antd's text-variant hover rule outranks a plain class override, so the
+   themed color is pinned for every interactive state. */
+.office-statusbar-scroll.ant-btn:is(:hover, :focus-visible, :active) {
+  color: var(--app-primary, #3264d6) !important;
+}
+.office-statusbar-scroll[data-hidden='true'] {
+  visibility: hidden;
+  pointer-events: none;
 }
 .office-suite-toolbar[data-section='history'],
 .office-suite-toolbar[data-section='view'],
@@ -745,8 +779,13 @@
 .office-document-status-actions:empty {
   display: none;
 }
-.office-document-statusbar > .office-suite-toolbar {
-  margin-inline-start: auto;
+@container workspace (max-width: 570px) {
+  .office-document-statusbar .office-save-status {
+    max-width: 56px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 @container workspace (max-width: 560px) {
   .office-word-navigation .office-toolbar-menu-trigger {

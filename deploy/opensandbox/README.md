@@ -7,7 +7,9 @@ docker build -f deploy/opensandbox/server.Dockerfile -t keeco/opensandbox-server
 docker build -f deploy/opensandbox/workspace.Dockerfile -t keeco/opensandbox-workspace:resource-v1 .
 ```
 
-Use the server image in `deploy/test/compose.yaml`, and set `opensandbox.image` to
+The test compose and its storage provisioning records are kept with the
+internal test deployment and are not distributed in this repository. Use the
+server image in that compose, and set `opensandbox.image` to
 `keeco/opensandbox-workspace:resource-v1`. Pin resulting image digests for releases.
 The pinned server patch deliberately fails its build when upstream source layout
 changes. The workspace contains the matching execd; runtime injection into the
@@ -29,7 +31,8 @@ plugin-host process's failure domain.
 2026-10-13 deployment update: the ingress supervisor and trusted Cordis host now
 run in separate processes. Plugins still share the host process; this is not
 per-plugin isolation. Test persistent mounts now have separate bounded ext4
-filesystems; see [storage provisioning](../storage/README.md). The OpenSandbox
+filesystems; the storage provisioning setup is part of the same internal test
+deployment records. The OpenSandbox
 control service also has CPU/memory/PID/FD/tmp/log limits in the test compose.
 The deployment and isolated image evidence are recorded in
 the continuation report（本地记录，不随源码分发）.

@@ -1,8 +1,11 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { credentialAudienceFor, setManagementCredentialActive } from './credentialAudience';
 afterEach(() => {
   setManagementCredentialActive(false);
   vi.unstubAllGlobals();
+});
+beforeEach(() => {
+  sessionStorage.clear();
 });
 it('never infers management from a URL without an activated Web boundary', () => {
   expect(credentialAudienceFor('/api/center/v1/users')).toBe('use');
@@ -79,4 +82,46 @@ it('scopes enterprise workflow editing separately from the execution and decisio
     '/api/runtime/v1/human-tasks/decisions'
   ])
     expect(credentialAudienceFor(path, 'enterprise')).toBe('use');
+});
+
+it('keeps one management tab selector across a hard refresh of the same tab', async () => {
+  const first = (await import('./credentialAudience')).managementRequestHeaders(
+    '/api/v1/users',
+    'management'
+  );
+  const selector = first['X-KeeCo-Management-Tab']!;
+  expect(selector).toMatch(/^[a-f0-9]{32}$/);
+  expect(sessionStorage.getItem('keeco:management-tab')).toBe(selector);
+  // A hard reload re-initializes the module; the stored selector must survive.
+  vi.resetModules();
+  const reloaded = (await import('./credentialAudience')).managementRequestHeaders(
+    '/api/v1/users',
+    'management'
+  );
+  expect(reloaded['X-KeeCo-Management-Tab']).toBe(selector);
+});
+it('issues a fresh management tab selector for a tab without stored state', async () => {
+  const first = (await import('./credentialAudience')).managementRequestHeaders(
+    '/api/v1/auth/management-session',
+    'use'
+  );
+  const previous = first['X-KeeCo-Management-Tab']!;
+  sessionStorage.clear();
+  vi.resetModules();
+  const fresh = (await import('./credentialAudience')).managementRequestHeaders(
+    '/api/v1/auth/management-session',
+    'use'
+  );
+  expect(fresh['X-KeeCo-Management-Tab']).toMatch(/^[a-f0-9]{32}$/);
+  expect(fresh['X-KeeCo-Management-Tab']).not.toBe(previous);
+});
+it('regenerates an invalid stored management tab selector', async () => {
+  sessionStorage.setItem('keeco:management-tab', 'not-a-selector');
+  vi.resetModules();
+  const headers = (await import('./credentialAudience')).managementRequestHeaders(
+    '/api/v1/users',
+    'management'
+  );
+  expect(headers['X-KeeCo-Management-Tab']).toMatch(/^[a-f0-9]{32}$/);
+  expect(sessionStorage.getItem('keeco:management-tab')).toBe(headers['X-KeeCo-Management-Tab']);
 });

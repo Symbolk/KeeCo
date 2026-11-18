@@ -334,10 +334,17 @@
 }
 .office-slide-filmstrip {
   position: relative;
+  display: flex;
+  flex-direction: column;
   padding: 0;
-  overflow: auto;
+  /* The strip itself is the shell; the thumbnail list scrolls so the
+     resize handle stays put over the full divider (issue #93). */
+  overflow: hidden;
 }
 .office-slide-thumbnails {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   padding: 8px 12px;
 }
 .office-slide-filmstrip.is-outline .office-slide-thumbnail {
@@ -407,24 +414,68 @@
   font-size: 10px;
   color: var(--app-text-secondary, #687181);
 }
+/* The resize handle exists only in the wide side-strip layout below. */
+.office-slide-filmstrip > .keeco-split-handle {
+  display: none;
+}
 @container (min-width: 640px) {
   .office-document-workspace.is-pptx:has(> .office-slide-filmstrip:not([hidden]))
     > .office-preview-stage {
-    margin-left: 152px;
+    margin-left: var(--office-filmstrip-width, 152px);
   }
   .office-document-workspace.is-pptx > .office-slide-filmstrip {
     position: absolute;
     inset: 0 auto 0 0;
-    width: 152px;
+    width: var(--office-filmstrip-width, 152px);
     border-right: 1px solid var(--app-border-soft, #e3e7ed);
     background: var(--app-canvas, #eef1f5);
+    /* Outranks the mobile strip's overflow-x rule at any cascade order so a
+       1px content overhang can never scroll the strip sideways (issue #93). */
+    overflow: hidden;
   }
+  .office-slide-filmstrip > .keeco-split-handle {
+    display: block;
+  }
+  /* The divider itself is the drag guide: hovering or dragging recolors the
+     strip's border so the moving line always coincides with the divider and
+     can never detach into the slide stage (issue #93). */
+  .office-slide-filmstrip:has(
+      > .keeco-split-handle:is(:hover, :focus-visible, .keeco-split-handle-active)
+    ) {
+    border-right-color: var(--ant-color-primary, #3264d6);
+  }
+  .office-slide-filmstrip > .keeco-split-handle::after {
+    display: none;
+  }
+  /* The wide strip is a top-down column of thumbnails separated by 8px with
+     no sideways scroll: the list stretches to the strip and each thumbnail
+     fills the column, so the only margin is the 8px inset (issue #93). */
   .office-slide-filmstrip .office-slide-thumbnails {
     flex-direction: column;
+    justify-content: flex-start;
+    width: auto;
+    min-width: 0;
+    gap: 8px;
+    padding: 8px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .office-slide-filmstrip .office-slide-thumbnails::-webkit-scrollbar {
+    display: none;
   }
   .office-slide-filmstrip .office-slide-thumbnail,
   .office-slide-filmstrip.is-outline .office-slide-thumbnail {
-    width: 120px;
+    /* Fill the column; the strip width alone decides the preview size. */
+    width: 100%;
+  }
+  /* The mode tabs keep one fixed starting inset whatever the dragged width
+     or the reference button's wrap state does to the header row. */
+  .office-slide-filmstrip > .office-slide-navigation {
+    justify-content: flex-start;
+  }
+  .office-slide-filmstrip > .office-slide-navigation .office-ribbon-tabs {
+    margin-inline-start: 2px;
   }
 }
 

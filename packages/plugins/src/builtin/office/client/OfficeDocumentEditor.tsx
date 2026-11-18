@@ -81,7 +81,12 @@ import {
 import { SlideShow as OfficeSlideShow } from '@keeco/components/advanced/SlideShow';
 import { EditorTabAction } from '@keeco/components/advanced/EditorTabStrip';
 import { useOverflowScroll } from '@keeco/components/advanced/useOverflowScroll';
-import { createOfficeSlideRenderer, OfficeSlideThumbnails } from './OfficeSlideThumbnails';
+import {
+  clampFilmstripWidth,
+  createOfficeSlideRenderer,
+  FILMSTRIP_WIDTH,
+  OfficeSlideThumbnails
+} from './OfficeSlideThumbnails';
 import {
   OfficeWordSurface,
   OfficeSheetSurface,
@@ -460,6 +465,22 @@ function EditableOfficeDocument({
     edges: statusEdges,
     nudge: statusNudge
   } = useOverflowScroll<HTMLDivElement>();
+  // The slide filmstrip width is a durable preference (issue #93).
+  const [filmstripWidth, setFilmstripWidth] = useState(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('keeco.office.filmstrip-width'));
+      return Number.isFinite(saved) && saved > 0 ? clampFilmstripWidth(saved) : FILMSTRIP_WIDTH.default;
+    } catch {
+      return FILMSTRIP_WIDTH.default;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('keeco.office.filmstrip-width', String(filmstripWidth));
+    } catch {
+      /* The width stays for this visit only. */
+    }
+  }, [filmstripWidth]);
   const [slidesToolbar, setSlidesToolbar] = useState<HTMLDivElement | null>(null);
   const [thumbnailsVisible, setThumbnailsVisible] = useState(true);
   const [manualWordZoomDocumentId, setManualWordZoomDocumentId] = useState<string>();
@@ -1551,7 +1572,14 @@ function EditableOfficeDocument({
           aria-label={interfaceCopy('幻灯片工具栏区域')}
         />
       ) : null}
-      <div className={`office-document-workspace${format === 'pptx' ? ' is-pptx' : ''}`}>
+      <div
+        className={`office-document-workspace${format === 'pptx' ? ' is-pptx' : ''}`}
+        style={
+          format === 'pptx'
+            ? ({ '--office-filmstrip-width': `${filmstripWidth}px` } as CSSProperties)
+            : undefined
+        }
+      >
         <Dropdown
           trigger={['contextMenu']}
           classNames={{ root: 'office-float-dropdown' }}
@@ -1789,6 +1817,8 @@ function EditableOfficeDocument({
             selected={index}
             activeSvg={svg}
             renderSlide={renderSlide}
+            width={filmstripWidth}
+            onWidthChange={setFilmstripWidth}
             onSelect={(value) => {
               setSlideIndex(value);
               setSelection({});

@@ -1,11 +1,18 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Dropdown, type MenuProps } from '@keeco/components/basic';
+import { Dropdown, type MenuProps, SplitHandle } from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Link2, Presentation, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { OfficeRibbon } from './OfficeRibbon';
 import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
 import { type OfficeDocument, type OfficeSlide } from '@keeco/shared/api/types/office';
+
+/** The side filmstrip keeps a user-adjustable width (issue #93). The minimum
+ *  fits one thumbnail column, the list padding and a classic scrollbar
+ *  without sideways scroll. */
+export const FILMSTRIP_WIDTH = { min: 136, max: 360, default: 152 } as const;
+export const clampFilmstripWidth = (value: number) =>
+  Math.round(Math.max(FILMSTRIP_WIDTH.min, Math.min(FILMSTRIP_WIDTH.max, value)));
 
 /** One cache per opened document version, shared by the stage and filmstrip. */
 export function createOfficeSlideRenderer(document?: OfficeDocument) {
@@ -60,7 +67,9 @@ export function OfficeSlideThumbnails({
   renderSlide,
   onSelect,
   actions,
-  hidden = false
+  hidden = false,
+  width = FILMSTRIP_WIDTH.default,
+  onWidthChange
 }: {
   slides: OfficeSlide[];
   selected: number;
@@ -69,11 +78,50 @@ export function OfficeSlideThumbnails({
   onSelect: (index: number) => void;
   actions?: SlidePageActions;
   hidden?: boolean;
+  width?: number;
+  onWidthChange?: (width: number) => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const strip = useRef<HTMLElement>(null);
   const [mode, setMode] = useState('幻灯片');
+  // Dragging the strip's right edge resizes the side filmstrip.
+  const resize = useRef<{ x: number; width: number } | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const onResizeStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !onWidthChange) return;
+    event.preventDefault();
+    resize.current = { x: event.clientX, width };
+    setResizing(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!resize.current || !onWidthChange) return;
+    onWidthChange(clampFilmstripWidth(resize.current.width + event.clientX - resize.current.x));
+  };
+  const onResizeEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    resize.current = null;
+    setResizing(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+  const onResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!onWidthChange) return;
+    const step = event.shiftKey ? 80 : 24;
+    const next =
+      event.key === 'ArrowRight'
+        ? width + step
+        : event.key === 'ArrowLeft'
+          ? width - step
+          : event.key === 'Home'
+            ? FILMSTRIP_WIDTH.min
+            : event.key === 'End'
+              ? FILMSTRIP_WIDTH.max
+              : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    onWidthChange(clampFilmstripWidth(next));
+  };
   // Filmstrip-local clipboard of copied slide ids in page order. Kept as a ref:
   // copying must survive re-renders and slide refreshes without reselecting.
   const copiedSlideIds = useRef<string[]>([]);
@@ -320,6 +368,28 @@ export function OfficeSlideThumbnails({
           </li>
         ))}
       </ol>
+      {onWidthChange ? (
+        <SplitHandle
+          edge="right"
+          hideWhenCompact={false}
+          active={resizing}
+          aria-label={interfaceCopy('调整幻灯片缩略图宽度')}
+          aria-valuemin={FILMSTRIP_WIDTH.min}
+          aria-valuemax={FILMSTRIP_WIDTH.max}
+          aria-valuenow={width}
+          title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
+          onPointerDown={onResizeStart}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onPointerCancel={onResizeEnd}
+          onLostPointerCapture={() => {
+            resize.current = null;
+            setResizing(false);
+          }}
+          onDoubleClick={() => onWidthChange(FILMSTRIP_WIDTH.default)}
+          onKeyDown={onResizeKeyDown}
+        />
+      ) : null}
     </nav>
   );
 }

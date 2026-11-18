@@ -226,20 +226,37 @@ without simulated update transport.
 ### Computer Use helper app
 
 `KeeComputerUse.app` is a separate per-machine macOS artifact; it is not part of
-the DMG and is not installed by the desktop installer. Build it from the
-release checkout with `node scripts/interaction/build-macos-helper.mjs
---signing-identity <Developer ID Application identity>` (`--development`
-produces a local ad-hoc build). The script verifies the pinned upstream CUA
-driver digest, brands and code-signs the host bundle, and writes a build record
-under `.local`. Install the result at `~/Applications/KeeComputerUse.app`.
+the DMG and is not installed by the desktop installer. From the release checkout,
+build it with your Developer ID Application signing identity:
 
-Discovery is pinned to the exact driver SHA-256 and version recorded in
+```sh
+node scripts/interaction/build-macos-helper.mjs \
+  --signing-identity 'Developer ID Application: Your signing identity'
+```
+
+Use `--development` for a local ad-hoc build. The script verifies the pinned
+upstream CUA driver digest, brands and code-signs the host bundle, and writes a
+build record under `.local`.
+
+Before installing the helper, verify the signature on the built app and check the
+bundled driver against the manifest. Replace `.local/KeeComputerUse.app` with the
+path passed to `--output` if you changed the build destination.
+
+```sh
+helper_app=.local/KeeComputerUse.app
+expected_sha256=$(node -p "require('./scripts/interaction/driver-manifest.json').components.find(({ id }) => id === 'cua-driver').sha256")
+/usr/bin/codesign --verify --strict "$helper_app" &&
+  printf '%s  %s\n' "$expected_sha256" "$helper_app/Contents/Resources/cua-driver" |
+  /usr/bin/shasum -a 256 --check
+```
+
+Install the verified result at `~/Applications/KeeComputerUse.app` and grant
+it Accessibility and Screen Recording permissions in System Settings. Discovery
+is pinned to the driver SHA-256 and version recorded in
 `scripts/interaction/driver-manifest.json` and
-`apps/api/src/local-authoring-computer.ts`: an unverified installation is never
-launched, and there is no silent fallback to desktop capture. The user grants
-Accessibility and screen-recording permissions to KeeComputerUse.app in System
-Settings; the app cannot grant them itself. Verify built artifacts with
-`node scripts/interaction/verify-artifacts.mjs`.
+`apps/api/src/local-authoring-computer.ts`. KeeCo launches the driver only when
+the installed copy matches the pin, and there is no silent fallback to desktop
+capture.
 
 ## Test installer pipeline (2026-10-19)
 

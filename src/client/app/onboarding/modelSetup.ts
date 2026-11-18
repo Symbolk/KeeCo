@@ -18,6 +18,7 @@ export interface ModelSetupValues {
   apiKey: string;
   upstreamModelId: string;
   protocol: LanguageProtocol;
+  maxOutputTokens?: number;
 }
 /** Successful writes survive retries in memory; credentials never enter browser storage. */
 export interface SetupProgress {
@@ -89,16 +90,24 @@ export async function saveModelSetup(
       throw new SetupConnectionError(interfaceCopy('未找到对话模型，请输入模型名称后重试。'));
   }
   let failure = '';
+  // The manual capacity binds to the model the user explicitly chose; an
+  // auto-selected candidate keeps its own reported capacity and only falls
+  // back to the manual value when it reports none, so a fallback model never
+  // inherits a limit meant for the preferred one.
+  const explicitModel = Boolean(values.upstreamModelId?.trim());
   for (const upstreamModelId of candidates) {
     checkCurrent();
     const metadata = discoveredModels.find((model) => model.id === upstreamModelId);
+    const capacity = explicitModel
+      ? (values.maxOutputTokens ?? metadata?.maxOutputTokens)
+      : (metadata?.maxOutputTokens ?? values.maxOutputTokens);
     const model = {
       providerId,
       modelId: progress.providerKey,
       upstreamModelId,
       name: metadata?.displayName || upstreamModelId,
       ...(metadata?.contextLength ? { contextLength: metadata.contextLength } : {}),
-      ...(metadata?.maxOutputTokens ? { maxOutputTokens: metadata.maxOutputTokens } : {}),
+      ...(capacity ? { maxOutputTokens: capacity } : {}),
       modelTypes: ['text'],
       protocol: values.protocol
     };

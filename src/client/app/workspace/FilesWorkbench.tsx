@@ -313,15 +313,6 @@ export function FilesWorkbench({
                   renderTab={renderFile}
                 />
               )}
-              {!readOnlyPhone && !tabs.active && tabs.tabs.length > 0 && (
-                <ControlButton
-                  className="files-return-editor"
-                  htmlType="button"
-                  onClick={() => tabs.select(tabs.tabs.at(-1)!.key)}
-                >
-                  {interfaceCopy('返回已打开的文件')}
-                </ControlButton>
-              )}
             </div>
           </div>
         </FileBrowserNavigation.Provider>

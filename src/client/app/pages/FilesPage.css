@@ -531,19 +531,6 @@
   height: 100%;
   min-height: 0;
 }
-.files-workbench-content:has(> .files-return-editor):not([data-split='true']) {
-  display: flex;
-  flex-direction: column;
-}
-.files-workbench-content:has(> .files-return-editor) > .files-workbench-browser {
-  flex: 1;
-  min-height: 0;
-}
-.files-workbench-content > .files-return-editor {
-  position: static;
-  align-self: flex-end;
-  margin-inline: var(--keeco-space-4);
-}
 .material-phone-reader {
   display: flex;
   flex-direction: column;

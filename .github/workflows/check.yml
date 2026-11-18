@@ -49,8 +49,13 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run format:check
-  client-and-docs:
+  client-tests:
+    name: Client tests (${{ matrix.shard }})
     runs-on: [self-hosted, linux, x64, keeco-linux, keeco-heavy]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,16 +65,38 @@ jobs:
       - *install-linux-dependencies
       - run: npm run setup
       - run: npm run build:server
-      - run: npm run test:client
-      - run: npm run build:client
-      - run: npm run build:docs
+      - name: Run client test shard
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
+        run: npm run test --workspace @keeco/client -- --shard="$TEST_SHARD"
+  client-builds:
+    name: Build ${{ matrix.target }}
+    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-heavy]
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [client, docs]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - *install-linux-dependencies
+      - run: npm run setup
+      - run: npm run build:server
+      - name: Build client or documentation
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: npm run "build:$BUILD_TARGET"
   backend-tests:
-    name: Backend tests (${{ matrix.shard }})
+    name: Backend ${{ matrix.project }} (${{ matrix.shard }})
     runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker, keeco-heavy]
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        project: [unit, serial]
+        shard: [1/4, 2/4, 3/4, 4/4]
     services:
       postgres:
         image: postgres:17-alpine
@@ -101,6 +128,7 @@ jobs:
           P25D_CODEX_PG: '1'
           DOCUMENT_IMPORT_PG: '1'
           M01B_CODEX_PG: '1'
+          TEST_PROJECT: ${{ matrix.project }}
           TEST_SHARD: ${{ matrix.shard }}
         run: |
           mkdir -p .local
@@ -109,7 +137,7 @@ jobs:
             connectionString: $KEECO_A2A_PG_TEST_URL
             maxConnections: 3
           YAML
-          npm test -- --shard="$TEST_SHARD"
+          npm test -- --project="$TEST_PROJECT" --shard="$TEST_SHARD"
   deployment-image:
     runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker, keeco-heavy]
     env:
@@ -119,6 +147,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Check the release source manifest before building
+        run: node scripts/release-manifest.mjs --verify-source
       - name: Build deployment image
         run: docker build -f deploy/Dockerfile -t "$DEPLOYMENT_IMAGE" .
       - name: Verify the built image with an isolated database
@@ -131,20 +161,22 @@ jobs:
           fi
   verify:
     runs-on: [self-hosted, linux, x64, keeco-linux, keeco-light]
-    needs: [source-checks, client-and-docs, backend-tests, deployment-image]
+    needs: [source-checks, client-tests, client-builds, backend-tests, deployment-image]
     if: always()
     steps:
       - name: Require every verification job to pass
         env:
           SOURCE_CHECKS: ${{ needs.source-checks.result }}
-          CLIENT_AND_DOCS: ${{ needs.client-and-docs.result }}
+          CLIENT_TESTS: ${{ needs.client-tests.result }}
+          CLIENT_BUILDS: ${{ needs.client-builds.result }}
           BACKEND_TESTS: ${{ needs.backend-tests.result }}
           DEPLOYMENT_IMAGE: ${{ needs.deployment-image.result }}
         run: |
-          printf 'source-checks: %s\nclient-and-docs: %s\nbackend-tests: %s\ndeployment-image: %s\n' \
-            "$SOURCE_CHECKS" "$CLIENT_AND_DOCS" "$BACKEND_TESTS" "$DEPLOYMENT_IMAGE"
+          printf 'source-checks: %s\nclient-tests: %s\nclient-builds: %s\nbackend-tests: %s\ndeployment-image: %s\n' \
+            "$SOURCE_CHECKS" "$CLIENT_TESTS" "$CLIENT_BUILDS" "$BACKEND_TESTS" "$DEPLOYMENT_IMAGE"
           test "$SOURCE_CHECKS" = success &&
-            test "$CLIENT_AND_DOCS" = success &&
+            test "$CLIENT_TESTS" = success &&
+            test "$CLIENT_BUILDS" = success &&
             test "$BACKEND_TESTS" = success &&
             test "$DEPLOYMENT_IMAGE" = success
   external-content-scanner:

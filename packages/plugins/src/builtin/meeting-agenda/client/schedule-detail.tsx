@@ -3,9 +3,10 @@ import { useRef, useState } from 'react';
 import { Button, Drawer, Dropdown, Modal } from '@keeco/components/basic';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
 import { CalendarDays, Clock, MapPin, Repeat, Folder } from 'lucide-react';
-import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
+import type { AgendaEvent, AgendaSource, AgendaSeriesScope } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api/client';
-import { reminderLabel } from './schedule-fields';
+import { reminderLabel, repeatLabel } from './schedule-fields';
+import { SeriesScopeDialog } from './series-scope';
 import { AgendaTodoBacklinks } from './todo-backlinks';
 import { OpenMeetingButton } from './open-meeting';
 import type { AgendaRecordingRequest } from './recording-request';
@@ -56,7 +57,7 @@ export function ScheduleDetail({
   const deleteKey = useRef(createClientIdempotencyKey('agenda-delete'));
   const local = source?.provider === 'keeco';
   const locked = busy || working;
-  async function remove() {
+  async function remove(scope?: AgendaSeriesScope) {
     if (locked) return;
     setWorking(true);
     setError('');
@@ -67,7 +68,8 @@ export function ScheduleDetail({
         eventId: event.id,
         mutation: {
           kind: 'delete',
-          commandKey: deleteKey.current,
+          commandKey: scope ? deleteKey.current + ':' + scope : deleteKey.current,
+          ...(scope ? { scope } : {}),
           expectedRevisionAt: event.revisionAt
         }
       });
@@ -194,7 +196,11 @@ export function ScheduleDetail({
                 <Repeat size={20} aria-hidden />
                 {interfaceCopy('重复')}
               </dt>
-              <dd>{interfaceCopy('不重复')}</dd>
+              <dd>
+                {repeatLabel(event.recurrence?.rule)}
+                {event.recurrence?.rule?.until &&
+                  ' · ' + interfaceCopy('重复至 {{date}}', { date: event.recurrence.rule.until })}
+              </dd>
             </div>
           </dl>
           <section>
@@ -225,7 +231,7 @@ export function ScheduleDetail({
               </Button>
             )}
           </section>
-          {error && <p role="alert">{error}</p>}
+          {error && !confirm && <p role="alert">{error}</p>}
           {created && (
             <p className="keeco-agenda-created">
               {interfaceCopy('创建于')} {created}
@@ -233,17 +239,31 @@ export function ScheduleDetail({
           )}
         </div>
       </Drawer>
-      <Modal
-        open={confirm}
-        title={interfaceCopy('取消日程？')}
-        okText="取消日程"
-        okButtonProps={{ danger: true }}
-        confirmLoading={working}
-        onCancel={() => !working && setConfirm(false)}
-        onOk={() => void remove()}
-      >
-        {interfaceCopy('已关联的待办会保留。')}
-      </Modal>
+      {confirm && event.recurrence ? (
+        <SeriesScopeDialog
+          deleting
+          busy={working}
+          error={error}
+          onClose={() => {
+            setConfirm(false);
+            setError('');
+          }}
+          onConfirm={remove}
+        />
+      ) : (
+        <Modal
+          open={confirm}
+          title={interfaceCopy('取消日程？')}
+          okText="取消日程"
+          okButtonProps={{ danger: true }}
+          confirmLoading={working}
+          onCancel={() => !working && setConfirm(false)}
+          onOk={() => void remove()}
+        >
+          {interfaceCopy('已关联的待办会保留。')}
+          {error && <p role="alert">{error}</p>}
+        </Modal>
+      )}
     </>
   );
 }

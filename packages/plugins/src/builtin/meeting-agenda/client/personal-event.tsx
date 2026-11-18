@@ -3,14 +3,27 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
 import { apiCommand, createClientIdempotencyKey, ApiError } from '@keeco/shared/api';
-import { todoWallTime, todoWallToInstant, type AgendaEvent } from '@keeco/contracts';
+import {
+  todoWallTime,
+  todoWallToInstant,
+  type AgendaEvent,
+  type AgendaSeriesScope
+} from '@keeco/contracts';
 import { agendaZone, eventZone, viewerZone } from './schedule-format';
-import { ScheduleFields, scheduleParticipants, type ScheduleDraft } from './schedule-fields';
+import {
+  ScheduleFields,
+  scheduleParticipants,
+  invalidRepeatEnd,
+  type ScheduleDraft
+} from './schedule-fields';
+
+import { SeriesScopeDialog } from './series-scope';
 
 function draftFrom(event: AgendaEvent, calendar: string): ScheduleDraft {
   const zone = eventZone(event);
   return {
     title: event.title,
+    repeat: event.recurrence?.rule ?? null,
     calendar,
     start: event.allDay
       ? (event.calendarDates?.start ?? '')
@@ -35,30 +48,44 @@ export function PersonalEventDialog({
   event,
   calendar,
   local = false,
+  canRepeat = false,
   onClose,
   onSaved
 }: {
   event: AgendaEvent;
   calendar: string;
   local?: boolean;
+  canRepeat?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
   useInterfaceLanguage();
   const [original] = useState(() => draftFrom(event, calendar));
   const [draft, setDraft] = useState(original);
-  const [invalidTimes, setInvalidTimes] = useState<Partial<Record<'start' | 'end', boolean>>>({});
+  const [invalidTimes, setInvalidTimes] = useState<
+    Partial<Record<'start' | 'end' | 'repeat', boolean>>
+  >({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | { copy: string }>('');
   const [conflict, setConflict] = useState(false);
   const [commandKey, setCommandKey] = useState(() => createClientIdempotencyKey('agenda-change'));
   const saving = useRef(false);
   const [syncRequired, setSyncRequired] = useState(false);
-  async function save() {
+  const [choosingScope, setChoosingScope] = useState(false);
+  const [impact, setImpact] = useState('');
+  const [scopeError, setScopeError] = useState('');
+  const ruleChanged =
+    canRepeat && JSON.stringify(draft.repeat ?? null) !== JSON.stringify(original.repeat ?? null);
+  async function save(scope?: AgendaSeriesScope, confirmExceptionLoss = false) {
     if (saving.current || conflict || event.status === 'cancelled') return;
     setError('');
+    setScopeError('');
     if (invalidTimes.start || invalidTimes.end) {
       setError({ copy: '请先修正标记的日期或时间。' });
+      return;
+    }
+    if (ruleChanged && invalidRepeatEnd(draft, invalidTimes.repeat)) {
+      setError({ copy: '请选择有效的重复结束日期，且不能早于开始日期。' });
       return;
     }
     const stored = eventZone(event);
@@ -104,14 +131,19 @@ export function PersonalEventDialog({
     }
     const mutation = {
       kind: 'update',
-      commandKey,
+      commandKey: scope ? commandKey + ':' + scope : commandKey,
       expectedRevisionAt: event.revisionAt,
+      ...(scope ? { scope } : {}),
+      ...(confirmExceptionLoss ? { confirmExceptionLoss: true } : {}),
       changes: {
-        title: draft.title.trim(),
+        ...(!local || draft.title.trim() !== original.title ? { title: draft.title.trim() } : {}),
+        ...(ruleChanged ? { repeat: draft.repeat ?? null } : {}),
         ...(local
           ? {
-              description: draft.description,
-              participants,
+              ...(draft.description !== original.description
+                ? { description: draft.description }
+                : {}),
+              ...(draft.participants !== original.participants ? { participants } : {}),
               ...(draft.reminderMinutesBefore !== original.reminderMinutesBefore
                 ? { reminderMinutesBefore: draft.reminderMinutesBefore }
                 : {}),
@@ -135,17 +167,36 @@ export function PersonalEventDialog({
           : {})
       }
     };
+    if (!Object.keys(mutation.changes).length && !syncRequired) {
+      onClose();
+      return;
+    }
+    if (event.recurrence && !scope) {
+      setChoosingScope(true);
+      return;
+    }
     saving.current = true;
     setBusy(true);
     try {
       let needsSync = syncRequired;
       if (!needsSync) {
-        const result = await apiCommand<{ synchronization?: string }>('/api/v1/meeting-agenda', {
-          action: 'mutate-event',
-          sourceId: event.sourceId,
-          eventId: event.id,
-          mutation
-        });
+        const result = await apiCommand<{ synchronization?: string; affectedOccurrences?: number }>(
+          '/api/v1/meeting-agenda',
+          {
+            action: 'mutate-event',
+            sourceId: event.sourceId,
+            eventId: event.id,
+            mutation
+          }
+        );
+        if (result.synchronization === 'confirmation-required') {
+          setImpact(
+            interfaceCopy('新规则将使 {{count}} 个单次调整或取消无法保留。确认后才会保存。', {
+              count: result.affectedOccurrences ?? 0
+            })
+          );
+          return;
+        }
         needsSync = result.synchronization === 'required';
         if (needsSync) setSyncRequired(true);
       }
@@ -158,72 +209,99 @@ export function PersonalEventDialog({
       onSaved();
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : { copy: '保存失败。已保留本次输入。' });
-      setConflict(cause instanceof ApiError && cause.status === 409);
+      if (scope && !(cause instanceof ApiError && cause.status === 409)) {
+        setScopeError(
+          cause instanceof Error ? cause.message : interfaceCopy('保存失败。已保留本次输入。')
+        );
+      } else {
+        setChoosingScope(false);
+        setImpact('');
+        setError(cause instanceof Error ? cause.message : { copy: '保存失败。已保留本次输入。' });
+        setConflict(cause instanceof ApiError && cause.status === 409);
+      }
     } finally {
       saving.current = false;
       setBusy(false);
     }
   }
   return (
-    <Modal
-      open
-      title={interfaceCopy('编辑日程')}
-      overlaySize="form"
-      bodyLayout="long-form"
-      onCancel={() => !busy && onClose()}
-      closable={!busy}
-      mask={{ closable: !busy }}
-      footer={
-        <>
-          <Button type="text" disabled={busy} onClick={onClose}>
-            {interfaceCopy('取消')}
-          </Button>
-          <Button
-            type="primary"
-            disabled={conflict || event.status === 'cancelled'}
-            loading={busy}
-            onClick={() => void save()}
-          >
-            {syncRequired ? interfaceCopy('重试同步') : interfaceCopy('保存')}
-          </Button>
-        </>
-      }
-    >
-      <form
-        className="keeco-agenda-form"
-        onSubmit={(formEvent) => {
-          formEvent.preventDefault();
-          void save();
-        }}
+    <>
+      <Modal
+        open
+        title={interfaceCopy('编辑日程')}
+        overlaySize="form"
+        bodyLayout="long-form"
+        onCancel={() => !busy && onClose()}
+        closable={!busy}
+        mask={{ closable: !busy }}
+        footer={
+          <>
+            <Button type="text" disabled={busy} onClick={onClose}>
+              {interfaceCopy('取消')}
+            </Button>
+            <Button
+              type="primary"
+              disabled={conflict || event.status === 'cancelled'}
+              loading={busy}
+              onClick={() => void save()}
+            >
+              {syncRequired ? interfaceCopy('重试同步') : interfaceCopy('保存')}
+            </Button>
+          </>
+        }
       >
-        <ScheduleFields
-          localDetails={local}
-          onTimeValidityChange={(field, valid) =>
-            setInvalidTimes((current) => ({ ...current, [field]: !valid }))
-          }
-          draft={{ ...draft, calendar }}
-          allDay={event.allDay}
-          disabled={busy || syncRequired || event.status === 'cancelled'}
-          onChange={(patch) => {
-            setCommandKey(createClientIdempotencyKey('agenda-change'));
-            setDraft((current) => ({ ...current, ...patch }));
+        <form
+          className="keeco-agenda-form"
+          onSubmit={(formEvent) => {
+            formEvent.preventDefault();
+            void save();
           }}
-        />
-        {error && (
-          <p role="alert">{typeof error === 'string' ? error : interfaceCopy(error.copy)}</p>
-        )}
-        {conflict && (
-          <Button
-            onClick={() => {
-              onSaved();
-              onClose();
+        >
+          <ScheduleFields
+            localDetails={local}
+            canRepeat={local && canRepeat}
+            onTimeValidityChange={(field, valid) =>
+              setInvalidTimes((current) => ({ ...current, [field]: !valid }))
+            }
+            draft={{ ...draft, calendar }}
+            allDay={event.allDay}
+            disabled={busy || syncRequired || event.status === 'cancelled'}
+            onChange={(patch) => {
+              if (patch.repeat === null || patch.repeat?.until === null)
+                setInvalidTimes((current) => ({ ...current, repeat: false }));
+              setCommandKey(createClientIdempotencyKey('agenda-change'));
+              setDraft((current) => ({ ...current, ...patch }));
             }}
-          >
-            {interfaceCopy('关闭并刷新日程')}
-          </Button>
-        )}
-      </form>
-    </Modal>
+          />
+          {error && (
+            <p role="alert">{typeof error === 'string' ? error : interfaceCopy(error.copy)}</p>
+          )}
+          {conflict && (
+            <Button
+              onClick={() => {
+                onSaved();
+                onClose();
+              }}
+            >
+              {interfaceCopy('关闭并刷新日程')}
+            </Button>
+          )}
+        </form>
+      </Modal>
+      {choosingScope && (
+        <SeriesScopeDialog
+          ruleChanged={ruleChanged}
+          busy={busy}
+          impact={impact}
+          error={scopeError}
+          onClose={() => {
+            setChoosingScope(false);
+            setImpact('');
+            setScopeError('');
+          }}
+          onConfirm={save}
+        />
+      )}
+    </>
   );
 }

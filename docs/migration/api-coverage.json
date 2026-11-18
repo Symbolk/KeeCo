@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-18T05:06:32.692Z",
+  "updatedAt": "2026-11-18T08:21:13.808Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -10052,7 +10052,7 @@
         },
         {
           "file": "packages/plugins/src/builtin/personal-todos/client/HomeTodos.tsx",
-          "line": 382,
+          "line": 386,
           "group": "connections",
           "anchor": "/api/v1/account/connection"
         }
@@ -17020,7 +17020,7 @@
         },
         {
           "file": "src/client/app/workspace/MaterialsLibrary.tsx",
-          "line": 165,
+          "line": 167,
           "group": "files",
           "anchor": "/api/v1/files"
         },
@@ -17179,7 +17179,7 @@
         },
         {
           "file": "src/client/app/workspace/MaterialsNavigation.tsx",
-          "line": 98,
+          "line": 106,
           "group": "entry",
           "anchor": "/api/v1/files/entry"
         },
@@ -20241,7 +20241,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 110,
+          "line": 113,
           "group": "agenda",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20259,7 +20259,7 @@
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 186,
+          "line": 189,
           "group": "refresh",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20271,13 +20271,13 @@
         },
         {
           "file": "packages/plugins/src/builtin/personal-todos/client/TodoLinks.tsx",
-          "line": 97,
+          "line": 99,
           "group": "agenda",
           "anchor": "/api/v1/meeting-agenda"
         }
       ],
       "node": {
-        "locator": "apps/api/src/meeting-agenda.ts:128",
+        "locator": "apps/api/src/meeting-agenda.ts:135",
         "route": "GET /api/v1/meeting-agenda"
       },
       "evidence": [
@@ -20350,19 +20350,19 @@
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/invitation.tsx",
-          "line": 52,
+          "line": 58,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/invitation.tsx",
-          "line": 63,
+          "line": 70,
           "group": "run",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/manual-event.tsx",
-          "line": 60,
+          "line": 77,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20380,55 +20380,55 @@
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 585,
+          "line": 604,
           "group": "AgendaPage",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 646,
+          "line": 666,
           "group": "AgendaPage",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 687,
+          "line": 713,
           "group": "AgendaPage",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 696,
+          "line": 722,
           "group": "AgendaPage",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 824,
+          "line": 864,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/personal-event.tsx",
-          "line": 114,
+          "line": 143,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/personal-event.tsx",
-          "line": 124,
+          "line": 153,
           "group": "save",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/schedule-detail.tsx",
-          "line": 56,
+          "line": 64,
           "group": "remove",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/schedule-detail.tsx",
-          "line": 80,
+          "line": 88,
           "group": "dismiss",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20446,13 +20446,13 @@
         },
         {
           "file": "packages/plugins/src/builtin/personal-todos/client/TodoLinks.tsx",
-          "line": 122,
+          "line": 128,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         }
       ],
       "node": {
-        "locator": "apps/api/src/meeting-agenda.ts:147",
+        "locator": "apps/api/src/meeting-agenda.ts:157",
         "route": "POST /api/v1/meeting-agenda"
       },
       "evidence": [
@@ -20501,7 +20501,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 120,
+          "line": 123,
           "group": "agendaCapability",
           "anchor": "/api/v1/meeting-agenda/capability"
         },
@@ -20519,13 +20519,13 @@
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 188,
+          "line": 191,
           "group": "refresh",
           "anchor": "/api/v1/meeting-agenda"
         }
       ],
       "node": {
-        "locator": "apps/api/src/meeting-agenda.ts:131",
+        "locator": "apps/api/src/meeting-agenda.ts:141",
         "route": "GET /api/v1/meeting-agenda/capability"
       },
       "evidence": [
@@ -20554,13 +20554,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 187,
+          "line": 190,
           "group": "refresh",
           "anchor": "/api/v1/meeting-agenda"
         }
       ],
       "node": {
-        "locator": "apps/api/src/meeting-agenda.ts:144",
+        "locator": "apps/api/src/meeting-agenda.ts:154",
         "route": "GET /api/v1/meeting-agenda/due"
       },
       "evidence": [],
@@ -20596,7 +20596,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/meeting-agenda.ts:141",
+        "locator": "apps/api/src/meeting-agenda.ts:151",
         "route": "GET /api/v1/meeting-agenda/project"
       },
       "evidence": [
@@ -20635,7 +20635,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/meeting-agenda.ts:136",
+        "locator": "apps/api/src/meeting-agenda.ts:146",
         "route": "GET /api/v1/meeting-agenda/sessions/:sessionId"
       },
       "evidence": [
@@ -20668,7 +20668,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 205,
+          "line": 208,
           "group": "meetingRecords",
           "anchor": "/api/v1/meetings"
         },
@@ -23883,7 +23883,7 @@
         },
         {
           "file": "packages/plugins/src/builtin/personal-todos/client/TodoLinks.tsx",
-          "line": 308,
+          "line": 326,
           "group": "query",
           "anchor": "/api/v1/personal-contacts"
         }
@@ -24177,7 +24177,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/personal-todos/client/TodoEditor.tsx",
-          "line": 59,
+          "line": 60,
           "group": "capability",
           "anchor": "/api/v1/personal-todos/capabilities"
         }
@@ -24363,7 +24363,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/personal-todos/client/TodoEditor.tsx",
-          "line": 374,
+          "line": 388,
           "group": "TodoEditor",
           "anchor": "/api/v1/personal-todos/reminders/request"
         }
@@ -24996,7 +24996,7 @@
         },
         {
           "file": "packages/plugins/src/builtin/personal-todos/client/TodoLinks.tsx",
-          "line": 368,
+          "line": 386,
           "group": "projects",
           "anchor": "/api/v1/projects"
         },
@@ -27851,7 +27851,7 @@
         },
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 128,
+          "line": 131,
           "group": "running",
           "anchor": "/api/v1/running-agents"
         }
@@ -31121,7 +31121,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeAttentionCard.tsx",
-          "line": 115,
+          "line": 117,
           "group": "retry",
           "anchor": "/api/v1/sessions/"
         },
@@ -46781,13 +46781,13 @@
       },
       {
         "file": "packages/plugins/src/builtin/personal-todos/client/TodoEditor.tsx",
-        "line": 163,
+        "line": 171,
         "group": "save",
         "kind": "apiCommand"
       },
       {
         "file": "packages/plugins/src/builtin/personal-todos/client/TodoEditor.tsx",
-        "line": 651,
+        "line": 671,
         "group": "TodoEditor",
         "kind": "apiGet"
       },

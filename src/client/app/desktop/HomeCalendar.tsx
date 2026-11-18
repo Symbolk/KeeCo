@@ -23,8 +23,8 @@ export function eventOnDate(event: AgendaEvent, day: string) {
     eventEnd = event.endsAt ? Date.parse(event.endsAt) : eventStart + 1;
   return eventStart < end.getTime() && eventEnd > start.getTime();
 }
-export function weekDates(start: string) {
-  return Array.from({ length: 7 }, (_, index) => {
+export function weekDates(start: string, length = 7) {
+  return Array.from({ length }, (_, index) => {
     const day = new Date(`${start}T12:00:00`);
     day.setDate(day.getDate() + index);
     return day;

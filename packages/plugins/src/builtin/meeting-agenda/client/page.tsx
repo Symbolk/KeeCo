@@ -186,7 +186,7 @@ export default function AgendaPage({
     assertActive();
     const sequence = ++readSequence.current;
     const [next, reminders, capability] = await Promise.all([
-      apiGet<AgendaSnapshot>(path),
+      apiGet<AgendaSnapshot>(path, { query: { from: rangeStart, until: rangeEnd } }),
       apiGet<{ events: AgendaEvent[] }>(`${path}/due`),
       apiGet<AgendaCapabilities>(`${path}/capability`)
     ]);
@@ -196,7 +196,7 @@ export default function AgendaPage({
       setDue(reminders.events);
       setCapabilities(capability);
     }
-  }, [assertActive]);
+  }, [assertActive, rangeStart, rangeEnd]);
   useEffect(() => {
     mounted.current = true;
     let loading = false;
@@ -814,6 +814,7 @@ export default function AgendaPage({
       <ManualEventDialog
         open={manualForm && !!capabilities?.manualCreate && localSource?.enabled !== false}
         calendar={localName}
+        canRepeat={capabilities?.personalRecurrence ?? false}
         onClose={() => replaceParams((next) => next.delete('create'))}
         onSaved={(eventId) => {
           replaceParams((next) => {
@@ -899,6 +900,7 @@ export default function AgendaPage({
         <PersonalEventDialog
           key={`edit-${editing.id}`}
           event={editing}
+          canRepeat={capabilities?.personalRecurrence ?? false}
           local={snapshot?.sources.some(
             (source) => source.id === editing.sourceId && source.provider === 'keeco'
           )}

@@ -1,5 +1,13 @@
 import { validPersonalTimeZone } from './personal-time-zone.js';
 import { z } from 'zod';
+export const agendaRepeatRuleSchema = z.strictObject({
+  frequency: z.enum(['daily', 'weekly', 'monthly']),
+  until: z.iso.date().nullable()
+});
+export type AgendaRepeatRule = z.infer<typeof agendaRepeatRuleSchema>;
+export const agendaSeriesScopeSchema = z.enum(['one', 'following', 'series']);
+export type AgendaSeriesScope = z.infer<typeof agendaSeriesScopeSchema>;
+
 const instant = z.iso.datetime({ offset: true });
 const timeZone = z.string().min(1).max(100).refine(validPersonalTimeZone);
 export const timedAgendaChangeSchema = z
@@ -26,9 +34,12 @@ export const agendaEventChangesSchema = z
       .optional(),
     description: z.string().max(20000).optional(),
     participants: participants.optional(),
-    reminderMinutesBefore: reminderMinutesBefore.optional()
+    reminderMinutesBefore: reminderMinutesBefore.optional(),
+    repeat: agendaRepeatRuleSchema.nullable().optional()
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined));
+
+export type AgendaEventChanges = z.infer<typeof agendaEventChangesSchema>;
 
 /** A caller's observed version is a conflict precondition, never authority or a
  * claim of a remote atomic compare-and-swap. Correlation belongs to the original ledger. */
@@ -37,12 +48,15 @@ export const agendaEventMutationSchema = z.discriminatedUnion('kind', [
     kind: z.literal('update'),
     commandKey: z.string().min(1).max(200),
     expectedRevisionAt: z.iso.datetime(),
+    scope: agendaSeriesScopeSchema.optional(),
+    confirmExceptionLoss: z.boolean().optional(),
     changes: agendaEventChangesSchema
   }),
   z.strictObject({
     kind: z.literal('delete'),
     commandKey: z.string().min(1).max(200),
-    expectedRevisionAt: z.iso.datetime()
+    expectedRevisionAt: z.iso.datetime(),
+    scope: agendaSeriesScopeSchema.optional()
   })
 ]);
 
@@ -66,7 +80,8 @@ export const personalAgendaInput = z
       })
       .optional(),
     participants: participants.optional(),
-    reminderMinutesBefore: reminderMinutesBefore.optional()
+    reminderMinutesBefore: reminderMinutesBefore.optional(),
+    repeat: agendaRepeatRuleSchema.optional()
   })
   .refine(
     (v) => !v.endsAt || Boolean(v.startsAt && v.endsAt > v.startsAt),

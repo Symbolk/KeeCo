@@ -9,20 +9,27 @@ import {
   createClientIdempotencyKey
 } from '@keeco/shared/api';
 import { agendaDraftInstant, agendaZone, viewerZone } from './schedule-format';
-import { ScheduleFields, scheduleParticipants, type ScheduleDraft } from './schedule-fields';
+import {
+  ScheduleFields,
+  scheduleParticipants,
+  invalidRepeatEnd,
+  type ScheduleDraft
+} from './schedule-fields';
 
 export function ManualEventDialog({
   open,
   calendar,
   onClose,
   onSaved,
-  assertActive
+  assertActive,
+  canRepeat = false
 }: {
   open: boolean;
   calendar: string;
   onClose: () => void;
   onSaved: (eventId?: string) => void;
   assertActive: () => void;
+  canRepeat?: boolean;
 }) {
   useInterfaceLanguage();
   const [viewer] = useState(() => viewerZone());
@@ -47,7 +54,9 @@ export function ManualEventDialog({
       : draft.zone;
   const [error, setError] = useState<string | { copy: string }>('');
   const [conflict, setConflict] = useState(false);
-  const [invalidTimes, setInvalidTimes] = useState<Partial<Record<'start' | 'end', boolean>>>({});
+  const [invalidTimes, setInvalidTimes] = useState<
+    Partial<Record<'start' | 'end' | 'repeat', boolean>>
+  >({});
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const key = useRef(createClientIdempotencyKey('agenda-manual'));
@@ -62,6 +71,10 @@ export function ManualEventDialog({
     const endsAt = agendaDraftInstant(draft.end, draft.zone, viewer);
     if (!startsAt || !endsAt || !draft.title.trim() || endsAt <= startsAt) {
       setError({ copy: '请填写标题和有效时区，结束时间须晚于开始时间。' });
+      return;
+    }
+    if (invalidRepeatEnd(draft, invalidTimes.repeat)) {
+      setError({ copy: '请选择有效的重复结束日期，且不能早于开始日期。' });
       return;
     }
     const participants = scheduleParticipants(draft.participants);
@@ -88,7 +101,8 @@ export function ManualEventDialog({
             draft.zone === viewer.label || draft.zone === viewer.zone
               ? viewer.zone
               : draft.zone.trim().replace(/^UTC/, ''),
-          ...(location ? { location: { name: location } } : {})
+          ...(location ? { location: { name: location } } : {}),
+          ...(canRepeat && draft.repeat ? { repeat: draft.repeat } : {})
         }
       });
       setDraft({
@@ -148,12 +162,17 @@ export function ManualEventDialog({
         }}
       >
         <ScheduleFields
+          canRepeat={canRepeat}
           onTimeValidityChange={(field, valid) =>
             setInvalidTimes((current) => ({ ...current, [field]: !valid }))
           }
           draft={{ ...draft, calendar, zone: displayedZone }}
           disabled={busy}
-          onChange={(patch) => setDraft((current) => ({ ...current, ...patch, calendar }))}
+          onChange={(patch) => {
+            if (patch.repeat === null || patch.repeat?.until === null)
+              setInvalidTimes((current) => ({ ...current, repeat: false }));
+            setDraft((current) => ({ ...current, ...patch, calendar }));
+          }}
         />
         {error && (
           <p role="alert">{typeof error === 'string' ? error : interfaceCopy(error.copy)}</p>

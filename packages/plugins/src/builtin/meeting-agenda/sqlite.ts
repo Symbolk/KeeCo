@@ -2,7 +2,14 @@ import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
-import { agendaWriteConflict, assertAgendaWriteIdentity, type AgendaStore } from './store.js';
+import {
+  agendaWriteConflict,
+  assertAgendaWriteIdentity,
+  type AgendaStore,
+  type AgendaSeriesWrite
+} from './store.js';
+
+import type { AgendaRow } from './recurrence.js';
 
 export async function createSqliteAgendaStore(db: SqliteDriverPort): Promise<AgendaStore> {
   await applyDomainMigrations(db, 'meeting-agenda', [
@@ -39,6 +46,54 @@ export async function createSqliteAgendaStore(db: SqliteDriverPort): Promise<Age
     { table: 'meeting_agenda_events', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
     { table: 'meeting_agenda_projects', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
   ]);
+  async function writeObserved(ownerId: string, source: AgendaSource, writes: AgendaSeriesWrite[]) {
+    for (const { event, previous } of writes)
+      assertAgendaWriteIdentity(event, { source, event: previous });
+    try {
+      await db.transaction([
+        {
+          sql: 'SELECT id FROM meeting_agenda_sources WHERE owner_id=? AND id=? AND body=?',
+          params: [ownerId, source.id, JSON.stringify(source)],
+          expectRows: 1
+        },
+        ...writes.map(({ event, previous }) =>
+          previous
+            ? {
+                sql: 'UPDATE meeting_agenda_events SET body=? WHERE owner_id=? AND id=? AND source_id=? AND external_id=? AND body=? RETURNING id',
+                params: [
+                  JSON.stringify(event),
+                  ownerId,
+                  event.id,
+                  event.sourceId,
+                  event.externalId,
+                  JSON.stringify(previous)
+                ],
+                expectRows: 1
+              }
+            : {
+                sql: 'INSERT INTO meeting_agenda_events(id,owner_id,source_id,external_id,body) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id',
+                params: [
+                  event.id,
+                  ownerId,
+                  event.sourceId,
+                  event.externalId,
+                  JSON.stringify(event)
+                ],
+                expectRows: 1
+              }
+        )
+      ]);
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'sqlite_compare_and_swap_failed'
+      )
+        throw agendaWriteConflict();
+      throw error;
+    }
+  }
   return {
     async health() {
       for (const table of [
@@ -96,53 +151,12 @@ export async function createSqliteAgendaStore(db: SqliteDriverPort): Promise<Age
         await db.query('SELECT body FROM meeting_agenda_events WHERE owner_id=? ORDER BY id', [
           ownerId
         ])
-      ).rows.map((row) => JSON.parse(String(row['body'])) as AgendaEvent);
+      ).rows.map((row) => JSON.parse(String(row['body'])) as AgendaRow);
     },
+    saveSeriesEvents: writeObserved,
     async saveEvent(ownerId, event, observed) {
       if (observed) {
-        assertAgendaWriteIdentity(event, observed);
-        try {
-          await db.transaction([
-            {
-              sql: 'SELECT id FROM meeting_agenda_sources WHERE owner_id=? AND id=? AND body=?',
-              params: [ownerId, event.sourceId, JSON.stringify(observed.source)],
-              expectRows: 1
-            },
-            observed.event
-              ? {
-                  sql: 'UPDATE meeting_agenda_events SET body=? WHERE owner_id=? AND id=? AND source_id=? AND external_id=? AND body=? RETURNING id',
-                  params: [
-                    JSON.stringify(event),
-                    ownerId,
-                    event.id,
-                    event.sourceId,
-                    event.externalId,
-                    JSON.stringify(observed.event)
-                  ],
-                  expectRows: 1
-                }
-              : {
-                  sql: 'INSERT INTO meeting_agenda_events(id,owner_id,source_id,external_id,body) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id',
-                  params: [
-                    event.id,
-                    ownerId,
-                    event.sourceId,
-                    event.externalId,
-                    JSON.stringify(event)
-                  ],
-                  expectRows: 1
-                }
-          ]);
-        } catch (error) {
-          if (
-            error &&
-            typeof error === 'object' &&
-            'code' in error &&
-            error.code === 'sqlite_compare_and_swap_failed'
-          )
-            throw agendaWriteConflict();
-          throw error;
-        }
+        await writeObserved(ownerId, observed.source, [{ event, previous: observed.event }]);
         return;
       }
       const saved = await db.query(

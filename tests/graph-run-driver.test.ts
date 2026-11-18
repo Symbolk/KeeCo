@@ -1152,7 +1152,10 @@ for (const backend of ['memory', 'pg'] as const) {
                 )?.status
             )
             .toBe('succeeded');
-          expect((await fresh.getRun(run.id))!.driverVersion).toBeGreaterThan(version);
+          // The call result can commit before the graph driver records it.
+          await expect
+            .poll(async () => (await fresh.getRun(run.id))!.driverVersion)
+            .toBeGreaterThan(version);
         } finally {
           release.resolve();
         }

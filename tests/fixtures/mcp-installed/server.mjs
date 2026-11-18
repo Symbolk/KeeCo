@@ -5,11 +5,8 @@ import { Server } from '@modelcontextprotocol/server';
  * `peer.authorization()` is supplied by the HTTP layer so `whoami` can echo the
  * credential it actually received — the leak check asserts it never reaches results.
  */
-export function installedFixtureServer(peer) {
-  const server = new Server(
-    { name: 'installed-mcp-fixture', version: '1.0.0' },
-    { capabilities: { tools: {} } }
-  );
+export function installedFixtureServer(peer, name = 'installed-mcp-fixture') {
+  const server = new Server({ name, version: '1.0.0' }, { capabilities: { tools: {} } });
   server.setRequestHandler('tools/list', async () => {
     peer.lists += 1;
     if (peer.listGate) await peer.listGate;

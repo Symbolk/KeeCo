@@ -140,3 +140,28 @@ it('opens the available experience list without requesting a missing graph or of
     { action: 'list' }
   ]);
 });
+
+it('opens a linked section directly and sends tab navigation to the router', async () => {
+  const navigate = vi.fn();
+  vi.mocked(apiCommand).mockResolvedValue({ view: 'documents', items: [] });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryLibraryBrowser
+        access={fullAccess}
+        installationId="linked"
+        identity="owner"
+        requestedView="passages"
+        onViewChange={navigate}
+        onSettings={vi.fn()}
+      />
+    </QueryClientProvider>
+  );
+  expect(screen.getByRole('tab', { name: '文档', selected: true })).toBeTruthy();
+  expect(apiCommand).toHaveBeenCalledWith(
+    expect.stringContaining('/linked/library-content'),
+    { view: 'documents' },
+    expect.any(Object)
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '记忆' }));
+  expect(navigate).toHaveBeenCalledWith('memories');
+});

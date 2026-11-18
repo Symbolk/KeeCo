@@ -190,17 +190,23 @@ export function MemoryLibraryBrowser({
   installationId,
   identity,
   access,
+  requestedView,
+  onViewChange,
   paused = false,
   onSettings
 }: {
   installationId: string;
   identity: string;
   access: LibraryAccess;
+  requestedView?: string | null;
+  onViewChange?(view: Section): void;
   paused?: boolean;
   onSettings(): void;
 }) {
   const visible = sections.filter((tab) => access.sections.includes(tab.value));
-  const [preferredSection, setSection] = useState<Section>('graph');
+  const [localSection, setLocalSection] = useState<Section>('graph');
+  const preferredSection = onViewChange ? requestedView : localSection;
+  const setSection = onViewChange ?? setLocalSection;
   const selected = visible.find((tab) => tab.value === preferredSection) ?? visible[0];
   const section = selected?.value ?? 'graph';
   const [seed, setSeed] = useState<{ id: string; content: string }>();

@@ -67,6 +67,10 @@ export interface InstalledMcpOptions {
    * never silently downgraded to another transport.
    */
   host?: McpProcessHost;
+  /** A trusted host may bind a shipped component to its selected local peer. Null disables that client. */
+  resolveHttpEndpoint?(
+    context: StandardResourceContext
+  ): { url: string; serverName: string } | null | undefined;
   /** Resolves portable package declarations to a host-owned, content-bound executable identity.
    * Preparation never launches code; the normal persisted approval is still required. */
   standardStdio?: {

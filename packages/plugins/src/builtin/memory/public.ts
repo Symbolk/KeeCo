@@ -20,9 +20,10 @@ export const linKeeMemConnection = {
   profile: '2025-06-18'
 } as const;
 
-export function linKeeMemWorkspaceHref(libraryId?: string | null) {
+export function linKeeMemWorkspaceHref(libraryId?: string | null, view?: LibrarySection) {
   const query = new URLSearchParams({ section: linKeeMemConnection.serverName });
   if (libraryId) query.set('library', libraryId);
+  if (libraryId && view) query.set('view', view);
   return '/market/plugins?' + query;
 }
 
@@ -42,6 +43,7 @@ export interface LibraryAccess {
 }
 
 export interface MemoryLibraryRegistration {
+  coreMemoryClient?: true;
   installationId: string;
   packageId: string;
   packageKey: string;
@@ -49,4 +51,16 @@ export interface MemoryLibraryRegistration {
   status: string;
   access: LibraryAccess;
   canBrowse: boolean;
+  serverOrigin?: string;
+  /** Present only for a live binding of this installation revision. */
+  availableToolCount?: number;
 }
+
+export type MemoryServerStatus = {
+  state: 'running' | 'client' | 'connected' | 'embedded' | 'stopped' | 'failed' | 'unavailable';
+  reason?: 'engine' | 'listener' | 'discovery' | 'connection' | 'host';
+  endpoint?: string;
+  requiresAuthorization?: boolean;
+  installationId?: string;
+  origin?: string;
+};

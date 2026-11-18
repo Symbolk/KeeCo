@@ -104,8 +104,8 @@ export function PluginLibraryPage({
   const go = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const selected = params.get('plugin');
-  const community = !selected && !management && params.get('view') === 'community';
+  const requestedPackage = params.get('plugin');
+  const community = !requestedPackage && !management && params.get('view') === 'community';
   const frameworkOwner =
     category === 'skills' && user?.kind === 'local-owner' && !management
       ? `local-owner:${user.ownerId}`
@@ -124,7 +124,7 @@ export function PluginLibraryPage({
   const canCreateSkill =
     skillDirectory && !!user && !user.unavailableFeatures?.includes('sessionAuthoring');
   const mcpDirectory = category === 'mcp' && !management;
-  const mcpView = mcpDirectory && !selected ? view || 'registry' : null;
+  const mcpView = mcpDirectory && !requestedPackage ? view || 'registry' : null;
   const registry = mcpView === 'registry';
   const registryQuery = useMcpRegistry(mcpView !== null);
   const callCount =
@@ -133,7 +133,7 @@ export function PluginLibraryPage({
   const mcpServiceList = category === 'mcp' && browsing;
   const externalSelected =
     category === 'agents' &&
-    !selected &&
+    !requestedPackage &&
     externalAgentProviderSchema.safeParse(params.get('external')).success;
   const externalDirectory = useExternalAgentDirectory(category === 'agents', externalSelected);
   const frameworkOrigin = frameworkBookmark ? params.get('origin') : null;
@@ -172,6 +172,13 @@ export function PluginLibraryPage({
       };
     }
   });
+  const memoryClientPackage = query.data?.installations.find(
+    (row) => row.memoryEndpoint && row.revision.packageKey !== 'linkeemem'
+  )?.revision.packageKey;
+  const selected =
+    category === 'plugins' && memoryClientPackage && requestedPackage === memoryClientPackage
+      ? 'linkeemem'
+      : requestedPackage;
   const resourceKinds: PublishedPluginKind[] =
     category === 'agents'
       ? ['agent']
@@ -212,7 +219,7 @@ export function PluginLibraryPage({
     });
   const navigate = (packageKey?: string) =>
     go(href(packageKey ?? null, false), { state: location.state });
-  const operate = async (run: () => Promise<void>) => {
+  const operate = async (run: () => Promise<void>, pkg?: Package) => {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -221,16 +228,23 @@ export function PluginLibraryPage({
       await client.invalidateQueries({ queryKey: key });
     } catch (cause) {
       setError(standardPluginActionFailure(cause));
+      // A server failure can follow a successful package installation.
+      if (pkg?.builtin === 'memory') await client.invalidateQueries({ queryKey: key });
     } finally {
+      if (pkg?.builtin === 'memory')
+        await client.invalidateQueries({ queryKey: ['linkeemem-server'] });
       setBusy(false);
     }
   };
-  const install = async (pkg: Package) => {
+  const install = async (pkg: Package, endpoint?: string) => {
     if (!user) return;
     if (pkg.builtin)
       await apiCommand(
         `/api/v1/standard-plugins/builtins/${encodeURIComponent(pkg.builtin)}/install`,
-        { idempotencyKey: createClientIdempotencyKey('plugin-install') }
+        {
+          idempotencyKey: createClientIdempotencyKey('plugin-install'),
+          ...(endpoint ? { endpoint } : {})
+        }
       );
     else
       await apiCommand('/api/v1/standard-plugins/installations', {
@@ -248,10 +262,16 @@ export function PluginLibraryPage({
         { state: context(pkg.packageKey) }
       );
   };
+  const installPackage = (pkg: Package, endpoint?: string) =>
+    operate(() => install(pkg, endpoint), pkg);
   const packages = [
     ...pluginCatalog(query.data?.packages ?? [], query.data?.offers ?? []),
     ...(resources.data?.packages ?? [])
-  ].filter((pkg) => suppliesCategory(pkg, category));
+  ].filter(
+    (pkg) =>
+      suppliesCategory(pkg, category) &&
+      (category !== 'plugins' || pkg.packageKey !== memoryClientPackage)
+  );
   const catalog = packages.filter(
     (pkg) =>
       (pkg.hostKey ?? pkg.builtin) !== 'http-request' &&
@@ -408,7 +428,7 @@ export function PluginLibraryPage({
         .map((section) => ({
           ...section,
           rows: section.rows.filter(
-            (row) => 'pkg' in row && catalogStatus(installs(row.pkg), row.pkg.digest) === status
+            (row) => 'pkg' in row && catalogStatus(installs(row.pkg), row.pkg) === status
           )
         }))
         .filter((section) => section.rows.length > 0)
@@ -421,7 +441,7 @@ export function PluginLibraryPage({
   const states = [
     ...new Set([
       ...inventoryCandidates.map((row) => row.state),
-      ...candidates.map((pkg) => catalogStatus(installs(pkg), pkg.digest)),
+      ...candidates.map((pkg) => catalogStatus(installs(pkg), pkg)),
       ...(localCandidates?.map(externalDirectory.statusOf) ?? [])
     ])
   ];
@@ -656,7 +676,7 @@ export function PluginLibraryPage({
             key={JSON.stringify([resourceScope, selected])}
             detail={detail.resource}
             icon={<PluginMark pkg={detail} />}
-            status={catalogStatus(installs(detail), detail.digest)}
+            status={catalogStatus(installs(detail), detail)}
             category={category}
             management={management}
             onManage={() => manage(detail)}
@@ -681,7 +701,7 @@ export function PluginLibraryPage({
                 )
               )
             }
-            onInstall={() => void operate(() => install(pinned.pkg))}
+            onInstall={() => void installPackage(pinned.pkg)}
           />
         ) : detail && inventoryCategory && legacyMembers.length ? (
           <>
@@ -713,7 +733,7 @@ export function PluginLibraryPage({
             onBack={() => go(href(null), { state })}
             onManage={() => manage(detail)}
             onDetail={() => navigate(detail.packageKey)}
-            onInstall={() => void operate(() => install(detail))}
+            onInstall={(endpoint) => void installPackage(detail, endpoint)}
             busy={busy || query.isError}
           />
         ) : (
@@ -922,7 +942,16 @@ export function PluginLibraryPage({
               search={search}
               view={mcpView}
               canRegister={query.data?.capabilities.import === true}
-              onRegister={setConnectorOpen}
+              onRegister={(service) => {
+                if (
+                  service.name.toLowerCase() === 'linkeemem' &&
+                  registryQuery.data?.local?.listeners.some(
+                    (peer) => peer.url === service.url && peer.name.toLowerCase() === 'linkeemem'
+                  )
+                )
+                  go('/market/plugins?plugin=linkeemem');
+                else setConnectorOpen(service);
+              }}
             />
           )}
           {community ? (
@@ -1003,9 +1032,7 @@ export function PluginLibraryPage({
                               <span className="application-row-copy">
                                 <span className="application-row-title">
                                   <strong>{name}</strong>
-                                  <PluginCatalogStatus
-                                    state={catalogStatus(installations, pkg.digest)}
-                                  />
+                                  <PluginCatalogStatus state={catalogStatus(installations, pkg)} />
                                 </span>
                                 <span className="plugin-card-summary">
                                   {localText(pkg.summary, language) ||
@@ -1070,9 +1097,7 @@ export function PluginLibraryPage({
                                 icon={<Plus size={18} />}
                                 disabled={busy || query.isError}
                                 onClick={() =>
-                                  pkg.resource
-                                    ? navigate(pkg.packageKey)
-                                    : void operate(() => install(pkg))
+                                  pkg.resource ? navigate(pkg.packageKey) : void installPackage(pkg)
                                 }
                               />
                             )}

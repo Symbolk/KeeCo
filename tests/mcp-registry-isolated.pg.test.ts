@@ -144,16 +144,19 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       payload: {}
     });
     expect(install.statusCode, install.body).toBe(200);
-    const standard = expect.objectContaining({
-      packageKey: 'linkeemem',
-      componentId: 'mcp:linkeemem',
-      installationId: install.json().id,
-      role: 'client',
-      memoryLibrary: true,
-      connected: false
-    });
-    expect(await directory(owner)).toContainEqual(standard);
-    expect(await directory(other)).not.toContainEqual(standard);
+    expect(install.json().server).toEqual({ state: 'embedded' });
+    expect(
+      (
+        await app.inject({ url: '/api/v1/standard-plugins/builtins/memory/server', headers: owner })
+      ).json()
+    ).toEqual({ state: 'embedded' });
+    const memoryEntries = (await directory(owner)).filter(
+      (entry: { serviceKey?: string; packageKey?: string }) =>
+        entry.serviceKey === 'keeco.memory' || entry.packageKey === 'linkeemem'
+    );
+    expect(memoryEntries).toEqual([
+      expect.objectContaining({ role: 'server-and-client', name: 'LinKeeMem' })
+    ]);
     const independent = await directory(other);
     expect(independent).toContainEqual(discovered);
     expect(independent).not.toContainEqual(connection);

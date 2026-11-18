@@ -9731,6 +9731,15 @@ async function buildAppCore(
         resolveActor: pluginActor
       });
       registerStandardPluginRoutes(app, {
+        // Web accounts share the deployment-managed engine. A personal install observes its state.
+        memoryServer: {
+          status: async () => {
+            const engine = await runtimePluginControls?.view('keeco.memory');
+            if (engine?.active && engine.status === 'enabled') return { state: 'embedded' };
+            if (engine?.status === 'failed') return { state: 'failed', reason: 'engine' };
+            return { state: 'unavailable', reason: 'host' };
+          }
+        },
         mcpRegistry: {
           outbound: (actor) =>
             recentRegistryCalls(pool, installedMcp, config.runtime.workspaceId, actor),

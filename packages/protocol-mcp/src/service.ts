@@ -496,6 +496,11 @@ export class McpClientRuntime {
     try {
       await client.connect(transport, { signal, timeout: this.limits.timeoutMs });
       if (
+        approved.expectedServerName &&
+        client.getServerVersion()?.name?.toLowerCase() !== approved.expectedServerName
+      )
+        throw new McpBoundaryError('server_identity_mismatch');
+      if (
         client.getNegotiatedProtocolVersion() !== profile ||
         client.getProtocolEra() !== (profile === '2026-07-28' ? 'modern' : 'legacy')
       )

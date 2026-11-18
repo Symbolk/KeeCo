@@ -25,7 +25,11 @@ import {
 import { SqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import { configSchema } from '@keeco/config';
+import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { defaultMcpProfile } from '@keeco/contracts';
+import { localMcpListenerScan } from '../../apps/api/src/local-mcp-discovery.js';
+import { detectLocalLinKeeMem } from '../../apps/api/src/local-linkeemem.js';
 import { configureLinKeeMemPlugin } from '../../apps/api/src/linkeemem-offer.js';
 import { createLocalSkillServices } from '../../apps/api/src/local-skills.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
@@ -40,6 +44,86 @@ import {
   installPackage,
   invocationFor
 } from '../../tests/fixtures/mcp-installed/helpers.js';
+
+async function verifyDesktopClient(root: string, url: string, token: string) {
+  const key = randomBytes(32);
+  const backend = await startPersonalLocal(
+    configSchema.parse({
+      identity: {
+        mode: 'local-default',
+        localOrigin: 'http://127.0.0.1',
+        cookieName: 'isolated_memory'
+      },
+      personal: { dataRoot: join(root, 'desktop') },
+      artifacts: { directory: join(root, 'desktop-attachments') },
+      logging: { level: 'silent' }
+    }),
+    {
+      admissionRuns: true,
+      userTerminalHome: root,
+      localMcpListeners: async () => [url],
+      hostKey: {
+        id: 'acceptance',
+        state: async () => 'available',
+        current: async () => ({ keyId: 'acceptance', key }),
+        historical: async () => null,
+        close: async () => {}
+      }
+    }
+  );
+  try {
+    const boot = await backend.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated-memory' });
+    const headers = {
+      host: '127.0.0.1',
+      origin: 'http://127.0.0.1',
+      cookie: 'isolated_memory=' + boot.token
+    };
+    const api = '/api/v1/standard-plugins';
+    const post = (url: string, payload: object) =>
+      backend.app.inject({ method: 'POST', url, headers, payload });
+    const install = await post(api + '/builtins/memory/install', { endpoint: url });
+    assert.equal(install.statusCode, 200, install.body);
+    const { id, controlVersion, server } = install.json();
+    assert.deepEqual(server, {
+      state: 'client',
+      endpoint: url,
+      installationId: id,
+      requiresAuthorization: true
+    });
+    const status = await backend.app.inject({ url: api + '/installations/' + id, headers });
+    const revision = status.json().revision;
+    const approved = await post('/api/v1/mcp/approvals', {
+      installationId: id,
+      componentId: 'mcp:linkeemem',
+      packageDigest: revision.digest,
+      expectedRevision: null,
+      url,
+      addresses: ['127.0.0.1'],
+      allowPrivateNetwork: true,
+      profile: defaultMcpProfile,
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    assert.equal(approved.statusCode, 201);
+    const enabled = await post(api + '/installations/' + id + '/enable', {
+      expectedControlVersion: controlVersion
+    });
+    assert.equal(enabled.statusCode, 200, enabled.body);
+    const registered = await backend.app.inject({ url: api + '/mcp-registry', headers });
+    const services = registered
+      .json()
+      .entries.filter((entry: { name: string }) => entry.name === 'LinKeeMem');
+    assert.equal(services.length, 1);
+    assert.equal(services[0].installationId, id);
+    assert.equal(services[0].role, 'client');
+    assert.equal(services[0].connected, true);
+    const listeners = await backend.runtime.context.sqliteDatabase.query(
+      'SELECT port FROM plugin_mcp_listener'
+    );
+    assert.equal(listeners.rows.length, 0);
+  } finally {
+    await backend.close();
+  }
+}
 
 const [repository, python] = process.argv.slice(2);
 assert(
@@ -141,6 +225,12 @@ try {
     })
   ]);
   const url = 'http://127.0.0.1:' + ready.port + '/mcp';
+  const detected = await detectLocalLinKeeMem(localMcpListenerScan(async () => [url]));
+  assert(
+    detected?.url === url && detected.requiresAuthorization,
+    'Detect the upstream Bearer-protected MCP before offering to host memory'
+  );
+  await verifyDesktopClient(root, url, token);
   const supply = configureLinKeeMemPlugin(linKeeMemConnection.serverName, 'LinKeeMem', url);
   const { revision, row } = await installPackage(h, supply, {
     scopeKind: 'user',

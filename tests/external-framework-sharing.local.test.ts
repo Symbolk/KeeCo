@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import {
@@ -24,21 +26,19 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
 import { configSchema } from '@keeco/config';
 import { discoverCodexExecutable } from '@keeco/plugins/builtin/external-agents';
+import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
+import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { AgentRpc } from '../packages/plugins/src/builtin/external-agents/rpc.js';
 
 const codex = await discoverCodexExecutable(process.env.PATH);
-async function fixture() {
+async function fixture(localMcpListeners: () => Promise<string[]> = async () => []) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-framework-')),
     home = join(root, 'home'),
     project = join(root, 'project');
-  await Promise.all([
-    mkdir(home),
-    mkdir(project),
-    mkdir(join(home, '.codex'), { recursive: true })
-  ]);
+  await Promise.all([mkdir(project), mkdir(join(home, '.codex'), { recursive: true })]);
   const key = randomBytes(32);
   const config = configSchema.parse({
     identity: {
@@ -53,7 +53,7 @@ async function fixture() {
   const options = {
     admissionRuns: true,
     userTerminalHome: home,
-    localMcpListeners: async () => [],
+    localMcpListeners,
     hostKey: {
       id: 'test',
       state: async () => 'available' as const,
@@ -519,6 +519,202 @@ async function verifyCodexClient(
   }
 }
 
+it('uses one installed client at a discovered LinKeeMem address and does not publish a second memory server', async () => {
+  const peer = await loopbackPeer('LinKeeMem');
+  const f = await fixture(async () => [peer.url]);
+  let peerClosed = false;
+  try {
+    const installPath = '/api/v1/standard-plugins/builtins/memory/install';
+    const statusPath = '/api/v1/standard-plugins/builtins/memory/server';
+    expect((await f.get(statusPath + '?prepare=1')).json()).toMatchObject({
+      state: 'client',
+      endpoint: peer.url
+    });
+    const discovery = (await f.get('/api/v1/standard-plugins/mcp-registry')).json();
+    expect(discovery.entries.filter((r: { name: string }) => r.name === 'LinKeeMem')).toEqual([
+      expect.objectContaining({ kind: 'discovered', managedByMemory: true, url: peer.url })
+    ]);
+    const duplicate = await f.post('/api/v1/standard-plugins/mcp-registrations', {
+      name: 'LinKeeMem',
+      url: peer.url,
+      transport: 'streamable-http',
+      idempotencyKey: 'duplicate'
+    });
+    expect(duplicate.statusCode, duplicate.body).toBe(409);
+    const install = await f.post(installPath, {
+      idempotencyKey: 'one-memory-client',
+      endpoint: peer.url
+    });
+    expect(install.statusCode, install.body).toBe(200);
+    const id = install.json().id;
+    expect(install.json().server).toEqual({
+      state: 'connected',
+      endpoint: peer.url,
+      installationId: id
+    });
+    expect(peer.lists).toBeGreaterThan(0);
+    const registry = async () => (await f.get('/api/v1/standard-plugins/mcp-registry')).json();
+    const serviceRows = (await registry()).entries.filter(
+      (entry: { name: string }) => entry.name === 'LinKeeMem'
+    );
+    expect(serviceRows).toEqual([
+      expect.objectContaining({
+        kind: 'connection',
+        role: 'client',
+        installationId: id,
+        connected: true
+      })
+    ]);
+    expect((await f.database.query('SELECT port FROM plugin_mcp_listener')).rows).toEqual([]);
+    await f.restart();
+    expect((await f.get(statusPath)).json()).toMatchObject({
+      state: 'connected',
+      endpoint: peer.url,
+      installationId: id
+    });
+    const repeated = await f.post(installPath, { idempotencyKey: 'same-memory-client' });
+    expect(repeated.json().id).toBe(id);
+    expect((await f.get('/api/v1/mcp/approvals?installationId=' + id)).json().data).toHaveLength(1);
+    await peer.close();
+    peerClosed = true;
+    await f.restart();
+    expect((await f.get(statusPath)).json()).toMatchObject({
+      state: 'client',
+      reason: 'connection',
+      endpoint: peer.url,
+      installationId: id
+    });
+    const offline = await f.post(installPath, { endpoint: peer.url });
+    expect(offline.statusCode, offline.body).toBe(502);
+    expect(offline.json().error.code).toBe('memory_client_failed');
+  } finally {
+    await f.close();
+    if (!peerClosed) await peer.close();
+  }
+}, 120000);
+
+it('reuses the previously authorized LinKeeMem connection without copying credentials or creating another approval', async () => {
+  const peer = await loopbackPeer('LinKeeMem');
+  const f = await fixture(async () => [peer.url]);
+  try {
+    const api = '/api/v1/standard-plugins';
+    const { supply } = customMcpSupply(
+      { tenantId: f.owner.tenantId, subjectId: f.owner.userId, subjectKind: 'user' },
+      {
+        name: 'My memory',
+        integration: 'linkeemem',
+        transport: 'streamable-http',
+        url: peer.url,
+        idempotencyKey: 'previous-library'
+      }
+    );
+    const imported = await f.post(api + '/imports', {
+      idempotencyKey: 'legacy-import',
+      files: supply.files.map((file) => ({
+        path: file.path,
+        contentBase64: Buffer.from(file.content).toString('base64')
+      }))
+    });
+    expect(imported.statusCode, imported.body).toBe(200);
+    const registered = await f.post(api + '/installations', {
+      idempotencyKey: 'legacy-install',
+      scopeKind: 'user',
+      packageId: imported.json().revision.packageId
+    });
+    expect(registered.statusCode, registered.body).toBe(200);
+    const previous = registered.json().id;
+    const grant = await f.post('/api/v1/mcp/approvals', {
+      installationId: previous,
+      componentId: 'mcp:linkeemem',
+      packageDigest: supply.digest,
+      expectedRevision: null,
+      url: peer.url,
+      profile: '2026-07-28',
+      addresses: ['127.0.0.1'],
+      allowPrivateNetwork: true,
+      headers: { Authorization: 'Bearer isolated-legacy-test' }
+    });
+    expect(grant.statusCode, grant.body).toBe(201);
+    const core = await f.post(api + '/builtins/memory/install', { endpoint: peer.url });
+    expect(core.statusCode, core.body).toBe(200);
+    expect(core.json().server).toMatchObject({ state: 'connected', installationId: previous });
+    expect(peer.authorizations).toContain('Bearer isolated-legacy-test');
+    await f.restart();
+    const registry = (await f.get(api + '/mcp-registry')).json();
+    expect(
+      registry.entries.filter(
+        (r: { componentId?: string; serviceKey?: string }) =>
+          r.componentId === 'mcp:linkeemem' || r.serviceKey === 'keeco.memory'
+      )
+    ).toEqual([
+      expect.objectContaining({
+        name: 'LinKeeMem',
+        role: 'client',
+        installationId: previous,
+        connected: true
+      })
+    ]);
+    expect(
+      (await f.get('/api/v1/mcp/approvals?installationId=' + core.json().id)).json().data
+    ).toHaveLength(0);
+    expect(
+      (await f.get('/api/v1/mcp/approvals?installationId=' + previous)).json().data
+    ).toHaveLength(1);
+  } finally {
+    await f.close();
+    await peer.close();
+  }
+}, 120000);
+
+it('reports a busy MCP listener independently of installation and retries the same server after restart', async () => {
+  const f = await fixture();
+  const occupied = createServer();
+  const installPath = '/api/v1/standard-plugins/builtins/memory/install';
+  try {
+    occupied.listen(0, '127.0.0.1');
+    await once(occupied, 'listening');
+    const address = occupied.address();
+    if (!address || typeof address === 'string') throw new Error('test port unavailable');
+    await f.database.query(
+      'INSERT OR REPLACE INTO plugin_mcp_listener(singleton,port) VALUES(1,?)',
+      [address.port]
+    );
+    const attempt = () => f.post(installPath, { idempotencyKey: 'memory-port-retry' });
+    const failed = await attempt();
+    expect(failed.statusCode, failed.body).toBe(503);
+    expect(failed.json().error.code).toBe('memory_listener_failed');
+    const status = async () =>
+      (await f.get('/api/v1/standard-plugins/builtins/memory/server')).json();
+    expect(await status()).toMatchObject({ state: 'failed', reason: 'listener' });
+    const closed = once(occupied, 'close');
+    occupied.close();
+    await closed;
+    const retry = await attempt();
+    expect(retry.statusCode, retry.body).toBe(200);
+    const target = 'http://127.0.0.1:' + address.port;
+    expect(retry.json().server).toEqual({ state: 'running', origin: target });
+    const controls = '/api/v1/runtime-plugins/controls';
+    const engine = (await f.get(controls))
+      .json()
+      .entries.find((entry: { key: string }) => entry.key === 'keeco.memory');
+    const stop = await f.post(controls, {
+      key: engine.key,
+      enabled: false,
+      expectedRevision: engine.revision,
+      idempotencyKey: 'stop-isolated-engine'
+    });
+    expect(stop.statusCode, stop.body).toBe(200);
+    expect(await status()).toMatchObject({ state: 'stopped', reason: 'engine' });
+    expect((await attempt()).json().id).toBe(retry.json().id);
+    expect(await status()).toMatchObject({ state: 'running', origin: target });
+    await f.restart();
+    expect(await status()).toEqual({ state: 'running', origin: target });
+  } finally {
+    if (occupied.listening) occupied.close();
+    await f.close();
+  }
+}, 120000);
+
 it('grants LinKeeMem per client, operation and concrete scope, and attributes real MCP calls after restart', async () => {
   const f = await fixture();
   const clients: Client[] = [];
@@ -547,6 +743,17 @@ it('grants LinKeeMem per client, operation and concrete scope, and attributes re
     return { client, id, url, token };
   };
   try {
+    const install = await f.post('/api/v1/standard-plugins/builtins/memory/install', {
+      idempotencyKey: 'memory-server'
+    });
+    expect(install.statusCode, install.body).toBe(200);
+    const status = (await f.get('/api/v1/standard-plugins/builtins/memory/server')).json();
+    expect(status).toMatchObject({
+      state: 'running',
+      origin: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/)
+    });
+    // The listener must already accept connections before any client token is issued.
+    expect((await fetch(status.origin + '/mcp/plugins/' + newEntityId())).ok).toBe(false);
     const available = await f.get(sharing + '?key=keeco.memory');
     expect(available.statusCode, available.body).toBe(200);
     const { id, kind } = available

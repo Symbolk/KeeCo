@@ -1,3 +1,6 @@
+import type { StandardActor } from '@keeco/plugin-platform';
+import { detectLocalLinKeeMem, openLocalLinKeeMem } from './local-linkeemem.js';
+import { linKeeMemOffer } from './linkeemem-offer.js';
 import { openFrameworkMcpRegistry } from './framework-mcp-registry.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { createLocalDeviceLinkPlugin } from '@keeco/plugins/builtin/device-link';
@@ -355,7 +358,11 @@ import { sessionPluginComposition } from '@keeco/execution-plane';
 import { createLocalPerformanceReader } from './local-performance.js';
 import { LocalConnectedModels, isConnectedModel } from './local-connected-models.js';
 import { registerHumanDecisionRoutes } from './human-decisions.js';
-import { SqliteHumanDecisions, sqlitePluginArtifactRetainer } from '@keeco/plugin-platform';
+import {
+  StandardPluginError,
+  SqliteHumanDecisions,
+  sqlitePluginArtifactRetainer
+} from '@keeco/plugin-platform';
 import { localFileArtifacts } from './local-file-artifacts.js';
 import { localDocumentsAuthority } from './local-documents-authority.js';
 import { localFilesAuthority } from './local-files-authority.js';
@@ -3350,25 +3357,31 @@ export async function startPersonalLocal(
           notificationPlugin
         });
   const scanMcpListeners = localMcpListenerScan(options.localMcpListeners);
-  const recentMcpCalls = sharedPlugins.length
-    ? await registerPluginMcpSharing(app, {
-        frameworkHome,
-        codexProfile: frameworkCodexProfile,
-        db: database,
-        current: () => owners.current(),
-        authorization: runtime.context.authorization,
-        principal: async (owner) => ({
-          ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
-          kind: 'local-owner',
-          scope: { tenantId: owner.tenantId, userId: owner.userId }
-        }),
-        memory: sharedMemoryMcp(database, runtimePluginControls, () =>
-          runtime.context.get('memory')?.available ? localMemory?.core : undefined
-        ),
-        plugins: sharedPlugins
-      })
-    : undefined;
-  const frameworkMcpRegistry = recentMcpCalls
+  const memoryTarget =
+    options.hostProfile !== 'mobile' ? await openLocalLinKeeMem(database) : undefined;
+  let discoveryFailed = false;
+  const pluginMcpSharing =
+    options.hostProfile !== 'mobile'
+      ? await registerPluginMcpSharing(app, {
+          frameworkHome,
+          codexProfile: frameworkCodexProfile,
+          db: database,
+          current: () => owners.current(),
+          authorization: runtime.context.authorization,
+          principal: async (owner) => ({
+            ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
+            kind: 'local-owner',
+            scope: { tenantId: owner.tenantId, userId: owner.userId }
+          }),
+          memory: sharedMemoryMcp(database, runtimePluginControls, () =>
+            !memoryTarget?.clientOnly() && runtime.context.get('memory')?.available
+              ? localMemory?.core
+              : undefined
+          ),
+          plugins: sharedPlugins
+        })
+      : undefined;
+  const frameworkMcpRegistry = pluginMcpSharing
     ? await openFrameworkMcpRegistry(database)
     : undefined;
   let borrowPluginBrowser:
@@ -5113,6 +5126,8 @@ export async function startPersonalLocal(
       ] as const
     ).map(readHostBundle)
   );
+  const existingMemoryClient = (actor: StandardActor, id: string, url: string) =>
+    localMcp?.existingMemoryClient(actor, id, url) ?? Promise.resolve(id);
   const openPluginPlatform = async (
     resourceOwners: NonNullable<Parameters<typeof openLocalPluginHost>[0]['owners']> = {}
   ) => {
@@ -5125,12 +5140,12 @@ export async function startPersonalLocal(
             config.runtime.workspaceId,
             actor
           ),
-        ...(recentMcpCalls && frameworkMcpRegistry
+        ...(pluginMcpSharing && frameworkMcpRegistry
           ? {
               local: async (ownerId: string) => ({
                 ...(await scanMcpListeners()),
                 sources: await frameworkMcpRegistry.list(ownerId),
-                calls: await recentMcpCalls(ownerId)
+                calls: await pluginMcpSharing.recentCalls(ownerId)
               }),
               syncFramework: (ownerId, framework, register) =>
                 database.coordinate(`framework-mcp:${ownerId}:${framework}`, async () => {
@@ -5143,11 +5158,8 @@ export async function startPersonalLocal(
                   const sources = [];
                   for (const peer of peers) {
                     const registration = registrations.get(peer.name);
-                    sources.push(
-                      registration
-                        ? { ...peer, installationId: await register(registration) }
-                        : peer
-                    );
+                    const installationId = registration && (await register(registration));
+                    sources.push(installationId ? { ...peer, installationId } : peer);
                   }
                   await frameworkMcpRegistry.replace(ownerId, framework, sources);
                   return { count: sources.length };
@@ -5165,6 +5177,116 @@ export async function startPersonalLocal(
         discovery: config.mcp?.discovery,
         embedded: () => localTools?.embeddedMcpServices() ?? []
       },
+      ...(pluginMcpSharing
+        ? {
+            memoryServer: {
+              detect: () => detectLocalLinKeeMem(scanMcpListeners),
+              async status(actor) {
+                const target = memoryTarget?.selected(actor);
+                if (target && memoryTarget) {
+                  const live = await localMcp?.owner.availableComponents({
+                    ...actor,
+                    workspaceId: config.runtime.workspaceId,
+                    source: 'trusted-local'
+                  });
+                  const id = target.client_installation ?? target.installation;
+                  const connected = !!live?.some(
+                    (row) => row.installationId === id && row.componentId === 'mcp:linkeemem'
+                  );
+                  const issue =
+                    !connected && localMcp
+                      ? await localMcp.memoryConnectionIssue(actor, id, target.url)
+                      : undefined;
+                  return memoryTarget.clientStatus(target, connected, issue);
+                }
+                if (discoveryFailed) return { state: 'failed', reason: 'discovery' };
+                const engine = await runtimePluginControls.view('keeco.memory');
+                const listener = pluginMcpSharing.status();
+                if (engine.status === 'failed') return { state: 'failed', reason: 'engine' };
+                if (!engine.available) return { state: 'unavailable', reason: 'engine' };
+                if (!engine.active || engine.status !== 'enabled')
+                  return { state: 'stopped', reason: 'engine' };
+                if (!listener.listening)
+                  return { state: listener.failed ? 'failed' : 'stopped', reason: 'listener' };
+                return {
+                  state: 'running',
+                  ...('origin' in listener ? { origin: listener.origin } : {})
+                };
+              },
+              async start(actor, installationId, endpoint) {
+                const owner = await owners.current();
+                const allowed = async () => {
+                  const current = await owners.current();
+                  return (
+                    !!owner &&
+                    current?.ownerId === owner.ownerId &&
+                    current.tenantId === actor.tenantId &&
+                    current.userId === actor.subjectId &&
+                    actor.subjectKind === 'user'
+                  );
+                };
+                if (!owner || !(await allowed()))
+                  throw new StandardPluginError('unauthorized', 'Host owner required');
+                await database.coordinate('linkeemem-start', async () => {
+                  const target = await memoryTarget!
+                    .select(
+                      actor,
+                      installationId,
+                      () => scanMcpListeners(true),
+                      existingMemoryClient,
+                      endpoint
+                    )
+                    .then(
+                      (value) => {
+                        discoveryFailed = false;
+                        return value;
+                      },
+                      (cause) => {
+                        discoveryFailed =
+                          cause instanceof Error &&
+                          cause.message === 'linkeemem_discovery_unavailable';
+                        throw cause;
+                      }
+                    );
+                  const engine = await runtimePluginControls.view('keeco.memory');
+                  if (target) {
+                    if (engine.active)
+                      await runtimePluginControls.change(
+                        'keeco.memory',
+                        engine.revision,
+                        false,
+                        newEntityId(),
+                        owner.ownerId,
+                        allowed
+                      );
+                    await pluginMcpSharing.releaseMemoryListener();
+                    await localMcp?.connectMemory(
+                      actor,
+                      target.client_installation ?? installationId,
+                      target.url,
+                      target.url === endpoint && !target.requires_auth,
+                      (await scanMcpListeners()).listeners.find((peer) => peer.url === target.url)
+                        ?.protocolVersion
+                    );
+                    return;
+                  }
+                  if (engine.status !== 'enabled') {
+                    const result = await runtimePluginControls.change(
+                      'keeco.memory',
+                      engine.revision,
+                      true,
+                      newEntityId(),
+                      owner.ownerId,
+                      allowed
+                    );
+                    if (result.status !== 'enabled') throw new Error('memory_engine_unavailable');
+                  }
+                  await pluginMcpSharing.start();
+                });
+              }
+            }
+          }
+        : {}),
       community: config.pluginCommunity,
       app,
       sharedMcpPackages: sharedPlugins.map((p) => p.key),
@@ -5289,6 +5411,52 @@ export async function startPersonalLocal(
         );
       }
     });
+    const owner = await owners.current();
+    if (owner && pluginMcpSharing && memoryTarget) {
+      try {
+        const installed = await pluginPlatform.service.listInstallations(
+          { tenantId: owner.tenantId, subjectId: owner.userId, subjectKind: 'user' },
+          'mcp-server'
+        );
+        const receipt = installed.find(
+          ({ revision, installation }) =>
+            revision.packageKey === linKeeMemOffer.agentPlugin.packageKey &&
+            revision.digest === linKeeMemOffer.agentPlugin.digest &&
+            installation.scopeKind === 'user' &&
+            installation.scopeId === owner.userId &&
+            installation.observedState !== 'tombstoned'
+        );
+        if (receipt) {
+          const actor = {
+            tenantId: owner.tenantId,
+            subjectKind: 'user' as const,
+            subjectId: owner.userId
+          };
+          const target = await memoryTarget.select(
+            actor,
+            receipt.installation.id,
+            scanMcpListeners,
+            existingMemoryClient
+          );
+          const engine = await runtimePluginControls.view('keeco.memory');
+          if (target && engine.active) {
+            await runtimePluginControls.change(
+              'keeco.memory',
+              engine.revision,
+              false,
+              newEntityId(),
+              owner.ownerId,
+              async () => (await owners.current())?.ownerId === owner.ownerId
+            );
+          } else if (!target && engine.active) await pluginMcpSharing.start();
+        } else if (runtime.context.get('memory')?.available)
+          await pluginMcpSharing.restoreMemoryGrants();
+      } catch (cause) {
+        discoveryFailed =
+          cause instanceof Error && cause.message === 'linkeemem_discovery_unavailable';
+        app.log.warn('Could not restore the installed LinKeeMem service');
+      }
+    }
     return pluginPlatform;
   };
   const sessionPluginPolicy = localPluginPolicy({
@@ -6417,6 +6585,7 @@ export async function startPersonalLocal(
     let releaseDataCatalog: (() => void) | undefined;
     if (secrets)
       localMcp = await openLocalStandardPlugins({
+        ...(memoryTarget ? { resolveHttpEndpoint: memoryTarget.resolve } : {}),
         commandReady: (id) => commandPlugins.isOwnedReady(id),
         skillReady: (tenantId, revisionId) =>
           skillServices.owner.isRevisionReady(tenantId, revisionId),

@@ -1,8 +1,13 @@
+import { mcpProfiles } from '@keeco/contracts';
 import { createPluginTarget } from '@keeco/agent-runtime';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
 import { startMcpDshToolSync, type NativeRunResolver } from '@keeco/execution-plane';
-import { SqliteStandardPluginStore, type StandardPluginService } from '@keeco/plugin-platform';
+import {
+  SqliteStandardPluginStore,
+  type StandardActor,
+  type StandardPluginService
+} from '@keeco/plugin-platform';
 import {
   InstalledMcpOwner,
   SqliteInstalledMcpStore,
@@ -23,6 +28,7 @@ import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
 import { registerMemoryLibraryContent } from './memory-library-content.js';
 import { openExperienceIds } from './memory-library-experience-ids.js';
+import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 import { localPluginOwner } from './local-plugin-owner.js';
 
 /** SQLite supplies durability and trusted identity; the lifecycle, MCP owner,
@@ -34,6 +40,9 @@ export async function openLocalStandardPlugins(options: {
   config: AppConfig;
   secrets(): Promise<SecretsBox>;
   authorize(actor: { tenantId: string; userId: string }): Promise<boolean>;
+  resolveHttpEndpoint?: NonNullable<
+    import('@keeco/protocol-mcp').InstalledMcpOptions['resolveHttpEndpoint']
+  >;
   commandReady?(id: string): boolean;
   skillReady?(tenantId: string, revisionId: string): Promise<boolean>;
   runFor: NativeRunResolver;
@@ -97,6 +106,7 @@ export async function openLocalStandardPlugins(options: {
     },
     decisions,
     host: processHost,
+    ...(options.resolveHttpEndpoint ? { resolveHttpEndpoint: options.resolveHttpEndpoint } : {}),
     standardStdio: processHost,
     onCatalogChange: () => sync?.resync(),
     onOwnerDiagnostic: (event) =>
@@ -119,8 +129,99 @@ export async function openLocalStandardPlugins(options: {
     }
   });
   let session: StandardMcpSession | undefined;
+  const memoryApproval = (actor: StandardActor, id: string, digest: string) =>
+    store.transact(actor.tenantId, (state) => {
+      const grant = state.approvals.find(
+        (row) =>
+          row.installationId === id &&
+          row.componentId === 'mcp:linkeemem' &&
+          row.principal.subjectId === actor.subjectId &&
+          row.principal.subjectKind === actor.subjectKind &&
+          row.principal.workspaceId === config.runtime.workspaceId &&
+          row.packageDigest === digest
+      );
+      return grant && { status: grant.status, url: grant.url };
+    });
   return {
     owner,
+    async existingMemoryClient(actor: StandardActor, coreId: string, url: string) {
+      const rows = await requireService().listInstallations(actor, 'mcp-server');
+      const candidates = rows.filter((row) => {
+        const config = ownedMemoryLibraryComponent(actor, row)?.descriptor.config;
+        return (
+          row.installation.id === coreId ||
+          (config && typeof config === 'object' && 'url' in config && config.url === url)
+        );
+      });
+      return store.transact(actor.tenantId, (state) => {
+        const bound = candidates.filter(({ installation, revision }) =>
+          state.approvals.some(
+            (approval) =>
+              approval.installationId === installation.id &&
+              approval.componentId === 'mcp:linkeemem' &&
+              approval.packageDigest === revision.digest &&
+              approval.principal.subjectKind === actor.subjectKind &&
+              approval.principal.subjectId === actor.subjectId &&
+              approval.principal.workspaceId === config.runtime.workspaceId &&
+              (installation.id === coreId || approval.url === url)
+          )
+        );
+        if (bound.some((row) => row.installation.id === coreId)) return coreId;
+        const legacy = bound[0] ?? candidates.find((row) => row.installation.id !== coreId);
+        return legacy?.installation.id ?? coreId;
+      });
+    },
+    async memoryConnectionIssue(actor: StandardActor, id: string, url: string) {
+      const { installation, revision } = await requireService().inspect(actor, id);
+      const grant = await memoryApproval(actor, id, revision.digest);
+      if (!grant) return undefined;
+      if (grant.status !== 'approved' || grant.url !== url) return 'authorization' as const;
+      return installation.desiredState === 'enabled' || installation.observedState === 'failed'
+        ? ('connection' as const)
+        : undefined;
+    },
+    async connectMemory(
+      actor: StandardActor,
+      id: string,
+      url: string,
+      consent: boolean,
+      protocolVersion?: string
+    ) {
+      const standard = requireService();
+      const componentId = 'mcp:linkeemem';
+      const snapshot = await standard.inspect(actor, id);
+      const principal = {
+        ...actor,
+        workspaceId: config.runtime.workspaceId,
+        source: 'trusted-local' as const
+      };
+      const grant = await memoryApproval(actor, id, snapshot.revision.digest);
+      if (!grant && consent) {
+        const address = new URL(url).hostname.replace(/^\[|\]$/g, '');
+        const profile = mcpProfiles.find((version) => version === protocolVersion);
+        await owner.approve({
+          principal,
+          installationId: id,
+          componentId,
+          packageDigest: snapshot.revision.digest,
+          ...(profile ? { profile } : {}),
+          expectedRevision: null,
+          url,
+          addresses: [address],
+          allowPrivateNetwork: true,
+          headers: {}
+        });
+      } else if (grant?.status !== 'approved' || grant.url !== url) return;
+      const bound = await owner.availableComponents(principal);
+      if (bound.some((row) => row.installationId === id && row.componentId === componentId)) return;
+      let current = snapshot.installation;
+      if (current.observedState === 'failed')
+        current = await standard.recover(actor, id, current.controlVersion);
+      if (['active', 'partially_active'].includes(current.observedState))
+        current = await standard.disable(actor, id, current.controlVersion);
+      if (current.observedState === 'installed_disabled')
+        await standard.enable(actor, id, current.controlVersion);
+    },
     // Expose operator-registered names only. Paths, default arguments and the
     // internal Node host for bundled package scripts stay in this process.
     customMcpPrograms: [...new Set((config.mcp?.executables ?? []).map((row) => row.id))].filter(

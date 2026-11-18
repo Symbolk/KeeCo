@@ -1,3 +1,5 @@
+import { MemoryConnectionPanel } from './MemoryConnectionPanel';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { MemoryLibraryTools } from './memory/MemoryLibraryTools';
 import { isLinKeeMemRegistration, linKeeMemConnection } from '@keeco/plugins/builtin/memory/public';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
@@ -38,6 +40,7 @@ type Component = {
   };
 };
 type Snapshot = {
+  memoryEndpoint?: string;
   managedRevisionDigest?: string;
   codeApproved?: boolean;
   installation: {
@@ -68,6 +71,12 @@ type Approval = {
   profile?: McpProfile;
   credentialMethod?: 'none' | 'bearer' | 'headers' | 'environment';
   updatedAt?: string;
+};
+
+export type {
+  Snapshot as ManagedPluginSnapshot,
+  Approval as ManagedMcpApproval,
+  Component as ManagedMcpComponent
 };
 
 export function useManagedInstallation(packageKey: string, installationId?: string) {
@@ -111,6 +120,7 @@ export function StandardPluginManagement({
   installationId,
   connectionOnly: singleConnection = false,
   registrySettings,
+  memoryConnection = false,
   uninstallSlot
 }: {
   packageKey: string;
@@ -118,6 +128,7 @@ export function StandardPluginManagement({
   installationId?: string;
   connectionOnly?: boolean;
   registrySettings?: { publisher?: string | undefined };
+  memoryConnection?: boolean;
   uninstallSlot?: HTMLElement | null;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -128,8 +139,12 @@ export function StandardPluginManagement({
   const key = ['standard-plugin-management', authSubjectId(user), user?.tenantId, packageKey];
   const state = useManagedInstallation(packageKey, installationId);
   const approvals = useQuery({
-    queryKey: [...key, 'approvals'],
-    queryFn: ({ signal }) => apiGet<{ data: Approval[] }>('/api/v1/mcp/approvals', { signal }),
+    queryKey: [...key, 'approvals', memoryConnection],
+    queryFn: ({ signal }) =>
+      apiGet<{ data: Approval[] }>('/api/v1/mcp/approvals', {
+        signal,
+        ...(memoryConnection ? { query: { scope: 'own' } } : {})
+      }),
     enabled: Boolean(
       state.data?.installations.some((row) =>
         row.revision.components.some((component) => component.kind === 'mcp-server')
@@ -143,7 +158,9 @@ export function StandardPluginManagement({
     await client.invalidateQueries({ queryKey: key });
     await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
     await client.invalidateQueries({ queryKey: ['custom-mcp-connectors'] });
+    await client.invalidateQueries({ queryKey: ['standard-plugin-mcp-access'] });
     await client.invalidateQueries({ queryKey: ['mcp-registry'] });
+    if (memoryConnection) await client.invalidateQueries({ queryKey: ['linkeemem-server'] });
     await client.invalidateQueries({ queryKey: ['plugin-mcp-sharing'] });
     await refreshUIPlugins(client);
     await client.invalidateQueries({ queryKey: ['plugin-installations'] });
@@ -198,7 +215,7 @@ export function StandardPluginManagement({
     return <p>{interfaceCopy(connectionOnly ? 'MCP 服务已移除' : '尚未安装此插件')}</p>;
   return (
     <section className="standard-plugin-management" aria-label={interfaceCopy('插件安装管理')}>
-      {!connectionOnly && !registrySettings && (
+      {!memoryConnection && !connectionOnly && !registrySettings && (
         <h2>
           {state.data.installations.some((row) =>
             row.revision.components.some((c) => c.kind === 'mcp-server')
@@ -238,6 +255,77 @@ export function StandardPluginManagement({
               : row.installation.lastError
                 ? standardPluginFailure(row.installation.lastError)
                 : null;
+          const currentApproval = (component: Component) =>
+            approvals.data?.data.find(
+              (grant) =>
+                grant.installationId === row.installation.id &&
+                grant.componentId === component.id &&
+                grant.packageDigest === row.revision.digest
+            );
+          const editor = (component: Component, compact = false) => {
+            const approval = currentApproval(component);
+            if (approvals.isError)
+              return (
+                <p role="alert" key={component.id}>
+                  {interfaceCopy('无法读取连接配置')}{' '}
+                  <Button type="text" onClick={() => void approvals.refetch()}>
+                    {interfaceCopy('重试')}
+                  </Button>
+                </p>
+              );
+            if (approvals.isPending)
+              return (
+                <p role="status" key={component.id}>
+                  {interfaceCopy('正在读取连接配置…')}
+                </p>
+              );
+            return (
+              <McpApprovalForm
+                key={`${component.id}:${approval?.revision ?? 0}`}
+                component={component}
+                snapshot={row}
+                approval={approval}
+                changed={async () => {
+                  await refresh();
+                  setError((current) => (current?.id === row.installation.id ? null : current));
+                }}
+                compact={compact}
+                connectionOnly={connectionOnly}
+              />
+            );
+          };
+          if (memoryConnection) {
+            const declared = row.revision.components.find(
+              (c) =>
+                c.kind === 'mcp-server' && isLinKeeMemRegistration(row.revision.packageKey, c.id)
+            );
+            const component =
+              declared && row.memoryEndpoint
+                ? {
+                    ...declared,
+                    descriptor: {
+                      ...declared.descriptor,
+                      config: { ...declared.descriptor.config, url: row.memoryEndpoint }
+                    }
+                  }
+                : declared;
+            if (component?.descriptor.config?.url) {
+              if (!approvals.isSuccess) return editor(component, true);
+              return (
+                <MemoryConnectionPanel
+                  key={row.installation.id + ':' + (currentApproval(component)?.revision ?? 0)}
+                  row={row}
+                  component={component}
+                  approval={currentApproval(component)}
+                  actionError={error?.id === row.installation.id ? error.message : undefined}
+                  busy={busy || state.isError}
+                  act={(kind) => action(row, kind)}
+                >
+                  {editor(component, true)}
+                </MemoryConnectionPanel>
+              );
+            }
+          }
           const removeLabel = interfaceCopy(
             connectionOnly ? '移除 MCP 服务' : uninstallSlot ? '卸载' : '移除安装'
           );
@@ -390,44 +478,7 @@ export function StandardPluginManagement({
               )}
               {row.revision.components
                 .filter((c) => c.kind === 'mcp-server')
-                .map((component) => {
-                  const approval = approvals.data?.data.find(
-                    (a) =>
-                      a.installationId === row.installation.id &&
-                      a.componentId === component.id &&
-                      a.packageDigest === row.revision.digest
-                  );
-                  if (approvals.isError)
-                    return (
-                      <p role="alert" key={component.id}>
-                        {interfaceCopy('无法读取连接配置')}{' '}
-                        <Button type="text" onClick={() => void approvals.refetch()}>
-                          {interfaceCopy('重试')}
-                        </Button>
-                      </p>
-                    );
-                  if (approvals.isPending)
-                    return (
-                      <p role="status" key={component.id}>
-                        {interfaceCopy('正在读取连接配置…')}
-                      </p>
-                    );
-                  return (
-                    <McpApprovalForm
-                      key={`${component.id}:${approval?.revision ?? 0}`}
-                      component={component}
-                      snapshot={row}
-                      approval={approval}
-                      changed={async () => {
-                        await refresh();
-                        setError((current) =>
-                          current?.id === row.installation.id ? null : current
-                        );
-                      }}
-                      connectionOnly={connectionOnly}
-                    />
-                  );
-                })}
+                .map((component) => editor(component))}
             </article>
           );
         })}
@@ -440,12 +491,14 @@ function McpApprovalForm({
   snapshot,
   approval,
   changed,
-  connectionOnly = false
+  connectionOnly = false,
+  compact = false
 }: {
   component: Component;
   snapshot: Snapshot;
   approval?: Approval | undefined;
   changed(): Promise<void>;
+  compact?: boolean;
   connectionOnly?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -537,96 +590,106 @@ function McpApprovalForm({
       setMethod('preserve');
       await changed();
     } catch {
-      setError('连接配置未保存，请核对地址、IP 和凭据格式。');
+      setError(
+        kind === 'resolve'
+          ? '无法解析服务地址，请检查域名或手动填写 IP。'
+          : '连接配置未保存，请核对地址、IP 和凭据格式。'
+      );
     } finally {
       setBusy(false);
     }
   };
+  const protocolField = (
+    <label>
+      {interfaceCopy('MCP 协议版本')}
+      <Select<McpProfile>
+        aria-label={interfaceCopy('{{v0}} MCP 协议版本', { v0: component.name })}
+        value={profile}
+        disabled={busy || active}
+        onChange={setProfile}
+        options={mcpProfiles.map((version) => ({ value: version, label: version }))}
+      />
+      {approval?.status === 'approved' && profile !== (approval.profile ?? defaultMcpProfile) && (
+        <span role="status">
+          {interfaceCopy('连接当前使用 {{v0}}。点击「保存连接配置」后，新版本才会生效。', {
+            v0: approval.profile ?? defaultMcpProfile
+          })}
+        </span>
+      )}
+    </label>
+  );
   return (
     <section
       className="mcp-connection-form"
       aria-label={interfaceCopy('MCP 连接 {{v0}}', { v0: component.name })}
     >
-      {!connectionOnly && <h2>{component.name}</h2>}
-      {library && active && approval?.status === 'approved' && !!approval.tools.length && (
+      {!compact && (
         <>
-          <p>{interfaceCopy('在会话的插件列表中选择这个记忆库，即可使用已连接的工具。')}</p>
-          <MemoryLibraryTools tools={approval.tools} />
+          {!connectionOnly && <h2>{component.name}</h2>}
+          {library && active && approval?.status === 'approved' && !!approval.tools.length && (
+            <>
+              <p>{interfaceCopy('在会话的插件列表中选择这个记忆库，即可使用已连接的工具。')}</p>
+              <MemoryLibraryTools tools={approval.tools} />
+            </>
+          )}
+          {!library && !!approval?.tools.length && (
+            <ul aria-label={interfaceCopy('服务提供的工具')}>
+              {approval.tools.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          )}
+          <p>
+            {approval?.status === 'approved'
+              ? interfaceCopy('已配置连接')
+              : interfaceCopy('连接未配置')}
+          </p>
+          <p>
+            {stdio
+              ? interfaceCopy('宿主程序：{{v0}}（仅可使用宿主明确批准的程序）', {
+                  v0: config?.executableId ?? config?.command ?? ''
+                })
+              : interfaceCopy('服务地址：{{v0}}', { v0: endpoint })}
+          </p>
+          {stdio && config?.command && (
+            <p>
+              {interfaceCopy('参数：')}
+              {config.args?.map((value) => JSON.stringify(value)).join(' ') || interfaceCopy('无')}
+              <br />
+              {interfaceCopy('工作目录：')}
+              {config.cwd ?? '${PLUGIN_ROOT}'}
+              <br />
+              {interfaceCopy('启用后将以当前系统账号运行该版本的插件程序；插件数据在升级后保留。')}
+            </p>
+          )}
+          {!connectionOnly && (
+            <dl className="plugin-connection-facts">
+              <div>
+                <dt>{interfaceCopy('可配置的凭据方式')}</dt>
+                <dd>
+                  {stdio
+                    ? interfaceCopy('环境变量')
+                    : interfaceCopy('Bearer Token、API Key、自定义请求头')}
+                </dd>
+              </div>
+              <div>
+                <dt>{interfaceCopy('使用的凭据方式')}</dt>
+                <dd>
+                  {approval?.status !== 'approved'
+                    ? interfaceCopy('连接未配置')
+                    : approval.credentialMethod
+                      ? methodLabels[approval.credentialMethod]
+                      : interfaceCopy('旧授权未记录凭据方式')}
+                </dd>
+              </div>
+            </dl>
+          )}
         </>
       )}
-      {!library && !!approval?.tools.length && (
-        <ul aria-label={interfaceCopy('服务提供的工具')}>
-          {approval.tools.map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-      )}
-      <p>
-        {approval?.status === 'approved'
-          ? interfaceCopy('已配置连接')
-          : interfaceCopy('连接未配置')}
-      </p>
-      <p>
-        {stdio
-          ? interfaceCopy('宿主程序：{{v0}}（仅可使用宿主明确批准的程序）', {
-              v0: config?.executableId ?? config?.command ?? ''
-            })
-          : interfaceCopy('服务地址：{{v0}}', { v0: endpoint })}
-      </p>
-      {stdio && config?.command && (
-        <p>
-          {interfaceCopy('参数：')}
-          {config.args?.map((value) => JSON.stringify(value)).join(' ') || interfaceCopy('无')}
-          <br />
-          {interfaceCopy('工作目录：')}
-          {config.cwd ?? '${PLUGIN_ROOT}'}
-          <br />
-          {interfaceCopy('启用后将以当前系统账号运行该版本的插件程序；插件数据在升级后保留。')}
-        </p>
-      )}
-      {!connectionOnly && (
-        <dl className="plugin-connection-facts">
-          <div>
-            <dt>{interfaceCopy('可配置的凭据方式')}</dt>
-            <dd>
-              {stdio
-                ? interfaceCopy('环境变量')
-                : interfaceCopy('Bearer Token、API Key、自定义请求头')}
-            </dd>
-          </div>
-          <div>
-            <dt>{interfaceCopy('使用的凭据方式')}</dt>
-            <dd>
-              {approval?.status !== 'approved'
-                ? interfaceCopy('连接未配置')
-                : approval.credentialMethod
-                  ? methodLabels[approval.credentialMethod]
-                  : interfaceCopy('旧授权未记录凭据方式')}
-            </dd>
-          </div>
-        </dl>
-      )}
       <section className="plugin-connection-editor" aria-label={interfaceCopy('配置连接')}>
-        <h3>{interfaceCopy('连接设置')}</h3>
+        {!compact && <h3>{interfaceCopy('连接设置')}</h3>}
         <fieldset disabled={busy || active}>
-          <label>
-            {interfaceCopy('MCP 协议版本')}
-            <Select<McpProfile>
-              aria-label={interfaceCopy('{{v0}} MCP 协议版本', { v0: component.name })}
-              value={profile}
-              disabled={busy || active}
-              onChange={setProfile}
-              options={mcpProfiles.map((version) => ({ value: version, label: version }))}
-            />
-            {approval?.status === 'approved' &&
-              profile !== (approval.profile ?? defaultMcpProfile) && (
-                <span role="status">
-                  {interfaceCopy('连接当前使用 {{v0}}。点击「保存连接配置」后，新版本才会生效。', {
-                    v0: approval.profile ?? defaultMcpProfile
-                  })}
-                </span>
-              )}
-          </label>
+          {!compact && protocolField}
           {!stdio && (
             <>
               <label>
@@ -639,7 +702,7 @@ function McpApprovalForm({
                 />
               </label>
               <Button
-                type={connectionOnly ? 'primary' : 'text'}
+                type={compact ? 'default' : connectionOnly ? 'primary' : 'text'}
                 disabled={busy}
                 onClick={() => void run('resolve')}
               >
@@ -717,8 +780,14 @@ function McpApprovalForm({
           {method === 'none' && (
             <p>{interfaceCopy('保存后将清除已保存的凭据，连接可能无法使用。')}</p>
           )}
+          {compact && (
+            <Disclosure>
+              <Disclosure.Summary>{interfaceCopy('协议设置')}</Disclosure.Summary>
+              {protocolField}
+            </Disclosure>
+          )}
         </fieldset>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{interfaceCopy(error)}</p>}
         {active && (
           <p>
             {interfaceCopy(

@@ -23,6 +23,7 @@ export type McpRegistryEntry =
       packageSource?: McpPackageSource;
       componentId: string;
       connected: boolean;
+      memoryLibrary?: true;
       serverOrigin?: string;
       detectedUrl?: string;
     }

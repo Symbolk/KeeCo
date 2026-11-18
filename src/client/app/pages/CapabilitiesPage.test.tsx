@@ -126,7 +126,23 @@ it('groups plugins by origin and keeps service logos and retired entries consist
   ];
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
     if (path === '/api/v1/plugin-resources/items') return [] as never;
-    if (path.endsWith('/packages')) return { packages } as never;
+    if (path.endsWith('/packages'))
+      return {
+        packages,
+        builtins: [
+          {
+            key: 'memory',
+            packageKey: 'linkeemem',
+            name: 'LinKeeMem',
+            digest: 'memory-supply',
+            version: '0.1.0',
+            components: [
+              { id: 'skill:linkeemem', name: 'linkeemem', kind: 'agent-skill' },
+              { id: 'mcp:linkeemem', name: 'linkeemem', kind: 'mcp-server' }
+            ]
+          }
+        ]
+      } as never;
     if (path.endsWith('/installations'))
       return [
         {
@@ -158,11 +174,8 @@ it('groups plugins by origin and keeps service logos and retired entries consist
     '织语',
     'Klein'
   ]);
-  expect(
-    within(showcase!)
-      .getByRole('link', { name: /LinKeeMem/ })
-      .getAttribute('href')
-  ).toBe('/market/plugins?section=linkeemem');
+  const memoryPlugin = within(showcase!).getByRole('link', { name: /LinKeeMem/ });
+  expect(memoryPlugin.getAttribute('href')).toBe('/market/plugins?plugin=linkeemem');
   expect(within(builtins!).getAllByRole('link')).toHaveLength(1);
   const imported = within(apps!).getByRole('link', { name: /灵玑•Klein/ });
   expect(within(imported).getByText('应用插件')).toBeTruthy();
@@ -187,8 +200,15 @@ it('groups plugins by origin and keeps service logos and retired entries consist
   expect(within(showcase!).getByText('已停用')).toBeTruthy();
   expect(within(showcase!).getByText('释放中')).toBeTruthy();
   expect(within(library).queryByText('已安装其他版本')).toBeNull();
-  const klein = within(showcase!).getByRole('link', { name: /Klein.*灵玑专区/ });
-  fireEvent.click(klein);
+  fireEvent.click(memoryPlugin);
+  expect(await screen.findByRole('heading', { name: 'LinKeeMem' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '技能' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'MCP 服务' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'MCP 注册中心' }).getAttribute('href')).toBe(
+    '/market/mcp?q=linkeemem'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
+  fireEvent.click(await screen.findByRole('link', { name: /Klein.*灵玑专区/ }));
   const header = (await screen.findByRole('heading', { name: 'Klein' })).closest('header')!;
   expect(within(header).getByText('灵玑专区')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));

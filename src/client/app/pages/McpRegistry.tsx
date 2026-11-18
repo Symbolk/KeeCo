@@ -1,7 +1,8 @@
+import { linKeeMemWorkspaceHref } from '@keeco/plugins/builtin/memory/public';
 import { McpFrameworkIcon } from './McpFrameworkPicker';
 import { McpFrameworkDiscovery, McpRecentCalls } from './McpRegistryActivity';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Button, ContentState, Disclosure } from '@keeco/components/basic';
 import { mcpFrameworkNames } from '@keeco/contracts';
@@ -56,6 +57,7 @@ export function McpRegistry({
   onRegister(service: DiscoveredMcpService): void;
 }) {
   const language = useInterfaceLanguage();
+  const location = useLocation();
   const { user } = useAuth();
   const ownerKey = JSON.stringify([authSubjectId(user), user?.tenantId]);
   const [managedKey, setManagedKey] = useState<string | null>(null);
@@ -126,6 +128,7 @@ export function McpRegistry({
         localText(entry.name, language),
         entry.kind === 'discovered' && entry.url,
         entry.kind === 'connection' && entry.serverOrigin,
+        entry.kind === 'connection' && entry.componentId,
         entry.kind === 'embedded' && [entry.serviceKey, ...entry.tools].join(' '),
         'packageKey' in entry && entry.packageKey
       ]
@@ -257,6 +260,14 @@ export function McpRegistry({
                       )}
                       {entry.kind === 'connection' && (
                         <Button onClick={() => setManagedKey(key)}>{copy('连接设置')}</Button>
+                      )}
+                      {entry.kind === 'connection' && entry.memoryLibrary && (
+                        <Link
+                          to={linKeeMemWorkspaceHref(entry.installationId)}
+                          state={{ mcpRegistryReturn: location.pathname + location.search }}
+                        >
+                          {copy('打开记忆库')}
+                        </Link>
                       )}
                       {entry.kind === 'publication' && (
                         <Button onClick={() => setManagedKey(key)}>

@@ -11,7 +11,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { startMcpDshToolSync } from '@keeco/execution-plane';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
-import { createPluginTarget } from '@keeco/agent-runtime';
+import { createPluginTarget, SqliteRunStore } from '@keeco/agent-runtime';
 import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
 import {
   linKeeMemConnection,
@@ -24,6 +24,10 @@ import {
 } from '../../apps/api/src/memory-library-content.js';
 import { SqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { SqliteDatabase } from '@keeco/storage/local';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import { defaultMcpProfile } from '@keeco/contracts';
+import { configureLinKeeMemPlugin } from '../../apps/api/src/linkeemem-offer.js';
+import { createLocalSkillServices } from '../../apps/api/src/local-skills.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { openExperienceIds } from '../../apps/api/src/memory-library-experience-ids.js';
 import { registerStandardPluginRoutes } from '../../apps/api/src/standard-plugin-import.js';
@@ -42,7 +46,7 @@ assert(
   repository && python,
   'Usage: tsx scripts/acceptance/linkeemem-master.ts <upstream checkout> <venv python>'
 );
-const commit = '56f22f2439e1cf904f194ff5a0fffca4fbc571c6';
+const commit = '5fe9cd1b8f2edd722513d08365fa6a156e4630b3';
 assert.equal(
   execFileSync('git', ['-C', repository, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   commit
@@ -59,12 +63,16 @@ const sqlDir = join(root, 'elsewhere', 'storage', 'shared');
 await mkdir(sqlDir, { recursive: true });
 const token = randomBytes(32).toString('hex');
 const host = await SqliteDatabase.open(join(root, 'host.sqlite'));
+const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
 const h = harness({
+  artifacts,
   platformStore: await SqliteStandardPluginStore.open(host, async (tenantId) => ({
     kind: 'enterprise',
     id: tenantId
   }))
 });
+await SqliteRunStore.open(host);
+h.owners['agent-skill'] = (await createLocalSkillServices(host, artifacts)).owner;
 const embeddings = Fastify();
 // Equal vectors make the source filter, not ranking quality, determine which document matches.
 embeddings.post<{ Body: { input: string[] } }>('/v1/embeddings', (request) => ({
@@ -77,27 +85,27 @@ const server = spawn(
     '-u',
     '-c',
     `
-import json, os
+import json, os, socket, uvicorn
 from pathlib import Path
-from linkeemem.http_server import Handler, LinKeeHTTPServer
-from linkeemem.http_transport import HttpTransport
+from linkeemem.http_server import create_http_app
 from linkeemem.server import build_app
 app = build_app()
-# Override only discovery for the final partial-catalog admission checks.
-handle = app.handle
-def catalog_view(message):
-    response = handle(message)
+catalog = app.tool_definitions()
+def catalog_view():
     subset = Path('test-catalog.json')
-    if message.get('method') == 'tools/list' and subset.is_file():
+    if subset.is_file():
         granted = json.loads(subset.read_text())
-        response['result']['tools'] = [t for t in response['result']['tools'] if t['name'] in granted]
-    return response
-app.handle = catalog_view
-server = LinKeeHTTPServer(('127.0.0.1', 0), Handler)
-server.transport = HttpTransport(app, os.environ['LINKEE_MCP_TOKEN'])
-catalog = app.handle({'id': 1, 'method': 'tools/list'})['result']['tools']
-print(json.dumps({'port': server.server_port, 'names': [tool['name'] for tool in catalog]}), flush=True)
-server.serve_forever()
+        return [tool for tool in catalog if tool['name'] in granted]
+    return catalog
+app.tool_definitions = catalog_view
+sock = socket.socket()
+sock.bind(('127.0.0.1', 0))
+class AcceptanceServer(uvicorn.Server):
+    async def startup(self, sockets=None):
+        await super().startup(sockets=sockets)
+        print(json.dumps({'port': sock.getsockname()[1], 'names': [t['name'] for t in catalog]}), flush=True)
+http = create_http_app(app, os.environ['LINKEE_MCP_TOKEN'], set())
+AcceptanceServer(uvicorn.Config(http, log_level='error')).run(sockets=[sock])
 `
   ],
   {
@@ -133,18 +141,13 @@ try {
     })
   ]);
   const url = 'http://127.0.0.1:' + ready.port + '/mcp';
-  const { supply } = customMcpSupply(actor, {
-    integration: linKeeMemConnection.serverName,
-    name: 'Acceptance library',
-    transport: 'streamable-http',
-    url,
-    idempotencyKey: 'library'
-  });
+  const supply = configureLinKeeMemPlugin(linKeeMemConnection.serverName, 'LinKeeMem', url);
   const { revision, row } = await installPackage(h, supply, {
     scopeKind: 'user',
     scopeId: actor.subjectId
   });
-  const componentId = revision.components[0]!.id;
+  const componentId = revision.components.find((c) => c.kind === 'mcp-server')!.id;
+  assert(revision.components.some((c) => c.kind === 'agent-skill' && c.id === 'skill:linkeemem'));
   const session = new StandardMcpSession(
     h.service,
     h.owner,
@@ -162,6 +165,7 @@ try {
   registerStandardPluginRoutes(api, {
     service: h.service,
     resolveActor: () => actor,
+    connectedMcp: () => h.owner.availableComponents(principal),
     browsableMemoryLibraries: (owner) => browsableMemoryLibraries(session, owner, 'http-session')
   });
   const experience = (payload: Record<string, unknown>) =>
@@ -182,10 +186,29 @@ try {
     url,
     addresses: ['127.0.0.1'],
     allowPrivateNetwork: true,
-    profile: linKeeMemConnection.profile,
+    profile: defaultMcpProfile,
     headers: { Authorization: 'Bearer ' + token }
   });
   const enabled = await h.service.enable(actor, row.id, row.controlVersion);
+  assert.equal(enabled.observedState, 'active');
+  const registry = await api.inject('/api/v1/standard-plugins/mcp-registry');
+  assert.equal(registry.statusCode, 200);
+  assert(
+    registry
+      .json()
+      .entries.some(
+        (entry: {
+          installationId: string;
+          componentId: string;
+          memoryLibrary?: boolean;
+          connected?: boolean;
+        }) =>
+          entry.installationId === row.id &&
+          entry.componentId === componentId &&
+          entry.memoryLibrary &&
+          entry.connected
+      )
+  );
   const selection = (await catalog())[0]?.sessionExecution?.selection;
   assert(selection && 'installationId' in selection);
   const user = {

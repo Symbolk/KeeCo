@@ -25,6 +25,7 @@ import { localPluginOwner } from './local-plugin-owner.js';
 import { registerPluginMarketRoutes } from './plugin-market.js';
 import { nativeHostServices } from './cordis-native-services.js';
 import { HostBundleOwner, selectBundleOwner, type HostBundle } from './builtin-bundles.js';
+import { linKeeMemOffer } from './linkeemem-offer.js';
 import type { Composition } from '@keeco/plugins/composition';
 
 /** Explicit composition root. First-party keys and verified accounts come from the host, never package inputs.
@@ -166,25 +167,26 @@ export async function openLocalPluginHost(options: {
     ...(options.customMcpPrograms ? { customMcpPrograms: options.customMcpPrograms } : {}),
     hostBundles: options.hostBundles?.bundles,
     syncShippedRevisions: true,
-    ...(feishu
-      ? {
-          builtins: [
-            ...(options.hostBundles?.bundles ?? [])
-              .filter((bundle) =>
-                [
-                  'github',
-                  'gitee',
-                  'http-request',
-                  'tencent-meeting',
-                  'enterprise-link',
-                  'device-link'
-                ].some((key) => bundle.supply.packageKey === '@keeco/bundle-' + key)
-              )
-              .map((bundle) => ({
-                key: bundle.supply.packageKey.slice('@keeco/bundle-'.length),
-                bundle,
-                scope: async () => 'user' as const
-              })),
+    builtins: [
+      linKeeMemOffer,
+      ...(options.hostBundles?.bundles ?? [])
+        .filter((bundle) =>
+          [
+            'github',
+            'gitee',
+            'http-request',
+            'tencent-meeting',
+            'enterprise-link',
+            'device-link'
+          ].some((key) => bundle.supply.packageKey === '@keeco/bundle-' + key)
+        )
+        .map((bundle) => ({
+          key: bundle.supply.packageKey.slice('@keeco/bundle-'.length),
+          bundle,
+          scope: async () => 'user' as const
+        })),
+      ...(feishu
+        ? [
             {
               key: 'feishu',
               bundle: feishu,
@@ -195,8 +197,8 @@ export async function openLocalPluginHost(options: {
               }
             }
           ]
-        }
-      : {}),
+        : [])
+    ],
     service,
     resolveActor: options.resolveActor
   });

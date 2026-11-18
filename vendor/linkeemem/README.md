@@ -19,13 +19,15 @@ and both licenses with the generated module.
 
 ## Full upstream tool service
 
+The shipped Agent Plugin in `packages/plugins/src/builtin/memory/agent-plugin` contains the upstream `skills/linkeemem/SKILL.md` from commit `5fe9cd1b8f2edd722513d08365fa6a156e4630b3` and declares the upstream default loopback HTTP endpoint in `mcp.json`.
+
 The optional independent library connection uses master’s Streamable HTTP
 endpoint and the installed MCP owner. Tools are discovered at enablement, not
 translated into this embedded package. The separate personal installation
 requires endpoint, address and credential approval, then a session binding.
 Its data never passes through the five-document store automatically.
 
-To exercise the real HTTP service at the pinned master commit, build KeeCo
+To exercise the real HTTP service at that same commit, build KeeCo
 (`npm run build:test`), install the upstream dependencies in a Python 3.11+
 virtual environment, and run:
 
@@ -34,7 +36,7 @@ npm exec -- tsx scripts/acceptance/linkeemem-master.ts /path/to/link-to-memory /
 ```
 
 The check starts its own loopback server with a fresh token and disposable data.
-It compares all discovered operations with the server catalog, exercises calls
+It enables the Skill and MCP components together and compares all discovered operations with the server catalog, exercises calls
 through the session binding, checks document scope and partially available views,
 and verifies revocation. No model key is needed.
 

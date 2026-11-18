@@ -1,12 +1,13 @@
 import type { ArtifactService } from '@keeco/artifacts';
-import { mcpFrameworks } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
+import { documentAssetLocalization, localizedAssetField, mcpFrameworks } from '@keeco/contracts';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import {
-  isLinKeeMemRegistration,
   linKeeMemConnection,
   type LibraryAccess,
   type MemoryLibraryRegistration
 } from '@keeco/plugins/builtin/memory/public';
+import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 import { packageArchiveOwner } from './package-archive.js';
 import { skillPluginSupply } from './skill-plugin-supply.js';
 import { decodePluginFiles, pluginFilesSchema } from './plugin-upload.js';
@@ -20,6 +21,7 @@ import {
 import {
   StandardPluginError,
   type StandardActor,
+  type StandardPackageSupply,
   type StandardPluginService
 } from '@keeco/plugin-platform';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -51,14 +53,13 @@ export interface StandardPluginRoutesOptions {
       label: string;
     }[]
   >;
-  builtins?: readonly {
+  builtins?: readonly (({ bundle: HostBundle } | { agentPlugin: StandardPackageSupply }) & {
     key: string;
-    bundle: HostBundle;
     scope(actor: StandardActor): Promise<'tenant' | 'user'>;
     presentation?(
       actor: StandardActor
     ): Promise<{ localAccounts?: boolean; calendarSource?: string; enterpriseId?: string }>;
-  }[];
+  })[];
   browsableMemoryLibraries?(actor: StandardActor): Promise<ReadonlyMap<string, LibraryAccess>>;
   customMcpPrograms?(): readonly string[];
   resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
@@ -105,6 +106,12 @@ export function registerStandardPluginRoutes(
   app: FastifyInstance,
   options: StandardPluginRoutesOptions
 ): void {
+  const offers = (options.builtins ?? []).map((offer) => ({
+    ...offer,
+    supply: 'bundle' in offer ? offer.bundle.supply : offer.agentPlugin
+  }));
+  const hostOffers = offers.filter((offer) => 'bundle' in offer);
+  const bundles = options.hostBundles ?? hostOffers.map((offer) => offer.bundle);
   async function registerMcp(
     actor: StandardActor,
     input: z.infer<typeof customMcpSchema>,
@@ -181,14 +188,17 @@ export function registerStandardPluginRoutes(
     '/api/v1/standard-plugins/packages',
     handler(async (actor) => {
       const revisions = await options.service.listRevisions(actor);
-      const builtins = options.builtins ?? [];
-      const bundles = options.hostBundles ?? builtins.map((offer) => offer.bundle);
+      // An imported head keeps its own manifest and installation/upgrade path.
+      const catalogOffers = offers.filter((offer) => {
+        if ('bundle' in offer) return true;
+        const head = revisions.find((revision) => revision.packageKey === offer.supply.packageKey);
+        return !head || head.digest === offer.supply.digest;
+      });
       const packages = await Promise.all(
         revisions.map(async (revision) => {
-          const host = builtins.find(
+          const host = offers.find(
             (row) =>
-              row.bundle.supply.packageKey === revision.packageKey &&
-              row.bundle.supply.digest === revision.digest
+              row.supply.packageKey === revision.packageKey && row.supply.digest === revision.digest
           );
           return {
             packageId: revision.packageId,
@@ -199,20 +209,20 @@ export function registerStandardPluginRoutes(
             originalVersion: revision.originalVersion,
             digest: revision.digest,
             ...(host ? { builtin: host.key, ...(await host.presentation?.(actor)) } : {}),
-            ...standardPluginCatalogEntry(revision, bundles)
+            ...standardPluginCatalogEntry(revision, bundles, host?.supply)
           };
         })
       );
       return {
         packages,
-        ...(builtins.length
+        ...(catalogOffers.length
           ? {
-              builtins: builtins.map(({ key, bundle }) => ({
-                ...standardPluginCatalogEntry(bundle.supply, bundles),
+              builtins: catalogOffers.map(({ key, supply }) => ({
+                ...standardPluginCatalogEntry(supply, bundles, supply),
                 key,
-                packageKey: bundle.supply.packageKey,
-                digest: bundle.supply.digest,
-                version: bundle.supply.originalVersion
+                packageKey: supply.packageKey,
+                digest: supply.digest,
+                version: supply.originalVersion
               }))
             }
           : {})
@@ -252,25 +262,43 @@ export function registerStandardPluginRoutes(
         .send({ content: bytes.toString('utf8') });
     })
   );
-  if (options.builtins?.length) {
+  if (offers.length) {
     app.post(
       '/api/v1/standard-plugins/builtins/:key/install',
       handler(async (actor, request) => {
         const { key } = z.object({ key: z.string() }).parse(request.params);
-        const host = options.builtins?.find((row) => row.key === key);
-        if (!host) throw new StandardPluginError('not_found', 'Unknown host bundle');
+        const host = offers.find((row) => row.key === key);
+        if (!host) throw new StandardPluginError('not_found', 'Unknown shipped plugin');
         const scopeKind = await host.scope(actor);
         await options.service.assertAction(actor, 'install', {
-          packageKey: host.bundle.supply.packageKey,
+          packageKey: host.supply.packageKey,
           scopeKind,
           scopeId: scopeKind === 'tenant' ? null : actor.subjectId
         });
+        if ('agentPlugin' in host) {
+          if (actor.subjectKind !== 'user')
+            throw new StandardPluginError('unauthorized', 'A personal owner is required');
+          const { idempotencyKey = newEntityId() } = z
+            .object({ idempotencyKey: installSchema.shape.idempotencyKey.optional() })
+            .parse(request.body ?? {});
+          const revision = await options.service.importPackage(
+            actor,
+            host.supply,
+            'shipped:' + host.supply.digest
+          );
+          return options.service.install(actor, {
+            packageId: revision.packageId,
+            idempotencyKey,
+            scopeKind,
+            scopeId: scopeKind === 'user' ? actor.subjectId : null
+          });
+        }
         const result = await initializeHostBundle(options.service, actor, host.bundle, {
           scopeKind,
           enabled: false
         });
         const state = await options.service.inspect(actor, result.id);
-        if (state.revision.digest !== host.bundle.supply.digest)
+        if (state.revision.digest !== host.supply.digest)
           throw new StandardPluginError(
             'conflict',
             'Installed revision differs from the shipped bundle'
@@ -284,9 +312,7 @@ export function registerStandardPluginRoutes(
     handler(async (actor) => ({
       packageKeys: await options.service.updatablePackages(
         actor,
-        new Map(
-          options.builtins?.map(({ bundle }) => [bundle.supply.packageKey, bundle.supply.digest])
-        )
+        new Map(hostOffers.map(({ supply }) => [supply.packageKey, supply.digest]))
       )
     }))
   );
@@ -421,18 +447,19 @@ export function registerStandardPluginRoutes(
         const rows = await options.service.listInstallations(actor, 'mcp-server');
         const connections: MemoryLibraryRegistration[] = rows.flatMap(
           ({ installation, revision }) =>
-            actor.subjectKind === 'user' &&
-            installation.scopeKind === 'user' &&
-            installation.scopeId === actor.subjectId &&
-            installation.observedState !== 'tombstoned' &&
-            revision.components.length === 1 &&
-            isLinKeeMemRegistration(revision.packageKey, revision.components[0]!.id)
+            ownedMemoryLibraryComponent(actor, { installation, revision })
               ? [
                   {
                     installationId: installation.id,
                     packageId: revision.packageId,
                     packageKey: revision.packageKey,
-                    name: String(revision.originalManifest.description ?? 'LinKeeMem'),
+                    name:
+                      revision.packageKey === linKeeMemConnection.serverName
+                        ? localizedAssetField(
+                            documentAssetLocalization(revision.originalManifest),
+                            'name'
+                          )
+                        : String(revision.originalManifest.description ?? 'LinKeeMem'),
                     access: { sections: [], createExperience: false, saveSkill: false },
                     canBrowse: false,
                     status: installation.observedState

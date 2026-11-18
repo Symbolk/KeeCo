@@ -10,6 +10,7 @@ import type {
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { HostBundle } from './builtin-bundles.js';
+import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 
 export interface McpRegistrySources {
   listeners?: readonly DiscoveredMcpService[];
@@ -97,6 +98,7 @@ export async function mcpRegistry(
     };
     if (shares) entries.push({ ...reference, kind: 'publication', role: 'server', name });
     const connected = connectedComponentIds(row, ready);
+    const library = ownedMemoryLibraryComponent(actor, row);
     for (const component of components) {
       const config = component.descriptor.config;
       let serverOrigin: string | undefined;
@@ -123,6 +125,7 @@ export async function mcpRegistry(
         kind: 'connection',
         role: 'client',
         componentId: component.id,
+        ...(component.id === library?.id ? { memoryLibrary: true as const } : {}),
         name: /^custom-mcp-[a-f0-9]{40}$/.test(revision.packageKey)
           ? name
           : item && 'displayName' in item

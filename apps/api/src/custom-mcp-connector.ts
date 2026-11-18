@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
 import { z } from 'zod';
+import { configureLinKeeMemPlugin } from './linkeemem-offer.js';
 
 const common = {
   name: z.string().trim().min(1).max(100),
@@ -13,7 +14,8 @@ export const customMcpSchema = z.discriminatedUnion('transport', [
     ...common,
     url: z.string().trim().url().max(2048),
     transport: z.literal('streamable-http'),
-    integration: z.literal(linKeeMemConnection.serverName).optional()
+    integration: z.literal(linKeeMemConnection.serverName).optional(),
+    includeSkill: z.literal(true).optional()
   }),
   z.strictObject({
     ...common,
@@ -48,6 +50,11 @@ export function customMcpSupply(actor: StandardActor, input: CustomMcpRegistrati
       'invalid_package',
       'Supply LinKeeMem credentials only through connection approval'
     );
+  if (input.transport === 'streamable-http' && input.includeSkill) {
+    if (!library)
+      throw new StandardPluginError('invalid_package', 'A Skill requires a plugin preset');
+    return { supply: configureLinKeeMemPlugin(packageKey, input.name, input.url), packageKey };
+  }
   const parsed = parseAgentPluginPackage({
     market: 'agent-plugins',
     files: [

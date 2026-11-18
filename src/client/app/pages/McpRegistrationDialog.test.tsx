@@ -116,35 +116,44 @@ it('explains why a host without registered stdio programs cannot create a local 
   );
 });
 
-it('registers the library without sending credentials or enabling a connection', async () => {
-  const onClose = show({ integration: 'linkeemem' });
-  expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('LinKeeMem');
-  expect(screen.queryByLabelText('传输方式')).toBeNull();
-  const endpoint = screen.getByLabelText('服务地址');
-  fireEvent.change(endpoint, { target: { value: 'https://example.com/mcp?token=private' } });
-  const submit = screen.getByRole('button', { name: '保存并配置授权' });
-  await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
-  fireEvent.click(submit);
-  await screen.findByText('服务地址不能包含查询参数，请在授权时填写令牌。');
-  expect(apiCommand).not.toHaveBeenCalled();
-  vi.mocked(apiCommand).mockResolvedValue({
-    plugin: {
-      name: 'LinKeeMem',
-      installationId: 'i',
-      packageId: 'p',
-      packageKey: 'library',
-      status: 'installed_disabled'
-    }
-  });
-  fireEvent.change(endpoint, { target: { value: 'https://example.com/mcp' } });
-  fireEvent.click(submit);
-  await screen.findByText('授权管理');
-  expect(apiCommand).toHaveBeenCalledExactlyOnceWith('/api/v1/standard-plugins/mcp-registrations', {
-    name: 'LinKeeMem',
-    integration: 'linkeemem',
-    transport: 'streamable-http',
-    url: 'https://example.com/mcp',
-    idempotencyKey: expect.any(String)
-  });
-  expect(onClose).not.toHaveBeenCalled();
-});
+it.each(['library', 'registry'])(
+  'registers the Skill and MCP from the %s without sending credentials or enabling the connection',
+  async (entry) => {
+    const onClose = show(entry === 'library' ? { integration: 'linkeemem' } : {});
+    if (entry === 'registry')
+      await selectOption(screen.getByRole('combobox', { name: '插件' }), 'LinKeeMem');
+    expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('LinKeeMem');
+    expect(screen.queryByLabelText('传输方式')).toBeNull();
+    const endpoint = screen.getByLabelText('服务地址');
+    fireEvent.change(endpoint, { target: { value: 'https://example.com/mcp?token=private' } });
+    const submit = screen.getByRole('button', { name: '保存并配置授权' });
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(submit);
+    await screen.findByText('服务地址不能包含查询参数，请在授权时填写令牌。');
+    expect(apiCommand).not.toHaveBeenCalled();
+    vi.mocked(apiCommand).mockResolvedValue({
+      plugin: {
+        name: 'LinKeeMem',
+        installationId: 'i',
+        packageId: 'p',
+        packageKey: 'library',
+        status: 'installed_disabled'
+      }
+    });
+    fireEvent.change(endpoint, { target: { value: 'https://example.com/mcp' } });
+    fireEvent.click(submit);
+    await screen.findByText('授权管理');
+    expect(apiCommand).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/standard-plugins/mcp-registrations',
+      {
+        name: 'LinKeeMem',
+        integration: 'linkeemem',
+        includeSkill: true,
+        transport: 'streamable-http',
+        url: 'https://example.com/mcp',
+        idempotencyKey: expect.any(String)
+      }
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  }
+);

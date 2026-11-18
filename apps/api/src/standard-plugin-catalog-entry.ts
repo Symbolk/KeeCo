@@ -47,10 +47,10 @@ const meetingContents = {
   templateLibrary: undefined
 };
 
-function bundledContents(host: HostBundle, hostKey: string | undefined) {
+function bundledContents(files: StandardPackageSupply['files'], hostKey?: string) {
   if (hostKey === 'documents') return officeContents;
   if (hostKey === 'meeting') return meetingContents;
-  const skills = host.supply.files.flatMap((file) => {
+  const skills = files.flatMap((file) => {
     const key = /^skills\/([^/]+)\/SKILL\.md$/.exec(file.path)?.[1];
     if (!key) return [];
     try {
@@ -111,14 +111,18 @@ export function standardPluginCatalogEntry(
     'packageKey' | 'digest' | 'originalManifest' | 'components'
   > &
     Partial<Pick<StandardRevision, 'assets'>>,
-  bundles: readonly HostBundle[]
+  bundles: readonly HostBundle[],
+  shippedPackage?: StandardPackageSupply
 ) {
   const matches = (supply: StandardPackageSupply) =>
     supply.packageKey === revision.packageKey && supply.digest === revision.digest;
   const host = bundles.find((bundle) => matches(bundle.supply));
   const command = commands.find((row) => matches(row.supply))?.definition;
   const hostKey = host?.supply.packageKey.replace(/^@keeco\/bundle-/, '');
-  const contents = host && bundledContents(host, hostKey);
+  const files =
+    host?.supply.files ??
+    (shippedPackage && matches(shippedPackage) ? shippedPackage.files : undefined);
+  const contents = files && bundledContents(files, hostKey);
   const manifest = revision.originalManifest;
   const localized = documentAssetLocalization(manifest);
   const tags = pluginPackageTags(manifest);

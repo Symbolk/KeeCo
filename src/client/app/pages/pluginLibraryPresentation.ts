@@ -193,7 +193,9 @@ export function pluginLibrarySections(
         ({ entry, item }): CatalogRow[] => {
           const name = copy(entry.name, {}, language);
           if (item) return [{ name, pkg: item }];
-          return installedOnly || !includePreviews ? [] : [{ name, preview: entry }];
+          return installedOnly || !includePreviews || entry.key === 'memory'
+            ? []
+            : [{ name, preview: entry }];
         }
       );
     } else {

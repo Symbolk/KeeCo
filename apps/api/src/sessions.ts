@@ -174,6 +174,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       return {
         type: 'human',
         id: principal.userId,
+        ...(request.sessionPrincipal?.user.displayName
+          ? { displayName: request.sessionPrincipal.user.displayName }
+          : {}),
         authorityCeiling: {
           ...resolved.facts,
           ...options.requestEvidence?.(request),
@@ -186,6 +189,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     return {
       type: 'human',
       id: principal.userId,
+      ...(request.sessionPrincipal?.user.displayName
+        ? { displayName: request.sessionPrincipal.user.displayName }
+        : {}),
       authorityCeiling: {
         tenantId: principal.tenantId,
         workspaceId,
@@ -917,12 +923,17 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         {
           ...body,
           text,
-          content: {
-            text,
-            ...(contentObject?.annotations?.length
-              ? { annotations: contentObject.annotations }
-              : {})
-          },
+          // Reviews admit a plain text instruction. Preserve the distinction
+          // between it and an explicitly submitted structured payload.
+          content:
+            body.discussionReference?.kind === 'review' && body.content === undefined
+              ? undefined
+              : {
+                  text,
+                  ...(contentObject?.annotations?.length
+                    ? { annotations: contentObject.annotations }
+                    : {})
+                },
           attachmentVersionIds: [
             ...new Set([
               ...body.attachmentVersionIds,
@@ -1147,6 +1158,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     );
     const limit = Number(query['limit']);
     const inputs = await admission.listInputs(scope, sessionId, {
+      historyFromInputSeq: position.historyFromInputSeq,
       pendingOnly: query['pendingOnly'] === 'true',
       ...(Number.isInteger(afterSeq) && afterSeq >= 0 ? { afterSeq } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
@@ -1185,6 +1197,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       (
         await admission.listInputs(scope, sessionId, {
           afterSeq: session.nextInputSeq - 2,
+          historyFromInputSeq: position.historyFromInputSeq,
           limit: 1
         })
       )[0]?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null

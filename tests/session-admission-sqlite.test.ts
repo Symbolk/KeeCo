@@ -141,6 +141,74 @@ describe('draft gate', () => {
   });
 });
 
+it('rechecks a member review after correction and fences replies by their original statement', async () => {
+  const initial = await accept();
+  if (initial.outcome !== 'accepted') throw new Error(initial.outcome);
+  const first = await accept({
+    sessionId: initial.sessionId,
+    kind: 'context',
+    discussionPolicyRevision: 0,
+    content: { text: 'The delivery is pending.' }
+  });
+  if (first.outcome !== 'accepted') throw new Error(first.outcome);
+  const scope = { tenantId: 'tenant-a' };
+  const session = (await sessions.getSession(scope, first.sessionId))!;
+  const agentId = newEntityId();
+  const revisionId = newEntityId();
+  expect(
+    await admission.reviewTargetPolicy('tenant-a', first.sessionId, 'user-1', first.inputId)
+  ).toBe(session.policyRevision);
+  const review = await accept({
+    sessionId: first.sessionId,
+    kind: 'queue',
+    discussionPolicyRevision: session.policyRevision,
+    discussionReference: { kind: 'review', inputId: first.inputId },
+    content: { text: 'Check this statement.' },
+    actor: {
+      type: 'human',
+      id: 'user-1',
+      authorityCeiling: {
+        discussionReview: { inputId: first.inputId, policyRevision: session.policyRevision },
+        executionBinding: { agent: { agentId, revisionId } },
+        executionOptions: { taskMode: 'ask' }
+      }
+    }
+  });
+  if (review.outcome !== 'accepted') throw new Error(review.outcome);
+  const readReview = () =>
+    admission.readDiscussionReview(
+      'tenant-a',
+      first.sessionId,
+      'user-1',
+      review.inputId,
+      first.inputId,
+      agentId,
+      revisionId
+    );
+  expect(await readReview()).toMatchObject({
+    text: 'The delivery is pending.',
+    instruction: 'Check this statement.',
+    authorId: 'user-1'
+  });
+  const correction = await accept({
+    sessionId: first.sessionId,
+    kind: 'context',
+    discussionPolicyRevision: session.policyRevision,
+    discussionReference: { kind: 'correction', inputId: first.inputId },
+    content: { text: 'The recipient has now confirmed delivery.' }
+  });
+  if (correction.outcome !== 'accepted') throw new Error(correction.outcome);
+  expect(await readReview()).toBeNull();
+  expect(
+    await admission.reviewTargetPolicy('tenant-a', first.sessionId, 'user-1', first.inputId)
+  ).toBeNull();
+  const restricted = await admission.listInputs(scope, first.sessionId, {
+    historyFromInputSeq: correction.inputSeq,
+    limit: 100
+  });
+  expect(restricted.map((input) => input.id)).not.toContain(correction.inputId);
+});
+
 describe('token identity', () => {
   it('mints the session, owner membership, input and event in one accept', async () => {
     const input = await submit();

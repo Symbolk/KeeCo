@@ -7,6 +7,12 @@ import { sessionPluginSelectionSchema } from './session-plugins.js';
 import { sessionConnectorSelectionSchema } from './session-connectors.js';
 import { productSessionIdSchema, sessionRunRefSchema } from './session.js';
 
+export const sessionDiscussionReferenceSchema = z.strictObject({
+  kind: z.enum(['reply', 'correction', 'review']),
+  inputId: z.uuidv7()
+});
+export type SessionDiscussionReference = z.infer<typeof sessionDiscussionReferenceSchema>;
+
 /**
  * Unified input admission — the single acceptance path (contract §4).
  *
@@ -102,6 +108,8 @@ export const sessionSubmissionRequestSchema = z
     retryRunId: sessionRunRefSchema.optional(),
     /** Control revision check for steer/control-bearing submissions (S06). */
     expectedControlRevision: z.number().int().nonnegative().optional(),
+    discussionPolicyRevision: z.number().int().nonnegative().optional(),
+    discussionReference: sessionDiscussionReferenceSchema.optional(),
     plugins: z.array(sessionPluginSelectionSchema).max(32).default([]),
     /** T6 connector selections: references to the submitter's own authorized
      *  external-service accounts. The server re-validates each authorization

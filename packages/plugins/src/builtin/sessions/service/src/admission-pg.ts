@@ -1,3 +1,6 @@
+import { discussionReviewQuery } from '@keeco/storage/session-discussion';
+import { discussionAuthorOf } from './admission.js';
+import { discussionHistoryFence, discussionOrigin, discussionTargetQuery } from './discussion.js';
 import { deliveryRetryReady } from './admission.js';
 import { inputPluginHistory } from './plugin-history.js';
 import { commitSessionTransaction } from './commit-policy-pg.js';
@@ -387,6 +390,46 @@ export class PgSessionAdmission implements SessionAdmissionStore {
     return (result.rowCount ?? 0) === 1;
   }
 
+  async reviewTargetPolicy(tenantId: string, sessionId: string, actorId: string, inputId: string) {
+    const q = discussionTargetQuery('pg', actorId, tenantId, sessionId, {
+      kind: 'review',
+      inputId
+    });
+    const row = (await this.pool.query(q.sql, q.params)).rows[0];
+    return row ? Number(row.policy_revision) : null;
+  }
+  async readDiscussionReview(
+    tenantId: string,
+    sessionId: string,
+    actorId: string,
+    requestId: string,
+    sourceId: string,
+    agentId: string,
+    revisionId: string
+  ) {
+    const q = discussionReviewQuery(
+      'pg',
+      tenantId,
+      sessionId,
+      actorId,
+      requestId,
+      sourceId,
+      agentId,
+      revisionId
+    );
+    const row = (await this.pool.query(q.sql, q.params)).rows[0];
+    return row && typeof row.text === 'string'
+      ? {
+          text: row.text,
+          instruction: String(row.instruction),
+          authorId: String(row.actor_id),
+          sourceSeq: Number(row.source_seq),
+          requestSeq: Number(row.request_seq),
+          policyRevision: Number(row.policy_revision)
+        }
+      : null;
+  }
+
   async getSubmission(
     tenantId: string,
     actorId: string,
@@ -547,6 +590,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       //    the next 1-based seq to allocate; next_event_seq the next 0-based
       //    event seq (both post-increment after allocation).
       let sessionId: string;
+      let origin: ReturnType<typeof discussionOrigin>;
       let controlRevision = 0;
       let nextInputSeq = 1;
       let nextEventSeq = 0;
@@ -671,7 +715,28 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         }
         revision = Number(locked['revision']);
         policyRevision = Number(locked['policy_revision']);
+        if (
+          input.discussionPolicyRevision !== undefined &&
+          policyRevision !== input.discussionPolicyRevision
+        ) {
+          await client.query('ROLLBACK');
+          return { outcome: 'discussion_audience_changed' };
+        }
         controlRevision = Number(locked['control_revision']);
+        if (input.discussionReference) {
+          const target = discussionTargetQuery(
+            'pg',
+            input.actor.id,
+            input.tenantId,
+            sessionId,
+            input.discussionReference
+          );
+          origin = discussionOrigin((await client.query(target.sql, target.params)).rows[0]);
+          if (!origin) {
+            await client.query('ROLLBACK');
+            return { outcome: 'discussion_reference_changed' };
+          }
+        }
         nextInputSeq = Number(locked['next_input_seq']);
         nextEventSeq = Number(locked['next_event_seq']);
       } else {
@@ -932,6 +997,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             inputSeq,
             kind: input.kind,
             disposition,
+            ...discussionAuthorOf(input, origin),
             targetRunId: input.targetRunId ?? null,
             ...(source
               ? {
@@ -1003,7 +1069,13 @@ export class PgSessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean; afterEventSeq?: number }
+    options?: {
+      afterSeq?: number;
+      limit?: number;
+      pendingOnly?: boolean;
+      afterEventSeq?: number;
+      historyFromInputSeq?: number;
+    }
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     const result = await this.pool.query<InputRow>(
@@ -1016,14 +1088,16 @@ export class PgSessionAdmission implements SessionAdmissionStore {
        AND (NOT $5::boolean OR status IN ('queued','accepted','attached','runtime_received','applied'))
        AND ($6::bigint IS NULL OR NOT EXISTS (SELECT 1 FROM session_items i WHERE i.session_id=$1 AND i.tenant_id=$2
          AND i.id='input:' || session_inputs.id AND i.through_seq <= $6))
+       ${options?.historyFromInputSeq ? discussionHistoryFence('$7') : ''}
        ORDER BY input_seq ASC LIMIT $4`,
       [
         sessionId,
         scope.tenantId,
-        options?.afterSeq ?? 0,
+        Math.max(options?.afterSeq ?? 0, (options?.historyFromInputSeq ?? 0) - 1),
         limit,
         options?.pendingOnly ?? false,
-        options?.afterEventSeq ?? null
+        options?.afterEventSeq ?? null,
+        ...(options?.historyFromInputSeq ? [options.historyFromInputSeq] : [])
       ]
     );
     return result.rows.map(mapInput);

@@ -77,6 +77,7 @@ export interface SessionExecutionPort {
     | {
         ok: true;
         recoveryRunId?: string;
+        recoveredReview?: { inputId: string; policyRevision: number; originalRequestId: string };
         executionBinding?: unknown;
         pluginHistory?: import('@keeco/contracts').SessionPluginHistory;
         companionPolicy?: PersonalDataOwner & { revision: number };
@@ -193,6 +194,8 @@ export type SubmitBody = {
   kind: 'advance' | 'steer' | 'queue' | 'context';
   targetRunId?: string | undefined;
   expectedControlRevision?: number | undefined;
+  discussionPolicyRevision?: number | undefined;
+  discussionReference?: import('@keeco/contracts').SessionDiscussionReference | undefined;
   text?: string | undefined;
   content?: unknown | undefined;
   attachmentVersionIds?: string[] | undefined;
@@ -458,6 +461,50 @@ export class SessionService {
         status: 422,
         message: '文档修改引用请作为下一轮发送。'
       };
+    const review = body.discussionReference?.kind === 'review';
+    if (
+      review &&
+      (!body.agentId ||
+        (body.kind !== 'advance' && body.kind !== 'queue') ||
+        !body.text?.trim() ||
+        body.content !== undefined ||
+        body.executionOptions?.taskMode !== 'ask' ||
+        body.reviewedPlan ||
+        body.retryRunId ||
+        body.targetRunId ||
+        body.externalAgent ||
+        body.agentDebug ||
+        body.agents?.length ||
+        body.attachmentVersionIds?.length ||
+        body.plugins?.length ||
+        body.connectors?.length ||
+        body.skills?.length ||
+        body.knowledgeBaseIds?.length ||
+        body.resourceReferences?.length ||
+        body.documentReferences?.length ||
+        body.runtimeMode)
+    ) {
+      return {
+        ok: false,
+        code: 'invalid_discussion_review',
+        status: 422,
+        message: '请选择一条成员发言和一个智能体，写下本次核对的问题。'
+      };
+    }
+    if (
+      (body.discussionPolicyRevision !== undefined || body.discussionReference !== undefined) &&
+      (!body.sessionId ||
+        (!review && body.kind !== 'context') ||
+        actor.type !== 'human' ||
+        body.discussionPolicyRevision === undefined)
+    ) {
+      return {
+        ok: false,
+        code: 'invalid_discussion',
+        status: 422,
+        message: '参与方发言需要已打开的共同会话。'
+      };
+    }
     let prompt = promptOf(body);
     const submissionFacts = {
       token: body.submissionToken,
@@ -467,6 +514,10 @@ export class SessionService {
       targetRunId: body.targetRunId ?? null,
       ...(body.retryRunId ? { retryRunId: body.retryRunId } : {}),
       expectedControlRevision: body.expectedControlRevision ?? null,
+      ...(body.discussionReference ? { discussionReference: body.discussionReference } : {}),
+      ...(body.discussionPolicyRevision !== undefined
+        ? { discussionPolicyRevision: body.discussionPolicyRevision }
+        : {}),
       content: body.content ?? body.text ?? null,
       attachmentVersionIds: body.attachmentVersionIds ?? [],
       // Older clients sent an empty applications list. Reserve its original
@@ -509,13 +560,39 @@ export class SessionService {
         : this.withApplication(
             scope,
             actor,
-            body.sessionId ? ['sessions.send'] : ['sessions.create', 'sessions.send'],
+            body.discussionReference || body.retryRunId
+              ? ['sessions.read', 'sessions.send']
+              : body.sessionId
+                ? ['sessions.send']
+                : ['sessions.create', 'sessions.send'],
             task,
             application
           );
+    if (review && prior?.status !== 'accepted') {
+      if (!this.admission.reviewTargetPolicy || !this.admission.readDiscussionReview)
+        return {
+          ok: false,
+          code: 'discussion_review_unavailable',
+          status: 422,
+          message: '当前宿主无法核验这条发言的执行权限。'
+        };
+      const policy = await admit(() =>
+        this.admission.reviewTargetPolicy!(
+          scope.tenantId,
+          body.sessionId!,
+          actor.id,
+          body.discussionReference!.inputId
+        )
+      );
+      if (policy === null) return this.mapAccept({ outcome: 'discussion_reference_changed' });
+      if (policy !== body.discussionPolicyRevision)
+        return this.mapAccept({ outcome: 'discussion_audience_changed' });
+    }
     // Durable replay remains the original admission transaction's decision;
     // no new input or dispatch can happen on an accepted token.
     let reviewedPlan: SessionPlanReview | undefined;
+    let recoveredReview:
+      { inputId: string; policyRevision: number; originalRequestId: string } | undefined;
     if (body.reviewedPlan && prior?.status !== 'accepted') {
       if (
         !body.sessionId ||
@@ -608,6 +685,20 @@ export class SessionService {
         })
       );
       if (!preflight.ok) {
+        if (preflight.reason === 'agent_selection_unauthorized')
+          return {
+            ok: false,
+            code: preflight.reason,
+            status: 403,
+            message: '当前身份无法使用这个智能体，请重新选择。'
+          };
+        if (preflight.reason === 'discussion_review_origin_required')
+          return {
+            ok: false,
+            code: 'discussion_review_origin_required',
+            status: 409,
+            message: '请从受托核对的原发言重新委托，以使用当前版本和参与方权限。'
+          };
         if (body.documentReferences?.length) {
           const stale = preflight.reason === 'document_selection_stale';
           const forbidden = preflight.reason === 'document_selection_not_authorized';
@@ -688,6 +779,7 @@ export class SessionService {
         };
       }
       debugRunLimit = preflight.debugRunLimit;
+      recoveredReview = preflight.recoveredReview;
       acceptedActor = {
         ...acceptedActor,
         authorityCeiling: {
@@ -709,6 +801,15 @@ export class SessionService {
           ...(body.externalProjectGrantId
             ? { externalProjectGrantId: body.externalProjectGrantId }
             : {}),
+          ...(review
+            ? {
+                discussionReview: {
+                  inputId: body.discussionReference!.inputId,
+                  policyRevision: body.discussionPolicyRevision
+                }
+              }
+            : {}),
+          ...(recoveredReview ? { discussionReview: recoveredReview } : {}),
           ...(body.agents === undefined ? {} : { agentSelection: body.agents }),
           ...(preflight.executionBinding === undefined
             ? {}
@@ -748,6 +849,16 @@ export class SessionService {
         ...(body.projectId ? { projectId: body.projectId } : {}),
         kind: body.kind,
         ...(body.targetRunId === undefined ? {} : { targetRunId: body.targetRunId }),
+        ...(body.discussionReference ? { discussionReference: body.discussionReference } : {}),
+        ...(body.discussionPolicyRevision !== undefined
+          ? { discussionPolicyRevision: body.discussionPolicyRevision }
+          : {}),
+        ...(recoveredReview
+          ? {
+              discussionReference: { kind: 'review' as const, inputId: recoveredReview.inputId },
+              discussionPolicyRevision: recoveredReview.policyRevision
+            }
+          : {}),
         ...(body.expectedControlRevision === undefined
           ? {}
           : { expectedControlRevision: body.expectedControlRevision }),
@@ -1395,6 +1506,20 @@ export class SessionService {
     if (accepted.outcome === 'target_settled') {
       return { ok: false, code: 'target_settled', status: 409, message: '目标运行已结束。' };
     }
+    if (accepted.outcome === 'discussion_reference_changed')
+      return {
+        ok: false,
+        status: 409,
+        code: 'discussion_reference_changed',
+        message: '原发言无法引用或已有更正，请重新核对。'
+      };
+    if (accepted.outcome === 'discussion_audience_changed')
+      return {
+        ok: false,
+        code: 'discussion_audience_changed',
+        status: 409,
+        message: '参与方已变，请核对当前会话成员后再发言。'
+      };
     if (accepted.outcome === 'control_revision_conflict') {
       return {
         ok: false,

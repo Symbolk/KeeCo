@@ -588,6 +588,15 @@
 .sess-reasoning[open] > .sess-message-markdown {
   margin: 4px 0 2px;
 }
+.sess-answer-source dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+}
+.sess-answer-source dd {
+  margin: 0;
+  color: var(--sess-text);
+}
 .sess-message[data-role='user'] {
   align-items: flex-end;
   gap: 6px;
@@ -607,6 +616,14 @@
 /* The shared DSH bubble owns its reading metrics inside the right-aligned stack. */
 .sess-user-stack .sess-message-bubble {
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+}
+.sess-message[data-peer='true'],
+.sess-message[data-peer='true'] .sess-user-stack {
+  align-items: flex-start;
+}
+.sess-message[data-peer='true'] .sess-message-bubble {
+  color: var(--sess-text);
+  background: var(--sess-subtle);
 }
 /* DSH AssistantMarkdown's 14/24 body axis and 16px spacing between blocks. */
 .sess-message[data-role='agent'] {
@@ -1283,6 +1300,25 @@
     opacity: 1;
     transform: none;
   }
+}
+.sess-member-note {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.sess-member-note-select {
+  width: 100%;
+  min-width: 0;
+}
+.sess-member-note blockquote {
+  margin: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--sess-border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sess-member-note > button {
+  justify-self: start;
 }
 .sess-participant-pane ul {
   list-style: none;

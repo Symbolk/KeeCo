@@ -8,7 +8,7 @@ import type { SessionItemView } from './types';
 import { callFamily, delegationGroups, hasPendingApproval } from './callPresentation';
 import ConversationProcessFlow, { type GroupActivity } from './ConversationProcessFlow';
 
-/** Keep foreground steps in reading order. Background work starts folded. */
+/** Only a completed turn with a known result folds automatically in the foreground. */
 export default function ProcessDisclosure({
   process,
   inline = [],
@@ -48,21 +48,25 @@ export default function ProcessDisclosure({
   const sessionId = items[0]?.sessionId;
   const [expanded, setExpanded] = useSessionDisclosure(
     JSON.stringify([sessionId, 'turn', process?.currentRunId ?? process?.key]),
-    !background
+    !answer && !background
   );
-  const hasProcessContent = entries.some(
-    (entry) =>
-      entry !== answer &&
-      (entry.kind === 'preview'
-        ? toolPreviews?.has(entry.itemId)
-        : !['agent_message', 'question'].includes(entry.item.kind) || background)
-  );
+  const completed = !!process?.settled && !process.running;
+  const keepVisible = (entry: TimelineEntry) => {
+    if (entry === answer) return true;
+    if (entry.kind !== 'item') return false;
+    if (process?.outcome === 'failed' && ['agent_message', 'plan'].includes(entry.item.kind))
+      return true;
+    if (entry.item.process?.status === 'waiting') return true;
+    return (
+      entry.item.kind === 'call' &&
+      callFamily([entry.item], items).some((item) => hasPendingApproval(item.payload))
+    );
+  };
   const foldable =
-    hasProcessContent &&
-    !!process?.settled &&
-    !process.running &&
+    completed &&
     process.outcome === 'succeeded' &&
-    transcriptPolicy.foldCompletedTurns;
+    transcriptPolicy.foldCompletedTurns &&
+    entries.some((entry) => !keepVisible(entry));
   const open = !foldable || expanded;
   const turnLabel =
     process?.outcome === 'failed'
@@ -71,14 +75,7 @@ export default function ProcessDisclosure({
         ? interfaceCopy('已停止')
         : process?.duration
           ? interfaceCopy('用时 {{v0}}', { v0: process.duration })
-          : interfaceCopy('已完成');
-  const urgent = (entry: TimelineEntry) => {
-    if (entry.kind !== 'item') return false;
-    if (entry.item.kind === 'agent_message') return !background || process?.outcome === 'failed';
-    if (entry.item.kind === 'question') return true;
-    if (entry.item.kind === 'plan' && process?.outcome === 'failed') return true;
-    return callFamily([entry.item], items).some((item) => hasPendingApproval(item.payload));
-  };
+          : interfaceCopy(foldable ? '工作过程' : '已完成');
   const roots = entries.flatMap((entry) => (entry.kind === 'item' ? [entry.item] : []));
   const parallel = delegationGroups(callFamily(roots, items));
   const problem = [
@@ -93,7 +90,7 @@ export default function ProcessDisclosure({
     .join(' · ');
   return (
     <section className="sess-process" aria-label={process ? interfaceCopy('处理过程') : undefined}>
-      {process?.settled && !process.running ? (
+      {completed ? (
         <ChatTurnProcess
           turnKey={process.key}
           label={turnLabel}
@@ -113,7 +110,7 @@ export default function ProcessDisclosure({
         answer={answer}
         toolPreviews={toolPreviews}
         foldReplies={background}
-        urgent={urgent}
+        urgent={keepVisible}
         parallelGroup={(entry) =>
           entry.kind === 'item' ? parallel.get(entry.item.itemId) : undefined
         }

@@ -647,6 +647,11 @@ export function createAgentRunSessionExecutionPort(options: {
       const targetId =
         input.retryRunId ?? input.continuationRunId ?? input.parentRunId ?? input.targetRunId;
       const target = targetId ? await options.runStore.getRun(targetId) : null;
+      if (
+        target?.input.sessionContext?.discussionReview &&
+        (input.continuationRunId || input.parentRunId)
+      )
+        return { ok: false, reason: 'discussion_review_origin_required' };
       if (input.retryRunId) {
         if (
           input.actor.type !== 'human' ||
@@ -1139,6 +1144,17 @@ export function createAgentRunSessionExecutionPort(options: {
           : {}),
         ...(input.retryRunId ? { recoveryRunId: input.retryRunId } : {}),
         ...(companionPolicy ? { companionPolicy: companionPolicy.stamp } : {}),
+        ...(input.retryRunId && target?.input.sessionContext?.discussionReview
+          ? {
+              recoveredReview: {
+                inputId: target.input.sessionContext.discussionReview.inputId,
+                policyRevision: target.input.sessionContext.policyRevision,
+                originalRequestId:
+                  target.input.sessionContext.discussionReview.originalRequestId ??
+                  target.input.sessionContext.discussionReview.requestId
+              }
+            }
+          : {}),
         ...(commandBinding ? { commandBinding } : {}),
         ...(agentDebug && !inherited?.agentDebug
           ? { debugRunLimit: options.debugQuota?.maxConcurrentDebugRuns ?? 2 }
@@ -1240,7 +1256,78 @@ export function createAgentRunSessionExecutionPort(options: {
         };
       }
       let snapshot: import('@keeco/agent-runtime').RunSessionContext | undefined;
-      if (options.session) {
+      const ceiling = input.actor.authorityCeiling as
+        | {
+            discussionReview?: {
+              inputId: string;
+              policyRevision: number;
+              originalRequestId?: string;
+            };
+            executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
+          }
+        | undefined;
+      if (ceiling?.discussionReview) {
+        const review = ceiling.discussionReview;
+        if (
+          input.actor.type !== 'human' ||
+          input.runRole === 'child' ||
+          !saved.agent ||
+          ceiling.executionOptions?.taskMode !== 'ask'
+        )
+          return { outcome: 'refused', reason: 'discussion_reference_changed' };
+        const source = await options.session?.admission.readDiscussionReview?.(
+          executionPrincipal.tenantId,
+          input.sessionId,
+          input.actor.id,
+          input.inputId,
+          review.inputId,
+          saved.agent.agentId,
+          saved.agent.revisionId
+        );
+        if (!source || source.policyRevision !== review.policyRevision)
+          return { outcome: 'refused', reason: 'discussion_reference_changed' };
+        // The member commissioned this statement. Other conversation, private artifacts
+        // and ambient memory do not belong in its model context.
+        const sections = [
+          {
+            role: 'notice' as const,
+            inputId: review.inputId,
+            text: JSON.stringify({ memberStatement: source.text, authorId: source.authorId })
+          }
+        ];
+        if (review.originalRequestId) {
+          const original = await options.session?.admission.readDiscussionReview?.(
+            executionPrincipal.tenantId,
+            input.sessionId,
+            input.actor.id,
+            review.originalRequestId,
+            review.inputId,
+            saved.agent.agentId,
+            saved.agent.revisionId
+          );
+          if (!original || original.policyRevision !== review.policyRevision)
+            return { outcome: 'refused', reason: 'discussion_reference_changed' };
+          sections.push({
+            role: 'notice',
+            inputId: review.originalRequestId,
+            text: JSON.stringify({ originalReviewRequest: original.instruction })
+          });
+        }
+        snapshot = {
+          sessionId: input.sessionId,
+          policyRevision: source.policyRevision,
+          sourceInputSeq: source.sourceSeq,
+          answeringInputSeq: source.requestSeq,
+          discussionReview: {
+            requestId: input.inputId,
+            inputId: review.inputId,
+            ...(review.originalRequestId ? { originalRequestId: review.originalRequestId } : {})
+          },
+          executionOptions: ceiling.executionOptions,
+          sections,
+          digest: requireDefaultAgentProtocolHash().sha256Hex(JSON.stringify(sections))
+        };
+      } else if (options.session) {
         const principal = principalOf(input.actor);
         const scope = { tenantId: principal.tenantId };
         const session = await options.session.store.getSession(scope, input.sessionId);

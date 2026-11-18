@@ -792,7 +792,7 @@ describe('bounded Session history loading', () => {
   });
 
   it('preserves accepted first-turn preferences before navigating without copying sent attachments', async () => {
-    mocks.location.search = '?panel=files';
+    mocks.location.search = '?panel=files&prompt=starter';
     const { sendSessionInput } = await import('./submission');
     const accepted = { sessionId: 'created', disposition: 'scheduled' };
     vi.mocked(sendSessionInput).mockResolvedValue(accepted as never);

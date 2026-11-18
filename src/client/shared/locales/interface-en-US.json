@@ -9601,5 +9601,12 @@
   "我已交还原网页。请继续 Plane 工作流，核对我保存的记录后处理剩余步骤。": "I have returned the original page. Continue the Plane workflow, verify the records I saved, and complete the remaining steps.",
   "等待原网页接管": "Waiting for you on the original page",
   "已核实人工保存": "Verified your save",
-  "迭代": "Cycle"
+  "迭代": "Cycle",
+  "操作未完成，请重试": "Could not complete the operation. Try again.",
+  "会话已移至“定时任务运行记录”。": "Conversation moved to Scheduled task runs.",
+  "会话将移至“定时任务运行记录”，并保留消息、草稿和附件。": "The conversation will move to Scheduled task runs with its messages, drafts and attachments.",
+  "定时任务运行记录": "Scheduled task runs",
+  "工作过程": "Work details",
+  "工具服务已关闭，请先核对本次操作的结果。": "The tool service closed. Check the result before continuing.",
+  "展开全部": "Show all"
 }

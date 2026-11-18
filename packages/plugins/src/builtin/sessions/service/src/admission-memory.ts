@@ -1,3 +1,6 @@
+import { discussionAuthorOf } from './admission.js';
+import type { DiscussionOrigin } from './admission.js';
+import type { SessionDiscussionReference } from '@keeco/contracts';
 import { deliveryRetryReady } from './admission.js';
 import { inputPluginHistory } from './plugin-history.js';
 import { goalAdmissionFence, goalAdmissionMatches } from './goal-admission.js';
@@ -505,6 +508,63 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
             return { outcome: 'permission_denied' } as const;
         }
       }
+      if (
+        input.discussionPolicyRevision !== undefined &&
+        session?.policyRevision !== input.discussionPolicyRevision
+      )
+        return { outcome: 'discussion_audience_changed' } as const;
+      let origin: DiscussionOrigin | undefined;
+      if (input.discussionReference && session) {
+        const recovery = session.conversationRecovery;
+        const member = this.core.memberships.get(`${sessionId}|human|${input.actor.id}`);
+        const boundary = member?.historyGrant
+          ? 0
+          : (member?.historyFromInputSeq ?? session.nextInputSeq);
+        const events = new Map(
+          (this.core.events.get(sessionId) ?? [])
+            .filter(
+              (event) =>
+                event.type === 'input.accepted' && (event.audience ?? 'members') === 'members'
+            )
+            .map((event) => [
+              event.itemId,
+              event.payload as {
+                sourceInputSeq?: number;
+                discussionAuthor?: { id: string };
+                discussionRelation?: SessionDiscussionReference & { rootInputId: string };
+              }
+            ])
+        );
+        const notes = (this.inputs.get(sessionId) ?? []).filter((row) => {
+          const event = events.get('input:' + row.id);
+          return (
+            row.kind === 'context' &&
+            row.status === 'attached' &&
+            row.actorType === 'human' &&
+            event?.discussionAuthor?.id === row.actorId &&
+            (event.sourceInputSeq ?? row.inputSeq) >= boundary &&
+            !inputInRecovery(recovery, row.inputSeq)
+          );
+        });
+        const reference = input.discussionReference;
+        const target = notes.find((note) => note.id === reference.inputId);
+        const rootId =
+          events.get('input:' + reference.inputId)?.discussionRelation?.rootInputId ??
+          reference.inputId;
+        const root = notes.find((note) => note.id === rootId);
+        const changed = notes.some((note) => {
+          const relation = events.get('input:' + note.id)?.discussionRelation;
+          return relation?.kind === 'correction' && relation.inputId === reference.inputId;
+        });
+        if (
+          !target ||
+          !root ||
+          changed ||
+          (reference.kind === 'correction' && target.actorId !== input.actor.id)
+        )
+          return { outcome: 'discussion_reference_changed' } as const;
+        origin = { rootInputId: root.id, sourceInputSeq: root.inputSeq };
+      }
       if (!session) {
         session = {
           id: sessionId,
@@ -735,6 +795,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           inputSeq,
           kind: input.kind,
           disposition,
+          ...discussionAuthorOf(input, origin),
           targetRunId: input.targetRunId ?? null,
           ...(answerSource
             ? {
@@ -807,10 +868,31 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean; afterEventSeq?: number }
+    options?: {
+      afterSeq?: number;
+      limit?: number;
+      pendingOnly?: boolean;
+      afterEventSeq?: number;
+      historyFromInputSeq?: number;
+    }
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
+    const from = options?.historyFromInputSeq ?? 0;
+    const hidden = new Set<string | null>();
+    if (from > 0)
+      for (const event of this.core.events.get(sessionId) ?? []) {
+        if (event.type !== 'input.accepted') continue;
+        const p = event.payload as { discussionRelation?: unknown; sourceInputSeq?: number };
+        if (
+          p.discussionRelation &&
+          typeof p.sourceInputSeq === 'number' &&
+          p.sourceInputSeq < from &&
+          event.itemId
+        )
+          hidden.add(event.itemId);
+      }
     return (this.inputs.get(sessionId) ?? [])
+      .filter((row) => row.inputSeq >= from && !hidden.has('input:' + row.id))
       .filter((row) => row.tenantId === scope.tenantId && row.inputSeq > (options?.afterSeq ?? 0))
       .filter(
         (row) =>

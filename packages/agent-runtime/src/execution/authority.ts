@@ -2502,6 +2502,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     const code = (error as { code?: unknown }).code;
     const message = error instanceof Error ? error.message : 'agent authority failed';
     switch (code) {
+      case 'agent_admission_forbidden':
+        return refuse('agent_selection_unauthorized', message);
       case 'agent_installation_not_found':
       case 'agent_installation_uninstalled':
         return refuse('installation_uninstalled', message);

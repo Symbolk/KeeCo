@@ -19,6 +19,10 @@
     "./driver": {
       "types": "./dist/driver.d.ts",
       "import": "./dist/driver.js"
+    },
+    "./session-discussion": {
+      "types": "./dist/session-discussion.d.ts",
+      "import": "./dist/session-discussion.js"
     }
   },
   "files": [

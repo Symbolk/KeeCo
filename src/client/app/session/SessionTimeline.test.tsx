@@ -19,7 +19,9 @@ import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import SessionTimeline from './SessionTimeline';
+import { SessionAccessProvider, remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { externalAgentNames } from '@keeco/contracts';
 import { externalAgentIcons, externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
@@ -77,6 +79,108 @@ function stateWith(items: SessionItemView[], overrides: Partial<SessionDetail> =
     items: projectSessionFixture(items)
   });
 }
+
+it('reveals the executing revision and only links the visible human request for that Run', () => {
+  const source = {
+    ...item('input:brief', 'user_message', { inputSeq: 1, excerpt: '核对签收日期' }),
+    requestedExecution: { runId: 'run-a', actorId: 'editor-id' }
+  };
+  const unrelated = {
+    ...item('input:other', 'user_message', { inputSeq: 2, excerpt: '核对数量' }),
+    requestedExecution: { runId: 'run-b', actorId: 'other-id' }
+  };
+  const answer = {
+    ...item('message:run-a:proof', 'agent_message', {
+      runId: 'run-a',
+      callId: 'proof',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '原收条的签收日期为空。',
+      lastEventType: 'agent.message.committed'
+    }),
+    contribution: {
+      runId: 'run-a',
+      agentId: 'proofreader',
+      revisionId: 'published-version',
+      name: '校稿助手'
+    }
+  };
+  const props = { draft: false, onSurfaceApplied: vi.fn() };
+  const view = render(
+    <SessionTimeline {...props} state={stateWith([source, answer, unrelated])} />
+  );
+  fireEvent.click(screen.getByText('查看答复来源'));
+  const details = screen.getByLabelText('答复来源');
+  expect(within(details).getByText('published-version')).toBeTruthy();
+  expect(within(details).getByText(/ditor-id/)).toBeTruthy();
+  expect(
+    view.container.querySelector('[data-item-id="input:brief"] [title="editor-id"]')
+  ).toBeTruthy();
+  expect(
+    within(details).getByRole('link', { name: '查看原始请求' }).getAttribute('href')
+  ).toContain('highlightItem=input%3Abrief');
+  view.rerender(<SessionTimeline {...props} state={stateWith([answer, unrelated])} />);
+  expect(screen.queryByRole('link', { name: '查看原始请求' })).toBeNull();
+  expect(screen.getByText('当前可见记录中没有关联的成员请求。')).toBeTruthy();
+});
+
+it('reopens a copied reply link with its paired device grant and reply selected', async () => {
+  const target = {
+    sessionId: '01900000-0000-7000-8000-000000000001',
+    deviceId: '01900000-0000-7000-8000-000000000002',
+    pairingId: '01900000-0000-7000-8000-000000000003',
+    grantId: '01900000-0000-7000-8000-000000000004'
+  };
+  const answer = {
+    ...item('message:run-a:proof', 'agent_message', {
+      runId: 'run-a',
+      callId: 'proof',
+      status: 'succeeded',
+      text: '核对已完成。',
+      lastEventType: 'agent.message.committed'
+    }),
+    sessionId: target.sessionId,
+    contribution: { runId: 'run-a', agentId: 'proofreader', revisionId: 'v1', name: '校稿助手' }
+  };
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const at = (url: string, child: React.ReactNode) => (
+    <MemoryRouter initialEntries={[url]}>
+      <Routes>
+        <Route
+          path="/session/:sessionId"
+          element={<SessionAccessProvider>{child}</SessionAccessProvider>}
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+  const remoteView = render(
+    at(
+      remoteSessionLink(target),
+      <SessionTimeline
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        state={stateWith([answer], { session: { ...detail.session, id: target.sessionId } })}
+      />
+    )
+  );
+  fireEvent.click(screen.getByText('查看答复来源'));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '复制答复链接' })));
+  expect(writeText).toHaveBeenCalledTimes(1);
+  const permalink = new URL(writeText.mock.calls[0]![0]);
+  remoteView.unmount();
+
+  function ReopenedReply() {
+    const remote = useRemoteSession();
+    const params = new URLSearchParams(useLocation().search);
+    return <output>{JSON.stringify({ remote, item: params.get('highlightItem') })}</output>;
+  }
+  render(at(permalink.pathname + permalink.search, <ReopenedReply />));
+  expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({
+    remote: target,
+    item: answer.itemId
+  });
+});
 
 function mockQuestionRects(entries: unknown[]) {
   vi.spyOn(screen.getByLabelText('会话时间线'), 'getBoundingClientRect').mockReturnValue({
@@ -1863,6 +1967,8 @@ describe('SessionTimeline', () => {
     view.unmount();
     const reload = render(<SessionTimeline {...props} state={finished} />);
     expect(reload.container.querySelector('.sess-live-dot')).toBeNull();
+    expect(screen.getByText('加载资料插件').closest('[hidden]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '工作过程' }));
     expect(screen.getByText('加载资料插件').closest('[hidden]')).toBeNull();
     expect(screen.queryByRole('button', { name: /已使用工具/ })).toBeNull();
     expect(reload.container.querySelector('.sess-reasoning')).toBeNull();

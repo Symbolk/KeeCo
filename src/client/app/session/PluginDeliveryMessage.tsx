@@ -68,7 +68,13 @@ export function PluginDeliveryMessage({
       {media?.name && <div className="sess-delivery-byline">{media.name}</div>}
       <h3>{title}</h3>
       {typedFile && renderFile(typedFile)}
-      {body && <SessionMessageText text={body} sourceListCards />}
+      {body && (
+        <SessionMessageText
+          text={body}
+          sourceListCards
+          downloadFile={media?.mediaType === 'text/markdown' ? media : undefined}
+        />
+      )}
       {typedFile?.fileName && media?.evidenceId && evidenceUrl && !body.includes(evidenceUrl) && (
         <AttachmentDownload id={media.evidenceId}>{copy('来源证据')}</AttachmentDownload>
       )}

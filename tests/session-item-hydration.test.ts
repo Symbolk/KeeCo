@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
 import type { CallCorrelationRecord } from '@keeco/harness';
-import { hydrateSessionItems } from '../apps/api/src/session-item-hydration.js';
+import type { SessionInputRecord } from '@keeco/session';
+import type { SqliteAgentPlatformStore } from '@keeco/plugins/builtin/agents';
+import {
+  hydrateSessionItems,
+  localSessionAgentProfile
+} from '../apps/api/src/session-item-hydration.js';
 
 const scope = { tenantId: 'tenant' };
 const run = (id = 'run', tenantId = 'tenant', sessionId = 'session') =>
@@ -53,6 +58,73 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('links a visible initiating human input to a pinned Agent answer using separate native receipts', async () => {
+    const s = sources();
+    const agent = { agentId: 'reporter', revisionId: 'revision', revisionDigest: 'digest' };
+    const actualRun = {
+      ...run(),
+      sessionId: 'session',
+      runRole: 'root',
+      binding: { agent }
+    } as RunRecord;
+    type Revision = NonNullable<Awaited<ReturnType<SqliteAgentPlatformStore['getRevision']>>>;
+    const revision = {
+      id: 'revision',
+      tenantId: 'tenant',
+      agentId: 'reporter',
+      revisionDigest: 'digest',
+      canonicalSpec: { metadata: { name: { zh: '校稿助手', en: 'Proofreader' } } }
+    } as Revision;
+    const store = { getRevision: vi.fn(async () => revision) };
+    const profile = await localSessionAgentProfile(actualRun, store);
+    expect(store.getRevision).toHaveBeenCalledWith('tenant', 'revision');
+    expect(profile?.name).toBe('校稿助手');
+    store.getRevision.mockResolvedValue({ ...revision, revisionDigest: 'other-digest' });
+    expect((await localSessionAgentProfile(actualRun, store))?.name).toBe('智能体');
+    s.runs.getRun.mockResolvedValue({ ...actualRun, agentProfile: profile } as RunRecord);
+    s.ledger.loadCorrelations.mockResolvedValue([call('proof', '原稿缺少签收日期。')]);
+    const input = {
+      id: 'task',
+      tenantId: 'tenant',
+      sessionId: 'session',
+      actorType: 'human',
+      actorId: 'editor',
+      kind: 'advance',
+      content: '核对签收日期',
+      status: 'processed',
+      claim: { claimedByRun: 'run', requestRef: 'session-input:task' }
+    } as SessionInputRecord;
+    const getInput = vi.fn(async () => input);
+    const reads = { ...s, admission: { getInput } };
+    const request = {
+      ...item('proof'),
+      kind: 'user_message' as const,
+      itemId: 'input:task',
+      payload: {}
+    };
+    const [human, answer] = await hydrateSessionItems(scope, [request, item('proof')], reads);
+    expect(human?.requestedExecution).toEqual({ runId: 'run', actorId: 'editor' });
+    expect(answer?.contribution).toEqual({ ...profile, runId: 'run' });
+    expect(JSON.stringify(answer)).not.toContain('核对签收日期');
+    expect(JSON.stringify(answer)).not.toContain('editor');
+    getInput.mockResolvedValue({ ...input, kind: 'steer' });
+    expect(
+      (await hydrateSessionItems(scope, [human!], reads))[0]?.requestedExecution
+    ).toBeUndefined();
+    getInput.mockResolvedValue({
+      ...input,
+      claim: { claimedByRun: 'run', requestRef: 'session-input:other' }
+    });
+    expect(
+      (await hydrateSessionItems(scope, [request], reads))[0]?.requestedExecution
+    ).toBeUndefined();
+    expect(
+      (await hydrateSessionItems(scope, [{ ...answer!, itemId: 'message:other:proof' }], reads))[0]
+        ?.contribution
+    ).toBeUndefined();
+    s.ledger.loadCorrelations.mockResolvedValue([]);
+    expect((await hydrateSessionItems(scope, [answer!], reads))[0]?.contribution).toBeUndefined();
+  });
   it.each(['application.delivery', 'plugin.delivery'])(
     'preserves host-owned %s alongside the model receipt',
     async (lastEventType) => {

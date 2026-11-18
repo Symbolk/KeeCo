@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { ExecutionCommand } from '@keeco/contracts';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
@@ -37,6 +37,8 @@ import {
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import {
+  SessionModelMessages,
+  SqliteSessionMessageEvidenceSource,
   createAgentRunSessionExecutionPort,
   createSessionAgentResolver,
   skillPublicationResolver,
@@ -1505,6 +1507,214 @@ it('carries the selected store instance through actual Session admission and Run
   expect(await w.store.listInstallations(w.scope.tenantId)).toEqual([]);
 });
 
+it('commissions one signed statement through the native named Agent, and stops queued and pending work after a correction', async () => {
+  const w = await executionFixture();
+  const ledger = await SqliteRunStore.open(w.db, {
+    sessions: new PgMirroringSessionLedgerQueries(w.db)
+  });
+  const store = new SqliteSessionStore(w.db, new SqliteRunBindingPort(w.db));
+  await store.initialize();
+  const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
+  const scope = { tenantId: w.scope.tenantId, workspaceId: w.execution.workspaceId };
+  const actor: SessionActorRef = {
+    type: 'human',
+    id: w.scope.userId,
+    authorityCeiling: { ...scope, localOwnerAuthentication: w.execution.localOwnerAuthentication }
+  };
+  const runs = new AgentRunService({
+    store: ledger,
+    targets: [],
+    resolver: w.authority,
+    revalidator: w.authority,
+    scope,
+    authority: 'isolated-commission'
+  });
+  const execution = createAgentRunSessionExecutionPort({
+    runs,
+    runStore: ledger,
+    workspaceId: scope.workspaceId,
+    nativeTools: [],
+    resolveAgent: createSessionAgentResolver(w.lifecycle, w.pins),
+    messages: new SessionModelMessages(
+      new SqliteSessionMessageEvidenceSource(w.db, ledger),
+      new SqliteRunLedgerPort(w.db),
+      store
+    ),
+    session: { store, admission }
+  });
+  const sessions = new SessionService({ store, admission, execution });
+  const shared = await store.createSession({
+    ...scope,
+    sessionId: newEntityId(),
+    ownerType: 'human',
+    ownerId: actor.id,
+    title: '共同核对',
+    now: new Date()
+  });
+  const sessionId = shared.id;
+  const submit = async (
+    body: Omit<Parameters<typeof sessions.submit>[2], 'sessionId' | 'submissionToken'>
+  ) => {
+    const { submissionToken } = await sessions.createDraft(scope.tenantId, actor);
+    return sessions.submit(scope, actor, { ...body, sessionId, submissionToken });
+  };
+  await submit({ kind: 'context', text: '另一件事的会话内容不应进入本次核验。' });
+  const note = await submit({
+    kind: 'context',
+    discussionPolicyRevision: shared.policyRevision,
+    text: '收据有签收日期吗？'
+  });
+  if (!note.ok) throw Error(note.message);
+  const command = {
+    kind: 'advance' as const,
+    discussionPolicyRevision: shared.policyRevision,
+    discussionReference: { kind: 'review' as const, inputId: note.inputId },
+    agentId: w.agent.id,
+    agentInstallationId: w.id,
+    executionOptions: { taskMode: 'ask' as const, approvalMode: 'always_ask' as const },
+    text: '请指出现有材料还能证明什么。'
+  };
+  expect(await submit({ ...command, agentId: undefined })).toMatchObject({
+    ok: false,
+    code: 'invalid_discussion_review'
+  });
+  expect(
+    await submit({ ...command, discussionPolicyRevision: shared.policyRevision + 1 })
+  ).toMatchObject({ ok: false, code: 'discussion_audience_changed' });
+  const accepted = await submit(command);
+  if (!accepted.ok) throw Error(JSON.stringify(accepted));
+  const current = await store.getSession(scope, sessionId);
+  expect(
+    current?.mainRunId,
+    JSON.stringify(await store.listEvents(scope, sessionId, {}))
+  ).toBeTruthy();
+  const run = (await ledger.getRun(current!.mainRunId!))!;
+  expect(run.input.prompt).toBe(command.text);
+  expect(run.binding?.agent?.agentId).toBe(w.agent.id);
+  expect(run.input.sessionContext).toMatchObject({
+    discussionReview: { requestId: accepted.inputId, inputId: note.inputId },
+    sourceInputSeq: note.inputSeq,
+    answeringInputSeq: accepted.inputSeq,
+    sections: [
+      {
+        inputId: note.inputId,
+        role: 'notice',
+        text: JSON.stringify({ memberStatement: '收据有签收日期吗？', authorId: actor.id })
+      }
+    ]
+  });
+  expect(await ledger.revalidateSessionRun(run.id)).toEqual({ ok: true });
+  // Inject a recoverable terminal failure at the ledger, without a model adapter.
+  await w.db.query("UPDATE agent_runs SET status='failed' WHERE id=?", [run.id]);
+  const retried = await submit({ kind: 'advance', retryRunId: run.id, text: '按原委托重新核对。' });
+  if (!retried.ok) throw Error(JSON.stringify(retried));
+  const retryId = (await store.getSession(scope, sessionId))!.mainRunId!;
+  expect(retryId).not.toBe(run.id);
+  const retryRun = (await ledger.getRun(retryId))!;
+  expect(retryRun.input.sessionContext?.discussionReview).toEqual({
+    inputId: note.inputId,
+    requestId: retried.inputId,
+    originalRequestId: accepted.inputId
+  });
+  expect(retryRun.input.sessionContext?.sections.map((section) => section.text)).toEqual([
+    JSON.stringify({ memberStatement: '收据有签收日期吗？', authorId: actor.id }),
+    JSON.stringify({ originalReviewRequest: command.text })
+  ]);
+  expect(await ledger.revalidateSessionRun(retryId)).toEqual({ ok: true });
+  const queued = await submit({ ...command, kind: 'queue' });
+  expect(queued).toMatchObject({ ok: true, disposition: 'queued' });
+  if (!queued.ok) throw Error(queued.message);
+  const pending = (await admission.getInput(scope, sessionId, queued.inputId))!;
+  const queuedActor = { ...actor, authorityCeiling: pending.authorityCeiling };
+  expect(
+    await submit({
+      kind: 'context',
+      discussionPolicyRevision: shared.policyRevision,
+      discussionReference: { kind: 'correction', inputId: note.inputId },
+      text: '原收据已撤回，请改用新版。'
+    })
+  ).toMatchObject({ ok: true });
+  expect(await ledger.revalidateSessionRun(run.id)).toMatchObject({
+    ok: false,
+    reason: 'discussion_reference_changed'
+  });
+  expect(
+    await execution.submitRun({
+      sessionId,
+      inputId: queued.inputId,
+      kind: 'queue',
+      actor: queuedActor,
+      idempotencyKey: 'session-input:' + queued.inputId,
+      prompt: command.text,
+      runRole: 'continuation',
+      stopEpoch: 0
+    })
+  ).toEqual({
+    outcome: 'refused',
+    reason: 'discussion_reference_changed'
+  });
+  expect(await ledger.revalidateSessionRun(retryId)).toMatchObject({
+    ok: false,
+    reason: 'discussion_reference_changed'
+  });
+  expect(await submit(command)).toMatchObject({ ok: false, code: 'discussion_reference_changed' });
+  expect(
+    (await w.db.query('SELECT id FROM agent_runs WHERE session_id=?', [sessionId])).rows
+  ).toHaveLength(2);
+  // The source can change after context assembly but before the Run INSERT.
+  const other = await store.createSession({
+    ...scope,
+    sessionId: newEntityId(),
+    ownerType: 'human',
+    ownerId: actor.id,
+    title: '另一份原件',
+    now: new Date()
+  });
+  const send = async (
+    body: Omit<Parameters<typeof sessions.submit>[2], 'submissionToken' | 'sessionId'>
+  ) =>
+    sessions.submit(scope, actor, {
+      ...body,
+      sessionId: other.id,
+      submissionToken: (await sessions.createDraft(scope.tenantId, actor)).submissionToken
+    });
+  const original = await send({
+    kind: 'context',
+    text: '请复核第二份收件凭据。',
+    discussionPolicyRevision: other.policyRevision
+  });
+  if (!original.ok) throw Error(original.message);
+  const read = admission.readDiscussionReview.bind(admission);
+  const changed = vi
+    .spyOn(admission, 'readDiscussionReview')
+    .mockImplementationOnce(async (...args) => {
+      const snapshot = await read(...args);
+      expect(snapshot).toBeTruthy();
+      expect(
+        await send({
+          kind: 'context',
+          text: '原件在核对期间已更正。',
+          discussionPolicyRevision: other.policyRevision,
+          discussionReference: { inputId: original.inputId, kind: 'correction' }
+        })
+      ).toMatchObject({ ok: true });
+      return snapshot;
+    });
+  try {
+    const result = await send({
+      ...command,
+      discussionReference: { kind: 'review', inputId: original.inputId }
+    });
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) throw Error(result.message);
+    expect((await admission.getInput(scope, other.id, result.inputId))?.status).toBe('rejected');
+    expect(
+      (await w.db.query('SELECT id FROM agent_runs WHERE session_id=?', [other.id])).rows
+    ).toHaveLength(0);
+  } finally {
+    changed.mockRestore();
+  }
+});
 it('resolves exact Agent selection references with SQLite writes forbidden', async () => {
   const w = await fixture(true);
   const first = await w.prepare(),

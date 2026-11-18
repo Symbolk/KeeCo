@@ -25,6 +25,7 @@ export const projectSessionBatchSchema = z
 export type ProjectSessionQuery = z.infer<typeof projectSessionQuerySchema>;
 export interface ProjectSessionEntry {
   scheduledTask?: boolean;
+  scheduledAt?: string;
   id: string;
   projectId: string;
   title: string;

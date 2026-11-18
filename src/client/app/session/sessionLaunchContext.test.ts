@@ -15,6 +15,14 @@ describe('shared session launch context', () => {
   it.each(['conversion', 'automation'])('keeps %s intent as an editable draft', (purpose) => {
     expect(sessionLaunchContext(`?purpose=${purpose}`, null).launchPrompt).toBeTruthy();
   });
+  it('keeps the return to automation after sending without restoring its starter text', () => {
+    const state = { purpose: 'automation', sessionReturnTo: '/automations/new' };
+    const id = '019f0000-0000-7000-8000-000000000003';
+    expect(sessionLaunchContext('', state, id)).toEqual(state);
+    expect(
+      sessionLaunchContext('', { ...state, launchPrompt: '换成每周一' }, id).launchPrompt
+    ).toBe('换成每周一');
+  });
   it('preserves template text, selected agent and exact user launch text', () => {
     expect(
       sessionLaunchContext('?purpose=automation&id=agent', {

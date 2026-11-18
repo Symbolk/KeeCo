@@ -7,7 +7,12 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { describeApproval, describeApprovalResult, pendingApprovals } from './approvalPresentation';
+import {
+  createdAutomationTaskId,
+  describeApproval,
+  describeApprovalResult,
+  pendingApprovals
+} from './approvalPresentation';
 import type { SessionItemView } from '../session/types';
 
 const item = (itemId: string, payload: unknown, kind: SessionItemView['kind'] = 'call') =>
@@ -581,4 +586,23 @@ describe('durable authorization results', () => {
       ).toBeNull();
     }
   });
+});
+
+it('returns to the latest saved task in the current authoring session', () => {
+  const created = item('create', {
+    tool: 'automation.create',
+    status: 'succeeded',
+    detail: JSON.stringify({
+      output: JSON.stringify({
+        isError: false,
+        value: { saved: true, task: { id: '019f0000-0000-7000-8000-000000000003' } }
+      })
+    })
+  });
+  const rejected = item('rejected', { ...(created.payload as object), status: 'rejected' });
+  expect(createdAutomationTaskId([created, rejected], 's1')).toBe(
+    '019f0000-0000-7000-8000-000000000003'
+  );
+  expect(createdAutomationTaskId([rejected], 's1')).toBeUndefined();
+  expect(createdAutomationTaskId([created], 's2')).toBeUndefined();
 });

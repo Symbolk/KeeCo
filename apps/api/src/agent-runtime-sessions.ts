@@ -138,6 +138,7 @@ export async function launchAgentRuntimeSession(
   try {
     installed = await lifecycle.resolveInstalledConfig({
       tenantId: actor.tenantId,
+      personalUseBy: actor.userId,
       agentId,
       allowGraph: true
     });
@@ -296,6 +297,7 @@ export class AgentRuntimeTrigger {
     if (!session || !sessionUsable(session)) throw new Error('runtime_session_unavailable');
     const installed = await this.options.lifecycle.resolveInstalledConfig({
       tenantId: actor.tenantId,
+      personalUseBy: actor.userId,
       agentId: session.agentId,
       allowGraph: true
     });
@@ -434,6 +436,7 @@ export class AgentRuntimeTrigger {
     try {
       installed = await this.options.lifecycle.resolveInstalledConfig({
         tenantId: actor.tenantId,
+        personalUseBy: actor.userId,
         agentId: session.agentId,
         allowGraph: Boolean(this.options.sessionEntry)
       });

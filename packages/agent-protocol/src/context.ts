@@ -57,6 +57,8 @@ export interface RunSessionContext {
   sourceInputSeq: number;
   /** Claimed input's turn identity, independent of the history visibility floor. */
   answeringInputSeq?: number;
+  /** An explicit human commission against one signed member statement. */
+  discussionReview?: { requestId: string; inputId: string; originalRequestId?: string };
   parentRunId?: string;
   /** Event ranges whose generated history relied on an obsolete source. Human inputs
    * remain in the snapshot. Only the admitting host writes these boundaries. */

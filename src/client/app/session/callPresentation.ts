@@ -711,12 +711,20 @@ export function presentCall(value: unknown, language = i18n.language) {
   const externalResult = payload.externalActivity ? record(payload.externalResult) : undefined;
   const exited =
     externalResult?.outcome === 'nonzero_exit' && Number.isSafeInteger(externalResult.exitCode);
+  const decodedOutput = decode(receipt?.output);
+  const nativeOutput = record(decodedOutput);
+  // Earlier producer receipts kept the knowledge result but lost its outer failure flag.
+  const producerValue = nativeOutput?.isError === false ? record(nativeOutput.value) : nativeOutput;
+  const knowledge = identity === 'knowledge.brief' || identity === 'knowledge.video';
+  const incompleteKnowledge = knowledge && producerValue?.status === 'incomplete';
   const status: CallStatus = exited
     ? 'completed'
     : raw === 'superseded'
       ? 'superseded'
       : ['succeeded', 'completed', 'ok'].includes(raw)
-        ? 'succeeded'
+        ? incompleteKnowledge
+          ? 'failed'
+          : 'succeeded'
         : ['failed', 'error', 'rejected', 'refused'].includes(raw)
           ? 'failed'
           : ['canceled', 'cancelled'].includes(raw)
@@ -733,12 +741,12 @@ export function presentCall(value: unknown, language = i18n.language) {
     operation && envelope && Object.hasOwn(envelope, 'arguments')
       ? decode(envelope.arguments)
       : parameters;
-  let output = officeReceipt ? officeReceipt.output : decode(receipt?.output);
-  const nativeOutput = record(decode(receipt?.output));
+  let output = officeReceipt ? officeReceipt.output : decodedOutput;
   const nativeError =
     nativeOutput?.isError === true ? record(nativeOutput.error)?.message : undefined;
   const error = receipt?.error ?? nativeError ?? receipt?.reason;
-  const errorCode = record(record(nativeOutput?.error)?.info)?.code;
+  const errorInfo = record(record(nativeOutput?.error)?.info);
+  const errorCode = errorInfo?.code;
   const toolUnavailable =
     identity !== 'model.generate' &&
     (errorCode === 'UNKNOWN_TOOL' ||
@@ -1150,6 +1158,12 @@ export function presentCall(value: unknown, language = i18n.language) {
     // Translate known refusals; keep the raw receipt for diagnostics and do
     // not infer a failure from the requested tool name or its arguments.
     failureCode: typeof errorCode === 'string' ? errorCode : undefined,
+    // The verified producer writes a public reason on line one. The remaining
+    // lines may contain partial download links and guidance for the model.
+    publicFailure:
+      knowledge && errorInfo?.name === 'ReportedToolFailure' && typeof nativeError === 'string'
+        ? nativeError.split('\n', 1)[0]
+        : undefined,
     error: toolUnavailable
       ? interfaceCopy('本次调用未匹配到可执行工具，未执行该操作。', {}, language)
       : office && receipt?.error === 'invalid_request'

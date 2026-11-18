@@ -11,6 +11,9 @@
       "path": "../../../../../dsh-conversation-core"
     },
     {
+      "path": "../../../../../storage"
+    },
+    {
       "path": "../../../../../identity"
     },
     {

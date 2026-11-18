@@ -1,3 +1,4 @@
+import { SessionMemberNote } from './SessionMemberNote';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -12,35 +13,66 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 
 import type { JSX } from 'react';
 
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '@keeco/shared/api';
+import { AuthContext } from '@keeco/shared/auth/AuthContext';
+import { discussionAuthor } from './discussionAuthor';
 
-import type { SessionDetail, SessionMemberView } from './types';
+import type { SessionDetail, SessionItemView, SessionMemberView } from './types';
+
+const roleNames: Record<string, string> = {
+  owner: '所有者',
+  editor: '编辑者',
+  reviewer: '审核者',
+  viewer: '查看者'
+};
 
 interface ParticipantPaneProps {
   sessionId: string | null;
   detail?: SessionDetail | null;
   role?: string | null;
   policyRevision?: number;
+  allowNotes?: boolean;
+  audienceOnly?: boolean;
+  visibleItems?: Readonly<Record<string, SessionItemView>>;
 }
 
 export default function ParticipantPane({
   sessionId,
   detail,
   role,
-  policyRevision
+  policyRevision,
+  allowNotes,
+  audienceOnly,
+  visibleItems
 }: ParticipantPaneProps): JSX.Element | null {
   const { listSessionMembers } = useSessionApi();
+  const viewer = useContext(AuthContext)?.user;
+  const names = useMemo(() => {
+    const result = new Map<string, string>();
+    for (const item of Object.values(visibleItems ?? {})) {
+      if (item.sessionId !== sessionId) continue;
+      const author = discussionAuthor(item);
+      if (author?.name) result.set(author.id, author.name);
+    }
+    if (viewer?.id) result.set(viewer.id, viewer.name || '你');
+    return result;
+  }, [sessionId, visibleItems, viewer]);
+  const roleName = (value?: string | null) =>
+    value ? interfaceCopy(roleNames[value] ?? value) : '…';
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const [members, setMembers] = useState<SessionMemberView[] | null>(null);
+  const [roster, setRoster] = useState<{ sessionId: string; members: SessionMemberView[] } | null>(
+    null
+  );
+  const current = roster?.sessionId === sessionId ? roster?.members : null;
+  const members = audienceOnly ? current?.filter((m) => m.status === 'active') : current;
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string>();
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    setMembers(null);
     setLoaded(false);
     setError(undefined);
     if (!sessionId) return;
@@ -48,14 +80,16 @@ export default function ParticipantPane({
     void (async () => {
       try {
         const roster = await listSessionMembers(sessionId);
-        if (!cancelled) setMembers(roster.members);
+        if (!cancelled) setRoster({ sessionId, members: roster.members });
       } catch (error) {
-        if (!cancelled)
+        if (!cancelled) {
+          setRoster(null);
           setError(
             error instanceof ApiError && error.status === 404
               ? '会话不可访问，请刷新会话。'
               : '参与方读取失败，请重试。'
           );
+        }
       } finally {
         if (!cancelled) setLoaded(true);
       }
@@ -68,11 +102,13 @@ export default function ParticipantPane({
   if (!sessionId) return null;
   return (
     <section className="sess-participant-pane" aria-label={interfaceCopy('参与方')}>
-      <h3>{interfaceCopy('参与方')}</h3>
-      <p className="sess-participant-self">
-        {interfaceCopy('我的角色：')}
-        {role ?? detail?.role ?? '…'}
-      </p>
+      {!audienceOnly && <h3>{interfaceCopy('参与方')}</h3>}
+      {!audienceOnly && (
+        <p className="sess-participant-self">
+          {interfaceCopy('我的角色：')}
+          {roleName(role ?? detail?.role)}
+        </p>
+      )}
       {error ? (
         <p role="alert">
           {error}
@@ -86,7 +122,13 @@ export default function ParticipantPane({
           <ul>
             {members.map((member) => (
               <li key={`${member.principalType}:${member.principalId}`} data-status={member.status}>
-                {member.principalType === 'agent' ? 'Agent' : interfaceCopy('成员')} · {member.role}
+                <span title={member.principalId}>
+                  {(member.principalType === 'human' && names.get(member.principalId)) ||
+                    (member.principalType === 'agent' ? 'Agent' : interfaceCopy('成员')) +
+                      ' · ' +
+                      member.principalId.slice(-8)}
+                </span>{' '}
+                · {roleName(member.role)}
                 {member.status !== 'active' ? ` · ${member.status}` : ''}
               </li>
             ))}
@@ -99,6 +141,20 @@ export default function ParticipantPane({
       ) : (
         <p className="sess-participant-none">{interfaceCopy('读取中…')}</p>
       )}
+      {allowNotes &&
+        members &&
+        members.filter((m) => m.status === 'active').length > 1 &&
+        (role === 'owner' || role === 'editor') &&
+        typeof policyRevision === 'number' && (
+          <SessionMemberNote
+            key={sessionId}
+            sessionId={sessionId}
+            policyRevision={policyRevision}
+            ready={loaded}
+            visibleItems={visibleItems}
+            actorId={viewer?.id}
+          />
+        )}
     </section>
   );
 }

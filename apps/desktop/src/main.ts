@@ -535,7 +535,10 @@ class DesktopHost {
     this.config = await prepareDesktopConfig({
       layout: this.layout,
       templateText: this.args.acceptance
-        ? templateText.replace('cookieName: keeco_desktop', 'cookieName: keeco_desktop_acceptance')
+        ? templateText.replace(
+            'cookieName: keeco_desktop',
+            `cookieName: keeco_desktop_acceptance_${createHash('sha256').update(this.args.dataRoot!).digest('hex').slice(0, 16)}`
+          )
         : templateText,
       platform
     });

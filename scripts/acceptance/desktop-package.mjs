@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const arg = (key) => args[args.indexOf(key) + 1];
 if (!args.includes('--app') || !args.includes('--evidence') || process.platform !== 'darwin') {
   throw new Error(
-    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--version <expected-version>] [--mas] [--hold] [--hold-after-relaunch]'
+    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--version <expected-version>] [--mas] [--hold] [--hold-after-relaunch] [--review-timeout-ms <milliseconds>]'
   );
 }
 const app = resolve(arg('--app'));
@@ -23,6 +23,10 @@ const desktopPackage = JSON.parse(
   await readFile(new URL('../../apps/desktop/package.json', import.meta.url), 'utf8')
 );
 const expectedVersion = args.includes('--version') ? arg('--version') : desktopPackage.version;
+const reviewTimeout = args.includes('--review-timeout-ms')
+  ? Number(arg('--review-timeout-ms'))
+  : 15 * 60_000;
+assert.ok(Number.isSafeInteger(reviewTimeout) && reviewTimeout > 0, 'Invalid review timeout');
 const mas = args.includes('--mas');
 if (mas) {
   const id = spawnSync(
@@ -51,6 +55,11 @@ const report = {
   isolated: true,
   distribution: mas ? 'mas-development' : 'direct',
   checks: [],
+  rendererErrors: [],
+  consoleErrors: [],
+  shutdownRendererErrors: [],
+  shutdownConsoleErrors: [],
+  screenshots: [],
   cleaned: false
 };
 await mkdir(evidence, { recursive: true });
@@ -59,6 +68,7 @@ let backendPid;
 let cookie;
 let origin;
 let stdout = '';
+let markShutdown = () => {};
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 async function until(fn, timeout = 90000) {
   const end = Date.now() + timeout;
@@ -71,6 +81,7 @@ async function until(fn, timeout = 90000) {
 }
 async function stop() {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  markShutdown();
   const exit = once(child, 'exit');
   child.kill('SIGTERM');
   const outcome = await Promise.race([exit, sleep(25000).then(() => null)]);
@@ -103,6 +114,26 @@ async function boot() {
     env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '' },
     timeout: 90_000
   });
+  // The backend drains before window teardown. Keep shutdown network failures
+  // separate from errors during startup and normal navigation.
+  let shuttingDown = false;
+  markShutdown = () => {
+    shuttingDown = true;
+  };
+  const observed = new WeakSet();
+  const observe = (page) => {
+    if (observed.has(page)) return;
+    observed.add(page);
+    page.on('pageerror', (error) => {
+      (shuttingDown ? report.shutdownRendererErrors : report.rendererErrors).push(error.message);
+    });
+    page.on('console', (message) => {
+      if (message.type() === 'error')
+        (shuttingDown ? report.shutdownConsoleErrors : report.consoleErrors).push(message.text());
+    });
+  };
+  desktop.on('window', observe);
+  desktop.windows().forEach(observe);
   child = desktop.process();
   child.stdout.on('data', (buffer) => {
     stdout += buffer.toString();
@@ -129,15 +160,29 @@ async function boot() {
   assert.ok(config.includes('cookieName: keeco_desktop_acceptance'));
   assert.ok(config.includes(data));
   assert.ok(config.includes('database: null'));
+  for (const headers of [
+    { origin: 'https://untrusted.example', 'x-keeco-local-bootstrap': '1' },
+    { origin }
+  ]) {
+    const denied = await fetch(`${origin}/api/v1/auth/local-host`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get('set-cookie'), null);
+  }
   const response = await fetch(`${origin}/api/v1/auth/local-host`, {
     method: 'POST',
     headers: { origin, 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
     body: '{}'
   });
-  assert.equal(response.status, 403);
-  assert.equal(response.headers.get('set-cookie'), null);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('set-cookie') ?? '', /HttpOnly; SameSite=Strict/);
+  const browserIdentity = await response.json();
+  const ownerPage = await desktop.firstWindow();
   const { identity, cookie: ownerCookie } = await desktopOwner(
-    await desktop.firstWindow(),
+    ownerPage,
     origin,
     'keeco_desktop_acceptance'
   );
@@ -145,7 +190,20 @@ async function boot() {
     identity.ownerId,
     /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
   );
+  assert.equal(browserIdentity.ownerId, identity.ownerId);
   cookie = ownerCookie.name + '=' + ownerCookie.value;
+  const firstLaunch = !report.checks.includes('quit_drains_bundled_backend');
+  const screenshot = firstLaunch ? 'first-launch.png' : 'relaunch.png';
+  if (firstLaunch) {
+    await ownerPage
+      .getByRole('heading', { name: /^(Welcome to KeeCo|欢迎使用 KeeCo)$/ })
+      .waitFor({ state: 'visible', timeout: 30_000 });
+  } else {
+    // Manual review may dismiss the guide before the next boot.
+    await ownerPage.locator('h1').first().waitFor({ state: 'visible', timeout: 30_000 });
+  }
+  await ownerPage.screenshot({ path: join(evidence, screenshot), animations: 'disabled' });
+  report.screenshots.push(screenshot);
   return identity.ownerId;
 }
 async function request(path, body) {
@@ -163,6 +221,7 @@ try {
     .digest('hex');
   const ownerId = await boot();
   report.checks.push('installed_app_first_launch_os_keychain_sqlite_uuidv7_no_login');
+  report.checks.push('same_origin_owner_bootstrap_and_cross_origin_header_rejection');
   const html = await fetch(origin).then((r) => r.text());
   assert.match(html, /\/assets\/[^"']+\.js/);
   assert.ok(!html.includes('/@vite/client'));
@@ -198,7 +257,7 @@ try {
         readFile(join(evidence, 'continue'))
           .then(() => true)
           .catch(() => false),
-      15 * 60000
+      reviewTimeout
     );
   }
   await stop();
@@ -219,9 +278,13 @@ try {
         readFile(join(evidence, 'continue-relaunch'))
           .then(() => true)
           .catch(() => false),
-      15 * 60000
+      reviewTimeout
     );
   }
+  await stop();
+  assert.deepEqual(report.rendererErrors, []);
+  assert.deepEqual(report.consoleErrors, []);
+  report.checks.push('renderer_has_no_page_or_console_errors');
 } catch (error) {
   report.failure = error.stack;
   process.exitCode = 1;

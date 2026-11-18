@@ -418,14 +418,6 @@
   padding: var(--keeco-space-4) var(--catalog-gutter, var(--keeco-page-padding)) 0;
   overflow: hidden;
 }
-.files-page .files-workbench-content[data-split='true'] {
-  display: grid;
-  grid-template-columns: minmax(0, min(32%, var(--keeco-width-side))) minmax(0, 1fr);
-}
-.files-workbench-content[data-split='true'] .files-workbench-browser {
-  border-inline-end: 1px solid var(--keeco-color-split);
-  background: var(--keeco-color-bg-layout);
-}
 .files-page .file-system-explorer {
   container-type: inline-size;
 }

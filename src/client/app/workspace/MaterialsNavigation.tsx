@@ -11,10 +11,9 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 import {
-  Search,
   Folder,
   FileText,
   LayoutTemplate,
@@ -25,11 +24,12 @@ import {
 } from 'lucide-react';
 
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { UnifiedSearchInput } from '@keeco/components/basic';
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import type { FileEntry } from './FileEntries';
 import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
+import { MaterialsImportButton } from './MaterialsImportButton';
 export { personalFileHref };
 
 export const materialSections = [
@@ -208,28 +208,45 @@ export function MaterialsNavigation({ current }: { current: string }) {
   const signedIn = useSignedIn();
   const history = useMaterialHistory();
   const sources = materialSections[materialSections.length - 1]!;
+  // Issue #93: the files sections carry their list search and import here
+  // instead of a page header above the tab host.
+  const searchable = ['all', 'self', 'tenant', 'results'].includes(current);
+  const importable = ['all', 'self'].includes(current);
+  const [params, setParams] = useSearchParams();
+  const term = params.get('q') ?? '';
   return (
     <nav className="materials-navigation" aria-label={interfaceCopy('资料分类')}>
       <div className="materials-navigation-head">
         <strong>{interfaceCopy('资料空间')}</strong>
-        <ControlButton
-          className="materials-navigation-search"
-          htmlType="button"
-          aria-label={interfaceCopy('搜索资料')}
-          title={interfaceCopy('搜索资料')}
-          onClick={() => window.dispatchEvent(new CustomEvent('keeco:open-search'))}
-        >
-          <Search size={16} aria-hidden />
-        </ControlButton>
       </div>
-      {signedIn && (
-        <NewDocumentButton
-          subtle
-          onOpen={(entry) => {
-            navigate(personalFileHref(entry));
-            return true;
+      {searchable && (
+        <UnifiedSearchInput
+          className="materials-navigation-search"
+          presentation="navigation"
+          type="search"
+          aria-label={interfaceCopy('搜索资料')}
+          placeholder={interfaceCopy('搜索资料')}
+          value={term}
+          onChange={(q) => {
+            const next = new URLSearchParams(params);
+            if (q) next.set('q', q);
+            else next.delete('q');
+            setParams(next, { replace: true });
           }}
+          allowClear
         />
+      )}
+      {signedIn && (
+        <div className="materials-navigation-create">
+          <NewDocumentButton
+            subtle
+            onOpen={(entry) => {
+              navigate(personalFileHref(entry));
+              return true;
+            }}
+          />
+          {importable && <MaterialsImportButton />}
+        </div>
       )}
       <div className="materials-places">
         {categorySections.map(({ key, label, icon: Icon, href }) => (
@@ -239,17 +256,25 @@ export function MaterialsNavigation({ current }: { current: string }) {
           </Link>
         ))}
       </div>
-      {Boolean(history?.items.length) && (
-        <div className="materials-recent">
-          <h2>{interfaceCopy('最近')}</h2>
-          {history?.items.map((item) => (
-            <Link key={item.href} to={item.href} title={item.name}>
-              <FileTypeIcon name={item.name} size={24} />
-              <span>{item.name}</span>
-            </Link>
-          ))}
-        </div>
-      )}
+      {/* The navigation search filters every materials list it can reach,
+          including the recent list here (issue #93). */}
+      {(() => {
+        const needle = term.trim().toLocaleLowerCase();
+        const recent = (history?.items ?? []).filter((item) =>
+          item.name.toLocaleLowerCase().includes(needle)
+        );
+        return Boolean(recent.length) ? (
+          <div className="materials-recent">
+            <h2>{interfaceCopy('最近')}</h2>
+            {recent.map((item) => (
+              <Link key={item.href} to={item.href} title={item.name}>
+                <FileTypeIcon name={item.name} size={24} />
+                <span>{item.name}</span>
+              </Link>
+            ))}
+          </div>
+        ) : null;
+      })()}
       <div className="materials-navigation-space" aria-hidden />
       <Link
         className="materials-place-sources"

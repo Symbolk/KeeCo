@@ -260,7 +260,6 @@ export function FilesWorkbench({
             )}
             <div
               className="files-workbench-content"
-              data-split={Boolean(tabs.active) && !compact}
               key={`content:${user?.tenantId}:${user?.id}`}
             >
               <EditorTabMenu
@@ -277,11 +276,7 @@ export function FilesWorkbench({
                     : []
                 }}
               >
-                <div
-                  ref={browser}
-                  className="files-workbench-browser"
-                  hidden={Boolean(tabs.active) && compact}
-                >
+                <div ref={browser} className="files-workbench-browser" hidden={Boolean(tabs.active)}>
                   <DesktopWindowContext.Provider
                     value={desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop}
                   >

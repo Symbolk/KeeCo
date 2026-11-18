@@ -218,8 +218,9 @@ acp: null
 #   maxStaleMs: 86400000
 modelHub: null
 
-# Optional, read-only Lingji community plugin catalog. Configure the authorized
-# community API origin and, if different, its browser-facing origin.
+# The default catalog is https://linkee.ac.cn, paired with https://ops.linkee.ac.cn.
+# Set the alternate catalog first to prefer the backup pair:
 # pluginCommunity:
-#   origin: https://community.example.org
-#   publicOrigin: https://community.example.org
+#   origin: https://linkee.tlaic.ac.cn
+#   publishOrigin: https://ops.linkee.tlaic.ac.cn
+# A self-hosted deployment can set origin, publicOrigin and publishOrigin explicitly.

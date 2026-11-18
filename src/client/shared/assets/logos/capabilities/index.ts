@@ -25,6 +25,7 @@ import a2a from './a2a.svg';
 import a2ui from './a2ui.svg';
 import agent from './agent.svg';
 // https://www.figma.com/design/1vTa87nzT7a1nUJPffhqSR?node-id=270-433
+import lingjiCommunity from './lingji-community.svg';
 import linkeemem from './linkeemem.svg';
 import appweave from './appweave.svg';
 import klein from './klein.svg';
@@ -36,6 +37,7 @@ import commandGoal from './command-goal.svg';
 import commandPermission from './command-permission.svg';
 import commandPlan from './command-plan.svg';
 export const capabilityMarks: Record<string, string> = {
+  'lingji-community': lingjiCommunity,
   memory: linkeemem,
   appweave,
   klein,

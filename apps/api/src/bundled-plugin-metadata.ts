@@ -1,4 +1,10 @@
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
+  [
+    'lingji-community',
+    '灵玑社区',
+    '在灵玑社区发现开发者分享的 AI 技能、插件和智能体，也可以投稿自己的作品。',
+    ['社区', '市场']
+  ],
   ['system-calendar', '系统日历', '通过获准的设备接口读取和更新系统日历。', ['日历', '设备']],
   ['sessions', '共享会话服务', '维护会话、输入队列与执行记录，供已授权的会话插件使用。', ['会话']],
   ['projects', '项目资源服务', '维护项目、文件与工作区的共享存储及权限边界。', ['项目', '文件']],

@@ -2,15 +2,12 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Button, Drawer, Form, Input, Select, Typography } from '@keeco/components/basic';
 import { useSelfSkills } from '@keeco/plugins/builtin/skills/client/hooks/skills';
-import { useSkillHubSources } from '@keeco/plugins/builtin/skills/client/hooks/skillHub';
 import { apiCommand } from '@keeco/shared/api/client';
 import { localizedAsset } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
 interface PublicationForm {
-  sourceKey: string;
   skillId: string;
-  token: string;
   slug: string;
   version: string;
   changelog: string;
@@ -22,6 +19,7 @@ interface PublicationForm {
 interface PublicationResult {
   mode: 'create' | 'update' | 'fork';
   publisher?: string;
+  publisherId?: string;
   version: string;
   slug: string;
   files?: Array<{ path: string; bytes: number }>;
@@ -30,7 +28,13 @@ interface PublicationResult {
   isListed?: boolean;
 }
 
-export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
+export function SkillCommunityContribution({
+  skillId,
+  attribution
+}: {
+  skillId?: string;
+  attribution?: string;
+}) {
   const language = useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<PublicationForm>();
@@ -39,11 +43,6 @@ export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
     result: PublicationResult;
   }>();
   const skills = useSelfSkills({ enabled: open });
-  const sources = useSkillHubSources({ enabled: open });
-  const sourceKey = Form.useWatch('sourceKey', form);
-  const tokenSettingsUrl = sources.data?.find(
-    (source) => source.key === sourceKey
-  )?.tokenSettingsUrl;
   const mutation = useMutation({
     mutationFn: async (input: Record<string, unknown>) =>
       (await apiCommand<{ data: PublicationResult }>('/api/v1/skills/hub/contributions', input))
@@ -56,8 +55,7 @@ export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
     const skill = choices.find((item) => item.id === values.skillId);
     if (!skill?.latestRevisionId) return;
     const input = {
-      sourceKey: values.sourceKey,
-      token: values.token,
+      sourceKey: 'community',
       skillId: skill.id,
       revisionId: skill.latestRevisionId,
       slug: values.slug,
@@ -77,7 +75,6 @@ export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
   const close = () => {
     setOpen(false);
     setReview(undefined);
-    form.setFieldValue('token', '');
     mutation.reset();
   };
   return (
@@ -97,9 +94,9 @@ export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
         overlaySize="standard"
         title={interfaceCopy('发布到社区')}
       >
-        {skills.error || sources.error ? (
+        {skills.error ? (
           <Typography.Paragraph type="danger" role="alert">
-            {(skills.error ?? sources.error)?.message}
+            {skills.error.message}
           </Typography.Paragraph>
         ) : null}
         <Form
@@ -110,20 +107,8 @@ export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
             setReview(undefined);
             mutation.reset();
           }}
-          initialValues={{ skillId, sourceKey: 'community', version: '1.0.0', changelog: '' }}
+          initialValues={{ skillId, version: '1.0.0', changelog: '' }}
         >
-          <Form.Item
-            name="sourceKey"
-            label={interfaceCopy('技能来源')}
-            rules={[{ required: true }]}
-          >
-            <Select
-              options={(sources.data ?? []).map((source) => ({
-                value: source.key,
-                label: source.key === 'community' ? interfaceCopy('灵玑社区') : source.key
-              }))}
-            />
-          </Form.Item>
           <Form.Item name="skillId" label={interfaceCopy('技能')} rules={[{ required: true }]}>
             <Select
               loading={skills.isLoading}
@@ -135,21 +120,6 @@ export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
               }))}
             />
           </Form.Item>
-          <Form.Item
-            name="token"
-            label={interfaceCopy('社区 Token')}
-            rules={[{ required: true }]}
-            extra={interfaceCopy('Token 仅用于本次发布，不保存在浏览器中。')}
-          >
-            <Input.Password autoComplete="off" />
-          </Form.Item>
-          {tokenSettingsUrl ? (
-            <Typography.Paragraph>
-              <a href={tokenSettingsUrl} target="_blank" rel="noreferrer">
-                {interfaceCopy('管理社区 Token')}
-              </a>
-            </Typography.Paragraph>
-          ) : null}
           <Form.Item
             name="slug"
             label={interfaceCopy('技能标识')}
@@ -219,6 +189,7 @@ export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
         {review ? (
           <div>
             <Typography.Paragraph>
+              {attribution && <>{attribution} · </>}
               {review.result.publisher} · {review.result.slug} · v{review.result.version} ·{' '}
               {review.result.mode === 'fork'
                 ? 'Fork'
@@ -252,17 +223,11 @@ export function SkillCommunityContribution({ skillId }: { skillId?: string }) {
                 type="primary"
                 loading={mutation.isPending}
                 onClick={() =>
-                  mutation.mutate(
-                    { ...review.input, confirm: true },
-                    {
-                      onSuccess: () => {
-                        form.setFieldValue('token', '');
-                        setReview((current) =>
-                          current ? { ...current, input: { ...current.input, token: '' } } : current
-                        );
-                      }
-                    }
-                  )
+                  mutation.mutate({
+                    ...review.input,
+                    expectedPublisherId: review.result.publisherId,
+                    confirm: true
+                  })
                 }
               >
                 {interfaceCopy('公开提交')}

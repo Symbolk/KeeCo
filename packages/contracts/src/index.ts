@@ -583,6 +583,7 @@ export * from './companion-notifications.js';
 export * from './notification-push.js';
 export * from './desktop-companion.js';
 export * from './connection-code.js';
+export type { LingjiCommunityStatus, LingjiCommunityAuthorization } from './lingji-community.js';
 export * from './peer-connection-reference.js';
 export * from './node-pairing-qr.js';
 

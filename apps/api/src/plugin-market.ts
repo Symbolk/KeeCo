@@ -1,5 +1,7 @@
-import type { AppConfig } from '@keeco/config';
-import { registerCommunityPluginCatalog } from './community-plugin-catalog.js';
+import {
+  registerCommunityPluginCatalog,
+  type ResolveCommunity
+} from './community-plugin-catalog.js';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -231,14 +233,14 @@ export class PluginMarketAcquisition {
 export function registerPluginMarketRoutes(
   app: FastifyInstance,
   options: {
-    community?: AppConfig['pluginCommunity'];
+    community?: ResolveCommunity | undefined;
     service: StandardPluginService;
     resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
     hostPeers: readonly Pick<RuntimeHostPeer, 'name' | 'version'>[];
   }
 ) {
   const transport = new SafeWebTransport();
-  registerCommunityPluginCatalog(app, options);
+  registerCommunityPluginCatalog(app, options.community ?? (async () => null));
   const market = new PluginMarketAcquisition({ ...options, transport });
   app.addHook('onClose', () => transport.close());
   for (const action of ['index', 'imports'] as const)

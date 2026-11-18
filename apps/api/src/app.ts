@@ -1,3 +1,9 @@
+import {
+  CommunityError,
+  communitySkillSource,
+  defaultCommunity,
+  createLingjiCommunityPlugin
+} from '@keeco/plugins/builtin/lingji-community';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { registerPackageArchive } from './package-archive.js';
 import { feishuPermissionDirectory } from './feishu-permission-directory.js';
@@ -1526,6 +1532,7 @@ async function buildAppCore(
     '/api/v1/plugin-harness/lifecycle-status',
     '/api/v1/runtime-plugins/governance',
     '/api/v1/plugins',
+    '/api/v1/lingji-community',
     '/api/v1/artifacts',
     '/api/v1/reports',
     '/api/v1/files',
@@ -2760,7 +2767,7 @@ async function buildAppCore(
     ).map(readHostBundle)
   );
   const accountBundles = await Promise.all(
-    (['github', 'gitee', 'http-request'] as const).map(readHostBundle)
+    (['github', 'gitee', 'lingji-community', 'http-request'] as const).map(readHostBundle)
   );
   const feishuBundle = await readHostBundle('feishu');
   const nativeBundleOwner = new HostBundleOwner({
@@ -2792,6 +2799,7 @@ async function buildAppCore(
       provider
     )(scope.tenantId, scope.userId);
   };
+  let resolveCommunity: import('./community-plugin-catalog.js').ResolveCommunity = async () => null;
   const captureFeishu = pool
     ? webFeishuInstallation(pool, feishuBundle.supply.digest, () =>
         nativeBundleOwner.available(feishuBundle.supply.digest)
@@ -2924,20 +2932,21 @@ async function buildAppCore(
     ? config.skillHub.sources.map((source) => ({
         key: source.key,
         origin: source.origin,
-        ...(source.publishOrigin ? { publishOrigin: source.publishOrigin } : {}),
+        ...(source.publishOrigin
+          ? {
+              publishOrigin:
+                source.key === 'community'
+                  ? communitySkillSource(source).publishOrigin
+                  : source.publishOrigin
+            }
+          : {}),
         timeoutMs: source.timeoutMs,
         searchRows: source.searchRows,
         ...(source.searchCacheMs !== undefined ? { searchCacheMs: source.searchCacheMs } : {}),
         ...(source.detailCacheMs !== undefined ? { detailCacheMs: source.detailCacheMs } : {}),
         ...(source.maxPackageBytes !== undefined ? { maxPackageBytes: source.maxPackageBytes } : {})
       }))
-    : [
-        {
-          key: 'community',
-          origin: 'https://linkee.ac.cn',
-          publishOrigin: 'https://admin.linkee.ac.cn'
-        }
-      ];
+    : [communitySkillSource(config.pluginCommunity)];
   const skillHubClientCache = new Map<
     string,
     { client: SkillHubClient; acquisitions: SkillHubAcquisitionService }
@@ -5039,6 +5048,15 @@ async function buildAppCore(
           ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {})
         })
       : null;
+  await composition.mountAll([
+    {
+      name: '@keeco/plugins/builtin/lingji-community',
+      plugin: createLingjiCommunityPlugin(
+        config.pluginCommunity ?? defaultCommunity,
+        sealedCredentials
+      )
+    }
+  ]);
   if (credentialStore) {
     const repositoryOptions: import('@keeco/connections').RepositoryHostingOptions = {
       ...repositoryDnsOptions(config.repositoryDnsServers),
@@ -9724,8 +9742,23 @@ async function buildAppCore(
           'http-session',
           await openExperienceIds(pool)
         );
+      resolveCommunity = async (request) => {
+        const actor = await pluginActor(request);
+        if (!actor) throw new CommunityError(401, '请先登录 KeeCo。');
+        try {
+          await captureAccountPlugin('lingji-community', {
+            tenantId: actor.tenantId,
+            userId: actor.subjectId
+          });
+        } catch (error) {
+          if (error instanceof PluginUnavailableError) return null;
+          throw error;
+        }
+        await standardPlugins.assertAction(actor, 'read');
+        return { actor, service: runtime.context.lingjiCommunity };
+      };
       registerPluginMarketRoutes(app, {
-        community: config.pluginCommunity,
+        community: resolveCommunity,
         service: standardPlugins,
         hostPeers: bundlePeers,
         resolveActor: pluginActor
@@ -10220,6 +10253,7 @@ async function buildAppCore(
       // hub sources. Unconfigured planes answer 404 honestly through the
       // route module; credentials are sealed, plaintext never echoed.
       registerSkillHubRoutes(app, {
+        community: resolveCommunity,
         target: skillHubTarget,
         ...(pool && skills && artifacts
           ? {

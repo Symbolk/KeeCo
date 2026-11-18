@@ -1,3 +1,9 @@
+import {
+  CommunityError,
+  communitySkillSource,
+  defaultCommunity,
+  createLingjiCommunityPlugin
+} from '@keeco/plugins/builtin/lingji-community';
 import { openFrameworkMcpRegistry } from './framework-mcp-registry.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { createLocalDeviceLinkPlugin } from '@keeco/plugins/builtin/device-link';
@@ -1818,6 +1824,20 @@ export async function startPersonalLocal(
       }
     });
   let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
+  const lingjiPlugin = localHostPlugin('@keeco/bundle-lingji-community');
+  const resolveCommunity: import('./community-plugin-catalog.js').ResolveCommunity = async (
+    request
+  ) => {
+    if (!request.localActor) throw new CommunityError(401, '请先登录 KeeCo。');
+    const actor = {
+      tenantId: request.localActor.tenantId,
+      subjectId: request.localActor.userId,
+      subjectKind: 'user' as const
+    };
+    if (!runtime.context.get('lingjiCommunity') || !(await lingjiPlugin.resolve(actor)))
+      return null;
+    return { actor, service: runtime.context.lingjiCommunity };
+  };
   const knowledgePlugin = localHostPlugin('@keeco/bundle-knowledge-subscription');
   const kleinPlugin = localHostPlugin('@keeco/bundle-klein');
   const appweavePlugin = localHostPlugin('@keeco/bundle-appweave');
@@ -2665,6 +2685,16 @@ export async function startPersonalLocal(
       host: () => localHostFacts
     })
   });
+  if (options.hostProfile !== 'mobile')
+    await runtime.composition.mountAll([
+      {
+        name: '@keeco/plugins/builtin/lingji-community',
+        plugin: createLingjiCommunityPlugin(
+          config.pluginCommunity ?? defaultCommunity,
+          credentialStore
+        )
+      }
+    ]);
   if (credentialStore) {
     await database.migrate('repository-submissions', 1, [{ sql: repositorySubmissionsTable }]);
     await migrateLocalOwnerTables(database, 'repository_submissions', [
@@ -5104,6 +5134,7 @@ export async function startPersonalLocal(
               'feishu' as const,
               'github' as const,
               'gitee' as const,
+              'lingji-community' as const,
               'http-request' as const,
               'tencent-meeting' as const,
               'appweave' as const,
@@ -5165,7 +5196,7 @@ export async function startPersonalLocal(
         discovery: config.mcp?.discovery,
         embedded: () => localTools?.embeddedMcpServices() ?? []
       },
-      community: config.pluginCommunity,
+      community: resolveCommunity,
       app,
       sharedMcpPackages: sharedPlugins.map((p) => p.key),
       skillOrigins: async (request) =>
@@ -6689,6 +6720,7 @@ export async function startPersonalLocal(
     });
     dataRetainer = localDataArtifactRetainer(database);
     localSkills = await openLocalSkills({
+      community: resolveCommunity,
       workspaceId: config.runtime.workspaceId,
       pluginResources: runtime.context.pluginResources,
       pluginResourcesCurrent: () => runtime.context.pluginResources,
@@ -6696,10 +6728,17 @@ export async function startPersonalLocal(
         ? {
             hubSources: config.skillHub.sources.map(({ publishOrigin, ...source }) => ({
               ...source,
-              ...(publishOrigin === undefined ? {} : { publishOrigin })
+              ...(publishOrigin === undefined
+                ? {}
+                : {
+                    publishOrigin:
+                      source.key === 'community'
+                        ? communitySkillSource({ ...source, publishOrigin }).publishOrigin
+                        : publishOrigin
+                  })
             }))
           }
-        : {}),
+        : { hubSources: [communitySkillSource(config.pluginCommunity)] }),
       services: skillServices,
       prepareMeetingSkills: (tenantId) => runtime.context.meetingSkills.ensure(tenantId),
       ...(meetingSkillService

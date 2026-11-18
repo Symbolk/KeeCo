@@ -730,7 +730,15 @@ export const configSchema = z.strictObject({
     .nullable()
     .default(null),
   pluginCommunity: z
-    .strictObject({ origin: communityOrigin, publicOrigin: communityOrigin.optional() })
+    .strictObject({
+      origin: communityOrigin,
+      publicOrigin: communityOrigin.optional(),
+      publishOrigin: communityOrigin.optional(),
+      identityKeyFile: z
+        .string()
+        .refine(isAbsolute, 'absolute signing key path required')
+        .optional()
+    })
     .optional(),
   modelHub: z
     .strictObject({

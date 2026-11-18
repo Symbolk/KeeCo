@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-18T08:21:13.808Z",
+  "updatedAt": "2026-11-18T15:09:13.189Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -8501,7 +8501,7 @@
         },
         {
           "file": "src/client/app/onboarding/modelSetup.ts",
-          "line": 129,
+          "line": 138,
           "group": "saveModelSetup",
           "anchor": "/api/self/v1/models/default"
         }
@@ -10870,7 +10870,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:11999",
+        "locator": "apps/api/src/app.ts:12033",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -16577,7 +16577,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/client/EnterpriseInviteDialog.tsx",
-          "line": 26,
+          "line": 39,
           "group": "issue",
           "anchor": "/api/v1/enterprise-codes"
         }
@@ -19845,6 +19845,53 @@
       "unsupportedDecision": null
     },
     {
+      "key": "GET /api/v1/lingji-community",
+      "method": "GET",
+      "path": "/api/v1/lingji-community",
+      "matchPath": "/api/v1/lingji-community",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "lingji-community",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/builtin/lingji-community/client/connection.ts",
+          "line": 29,
+          "group": "useCommunityConnection",
+          "anchor": "/api/v1/lingji-community"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/community-plugin-catalog.ts:38",
+        "route": "GET /api/v1/lingji-community"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/community-plugin-catalog.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/lingji-community.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/mobile-private-files.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "GET /api/v1/login-events",
       "method": "GET",
       "path": "/api/v1/login-events",
@@ -19966,7 +20013,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 524,
+          "line": 525,
           "group": "run",
           "anchor": "/api/v1/mcp/approvals"
         }
@@ -20068,7 +20115,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 490,
+          "line": 491,
           "group": "result",
           "anchor": "/api/v1/mcp/endpoint-addresses"
         }
@@ -20241,7 +20288,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 113,
+          "line": 118,
           "group": "agenda",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20362,7 +20409,7 @@
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/manual-event.tsx",
-          "line": 77,
+          "line": 90,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20404,31 +20451,31 @@
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 864,
+          "line": 865,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/personal-event.tsx",
-          "line": 143,
+          "line": 183,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/personal-event.tsx",
-          "line": 153,
+          "line": 204,
           "group": "save",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/schedule-detail.tsx",
-          "line": 64,
+          "line": 65,
           "group": "remove",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/schedule-detail.tsx",
-          "line": 88,
+          "line": 90,
           "group": "dismiss",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20501,7 +20548,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 123,
+          "line": 131,
           "group": "agendaCapability",
           "anchor": "/api/v1/meeting-agenda/capability"
         },
@@ -20668,7 +20715,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 208,
+          "line": 212,
           "group": "meetingRecords",
           "anchor": "/api/v1/meetings"
         },
@@ -24894,14 +24941,14 @@
       "queryTemplate": null,
       "frontendCallers": [
         {
-          "file": "src/client/app/pages/CommunityPluginDirectory.tsx",
-          "line": 39,
+          "file": "packages/plugins/src/builtin/lingji-community/client/CommunityDirectory.tsx",
+          "line": 77,
           "group": "query",
           "anchor": "/api/v1/plugins/markets/community"
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-plugin-catalog.ts:41",
+        "locator": "apps/api/src/community-plugin-catalog.ts:42",
         "route": "GET /api/v1/plugins/markets/community"
       },
       "evidence": [
@@ -27851,7 +27898,7 @@
         },
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 131,
+          "line": 139,
           "group": "running",
           "anchor": "/api/v1/running-agents"
         }
@@ -33068,7 +33115,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:258",
+        "locator": "apps/api/src/skill-hub.ts:270",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId"
       },
       "evidence": [
@@ -33103,7 +33150,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:312",
+        "locator": "apps/api/src/skill-hub.ts:324",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/file"
       },
       "evidence": [],
@@ -33133,7 +33180,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:278",
+        "locator": "apps/api/src/skill-hub.ts:290",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/filesystem"
       },
       "evidence": [
@@ -33168,7 +33215,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:582",
+        "locator": "apps/api/src/skill-hub.ts:636",
         "route": "POST /api/v1/skills/hub/acquisitions"
       },
       "evidence": [
@@ -33203,7 +33250,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:607",
+        "locator": "apps/api/src/skill-hub.ts:661",
         "route": "GET /api/v1/skills/hub/acquisitions/:id"
       },
       "evidence": [
@@ -33242,7 +33289,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:540",
+        "locator": "apps/api/src/skill-hub.ts:594",
         "route": "POST /api/v1/skills/hub/acquisitions/preview"
       },
       "evidence": [
@@ -33275,13 +33322,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/SkillCommunityContribution.tsx",
-          "line": 49,
+          "line": 48,
           "group": "mutation",
           "anchor": "/api/v1/skills/hub/contributions"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:335",
+        "locator": "apps/api/src/skill-hub.ts:347",
         "route": "POST /api/v1/skills/hub/contributions"
       },
       "evidence": [],
@@ -33311,7 +33358,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:620",
+        "locator": "apps/api/src/skill-hub.ts:674",
         "route": "GET /api/v1/skills/hub/installed"
       },
       "evidence": [
@@ -33354,7 +33401,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:211",
+        "locator": "apps/api/src/skill-hub.ts:223",
         "route": "POST /api/v1/skills/hub/search"
       },
       "evidence": [
@@ -33389,7 +33436,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:189",
+        "locator": "apps/api/src/skill-hub.ts:201",
         "route": "GET /api/v1/skills/hub/sources"
       },
       "evidence": [
@@ -33432,7 +33479,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:515",
+        "locator": "apps/api/src/skill-hub.ts:569",
         "route": "POST /api/v1/skills/hub/updates/check"
       },
       "evidence": [],
@@ -33462,7 +33509,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:705",
+        "locator": "apps/api/src/skill-hub.ts:759",
         "route": "GET /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -33505,7 +33552,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:748",
+        "locator": "apps/api/src/skill-hub.ts:802",
         "route": "POST /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -33581,7 +33628,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 231,
+          "line": 237,
           "group": "install",
           "anchor": "/api/v1/standard-plugins/builtins/"
         }
@@ -33638,7 +33685,7 @@
         },
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 157,
+          "line": 162,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/capabilities"
         },
@@ -34037,7 +34084,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 153,
+          "line": 158,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/installations"
         },
@@ -34098,7 +34145,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 236,
+          "line": 242,
           "group": "install",
           "anchor": "/api/v1/standard-plugins/installations"
         }
@@ -34153,7 +34200,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 165,
+          "line": 166,
           "group": "action",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
@@ -34576,7 +34623,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 150,
+          "line": 155,
           "group": "query",
           "anchor": "/api/v1/standard-plugins/packages"
         },
@@ -34748,7 +34795,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3019",
+        "locator": "apps/api/src/local-entry.ts:3068",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -38129,7 +38176,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/credentialAudience.ts",
-          "line": 50,
+          "line": 79,
           "group": "literal:call-argument"
         }
       ],
@@ -44746,19 +44793,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7022"
+      "locator": "apps/api/src/app.ts:7040"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7033"
+      "locator": "apps/api/src/app.ts:7051"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12388"
+      "locator": "apps/api/src/app.ts:12422"
     },
     {
       "method": "POST",
@@ -44879,6 +44926,30 @@
       "path": "/api/v1/account/capability-authorizations/:id/revoke",
       "matchPath": "/api/v1/account/capability-authorizations/{}/revoke",
       "locator": "apps/api/src/capability-permissions.ts:186"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/lingji-community/authorize",
+      "matchPath": "/api/v1/lingji-community/authorize",
+      "locator": "apps/api/src/community-plugin-catalog.ts:49"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/lingji-community/rotate",
+      "matchPath": "/api/v1/lingji-community/rotate",
+      "locator": "apps/api/src/community-plugin-catalog.ts:54"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/lingji-community/disconnect",
+      "matchPath": "/api/v1/lingji-community/disconnect",
+      "locator": "apps/api/src/community-plugin-catalog.ts:58"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/lingji-community/contributions",
+      "matchPath": "/api/v1/lingji-community/contributions",
+      "locator": "apps/api/src/community-plugin-catalog.ts:62"
     },
     {
       "method": "POST",
@@ -46228,25 +46299,25 @@
       "method": "POST",
       "path": "/api/v1/skills/hub/installed/:skillId/uninstall",
       "matchPath": "/api/v1/skills/hub/installed/{}/uninstall",
-      "locator": "apps/api/src/skill-hub.ts:526"
+      "locator": "apps/api/src/skill-hub.ts:580"
     },
     {
       "method": "PUT",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:645"
+      "locator": "apps/api/src/skill-hub.ts:699"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:667"
+      "locator": "apps/api/src/skill-hub.ts:721"
     },
     {
       "method": "GET",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:685"
+      "locator": "apps/api/src/skill-hub.ts:739"
     },
     {
       "method": "POST",
@@ -46754,6 +46825,24 @@
         "line": 8,
         "group": "command",
         "kind": "apiRequest"
+      },
+      {
+        "file": "packages/plugins/src/builtin/lingji-community/client/CommunityAccount.tsx",
+        "line": 35,
+        "group": "publish",
+        "kind": "apiCommand"
+      },
+      {
+        "file": "packages/plugins/src/builtin/lingji-community/client/CommunityAuthorization.tsx",
+        "line": 35,
+        "group": "request",
+        "kind": "apiCommand"
+      },
+      {
+        "file": "packages/plugins/src/builtin/lingji-community/client/CommunityAuthorization.tsx",
+        "line": 45,
+        "group": "disconnect",
+        "kind": "apiCommand"
       },
       {
         "file": "packages/plugins/src/builtin/personal-todos/client/HomeTodos.tsx",

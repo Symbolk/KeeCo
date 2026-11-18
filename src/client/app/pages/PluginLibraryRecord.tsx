@@ -1,3 +1,4 @@
+import { CommunityHome } from '@keeco/plugins/builtin/lingji-community/client';
 import { capabilityHref } from './capabilities/capabilityNavigation';
 import { linKeeMemConnection, linKeeMemWorkspaceHref } from '@keeco/plugins/builtin/memory/public';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
@@ -117,6 +118,7 @@ export function PluginLibraryRecord({
   const repositoryProvider = provider === 'github' || provider === 'gitee';
   const accountSettings = repositoryProvider || provider === 'tencent-meeting';
   const link = pkg.hostKey ?? pkg.builtin;
+  const community = link === 'lingji-community' ? <CommunityHome /> : null;
   const subscriptionPlans =
     link === 'knowledge-subscription' && enabled && user?.kind === 'local-owner' ? (
       <KnowledgePlanManager />
@@ -143,6 +145,7 @@ export function PluginLibraryRecord({
       !['agent', 'agent-adapter', 'agent-skill', 'skill', 'mcp-server', 'workflow'].includes(c.kind)
   );
   const sections: PluginDetailSection[] = [];
+  if (community) sections.push({ key: 'community', children: community });
   if (subscriptionPlans) sections.push({ key: 'subscription-plans', children: subscriptionPlans });
   if (provider || nativeLink) {
     sections.push({ key: 'connection', children: connection(false) });
@@ -408,6 +411,7 @@ export function PluginLibraryRecord({
           {!installations.length && install}
         </div>
       </header>
+      {community}
       {subscriptionPlans}
       {accountSettings && enabled && connection(true)}
       {installations.length > 0 && (

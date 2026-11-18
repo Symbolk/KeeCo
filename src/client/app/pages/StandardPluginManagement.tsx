@@ -144,6 +144,7 @@ export function StandardPluginManagement({
     await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
     await client.invalidateQueries({ queryKey: ['custom-mcp-connectors'] });
     await client.invalidateQueries({ queryKey: ['mcp-registry'] });
+    await client.invalidateQueries({ queryKey: ['lingji-community'] });
     await client.invalidateQueries({ queryKey: ['plugin-mcp-sharing'] });
     await refreshUIPlugins(client);
     await client.invalidateQueries({ queryKey: ['plugin-installations'] });

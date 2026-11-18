@@ -43,5 +43,6 @@
   "wecom-channel",
   "wechat-channel",
   "dingtalk-channel",
-  "telegram-channel"
+  "telegram-channel",
+  "lingji-community"
 ]

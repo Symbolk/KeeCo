@@ -1,5 +1,9 @@
 /** Maintained alongside the bundled Chinese catalog; keys are stable package aliases. */
 export const bundledPluginEnglish: Readonly<Record<string, readonly [string, string]>> = {
+  'lingji-community': [
+    'Lingji Community',
+    'Search community skills, plugins and agents, and connect an account to submit contributions.'
+  ],
   'system-calendar': [
     'System calendar',
     'Read and update system calendars through authorized device interfaces.'
@@ -306,6 +310,8 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
 };
 
 export const bundledPluginTagEnglish: Readonly<Record<string, string>> = {
+  社区: 'Community',
+  市场: 'Marketplace',
   项目: 'Projects',
   文件: 'Files',
   会议: 'Meetings',

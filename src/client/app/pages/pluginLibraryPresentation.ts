@@ -238,6 +238,7 @@ export function pluginGroup(pkg: PluginPackage): keyof typeof groups {
       'device-link',
       'github',
       'gitee',
+      'lingji-community',
       'http-request',
       'tencent-meeting',
       'sms'

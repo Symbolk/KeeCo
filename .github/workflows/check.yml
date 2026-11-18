@@ -94,8 +94,11 @@ jobs:
     runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     strategy:
       fail-fast: false
+      # Leave two of the eight shared runners available for other checks.
+      max-parallel: 6
       matrix:
-        project: [unit, serial]
+        # Create serial shards first because they cannot overlap slow test files.
+        project: [serial, unit]
         shard: [1/4, 2/4, 3/4, 4/4]
     services:
       postgres:
@@ -213,7 +216,19 @@ jobs:
           cache: npm
       - *install-linux-dependencies
       - run: npm run setup
+      - name: Restore pinned scanner engines and libraries
+        id: scanner-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .local/app-store-scanner/tools
+          key: scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-test-scanner.mjs', 'packages/app-store/src/external-scan-policy.ts') }}
       - run: npm run test:scanner:install
+      - name: Cache verified scanner tools before running tests
+        if: steps.scanner-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .local/app-store-scanner/tools
+          key: ${{ steps.scanner-cache.outputs.cache-primary-key }}
       - name: Configure isolated scanner database
         env:
           POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
